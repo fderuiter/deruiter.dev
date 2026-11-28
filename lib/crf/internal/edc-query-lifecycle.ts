@@ -103,7 +103,7 @@ export function raiseSimulationQuery(
     throw new Error("Query message is required.");
   }
 
-  const ts = input.timestamp || new Date().toISOString();
+  const ts = input.timestamp ?? new Date().toISOString();
   const queryId =
     input.id || idOptions?.defaultQueryId || generateEngineId("q_man");
   const fieldName = resolveFieldDisplayName(
@@ -179,7 +179,7 @@ export function answerSimulationQuery(
     return state ? { ...state } : { queries: [], auditLog: [] };
   }
 
-  const ts = input.timestamp || new Date().toISOString();
+  const ts = input.timestamp ?? new Date().toISOString();
   const actor = input.actor.trim() || getEdcRoleActorLabel(input.userRole);
   const previousStatus = target.status;
 
@@ -230,7 +230,7 @@ export function closeSimulationQuery(
     return state ? { ...state } : { queries: [], auditLog: [] };
   }
 
-  const ts = input.timestamp || new Date().toISOString();
+  const ts = input.timestamp ?? new Date().toISOString();
   const actor = input.actor.trim() || getEdcRoleActorLabel(input.userRole);
   const reason =
     input.resolutionReason?.trim() || "Query response verified and closed";
@@ -282,7 +282,7 @@ export function cancelSimulationQuery(
     return state ? { ...state } : { queries: [], auditLog: [] };
   }
 
-  const ts = input.timestamp || new Date().toISOString();
+  const ts = input.timestamp ?? new Date().toISOString();
   const actor = input.actor.trim() || getEdcRoleActorLabel(input.userRole);
   const reason =
     input.resolutionReason?.trim() || "Query cancelled without site edit";
@@ -334,7 +334,7 @@ export function reopenSimulationQuery(
     return state ? { ...state } : { queries: [], auditLog: [] };
   }
 
-  const ts = input.timestamp || new Date().toISOString();
+  const ts = input.timestamp ?? new Date().toISOString();
   const actor = input.actor.trim() || getEdcRoleActorLabel(input.userRole);
   const reason =
     input.reason?.trim() || "Query reopened for follow-up clarification";

@@ -612,6 +612,7 @@ export function validateEdcFormSubmission(
             field.dataType === "precision_date"),
         preventFutureDate: field.preventFutureDate,
         allowNullFlavor: field.allowNullFlavor,
+        referenceTimestamp: timestamp,
       });
       if (!valRes.isValid) {
         errors[field.id] = valRes.error || "Date validation failed.";

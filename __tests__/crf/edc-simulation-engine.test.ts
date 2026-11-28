@@ -968,5 +968,43 @@ describe("Pure Part 11 EDC Simulation Engine", () => {
       "2026-08-15T10:00:00Z"
     );
     expect(d1.simulationState).toEqual(d2.simulationState);
+
+    // Verify preventFutureDate in validateEdcFormSubmission anchors against caller timestamp, not wall clock
+    const vsdatField = vsForm.sections
+      .flatMap((s) => s.fields)
+      .find((f) => f.variableName === "VSDAT")!;
+    const futureGuardedForm = {
+      ...vsForm,
+      sections: vsForm.sections.map((s) => ({
+        ...s,
+        fields: s.fields.map((f) =>
+          f.id === vsdatField.id
+            ? { ...f, dataType: "date" as const, preventFutureDate: true }
+            : f
+        ),
+      })),
+    };
+    const dateVals = {
+      ...(state.formValues || {}),
+      [`001-101_${visitId}_${vsdatField.id}`]: "2026-09-01",
+    };
+    const beforeRef = validateEdcFormSubmission(
+      study,
+      futureGuardedForm,
+      "001-101",
+      visitId,
+      dateVals,
+      "2026-08-15T00:00:00Z"
+    );
+    expect(beforeRef.hardStops).toContain("VSDAT");
+    const afterRef = validateEdcFormSubmission(
+      study,
+      futureGuardedForm,
+      "001-101",
+      visitId,
+      dateVals,
+      "2026-09-15T00:00:00Z"
+    );
+    expect(afterRef.hardStops).not.toContain("VSDAT");
   });
 });

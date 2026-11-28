@@ -250,21 +250,6 @@ async function sendQueued(
   }
 
   if (res.ok) {
-    const bodyObj =
-      res.body && typeof res.body === "object"
-        ? (res.body as Record<string, unknown>)
-        : null;
-    const isTelemetry =
-      entry.type === "telemetry" || entry.endpoint === "/api/telemetry";
-    if (!isTelemetry && (res.status === 202 || bodyObj?.durable === false)) {
-      if (bodyObj?.durable === false || res.status === 202) {
-        return {
-          kind: "transient",
-          status: res.status,
-          reason: "Accepted into volatile fallback",
-        };
-      }
-    }
     if (typeof window !== "undefined") {
       window.dispatchEvent(
         new CustomEvent(QUEUE_SYNCED_EVENT, { detail: entry })

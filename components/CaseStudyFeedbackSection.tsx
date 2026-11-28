@@ -42,13 +42,11 @@ export const PREDEFINED_TAKEAWAYS = [
 type ReactionType = "insightful" | "mind_blowing" | "actionable" | "thorough";
 
 interface ReactionsResponse {
-  durable?: boolean;
   counts?: Record<string, number>;
   userReactions?: string[];
 }
 
 interface FeedbackSubmitResponse {
-  durable?: boolean;
   message?: string;
 }
 
@@ -347,9 +345,6 @@ export function CaseStudyFeedbackSection({
       if (res.data?.userReactions) {
         setUserReactions(res.data.userReactions);
       }
-      if (res.status === 202 || res.data?.durable === false) {
-        await queueReaction(type);
-      }
     } else {
       await queueReaction(type);
     }
@@ -403,7 +398,7 @@ export function CaseStudyFeedbackSection({
       { headers: { "Idempotency-Key": idempotencyKey } }
     );
 
-    if (res.ok && res.status !== 202 && res.data?.durable !== false) {
+    if (res.ok) {
       trackedFeedbackIdRef.current = null;
       setSubmissionState("submitted");
       setSuccessMsg(
@@ -412,8 +407,6 @@ export function CaseStudyFeedbackSection({
       );
       setSelectedTakeaways([]);
       setComments("");
-    } else if (res.ok && (res.status === 202 || res.data?.durable === false)) {
-      await queueFeedback(payload, idempotencyKey);
     } else if (res.status >= 400 && res.status < 500) {
       const detailMsg =
         res.details[0]?.message || res.error || "Submission rejected.";
@@ -593,9 +586,9 @@ export function CaseStudyFeedbackSection({
               {errorMsg && (
                 <div
                   role="alert"
-                  className="p-3 rounded-lg bg-rose-950/40 border border-rose-800/50 text-rose-300 text-xs font-mono flex items-center gap-2"
+                  className="p-3 rounded-lg bg-red-950/40 border border-red-800/50 text-red-300 text-xs font-mono flex items-center gap-2"
                 >
-                  <IconAlertCircle className="w-4 h-4 text-rose-400 flex-shrink-0" />
+                  <IconAlertCircle className="w-4 h-4 text-red-400 flex-shrink-0" />
                   <span>{errorMsg}</span>
                 </div>
               )}

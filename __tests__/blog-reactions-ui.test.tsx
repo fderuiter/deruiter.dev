@@ -108,6 +108,9 @@ describe("BlogPostReactions UI Component", () => {
     await waitFor(() => {
       expect(screen.getByText(/Reaction recorded!/i)).toBeDefined();
     });
+    const successRegion = screen.getByRole("status");
+    expect(successRegion.className).toContain("text-accent");
+    expect(successRegion.className).not.toContain("text-rose-400");
   });
 
   it("handles duplicate 429 response gracefully with accessible status message", async () => {
@@ -256,7 +259,6 @@ describe("BlogPostReactions UI Component", () => {
               json: () =>
                 Promise.resolve({
                   success: true,
-                  durable: true,
                   reactionType: "thorough",
                   counts: {
                     insightful: 4,
@@ -282,6 +284,9 @@ describe("BlogPostReactions UI Component", () => {
       fireEvent.click(thoroughBtn);
 
       expect(await screen.findByText(expectedText)).toBeDefined();
+      const errorStatus = screen.getByRole("status");
+      expect(errorStatus.className).toContain("text-red-400");
+      expect(errorStatus.className).not.toContain("text-rose-400");
 
       const revertedBtn = screen.getByRole("button", {
         name: /React with Thorough: 0 so far/i,

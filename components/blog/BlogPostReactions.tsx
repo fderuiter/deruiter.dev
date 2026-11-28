@@ -214,7 +214,7 @@ export function BlogPostReactions({ slug }: BlogPostReactionsProps) {
           role="status"
           aria-live="polite"
           className={`mt-4 flex items-center gap-2 text-xs font-mono ${
-            statusMsg.type === "success" ? "text-emerald-400" : "text-rose-400"
+            statusMsg.type === "success" ? "text-accent" : "text-red-400"
           }`}
         >
           {statusMsg.type === "success" ? (

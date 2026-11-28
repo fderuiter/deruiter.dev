@@ -65,10 +65,8 @@ export const POST = createApiHandler(
         });
       }
 
-      const durable = result.data.durable !== false;
-
-      // Non-blocking notification dispatch, once per durably stored row
-      if (durable && !result.data.replayed) {
+      // Non-blocking notification dispatch, once per stored row
+      if (!result.data.replayed) {
         new SendFeedbackNotificationHandler()
           .execute({
             caseStudySlug: data.caseStudySlug,
@@ -85,11 +83,10 @@ export const POST = createApiHandler(
       return NextResponse.json(
         {
           success: true,
-          durable,
           message: result.data.message,
           feedback: result.data.feedback,
         },
-        { status: durable ? 201 : 202 }
+        { status: 201 }
       );
     } catch (err) {
       logger.error("Failed to process feedback submission:", err);

@@ -240,6 +240,9 @@ describe("CaseStudyFeedbackSection UI Component", () => {
     );
 
     expect(await screen.findByText("Comments are too short.")).toBeDefined();
+    const errorAlert = screen.getByRole("alert");
+    expect(errorAlert.className).toContain("text-red-300");
+    expect(errorAlert.className).not.toContain("rose");
     expect(screen.queryByText("Feedback Submitted!")).toBeNull();
   });
 
@@ -276,53 +279,30 @@ describe("CaseStudyFeedbackSection UI Component", () => {
     expect(getOfflineQueue().length).toBeGreaterThanOrEqual(1);
   });
 
-  it("enqueues HTTP 202 durable: false writes with amber Queued locally banner until background replay succeeds", async () => {
+  it("enqueues HTTP 503 outage writes with amber Queued locally banner and volatile tab warning", async () => {
     const baseFetch = global.fetch;
-    let feedbackPostCount = 0;
     global.fetch = vi
       .fn()
       .mockImplementation((url: string, init?: RequestInit) => {
         if (url === "/api/case-studies/feedback" && init?.method === "POST") {
-          feedbackPostCount += 1;
-          if (feedbackPostCount <= 2) {
-            return Promise.resolve({
-              ok: true,
-              status: 202,
-              json: () =>
-                Promise.resolve({
-                  success: true,
-                  durable: false,
-                  message: "Feedback accepted into volatile fallback",
-                }),
-            });
-          }
           return Promise.resolve({
-            ok: true,
-            status: 201,
+            ok: false,
+            status: 503,
             json: () =>
               Promise.resolve({
-                success: true,
-                durable: true,
-                message: "Thank you! Your learning feedback has been recorded.",
+                error:
+                  "Feedback storage is temporarily unavailable. Your feedback remains queued for retry.",
               }),
           });
         }
         if (url === "/api/case-studies/reactions" && init?.method === "POST") {
           return Promise.resolve({
-            ok: true,
-            status: 202,
+            ok: false,
+            status: 503,
             json: () =>
               Promise.resolve({
-                success: true,
-                durable: false,
-                reactionType: "thorough",
-                counts: {
-                  insightful: 0,
-                  mind_blowing: 0,
-                  actionable: 0,
-                  thorough: 1,
-                },
-                userReactions: ["thorough"],
+                error:
+                  "Reaction storage is temporarily unavailable. Your reaction remains queued for retry.",
               }),
           });
         }
@@ -331,7 +311,7 @@ describe("CaseStudyFeedbackSection UI Component", () => {
 
     render(<CaseStudyFeedbackSection slug={slug} />);
 
-    // Volatile 202 reaction is enqueued for durable replay
+    // 503 reaction is enqueued for background replay
     fireEvent.click(
       screen.getByRole("button", { name: /React with Thorough/i })
     );
@@ -344,7 +324,7 @@ describe("CaseStudyFeedbackSection UI Component", () => {
     );
     await clearOfflineQueue();
 
-    // Volatile 202 feedback shows amber Queued locally + volatile tab-open warning
+    // 503 feedback shows amber Queued locally + volatile tab-open warning
     fireEvent.click(
       screen.getByText(PREDEFINED_TAKEAWAYS[1], { exact: false })
     );

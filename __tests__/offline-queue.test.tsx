@@ -196,7 +196,6 @@ describe("Reusable Offline Queue Hook with Optimistic Feedback Sync Suite", () =
         status: 201,
         json: async () => ({
           success: true,
-          durable: true,
           message: "Thank you! Your learning feedback has been recorded.",
         }),
       }));
@@ -208,81 +207,6 @@ describe("Reusable Offline Queue Hook with Optimistic Feedback Sync Suite", () =
       await flushOfflineQueue();
 
       expect(await screen.findByText("Feedback Submitted!")).toBeDefined();
-    });
-
-    it("keeps non-telemetry HTTP 202 durable: false responses queued for retry while acknowledging telemetry 202 drops", async () => {
-      Object.defineProperty(navigator, "onLine", {
-        value: false,
-        configurable: true,
-      });
-
-      await enqueueOfflineRequest({
-        id: "fb_202_1",
-        type: "feedback",
-        endpoint: "/api/case-studies/feedback",
-        body: {
-          caseStudySlug: "clinical-trial-chaos",
-          takeaways: ["Architecture & System Design"],
-          comments: "Testing volatile 202 retry.",
-        },
-      });
-      await enqueueOfflineRequest({
-        id: "tel_202_1",
-        type: "telemetry",
-        endpoint: "/api/telemetry",
-        body: { projectSlug: "proof-studio", eventType: "page_view" },
-      });
-
-      Object.defineProperty(navigator, "onLine", {
-        value: true,
-        configurable: true,
-      });
-
-      fetchMock.mockImplementationOnce(async () => ({
-        ok: true,
-        status: 202,
-        json: async () => ({
-          success: true,
-          durable: false,
-          message: "Feedback accepted into volatile fallback",
-        }),
-      }));
-
-      const firstPass = await flushOfflineQueue();
-      expect(firstPass).toEqual({ processed: 0, failed: 1 });
-      expect(getOfflineQueue().map((i) => i.id)).toEqual([
-        "fb_202_1",
-        "tel_202_1",
-      ]);
-      expect(getOfflineQueue()[0].retries).toBe(1);
-
-      // Verify telemetry 202 durable: false is NOT retried when its turn arrives
-      await clearOfflineQueue();
-      Object.defineProperty(navigator, "onLine", {
-        value: false,
-        configurable: true,
-      });
-      await enqueueOfflineRequest({
-        id: "tel_only_202",
-        type: "telemetry",
-        endpoint: "/api/telemetry",
-        body: { projectSlug: "proof-studio", eventType: "page_view" },
-      });
-      Object.defineProperty(navigator, "onLine", {
-        value: true,
-        configurable: true,
-      });
-      fetchMock.mockImplementationOnce(async () => ({
-        ok: true,
-        status: 202,
-        json: async () => ({
-          success: true,
-          durable: false,
-        }),
-      }));
-      const telPass = await flushOfflineQueue();
-      expect(telPass).toEqual({ processed: 1, failed: 0 });
-      expect(getOfflineQueue()).toHaveLength(0);
     });
   });
 

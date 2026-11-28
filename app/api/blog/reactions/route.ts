@@ -136,7 +136,6 @@ export const POST = createApiHandler(
       return NextResponse.json(
         {
           success: true,
-          durable: result.data.durable,
           reactionType: result.data.reactionType,
           counts: result.data.counts,
           userReactions: result.data.userReactions,

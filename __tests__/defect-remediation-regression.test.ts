@@ -3983,16 +3983,21 @@ describe("Editorial widget degraded write states & Clerk subroute scoping regres
     ).toBe(false);
   });
 
-  it("marks volatile Map fallback writes with durable: false across case-study feedback and reaction handlers", async () => {
-    const { SubmitCaseStudyFeedbackHandler, SubmitCaseStudyReactionHandler } =
-      await import("@/lib/services");
+  it("surfaces STORAGE_UNAVAILABLE on case-study outages without silent volatile fallback and omits empty counts on stateless blog 429", async () => {
+    const {
+      SubmitCaseStudyFeedbackHandler,
+      SubmitCaseStudyReactionHandler,
+      SubmitBlogReactionHandler,
+      createFailure,
+    } = await import("@/lib/services");
+    const { POST: blogReactionPOST } =
+      await import("@/app/api/blog/reactions/route");
 
     const fbResult = await new SubmitCaseStudyFeedbackHandler({
       feedback: {
         findFirst: vi.fn().mockRejectedValue(new Error("DB offline")),
         create: vi.fn(),
       },
-      fallbackStore: new Map(),
     }).execute({
       caseStudySlug: "oxidizemath",
       takeaways: ["Architecture & System Design"],
@@ -4000,9 +4005,9 @@ describe("Editorial widget degraded write states & Clerk subroute scoping regres
       connectionHash: "reg-hash-1",
     });
 
-    expect(fbResult.success).toBe(true);
-    if (fbResult.success) {
-      expect(fbResult.data.durable).toBe(false);
+    expect(fbResult.success).toBe(false);
+    if (!fbResult.success) {
+      expect(fbResult.error.code).toBe("STORAGE_UNAVAILABLE");
     }
 
     const rxResult = await new SubmitCaseStudyReactionHandler({
@@ -4011,16 +4016,44 @@ describe("Editorial widget degraded write states & Clerk subroute scoping regres
         groupBy: vi.fn(),
         findMany: vi.fn(),
       },
-      fallbackStore: new Map(),
     }).execute({
       caseStudySlug: "oxidizemath",
       reactionType: "thorough",
       connectionHash: "reg-hash-1",
     });
 
-    expect(rxResult.success).toBe(true);
-    if (rxResult.success) {
-      expect(rxResult.data.durable).toBe(false);
+    expect(rxResult.success).toBe(false);
+    if (!rxResult.success) {
+      expect(rxResult.error.code).toBe("STORAGE_UNAVAILABLE");
+    }
+
+    const spy = vi
+      .spyOn(SubmitBlogReactionHandler.prototype, "execute")
+      .mockResolvedValueOnce(
+        createFailure("RATE_LIMITED", "Sliding window exceeded", {
+          recoverable: true,
+        })
+      );
+    try {
+      const res = await blogReactionPOST(
+        new NextRequest("http://localhost:3000/api/blog/reactions", {
+          method: "POST",
+          headers: {
+            "x-forwarded-for": "10.77.77.1",
+            "user-agent": "regression-429-agent",
+          },
+          body: JSON.stringify({
+            blogPostSlug: "cdisc-crf-compiler-architecture",
+            reactionType: "thorough",
+          }),
+        })
+      );
+      expect(res.status).toBe(429);
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(body.counts).toBeUndefined();
+      expect(body.userReactions).toBeUndefined();
+    } finally {
+      spy.mockRestore();
     }
   });
 });

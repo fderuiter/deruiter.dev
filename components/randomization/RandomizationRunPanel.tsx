@@ -400,6 +400,7 @@ export function RandomizationRunPanel({
           {frozen && (
             <CodeExportPanel
               runKey={state.identity?.operationId ?? 0}
+              request={frozen}
               gate={gate}
               study={metadata}
               prepareArtifact={() => artifactFor(frozen, summary.rowCount)}

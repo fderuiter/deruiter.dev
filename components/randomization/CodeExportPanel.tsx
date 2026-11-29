@@ -4,6 +4,8 @@ import { useId, useState } from "react";
 import {
   RANDOMIZATION_CODE_CAPABILITIES,
   RANDOMIZATION_CODE_LANGUAGES,
+  RANDOMIZATION_DYNAMIC_PLAN_ISSUE_TEXT,
+  checkDynamicPlanSupport,
   decideRandomizationCodeExport,
   type RandomizationArtifact,
   type RandomizationCodeLanguage,
@@ -11,6 +13,7 @@ import {
   type RandomizationCodeRefusal,
   type RandomizationExportGate,
   type RandomizationExportStudy,
+  type RandomizationRequest,
 } from "@/lib/randomization";
 import { copyToClipboard } from "@/lib/clipboard";
 import { downloadFile } from "@/lib/download";
@@ -29,7 +32,11 @@ function refusalText(code: RandomizationCodeRefusal): string {
     case "USE_NOTICE_REQUIRED":
       return "Acknowledge the use notice before exporting scripts.";
     case "CODE_MODE_NOT_QUALIFIED":
-      return "Only static scripts are available.";
+      return "This mode isn't qualified for this language. Choose static.";
+    case "DYNAMIC_PLAN_UNSUPPORTED":
+      return "This plan has no dynamic script. Choose static.";
+    case "ARTIFACT_NOT_REPRODUCIBLE":
+      return "The engine doesn't reproduce these rows from the plan, so no dynamic script was written. Run the plan again, or choose static.";
     case "UNREPRESENTABLE_TEXT":
       return "A value holds a character no script language can store exactly, so no script was written.";
     case "VALUE_TOO_LONG_FOR_SAS":
@@ -46,20 +53,30 @@ const EVIDENCE_TEXT = {
     "Syntax only: the structure is tested, but the licensed runtime has not run it.",
 } as const;
 
+const MODE_LABEL = {
+  static: "Static",
+  dynamic: "Dynamic",
+  both: "Static and dynamic",
+} as const;
+
 /**
  * Static R, Python, SAS and Stata scripts of the reviewed artifact
- * (#4012). The preview, the clipboard and the ZIP all come from one
+ * (#4012), and the dynamic Python block script where the plan supports it
+ * (#4013). The preview, the clipboard and the ZIP all come from one
  * prepared script, so they hold the same characters. The generators and
  * JSZip load only when a script is asked for.
  */
 export function CodeExportPanel({
   runKey,
+  request,
   gate,
   study,
   prepareArtifact,
 }: {
   /** Changes with every run, so a preview never outlives its artifact. */
   readonly runKey: number;
+  /** The frozen request of the run, for the dynamic plan check. */
+  readonly request: RandomizationRequest;
   readonly gate: RandomizationExportGate;
   readonly study: RandomizationExportStudy;
   readonly prepareArtifact: () => Promise<RandomizationArtifact | null>;
@@ -67,20 +84,47 @@ export function CodeExportPanel({
   const { announce } = useAnnouncer();
   const id = useId();
   const [language, setLanguage] = useState<RandomizationCodeLanguage>("python");
-  const mode: RandomizationCodeMode = "static";
+  const [chosenMode, setMode] = useState<RandomizationCodeMode>("static");
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<{
     readonly runKey: number;
     readonly language: RandomizationCodeLanguage;
+    readonly mode: RandomizationCodeMode;
     readonly script: string;
     readonly scriptFile: string;
   } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
   const capability = RANDOMIZATION_CODE_CAPABILITIES[language];
-  const decision = decideRandomizationCodeExport({ language, mode, gate });
+  const planIssues = checkDynamicPlanSupport(request);
+  const modeOffered = (entry: RandomizationCodeMode) =>
+    entry === "static" ||
+    (capability.modes[entry].available && planIssues.length === 0);
+  // A language or plan without a dynamic script falls back to static.
+  const mode: RandomizationCodeMode = modeOffered(chosenMode)
+    ? chosenMode
+    : "static";
+  const modeNote = (entry: "dynamic" | "both") => {
+    const status = capability.modes[entry];
+    if (!status.available) return status.reason;
+    if (planIssues.length > 0) {
+      return planIssues
+        .map((issue) => RANDOMIZATION_DYNAMIC_PLAN_ISSUE_TEXT[issue])
+        .join(" ");
+    }
+    return status.scope;
+  };
+  const decision = decideRandomizationCodeExport({
+    language,
+    mode,
+    gate,
+    request,
+  });
   const shown =
-    preview && preview.runKey === runKey && preview.language === language
+    preview &&
+    preview.runKey === runKey &&
+    preview.language === language &&
+    preview.mode === mode
       ? preview
       : null;
 
@@ -124,6 +168,7 @@ export function CodeExportPanel({
     const next = {
       runKey,
       language,
+      mode,
       script: prepared.script,
       scriptFile: prepared.scriptFile,
     };
@@ -173,12 +218,13 @@ export function CodeExportPanel({
       className="min-w-0 space-y-3 rounded border border-white/[0.08] p-3"
     >
       <h5 id={`${id}-heading`} className="text-sm font-semibold text-slate-100">
-        Static code export
+        Code export
       </h5>
       <p className="text-sm text-slate-400">
-        A script that holds the reviewed rows as literal data, with a companion
-        test, the exact test_data.csv and a manifest. It doesn&apos;t
-        re-implement the randomization engine.
+        A static script holds the reviewed rows as literal data. A dynamic
+        script recomputes them from the seed and checks its output against the
+        same rows. Each package has a companion test, the exact test_data.csv
+        and a manifest.
       </p>
       <fieldset className="min-w-0">
         <legend className="text-sm text-slate-200">Language</legend>
@@ -211,32 +257,45 @@ export function CodeExportPanel({
               type="radio"
               name={`${id}-mode`}
               className="h-5 w-5"
-              checked
-              readOnly
+              checked={mode === "static"}
+              onChange={() => {
+                setMode("static");
+                setProblem(null);
+              }}
             />
-            Static
+            {MODE_LABEL.static}
           </label>
-          {(["dynamic", "both"] as const).map((entry) => (
-            <div key={entry} className="min-w-0">
-              <label className="flex min-h-12 items-center gap-2 text-sm text-slate-400">
-                <input
-                  type="radio"
-                  name={`${id}-mode`}
-                  className="h-5 w-5"
-                  disabled
-                  aria-describedby={`${id}-${entry}-reason`}
-                />
-                {entry === "dynamic" ? "Dynamic" : "Static and dynamic"}{" "}
-                (unavailable)
-              </label>
-              <p
-                id={`${id}-${entry}-reason`}
-                className="text-xs text-slate-400"
-              >
-                {capability.modes[entry].reason}
-              </p>
-            </div>
-          ))}
+          {(["dynamic", "both"] as const).map((entry) => {
+            const offered = modeOffered(entry);
+            return (
+              <div key={entry} className="min-w-0">
+                <label
+                  className={`flex min-h-12 items-center gap-2 text-sm ${offered ? "text-slate-200" : "text-slate-400"}`}
+                >
+                  <input
+                    type="radio"
+                    name={`${id}-mode`}
+                    className="h-5 w-5"
+                    checked={mode === entry}
+                    disabled={!offered}
+                    aria-describedby={`${id}-${entry}-note`}
+                    onChange={() => {
+                      setMode(entry);
+                      setProblem(null);
+                    }}
+                  />
+                  {MODE_LABEL[entry]}
+                  {offered ? "" : " (unavailable)"}
+                </label>
+                <p
+                  id={`${id}-${entry}-note`}
+                  className="text-xs text-slate-400"
+                >
+                  {modeNote(entry)}
+                </p>
+              </div>
+            );
+          })}
         </div>
       </fieldset>
       <p className="text-sm text-slate-300">

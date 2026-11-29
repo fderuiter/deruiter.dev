@@ -211,6 +211,8 @@ export function randomizationExportFilename(
     | "code-r"
     | "code-sas"
     | "code-stata"
+    | "code-python-dynamic"
+    | "code-python-both"
     | "bundle",
   disclosure: RandomizationDisclosureMetadata
 ): string {
@@ -234,6 +236,8 @@ export function randomizationExportFilename(
     "code-r": "r-static-code.zip",
     "code-sas": "sas-static-code.zip",
     "code-stata": "stata-static-code.zip",
+    "code-python-dynamic": "python-dynamic-code.zip",
+    "code-python-both": "python-static-dynamic-code.zip",
     bundle: "export-bundle.zip",
   }[kind];
   return `${stem || "randomization"}-${digest}-${label}-${suffix}`;

@@ -80,7 +80,8 @@ export function stataString(value: string): string {
   return escaped ? `ustrunescape("${body}")` : `"${body}"`;
 }
 
-function token(value: string): string {
+/** A value safe to print in a comment, or a pointer to the manifest. */
+export function token(value: string): string {
   return SAFE_TOKEN.test(value) ? value : "see manifest.json";
 }
 
@@ -120,7 +121,8 @@ function wrap(text: string, width = 74): string[] {
   return lines;
 }
 
-function commentBlock(lines: readonly string[], prefix: string): string {
+/** Wrapped comment lines with a fixed prefix. */
+export function commentBlock(lines: readonly string[], prefix: string): string {
   return lines
     .flatMap((line) => wrap(line))
     .map((line) => `${prefix}${line}`)

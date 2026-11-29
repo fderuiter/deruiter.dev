@@ -113,7 +113,8 @@ describe("package contents", () => {
       column: "Factor2",
       factorId: "risk-2",
     });
-    expect(manifest.capability.modes.dynamic.available).toBe(false);
+    expect(manifest.mode).toBe("static");
+    expect(manifest.dynamic).toBeUndefined();
     for (const entry of manifest.files) {
       expect(entry.sha256).toMatch(/^[0-9a-f]{64}$/);
       expect(Object.keys(files)).toContain(entry.path);
@@ -148,7 +149,7 @@ describe("package contents", () => {
         artifact: artifactOf(blockPlan()),
         study: STUDY,
         gate: GATE,
-        language: "python",
+        language: "stata",
         mode: "dynamic",
       })
     ).toEqual({ allowed: false, code: "CODE_MODE_NOT_QUALIFIED" });

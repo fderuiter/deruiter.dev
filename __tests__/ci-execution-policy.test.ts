@@ -233,6 +233,17 @@ describe("CI Execution Policy", () => {
       expect(jobBlock("mutation-gate")).toContain("npm run test:mutation");
     });
 
+    it("#4013: runs Python and R randomization code parity once, and requires both runtimes", () => {
+      const block = jobBlock("mutation-gate");
+      expect(block).toContain("r-base-core");
+      expect(block).toContain(
+        "scripts/randomization-code-parity.ts --languages python,r --require python,r"
+      );
+      // One gate only: no other job runs the parity script.
+      const runs = ci.split("scripts/randomization-code-parity.ts").length - 1;
+      expect(runs).toBe(1);
+    });
+
     it("runs property fuzzing inside the unit suite rather than as a second step", () => {
       expect(ci).not.toContain("npm run test:fuzz");
       const config = fs.readFileSync(

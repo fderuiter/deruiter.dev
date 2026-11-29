@@ -3787,6 +3787,92 @@ describe("Canonical CRF codecs and declarative conformance rule-pack regressions
   });
 });
 
+describe("Pure Part 11 EDC simulation reducer & effect-free LiveEdcSimulator (#4173)", () => {
+  it("eliminates useEffect and window.alert in LiveEdcSimulator, builds EdcUnlockRevocationModal on ModalContainer, and deterministically revokes Data Lock signatures on FORM_UNLOCK", () => {
+    const liveEdcSource = fs.readFileSync(
+      path.resolve(__dirname, "../components/crf/Modes/LiveEdcSimulator.tsx"),
+      "utf-8"
+    );
+    expect(liveEdcSource).not.toMatch(/\buseEffect\b/);
+    expect(liveEdcSource).not.toMatch(/\b(?:window\.)?alert\s*\(/);
+
+    const unlockModalSource = fs.readFileSync(
+      path.resolve(
+        __dirname,
+        "../components/crf/Modes/EdcUnlockRevocationModal.tsx"
+      ),
+      "utf-8"
+    );
+    expect(unlockModalSource).toContain("ModalContainer");
+
+    const engineSource = fs.readFileSync(
+      path.resolve(__dirname, "../lib/crf/internal/edc-simulation-engine.ts"),
+      "utf-8"
+    );
+    expect(engineSource).not.toMatch(/\bnew\s+Date\b/);
+
+    const visitId = ONCOLOGY_RECIST_PRESET.visits[0]!.id;
+    const vsForm = ONCOLOGY_RECIST_PRESET.forms.find((f) => f.domain === "VS")!;
+    const lockedStudy = StudyProtocolEngine.dispatchSimulationAction(
+      ONCOLOGY_RECIST_PRESET,
+      {
+        type: "LOCK_FORM",
+        subjectId: "001-101",
+        visitId,
+        formId: vsForm.id,
+        role: "Principal Investigator",
+      },
+      "2026-08-15T11:00:00Z"
+    );
+    const lockedStudyRepeat = StudyProtocolEngine.dispatchSimulationAction(
+      ONCOLOGY_RECIST_PRESET,
+      {
+        type: "LOCK_FORM",
+        subjectId: "001-101",
+        visitId,
+        formId: vsForm.id,
+        role: "Principal Investigator",
+      },
+      "2026-08-15T11:00:00Z"
+    );
+    expect(lockedStudy.simulationState).toEqual(
+      lockedStudyRepeat.simulationState
+    );
+    expect(
+      StudyProtocolEngine.getFormSignatureStatus(
+        lockedStudy.simulationState,
+        "001-101",
+        visitId,
+        vsForm.id
+      ).isSigned
+    ).toBe(true);
+
+    const unlockedStudy = StudyProtocolEngine.dispatchSimulationAction(
+      lockedStudy,
+      {
+        type: "UNLOCK_FORM",
+        subjectId: "001-101",
+        visitId,
+        formId: vsForm.id,
+        role: "Principal Investigator",
+        reasonForChange: "Amend vital signs after source chart check",
+      },
+      "2026-08-15T11:05:00Z"
+    );
+    const afterUnlock = StudyProtocolEngine.getFormSignatureStatus(
+      unlockedStudy.simulationState,
+      "001-101",
+      visitId,
+      vsForm.id
+    );
+    expect(afterUnlock.isLocked).toBe(false);
+    expect(afterUnlock.isSigned).toBe(false);
+    expect(unlockedStudy.simulationState?.auditLog?.[0]?.actionType).toBe(
+      "FORM_UNLOCK"
+    );
+  });
+});
+
 import {
   THEOREMS as PROOF_THEOREMS,
   canConnect as canConnectProof,
@@ -3867,5 +3953,107 @@ describe("Proof Studio directed validation, consensus worker, and legacy edge no
       { source: "A", target: "C", ruleApplied: "MP" },
       { source: "C", target: "E", ruleApplied: "MP" },
     ]);
+  });
+});
+
+describe("Editorial widget degraded write states & Clerk subroute scoping regression", () => {
+  it("scopes isClerkRoute to exact /api/case-studies mutations while bypassing public feedback and reaction subroutes", async () => {
+    const { isClerkRoute } = await import("@/proxy");
+
+    expect(
+      isClerkRoute(
+        new NextRequest("http://localhost:3000/api/case-studies", {
+          method: "POST",
+        })
+      )
+    ).toBe(true);
+    expect(
+      isClerkRoute(
+        new NextRequest("http://localhost:3000/api/case-studies/feedback", {
+          method: "POST",
+        })
+      )
+    ).toBe(false);
+    expect(
+      isClerkRoute(
+        new NextRequest("http://localhost:3000/api/case-studies/reactions", {
+          method: "POST",
+        })
+      )
+    ).toBe(false);
+  });
+
+  it("surfaces STORAGE_UNAVAILABLE on case-study outages without silent volatile fallback and omits empty counts on stateless blog 429", async () => {
+    const {
+      SubmitCaseStudyFeedbackHandler,
+      SubmitCaseStudyReactionHandler,
+      SubmitBlogReactionHandler,
+      createFailure,
+    } = await import("@/lib/services");
+    const { POST: blogReactionPOST } =
+      await import("@/app/api/blog/reactions/route");
+
+    const fbResult = await new SubmitCaseStudyFeedbackHandler({
+      feedback: {
+        findFirst: vi.fn().mockRejectedValue(new Error("DB offline")),
+        create: vi.fn(),
+      },
+    }).execute({
+      caseStudySlug: "oxidizemath",
+      takeaways: ["Architecture & System Design"],
+      comments: "Constructive resilience observation.",
+      connectionHash: "reg-hash-1",
+    });
+
+    expect(fbResult.success).toBe(false);
+    if (!fbResult.success) {
+      expect(fbResult.error.code).toBe("STORAGE_UNAVAILABLE");
+    }
+
+    const rxResult = await new SubmitCaseStudyReactionHandler({
+      reactions: {
+        createMany: vi.fn().mockRejectedValue(new Error("DB offline")),
+        groupBy: vi.fn(),
+        findMany: vi.fn(),
+      },
+    }).execute({
+      caseStudySlug: "oxidizemath",
+      reactionType: "thorough",
+      connectionHash: "reg-hash-1",
+    });
+
+    expect(rxResult.success).toBe(false);
+    if (!rxResult.success) {
+      expect(rxResult.error.code).toBe("STORAGE_UNAVAILABLE");
+    }
+
+    const spy = vi
+      .spyOn(SubmitBlogReactionHandler.prototype, "execute")
+      .mockResolvedValueOnce(
+        createFailure("RATE_LIMITED", "Sliding window exceeded", {
+          recoverable: true,
+        })
+      );
+    try {
+      const res = await blogReactionPOST(
+        new NextRequest("http://localhost:3000/api/blog/reactions", {
+          method: "POST",
+          headers: {
+            "x-forwarded-for": "10.77.77.1",
+            "user-agent": "regression-429-agent",
+          },
+          body: JSON.stringify({
+            blogPostSlug: "cdisc-crf-compiler-architecture",
+            reactionType: "thorough",
+          }),
+        })
+      );
+      expect(res.status).toBe(429);
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(body.counts).toBeUndefined();
+      expect(body.userReactions).toBeUndefined();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

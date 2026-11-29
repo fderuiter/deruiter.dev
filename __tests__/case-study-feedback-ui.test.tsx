@@ -11,13 +11,20 @@ import {
   CaseStudyFeedbackSection,
   PREDEFINED_TAKEAWAYS,
 } from "@/components/CaseStudyFeedbackSection";
+import {
+  clearDLQ,
+  clearOfflineQueue,
+  getOfflineQueue,
+} from "@/hooks/useOfflineQueue";
 
 describe("CaseStudyFeedbackSection UI Component", () => {
   const slug = "imednet-python-sdk";
 
-  beforeEach(() => {
+  beforeEach(async () => {
     cleanup();
     vi.clearAllMocks();
+    await clearOfflineQueue();
+    await clearDLQ();
     global.fetch = vi
       .fn()
       .mockImplementation((url: string, init?: RequestInit) => {
@@ -233,6 +240,108 @@ describe("CaseStudyFeedbackSection UI Component", () => {
     );
 
     expect(await screen.findByText("Comments are too short.")).toBeDefined();
+    const errorAlert = screen.getByRole("alert");
+    expect(errorAlert.className).toContain("text-red-300");
+    expect(errorAlert.className).not.toContain("rose");
     expect(screen.queryByText("Feedback Submitted!")).toBeNull();
+  });
+
+  it("displays amber Queued locally banner instead of Feedback Submitted! on HTTP 500", async () => {
+    const baseFetch = global.fetch;
+    global.fetch = vi
+      .fn()
+      .mockImplementation((url: string, init?: RequestInit) =>
+        url === "/api/case-studies/feedback" && init?.method === "POST"
+          ? Promise.resolve({
+              ok: false,
+              status: 500,
+              json: () =>
+                Promise.resolve({
+                  error: "Internal server error processing feedback submission",
+                }),
+            })
+          : baseFetch(url, init)
+      );
+
+    render(<CaseStudyFeedbackSection slug={slug} />);
+    fireEvent.click(
+      screen.getByText(PREDEFINED_TAKEAWAYS[0], { exact: false })
+    );
+    fireEvent.change(screen.getByPlaceholderText(/Describe key insights/i), {
+      target: { value: "Thoughtful observations during an HTTP 500 outage." },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: /Submit Learning Feedback/i })
+    );
+
+    expect(await screen.findByText("Queued locally")).toBeDefined();
+    expect(screen.queryByText("Feedback Submitted!")).toBeNull();
+    expect(getOfflineQueue().length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("enqueues HTTP 503 outage writes with amber Queued locally banner and volatile tab warning", async () => {
+    const baseFetch = global.fetch;
+    global.fetch = vi
+      .fn()
+      .mockImplementation((url: string, init?: RequestInit) => {
+        if (url === "/api/case-studies/feedback" && init?.method === "POST") {
+          return Promise.resolve({
+            ok: false,
+            status: 503,
+            json: () =>
+              Promise.resolve({
+                error:
+                  "Feedback storage is temporarily unavailable. Your feedback remains queued for retry.",
+              }),
+          });
+        }
+        if (url === "/api/case-studies/reactions" && init?.method === "POST") {
+          return Promise.resolve({
+            ok: false,
+            status: 503,
+            json: () =>
+              Promise.resolve({
+                error:
+                  "Reaction storage is temporarily unavailable. Your reaction remains queued for retry.",
+              }),
+          });
+        }
+        return baseFetch(url, init);
+      });
+
+    render(<CaseStudyFeedbackSection slug={slug} />);
+
+    // 503 reaction is enqueued for background replay
+    fireEvent.click(
+      screen.getByRole("button", { name: /React with Thorough/i })
+    );
+    await waitFor(() =>
+      expect(
+        getOfflineQueue().some(
+          (item) => item.endpoint === "/api/case-studies/reactions"
+        )
+      ).toBe(true)
+    );
+    await clearOfflineQueue();
+
+    // 503 feedback shows amber Queued locally + volatile tab-open warning
+    fireEvent.click(
+      screen.getByText(PREDEFINED_TAKEAWAYS[1], { exact: false })
+    );
+    fireEvent.change(screen.getByPlaceholderText(/Describe key insights/i), {
+      target: { value: "Resilience analysis when primary database degrades." },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: /Submit Learning Feedback/i })
+    );
+
+    expect(await screen.findByText("Queued locally")).toBeDefined();
+    expect(screen.getByText(/Keep this page open until then/i)).toBeDefined();
+    expect(screen.queryByText("Feedback Submitted!")).toBeNull();
+    expect(
+      getOfflineQueue().some(
+        (item) => item.endpoint === "/api/case-studies/feedback"
+      )
+    ).toBe(true);
   });
 });

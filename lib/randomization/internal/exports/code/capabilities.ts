@@ -156,6 +156,7 @@ export const RANDOMIZATION_CODE_CAPABILITIES: Readonly<
       'Rscript -e \'source("randomization_schedule.R", encoding = "UTF-8")\'',
     testCommand: "Rscript test_randomization.R",
     evidence: "executed-when-runtime-present",
+    dynamicEvidence: "executed-when-runtime-present",
     limitations: [],
   }),
   sas: capability("sas", {

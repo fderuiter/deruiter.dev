@@ -40,6 +40,11 @@ import {
   renderDynamicPython,
 } from "./dynamic-python";
 import {
+  DYNAMIC_R_COMPANION_FILE,
+  DYNAMIC_R_SCRIPT_FILE,
+  renderDynamicR,
+} from "./dynamic-r";
+import {
   RANDOMIZATION_CODE_GENERATOR_VERSION,
   renderPython,
   renderR,
@@ -135,6 +140,35 @@ export type PreparedRandomizationCode =
       readonly code: RandomizationCodeRefusal;
     };
 
+/** Dynamic renderers, for the languages with a qualified dynamic script. */
+const DYNAMIC_RENDERERS: Partial<
+  Record<
+    RandomizationCodeLanguage,
+    {
+      readonly scriptFile: string;
+      readonly companionFile: string;
+      readonly run: string;
+      readonly test: string;
+      readonly render: typeof renderDynamicPython;
+    }
+  >
+> = {
+  python: {
+    scriptFile: DYNAMIC_PYTHON_SCRIPT_FILE,
+    companionFile: DYNAMIC_PYTHON_COMPANION_FILE,
+    run: `python3 ${DYNAMIC_PYTHON_SCRIPT_FILE} output.csv`,
+    test: `python3 ${DYNAMIC_PYTHON_COMPANION_FILE}`,
+    render: renderDynamicPython,
+  },
+  r: {
+    scriptFile: DYNAMIC_R_SCRIPT_FILE,
+    companionFile: DYNAMIC_R_COMPANION_FILE,
+    run: `Rscript ${DYNAMIC_R_SCRIPT_FILE} output.csv`,
+    test: `Rscript ${DYNAMIC_R_COMPANION_FILE}`,
+    render: renderDynamicR,
+  },
+};
+
 const RENDERERS: Record<
   RandomizationCodeLanguage,
   (input: CodeRenderInput) => RenderedCode
@@ -146,7 +180,7 @@ const RENDERERS: Record<
 };
 
 const DYNAMIC_NOTE =
-  "Dynamic mode: the script recomputes the rows from the seed with a fresh implementation of the engine contract and checks 100 values of each MT19937 stream first. The repository's tests run it whenever Python is installed and compare its CSV with test_data.csv byte for byte.";
+  "Dynamic mode: the script recomputes the rows from the seed with a fresh implementation of the engine contract and checks 100 values of each MT19937 stream first. The repository's tests run it whenever the runtime is installed and compare its CSV with test_data.csv byte for byte.";
 
 const SEQUENCE_EQUIVALENCE =
   "The CSV the dynamic script writes equals test_data.csv byte for byte, in the same row order. The bytes of the script itself and any time stamps are not part of the comparison.";
@@ -183,8 +217,8 @@ function readme(
       : []),
     ...(hasDynamic
       ? [
-          `Run: python3 ${DYNAMIC_PYTHON_SCRIPT_FILE} output.csv`,
-          `Test: python3 ${DYNAMIC_PYTHON_COMPANION_FILE}`,
+          `Run: ${DYNAMIC_RENDERERS[cap.language]?.run ?? ""}`,
+          `Test: ${DYNAMIC_RENDERERS[cap.language]?.test ?? ""}`,
         ]
       : []),
     "",
@@ -256,7 +290,9 @@ export function prepareRandomizationCode(
     );
   }
   if (dynamicPlan) {
-    const rendered = renderDynamicPython({
+    const dynamic = DYNAMIC_RENDERERS[language];
+    if (!dynamic) return { allowed: false, code: "CODE_MODE_NOT_QUALIFIED" };
+    const rendered = dynamic.render({
       artifact,
       table,
       planDigest: identities.planDigest,
@@ -264,12 +300,12 @@ export function prepareRandomizationCode(
     });
     files.push(
       {
-        path: DYNAMIC_PYTHON_SCRIPT_FILE,
+        path: dynamic.scriptFile,
         role: "dynamic-script",
         content: rendered.script,
       },
       {
-        path: DYNAMIC_PYTHON_COMPANION_FILE,
+        path: dynamic.companionFile,
         role: "dynamic-companion-test",
         content: rendered.companion,
       }
@@ -344,7 +380,9 @@ export function prepareRandomizationCode(
     manifest,
     packageFilename: randomizationExportFilename(
       artifact,
-      mode === "static" ? `code-${language}` : `code-python-${mode}`,
+      mode === "static"
+        ? `code-${language}`
+        : `code-${language as "python" | "r"}-${mode}`,
       decision.metadata
     ),
     disclosure: decision.metadata,

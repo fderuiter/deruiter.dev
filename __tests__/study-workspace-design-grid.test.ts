@@ -359,6 +359,9 @@ describe("design grid operations", () => {
       protocolId: "DEV-2026-VALVE-RCT",
       studyName: "DEV-2026-VALVE-RCT",
       phase: { code: "C15602", decode: "Phase III Trial" },
+      blinding: null,
+      intents: [],
+      interventional: true,
     });
     const beforeJson = canonicalUsdmJson(start.usdm);
 
@@ -373,6 +376,9 @@ describe("design grid operations", () => {
       protocolId: "VALVE-2027-P2",
       studyName: "Next-Gen Valve Study",
       phase: { code: "C15601", decode: "Phase II Trial" },
+      blinding: null,
+      intents: [],
+      interventional: true,
     });
     const exportedRef = await exportValidatedStudyUsdm(edited.workspace);
     expect(exportedRef.status).toBe("ok");
@@ -389,6 +395,9 @@ describe("design grid operations", () => {
       protocolId: "",
       studyName: "Grid study",
       phase: null,
+      blinding: null,
+      intents: [],
+      interventional: true,
     });
     const blankEdited = run(blankStart, (w) =>
       updateStudyMetadata(w, {
@@ -401,6 +410,9 @@ describe("design grid operations", () => {
       protocolId: "BLANK-001",
       studyName: "Authored Blank Trial",
       phase: { code: "C15600", decode: "Phase I Trial" },
+      blinding: null,
+      intents: [],
+      interventional: true,
     });
     const exportedBlank = await exportValidatedStudyUsdm(blankEdited.workspace);
     expect(exportedBlank.status).toBe("ok");
@@ -412,6 +424,9 @@ describe("design grid operations", () => {
       protocolId: "",
       studyName: "Authored Blank Trial",
       phase: null,
+      blinding: null,
+      intents: [],
+      interventional: true,
     });
     expect((await exportValidatedStudyUsdm(cleared.workspace)).status).toBe(
       "ok"

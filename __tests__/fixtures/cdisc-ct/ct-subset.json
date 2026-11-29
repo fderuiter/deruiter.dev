@@ -3450,6 +3450,38 @@
         "VS": "C49622"
       }
     },
+    "C66735": {
+      "publishingSet": "SDTM",
+      "submissionValue": "TBLIND",
+      "name": "Trial Blinding Schema Response",
+      "extensible": true,
+      "terms": {
+        "DOUBLE BLIND": "C15228",
+        "OBSERVER BLIND": "C187674",
+        "OPEN LABEL": "C49659",
+        "OPEN LABEL TO TREATMENT AND DOUBLE BLIND TO IMP DOSE": "C156592",
+        "SINGLE BLIND": "C28233"
+      }
+    },
+    "C66736": {
+      "publishingSet": "SDTM",
+      "submissionValue": "TINDTP",
+      "name": "Trial Intent Type Response",
+      "extensible": true,
+      "terms": {
+        "BASIC SCIENCE": "C15714",
+        "CURE": "C49654",
+        "DEVICE FEASIBILITY": "C139174",
+        "DIAGNOSIS": "C49653",
+        "DISEASE MODIFYING": "C170629",
+        "HEALTH SERVICES RESEARCH": "C15245",
+        "MITIGATION": "C49655",
+        "PREVENTION": "C49657",
+        "SCREENING": "C71485",
+        "SUPPORTIVE CARE": "C71486",
+        "TREATMENT": "C49656"
+      }
+    },
     "C66741": {
       "publishingSet": "SDTM",
       "submissionValue": "VSTESTCD",
@@ -5226,6 +5258,15 @@
         "C188726": "Secondary Endpoint"
       }
     },
+    "C139174": {
+      "names": [
+        "device feasibility",
+        "device feasibility study"
+      ],
+      "memberOf": {
+        "C66736": "DEVICE FEASIBILITY"
+      }
+    },
     "C14165": {
       "names": [
         "normal"
@@ -5317,6 +5358,14 @@
         "C99078": "GENETIC"
       }
     },
+    "C15245": {
+      "names": [
+        "health services research"
+      ],
+      "memberOf": {
+        "C66736": "HEALTH SERVICES RESEARCH"
+      }
+    },
     "C15313": {
       "names": [
         "radiation",
@@ -5377,6 +5426,15 @@
         "C66737": "PHASE IV TRIAL"
       }
     },
+    "C156592": {
+      "names": [
+        "open label for treatment and double blind to dose",
+        "open label to treatment and double blind to imp dose"
+      ],
+      "memberOf": {
+        "C66735": "OPEN LABEL TO TREATMENT AND DOUBLE BLIND TO IMP DOSE"
+      }
+    },
     "C156604": {
       "names": [
         "sdtigver",
@@ -5398,6 +5456,15 @@
       ],
       "memberOf": {
         "C66737": "PHASE I/II TRIAL"
+      }
+    },
+    "C15714": {
+      "names": [
+        "basic research",
+        "basic science"
+      ],
+      "memberOf": {
+        "C66736": "BASIC SCIENCE"
       }
     },
     "C158128": {
@@ -5492,6 +5559,15 @@
       ],
       "memberOf": {
         "C188726": "Exploratory Endpoint"
+      }
+    },
+    "C170629": {
+      "names": [
+        "disease modifying",
+        "disease modifying treatment study"
+      ],
+      "memberOf": {
+        "C66736": "DISEASE MODIFYING"
       }
     },
     "C174266": {
@@ -5616,6 +5692,15 @@
       ],
       "memberOf": {
         "C96785": "SD"
+      }
+    },
+    "C187674": {
+      "names": [
+        "observer blind",
+        "observer blind study"
+      ],
+      "memberOf": {
+        "C66735": "OBSERVER BLIND"
       }
     },
     "C188866": {
@@ -5987,6 +6072,17 @@
       ],
       "memberOf": {
         "C66729": "INTRAMUSCULAR"
+      }
+    },
+    "C28233": {
+      "names": [
+        "single blind",
+        "single blind study",
+        "single masked",
+        "single-masked"
+      ],
+      "memberOf": {
+        "C66735": "SINGLE BLIND"
       }
     },
     "C28252": {
@@ -6680,6 +6776,65 @@
         "C66727": "WITHDRAWAL BY SUBJECT"
       }
     },
+    "C49653": {
+      "names": [
+        "diagnosis",
+        "diagnosis study"
+      ],
+      "memberOf": {
+        "C66736": "DIAGNOSIS",
+        "C66739": "DIAGNOSIS"
+      }
+    },
+    "C49654": {
+      "names": [
+        "cure",
+        "cure study"
+      ],
+      "memberOf": {
+        "C66736": "CURE"
+      }
+    },
+    "C49655": {
+      "names": [
+        "adverse effect mitigation study",
+        "mitigation"
+      ],
+      "memberOf": {
+        "C66736": "MITIGATION"
+      }
+    },
+    "C49656": {
+      "names": [
+        "therapy trial",
+        "treatment",
+        "treatment study"
+      ],
+      "memberOf": {
+        "C66736": "TREATMENT",
+        "C66739": "TREATMENT"
+      }
+    },
+    "C49657": {
+      "names": [
+        "prevention",
+        "prevention study",
+        "prophylaxis study"
+      ],
+      "memberOf": {
+        "C66736": "PREVENTION",
+        "C66739": "PREVENTION"
+      }
+    },
+    "C49659": {
+      "names": [
+        "open label",
+        "open label study"
+      ],
+      "memberOf": {
+        "C66735": "OPEN LABEL"
+      }
+    },
     "C49670": {
       "names": [
         "millimeter of mercury",
@@ -7027,6 +7182,24 @@
         "C66738": "SPONSOR",
         "C67152": "Clinical Study Sponsor",
         "C78735": "CLINICAL STUDY SPONSOR"
+      }
+    },
+    "C71485": {
+      "names": [
+        "screening",
+        "screening study"
+      ],
+      "memberOf": {
+        "C66736": "SCREENING"
+      }
+    },
+    "C71486": {
+      "names": [
+        "supportive care",
+        "supportive care study"
+      ],
+      "memberOf": {
+        "C66736": "SUPPORTIVE CARE"
       }
     },
     "C74588": {

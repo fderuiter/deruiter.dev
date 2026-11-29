@@ -15,6 +15,8 @@ import { RANDOMIZATION_RESOURCE_LIMITS } from "@/lib/randomization";
 import {
   STUDY_ARM_TYPES,
   STUDY_EPOCH_TYPES,
+  STUDY_BLINDING_SCHEMAS,
+  STUDY_INTENT_TYPES,
   STUDY_PHASE_TYPES,
   StudyDesignError,
   TAVR_DEVICE_USDM,
@@ -1418,8 +1420,44 @@ function StudyMetadataInspector({
   const [protocolId, setProtocolId] = useState(meta.protocolId);
   const [studyName, setStudyName] = useState(meta.studyName);
   const [phaseCode, setPhaseCode] = useState(meta.phase?.code ?? "");
+  const [blindingCode, setBlindingCode] = useState(meta.blinding?.code ?? "");
+  const [intentCodes, setIntentCodes] = useState<readonly string[]>(
+    meta.intents.map((term) => term.code)
+  );
   const nameFieldId = useId();
   const phaseFieldId = useId();
+  const blindingFieldId = useId();
+  const intentLegendId = useId();
+
+  const blindingOptions = useMemo(() => {
+    if (
+      meta.blinding &&
+      !STUDY_BLINDING_SCHEMAS.some((term) => term.code === meta.blinding?.code)
+    ) {
+      return [meta.blinding, ...STUDY_BLINDING_SCHEMAS];
+    }
+    return STUDY_BLINDING_SCHEMAS;
+  }, [meta.blinding]);
+
+  const intentOptions = useMemo(
+    () => [
+      ...meta.intents.filter(
+        (term) => !STUDY_INTENT_TYPES.some((known) => known.code === term.code)
+      ),
+      ...STUDY_INTENT_TYPES,
+    ],
+    [meta.intents]
+  );
+
+  const toggleIntent = (code: string, checked: boolean) => {
+    setIntentCodes((current) =>
+      checked
+        ? intentOptions
+            .map((term) => term.code)
+            .filter((known) => known === code || current.includes(known))
+        : current.filter((known) => known !== code)
+    );
+  };
 
   const phaseOptions = useMemo(() => {
     if (
@@ -1438,6 +1476,9 @@ function StudyMetadataInspector({
         protocolId,
         studyName,
         phaseCode: phaseCode || null,
+        ...(meta.interventional
+          ? { blindingCode: blindingCode || null, intentCodes }
+          : {}),
       })
     );
   };
@@ -1495,6 +1536,58 @@ function StudyMetadataInspector({
             ))}
           </select>
         </label>
+        {meta.interventional ? (
+          <>
+            <label
+              htmlFor={blindingFieldId}
+              className="flex min-w-0 flex-col gap-1 text-sm text-slate-300"
+            >
+              Masking
+              <select
+                id={blindingFieldId}
+                className={FIELD}
+                value={blindingCode}
+                onChange={(event) => setBlindingCode(event.target.value)}
+              >
+                <option value="">Not specified</option>
+                {blindingOptions.map((term) => (
+                  <option key={term.code} value={term.code}>
+                    {term.decode} ({term.code})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <fieldset
+              aria-labelledby={intentLegendId}
+              className="min-w-0 space-y-1 text-sm text-slate-300"
+            >
+              <legend id={intentLegendId}>Trial intent</legend>
+              <div className="grid min-w-0 gap-1 @sm:grid-cols-2">
+                {intentOptions.map((term) => (
+                  <label
+                    key={term.code}
+                    className="flex min-w-0 items-start gap-2 text-xs text-slate-300"
+                  >
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={intentCodes.includes(term.code)}
+                      onChange={(event) =>
+                        toggleIntent(term.code, event.target.checked)
+                      }
+                    />
+                    <span className="min-w-0">
+                      {term.decode}{" "}
+                      <span className="font-mono text-slate-400">
+                        ({term.code})
+                      </span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          </>
+        ) : null}
         <button type="submit" className={`${BUTTON} min-w-12`}>
           Save metadata
         </button>

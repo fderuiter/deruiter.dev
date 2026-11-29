@@ -161,3 +161,36 @@ export function usdmCode(id: string, term: StudyDesignTerm) {
     instanceType: "Code" as const,
   };
 }
+
+/**
+ * Masking: the Trial Blinding Schema codelist (C66735), written to the
+ * design's `blindingSchema`.
+ */
+export const STUDY_BLINDING_SCHEMAS: readonly StudyDesignTerm[] = [
+  { code: "C49659", decode: "Open Label Study" },
+  { code: "C28233", decode: "Single Blind Study" },
+  { code: "C15228", decode: "Double Blind Study" },
+  { code: "C187674", decode: "Observer Blind Study" },
+  {
+    code: "C156592",
+    decode: "Open Label to Treatment and Double Blind to IMP Dose",
+  },
+];
+
+/**
+ * Trial intent: the Trial Intent Type codelist (C66736), written to the
+ * design's `intentTypes`. A design can have more than one intent.
+ */
+export const STUDY_INTENT_TYPES: readonly StudyDesignTerm[] = [
+  { code: "C49656", decode: "Treatment Study" },
+  { code: "C49657", decode: "Prevention Study" },
+  { code: "C49653", decode: "Diagnosis Study" },
+  { code: "C71485", decode: "Screening Study" },
+  { code: "C71486", decode: "Supportive Care Study" },
+  { code: "C49654", decode: "Cure Study" },
+  { code: "C49655", decode: "Adverse Effect Mitigation Study" },
+  { code: "C170629", decode: "Disease Modifying Treatment Study" },
+  { code: "C15245", decode: "Health Services Research" },
+  { code: "C15714", decode: "Basic Science" },
+  { code: "C139174", decode: "Device Feasibility Study" },
+];

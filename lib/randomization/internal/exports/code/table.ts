@@ -118,6 +118,11 @@ export function buildCodeTable(artifact: RandomizationArtifact): CodeTable {
 const UNREPRESENTABLE =
   /\u0000|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
 
+/** Whether one value has an exact UTF-8 form that every language can hold. */
+export function isRepresentableCodeText(value: string): boolean {
+  return !UNREPRESENTABLE.test(value);
+}
+
 /** Every text value of the table and its code lists. */
 function allText(table: CodeTable): string[] {
   const text: string[] = [];

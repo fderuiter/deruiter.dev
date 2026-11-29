@@ -181,22 +181,24 @@ describe("renderers", () => {
         RANDOMIZATION_CODE_CAPABILITIES[language].modes.static.evidence
       ).toBe("syntax-only");
     }
+    // Only Python has a qualified dynamic script (#4013).
     for (const language of RANDOMIZATION_CODE_LANGUAGES) {
       const cap = RANDOMIZATION_CODE_CAPABILITIES[language];
-      expect(cap.modes.dynamic.available).toBe(false);
-      expect(cap.modes.both.available).toBe(false);
+      expect(cap.modes.dynamic.available).toBe(language === "python");
+      expect(cap.modes.both.available).toBe(language === "python");
     }
   });
 });
 
 describe("export decision", () => {
   const artifact = artifactOf(blockPlan());
-  it("refuses dynamic and both modes, unknown languages and a masked gate", () => {
+  it("refuses unqualified modes, unknown languages and a masked gate", () => {
     expect(
       decideRandomizationCodeExport({
-        language: "python",
+        language: "r",
         mode: "dynamic",
         gate: GATE,
+        request: artifact.request,
       })
     ).toEqual({ allowed: false, code: "CODE_MODE_NOT_QUALIFIED" });
     expect(
@@ -204,7 +206,7 @@ describe("export decision", () => {
         artifact,
         study: STUDY,
         gate: GATE,
-        language: "python",
+        language: "sas",
         mode: "both",
       })
     ).toEqual({ allowed: false, code: "CODE_MODE_NOT_QUALIFIED" });

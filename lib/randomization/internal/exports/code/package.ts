@@ -1,13 +1,14 @@
 /**
- * Static code export: capability metadata, the export decision, the
- * prepared script with its companions, and the deterministic ZIP package
- * (ticket #4012, RND-CODE-001 to RND-CODE-012).
+ * Code export: capability metadata, the export decision, the prepared
+ * script with its companions, and the deterministic ZIP package (ticket #4012,
+ * RND-CODE-001 to RND-CODE-012; dynamic mode from ticket #4013).
  *
- * Only STATIC mode is offered. A static script is serialization: it holds
- * the reviewed rows as literal data and doesn't replicate the engine, so
- * it never claims MT19937 parity. DYNAMIC and BOTH stay unavailable until a
- * dynamic qualification ticket supplies runtime evidence, and asking for
- * them is refused here as well as in the UI.
+ * A static script is serialization: it holds the reviewed rows as literal
+ * data and doesn't replicate the engine, so it never claims MT19937
+ * parity. A dynamic script recomputes the rows from the seed; it is offered
+ * only for languages whose dynamic script the repository executes, only
+ * for supported block plans, and only when the engine reproduces the
+ * artifact exactly. Anything else is refused here as well as in the UI.
  */
 
 import type { RandomizationArtifact } from "../../../types";
@@ -28,8 +29,16 @@ import {
   type RandomizationCodeCapability,
   type RandomizationCodeInput,
   type RandomizationCodeLanguage,
+  type RandomizationCodeMode,
   type RandomizationCodeRefusal,
 } from "./capabilities";
+import { buildDynamicBlockPlan, type DynamicBlockPlan } from "./dynamic-plan";
+import {
+  DYNAMIC_PYTHON_COMPANION_FILE,
+  DYNAMIC_PYTHON_SCRIPT_FILE,
+  RANDOMIZATION_DYNAMIC_GENERATOR_VERSION,
+  renderDynamicPython,
+} from "./dynamic-python";
 import {
   RANDOMIZATION_CODE_GENERATOR_VERSION,
   renderPython,
@@ -54,7 +63,13 @@ export const RANDOMIZATION_CODE_MANIFEST_FORMAT_ID =
 /** One file of a code package. */
 export interface RandomizationCodeFile {
   readonly path: string;
-  readonly role: "script" | "companion-test" | "test-data" | "readme";
+  readonly role:
+    | "script"
+    | "companion-test"
+    | "dynamic-script"
+    | "dynamic-companion-test"
+    | "test-data"
+    | "readme";
   readonly content: string;
 }
 
@@ -63,8 +78,20 @@ export interface RandomizationCodeManifest {
   readonly internalFormatId: typeof RANDOMIZATION_CODE_MANIFEST_FORMAT_ID;
   readonly generatorVersion: typeof RANDOMIZATION_CODE_GENERATOR_VERSION;
   readonly language: RandomizationCodeLanguage;
-  readonly mode: "static";
-  readonly staticNote: string;
+  readonly mode: RandomizationCodeMode;
+  /** Present when the package holds a static script. */
+  readonly staticNote?: string;
+  /** Present when the package holds a dynamic script (RND-CODE-009). */
+  readonly dynamic?: {
+    readonly generatorVersion: typeof RANDOMIZATION_DYNAMIC_GENERATOR_VERSION;
+    readonly note: string;
+    readonly scope: string;
+    readonly sequenceEquivalence: string;
+    readonly prngVectors: {
+      readonly allocation: readonly number[];
+      readonly identifier: readonly number[];
+    };
+  };
   readonly capability: RandomizationCodeCapability;
   readonly identities: RandomizationExportIdentities;
   readonly plan: {
@@ -94,8 +121,8 @@ export type PreparedRandomizationCode =
   | {
       readonly allowed: true;
       readonly language: RandomizationCodeLanguage;
-      readonly mode: "static";
-      /** The primary script: the preview, the clipboard and the ZIP hold these exact characters. */
+      readonly mode: RandomizationCodeMode;
+      /** The primary script, the dynamic one when there is one. The preview, the clipboard and the ZIP hold these exact characters. */
       readonly script: string;
       readonly scriptFile: string;
       readonly files: readonly RandomizationCodeFile[];
@@ -118,25 +145,61 @@ const RENDERERS: Record<
   stata: renderStata,
 };
 
+const DYNAMIC_NOTE =
+  "Dynamic mode: the script recomputes the rows from the seed with a fresh implementation of the engine contract and checks 100 values of each MT19937 stream first. The repository's tests run it whenever Python is installed and compare its CSV with test_data.csv byte for byte.";
+
+const SEQUENCE_EQUIVALENCE =
+  "The CSV the dynamic script writes equals test_data.csv byte for byte, in the same row order. The bytes of the script itself and any time stamps are not part of the comparison.";
+
 const STATIC_NOTE =
   "Static mode: the script holds the reviewed rows of this artifact as literal data. It does not re-implement the randomization engine, so it shows nothing about independent reproduction of the MT19937 sequence.";
 
-function readme(cap: RandomizationCodeCapability, rows: number): string {
+const MODE_TITLE: Record<RandomizationCodeMode, string> = {
+  static: "static",
+  dynamic: "dynamic",
+  both: "static and dynamic",
+};
+
+function readme(
+  cap: RandomizationCodeCapability,
+  mode: RandomizationCodeMode,
+  files: readonly RandomizationCodeFile[],
+  rows: number
+): string {
+  const hasStatic = mode !== "dynamic";
+  const hasDynamic = mode !== "static";
+  const names = [
+    ...files.map((file) => file.path),
+    "README.txt",
+    "manifest.json",
+  ];
   return [
-    `Randomization schedule, static ${cap.label} package`,
+    `Randomization schedule, ${MODE_TITLE[mode]} ${cap.label} package`,
     "",
-    `Files: ${cap.scriptFile}, ${cap.companionFile}, test_data.csv, manifest.json`,
+    `Files: ${names.join(", ")}`,
     `Runtime: ${cap.runtime}. Dependencies: ${cap.dependencies}.`,
-    `Run: ${cap.runCommand}`,
-    `Test: ${cap.testCommand}`,
+    ...(hasStatic
+      ? [`Run: ${cap.runCommand}`, `Test: ${cap.testCommand}`]
+      : []),
+    ...(hasDynamic
+      ? [
+          `Run: python3 ${DYNAMIC_PYTHON_SCRIPT_FILE} output.csv`,
+          `Test: python3 ${DYNAMIC_PYTHON_COMPANION_FILE}`,
+        ]
+      : []),
     "",
-    `test_data.csv holds the ${rows} reviewed rows exactly, in generated order. The`,
-    "companion test checks the row count and every column of every row.",
-    cap.modes.static.evidence === "syntax-only"
-      ? `${cap.label} was not run on this package; only its structure is tested.`
-      : `The repository's tests run this package whenever ${cap.label} is installed.`,
-    "",
-    STATIC_NOTE,
+    `test_data.csv holds the ${rows} reviewed rows exactly, in generated order.`,
+    ...(hasStatic
+      ? [
+          "The static companion test checks the row count and every column of every row.",
+          cap.modes.static.evidence === "syntax-only"
+            ? `${cap.label} was not run on this package; only its structure is tested.`
+            : `The repository's tests run this package whenever ${cap.label} is installed.`,
+          "",
+          STATIC_NOTE,
+        ]
+      : []),
+    ...(hasDynamic ? ["", DYNAMIC_NOTE, "", SEQUENCE_EQUIVALENCE] : []),
     "",
     RANDOMIZATION_EXPORT_USE_STATEMENT,
     "",
@@ -151,9 +214,14 @@ function readme(cap: RandomizationCodeCapability, rows: number): string {
 export function prepareRandomizationCode(
   input: RandomizationCodeInput
 ): PreparedRandomizationCode {
-  const decision = decideRandomizationCodeExport(input);
+  const decision = decideRandomizationCodeExport({
+    language: input.language,
+    mode: input.mode,
+    gate: input.gate,
+    request: input.artifact.request,
+  });
   if (!decision.allowed) return { allowed: false, code: decision.code };
-  const { artifact, study, language } = input;
+  const { artifact, study, language, mode } = input;
   const table = buildCodeTable(artifact);
   const text = checkCodeTableText(table);
   if (!text.representable) {
@@ -162,38 +230,83 @@ export function prepareRandomizationCode(
   if (language === "sas" && text.longestUtf8Bytes > MAX_SAS_VALUE_BYTES) {
     return { allowed: false, code: "VALUE_TOO_LONG_FOR_SAS" };
   }
+  let dynamicPlan: DynamicBlockPlan | null = null;
+  if (mode !== "static") {
+    const built = buildDynamicBlockPlan(artifact);
+    if (!built.ok) return { allowed: false, code: built.code };
+    dynamicPlan = built.plan;
+  }
   const identities = computeRandomizationExportIdentities(artifact);
-  const rendered = RENDERERS[language]({
-    artifact,
-    table,
-    planDigest: identities.planDigest,
-    longestUtf8Bytes: text.longestUtf8Bytes,
-  });
   const cap = RANDOMIZATION_CODE_CAPABILITIES[language];
-  const files: RandomizationCodeFile[] = [
-    { path: cap.scriptFile, role: "script", content: rendered.script },
-    {
-      path: cap.companionFile,
-      role: "companion-test",
-      content: rendered.companion,
-    },
-    {
-      path: "test_data.csv",
-      role: "test-data",
-      content: buildTestDataCsv(table),
-    },
-    {
-      path: "README.txt",
-      role: "readme",
-      content: readme(cap, table.rows.length),
-    },
-  ];
+  const files: RandomizationCodeFile[] = [];
+  if (mode !== "dynamic") {
+    const rendered = RENDERERS[language]({
+      artifact,
+      table,
+      planDigest: identities.planDigest,
+      longestUtf8Bytes: text.longestUtf8Bytes,
+    });
+    files.push(
+      { path: cap.scriptFile, role: "script", content: rendered.script },
+      {
+        path: cap.companionFile,
+        role: "companion-test",
+        content: rendered.companion,
+      }
+    );
+  }
+  if (dynamicPlan) {
+    const rendered = renderDynamicPython({
+      artifact,
+      table,
+      planDigest: identities.planDigest,
+      plan: dynamicPlan,
+    });
+    files.push(
+      {
+        path: DYNAMIC_PYTHON_SCRIPT_FILE,
+        role: "dynamic-script",
+        content: rendered.script,
+      },
+      {
+        path: DYNAMIC_PYTHON_COMPANION_FILE,
+        role: "dynamic-companion-test",
+        content: rendered.companion,
+      }
+    );
+  }
+  files.push({
+    path: "test_data.csv",
+    role: "test-data",
+    content: buildTestDataCsv(table),
+  });
+  files.push({
+    path: "README.txt",
+    role: "readme",
+    content: readme(cap, mode, files, table.rows.length),
+  });
+  const primary =
+    files.find((file) => file.role === "dynamic-script") ?? files[0];
   const manifest: RandomizationCodeManifest = {
     internalFormatId: RANDOMIZATION_CODE_MANIFEST_FORMAT_ID,
     generatorVersion: RANDOMIZATION_CODE_GENERATOR_VERSION,
     language,
-    mode: "static",
-    staticNote: STATIC_NOTE,
+    mode,
+    ...(mode !== "dynamic" ? { staticNote: STATIC_NOTE } : {}),
+    ...(dynamicPlan
+      ? {
+          dynamic: {
+            generatorVersion: RANDOMIZATION_DYNAMIC_GENERATOR_VERSION,
+            note: DYNAMIC_NOTE,
+            scope: cap.modes.dynamic.available ? cap.modes.dynamic.scope : "",
+            sequenceEquivalence: SEQUENCE_EQUIVALENCE,
+            prngVectors: {
+              allocation: dynamicPlan.allocationVector,
+              identifier: dynamicPlan.identifierVector,
+            },
+          },
+        }
+      : {}),
     capability: cap,
     identities,
     plan: {
@@ -224,14 +337,14 @@ export function prepareRandomizationCode(
   return {
     allowed: true,
     language,
-    mode: "static",
-    script: rendered.script,
-    scriptFile: cap.scriptFile,
+    mode,
+    script: primary.content,
+    scriptFile: primary.path,
     files,
     manifest,
     packageFilename: randomizationExportFilename(
       artifact,
-      `code-${language}`,
+      mode === "static" ? `code-${language}` : `code-python-${mode}`,
       decision.metadata
     ),
     disclosure: decision.metadata,

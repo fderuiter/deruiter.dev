@@ -167,7 +167,7 @@ describe("randomization run panel", () => {
     expect(results.violations.map((v) => v.id)).toEqual([]);
   });
 
-  it("previews, copies and packages a static script from one prepared text (#4012)", async () => {
+  it("previews, copies and packages a static or dynamic script from one prepared text (#4012, #4013)", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
@@ -185,20 +185,18 @@ describe("randomization run panel", () => {
     fireEvent.click(runArea().getByRole("button", { name: "Run" }));
     await runArea().findByRole("table");
 
-    const code = within(
-      runArea().getByRole("region", { name: "Static code export" })
-    );
+    const code = within(runArea().getByRole("region", { name: "Code export" }));
     const show = () =>
       code.getByRole("button", { name: "Show code" }) as HTMLButtonElement;
     expect(show().disabled).toBe(true);
     expect(
       code.getByText(/Scripts carry every treatment assignment/)
     ).toBeTruthy();
+    // The studio's block plan uses a random pool, so Python offers dynamic.
     expect(
-      (code.getByRole("radio", { name: /^Dynamic/ }) as HTMLInputElement)
+      (code.getByRole("radio", { name: "Dynamic" }) as HTMLInputElement)
         .disabled
-    ).toBe(true);
-    expect(code.getByText(/Dynamic scripts that recompute/)).toBeTruthy();
+    ).toBe(false);
 
     fireEvent.change(runArea().getByRole("combobox", { name: "Persona" }), {
       target: { value: "Biostatistician" },
@@ -219,9 +217,29 @@ describe("randomization run panel", () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     expect(writeText.mock.calls[0][0]).toBe(preview.textContent);
 
-    fireEvent.click(code.getByRole("radio", { name: "SAS" }));
+    fireEvent.click(code.getByRole("radio", { name: "Dynamic" }));
     expect(
       code.queryByLabelText("randomization_schedule.py preview")
+    ).toBeNull();
+    fireEvent.click(show());
+    const dynamic = await code.findByLabelText(
+      "randomization_schedule_dynamic.py preview"
+    );
+    expect(dynamic.textContent).toContain("class MT19937");
+    expect(dynamic.textContent).not.toContain("ROWS = (");
+
+    // SAS has no dynamic script, so the mode falls back to static.
+    fireEvent.click(code.getByRole("radio", { name: "SAS" }));
+    expect(
+      (code.getByRole("radio", { name: /^Dynamic/ }) as HTMLInputElement)
+        .disabled
+    ).toBe(true);
+    expect(
+      code.getAllByText(/A dynamic script for this language is not qualified/)
+        .length
+    ).toBeGreaterThan(0);
+    expect(
+      code.queryByLabelText("randomization_schedule_dynamic.py preview")
     ).toBeNull();
     expect(code.getByText(/Syntax only/)).toBeTruthy();
     fireEvent.click(

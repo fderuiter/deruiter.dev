@@ -260,6 +260,8 @@ export {
   RANDOMIZATION_CODE_CAPABILITIES,
   RANDOMIZATION_CODE_LANGUAGES,
   RANDOMIZATION_CODE_MODES,
+  RANDOMIZATION_DYNAMIC_PLAN_ISSUE_TEXT,
+  checkDynamicPlanSupport,
   decideRandomizationCodeExport,
 } from "./internal/exports/code/capabilities";
 export type {
@@ -268,7 +270,9 @@ export type {
   RandomizationCodeInput,
   RandomizationCodeLanguage,
   RandomizationCodeMode,
+  RandomizationCodeModeStatus,
   RandomizationCodeRefusal,
+  RandomizationDynamicPlanIssue,
 } from "./internal/exports/code/capabilities";
 export {
   RANDOMIZATION_METHODOLOGY_VERSION,

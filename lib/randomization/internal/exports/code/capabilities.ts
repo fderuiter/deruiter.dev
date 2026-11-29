@@ -1,10 +1,12 @@
 /**
- * Capability metadata and the export decision for static code export
- * (ticket #4012, RND-CODE-001, step 5). Kept apart from the renderers so
- * the work area can show what each language and mode supports, and why a
- * choice is unavailable, without loading the generators.
+ * Capability metadata and the export decision for code export (ticket #4012,
+ * RND-CODE-001, step 5; dynamic mode from ticket #4013, RND-CODE-003,
+ * RND-CODE-004). Kept apart from the renderers so the work
+ * area can show what each language and mode supports, and why a choice is
+ * unavailable, without loading the generators.
  */
 
+import type { RandomizationRequest } from "../../../types";
 import {
   decideRandomizationExport,
   type RandomizationDisclosureMetadata,
@@ -29,7 +31,7 @@ export const RANDOMIZATION_CODE_LANGUAGES = [
 export type RandomizationCodeLanguage =
   (typeof RANDOMIZATION_CODE_LANGUAGES)[number];
 
-/** The generation modes, of which only static is qualified. */
+/** The generation modes. Dynamic and both are qualified per language. */
 export const RANDOMIZATION_CODE_MODES = ["static", "dynamic", "both"] as const;
 
 /** One generation mode. */
@@ -46,6 +48,19 @@ export const MAX_SAS_VALUE_BYTES = 32_767;
  */
 export type RandomizationCodeEvidence =
   "executed-when-runtime-present" | "syntax-only";
+
+/**
+ * Whether a dynamic or combined mode is offered for a language. An offered
+ * mode still applies only to plans that pass `checkDynamicPlanSupport`, and
+ * only when the engine reproduces the artifact exactly.
+ */
+export type RandomizationCodeModeStatus =
+  | {
+      readonly available: true;
+      readonly evidence: RandomizationCodeEvidence;
+      readonly scope: string;
+    }
+  | { readonly available: false; readonly reason: string };
 
 /** Capability metadata for one language (RND-CODE-001, step 5). */
 export interface RandomizationCodeCapability {
@@ -64,27 +79,34 @@ export interface RandomizationCodeCapability {
       readonly evidence: RandomizationCodeEvidence;
       readonly scope: string;
     };
-    readonly dynamic: { readonly available: false; readonly reason: string };
-    readonly both: { readonly available: false; readonly reason: string };
+    readonly dynamic: RandomizationCodeModeStatus;
+    readonly both: RandomizationCodeModeStatus;
   };
   readonly limitations: readonly string[];
 }
 
 const DYNAMIC_REASON =
-  "Dynamic scripts that recompute the schedule are not qualified yet: no runtime evidence shows they reproduce the engine.";
+  "A dynamic script for this language is not qualified: no runtime evidence shows it reproduces the engine.";
 const BOTH_REASON =
-  "A static and dynamic bundle needs a qualified dynamic script, which doesn't exist yet.";
+  "A static and dynamic package needs a qualified dynamic script for this language.";
 const STATIC_SCOPE =
   "Every valid generated artifact, block or minimization, as literal rows.";
+const DYNAMIC_SCOPE =
+  "Permuted-block plans with a random-pool default rule, no site or intersection overrides, no usage limits, and manual or proportional caps, when the engine reproduces the artifact exactly.";
+const BOTH_SCOPE = `The static script and the dynamic script together. ${DYNAMIC_SCOPE}`;
 
 function capability(
   language: RandomizationCodeLanguage,
   details: Omit<
     RandomizationCodeCapability,
     "language" | "modes" | "scriptFile" | "companionFile"
-  > & { readonly evidence: RandomizationCodeEvidence }
+  > & {
+    readonly evidence: RandomizationCodeEvidence;
+    /** Set when the repository executes this language's dynamic script. */
+    readonly dynamicEvidence?: RandomizationCodeEvidence;
+  }
 ): RandomizationCodeCapability {
-  const { evidence, ...rest } = details;
+  const { evidence, dynamicEvidence, ...rest } = details;
   return Object.freeze({
     language,
     ...rest,
@@ -92,8 +114,20 @@ function capability(
     companionFile: `test_randomization.${details.extension}`,
     modes: {
       static: { available: true as const, evidence, scope: STATIC_SCOPE },
-      dynamic: { available: false as const, reason: DYNAMIC_REASON },
-      both: { available: false as const, reason: BOTH_REASON },
+      dynamic: dynamicEvidence
+        ? {
+            available: true as const,
+            evidence: dynamicEvidence,
+            scope: DYNAMIC_SCOPE,
+          }
+        : { available: false as const, reason: DYNAMIC_REASON },
+      both: dynamicEvidence
+        ? {
+            available: true as const,
+            evidence: dynamicEvidence,
+            scope: BOTH_SCOPE,
+          }
+        : { available: false as const, reason: BOTH_REASON },
     },
   });
 }
@@ -110,6 +144,7 @@ export const RANDOMIZATION_CODE_CAPABILITIES: Readonly<
     runCommand: "python3 randomization_schedule.py output.csv",
     testCommand: "python3 test_randomization.py",
     evidence: "executed-when-runtime-present",
+    dynamicEvidence: "executed-when-runtime-present",
     limitations: [],
   }),
   r: capability("r", {
@@ -157,6 +192,8 @@ export type RandomizationCodeRefusal =
   | RandomizationExportRefusal
   | "UNKNOWN_CODE_LANGUAGE"
   | "CODE_MODE_NOT_QUALIFIED"
+  | "DYNAMIC_PLAN_UNSUPPORTED"
+  | "ARTIFACT_NOT_REPRODUCIBLE"
   | "UNREPRESENTABLE_TEXT"
   | "VALUE_TOO_LONG_FOR_SAS";
 
@@ -166,15 +203,70 @@ export interface RandomizationCodeInput extends RandomizationExportInput {
   readonly mode: RandomizationCodeMode;
 }
 
+/** Why a plan can't have a dynamic script (RND-CODE-003, RND-CODE-004). */
+export type RandomizationDynamicPlanIssue =
+  | "METHOD_NOT_BLOCK"
+  | "MARGINAL_CAPS"
+  | "FIXED_SEQUENCE_RULE"
+  | "SOFT_USAGE_LIMITS"
+  | "SITE_OVERRIDES"
+  | "INTERSECTION_OVERRIDES";
+
+/** Plain-language reasons for each dynamic plan issue. */
+export const RANDOMIZATION_DYNAMIC_PLAN_ISSUE_TEXT: Readonly<
+  Record<RandomizationDynamicPlanIssue, string>
+> = Object.freeze({
+  METHOD_NOT_BLOCK: "Minimization plans are exported as static scripts only.",
+  MARGINAL_CAPS:
+    "Marginal (factor-level) caps have no dynamic script; use manual or proportional caps.",
+  FIXED_SEQUENCE_RULE:
+    "A fixed block-size sequence has no dynamic script; use a random pool.",
+  SOFT_USAGE_LIMITS: "Block-size usage limits have no dynamic script.",
+  SITE_OVERRIDES: "Site block-size overrides have no dynamic script.",
+  INTERSECTION_OVERRIDES:
+    "Stratum block-size overrides have no dynamic script.",
+});
+
+/**
+ * The plan shapes a dynamic script supports (RND-CODE-003): a BLOCK plan
+ * with manual or proportional caps whose default rule is a random pool,
+ * with no usage limits and no site or intersection overrides. Returns
+ * every issue, in a fixed order, or an empty list when supported.
+ * Minimization is never supported (RND-CODE-004).
+ */
+export function checkDynamicPlanSupport(
+  request: RandomizationRequest
+): readonly RandomizationDynamicPlanIssue[] {
+  if (request.method !== "BLOCK") return ["METHOD_NOT_BLOCK"];
+  const issues: RandomizationDynamicPlanIssue[] = [];
+  const settings = request.blockSettings;
+  if (request.caps.strategy === "marginal") issues.push("MARGINAL_CAPS");
+  if (settings.defaultRule.mode !== "random-pool") {
+    issues.push("FIXED_SEQUENCE_RULE");
+  }
+  if ((settings.defaultRule.softUsageLimits ?? []).length > 0) {
+    issues.push("SOFT_USAGE_LIMITS");
+  }
+  if ((settings.siteOverrides ?? []).length > 0) issues.push("SITE_OVERRIDES");
+  if ((settings.intersectionOverrides ?? []).length > 0) {
+    issues.push("INTERSECTION_OVERRIDES");
+  }
+  return issues;
+}
+
 /**
  * The single decision for a code export, before anything is generated: a
- * known language, the static mode, and the export gate for executable
- * code (full disclosure, its acknowledgement and the use notice).
+ * known language, a mode qualified for it, for a dynamic or combined mode
+ * a supported plan, and the export gate for executable code (full
+ * disclosure, its acknowledgement and the use notice). A dynamic or
+ * combined mode is refused when no plan is given, so no caller can skip
+ * the plan check.
  */
 export function decideRandomizationCodeExport(input: {
   readonly language: string;
   readonly mode: string;
   readonly gate: RandomizationExportInput["gate"];
+  readonly request?: RandomizationRequest;
 }):
   | {
       readonly allowed: true;
@@ -189,7 +281,19 @@ export function decideRandomizationCodeExport(input: {
     return { allowed: false, code: "UNKNOWN_CODE_LANGUAGE" };
   }
   if (input.mode !== "static") {
-    return { allowed: false, code: "CODE_MODE_NOT_QUALIFIED" };
+    if (input.mode !== "dynamic" && input.mode !== "both") {
+      return { allowed: false, code: "CODE_MODE_NOT_QUALIFIED" };
+    }
+    const cap =
+      RANDOMIZATION_CODE_CAPABILITIES[
+        input.language as RandomizationCodeLanguage
+      ];
+    if (!cap.modes[input.mode].available) {
+      return { allowed: false, code: "CODE_MODE_NOT_QUALIFIED" };
+    }
+    if (!input.request || checkDynamicPlanSupport(input.request).length > 0) {
+      return { allowed: false, code: "DYNAMIC_PLAN_UNSUPPORTED" };
+    }
   }
   return decideRandomizationExport({ kind: "executable-code", ...input.gate });
 }

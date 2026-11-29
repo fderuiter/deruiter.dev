@@ -1,6 +1,6 @@
 /**
  * Lazy entry point for static R, Python, SAS and Stata code export
- * (#4012) and the dynamic Python block script (#4013). The work area loads it with a dynamic `import()`, so the
+ * (#4012) and the dynamic Python and R block scripts (#4013). The work area loads it with a dynamic `import()`, so the
  * renderers and JSZip stay out of the Studio's first bundle; the package
  * index does not re-export it for the same reason.
  */
@@ -40,3 +40,7 @@ export {
   DYNAMIC_PYTHON_SCRIPT_FILE,
   RANDOMIZATION_DYNAMIC_GENERATOR_VERSION,
 } from "./internal/exports/code/dynamic-python";
+export {
+  DYNAMIC_R_COMPANION_FILE,
+  DYNAMIC_R_SCRIPT_FILE,
+} from "./internal/exports/code/dynamic-r";

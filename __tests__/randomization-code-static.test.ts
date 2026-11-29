@@ -181,11 +181,12 @@ describe("renderers", () => {
         RANDOMIZATION_CODE_CAPABILITIES[language].modes.static.evidence
       ).toBe("syntax-only");
     }
-    // Only Python has a qualified dynamic script (#4013).
+    // Only Python and R have a qualified dynamic script (#4013).
     for (const language of RANDOMIZATION_CODE_LANGUAGES) {
       const cap = RANDOMIZATION_CODE_CAPABILITIES[language];
-      expect(cap.modes.dynamic.available).toBe(language === "python");
-      expect(cap.modes.both.available).toBe(language === "python");
+      const qualified = language === "python" || language === "r";
+      expect(cap.modes.dynamic.available).toBe(qualified);
+      expect(cap.modes.both.available).toBe(qualified);
     }
   });
 });
@@ -195,7 +196,7 @@ describe("export decision", () => {
   it("refuses unqualified modes, unknown languages and a masked gate", () => {
     expect(
       decideRandomizationCodeExport({
-        language: "r",
+        language: "stata",
         mode: "dynamic",
         gate: GATE,
         request: artifact.request,

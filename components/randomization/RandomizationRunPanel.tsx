@@ -1,16 +1,18 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   DEFAULT_DISPLAY_PROFILE,
   buildImmutableArtifact,
-  computePlanDigest,
-  decideRandomizationExport,
-  presentAllocationRows,
+  decideRandomizationDataExport,
+  prepareRandomizationExport,
   reduceAllocationRatios,
   resolvePresentation,
   type AllocationRow,
   type DisplayProfile,
+  type RandomizationArtifact,
+  type RandomizationDataExportKind,
+  type RandomizationExportGate,
   type RandomizationRequest,
 } from "@/lib/randomization";
 import { downloadFile } from "@/lib/download";
@@ -44,17 +46,13 @@ function revisionNumber(id: string): number {
   return Number.isSafeInteger(n) ? n : 0;
 }
 
-function csvCell(value: string | number | null): string {
-  const text = value === null ? "" : String(value);
-  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
-
 /**
  * Run, cancel and review one ready randomization request (#4006). Run
  * freezes the request as it is at that moment; any later edit marks the
  * result stale instead of changing it. Results are shown through the
- * disclosure policy (#4005), masked by default, and the CSV export goes
- * through the single export gate with the study metadata in its header.
+ * disclosure policy (#4005), masked by default. The CSV, JSON interchange
+ * and validation manifest are serialized from one immutable artifact per
+ * run (#4010), each through the single export gate.
  */
 export function RandomizationRunPanel({
   request,
@@ -101,6 +99,12 @@ export function RandomizationRunPanel({
   const [activePlanId, setActivePlanId] = useState<string | null>(
     request?.id ?? null
   );
+  // One artifact per completed run, so every export names the same
+  // generation time and digests, and repeat downloads are identical.
+  const artifactCache = useRef<{
+    readonly operationId: number;
+    readonly artifact: RandomizationArtifact;
+  } | null>(null);
 
   if ((request?.id ?? null) !== activePlanId) {
     setActivePlanId(request?.id ?? null);
@@ -152,20 +156,21 @@ export function RandomizationRunPanel({
   };
 
   const disclosureMode = presentation.maskTreatment ? "masked" : "full";
-  const csvExportDecision = decideRandomizationExport({
-    kind: "csv",
+  const gate: RandomizationExportGate = {
     lifecycle,
     disclosure: disclosureMode,
     fullDisclosureAcknowledged,
     useNoticeAcknowledged: acknowledged,
-  });
-  const artifactExportDecision = decideRandomizationExport({
-    kind: "allocation-json",
-    lifecycle,
-    disclosure: disclosureMode,
-    fullDisclosureAcknowledged,
-    useNoticeAcknowledged: acknowledged,
-  });
+  };
+  const csvExportDecision = decideRandomizationDataExport("csv", gate);
+  const artifactExportDecision = decideRandomizationDataExport(
+    "allocation-json",
+    gate
+  );
+  const manifestExportDecision = decideRandomizationDataExport(
+    "validation-manifest",
+    gate
+  );
 
   const collectAllRows = async (rowCount: number): Promise<AllocationRow[]> => {
     const rows: AllocationRow[] = [];
@@ -176,55 +181,38 @@ export function RandomizationRunPanel({
     return rows;
   };
 
-  const downloadCsv = async () => {
-    if (!summary || !frozen || !csvExportDecision.allowed) return;
-    const rows = await collectAllRows(summary.rowCount);
-    const shown = presentAllocationRows(rows, presentation);
-    const header = [
-      `# Protocol ID: ${metadata.protocolId || "not stated"}`,
-      `# Study name: ${metadata.studyName || "not stated"}`,
-      `# Phase: ${metadata.phase || "not stated"}`,
-      `# Plan: ${frozen.name} (${frozen.id})`,
-      `# Seed: ${frozen.seed.value} (${frozen.seed.source})`,
-      `# Plan digest: ${computePlanDigest(frozen)}`,
-      `# Content digest: ${summary.contentDigest}`,
-      `# Disclosure: ${csvExportDecision.metadata.label}, policy ${csvExportDecision.metadata.disclosurePolicyVersion}`,
-    ];
-    const lines = [
-      ...header,
-      "sequence,subject_id,site_id,stratum_key,arm_code",
-      ...shown.map((row) =>
-        [row.sequence, row.subjectId, row.siteId, row.stratumKey, row.armCode]
-          .map(csvCell)
-          .join(",")
-      ),
-    ];
-    downloadFile(lines.join("\n"), `${frozen.id}-schedule.csv`, {
-      mimeType: "text/csv",
+  const artifactFor = async (
+    run: RandomizationRequest,
+    rowCount: number
+  ): Promise<RandomizationArtifact | null> => {
+    const operationId = state.identity?.operationId ?? 0;
+    const cached = artifactCache.current;
+    if (cached && cached.operationId === operationId) return cached.artifact;
+    const reduced = reduceAllocationRatios(run.arms);
+    if (!reduced.ok) return null;
+    const artifact = buildImmutableArtifact({
+      request: run,
+      reducedRatios: reduced.ratios,
+      rows: await collectAllRows(rowCount),
     });
+    artifactCache.current = { operationId, artifact };
+    return artifact;
   };
 
-  const downloadArtifactJson = async () => {
-    if (!summary || !frozen || !artifactExportDecision.allowed) return;
-    const reduced = reduceAllocationRatios(frozen.arms);
-    if (!reduced.ok) return;
-    const rows = await collectAllRows(summary.rowCount);
-    const artifact = buildImmutableArtifact({
-      request: frozen,
-      reducedRatios: reduced.ratios,
-      rows,
+  const download = async (kind: RandomizationDataExportKind) => {
+    if (!summary || !frozen) return;
+    const artifact = await artifactFor(frozen, summary.rowCount);
+    if (!artifact) return;
+    const prepared = prepareRandomizationExport(kind, {
+      artifact,
+      study: metadata,
+      gate,
     });
-    const payload = {
-      ...artifact,
-      disclosure: artifactExportDecision.metadata,
-    };
-    downloadFile(
-      JSON.stringify(payload, null, 2),
-      `${frozen.id}-artifact.json`,
-      {
-        mimeType: "application/json",
-      }
-    );
+    if (!prepared.allowed) return;
+    downloadFile(prepared.content, prepared.filename, {
+      mimeType: prepared.mimeType,
+    });
+    announce(`Downloaded ${prepared.filename}.`);
   };
 
   const exportNotice = !csvExportDecision.allowed
@@ -317,7 +305,7 @@ export function RandomizationRunPanel({
                 type="button"
                 className={`${BUTTON} min-w-12`}
                 disabled={!csvExportDecision.allowed}
-                onClick={() => void downloadCsv()}
+                onClick={() => void download("csv")}
               >
                 Download CSV
               </button>
@@ -325,14 +313,23 @@ export function RandomizationRunPanel({
                 type="button"
                 className={`${BUTTON} min-w-12`}
                 disabled={!artifactExportDecision.allowed}
-                onClick={() => void downloadArtifactJson()}
+                onClick={() => void download("allocation-json")}
               >
                 Download artifact JSON
+              </button>
+              <button
+                type="button"
+                className={`${BUTTON} min-w-12`}
+                disabled={!manifestExportDecision.allowed}
+                onClick={() => void download("validation-manifest")}
+              >
+                Download validation manifest
               </button>
             </div>
             <p className="text-sm text-slate-400">
               The full schedule: all {summary.rowCount} rows in generated order.
-              Filters and sorting above don&apos;t apply to it.
+              Filters and sorting above don&apos;t apply to it. A masked file
+              leaves out treatment, block sizes and the seed.
             </p>
             {exportNotice && (
               <p className="text-sm text-slate-400">{exportNotice}</p>

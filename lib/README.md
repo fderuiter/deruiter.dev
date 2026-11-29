@@ -21,6 +21,8 @@ lib/
 
 `lib/crf/` has the same shape as `lib/study-data/`: `index.ts`, `types.ts` and `presets.ts` are its public files, and the implementation lives in `lib/crf/internal/`. Two more root files, `export-pdf.ts` and `export-docx.ts`, are lazy entry points: the studio loads them with a dynamic `import()` so their document libraries stay out of the route's first bundle, and the index does not re-export them (#2927).
 
+`lib/randomization/` follows the same pattern: `export-documents.ts` is a lazy entry point for the workbook and PDF report, so JSZip and jsPDF load only when someone asks for one of those files (#4011).
+
 `lib/clinical-standards/` holds what CRF Studio and the study-data pipeline share: the standards profile, the USDM v4 types, schema and schedule, and both controlled-terminology subsets. `lib/crf/` and `lib/study-data/` each import it and never import each other (#2927).
 
 `lib/study-workspace/` holds a USDM study open for work: the original document, the study version and design chosen for work, and immutable revisions (epic #3071). It also holds the two device reference studies that complement DEMO-301: the single-arm TAVR study (`TAVR_DEVICE_USDM`) and the randomised TAVR versus SAVR trial analysed by win ratio (`TAVR_SAVR_USDM`). It is the domain module of Clinical Study Studio ([ADR 0074](../adr/0074-clinical-study-studio-design-views.md)): the design, schedule, narrative and analysis-intent screens are views of it, documented in [`lib/study-workspace/README.md`](study-workspace/README.md). It depends on `lib/clinical-standards` only.

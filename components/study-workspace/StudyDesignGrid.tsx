@@ -1578,7 +1578,7 @@ function StudyMetadataInspector({
                     />
                     <span className="min-w-0">
                       {term.decode}{" "}
-                      <span className="font-mono text-slate-500">
+                      <span className="font-mono text-slate-400">
                         ({term.code})
                       </span>
                     </span>

@@ -1689,15 +1689,17 @@ export function deriveSubjectDomains(
         AGEU: "YEARS",
         SEX: record.SEX,
         RACE: record.RACE,
-        // A subject is left unrandomized only when screening fails (#2802).
-        // A randomized subject has no actual arm when never dosed, or when
-        // dosed with a treatment no arm plans (#2813).
+        // A subject is left unrandomized when screening fails (#2802), or,
+        // with an opted-in plan, when it has no slot left for an eligible
+        // subject (#4015), who is NOT ASSIGNED. A randomized subject has no
+        // actual arm when never dosed, or when dosed with a treatment no arm
+        // plans (#2813).
         ARMCD: rand?.ARMCD ?? null,
         ARM: rand?.ARM ?? null,
         ACTARMCD: actual.arm?.armCode ?? null,
         ACTARM: actual.arm?.name ?? null,
         ARMNRS: !rand
-          ? ex
+          ? ex || record.SCREENFL === "PASS"
             ? "NOT ASSIGNED"
             : "SCREEN FAILURE"
           : !ex

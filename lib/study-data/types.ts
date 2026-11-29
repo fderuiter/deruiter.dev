@@ -7,6 +7,12 @@
  * table shape below, so each serialiser reads one structure.
  */
 
+import type {
+  ProfileAssignmentOutcome,
+  RandomizationRequest,
+  StudyProvenanceRef,
+} from "@/lib/randomization";
+
 /** A standard whose version the pipeline pins and declares. */
 export type StandardId =
   | "USDM"
@@ -493,6 +499,96 @@ export interface PipelineOptions {
    * or empty, the run is exactly the generated study.
    */
   readonly scenarios?: readonly ScenarioId[];
+  /**
+   * Opt-in allocation by the Clinical Study Studio randomization engine
+   * (#4015). Omitted, every subject keeps the legacy keyed allocation and
+   * the run is byte for byte what it was.
+   */
+  readonly allocation?: StudyDataAllocationOptIn;
+}
+
+/** How a plan factor maps onto one of the study's stratification factors. */
+export interface StudyDataStratumMapping {
+  /** The plan factor id. */
+  readonly factorId: string;
+  /** Study level (as RAND records it) to plan level id, one per level. */
+  readonly levels: Readonly<Record<string, string>>;
+}
+
+/**
+ * Asks the pipeline to allocate eligible subjects with a randomization
+ * plan instead of the legacy keyed draws. Every mapping must be complete:
+ * every synthetic site, every stratification factor and level, and every
+ * arm in both directions. An incomplete mapping is refused before anything
+ * is generated.
+ */
+export interface StudyDataAllocationOptIn {
+  readonly kind: "profile-allocation";
+  readonly version: 1;
+  /** A BLOCK or MINIMIZATION plan from `lib/randomization`. */
+  readonly plan: RandomizationRequest;
+  /** Synthetic SITEID (see `describeAllocationSeam`) to plan site id. */
+  readonly siteMap: Readonly<Record<string, string>>;
+  /** ADSL stratum variable, for example `STRAT1R`, to its plan factor. */
+  readonly strataMap: Readonly<Record<string, StudyDataStratumMapping>>;
+  /** Plan arm id to USDM arm id. */
+  readonly armMap: Readonly<Record<string, string>>;
+}
+
+/** What a caller needs to build a `StudyDataAllocationOptIn` for a study. */
+export interface StudyDataAllocationSeam {
+  /** The synthetic site ids subjects enroll at, in order. */
+  readonly siteIds: readonly string[];
+  /** The study's stratification factors and levels. */
+  readonly strata: readonly StratificationFactorDefinition[];
+  /** The study's arms. */
+  readonly arms: readonly {
+    readonly id: string;
+    readonly armCode: string;
+    readonly name: string;
+  }[];
+}
+
+/** One eligible subject's allocation outcome, in randomization order. */
+export interface StudyDataAllocationOutcome {
+  readonly usubjid: string;
+  /** The synthetic SITEID the subject enrolled at. */
+  readonly siteId: string;
+  /** `assigned`, or `cap-exhausted` when the plan had no slot left. */
+  readonly status: Extract<
+    ProfileAssignmentOutcome["status"],
+    "assigned" | "cap-exhausted"
+  >;
+  /** Set when assigned. */
+  readonly allocationId?: string;
+  /** Set when assigned. */
+  readonly slotIndex?: number;
+  /** The USDM arm code recorded in RAND, when assigned. */
+  readonly armCode?: string;
+  /** The plan's structural stratum key. */
+  readonly stratumKey: string;
+}
+
+/** Evidence of an opt-in allocation, recorded on the run manifest. */
+export interface StudyDataAllocationEvidence {
+  readonly kind: "profile-allocation";
+  readonly version: 1;
+  readonly planId: string;
+  readonly method: RandomizationRequest["method"];
+  readonly algorithmId: RandomizationRequest["algorithmId"];
+  /** SHA-256 of the plan as submitted (`computePlanDigest`). */
+  readonly planDigest: string;
+  /** The plan's allocation seed, separate from the simulation seed. */
+  readonly allocationSeed: string;
+  /** The pipeline's simulation seed, `PipelineOptions.seed`. */
+  readonly simulationSeed: number;
+  /** The study, version, design and revision the plan was made from. */
+  readonly provenance: StudyProvenanceRef;
+  readonly assigned: number;
+  readonly capExhausted: number;
+  /** Screen failures, who consume no slot. */
+  readonly screenFailures: number;
+  readonly outcomes: readonly StudyDataAllocationOutcome[];
 }
 
 /** Severity of a conformance finding. */
@@ -575,6 +671,8 @@ export interface RunManifest {
   readonly outputs: readonly ManifestEntry[];
   /** The scenarios applied, present only when the run asked for some. */
   readonly scenarios?: readonly AppliedScenario[];
+  /** Opt-in allocation evidence, present only when the run asked for it. */
+  readonly allocation?: StudyDataAllocationEvidence;
 }
 
 /** The result of one pipeline run. */

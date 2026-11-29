@@ -4,6 +4,7 @@ import { AE_DICTIONARY, HISTORY_DICTIONARY } from "../sdtm/ae-dictionary";
 import { CM_DICTIONARY } from "../sdtm/cm-dictionary";
 import { criterionTestCode } from "../sdtm/trial-design";
 import { QUESTIONNAIRE_SCORES } from "./questionnaires";
+import { SYNTHETIC_SITES, type ProfileAllocator } from "./profile-allocation";
 import type {
   CellValue,
   Dataset,
@@ -236,10 +237,7 @@ const RACES = [
  * DEMO-301, numbered from 101 and alternating between the United States and
  * Canada.
  */
-const SITES = Array.from({ length: 8 }, (_, index) => ({
-  siteId: String(101 + index),
-  country: index % 2 === 0 ? "USA" : "CAN",
-}));
+const SITES = SYNTHETIC_SITES;
 
 function draw(
   seed: number,
@@ -703,10 +701,15 @@ function permutedBlocks(
  * only randomized people have RAND and EX records. Every stochastic choice is
  * keyed by study, seed, subject, domain and field, so extending a run preserves
  * all previously generated subjects byte for byte.
+ *
+ * With an `allocator` (#4015), eligible subjects get their arm from the
+ * opted-in randomization plan instead; screen failures never reach it, and
+ * an eligible subject the plan has no slot for is recorded as not enrolled.
  */
 export function generateCollectedData(
   definition: StudyDefinition,
-  options: PipelineOptions
+  options: PipelineOptions,
+  allocator: ProfileAllocator | null = null
 ): readonly Dataset[] {
   const { studyId, design } = definition;
   if (design.arms.length === 0 || design.visits.length === 0) {
@@ -815,7 +818,7 @@ export function generateCollectedData(
     const baselineDate = addDays(BASE_DATE, (number - 1) * 2);
     const consentDate = addDays(baselineDate, offset(firstDay) - 3);
     const screenFailure = pick("DM", "screen-failure") < 0.09;
-    const randomized = !screenFailure;
+    const eligible = !screenFailure;
     // A screen failure did not meet one protocol criterion, sometimes two.
     // These draws are keyed to IE, so no other domain's draws move.
     const criteria = design.eligibilityCriteria;
@@ -847,7 +850,7 @@ export function generateCollectedData(
     );
     // The stratum is recorded at randomisation. The protocol gives no
     // prevalence for the levels, so each is equally likely.
-    const stratum = randomized
+    const stratum = eligible
       ? strata.map(
           (factor) =>
             factor.levels[
@@ -858,11 +861,26 @@ export function generateCollectedData(
             ]
         )
       : [];
-    const armIndex = !randomized
-      ? -1
-      : allocate
+    // Keyed draws don't depend on call order, so reading the site before
+    // allocation leaves every legacy run unchanged.
+    const site = SITES[Math.floor(pick("DM", "site") * SITES.length)];
+    let armIndex = -1;
+    if (allocator) {
+      if (eligible) {
+        const allocated = allocator.assign(subject, site.siteId, stratum);
+        if (allocated.status === "assigned") armIndex = allocated.armIndex;
+      } else {
+        allocator.screenFailure();
+      }
+    } else if (eligible) {
+      armIndex = allocate
         ? allocate(stratum)
         : Math.floor(pick("RAND", "arm") * design.arms.length);
+    }
+    // Only an opted-in plan with no slot left leaves an eligible subject
+    // unrandomized; without one, eligible and randomized are the same.
+    const randomized = armIndex >= 0;
+    const notEnrolled = eligible && !randomized;
     const arm = randomized ? design.arms[armIndex] : null;
     const stopsEarly =
       randomized && lastDay > 2 && pick("DS", "early-stop") < 0.11;
@@ -895,7 +913,6 @@ export function generateCollectedData(
       ? 76 + Math.floor(pick("IE", "age") * 7)
       : 25 + Math.floor(pick("DM", "age") * 51);
     const sex = pick("DM", "sex") < 0.5 ? "F" : "M";
-    const site = SITES[Math.floor(pick("DM", "site") * SITES.length)];
     const raceDraw = pick("DM", "race");
     const race = RACES.find(({ upTo }) => raceDraw < upTo)!.value;
     rows.DM.push({
@@ -947,7 +964,7 @@ export function generateCollectedData(
       });
     }
 
-    const finalDate = screenFailure
+    const finalDate = !randomized
       ? addDays(baselineDate, offset(firstDay))
       : stopDate;
     rows.DS.push({
@@ -956,11 +973,13 @@ export function generateCollectedData(
       DSSTDTC: finalDate,
       DSDECOD: screenFailure
         ? "SCREEN FAILURE"
-        : deathDate !== null
-          ? "DEATH"
-          : discontinued
-            ? "ADVERSE EVENT"
-            : "COMPLETED",
+        : notEnrolled
+          ? "MET ELIGIBILITY CRITERIA BUT NOT ENROLLED"
+          : deathDate !== null
+            ? "DEATH"
+            : discontinued
+              ? "ADVERSE EVENT"
+              : "COMPLETED",
       DSSCAT: "DISPOSITION EVENT",
     });
 
@@ -978,7 +997,7 @@ export function generateCollectedData(
     const baselineLdiam = 24 + pick("TR", "baseline-ldiam") * 28;
     let screeningDate = addDays(baselineDate, offset(firstDay));
     for (const visit of design.visits) {
-      if (screenFailure && visit.targetDay > 0) continue;
+      if (!randomized && visit.targetDay > 0) continue;
       const visitKey = visit.id;
       const missed =
         randomized &&

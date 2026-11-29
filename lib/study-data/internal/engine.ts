@@ -13,6 +13,7 @@ import type {
 } from "../types";
 import { generateCollectedData } from "./synth/generate-collected-data";
 import { applyScenarios } from "./synth/scenarios";
+import { openProfileAllocator } from "./synth/profile-allocation";
 import { deriveTrialDesign } from "./sdtm/trial-design";
 import {
   deriveSubjectDomains,
@@ -85,7 +86,12 @@ export function runPipeline(
   options: PipelineOptions
 ): PipelineRun {
   assertValidInputs(definition, options);
-  const generated = generateCollectedData(definition, options);
+  // Opened before any subject is generated, so an incomplete mapping or an
+  // invalid plan fails the run up front (#4015).
+  const allocator = options.allocation
+    ? openProfileAllocator(definition, options.allocation, options.seed)
+    : null;
+  const generated = generateCollectedData(definition, options, allocator);
   const scenarios = options.scenarios ?? [];
   const messy =
     scenarios.length > 0 ? applyScenarios(generated, scenarios) : null;
@@ -126,6 +132,7 @@ export function runPipeline(
       stages: ["usdm", "synth", "sdtm", "conformance", "adam"],
       outputs: [],
       ...(messy ? { scenarios: messy.applied } : {}),
+      ...(allocator ? { allocation: allocator.evidence() } : {}),
     },
   };
 }

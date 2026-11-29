@@ -19,6 +19,7 @@ import {
 import { downloadFile } from "@/lib/download";
 import type { StudyRandomizationEvidenceBinding } from "@/lib/study-workspace";
 import { useAnnouncer } from "@/components/providers/A11yProvider";
+import { CodeExportPanel } from "./CodeExportPanel";
 import { DisclosureControls } from "./DisclosureControls";
 import { SimulationPanel } from "./SimulationPanel";
 import {
@@ -385,6 +386,14 @@ export function RandomizationRunPanel({
               <p className="text-sm text-slate-400">{exportNotice}</p>
             )}
           </div>
+          {frozen && (
+            <CodeExportPanel
+              runKey={state.identity?.operationId ?? 0}
+              gate={gate}
+              study={metadata}
+              prepareArtifact={() => artifactFor(frozen, summary.rowCount)}
+            />
+          )}
         </div>
       )}
 

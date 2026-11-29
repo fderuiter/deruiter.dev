@@ -21,7 +21,7 @@ lib/
 
 `lib/crf/` has the same shape as `lib/study-data/`: `index.ts`, `types.ts` and `presets.ts` are its public files, and the implementation lives in `lib/crf/internal/`. Two more root files, `export-pdf.ts` and `export-docx.ts`, are lazy entry points: the studio loads them with a dynamic `import()` so their document libraries stay out of the route's first bundle, and the index does not re-export them (#2927).
 
-`lib/randomization/` follows the same pattern: `export-documents.ts` is a lazy entry point for the workbook and PDF report, so JSZip and jsPDF load only when someone asks for one of those files (#4011).
+`lib/randomization/` follows the same pattern: `export-documents.ts` is a lazy entry point for the workbook and PDF report, so JSZip and jsPDF load only when someone asks for one of those files (#4011). `code-generation.ts` does the same for the static R, Python, SAS and Stata scripts (#4012).
 
 `lib/clinical-standards/` holds what CRF Studio and the study-data pipeline share: the standards profile, the USDM v4 types, schema and schedule, and both controlled-terminology subsets. `lib/crf/` and `lib/study-data/` each import it and never import each other (#2927).
 

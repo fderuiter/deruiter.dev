@@ -203,7 +203,14 @@ const UNSAFE_FILENAME_CHARACTERS = /[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩/\\
  */
 export function randomizationExportFilename(
   artifact: RandomizationArtifact,
-  kind: RandomizationDataExportKind | "xlsx" | "pdf",
+  kind:
+    | RandomizationDataExportKind
+    | "xlsx"
+    | "pdf"
+    | "code-python"
+    | "code-r"
+    | "code-sas"
+    | "code-stata",
   disclosure: RandomizationDisclosureMetadata
 ): string {
   const raw = `${artifact.request.name || artifact.request.id}`.replace(
@@ -222,6 +229,10 @@ export function randomizationExportFilename(
     "validation-manifest": "validation-manifest.json",
     xlsx: "schedule.xlsx",
     pdf: "report.pdf",
+    "code-python": "python-static-code.zip",
+    "code-r": "r-static-code.zip",
+    "code-sas": "sas-static-code.zip",
+    "code-stata": "stata-static-code.zip",
   }[kind];
   return `${stem || "randomization"}-${digest}-${label}-${suffix}`;
 }

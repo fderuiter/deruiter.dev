@@ -20,7 +20,9 @@
  * invariants and provenance) comes from #4009. Canonical JSON interchange,
  * CSV schedules, validation manifests and the methodology narrative they
  * share come from #4010; the workbook and PDF report are the lazy entry
- * point `./export-documents` (#4011). The work area's Simple, Standard and Complex UI
+ * point `./export-documents` (#4011). Static R, Python, SAS and Stata scripts are the
+ * lazy entry point `./code-generation`; their capability table and export decision are
+ * here (#4012). The work area's Simple, Standard and Complex UI
  * presets are a separate entry point, `./presets` (#4006).
  */
 export * from "./types";
@@ -252,6 +254,22 @@ export type {
   RandomizationScheduleTable,
   RandomizationValidationManifest,
 } from "./internal/exports/export-data";
+export {
+  CODE_SCRIPT_BASENAME,
+  MAX_SAS_VALUE_BYTES,
+  RANDOMIZATION_CODE_CAPABILITIES,
+  RANDOMIZATION_CODE_LANGUAGES,
+  RANDOMIZATION_CODE_MODES,
+  decideRandomizationCodeExport,
+} from "./internal/exports/code/capabilities";
+export type {
+  RandomizationCodeCapability,
+  RandomizationCodeEvidence,
+  RandomizationCodeInput,
+  RandomizationCodeLanguage,
+  RandomizationCodeMode,
+  RandomizationCodeRefusal,
+} from "./internal/exports/code/capabilities";
 export {
   RANDOMIZATION_METHODOLOGY_VERSION,
   describeRandomizationMethodology,

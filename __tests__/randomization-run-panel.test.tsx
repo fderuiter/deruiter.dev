@@ -167,6 +167,78 @@ describe("randomization run panel", () => {
     expect(results.violations.map((v) => v.id)).toEqual([]);
   });
 
+  it("previews, copies and packages a static script from one prepared text (#4012)", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    const { container } = await opened();
+    fireEvent.click(area().getByRole("checkbox"));
+    fireEvent.click(stageButton("Review"));
+    fireEvent.click(
+      area().getByRole("button", { name: "Promote to a plan for this study" })
+    );
+    fireEvent.click(stageButton("Mechanics"));
+    commit("Seed", "CodeSeed77");
+    fireEvent.click(stageButton("Review"));
+    fireEvent.click(runArea().getByRole("button", { name: "Run" }));
+    await runArea().findByRole("table");
+
+    const code = within(
+      runArea().getByRole("region", { name: "Static code export" })
+    );
+    const show = () =>
+      code.getByRole("button", { name: "Show code" }) as HTMLButtonElement;
+    expect(show().disabled).toBe(true);
+    expect(
+      code.getByText(/Scripts carry every treatment assignment/)
+    ).toBeTruthy();
+    expect(
+      (code.getByRole("radio", { name: /^Dynamic/ }) as HTMLInputElement)
+        .disabled
+    ).toBe(true);
+    expect(code.getByText(/Dynamic scripts that recompute/)).toBeTruthy();
+
+    fireEvent.change(runArea().getByRole("combobox", { name: "Persona" }), {
+      target: { value: "Biostatistician" },
+    });
+    fireEvent.click(
+      runArea().getByRole("checkbox", {
+        name: "I understand this export reveals or can rebuild every treatment assignment.",
+      })
+    );
+    expect(show().disabled).toBe(false);
+
+    fireEvent.click(show());
+    const preview = await code.findByLabelText(
+      "randomization_schedule.py preview"
+    );
+    expect(preview.textContent).toContain("ROWS = (");
+    fireEvent.click(code.getByRole("button", { name: "Copy code" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    expect(writeText.mock.calls[0][0]).toBe(preview.textContent);
+
+    fireEvent.click(code.getByRole("radio", { name: "SAS" }));
+    expect(
+      code.queryByLabelText("randomization_schedule.py preview")
+    ).toBeNull();
+    expect(code.getByText(/Syntax only/)).toBeTruthy();
+    fireEvent.click(
+      code.getByRole("button", { name: "Download SAS package (ZIP)" })
+    );
+    await waitFor(() =>
+      expect(downloads.map((d) => d.name)).toEqual([
+        expect.stringMatching(/-full-sas-static-code\.zip$/),
+      ])
+    );
+
+    const results = await axe.run(container, {
+      rules: { "color-contrast": { enabled: false } },
+    });
+    expect(results.violations.map((v) => v.id)).toEqual([]);
+  });
+
   it("unmasks treatment as Biostatistician or Academic, exports CSV and artifact JSON after disclosure acknowledgment, and verifies the artifact", async () => {
     await opened();
     fireEvent.click(area().getByRole("checkbox"));

@@ -18,6 +18,7 @@ import {
   DYNAMIC_PYTHON_SCRIPT_FILE,
   DYNAMIC_R_COMPANION_FILE,
   DYNAMIC_R_SCRIPT_FILE,
+  RANDOMIZATION_PARITY_PROFILES,
   buildTestDataCsv,
   buildCodeTable,
   prepareRandomizationCode,
@@ -82,103 +83,11 @@ afterAll(() => {
   }
 });
 
-function oneFactor(
-  overrides: Partial<BlockRandomizationRequest> = {}
-): BlockRandomizationRequest {
-  const base = blockPlan();
-  return blockPlan({
-    factors: [base.factors[0]],
-    caps: {
-      strategy: "manual",
-      capScope: "study-wide",
-      intersectionCaps: [
-        { stratumKey: '[["risk","low"]]', cap: 7 },
-        { stratumKey: '[["risk","high"]]', cap: 5 },
-      ],
-    },
-    ...overrides,
-  });
-}
-
-/** The profiles the dynamic script is qualified on. */
-const PROFILES: Record<string, () => BlockRandomizationRequest> = {
-  "two sites, two factors, sizes 2 and 4": () => blockPlan(),
-  "unequal 2:1 ratio, one site, no factors, past 624 draws on both streams":
-    () =>
-      blockPlan({
-        arms: [
-          { id: "arm-a", code: "A", label: "Active", allocationRatio: 4 },
-          { id: "arm-p", code: "P", label: "Placebo", allocationRatio: 2 },
-        ],
-        sites: [
-          { id: "site-1", code: "S1", label: "One", recruitmentWeight: 1 },
-        ],
-        factors: [],
-        subjectIdMask: { pattern: "{SITE}-{RND:6}{CHECKSUM}" },
-        enrollmentTarget: 700,
-        caps: {
-          strategy: "manual",
-          capScope: "study-wide",
-          intersectionCaps: [{ stratumKey: "[]", cap: 700 }],
-        },
-        blockSettings: {
-          defaultRule: { mode: "random-pool", sizes: [3, 6, 9] },
-          trackingScope: "global",
-          allowPartialFinalBlock: true,
-        },
-      }),
-  "partial tails with study-wide caps shared by sites": () => oneFactor(),
-  "per-site caps": () =>
-    oneFactor({
-      caps: {
-        strategy: "manual",
-        capScope: "per-site",
-        intersectionCaps: [
-          { stratumKey: '[["risk","low"]]', siteId: "site-1", cap: 3 },
-          { stratumKey: '[["risk","low"]]', siteId: "site-2", cap: 6 },
-          { stratumKey: '[["risk","high"]]', siteId: "site-1", cap: 0 },
-          { stratumKey: '[["risk","high"]]', siteId: "site-2", cap: 5 },
-        ],
-      },
-    }),
-  "proportional caps": () =>
-    blockPlan({
-      enrollmentTarget: 22,
-      caps: {
-        strategy: "proportional",
-        capScope: "study-wide",
-        totalEnrollment: 22,
-        factorLevelPercentages: {
-          risk: { low: 60, high: 40 },
-          "risk-2": { y: 50, n: 50 },
-        },
-      },
-    }),
-  "32-character hex seed and a stratum mask with escaped labels": () =>
-    oneFactor({
-      seed: { value: "0123456789ABCDEFabcdef0123456789", source: "generated" },
-      arms: [
-        { id: "arm-a", code: 'A"1', label: "x", allocationRatio: 1 },
-        { id: "arm-b", code: "B,\\2", label: "y", allocationRatio: 1 },
-      ],
-      sites: [
-        { id: "site-1", code: "S'1", label: "North", recruitmentWeight: 1 },
-        { id: "site-2", code: "日本", label: "South", recruitmentWeight: 1 },
-      ],
-      factors: [
-        {
-          id: "risk",
-          code: "RISK",
-          label: "Risk",
-          levels: [
-            { id: "low", code: "L", label: ' lo"w\n$x' },
-            { id: "high", code: "H", label: "<5 years" },
-          ],
-        },
-      ],
-      subjectIdMask: { pattern: "R-{SITE}/{STRATUM}-{SEQ:3}{CHECKSUM}" },
-    }),
-};
+/** The shared reference plans, by description. */
+const PROFILES: Record<string, () => BlockRandomizationRequest> =
+  Object.fromEntries(
+    RANDOMIZATION_PARITY_PROFILES.map((profile) => [profile.id, profile.plan])
+  );
 
 async function unpack(
   artifact: RandomizationArtifact,
@@ -218,17 +127,11 @@ function run(
 }
 
 it("really draws past 624 values and cuts partial tails", () => {
-  const long = artifactOf(
-    PROFILES[
-      "unequal 2:1 ratio, one site, no factors, past 624 draws on both streams"
-    ]()
-  );
+  const long = artifactOf(PROFILES["unequal-ratio-long-stream"]());
   // Each 6-row block draws a size and five swaps; 700 rows need well over
   // 624 allocation draws, and 700 six-character IDs need 4,200.
   expect(long.rows.length).toBe(700);
-  const tails = artifactOf(
-    PROFILES["partial tails with study-wide caps shared by sites"]()
-  );
+  const tails = artifactOf(PROFILES["partial-tails-shared-caps"]());
   const blocks = new Map<string, { size: number; seen: number }>();
   for (const row of tails.rows) {
     const key = `${row.siteId}|${row.stratumKey}|${row.blockIndex}`;
@@ -378,11 +281,7 @@ describe("dynamic package contents", () => {
   it("keeps plan text out of comments and code", () => {
     for (const language of LANGUAGES) {
       const prepared = prepareRandomizationCode({
-        artifact: artifactOf(
-          PROFILES[
-            "32-character hex seed and a stratum mask with escaped labels"
-          ]()
-        ),
+        artifact: artifactOf(PROFILES["hex-seed-escaped-text"]()),
         study: STUDY,
         gate: GATE,
         language,

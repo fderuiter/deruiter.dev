@@ -164,18 +164,18 @@ No AGPL source code, runtime modules, or test fixtures from
 | `RND-EXPOR-007` | Methodology narrative | `#4010` | `Deferred` | Pending `#4010` | Not yet executed |
 | `RND-EXPOR-008` | Filename safety | `#4010` | `Deferred` | Pending `#4010` | Not yet executed |
 | `RND-EXPOR-009` | Uniform artifact provenance | `#4010` | `Deferred` | Pending `#4010` | Not yet executed |
-| `RND-CODE-001` | Four languages | `#4012` | `Deferred` | Pending `#4012` | Not yet executed |
-| `RND-CODE-002` | Static literal mode | `#4012` | `Deferred` | Pending `#4012` | Not yet executed |
-| `RND-CODE-003` | Dynamic block mode | `#4013` | `Deferred` | Pending `#4013` | Not yet executed |
-| `RND-CODE-004` | Minimization export eligibility | `#4013` | `Deferred` | Pending `#4013` | Not yet executed |
-| `RND-CODE-005` | Both-mode bundle | `#4012` | `Deferred` | Pending `#4012` | Not yet executed |
-| `RND-CODE-006` | Code preview and clipboard | `#4012` | `Deferred` | Pending `#4012` | Not yet executed |
-| `RND-CODE-007` | Companion ZIP contents | `#4012` | `Deferred` | Pending `#4012` | Not yet executed |
-| `RND-CODE-008` | Exact companion fixtures | `#4012` | `Deferred` | Pending `#4012` | Not yet executed |
-| `RND-CODE-009` | PRNG validation vector | `#4013` | `Deferred` | Pending `#4013` | Not yet executed |
-| `RND-CODE-010` | Mapping and syntax validation | `#4012` | `Deferred` | Pending `#4012` | Not yet executed |
-| `RND-CODE-011` | Runtime parity qualification | `#4014` | `Unsupported` | Pending `#4014` | Not executed (SAS/Stata runtimes explicitly disabled) |
-| `RND-CODE-012` | Single canonical source | `#4012` | `Deferred` | Pending `#4012` | Not yet executed |
+| `RND-CODE-001` | Four languages | `#4012` | `Implemented` | `__tests__/randomization-code-static.test.ts`, `__tests__/randomization-code-packages.test.ts` | Pass (`vitest`, `#4012`, 2026-11-29) |
+| `RND-CODE-002` | Static literal mode | `#4012` | `Implemented` | `__tests__/randomization-code-static.test.ts`, `__tests__/randomization-code-packages.test.ts` | Pass (`vitest`, `#4012`, 2026-11-29) |
+| `RND-CODE-003` | Dynamic block mode | `#4013` | `Implemented` | `__tests__/randomization-code-dynamic.test.ts`, `__tests__/randomization-code-parity.test.ts` | Pass (`vitest` with Python 3.13 and R 4.3.3, `#4013`, 2026-11-29); Python and R only |
+| `RND-CODE-004` | Minimization export eligibility | `#4013` | `Implemented` | `__tests__/randomization-code-dynamic.test.ts`, `__tests__/randomization-code-static.test.ts` | Pass (`vitest` with Python 3.13 and R 4.3.3, `#4013`, 2026-11-29) |
+| `RND-CODE-005` | Both-mode bundle | `#4012` | `Implemented` | `__tests__/randomization-code-dynamic.test.ts` | Pass (`vitest` with Python 3.13 and R 4.3.3, `#4013`, 2026-11-29); Python and R only |
+| `RND-CODE-006` | Code preview and clipboard | `#4012` | `Implemented` | `__tests__/randomization-run-panel.test.tsx` | Pass (`vitest`, `#4012`, 2026-11-29) |
+| `RND-CODE-007` | Companion ZIP contents | `#4012` | `Implemented` | `__tests__/randomization-code-static.test.ts`, `__tests__/randomization-code-packages.test.ts` | Pass (`vitest`, `#4012`, 2026-11-29) |
+| `RND-CODE-008` | Exact companion fixtures | `#4012` | `Implemented` | `__tests__/randomization-code-static.test.ts`, `__tests__/randomization-code-packages.test.ts`, `__tests__/randomization-code-dynamic.test.ts` | Pass (`vitest`, `#4012`, 2026-11-29) |
+| `RND-CODE-009` | PRNG validation vector | `#4013` | `Implemented` | `__tests__/randomization-code-dynamic.test.ts` | Pass (`vitest` with Python 3.13 and R 4.3.3, `#4013`, 2026-11-29) |
+| `RND-CODE-010` | Mapping and syntax validation | `#4012` | `Implemented` | `__tests__/randomization-code-static.test.ts`, `__tests__/randomization-code-packages.test.ts` | Pass (`vitest`, `#4012`, 2026-11-29); SAS and Stata syntax only |
+| `RND-CODE-011` | Runtime parity qualification | `#4014` | `Unsupported` | `scripts/randomization-code-parity.ts`, `__tests__/randomization-code-parity.test.ts` | Python and R match on every reference profile (2026-11-29); SAS and Stata unexecuted, no licensed runtime |
+| `RND-CODE-012` | Single canonical source | `#4012` | `Implemented` | `__tests__/randomization-code-static.test.ts`, `__tests__/randomization-code-packages.test.ts` | Pass (`vitest`, `#4012`, 2026-11-29) |
 | `RND-VERIF-001` | Local JSON upload | `#4009` | `Implemented` | `__tests__/randomization-verification.test.ts`, `__tests__/randomization-verification-panel.test.tsx` | Pass (`vitest`, `#4009`, 2026-11-24) |
 | `RND-VERIF-002` | Regeneration comparison | `#4009` | `Implemented` | `__tests__/randomization-verification.test.ts`, `__tests__/randomization-verification-panel.test.tsx` | Pass (`vitest`, `#4009`, 2026-11-24) |
 | `RND-VERIF-003` | Hash validation | `#4009` | `Implemented` | `__tests__/randomization-verification.test.ts`, `__tests__/randomization-verification-panel.test.tsx` | Pass (`vitest`, `#4009`, 2026-11-24) |

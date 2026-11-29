@@ -224,7 +224,7 @@ export function RandomizationRunPanel({
   };
 
   // The workbook and PDF libraries load only when one is asked for (#4011).
-  const downloadDocument = async (kind: "xlsx" | "pdf") => {
+  const downloadDocument = async (kind: "xlsx" | "pdf" | "bundle") => {
     if (!summary || !frozen || documentBusy) return;
     setDocumentBusy(true);
     try {
@@ -235,7 +235,9 @@ export function RandomizationRunPanel({
       const prepared =
         kind === "xlsx"
           ? await documents.prepareRandomizationWorkbook(input)
-          : await documents.prepareRandomizationPdf(input);
+          : kind === "pdf"
+            ? await documents.prepareRandomizationPdf(input)
+            : await documents.prepareRandomizationExportBundle(input);
       if (!prepared.allowed) return;
       downloadFile(prepared.content, prepared.filename, {
         mimeType: prepared.mimeType,
@@ -374,13 +376,22 @@ export function RandomizationRunPanel({
               >
                 Download PDF report
               </button>
+              <button
+                type="button"
+                className={`${BUTTON} min-w-12`}
+                disabled={!csvExportDecision.allowed || documentBusy}
+                onClick={() => void downloadDocument("bundle")}
+              >
+                Download all formats (ZIP)
+              </button>
             </div>
             <p className="text-sm text-slate-400">
               The full schedule: all {summary.rowCount} rows in generated order.
               Filters and sorting above don&apos;t apply to it. A masked file
               leaves out treatment, block sizes and the seed. The PDF is not
               tagged for screen readers; the CSV, the workbook and the table
-              above hold the same rows.
+              above hold the same rows. The ZIP holds every format this view
+              allows and lists the ones it left out.
             </p>
             {exportNotice && (
               <p className="text-sm text-slate-400">{exportNotice}</p>

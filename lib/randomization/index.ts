@@ -19,7 +19,8 @@
  * version support, digest integrity, full regeneration with row diffs,
  * invariants and provenance) comes from #4009. Canonical JSON interchange,
  * CSV schedules, validation manifests and the methodology narrative they
- * share come from #4010. The work area's Simple, Standard and Complex UI
+ * share come from #4010; the workbook and PDF report are the lazy entry
+ * point `./export-documents` (#4011). The work area's Simple, Standard and Complex UI
  * presets are a separate entry point, `./presets` (#4006).
  */
 export * from "./types";
@@ -230,7 +231,9 @@ export {
   buildRandomizationCsv,
   buildRandomizationInterchange,
   buildRandomizationValidationManifest,
+  buildScheduleTable,
   computeRandomizationExportIdentities,
+  describeExportMetadata,
   decideRandomizationDataExport,
   prepareRandomizationExport,
   protectSpreadsheetText,
@@ -242,9 +245,11 @@ export type {
   RandomizationExportGate,
   RandomizationExportIdentities,
   RandomizationExportInput,
+  RandomizationExportMetadataEntry,
   RandomizationExportRefusal,
   RandomizationExportStudy,
   RandomizationInterchange,
+  RandomizationScheduleTable,
   RandomizationValidationManifest,
 } from "./internal/exports/export-data";
 export {

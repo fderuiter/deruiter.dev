@@ -5,6 +5,7 @@ import {
   DEFAULT_DISPLAY_PROFILE,
   buildImmutableArtifact,
   decideRandomizationDataExport,
+  decideRandomizationExport,
   prepareRandomizationExport,
   reduceAllocationRatios,
   resolvePresentation,
@@ -171,6 +172,12 @@ export function RandomizationRunPanel({
     "validation-manifest",
     gate
   );
+  const workbookExportDecision = decideRandomizationExport({
+    kind: "xlsx",
+    ...gate,
+  });
+  const pdfExportDecision = decideRandomizationExport({ kind: "pdf", ...gate });
+  const [documentBusy, setDocumentBusy] = useState(false);
 
   const collectAllRows = async (rowCount: number): Promise<AllocationRow[]> => {
     const rows: AllocationRow[] = [];
@@ -213,6 +220,31 @@ export function RandomizationRunPanel({
       mimeType: prepared.mimeType,
     });
     announce(`Downloaded ${prepared.filename}.`);
+  };
+
+  // The workbook and PDF libraries load only when one is asked for (#4011).
+  const downloadDocument = async (kind: "xlsx" | "pdf") => {
+    if (!summary || !frozen || documentBusy) return;
+    setDocumentBusy(true);
+    try {
+      const artifact = await artifactFor(frozen, summary.rowCount);
+      if (!artifact) return;
+      const documents = await import("@/lib/randomization/export-documents");
+      const input = { artifact, study: metadata, gate };
+      const prepared =
+        kind === "xlsx"
+          ? await documents.prepareRandomizationWorkbook(input)
+          : await documents.prepareRandomizationPdf(input);
+      if (!prepared.allowed) return;
+      downloadFile(prepared.content, prepared.filename, {
+        mimeType: prepared.mimeType,
+      });
+      announce(`Downloaded ${prepared.filename}.`);
+    } catch {
+      announce("The file could not be built.", "assertive");
+    } finally {
+      setDocumentBusy(false);
+    }
   };
 
   const exportNotice = !csvExportDecision.allowed
@@ -325,11 +357,29 @@ export function RandomizationRunPanel({
               >
                 Download validation manifest
               </button>
+              <button
+                type="button"
+                className={`${BUTTON} min-w-12`}
+                disabled={!workbookExportDecision.allowed || documentBusy}
+                onClick={() => void downloadDocument("xlsx")}
+              >
+                Download workbook (XLSX)
+              </button>
+              <button
+                type="button"
+                className={`${BUTTON} min-w-12`}
+                disabled={!pdfExportDecision.allowed || documentBusy}
+                onClick={() => void downloadDocument("pdf")}
+              >
+                Download PDF report
+              </button>
             </div>
             <p className="text-sm text-slate-400">
               The full schedule: all {summary.rowCount} rows in generated order.
               Filters and sorting above don&apos;t apply to it. A masked file
-              leaves out treatment, block sizes and the seed.
+              leaves out treatment, block sizes and the seed. The PDF is not
+              tagged for screen readers; the CSV, the workbook and the table
+              above hold the same rows.
             </p>
             {exportNotice && (
               <p className="text-sm text-slate-400">{exportNotice}</p>

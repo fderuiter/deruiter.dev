@@ -203,7 +203,7 @@ const UNSAFE_FILENAME_CHARACTERS = /[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩/\\
  */
 export function randomizationExportFilename(
   artifact: RandomizationArtifact,
-  kind: RandomizationDataExportKind,
+  kind: RandomizationDataExportKind | "xlsx" | "pdf",
   disclosure: RandomizationDisclosureMetadata
 ): string {
   const raw = `${artifact.request.name || artifact.request.id}`.replace(
@@ -216,12 +216,13 @@ export function randomizationExportFilename(
     .replace(/[._-]+$/g, "");
   const digest = artifact.digest.hex.slice(0, 12);
   const label = disclosure.disclosure === "full" ? "full" : "masked";
-  const suffix =
-    kind === "csv"
-      ? "schedule.csv"
-      : kind === "allocation-json"
-        ? "interchange.json"
-        : "validation-manifest.json";
+  const suffix = {
+    csv: "schedule.csv",
+    "allocation-json": "interchange.json",
+    "validation-manifest": "validation-manifest.json",
+    xlsx: "schedule.xlsx",
+    pdf: "report.pdf",
+  }[kind];
   return `${stem || "randomization"}-${digest}-${label}-${suffix}`;
 }
 
@@ -274,6 +275,169 @@ function shortfallOf(artifact: RandomizationArtifact): number {
   return Math.max(0, artifact.request.enrollmentTarget - artifact.rows.length);
 }
 
+/** One labelled metadata entry shared by the CSV preamble, workbook and PDF. */
+export interface RandomizationExportMetadataEntry {
+  readonly section:
+    "Study" | "Provenance" | "Methodology" | "Limitations" | "Use";
+  readonly key: string;
+  readonly value: string;
+}
+
+/**
+ * The study, provenance, methodology, limitation and use entries every
+ * human-readable export carries, in order. A masked presentation leaves the
+ * seed out.
+ */
+export function describeExportMetadata(
+  artifact: RandomizationArtifact,
+  study: RandomizationExportStudy,
+  disclosure: RandomizationDisclosureMetadata
+): readonly RandomizationExportMetadataEntry[] {
+  const request = artifact.request;
+  const full = disclosure.disclosure === "full";
+  const ids = computeRandomizationExportIdentities(artifact);
+  const methodology = describeRandomizationMethodology(request, {
+    includeReconstructionInputs: full,
+  });
+  const entries: RandomizationExportMetadataEntry[] = [
+    {
+      section: "Study",
+      key: "Protocol ID",
+      value: notStated(study.protocolId),
+    },
+    { section: "Study", key: "Study name", value: notStated(study.studyName) },
+    { section: "Study", key: "Phase", value: notStated(study.phase) },
+    { section: "Study", key: "Plan", value: `${request.name} (${request.id})` },
+    {
+      section: "Study",
+      key: "Method",
+      value: `${request.method}, engine ${ids.algorithmId}`,
+    },
+    {
+      section: "Provenance",
+      key: "Study design",
+      value: request.provenance.studyDesignId,
+    },
+    {
+      section: "Provenance",
+      key: "Workspace revision",
+      value: request.provenance.workspaceRevisionId,
+    },
+    { section: "Provenance", key: "Generated at", value: ids.generatedAtIso },
+    {
+      section: "Provenance",
+      key: "Content digest (SHA-256)",
+      value: ids.contentDigest,
+    },
+    {
+      section: "Provenance",
+      key: "Plan digest (SHA-256)",
+      value: ids.planDigest,
+    },
+    {
+      section: "Provenance",
+      key: "Event provenance digest (SHA-256)",
+      value: ids.eventProvenanceDigest,
+    },
+    {
+      section: "Provenance",
+      key: "Versions",
+      value: `contract ${ids.contractVersion}, plan ${ids.planSchemaVersion}, artifact ${ids.artifactSchemaVersion}, canonical payload ${ids.canonicalPayloadVersion}, export ${ids.exportFormatVersion}`,
+    },
+    {
+      section: "Provenance",
+      key: "Disclosure",
+      value: `${disclosure.label}, disclosure policy ${disclosure.disclosurePolicyVersion}, use policy ${disclosure.usePolicyVersion}`,
+    },
+    {
+      section: "Provenance",
+      key: "Rows",
+      value: `${artifact.rows.length} of ${request.enrollmentTarget}`,
+    },
+  ];
+  if (full) {
+    entries.push({
+      section: "Provenance",
+      key: "Seed",
+      value: `${request.seed.value} (${request.seed.source})`,
+    });
+  }
+  methodology.narrative.forEach((paragraph, index) => {
+    entries.push({
+      section: "Methodology",
+      key: `Methodology ${index + 1}`,
+      value: paragraph,
+    });
+  });
+  methodology.limitations.forEach((limitation, index) => {
+    entries.push({
+      section: "Limitations",
+      key: `Limitation ${index + 1}`,
+      value: limitation,
+    });
+  });
+  entries.push({
+    section: "Use",
+    key: "Use",
+    value: RANDOMIZATION_EXPORT_USE_STATEMENT,
+  });
+  return entries;
+}
+
+/** The allocation table every tabular export shares. */
+export interface RandomizationScheduleTable {
+  /** Subject ID, Site, one column per factor, Block Number, Block Size, Treatment Arm. */
+  readonly header: readonly string[];
+  /** Strings stay strings, leading zeros included; numbers are block fields. */
+  readonly rows: readonly (readonly (string | number | null)[])[];
+}
+
+/**
+ * The allocation table in generated order. A masked presentation shows the
+ * blinded marker for the arm and leaves block number and size empty.
+ */
+export function buildScheduleTable(
+  artifact: RandomizationArtifact,
+  disclosure: RandomizationDisclosureMetadata
+): RandomizationScheduleTable {
+  const request = artifact.request;
+  const full = disclosure.disclosure === "full";
+  const { sites, levels, arms } = rowLabels(request);
+  return {
+    header: [
+      "Subject ID",
+      "Site",
+      ...request.factors.map((factor) => plainText(factor.label)),
+      "Block Number",
+      "Block Size",
+      "Treatment Arm",
+    ],
+    rows: artifact.rows.map((row: AllocationRow) => {
+      const site = sites.get(row.siteId);
+      const arm = arms.get(row.armId);
+      return [
+        row.subjectId,
+        site ? plainText(site.code) : row.siteId,
+        ...request.factors.map((factor) => {
+          const level = levels
+            .get(factor.id)
+            ?.get(row.stratumLevels[factor.id]);
+          return level
+            ? plainText(level.label)
+            : (row.stratumLevels[factor.id] ?? "");
+        }),
+        full ? row.blockIndex : null,
+        full ? row.blockSize : null,
+        full
+          ? arm
+            ? `${plainText(arm.code)} - ${plainText(arm.label)}`
+            : row.armCode
+          : BLINDED_TREATMENT_MARKER,
+      ];
+    }),
+  };
+}
+
 /**
  * The CSV schedule (RND-EXPOR-001): a `#` comment preamble with study,
  * provenance and methodology, then the columns Subject ID, Site, one column
@@ -287,77 +451,12 @@ export function buildRandomizationCsv(
   study: RandomizationExportStudy,
   disclosure: RandomizationDisclosureMetadata
 ): string {
-  const request = artifact.request;
-  const full = disclosure.disclosure === "full";
-  const ids = computeRandomizationExportIdentities(artifact);
-  const methodology = describeRandomizationMethodology(request, {
-    includeReconstructionInputs: full,
-  });
-  const preamble: [string, string][] = [
-    ["Protocol ID", notStated(study.protocolId)],
-    ["Study name", notStated(study.studyName)],
-    ["Phase", notStated(study.phase)],
-    ["Plan", `${request.name} (${request.id})`],
-    ["Method", `${request.method}, engine ${ids.algorithmId}`],
-    ["Study design", request.provenance.studyDesignId],
-    ["Workspace revision", request.provenance.workspaceRevisionId],
-    ["Generated at", ids.generatedAtIso],
-    ["Content digest (SHA-256)", ids.contentDigest],
-    ["Plan digest (SHA-256)", ids.planDigest],
-    ["Event provenance digest (SHA-256)", ids.eventProvenanceDigest],
-    [
-      "Versions",
-      `contract ${ids.contractVersion}, plan ${ids.planSchemaVersion}, artifact ${ids.artifactSchemaVersion}, canonical payload ${ids.canonicalPayloadVersion}, export ${ids.exportFormatVersion}`,
-    ],
-    [
-      "Disclosure",
-      `${disclosure.label}, disclosure policy ${disclosure.disclosurePolicyVersion}, use policy ${disclosure.usePolicyVersion}`,
-    ],
-    ["Rows", `${artifact.rows.length} of ${request.enrollmentTarget}`],
-  ];
-  if (full) {
-    preamble.push(["Seed", `${request.seed.value} (${request.seed.source})`]);
-  }
-  methodology.narrative.forEach((paragraph, index) => {
-    preamble.push([`Methodology ${index + 1}`, paragraph]);
-  });
-  methodology.limitations.forEach((limitation, index) => {
-    preamble.push([`Limitation ${index + 1}`, limitation]);
-  });
-  preamble.push(["Use", RANDOMIZATION_EXPORT_USE_STATEMENT]);
-
-  const { sites, levels, arms } = rowLabels(request);
-  const header = [
-    "Subject ID",
-    "Site",
-    ...request.factors.map((factor) => plainText(factor.label)),
-    "Block Number",
-    "Block Size",
-    "Treatment Arm",
-  ];
-  const body = artifact.rows.map((row: AllocationRow) => {
-    const site = sites.get(row.siteId);
-    const arm = arms.get(row.armId);
-    return [
-      row.subjectId,
-      site ? plainText(site.code) : row.siteId,
-      ...request.factors.map((factor) => {
-        const level = levels.get(factor.id)?.get(row.stratumLevels[factor.id]);
-        return level
-          ? plainText(level.label)
-          : (row.stratumLevels[factor.id] ?? "");
-      }),
-      full ? row.blockIndex : null,
-      full ? row.blockSize : null,
-      full
-        ? arm
-          ? `${plainText(arm.code)} - ${plainText(arm.label)}`
-          : row.armCode
-        : BLINDED_TREATMENT_MARKER,
-    ]
-      .map(csvField)
-      .join(",");
-  });
+  const preamble = describeExportMetadata(artifact, study, disclosure).map(
+    (entry): [string, string] => [entry.key, entry.value]
+  );
+  const table = buildScheduleTable(artifact, disclosure);
+  const header = table.header;
+  const body = table.rows.map((cells) => cells.map(csvField).join(","));
 
   const lines = [
     ...preamble.map(([key, value]) =>

@@ -657,9 +657,9 @@ describe("results panel", () => {
     expect(runArea().getByText(/all 16 rows in generated/)).toBeTruthy();
     fireEvent.click(runArea().getByRole("button", { name: "Download CSV" }));
     await waitFor(() => expect(downloads).toHaveLength(1));
-    const rows = downloads[0].content
-      .split("\n")
-      .filter((l) => /^\d+,/.test(l));
+    const lines = downloads[0].content.split("\r\n");
+    const header = lines.findIndex((l) => l.startsWith("Subject ID,"));
+    const rows = lines.slice(header + 1).filter((l) => l !== "");
     expect(rows).toHaveLength(16);
     fireEvent.click(runArea().getByRole("button", { name: "Clear filters" }));
     await runArea().findByText(/^16 of 16 rows match/);

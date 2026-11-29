@@ -138,13 +138,20 @@ describe("randomization run panel", () => {
     await runArea().findByRole("table");
     fireEvent.click(runArea().getByRole("button", { name: "Download CSV" }));
     await waitFor(() => expect(downloads).toHaveLength(1));
-    const csv = downloads[0].content;
+    // The file starts with a UTF-8 byte order mark for spreadsheet tools.
+    expect(downloads[0].content.startsWith("\uFEFF")).toBe(true);
+    const csv = downloads[0].content.slice(1);
     expect(csv).toMatch(/^# Protocol ID: \S+/m);
     expect(csv).toMatch(/^# Study name: \S+/m);
     expect(csv).toMatch(/^# Phase: \S+/m);
-    expect(csv).toMatch(/^# Seed: ExportSeed42 \(custom\)$/m);
+    // A masked presentation leaves the seed out (#4010).
+    expect(csv).not.toContain("ExportSeed42");
     expect(csv).toMatch(/masked-presentation/);
-    expect(csv.split("\n").filter((l) => /^\d+,/.test(l)).length).toBe(16);
+    const lines = csv.split("\r\n");
+    const header = lines.findIndex((l) => l.startsWith("Subject ID,"));
+    expect(
+      lines.slice(header + 1).filter((l) => l.endsWith(",Blinded")).length
+    ).toBe(16);
   });
 
   it("has no axe violations with results on screen", async () => {
@@ -216,7 +223,7 @@ describe("randomization run panel", () => {
     expect(csvExport.content).not.toContain("MASKED");
 
     const artifactExport = downloads.find((d) =>
-      d.name.endsWith("-artifact.json")
+      d.name.endsWith("-interchange.json")
     )!;
     const directCheck = verifyArtifact(artifactExport.content);
     expect(directCheck.outcome).toBe("verified");

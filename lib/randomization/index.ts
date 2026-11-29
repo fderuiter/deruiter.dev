@@ -17,7 +17,9 @@
  * grouped blocks, categorical counts and the descriptive balance report)
  * come from #4008. Local reverification of an artifact file (shape and
  * version support, digest integrity, full regeneration with row diffs,
- * invariants and provenance) comes from #4009. The work area's Simple, Standard and Complex UI
+ * invariants and provenance) comes from #4009. Canonical JSON interchange,
+ * CSV schedules, validation manifests and the methodology narrative they
+ * share come from #4010. The work area's Simple, Standard and Complex UI
  * presets are a separate entry point, `./presets` (#4006).
  */
 export * from "./types";
@@ -218,3 +220,39 @@ export type {
   VerificationRowField,
   VerifyArtifactOptions,
 } from "./internal/verification/verify-artifact";
+export {
+  MAX_EXPORT_FILENAME_STEM,
+  RANDOMIZATION_DATA_EXPORT_KINDS,
+  RANDOMIZATION_EXPORT_FORMAT_VERSION,
+  RANDOMIZATION_EXPORT_USE_STATEMENT,
+  RANDOMIZATION_INTERCHANGE_FORMAT_ID,
+  RANDOMIZATION_MANIFEST_FORMAT_ID,
+  buildRandomizationCsv,
+  buildRandomizationInterchange,
+  buildRandomizationValidationManifest,
+  computeRandomizationExportIdentities,
+  decideRandomizationDataExport,
+  prepareRandomizationExport,
+  protectSpreadsheetText,
+  randomizationExportFilename,
+} from "./internal/exports/export-data";
+export type {
+  PreparedRandomizationExport,
+  RandomizationDataExportKind,
+  RandomizationExportGate,
+  RandomizationExportIdentities,
+  RandomizationExportInput,
+  RandomizationExportRefusal,
+  RandomizationExportStudy,
+  RandomizationInterchange,
+  RandomizationValidationManifest,
+} from "./internal/exports/export-data";
+export {
+  RANDOMIZATION_METHODOLOGY_VERSION,
+  describeRandomizationMethodology,
+} from "./internal/exports/methodology";
+export type {
+  MethodologyOptions,
+  RandomizationMethodology,
+  RandomizationMethodologySpecification,
+} from "./internal/exports/methodology";

@@ -419,6 +419,24 @@ jobs:
           npx --no-install tsx scripts/generate-theme.ts
           npx --no-install prisma generate
 
+      # #4013: the exported Python and R randomization scripts run here
+      # against every reference plan in RANDOMIZATION_PARITY_PROFILES and
+      # must reproduce the schedule byte for byte. This job runs on the bare
+      # runner, which has python3 and sudo; the Vitest container has
+      # neither R nor root. `--require` fails the step when a runtime goes
+      # missing, so the check can't pass by skipping. SAS and Stata need a
+      # licensed runtime (#4014) and aren't run.
+      - name: Install R for Randomization Code Parity
+        timeout-minutes: 5
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends r-base-core
+          Rscript --version
+
+      - name: Randomization Code Parity (Python and R)
+        timeout-minutes: 5
+        run: npx --no-install tsx scripts/randomization-code-parity.ts --languages python,r --require python,r
+
       # Restore only: pull requests, forks included, read main's report but
       # never write one. Only a push to main saves (below).
       - name: Restore Stryker Incremental Report

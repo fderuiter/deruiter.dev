@@ -44,3 +44,5 @@ export {
   DYNAMIC_R_COMPANION_FILE,
   DYNAMIC_R_SCRIPT_FILE,
 } from "./internal/exports/code/dynamic-r";
+export { RANDOMIZATION_PARITY_PROFILES } from "./internal/exports/code/parity-profiles";
+export type { RandomizationParityProfile } from "./internal/exports/code/parity-profiles";

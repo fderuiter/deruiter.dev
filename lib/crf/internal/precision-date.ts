@@ -257,6 +257,7 @@ export interface PrecisionDateValidationOptions {
   preventFutureDate?: boolean;
   allowNullFlavor?: boolean;
   referenceDate?: Date;
+  referenceTimestamp?: string;
 }
 
 export interface PrecisionDateValidationResult {
@@ -265,6 +266,21 @@ export interface PrecisionDateValidationResult {
   isNullFlavor?: boolean;
   isPartial?: boolean;
   parsed: ParsedPrecisionDate;
+}
+
+function resolveReferenceDate(
+  options: PrecisionDateValidationOptions
+): Date | undefined {
+  if (options.referenceDate) {
+    return options.referenceDate;
+  }
+  if (options.referenceTimestamp) {
+    const parsedTimestamp = new Date(options.referenceTimestamp);
+    if (!Number.isNaN(parsedTimestamp.getTime())) {
+      return parsedTimestamp;
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -319,7 +335,10 @@ export function validatePrecisionDate(
     };
   }
 
-  if (options.preventFutureDate && isFutureDate(value, options.referenceDate)) {
+  if (
+    options.preventFutureDate &&
+    isFutureDate(value, resolveReferenceDate(options))
+  ) {
     return {
       isValid: false,
       error: `Future dates are not permitted. "${value}" is later than the current UTC timestamp.`,

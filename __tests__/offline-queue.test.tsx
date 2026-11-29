@@ -172,11 +172,14 @@ describe("Reusable Offline Queue Hook with Optimistic Feedback Sync Suite", () =
       })[0];
       fireEvent.click(submitBtn);
 
-      // Optimistic success state displayed once the store committed it
-      expect(await screen.findByText("Feedback Submitted!")).toBeDefined();
+      // Queued locally notice is displayed instead of false Feedback Submitted!
+      expect(await screen.findByText("Queued locally")).toBeDefined();
       expect(
-        screen.getByText("Thank you! Your learning feedback has been recorded.")
+        screen.getByText(
+          /Your feedback is queued locally on this device and will sync automatically/i
+        )
       ).toBeDefined();
+      expect(screen.queryByText("Feedback Submitted!")).toBeNull();
 
       // No error banner
       expect(screen.queryByText(/Network error/i)).toBeNull();
@@ -186,6 +189,24 @@ describe("Reusable Offline Queue Hook with Optimistic Feedback Sync Suite", () =
       expect(queue.length).toBe(1);
       expect(queue[0].type).toBe("feedback");
       expect(queue[0].endpoint).toBe("/api/case-studies/feedback");
+
+      // Once online and durable 201 succeeds, banner upgrades to Feedback Submitted!
+      fetchMock.mockImplementationOnce(async () => ({
+        ok: true,
+        status: 201,
+        json: async () => ({
+          success: true,
+          message: "Thank you! Your learning feedback has been recorded.",
+        }),
+      }));
+      Object.defineProperty(navigator, "onLine", {
+        value: true,
+        configurable: true,
+      });
+      window.dispatchEvent(new Event("online"));
+      await flushOfflineQueue();
+
+      expect(await screen.findByText("Feedback Submitted!")).toBeDefined();
     });
   });
 

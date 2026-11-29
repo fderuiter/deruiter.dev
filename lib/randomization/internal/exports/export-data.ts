@@ -210,7 +210,8 @@ export function randomizationExportFilename(
     | "code-python"
     | "code-r"
     | "code-sas"
-    | "code-stata",
+    | "code-stata"
+    | "bundle",
   disclosure: RandomizationDisclosureMetadata
 ): string {
   const raw = `${artifact.request.name || artifact.request.id}`.replace(
@@ -233,6 +234,7 @@ export function randomizationExportFilename(
     "code-r": "r-static-code.zip",
     "code-sas": "sas-static-code.zip",
     "code-stata": "stata-static-code.zip",
+    bundle: "export-bundle.zip",
   }[kind];
   return `${stem || "randomization"}-${digest}-${label}-${suffix}`;
 }

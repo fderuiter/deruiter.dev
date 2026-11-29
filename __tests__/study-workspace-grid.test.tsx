@@ -189,6 +189,57 @@ describe("study design grid", () => {
     expect(results.violations).toEqual([]);
   });
 
+  it("records masking and trial intent from the Inspector, with Undo, and passes axe (#4107)", async () => {
+    const { container } = await opened();
+    const inspector = () =>
+      screen.getByRole("region", { name: "Study metadata" });
+    fireEvent.change(
+      within(inspector()).getByRole("combobox", { name: "Masking" }),
+      { target: { value: "C15228" } }
+    );
+    const intents = within(inspector()).getByRole("group", {
+      name: "Trial intent",
+    });
+    fireEvent.click(
+      within(intents).getByRole("checkbox", { name: /^Treatment Study/ })
+    );
+    fireEvent.click(
+      within(intents).getByRole("checkbox", { name: /^Prevention Study/ })
+    );
+    fireEvent.click(
+      within(inspector()).getByRole("button", { name: "Save metadata" })
+    );
+    expect(screen.getByText("Revision R2")).toBeTruthy();
+    expect(
+      (
+        within(inspector()).getByRole("combobox", {
+          name: "Masking",
+        }) as HTMLSelectElement
+      ).value
+    ).toBe("C15228");
+    expect(
+      (
+        within(inspector()).getByRole("checkbox", {
+          name: /^Treatment Study/,
+        }) as HTMLInputElement
+      ).checked
+    ).toBe(true);
+
+    const results = await axe.run(container, {
+      rules: { region: { enabled: false } },
+    });
+    expect(results.violations).toEqual([]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(
+      (
+        within(inspector()).getByRole("combobox", {
+          name: "Masking",
+        }) as HTMLSelectElement
+      ).value
+    ).toBe("");
+  });
+
   it("saves an edit as a draft and offers it back after a reload", async () => {
     const first = await opened();
     renameFirstArm("TAVR arm");

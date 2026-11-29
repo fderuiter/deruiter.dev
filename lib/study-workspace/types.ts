@@ -322,6 +322,12 @@ export interface StudyMetadataView {
   readonly studyName: string;
   /** The coded study phase on the selected design, or null when omitted. */
   readonly phase: StudyDesignTerm | null;
+  /** The coded masking (Trial Blinding Schema), or null when omitted. */
+  readonly blinding: StudyDesignTerm | null;
+  /** The coded trial intents (Trial Intent Type), in document order. */
+  readonly intents: readonly StudyDesignTerm[];
+  /** True for an interventional design, the only kind that records masking and intent. */
+  readonly interventional: boolean;
 }
 
 /** Changes accepted by `updateStudyMetadata`. */
@@ -330,6 +336,10 @@ export interface StudyMetadataChanges {
   readonly studyName?: string;
   /** CDISC Trial Phase code from `STUDY_PHASE_TYPES`, or null to clear. */
   readonly phaseCode?: string | null;
+  /** CDISC Trial Blinding Schema code from `STUDY_BLINDING_SCHEMAS`, or null to clear. */
+  readonly blindingCode?: string | null;
+  /** CDISC Trial Intent Type codes from `STUDY_INTENT_TYPES`; an empty list clears them. */
+  readonly intentCodes?: readonly string[];
 }
 
 /** One visit (encounter) column in the schedule of activities view. */

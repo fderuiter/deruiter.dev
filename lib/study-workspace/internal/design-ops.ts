@@ -12,7 +12,9 @@ import {
   DATA_GENERATED_WITHIN_STUDY,
   DATA_ORIGIN_DESCRIPTION,
   STUDY_ARM_TYPES,
+  STUDY_BLINDING_SCHEMAS,
   STUDY_EPOCH_TYPES,
+  STUDY_INTENT_TYPES,
   STUDY_PHASE_TYPES,
   usdmCode,
 } from "./design-terms";
@@ -147,6 +149,71 @@ function unusedElements(
 
 // Arms
 
+function objectOf(value: unknown): JsonRecord | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as JsonRecord)
+    : null;
+}
+
+/** USDM puts masking and trial intent on interventional designs only. */
+function requireInterventional(design: JsonRecord, what: string): void {
+  if (design.instanceType !== "InterventionalStudyDesign") {
+    throw new StudyDesignError(
+      `Only an interventional study design records ${what}.`
+    );
+  }
+}
+
+/**
+ * The patch that sets or clears an `AliasCode` field of the design, such as
+ * `studyPhase` or `blindingSchema`. It keeps the existing ids and aliases,
+ * and returns no operation when the code is already the one set.
+ */
+function aliasCodePatch(
+  design: JsonRecord,
+  path: string,
+  key: string,
+  code: string | null,
+  terms: readonly StudyDesignTerm[],
+  what: string,
+  nextId: (kind: string) => string
+): StudyPatchOperation[] {
+  const raw = code === null ? "" : code.trim();
+  const existing = objectOf(design[key]);
+  const existingTerm = existing ? termOf(existing.standardCode) : null;
+  if (raw === "") {
+    return key in design && design[key] !== null
+      ? [{ op: "replace", path, value: null }]
+      : [];
+  }
+  if (existingTerm && existingTerm.code === raw) return [];
+  const term = findTerm(terms, raw, what);
+  const existingStd = existing ? objectOf(existing.standardCode) : null;
+  const aliasId =
+    existing && typeof existing.id === "string" && existing.id
+      ? existing.id
+      : nextId("AliasCode");
+  const stdId =
+    existingStd && typeof existingStd.id === "string" && existingStd.id
+      ? existingStd.id
+      : nextId("Code");
+  const value = {
+    id: aliasId,
+    standardCode: usdmCode(stdId, term),
+    standardCodeAliases:
+      existing && Array.isArray(existing.standardCodeAliases)
+        ? existing.standardCodeAliases
+        : [],
+    instanceType: "AliasCode",
+  };
+  return [{ op: key in design ? "replace" : "add", path, value }];
+}
+
+function blindingTerm(design: JsonRecord): StudyDesignTerm | null {
+  const schema = objectOf(design.blindingSchema);
+  return schema ? termOf(schema.standardCode) : null;
+}
+
 /** Projects study-level metadata for the selected version and design. */
 export function projectStudyMetadata(
   workspace: StudyWorkspace
@@ -170,12 +237,19 @@ export function projectStudyMetadata(
     protocolId: textOf(identifier?.text),
     studyName: study ? textOf(study.name) : "",
     phase: studyPhase ? termOf(studyPhase.standardCode) : null,
+    blinding: blindingTerm(design),
+    intents: recordsOf(design.intentTypes).flatMap((entry) => {
+      const term = termOf(entry);
+      return term ? [term] : [];
+    }),
+    interventional: design.instanceType === "InterventionalStudyDesign",
   };
 }
 
 /**
- * Updates protocol identifier, study name, and trial phase on the selected
- * version and design as a single reversible `StudyEdit`.
+ * Updates protocol identifier, study name, trial phase, masking and trial
+ * intent on the selected version and design as a single reversible
+ * `StudyEdit`.
  */
 export function updateStudyMetadata(
   workspace: StudyWorkspace,
@@ -283,58 +357,66 @@ export function updateStudyMetadata(
   }
 
   if (changes.phaseCode !== undefined) {
-    const rawPhase = changes.phaseCode === null ? "" : changes.phaseCode.trim();
-    const existingPhase =
-      typeof design.studyPhase === "object" &&
-      design.studyPhase !== null &&
-      !Array.isArray(design.studyPhase)
-        ? (design.studyPhase as JsonRecord)
-        : null;
-    const existingPhaseTerm = existingPhase
-      ? termOf(existingPhase.standardCode)
-      : null;
+    patch.push(
+      ...aliasCodePatch(
+        design,
+        `${pointer}/studyPhase`,
+        "studyPhase",
+        changes.phaseCode,
+        STUDY_PHASE_TYPES,
+        "study phase",
+        nextId
+      )
+    );
+  }
 
-    if (rawPhase === "") {
-      if ("studyPhase" in design && design.studyPhase !== null) {
-        patch.push({
-          op: "replace",
-          path: `${pointer}/studyPhase`,
-          value: null,
-        });
-      }
-    } else if (!existingPhaseTerm || existingPhaseTerm.code !== rawPhase) {
-      const phaseTerm = findTerm(STUDY_PHASE_TYPES, rawPhase, "study phase");
-      const aliasId =
-        existingPhase &&
-        typeof existingPhase.id === "string" &&
-        existingPhase.id
-          ? existingPhase.id
-          : nextId("AliasCode");
-      const existingStd =
-        existingPhase &&
-        typeof existingPhase.standardCode === "object" &&
-        existingPhase.standardCode !== null &&
-        !Array.isArray(existingPhase.standardCode)
-          ? (existingPhase.standardCode as JsonRecord)
-          : null;
-      const stdId =
-        existingStd && typeof existingStd.id === "string" && existingStd.id
-          ? existingStd.id
-          : nextId("Code");
-      const aliases =
-        existingPhase && Array.isArray(existingPhase.standardCodeAliases)
-          ? existingPhase.standardCodeAliases
-          : [];
-      const nextPhase = {
-        id: aliasId,
-        standardCode: usdmCode(stdId, phaseTerm),
-        standardCodeAliases: aliases,
-        instanceType: "AliasCode",
-      };
+  if (changes.blindingCode !== undefined) {
+    requireInterventional(design, "masking");
+    patch.push(
+      ...aliasCodePatch(
+        design,
+        `${pointer}/blindingSchema`,
+        "blindingSchema",
+        changes.blindingCode,
+        STUDY_BLINDING_SCHEMAS,
+        "blinding schema",
+        nextId
+      )
+    );
+  }
+
+  if (changes.intentCodes !== undefined) {
+    requireInterventional(design, "trial intent");
+    const wanted = [
+      ...new Set(changes.intentCodes.map((code) => code.trim())),
+    ].filter((code) => code !== "");
+    const existing = recordsOf(design.intentTypes);
+    // An intent already on the design may keep a code outside the list.
+    const terms = wanted.map(
+      (code) =>
+        existing.map((entry) => termOf(entry)).find((t) => t?.code === code) ??
+        findTerm(STUDY_INTENT_TYPES, code, "trial intent")
+    );
+    const existingCodes = existing.map((entry) => termOf(entry)?.code ?? "");
+    const same =
+      existingCodes.length === wanted.length &&
+      existingCodes.every((code, index) => code === wanted[index]);
+    if (!same) {
+      // Keep the Code id of an intent that stays, so references survive.
+      const value = terms.map((term) => {
+        const kept = existing.find(
+          (entry) => termOf(entry)?.code === term.code
+        );
+        const id =
+          kept && typeof kept.id === "string" && kept.id
+            ? kept.id
+            : nextId("Code");
+        return usdmCode(id, term);
+      });
       patch.push(
-        "studyPhase" in design
-          ? { op: "replace", path: `${pointer}/studyPhase`, value: nextPhase }
-          : { op: "add", path: `${pointer}/studyPhase`, value: nextPhase }
+        "intentTypes" in design
+          ? { op: "replace", path: `${pointer}/intentTypes`, value }
+          : { op: "add", path: `${pointer}/intentTypes`, value }
       );
     }
   }

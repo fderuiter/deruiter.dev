@@ -3,9 +3,9 @@
     "advisory": "GHSA-g3hv-75wg-m249",
     "package": "minimatch",
     "severity": "moderate",
-    "createdAt": "2026-11-16",
-    "expiresAt": "2026-12-16",
-    "reason": "Rechecked 2026-11-16: GHSA-g3hv-75wg-m249 now affects minimatch >=7.0.0 <11.0.1, so minimatch 3 used by ESLint and the Next plugins is outside the advisory range. npm audit --package-lock-only reports only typedoc's minimatch 10.2.6, propagated through typedoc and typedoc-plugin-markdown. typedoc 0.28.20 remains the latest stable release, declares minimatch ^10.2.5, and calls Minimatch.matchOne, which minimatch 11 removed. This copy runs only during documentation generation on repository-controlled globs, with no site-user input or production runtime exposure. Retain the supported TypeDoc toolchain and the existing fixed minimatch/glob overrides; do not force incompatible APIs or downgrade documentation tooling. Recheck TypeDoc before the strict gate's 14-day warning window begins on 2026-12-02; remove this advisory-and-package-scoped moderate exception when a supported fixed parent is available. Renewal is limited to 30 days.",
+    "createdAt": "2026-11-30",
+    "expiresAt": "2026-12-30",
+    "reason": "Rechecked 2026-11-30: GHSA-g3hv-75wg-m249 still affects minimatch >=7.0.0 <11.0.1, so minimatch 3 used by ESLint and the Next plugins is outside the advisory range. npm audit --package-lock-only reports only typedoc's minimatch 10.2.6, propagated through typedoc and typedoc-plugin-markdown. typedoc 0.28.20 remains the latest stable release (no newer beta), declares minimatch ^10.2.5, and calls Minimatch.matchOne, which minimatch 11 removed; minimatch 11.0.9 is current. This copy runs only during documentation generation on repository-controlled globs, with no site-user input or production runtime exposure. Retain the supported TypeDoc toolchain and the existing fixed minimatch/glob overrides; do not force incompatible APIs or downgrade documentation tooling. Recheck TypeDoc before the strict gate's 14-day warning window begins on 2026-12-16; remove this advisory-and-package-scoped moderate exception when a supported fixed parent is available. Renewal is limited to 30 days.",
     "owner": "fderuiter",
     "followUp": "https://github.com/fderuiter/deruiter.dev/issues/3667"
   }

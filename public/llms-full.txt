@@ -78,24 +78,6 @@ Clinical study data often needs to move from an EDC export into a standard analy
 
 The approach: A SAX parser reads XML incrementally. ODM metadata defines Zod validation schemas, and a separate mapping layer builds SDTM records.
 
-### clintrials: Try Trial Designs in Your Browser
-
-URL: https://deruiter.dev/case-studies/clintrials
-Primary language: Python
-Source: https://github.com/fderuiter/clintrials
-
-Abstract:
-
-A browser-based workspace for comparing **adaptive clinical trial designs**. **Pyodide** workers run models including CRM, EffTox, group sequential designs, and win ratio analyses.
-
-Architecture and trade-offs:
-
-The problem
-
-Designing a trial means comparing assumptions as well as choosing a formula. clintrials brings several statistical models into a browser workspace so their behavior can be explored without setting up a separate Python environment.
-
-The approach: Pyodide runs Python models in WebAssembly workers, keeping numerical work separate from the page's interaction loop.
-
 ### CRF.xl: From Spreadsheet to Clinical Forms
 
 URL: https://deruiter.dev/case-studies/crf-xl
@@ -204,24 +186,6 @@ Getting data out of an EDC should not mean writing the same authentication, pagi
 
 The approach: Pydantic models validate responses, async generators handle pagination, and the transport layer manages authentication and token refresh.
 
-### InBody QR Decoder: What’s in That QR Code?
-
-URL: https://deruiter.dev/case-studies/inbody-qr-decoder
-Primary language: Python
-Source: https://github.com/fderuiter/inbody-qr-decoder
-
-Abstract:
-
-A set of **Python** tools for decoding **InBody** body-composition QR codes. The project explores the binary format, maps its fields, and exposes the results through a library and CLI.
-
-Architecture and trade-offs:
-
-The problem
-
-An InBody result contains a QR code, which raises a reasonable question: what is in it? This project examines the encoded binary data, maps positions to measurements, and turns those findings into Python tools.
-
-The approach: The Python packages separate binary decoding, field discovery, API access, and command-line use. Mutation-based experiments help identify what each field represents.
-
 ### Lambda-Wave: Tracking Respiratory Motion With Radar
 
 URL: https://deruiter.dev/case-studies/lambda-wave
@@ -276,78 +240,6 @@ A scientific model usually lives in two places: the paper that derives it and th
 
 The approach: procedural macros read equations out of the LaTeX papers at compile time and check the Rust against them, a custom global allocator refuses heap allocation inside verified runs, and a workspace tool runs the structural checks in CI.
 
-### Polyglot-TSP: One Problem, 50+ Languages
-
-URL: https://deruiter.dev/case-studies/polyglot-tsp
-Primary language: Rust
-Source: https://github.com/fderuiter/polyglot-tsp
-
-Abstract:
-
-The **Traveling Salesman Problem**, implemented across **50+ programming languages**. An excuse to compare memory models, type systems, and runtime costs while asking the same very expensive routing question.
-
-Architecture and trade-offs:
-
-The problem
-
-Polyglot-TSP solves the Traveling Salesman Problem by brute force in more than 50 languages, to compare implementation choices, runtime behavior, and the cost of factorial growth.
-
-The approach: Each implementation solves the same routing problem. Comparing the code and benchmark results exposes differences in allocation, representation, and execution.
-
-### PromptOps: Test Prompts Like Other Code
-
-URL: https://deruiter.dev/case-studies/promptops
-Primary language: TypeScript
-Source: https://github.com/fderuiter/PromptOps
-
-Abstract:
-
-A **TypeScript** toolkit for versioning prompts, validating output with **Zod**, and running regression evaluations in CI. A prompt change should come with a way to check what changed in the results.
-
-Architecture and trade-offs:
-
-The problem
-
-Changing a prompt can fix one example and break another. PromptOps versions prompts, validates response shapes, and runs evaluation cases so changes have something more useful than a good first impression to go on.
-
-The approach: Versioned prompt definitions run against evaluation cases in CI. Zod checks response structure, while regression results help identify behavior changes.
-
-### SchemaFlow: Build JSON Schemas Visually
-
-URL: https://deruiter.dev/case-studies/schemaflow
-Primary language: TypeScript
-Source: https://github.com/fderuiter/SchemaFlow
-
-Abstract:
-
-A **React** and **TypeScript** graph editor for composing **JSON Schema**. Connect nodes, check for circular dependencies, and see the generated code as you work.
-
-Architecture and trade-offs:
-
-The problem
-
-JSON Schema is useful, but nested structures can be hard to follow in a text editor. SchemaFlow lets you compose them as a graph, inspect the connections, and see the generated schema as you work.
-
-The approach: React renders the graph editor while TypeScript logic tracks dependencies, checks for cycles, and generates JSON Schema.
-
-### Sonos Network Controller: Keep the Music Local
-
-URL: https://deruiter.dev/case-studies/sonos-network-controller
-Primary language: Python
-Source: https://github.com/fderuiter/sonos-network-controller
-
-Abstract:
-
-A local **Sonos** controller built with **Python**, **FastAPI**, and **HTMX**. It talks to speakers over UPnP/SOAP and exposes a REST API for playback control on your own network.
-
-Architecture and trade-offs:
-
-The problem
-
-Speakers on a local network can be controlled on that network. This project explores that route for Sonos, combining a Python API with a small web interface for discovering speakers and controlling playback.
-
-The approach: FastAPI and asyncio handle the API and network requests. UPnP/SOAP talks to the speakers, and HTMX provides the browser controls.
-
 ### Sortify: Organize Documents Locally
 
 URL: https://deruiter.dev/case-studies/sortify
@@ -365,42 +257,6 @@ The problem
 A folder full of documents is easy to accumulate and tedious to organize. Sortify groups related files using local text models, keeps metadata in an encrypted registry, and treats interrupted file moves as something to plan for.
 
 The approach: ONNX embeddings and TF-IDF provide complementary similarity signals. SQLCipher stores metadata, and two-phase file operations support recovery.
-
-### Study Data Pipeline: USDM to SDTM, ADaM and TLFs
-
-URL: https://deruiter.dev/case-studies/study-data-pipeline
-Primary language: TypeScript
-Source: https://github.com/fderuiter/deruiter.dev
-
-Abstract:
-
-One fictional study, DEMO-301, defined once in **USDM** and carried in the browser through synthetic collection, **SDTM**, conformance checks, **ADaM**, **Define-XML**, and the tables and figures a clinical study report needs. Every result traces back to the records behind it, and the same seed gives the same bytes. All data are synthetic.
-
-Architecture and trade-offs:
-
-The problem
-
-Clinical data standards are usually shown one at a time: a CRF here, an SDTM mapping there, a table shell somewhere else. The hard part of the work sits between them. A variable defined in the protocol has to arrive in the analysis with its meaning, its codelist and its derivation intact, and a reviewer has to be able to follow it back.
-
-This project takes one study the whole way, end to end, in the visitor's browser. The study, DEMO-301, is fictional and every subject is synthetic. It is a demonstration of the practices, not a production submission workflow, and the page says so wherever data appear. Run the pipeline to see every stage, change the seed or the number of subjects, and download the package.
-
-### UALBF: Searching for Quasiperfect Numbers
-
-URL: https://deruiter.dev/case-studies/ualbf
-Primary language: Rust
-Source: https://github.com/fderuiter/ualbf
-
-Abstract:
-
-A computational number theory project pairing **Rust** branch-and-bound search with **Lean 4** verification. It explores prime signature lattices in the search for **quasiperfect numbers**, with proof checking alongside the search.
-
-Architecture and trade-offs:
-
-The problem
-
-Quasiperfect numbers are a short question with a very large search space. UALBF pairs Rust search routines with Lean 4 verification to explore candidate structures and check the reasoning used to rule them out.
-
-The approach: Rust branch-and-bound routines narrow the search space. Lean 4 provides a separate place to express and verify the mathematical arguments.
 
 ### Our Wedding Website: A Registry, a Heart, and a Lapsed Domain
 
@@ -468,16 +324,12 @@ The approach: A Next.js site with a home page (our story, the schedule, the venu
 - [Project Writeups and Case Studies](https://deruiter.dev/case-studies): Read about the problems, implementation choices, and lessons behind Fred de Ruiter’s clinical data tools, web apps, and side projects, with code on GitHub.
 - [4Glory: Does Fred Know Ball?](https://deruiter.dev/case-studies/4glory): Does Fred know ball? Compare basketball opinions with Python and XGBoost predictions on NBA data, using rolling features, walk-forward validation, and SHAP.
 - [Inspectable Cardiac Risk Models](https://deruiter.dev/case-studies/cardiac-risk-modeling): Read a cardiac risk modeling project using Python, XGBoost, and SHAP. Explore data leakage, cross-validation, calibration, and model explanations.
-- [clintrials: Trial Designs in Browser](https://deruiter.dev/case-studies/clintrials): Compare adaptive clinical trial designs in a browser workspace. See how Pyodide workers run statistical models without a separate Python setup.
 - [CRF.xl: Spreadsheet to Clinical Forms](https://deruiter.dev/case-studies/crf-xl): Turn Excel protocol grids into clinical form definitions and ODM-XML exports. Read how CRF.xl handles rules, dependencies, and background work.
 - [Designing for My Brother: Typography](https://deruiter.dev/case-studies/designing-for-my-brother): A personal case study on cognitive typography: replacing generic fonts with Lexend, Atkinson Hyperlegible, and OpenDyslexic with zero-CLS Pretext reflow.
 - [DuckDeploy: Config to Deployed Forms](https://deruiter.dev/case-studies/duckdeploy): Turn JSON Schema into configuration forms, then compile the values into deployment manifests. See how DuckDeploy uses TypeScript and workers.
 - [Equipose: Trial Randomization](https://deruiter.dev/case-studies/equipose-randomization): Explore reproducible clinical trial randomization in the browser, with generated Python, R, SAS, and Stata code for inspecting the allocation.
 - [Lambda-Wave: Respiratory Motion Radar](https://deruiter.dev/case-studies/lambda-wave): Explore respiratory motion tracking for surface guided radiation therapy using FMCW radar, Haskell signal processing, and C++ sample transport.
 - [OxidizeMath: Rust Scientific Computing](https://deruiter.dev/case-studies/oxidizemath): Explore scientific computing in Rust with numerical solvers, compile-time checks, and interactive simulations. Read the OxidizeMath writeup.
-- [PromptOps: Test Prompts Like Code](https://deruiter.dev/case-studies/promptops): Version prompts, validate response shapes, and run regression evaluations in CI. Read how PromptOps makes changes easier to inspect and compare.
-- [Sonos Network Controller in Python](https://deruiter.dev/case-studies/sonos-network-controller): Control Sonos speakers on your own network with a Python API and a small web interface. Read about the protocols and implementation choices.
-- [Study Data Pipeline: USDM to TLFs](https://deruiter.dev/case-studies/study-data-pipeline): One synthetic study carried from a USDM definition through SDTM, ADaM and Define-XML to traceable tables and figures, reproducibly, in the browser.
 - [Laser Loon: Artwork & Downloads](https://deruiter.dev/work/laser-loon): Meet Laser Loon, my Minnesota flag submission, and download the artwork in print and web formats. The eye lasers are included in the download.
 
 ## About

@@ -127,16 +127,16 @@ describe("NeuroRecon hash-derived startup state (#1451)", () => {
     expect(hasBrushControls()).toBe(true);
   });
 
-  it("falls back to the case study for a real-scan dataset paired with a defect case", async () => {
+  it("restores saved mni152 preset paired with a defect case now that all bundled meshes are synthetic (#3598)", async () => {
     setHash("dataset=mni152&scenario=dura_inclusion");
     render(<NeuroReconClient />);
 
     await waitFor(() =>
-      expect(datasetButton("QA Scenarios").className).toContain("bg-zinc-800")
+      expect(datasetButton("MNI152 (Synthetic)").className).toContain(
+        "bg-zinc-800"
+      )
     );
-    expect(datasetButton("MNI152 (GLB)").className).not.toContain(
-      "bg-zinc-800"
-    );
+    expect(scenarioTab("Case 01").className).toContain("bg-brand-cyan");
   });
 
   it("writes in-app view and tool changes to the hash and follows Back/Forward", async () => {

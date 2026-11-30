@@ -17,8 +17,6 @@ export {
   FOUR_GLORY_PLAYBACK_OBJ,
   IMEDNET_COMMANDS_OBJ,
   IMEDNET_PLAYBACK_OBJ,
-  PROMPTOPS_COMMANDS_OBJ,
-  PROMPTOPS_PLAYBACK_OBJ,
   type CaseStudyCommandDefinition,
   type CaseStudyCommands,
   type CaseStudyData,

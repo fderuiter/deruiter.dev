@@ -167,26 +167,27 @@ export const DATASET_CONFIGS: Record<DatasetSource, DatasetConfig> = {
     id: "case_study",
     name: "FreeSurfer Defect Scenarios",
     subtitle:
-      "Clinical QA Cases 01–04 with injected anatomical & topological artifacts",
-    sourceRepo: "Synthetic FreeSurfer 7.4.1 QA Suite",
+      "Clinical QA Cases 01–04 with procedural synthetic cortical mesh & artifacts",
+    sourceRepo:
+      "Procedural Cortical Mesh Generator (lib/neuro/mesh-generator.ts)",
     isRealHumanScan: false,
   },
   mni152: {
     id: "mni152",
-    name: "Real Human: MNI152 Template",
+    name: "Synthetic Template: MNI152-Style",
     subtitle:
-      "ICBM 2009c Nonlinear Symmetric 1mm Average Structural T1 & 3D Cortical Mesh",
-    sourceRepo: "McConnell Brain Imaging Centre / OpenNeuro",
-    modelUrl: "/models/brain-surface.glb",
-    isRealHumanScan: true,
+      "Procedural cortical surface preset (synthetic geometry; no participant scan)",
+    sourceRepo:
+      "Procedural Cortical Mesh Generator (lib/neuro/mesh-generator.ts)",
+    isRealHumanScan: false,
   },
   oasis: {
     id: "oasis",
-    name: "Real Human: OASIS-1 3T Scan",
+    name: "Synthetic Preset: OASIS-Style",
     subtitle:
-      "Cross-Sectional 3T MPRAGE Volumetric Scan with fsaverage Pial Tessellation",
-    sourceRepo: "Open Access Series of Imaging Studies (OASIS)",
-    modelUrl: "/models/brain.obj",
-    isRealHumanScan: true,
+      "Procedural cortical pial preset (synthetic geometry; no participant scan)",
+    sourceRepo:
+      "Procedural Cortical Mesh Generator (lib/neuro/mesh-generator.ts)",
+    isRealHumanScan: false,
   },
 };

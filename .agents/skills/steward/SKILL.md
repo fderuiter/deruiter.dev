@@ -1,6 +1,9 @@
 ---
 name: steward
 description: Drive a deruiter.dev pull request to green. Use when opening a PR, answering CI failures or review comments on one, or resolving a merge conflict with main.
+license: Apache-2.0
+metadata:
+  author: Frederick de Ruiter
 ---
 
 Repository conventions for getting a pull request merged. `CONTRIBUTING.md`
@@ -90,10 +93,14 @@ parallel; merge one at a time.
   device suite only run in CI. Tools built on
   `launchChromiumWithFallback()` (`bench:pages`, the mermaid test) do run
   locally.
-- **Only the Dependabot `playwright` PR needs `npm run deps:fix`.** The OSS
-  credits and notices are generated at install and not committed, so the
-  other npm groups pass by themselves. A bumped `@playwright/test` still needs
-  the Playwright CI images moved. Pushes to `dependabot/*` fail the branch
-  guard, so carry that PR on a `chore/` branch, merge `main` in when it is
-  behind and close Dependabot's PR with a link (recipe in
+- **Three Dependabot groups (`playwright`, `duckdb-wasm`, and `docker`) need
+  `npm run deps:fix` on a `chore/` branch.** The OSS credits and notices are
+  generated at install and not committed, so routine npm groups pass on their
+  own, while `playwright` (`@playwright/test` CI container images),
+  `duckdb-wasm` (`@duckdb/duckdb-wasm` vendored `.wasm` extensions and SHA-256
+  digests), and `docker` (`postgres:17` digests across `.github/workflows/` and
+  `scripts/migration-replay.ts`) require checked-in updates Dependabot cannot
+  run. Pushes to `dependabot/*` fail `validateBranchName()`, so carry those PRs
+  on a `chore/` branch, merge `origin/main` when behind, run `npm run deps:fix`,
+  and close Dependabot's PR with a link (recipe in
   `docs/how-to/manage-dependency-licenses.md`).

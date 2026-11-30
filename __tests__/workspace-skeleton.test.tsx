@@ -7,7 +7,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { SchemaFlowWorkspaceSkeleton } from "@/components/SchemaFlowWorkspaceSkeleton";
 import { RetroLabyrinthSkeleton } from "@/components/RetroLabyrinthSkeleton";
 import { RetroLabyrinth } from "@/components/RetroLabyrinth";
 
@@ -57,44 +56,6 @@ describe("Workspace Skeletons & Reserved Aspect Ratios Suite", () => {
       document.body.removeChild(container);
     }
     vi.restoreAllMocks();
-  });
-
-  describe("SchemaFlow Workspace Skeleton", () => {
-    it("renders SchemaFlowWorkspaceSkeleton with data-testid='schemaflow-skeleton' and min-h-[520px]", async () => {
-      await act(async () => {
-        root = createRoot(container);
-        root.render(<SchemaFlowWorkspaceSkeleton />);
-      });
-
-      const skeleton = container.querySelector(
-        '[data-testid="schemaflow-skeleton"]'
-      );
-      expect(skeleton).not.toBeNull();
-      expect(skeleton?.classList.contains("min-h-[520px]")).toBe(true);
-
-      // Verify layout geometry matching SchemaFlowWorkspace
-      const gridCols = container.querySelector(".grid-cols-1");
-      expect(gridCols).not.toBeNull();
-      expect(container.textContent).toContain("PROOF-TACTIC-SHELL");
-    });
-
-    it("renders SchemaFlowWorkspaceWrapper with initial dynamic loading fallback", async () => {
-      vi.resetModules();
-      const { default: DynamicSchemaFlowWorkspaceWrapper } =
-        await import("@/components/SchemaFlowWorkspaceWrapper");
-      // Synchronous act() so the dynamic import cannot settle before the
-      // assertion (#1571: it could inside an async act() under load).
-      act(() => {
-        root = createRoot(container);
-        root.render(<DynamicSchemaFlowWorkspaceWrapper />);
-      });
-
-      // Wrapper renders skeleton during dynamic import fetch
-      const skeleton = container.querySelector(
-        '[data-testid="schemaflow-skeleton"]'
-      );
-      expect(skeleton).not.toBeNull();
-    });
   });
 
   describe("Retro Labyrinth Skeleton & Unmounted Fallback", () => {

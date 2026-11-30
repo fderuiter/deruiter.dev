@@ -8,6 +8,7 @@
  * is about 12 MB (#2729).
  */
 import type { UsdmStudySelection } from "@/lib/clinical-standards";
+import type { RandomizationRequest } from "@/lib/randomization";
 import type {
   CellValue,
   ConformanceReport,
@@ -127,6 +128,24 @@ export interface RunSummary {
     readonly csdrg: string;
     readonly adrg: string;
   };
+  /** How eligible subjects got their arm when a plan was asked for (#4015). */
+  readonly allocation?: AllocationSummary;
+}
+
+/** A plan the page asks the worker to allocate with, and its site choices. */
+export interface AllocationRequest {
+  readonly plan: RandomizationRequest;
+  /** Synthetic SITEID to plan site id, for sites whose codes don't match. */
+  readonly sites?: Readonly<Record<string, string>>;
+}
+
+/** How a plan allocated a run's eligible subjects. */
+interface AllocationSummary {
+  readonly planName: string;
+  readonly planDigest: string;
+  readonly assigned: number;
+  readonly capExhausted: number;
+  readonly screenFailures: number;
 }
 
 /**
@@ -140,6 +159,8 @@ export type PreparedStudy =
       readonly report: HandoffReport;
       readonly design: ScheduleDesign;
       readonly counts: DefinitionCounts;
+      /** The synthetic SITEIDs a randomization plan's sites map onto (#4015). */
+      readonly allocationSiteIds: readonly string[];
     }
   | {
       readonly ok: false;
@@ -189,6 +210,11 @@ export type StudyDataRequest =
       readonly selection?: UsdmStudySelection;
       /** A messy-data scenario to inject (#2605); none when absent. */
       readonly scenario?: ScenarioId;
+      /**
+       * A Clinical Study Studio plan to allocate eligible subjects with
+       * (#4015); the pipeline's keyed allocation when absent.
+       */
+      readonly allocation?: AllocationRequest;
     }
   | {
       readonly id: number;

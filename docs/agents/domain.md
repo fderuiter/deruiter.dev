@@ -7,7 +7,7 @@ How the engineering skills consume this repo's domain documentation when explori
 - **`CONTEXT.md`** at the repo root: authoritative glossary of domain terminology (Logical Proof, CRF Studio, CDISC standards, AST Evaluator, Mobile Stack, SEO, etc.).
 - **Relevant ADRs in `adr/`** at the repo root: architectural decisions that apply to the area being explored.
 
-If any of these files don't exist, proceed silently. The `/domain-modeling` skill (reached via `/grill-with-docs` and `/improve-codebase-architecture`) creates or updates them when terms or decisions get resolved.
+If any of these files don't exist, proceed silently. The `/domain-modeling` skill — bridged into `.claude/skills/` alongside `/grill-with-docs` (`grilling` + `domain-modeling`) and `/improve-codebase-architecture` (`codebase-design` + `grilling` + `domain-modeling`); see [`skill-folders.md`](skill-folders.md) — creates or updates them when terms or decisions get resolved.
 
 ## File structure
 

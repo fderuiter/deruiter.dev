@@ -413,44 +413,6 @@ const PROJECT_METRIC_OVERRIDES: Record<
     commitsData?: GitHubCommit[];
   }
 > = {
-  schemaflow: {
-    stars: 214,
-    forks: 38,
-    openIssues: 4,
-    commits: 342,
-    commitsData: [
-      {
-        sha: "f1d2e3a",
-        message: "perf: optimize web worker message transfer serialization",
-        date: "2026-08-18T12:00:00Z",
-        author: "Frederick de Ruiter",
-      },
-      {
-        sha: "c4b5a6f",
-        message: "feat: add cyclic dependency detection algorithm to DAG core",
-        date: "2026-08-16T14:30:00Z",
-        author: "Frederick de Ruiter",
-      },
-      {
-        sha: "e7d8c9b",
-        message: "refactor: migrate state management store to Zustand",
-        date: "2026-08-12T09:15:00Z",
-        author: "Frederick de Ruiter",
-      },
-      {
-        sha: "a1b2c3d",
-        message: "test: add integration test suite for AST compilation",
-        date: "2026-08-08T17:45:00Z",
-        author: "Frederick de Ruiter",
-      },
-      {
-        sha: "4f5e6d7",
-        message: "initial commit: basic node workspace layout and setup",
-        date: "2026-07-20T10:00:00Z",
-        author: "Frederick de Ruiter",
-      },
-    ],
-  },
   "hono-kiln": {
     stars: 178,
     forks: 27,
@@ -526,83 +488,6 @@ const PROJECT_METRIC_OVERRIDES: Record<
         sha: "02e20e2",
         message: "feat: add 3D wedding scene with interactive hearts and rings",
         date: "2025-04-11T19:58:42Z",
-        author: "Frederick de Ruiter",
-      },
-    ],
-  },
-  "inbody-qr-decoder": {
-    stars: 126,
-    forks: 21,
-    openIssues: 1,
-    commits: 184,
-    commitsData: [
-      {
-        sha: "i1n2b3o",
-        message:
-          "feat: differential mutation oracle for proprietary BIA payloads",
-        date: "2026-08-16T15:10:00Z",
-        author: "Frederick de Ruiter",
-      },
-      {
-        sha: "d4y5q6r",
-        message: "perf: optimize zero-dependency static offset parser cache",
-        date: "2026-08-11T12:45:00Z",
-        author: "Frederick de Ruiter",
-      },
-      {
-        sha: "c7l8i9e",
-        message: "feat: implement multi-package monorepo for inbody-cli tools",
-        date: "2026-08-06T10:20:00Z",
-        author: "Frederick de Ruiter",
-      },
-      {
-        sha: "n0t1k2e",
-        message: "test: add byte slice fuzzing fixtures against real scans",
-        date: "2026-07-29T16:50:00Z",
-        author: "Frederick de Ruiter",
-      },
-      {
-        sha: "y3z4b5c",
-        message: "initial commit: Python core BIA decoding algorithms",
-        date: "2026-07-18T09:00:00Z",
-        author: "Frederick de Ruiter",
-      },
-    ],
-  },
-  "polyglot-tsp": {
-    stars: 312,
-    forks: 54,
-    openIssues: 5,
-    commits: 480,
-    commitsData: [
-      {
-        sha: "t1s2p3a",
-        message: "bench: aggregate 50+ language SIMD branch-and-bound times",
-        date: "2026-08-19T08:00:00Z",
-        author: "Frederick de Ruiter",
-      },
-      {
-        sha: "r4u5s6t",
-        message: "feat: add Rust Rayon parallel solver baseline implementation",
-        date: "2026-08-15T14:10:00Z",
-        author: "Frederick de Ruiter",
-      },
-      {
-        sha: "c7p8p9o",
-        message: "perf: optimize C++20 AVX-512 distance matrix kernel",
-        date: "2026-08-09T11:30:00Z",
-        author: "Frederick de Ruiter",
-      },
-      {
-        sha: "j0a1v2a",
-        message: "feat: add JVM GraalVM native-image evaluation target",
-        date: "2026-08-03T17:25:00Z",
-        author: "Frederick de Ruiter",
-      },
-      {
-        sha: "m3a4k5e",
-        message: "initial commit: cross-language benchmark test harness",
-        date: "2026-07-12T13:00:00Z",
         author: "Frederick de Ruiter",
       },
     ],

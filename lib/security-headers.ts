@@ -101,6 +101,60 @@ export function buildContentSecurityPolicy(
 }
 
 /**
+ * Derives the Sentry Security Policy Reporting endpoint URL from a DSN.
+ *
+ * Returns `null` when the DSN is empty, non-HTTPS, missing its public key, or
+ * missing a numeric project identifier, so invalid configuration fails closed
+ * without emitting report headers (#4071).
+ *
+ * @param dsn - Sentry DSN (`https://<publicKey>@<host>/<projectId>`).
+ * @param environment - Sentry environment tag to attach to incoming reports.
+ */
+export function buildSentrySecurityEndpoint(
+  dsn: string | undefined,
+  environment: string
+): string | null {
+  if (!dsn) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(dsn.trim());
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "https:") return null;
+  const publicKey = parsed.username;
+  const projectId = parsed.pathname.replace(/^\/+|\/+$/g, "");
+  if (!publicKey || !/^\d+$/.test(projectId)) return null;
+  const params = new URLSearchParams({
+    sentry_key: publicKey,
+    sentry_environment: environment,
+  });
+  return `https://${parsed.host}/api/${projectId}/security/?${params.toString()}`;
+}
+
+/**
+ * Builds the report-only Trusted Types headers (`Content-Security-Policy-Report-Only`
+ * and `Reporting-Endpoints`) when running in Vercel production with a valid
+ * `NEXT_PUBLIC_SENTRY_DSN` (#4071).
+ *
+ * Returns an empty object in preview, development, or when the DSN is unset so
+ * non-production traffic never spends Sentry free-tier quota (ADR 0036).
+ */
+export function buildTrustedTypesReportOnlyHeaders(): Record<string, string> {
+  const env = getEnv();
+  if (env.VERCEL_ENV !== "production") return {};
+  const endpoint = buildSentrySecurityEndpoint(
+    env.NEXT_PUBLIC_SENTRY_DSN,
+    "production"
+  );
+  if (!endpoint) return {};
+  return {
+    "Content-Security-Policy-Report-Only": `require-trusted-types-for 'script'; trusted-types default nextjs#bundler 'allow-duplicates'; report-uri ${endpoint}; report-to csp;`,
+    "Reporting-Endpoints": `csp="${endpoint}"`,
+  };
+}
+
+/**
  * Builds the standard security header set for the public or admin surface.
  *
  * @param admin - Whether the headers are for the admin surface.
@@ -122,6 +176,7 @@ export function buildSecurityHeaders(
       ? "same-origin-allow-popups"
       : "same-origin",
     "Content-Security-Policy": buildContentSecurityPolicy(admin, wasm),
+    ...buildTrustedTypesReportOnlyHeaders(),
   };
 }
 

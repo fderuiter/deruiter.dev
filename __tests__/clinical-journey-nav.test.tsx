@@ -29,7 +29,7 @@ describe("clinical journey navigation", () => {
     const nav = screen.getByRole("navigation", {
       name: "Clinical data journey",
     });
-    expect(within(nav).getByText(/step 3 of 5/)).toBeTruthy();
+    expect(within(nav).getByText(/step 3 of 4/)).toBeTruthy();
     const current = nav.querySelector('[aria-current="step"]');
     expect(current?.textContent).toBe(
       "3. Tabulate and analyse: Study Data Pipeline"
@@ -70,17 +70,17 @@ describe("clinical journey navigation", () => {
       screen.getByText(/Next step: Trial Data Pipeline Simulator/)
     ).toBeTruthy();
     unmount();
-    render(<ClinicalJourneyNav path="/case-studies/study-data-pipeline" />);
+    render(<ClinicalJourneyNav path="/platform" />);
     expect(screen.queryByText(/Next step/)).toBeNull();
     expect(
       screen.getByRole("link", {
-        name: "← Previous step: Clinical Data Platform",
+        name: "← Previous step: Study Data Pipeline",
       })
     ).toBeTruthy();
   });
 
   it("shows planned work as text with its issue, never as a site link", () => {
-    render(<ClinicalJourneyNav path="/case-studies/study-data-pipeline" />);
+    render(<ClinicalJourneyNav path="/platform" />);
     expect(
       screen.getByText(
         "Planned: Modernizing a clinical data platform: a case study"

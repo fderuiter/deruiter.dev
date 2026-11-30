@@ -59,10 +59,6 @@ vi.mock("@/components/SandboxTerminal", () => ({
   SandboxTerminal: () => <div data-testid="sandbox-terminal" />,
 }));
 
-vi.mock("@/components/SchemaFlowWorkspaceWrapper", () => ({
-  default: () => <div data-testid="schemaflow-wrapper" />,
-}));
-
 vi.mock("@/components/CaseStudyFeedbackSection", () => ({
   CaseStudyFeedbackSection: () => <div data-testid="feedback-section" />,
 }));

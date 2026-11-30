@@ -6,22 +6,21 @@ The brief states **what the agent should do**, which stretches to both surfaces:
 
 ## Principles
 
-### Durability over precision
+### Behavioral contracts paired with `## Review notes`
 
-The issue may sit in `ready-for-agent` for days or weeks. The codebase will change in the meantime. Write the brief so it stays useful even as files are renamed, moved, or refactored.
+Keep behavioral expectations durable even if surrounding code evolves, while grounding reviewers and agents in concrete entry points via `## Review notes` (per `AGENTS.md` section 22, `docs/how-to/issue-governance.md`, and `docs/agents/writing.md`).
 
-- **Do** describe interfaces, types, and behavioral contracts
-- **Do** name specific types, function signatures, or config shapes that the agent should look for or modify
-- **Don't** reference file paths: they go stale
-- **Don't** reference line numbers
-- **Don't** assume the current implementation structure will remain the same
+- **Do** describe interfaces, types, and behavioral contracts in `Current behavior`, `Desired behavior`, and `Key interfaces`
+- **Do** include `## Review notes` naming exact file paths, symbols, invariant boundaries, and verification commands
+- **Don't** rely on bare line numbers without naming the symbol or contract
+- **Don't** dictate line-by-line procedural edits where a behavioral contract suffices
 
 ### Behavioral, not procedural
 
-Describe **what** the system should do, not **how** to implement it. The agent will explore the codebase fresh and make its own implementation decisions.
+Describe **what** the system should do in the behavioral sections, and put the concrete file paths, symbols, constraints, and verification commands in `## Review notes`.
 
-- **Good:** "The `SkillConfig` type should accept an optional `schedule` field of type `CronExpression`"
-- **Bad:** "Open src/types/skill.ts and add a schedule field on line 42"
+- **Good:** "The `SkillConfig` type should accept an optional `schedule` field of type `CronExpression`" (with `src/types/skill.ts` and `SkillConfig` listed under `## Review notes`)
+- **Bad:** "Add a field on line 42" (no symbol, contract, or verification command)
 - **Good:** "When a user runs `/triage` with no arguments, they should see a summary of issues needing attention"
 - **Bad:** "Add a switch statement in the main handler function"
 
@@ -68,6 +67,12 @@ Be specific about edge cases and error conditions.
 
 - Thing that should NOT be changed or addressed in this issue
 - Adjacent feature that might seem related but is separate
+
+## Review notes
+
+- **Files and symbols:** `path/to/module.ts` (`TypeName`, `functionName`)
+- **Invariant boundaries:** repository invariants and constraints to preserve
+- **Verification commands:** `npm run typecheck`, `npm test`, `npm run quality`
 ```
 
 ## Examples
@@ -215,7 +220,7 @@ This is bad because:
 
 - No category
 - Vague description ("the triage thing is broken")
-- References file paths and line numbers that will go stale
+- Relies on bare line numbers without naming symbols, interfaces, or `## Review notes` verification commands
 - No acceptance criteria
 - No scope boundaries
 - No description of current vs desired behavior

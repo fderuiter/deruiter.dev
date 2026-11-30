@@ -49,8 +49,6 @@ import {
   IconVolumeOff,
   IconBook,
   IconX,
-  IconPhoto,
-  IconPalette,
   IconMusic,
   IconMusicOff,
   IconInfoCircle,
@@ -972,9 +970,6 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
   const [isWardrobeOpen, setIsWardrobeOpen] = useState(false);
   const [isManualOpen, setIsManualOpen] = useState(false);
   const [activeScrapbookIndex, setActiveScrapbookIndex] = useState(0);
-  const [scrapbookViewMode, setScrapbookViewMode] = useState<
-    "photo" | "vector"
-  >("photo");
   const [mobileTab, setMobileTab] = useState<"toys" | "tricks" | "actions">(
     "toys"
   );
@@ -4008,36 +4003,9 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                     Duck&apos;s Polaroid Scrapbook
                   </h2>
                   <p className="text-[11px] sm:text-xs text-zinc-400">
-                    Real puppy milestones &amp; vector art
+                    Real puppy milestones &amp; facts
                   </p>
                 </div>
-              </div>
-
-              {/* View Mode Switcher */}
-              <div className="flex items-center rounded-xl bg-zinc-900 border border-zinc-800 p-1">
-                <button
-                  onClick={() => setScrapbookViewMode("photo")}
-                  className={`px-2.5 sm:px-3 py-1 min-h-[44px] min-w-[44px] rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation select-none active:scale-95 ${
-                    scrapbookViewMode === "photo"
-                      ? "bg-brand-cyan text-black shadow-sm"
-                      : "text-zinc-400 hover:text-white"
-                  }`}
-                >
-                  <IconPhoto className="w-3.5 h-3.5" />
-                  <span>Real Photos 📷</span>
-                </button>
-
-                <button
-                  onClick={() => setScrapbookViewMode("vector")}
-                  className={`px-2.5 sm:px-3 py-1 min-h-[44px] min-w-[44px] rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation select-none active:scale-95 ${
-                    scrapbookViewMode === "vector"
-                      ? "bg-brand-cyan text-black shadow-sm"
-                      : "text-zinc-400 hover:text-white"
-                  }`}
-                >
-                  <IconPalette className="w-3.5 h-3.5" />
-                  <span>Vector Art 🎨</span>
-                </button>
               </div>
             </div>
 
@@ -4048,17 +4016,13 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                 currentFact.level
               );
               const starsNeeded = DUCK_FACT_STAR_MILESTONES[currentFact.id];
-              const activeImageSource =
-                scrapbookViewMode === "photo"
-                  ? currentFact.photoUrl
-                  : currentFact.svgUrl;
 
               return (
                 <div className="rounded-2xl bg-white p-3 sm:p-4 text-black shadow-2xl">
                   <div className="relative w-full aspect-4/3 rounded-xl overflow-hidden bg-zinc-100 mb-2.5 sm:mb-3 border border-zinc-200">
                     {isUnlocked ? (
                       <Image
-                        src={activeImageSource}
+                        src={currentFact.photoUrl}
                         alt={currentFact.title}
                         fill
                         className="object-cover"
@@ -4095,7 +4059,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                   <p className="text-[11px] sm:text-xs text-zinc-700 font-sans leading-relaxed">
                     {isUnlocked
                       ? currentFact.fact
-                      : "Play through the campaign levels to reveal real photos, artwork, and stories about Duck."}
+                      : "Play through the campaign levels to reveal real photos and stories about Duck."}
                   </p>
 
                   {isUnlocked && (

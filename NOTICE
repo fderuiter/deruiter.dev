@@ -14,6 +14,8 @@ they are not licensed identically. Only the first is covered by LICENSE.
 1. Application source code — Apache License 2.0 (LICENSE).
    Everything that compiles, runs, tests, or builds the application:
    app/, components/, hooks/, lib/, types/, prisma/, scripts/, __tests__/,
+   first-party agent skills and hooks in .agents/skills/ and .claude/
+   (excluding third-party MIT skills carrying their own LICENSE files),
    configuration at the repository root, and the generated API reference in
    docs/ and openapi.json.
 
@@ -42,3 +44,5 @@ assets/og-fonts/ are under the SIL Open Font License 1.1; their license files
 sit beside them. Signed DuckDB WebAssembly extensions (parquet, json) vendored
 in components/platform/sql/extensions/ from https://github.com/duckdb/duckdb are
 under the MIT License; their license file and SHA-256 pins sit beside them.
+Provenance and license scope for NeuroRecon Studio procedural 3D meshes and
+historical unverified binaries are recorded in public/models/ATTRIBUTION.md.

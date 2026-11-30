@@ -389,8 +389,7 @@ export function scanVolumeQAAnomalies(volume: {
   defectRegion?: { min: VoxelCoord; max: VoxelCoord };
   scenarioId?: string;
 }): { alerts: QAAnomalyAlert[]; scanDurationMs: number } {
-  const startTime =
-    typeof performance !== "undefined" ? performance.now() : Date.now();
+  const startTime = performance.now();
   const alerts: QAAnomalyAlert[] = [];
 
   const { width, height, depth } = volume.dimensions;
@@ -487,8 +486,7 @@ export function scanVolumeQAAnomalies(volume: {
     }
   }
 
-  const endTime =
-    typeof performance !== "undefined" ? performance.now() : Date.now();
+  const endTime = performance.now();
   const scanDurationMs = Number((endTime - startTime).toFixed(2));
 
   return { alerts, scanDurationMs };

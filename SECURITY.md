@@ -142,3 +142,11 @@ The `js-yaml` pin is scoped to `markdownlint-cli` so ESLint keeps its own js-yam
 The `jsdom` pin is not a vulnerability fix, and it is exact on purpose. jsdom 27 and later depend on the ESM-only `@exodus/bytes`, which made serverless functions fail with `ERR_REQUIRE_ESM` (#995). `next.config.ts` keeps those packages out of the server bundle and `__tests__/deploy-config.test.ts` guards that, but lifting the pin also needs a deployed check of the routes that sanitize HTML, so it stays until that check is done. The project's own jsdom (the Vitest environment) is a direct dependency at the same release.
 
 `__tests__/package-overrides-documented.test.ts` fails when an override is added without a row here.
+
+## Trusted Types (Report-Only Rollout)
+
+Production builds emit static `Content-Security-Policy-Report-Only` and `Reporting-Endpoints` headers through `buildSecurityHeaders()` in `lib/security-headers.ts` (`next.config.ts`), without modifying the enforced `Content-Security-Policy` or adding per-request nonces (#1902, #4071).
+
+- **Scope & gating:** Emitted only when `VERCEL_ENV === "production"` and `NEXT_PUBLIC_SENTRY_DSN` is a valid HTTPS Sentry DSN. Local builds, previews, and builds without a DSN emit neither header.
+- **Policy:** `require-trusted-types-for 'script'; trusted-types default nextjs#bundler 'allow-duplicates'; report-uri <sentry>; report-to csp;` with `Reporting-Endpoints: csp="<sentry>"`.
+- **Quota governance (ADR 0036):** Expected volume is low-traffic portfolio baseline (estimated under 50–150 security reports/day across interactive routes with `dangerouslySetInnerHTML` and Mermaid SVG rendering). Operators should enable Sentry spike protection / inbound filtering for security reports before or immediately after enabling in production, and review or remove the report-only header after a 7-day violation-inventory window (target review date: 2026-12-07) if free-tier quota is at risk.

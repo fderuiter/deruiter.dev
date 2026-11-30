@@ -207,7 +207,7 @@ export function useProofCanvasDrag({
       setActiveGuides(snap.guides);
 
       if (snap.snappedX || snap.snappedY) {
-        const now = typeof performance !== "undefined" ? performance.now() : 0;
+        const now = performance.now();
         if (now - lastSnapAudioTimeRef.current > SNAP_SOUND_INTERVAL_MS) {
           lastSnapAudioTimeRef.current = now;
           try {

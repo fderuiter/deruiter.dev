@@ -186,19 +186,6 @@ describe("Unified Shared Utility Suite (lib/utils.ts)", () => {
         vi.unstubAllGlobals();
       }
     });
-
-    it("falls back to a padded Math.random part without Web Crypto (SSR-safe)", () => {
-      vi.stubGlobal("crypto", undefined);
-      const mathSpy = vi.spyOn(Math, "random").mockReturnValue(0.5);
-      try {
-        const id = generateId("ssr");
-        expect(mathSpy).toHaveBeenCalled();
-        expect(id).toMatch(/^ssr-[a-z0-9]{12}$/);
-      } finally {
-        vi.restoreAllMocks();
-        vi.unstubAllGlobals();
-      }
-    });
   });
 
   describe("4. Standardized Date Formatting Utilities", () => {

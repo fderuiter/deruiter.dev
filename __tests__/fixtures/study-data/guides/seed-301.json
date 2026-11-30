@@ -344,7 +344,7 @@
       },
       {
         "id": "ARM_NULL_REASON",
-        "text": "Why ARMCD or ACTARMCD is missing, as an Arm Null Reason (C142179) term: SCREEN FAILURE for a subject never randomized or dosed, NOT ASSIGNED for one dosed without being randomized, ASSIGNED, NOT TREATED for one randomized and never dosed, and UNPLANNED TREATMENT for one dosed with a treatment no arm plans. Missing when both arms are known.",
+        "text": "Why ARMCD or ACTARMCD is missing, as an Arm Null Reason (C142179) term: SCREEN FAILURE for a subject never randomized or dosed, NOT ASSIGNED for one dosed without being randomized or, under an opted-in randomization plan, eligible with no slot left, ASSIGNED, NOT TREATED for one randomized and never dosed, and UNPLANNED TREATMENT for one dosed with a treatment no arm plans. Missing when both arms are known.",
         "variables": ["DM.ARMNRS"]
       },
       {

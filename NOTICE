@@ -14,6 +14,8 @@ they are not licensed identically. Only the first is covered by LICENSE.
 1. Application source code — Apache License 2.0 (LICENSE).
    Everything that compiles, runs, tests, or builds the application:
    app/, components/, hooks/, lib/, types/, prisma/, scripts/, __tests__/,
+   first-party agent skills and hooks in .agents/skills/ and .claude/
+   (excluding third-party MIT skills carrying their own LICENSE files),
    configuration at the repository root, and the generated API reference in
    docs/ and openapi.json.
 

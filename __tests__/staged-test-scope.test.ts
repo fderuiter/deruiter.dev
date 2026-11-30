@@ -104,6 +104,21 @@ describe("Pre-commit test scope for non-importable paths", () => {
     expect(selected).toContain("__tests__/git-guardrail.test.ts");
   });
 
+  it("selects bounded skill suites when .agents/skills, .claude/skills, or docs/agents files are staged", () => {
+    for (const stagedPath of [
+      ".agents/skills/triage/SKILL.md",
+      ".claude/skills/triage",
+      "docs/agents/skill-folders.md",
+    ]) {
+      const selected = resolveNonImportableTests(workspaceRoot, [stagedPath]);
+      expect(selected).toContain("__tests__/claude-skills-symlinks.test.ts");
+      expect(selected).toContain(
+        "__tests__/humanizer-skill-attribution.test.ts"
+      );
+      expect(selected.length).toBeLessThan(40);
+    }
+  });
+
   it("selects config coverage when root configuration is staged", () => {
     const selected = resolveNonImportableTests(workspaceRoot, ["package.json"]);
     expect(selected.length).toBeGreaterThan(0);
@@ -338,6 +353,7 @@ describe("Pre-commit test scope for non-importable paths", () => {
     const patterns = NON_IMPORTABLE_COVERAGE.map((entry) => entry.match.source);
     expect(patterns.some((p) => p.includes("scripts"))).toBe(true);
     expect(patterns.some((p) => p.includes("husky"))).toBe(true);
+    expect(patterns.some((p) => p.includes("skills"))).toBe(true);
     expect(patterns.some((p) => p.includes("package"))).toBe(true);
   });
 });

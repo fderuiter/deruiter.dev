@@ -11,16 +11,25 @@ describe("neuro provenance", () => {
     }
   });
 
-  it("flags real-scan datasets as a mixed-source pairing", () => {
-    expect(getNeuroProvenance("mni152", "MNI152").isMixedSource).toBe(true);
-    expect(getNeuroProvenance("mni152", "MNI152").mesh).toContain("MNI152");
+  it("labels all bundled dataset meshes as procedural synthetic with no mixed-source warning (#3598)", () => {
+    expect(getNeuroProvenance("mni152", "MNI152").isMixedSource).toBe(false);
+    expect(getNeuroProvenance("mni152", "MNI152").mesh).toMatch(
+      /MNI152.*procedural synthetic/i
+    );
+    expect(getNeuroProvenance("oasis", "OASIS").isMixedSource).toBe(false);
+    expect(getNeuroProvenance("oasis", "OASIS").mesh).toMatch(
+      /OASIS.*procedural synthetic/i
+    );
     expect(getNeuroProvenance("case_study").isMixedSource).toBe(false);
+    expect(getNeuroProvenance("case_study").mesh).toMatch(
+      /procedural synthetic/i
+    );
   });
 
-  it("only allows real datasets with the sandbox", () => {
+  it("allows every scenario with all synthetic bundled dataset presets (#3598)", () => {
     expect(isNeuroSelectionValid("mni152", "sandbox")).toBe(true);
-    expect(isNeuroSelectionValid("mni152", "dura_inclusion")).toBe(false);
-    expect(isNeuroSelectionValid("oasis", "dura_inclusion")).toBe(false);
+    expect(isNeuroSelectionValid("mni152", "dura_inclusion")).toBe(true);
+    expect(isNeuroSelectionValid("oasis", "dura_inclusion")).toBe(true);
     expect(isNeuroSelectionValid("case_study", "dura_inclusion")).toBe(true);
   });
 

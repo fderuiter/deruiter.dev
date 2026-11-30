@@ -53,7 +53,7 @@ No AGPL source code, runtime modules, or test fixtures from
 | `RND-WORKS-007` | Preset replacement contract | `#4006` | `Implemented` | `__tests__/randomization-presets.test.ts`, `__tests__/randomization-workspace.test.tsx` | Pass (`vitest`, `#4006`, 2026-11-24) |
 | `RND-WORKS-008` | Exploration mode | `#4006` | `Implemented` | `__tests__/randomization-run-panel.test.tsx`, `__tests__/randomization-workspace.test.tsx` | Pass (`vitest`, `#4006`, 2026-11-24) |
 | `RND-WORKS-009` | Explicit artifact lifecycle | `#4003` | `Deferred` | Contract types in `lib/randomization/types.ts` (`#3998`); persistence pending `#4003` | Not yet executed |
-| `RND-WORKS-010` | Host study linkage | `#4015` | `Deferred` | Provenance contract in `lib/randomization/types.ts` (`#3998`); pipeline linkage pending `#4015` | Not yet executed |
+| `RND-WORKS-010` | Host study linkage | `#4015` | `Implemented` | `__tests__/study-data-randomization-integration.test.ts`, `__tests__/study-data-pipeline-session.test.ts`, `__tests__/study-data-allocation-plan-field.test.tsx` (the run manifest names the plan's study, version, design and workspace revision; /study-data allocates with a ready Study Studio plan) | Pass (`vitest`, `#4015`, 2026-11-30) |
 | `RND-DESIG-001` | Method choice | `#4006` | `Deferred` | Discriminated union in `lib/randomization/types.ts` (`#3998`); UI pending `#4006` | Not yet executed |
 | `RND-DESIG-002` | Treatment arm editor | `#4006` | `Deferred` | Pending `#4006` | Not yet executed |
 | `RND-DESIG-003` | Arm data validation | `#4006` | `Deferred` | Ratio and arm validation in `lib/randomization/index.ts` (`#3998`); UI pending `#4006` | Not yet executed |

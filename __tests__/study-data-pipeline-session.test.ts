@@ -9,7 +9,18 @@ import type {
   RunSummary,
   StudyDataRequest,
 } from "@/components/study-data/protocol";
-import type { LineageTrace, ScenarioId } from "@/lib/study-data";
+import {
+  describeAllocationSeam,
+  prepareStudyHandoff,
+  type LineageTrace,
+  type ScenarioId,
+} from "@/lib/study-data";
+import {
+  MT19937_BLOCK_ALGORITHM_ID,
+  computePlanDigest,
+  type BlockRandomizationRequest,
+} from "@/lib/randomization";
+import { TAVR_SAVR_USDM } from "@/lib/study-workspace";
 
 type Session = ReturnType<typeof createStudyDataSession>;
 type WithoutId<T> = T extends unknown ? Omit<T, "id"> : never;
@@ -310,5 +321,122 @@ describe("study data pipeline session with a CRF Studio study", () => {
       kind: "submission",
     })) as PackageFileResult;
     expect(file.fileName).toBe("neuro-2026-401-seed-2595-n-12-datasets.zip");
+  });
+});
+
+describe("study data pipeline session with a randomization plan (#4015)", () => {
+  const device = prepareStudyHandoff(TAVR_SAVR_USDM).definition;
+  const seam = describeAllocationSeam(device);
+  const [low, high] = seam.strata[0].levels;
+  const plan: BlockRandomizationRequest = {
+    contractVersion: 1,
+    planSchemaVersion: 1,
+    id: "plan-session",
+    name: "Session plan",
+    provenance: {
+      studyId: "study-tavr",
+      studyVersionId: "v1",
+      studyDesignId: "d1",
+      workspaceRevisionId: "R2",
+      usdmSha256: "b".repeat(64),
+    },
+    method: "BLOCK",
+    algorithmId: MT19937_BLOCK_ALGORITHM_ID,
+    arms: seam.arms.map((arm, index) => ({
+      id: arm.id,
+      code: index === 0 ? "T" : "S",
+      label: arm.name,
+      allocationRatio: 1,
+    })),
+    sites: [
+      { id: "north", code: "N", label: "North", recruitmentWeight: 1 },
+      { id: "south", code: "S", label: "South", recruitmentWeight: 1 },
+    ],
+    factors: [
+      {
+        id: "risk",
+        code: seam.strata[0].adslVariable,
+        label: "Risk",
+        levels: [
+          { id: "low", code: "L", label: low },
+          { id: "high", code: "H", label: high },
+        ],
+      },
+    ],
+    seed: { value: "SessionSeed", source: "custom" },
+    subjectIdMask: { pattern: "{SITE}-{SEQ:4}" },
+    enrollmentTarget: 200,
+    caps: {
+      strategy: "manual",
+      capScope: "study-wide",
+      intersectionCaps: [
+        { stratumKey: '[["risk","low"]]', cap: 100 },
+        { stratumKey: '[["risk","high"]]', cap: 100 },
+      ],
+    },
+    blockSettings: {
+      defaultRule: { mode: "random-pool", sizes: [2, 4] },
+      trackingScope: "per-intersection",
+      allowPartialFinalBlock: true,
+    },
+  };
+  const sites = Object.fromEntries(
+    seam.siteIds.map((id, index) => [id, index % 2 ? "south" : "north"])
+  );
+
+  it("offers the synthetic sites a plan maps onto", async () => {
+    const prepared = (await ask(createStudyDataSession(), {
+      type: "prepare",
+      study: TAVR_SAVR_USDM,
+    })) as PreparedStudy;
+    expect(prepared.ok && prepared.allocationSiteIds).toEqual(seam.siteIds);
+  });
+
+  it("allocates with the plan and summarises it, and keeps it on rerun", async () => {
+    const session = createStudyDataSession();
+    const summary = (await ask(session, {
+      type: "run",
+      seed: 9,
+      nSubjects: 40,
+      study: TAVR_SAVR_USDM,
+      allocation: { plan, sites },
+    })) as RunSummary;
+    expect(summary.allocation).toMatchObject({
+      planName: "Session plan",
+      planDigest: computePlanDigest(plan),
+      capExhausted: 0,
+    });
+    expect(
+      summary.allocation!.assigned + summary.allocation!.screenFailures
+    ).toBe(40);
+    const rerun = (await ask(session, {
+      type: "rerun",
+      design: summary.design,
+    })) as { summary: RunSummary };
+    expect(rerun.summary.allocation).toEqual(summary.allocation);
+  });
+
+  it("leaves a run without a plan as it was", async () => {
+    const summary = (await ask(createStudyDataSession(), {
+      type: "run",
+      seed: 9,
+      nSubjects: 40,
+      study: TAVR_SAVR_USDM,
+    })) as RunSummary;
+    expect(summary).not.toHaveProperty("allocation");
+  });
+
+  it("refuses the run, saying why, when a site has no plan site", async () => {
+    await expect(
+      ask(createStudyDataSession(), {
+        type: "run",
+        seed: 9,
+        nSubjects: 40,
+        study: TAVR_SAVR_USDM,
+        allocation: { plan, sites: { ...sites, "101": "" } },
+      })
+    ).rejects.toThrow(
+      'Plan "Session plan" can\'t allocate this study. Choose a plan site for synthetic site 101.'
+    );
   });
 });

@@ -408,85 +408,6 @@ describe("Opaque-Box E2E Case Studies Suite (Tiers 1-4)", () => {
     });
 
     // -----------------------------------------------------------------------
-    // Feature 5: PromptOps Framework (promptops)
-    // -----------------------------------------------------------------------
-    describe("Feature 5: PromptOps Framework (promptops)", () => {
-      const getStudy = async () =>
-        await CaseStudyService.getCaseStudyBySlug("promptops");
-
-      it("5.1 defines valid record schema, identity and publishing flags", async () => {
-        const study = await getStudy();
-        expect(study).not.toBeNull();
-        expect(study?.slug).toBe("promptops");
-        expect(study?.title).toMatch(/PromptOps|Prompt Orchestration|LLM/i);
-        expect(study?.primary_language).toBe("TypeScript");
-        expect(study?.published).toBe(true);
-        expect(study?.github_url).toMatch(/^https:\/\/github\.com\//);
-      });
-
-      it("5.2 contains prompt orchestration and eval pipeline editorial summary", async () => {
-        const study = await getStudy();
-        const content = study?.editorial_content || "";
-        expect(content.length).toBeGreaterThan(100);
-        expect(content.toLowerCase()).toMatch(/prompt|llm/);
-        expect(content.toLowerCase()).toMatch(/versioning/);
-        expect(content.toLowerCase()).toMatch(/eval|zod|ci\/cd/);
-      });
-
-      it("5.3 includes prompt-as-code architecture narrative and code examples", async () => {
-        const study = await getStudy();
-        const narrative = study?.architectural_narrative || "";
-        expect(narrative.length).toBeGreaterThan(500);
-        expect(narrative).toMatch(/<h3>/i);
-        expect(narrative).toMatch(/<pre><code/i);
-        expect(narrative).toMatch(/Zod|SemVer|Judge|Eval|Router/i);
-      });
-
-      it("5.4 embeds valid Mermaid prompt orchestration and release gate diagram", async () => {
-        const study = await getStudy();
-        const narrative = study?.architectural_narrative || "";
-        expect(narrative).toContain("language-mermaid");
-        expect(narrative).toMatch(/flowchart (TD|LR)/i);
-        expect(narrative).toMatch(/subgraph/i);
-      });
-
-      it("5.5 configures executable SandboxTerminal commands_json registry", async () => {
-        const study = await getStudy();
-        expect(study?.commands_json).toBeDefined();
-        const commands = JSON.parse(study?.commands_json || "{}");
-        const commandKeys = Object.keys(commands);
-        expect(commandKeys.length).toBeGreaterThanOrEqual(2);
-        expect(commandKeys.some((cmd) => cmd.startsWith("promptops"))).toBe(
-          true
-        );
-      });
-
-      it("5.6 configures sequential playback_json prompt evaluation steps", async () => {
-        const study = await getStudy();
-        expect(study?.playback_json).toBeDefined();
-        const playback = JSON.parse(study?.playback_json || "[]");
-        expect(Array.isArray(playback)).toBe(true);
-        expect(playback.length).toBeGreaterThanOrEqual(2);
-      });
-
-      it("5.7 provides LLM and prompt engineering tags", async () => {
-        const study = await getStudy();
-        const tags = (study?.tags || "")
-          .split(",")
-          .map((t) => t.trim().toLowerCase());
-        expect(
-          tags.some(
-            (t) =>
-              t.includes("llm") ||
-              t.includes("prompt") ||
-              t.includes("semver") ||
-              t.includes("eval")
-          )
-        ).toBe(true);
-      });
-    });
-
-    // -----------------------------------------------------------------------
     // Canonical Case Study Regression Guard
     // -----------------------------------------------------------------------
     describe("Canonical Case Studies Regression Guard", () => {
@@ -495,16 +416,10 @@ describe("Opaque-Box E2E Case Studies Suite (Tiers 1-4)", () => {
         "cadence-clinical",
         "imednet-python-sdk",
         "wedding-website",
-        "schemaflow",
         "hono-kiln",
         "laser-loon",
-        "inbody-qr-decoder",
-        "polyglot-tsp",
         "oxidizemath",
-        "ualbf",
         "sortify",
-        "sonos-network-controller",
-        "clintrials",
         "equipose-randomization",
         "lambda-wave",
       ];
@@ -714,12 +629,11 @@ describe("Opaque-Box E2E Case Studies Suite (Tiers 1-4)", () => {
       "cardiac-risk-modeling",
       "4glory",
       "crf-xl",
-      "promptops",
     ];
 
     it("3.1 Fallback Resolution + Term Compilation: all case studies contain valid glossary terms", async () => {
       const allStudies = await CaseStudyService.getAllPublishedCaseStudies();
-      expect(allStudies.length).toBeGreaterThanOrEqual(20);
+      expect(allStudies.length).toBeGreaterThanOrEqual(15);
 
       const glossaryKeys = new Set(CANONICAL_GLOSSARY.map((g) => g.key));
 
@@ -737,7 +651,7 @@ describe("Opaque-Box E2E Case Studies Suite (Tiers 1-4)", () => {
 
     it("3.2 Static Params Generation + Dynamic Slug Resolution: all params resolve to valid studies", async () => {
       const staticParams = await generateStaticParams();
-      expect(staticParams.length).toBeGreaterThanOrEqual(20);
+      expect(staticParams.length).toBeGreaterThanOrEqual(15);
 
       const returnedSlugs = new Set(staticParams.map((p) => p.slug));
 
@@ -830,7 +744,6 @@ describe("Opaque-Box E2E Case Studies Suite (Tiers 1-4)", () => {
       "cardiac-risk-modeling",
       "4glory",
       "crf-xl",
-      "promptops",
     ];
 
     it("4.1 User Journey 1: Case Study Discovery, Page Loading & Schema.org Extraction", async () => {

@@ -3,7 +3,6 @@
 import React from "react";
 import dynamic from "next/dynamic";
 import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
-import { GlossaryTerm } from "@/components/ui/GlossaryTerm";
 import { DesktopOnlyGate } from "@/components/arcade/DesktopOnlyGate";
 import {
   CabinetTouchContext,
@@ -12,9 +11,25 @@ import {
 } from "@/components/arcade/mobile";
 import { requestProtocolDriftAutoPause } from "@/components/protocol-drift/auto-pause";
 import {
+  getClinicalGlossaryEntry,
+  type ClinicalGlossaryId,
+} from "@/lib/clinical-glossary";
+import {
   PIPELINE_SIMULATOR_NAME,
   PIPELINE_SIMULATOR_PATH,
 } from "@/lib/clinical-tools/pipeline-simulator";
+
+const SIMULATOR_GLOSSARY_IDS: readonly ClinicalGlossaryId[] = [
+  "sdtm",
+  "adam",
+  "database-lock",
+  "protocol-amendment",
+  "crf",
+];
+
+const SIMULATOR_GLOSSARY_ENTRIES = SIMULATOR_GLOSSARY_IDS.map((id) =>
+  getClinicalGlossaryEntry(id)
+);
 
 // React Flow and the engine adapter load dynamically on the client so SSR and
 // unrelated routes never pay for them.
@@ -61,16 +76,29 @@ export const ProtocolDriftClient: React.FC<ProtocolDriftClientProps> = ({
               Design the trial. Debug reality.
             </span>
           </h1>
-          <p className="mt-2 max-w-3xl font-mono text-xs text-zinc-300 sm:text-sm">
-            Wire a clinical data pipeline from site entry to CDISC SDTM and
-            ADaM, then keep it honest while coordinators tire, a{" "}
-            <GlossaryTerm term="protocol-amendment">
-              protocol amendment
-            </GlossaryTerm>{" "}
-            lands mid-flight and the data stops matching the plan. Every study,
-            site and person here is fictional; nothing is clinical or regulatory
-            advice.
+          <p className="mt-2 max-w-3xl font-mono text-xs leading-relaxed text-zinc-300 sm:text-sm">
+            You build the path from site data to the analysis, then see what
+            breaks when the protocol changes. What happens to collected data
+            when a study&apos;s rules change partway through? A dataset that
+            passes the locks, with every gap explained.
           </p>
+          <p className="mt-2 max-w-3xl font-mono text-xs text-zinc-400">
+            Every study, site and person here is fictional; nothing is clinical
+            or regulatory advice.
+          </p>
+          <details className="mt-3 max-w-3xl rounded-md border border-zinc-800 bg-[#13151a] px-3 py-2 font-mono text-xs text-zinc-300">
+            <summary className="cursor-pointer select-none font-semibold text-zinc-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400">
+              Terms used here
+            </summary>
+            <dl className="mt-2.5 space-y-2 border-t border-zinc-800 pt-2.5">
+              {SIMULATOR_GLOSSARY_ENTRIES.map((entry) => (
+                <div key={entry.id} className="min-w-0">
+                  <dt className="font-semibold text-amber-400">{entry.term}</dt>
+                  <dd className="mt-0.5 text-zinc-300">{entry.definition}</dd>
+                </div>
+              ))}
+            </dl>
+          </details>
         </div>
 
         {journey ? <div className="mb-8 min-w-0">{journey}</div> : null}

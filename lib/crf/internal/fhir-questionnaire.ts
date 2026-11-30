@@ -86,6 +86,77 @@ function extractIsoDatePrefix(rawDate: string | undefined): string | undefined {
   return match ? match[1] : undefined;
 }
 
+function exportFieldToFhirItem(
+  field: CRFField,
+  study: StudyProtocol
+): FhirQuestionnaireItem {
+  const extensions: NonNullable<FhirQuestionnaireItem["extension"]> = [];
+  if (field.dataType === "repeating_table") {
+    extensions.push({
+      url: FHIR_ITEM_CONTROL_EXT_URL,
+      valueCodeableConcept: {
+        coding: [
+          {
+            system: "http://hl7.org/fhir/questionnaire-item-control",
+            code: "gtable",
+            display: "Group Table",
+          },
+        ],
+      },
+    });
+  }
+  if (field.unit) {
+    extensions.push({
+      url: FHIR_UNIT_EXT_URL,
+      valueCoding: {
+        system: "http://unitsofmeasure.org",
+        code: field.unit,
+        display: field.unit,
+      },
+    });
+  }
+
+  const itemObj: FhirQuestionnaireItem = {
+    linkId: field.variableName || field.id,
+    text: field.label,
+    type: mapToFhirItemType(field.dataType),
+    required: !!field.required,
+    ...(field.dataType === "repeating_table" ? { repeats: true } : {}),
+    ...(field.readOnly ? { readOnly: true } : {}),
+    ...(extensions.length > 0 ? { extension: extensions } : {}),
+  };
+
+  // Codelist options
+  const codelist = study.codelists.find((cl) => cl.id === field.codelistId);
+  const options = field.customOptions || codelist?.options;
+  if (options && options.length > 0) {
+    // A CDISC term is coded by its NCI Thesaurus concept, under the
+    // NCIt system URI HL7 assigns; any other option keeps its
+    // submission value under CRF Studio's own code system.
+    itemObj.answerOption = options.map((opt) => ({
+      valueCoding: opt.nciCode
+        ? { system: NCIT_SYSTEM, code: opt.nciCode, display: opt.label }
+        : {
+            system: CRF_STUDIO_CODE_SYSTEM,
+            code: opt.code,
+            display: opt.label,
+          },
+    }));
+  }
+
+  if (
+    field.dataType === "repeating_table" &&
+    Array.isArray(field.repeatingColumns) &&
+    field.repeatingColumns.length > 0
+  ) {
+    itemObj.item = field.repeatingColumns.map((col) =>
+      exportFieldToFhirItem(col, study)
+    );
+  }
+
+  return itemObj;
+}
+
 /**
  * Converts a CRFForm into a typed HL7 FHIR R4 Questionnaire Resource with
  * deterministic dates and the canonical consultation scheduling link.
@@ -121,50 +192,7 @@ export function exportFormToFhirQuestionnaire(
       text: sec.title,
       type: "group",
       ...(sec.isRepeating ? { repeats: true } : {}),
-      item: sec.fields.map((field) => {
-        const itemObj: FhirQuestionnaireItem = {
-          linkId: field.variableName || field.id,
-          text: field.label,
-          type: mapToFhirItemType(field.dataType),
-          required: !!field.required,
-          ...(field.readOnly ? { readOnly: true } : {}),
-        };
-
-        if (field.unit) {
-          itemObj.extension = [
-            {
-              url: "http://hl7.org/fhir/StructureDefinition/questionnaire-unit",
-              valueCoding: {
-                system: "http://unitsofmeasure.org",
-                code: field.unit,
-                display: field.unit,
-              },
-            },
-          ];
-        }
-
-        // Codelist options
-        const codelist = study.codelists.find(
-          (cl) => cl.id === field.codelistId
-        );
-        const options = field.customOptions || codelist?.options;
-        if (options && options.length > 0) {
-          // A CDISC term is coded by its NCI Thesaurus concept, under the
-          // NCIt system URI HL7 assigns; any other option keeps its
-          // submission value under CRF Studio's own code system.
-          itemObj.answerOption = options.map((opt) => ({
-            valueCoding: opt.nciCode
-              ? { system: NCIT_SYSTEM, code: opt.nciCode, display: opt.label }
-              : {
-                  system: CRF_STUDIO_CODE_SYSTEM,
-                  code: opt.code,
-                  display: opt.label,
-                },
-          }));
-        }
-
-        return itemObj;
-      }),
+      item: sec.fields.map((field) => exportFieldToFhirItem(field, study)),
     })),
   };
 }

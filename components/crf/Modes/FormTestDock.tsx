@@ -13,6 +13,9 @@ import {
   IconChevronDown,
   IconChevronUp,
   IconBug,
+  IconPlus,
+  IconTrash,
+  IconTable,
 } from "@tabler/icons-react";
 import type { CRFField, CRFForm, CodelistDefinition } from "@/lib/crf/types";
 import {
@@ -22,6 +25,12 @@ import {
   setScopedValue,
   getScopedValue,
   buildScopedKey,
+  buildScopedTableCellKey,
+  getScopedTableValue,
+  setScopedTableValue,
+  removeScopedTableRow,
+  listScopedTableRowKeys,
+  allocateNextRepeatKey,
   SAMPLE_SUBJECT_PROFILES,
   type FormTestScope,
   type ConditionalFieldValues,
@@ -94,6 +103,9 @@ export const FormTestDock: React.FC<FormTestDockProps> = ({
   const [expandedRuleIds, setExpandedRuleIds] = React.useState<
     Record<string, boolean>
   >({});
+  const [tableExtraRowKeys, setTableExtraRowKeys] = React.useState<
+    Record<string, string[]>
+  >({});
 
   const toggleRuleExpansion = useCallback((ruleId: string) => {
     setExpandedRuleIds((prev) => ({
@@ -134,6 +146,53 @@ export const FormTestDock: React.FC<FormTestDockProps> = ({
     [onChangeValues, scope, values]
   );
 
+  const handleTableCellChange = useCallback(
+    (col: CRFField, rowKey: string, raw: string | boolean) => {
+      if (typeof raw === "boolean") {
+        onChangeValues(setScopedTableValue(values, scope, col.id, rowKey, raw));
+        return;
+      }
+      const numeric = col.dataType === "number" || col.dataType === "integer";
+      const parsed = numeric ? (raw === "" ? null : Number(raw)) : raw;
+      onChangeValues(
+        setScopedTableValue(values, scope, col.id, rowKey, parsed)
+      );
+    },
+    [onChangeValues, scope, values]
+  );
+
+  const handleAddTableRow = useCallback(
+    (tableField: CRFField) => {
+      const scopeTableKey = `${scope.subjectId}::${scope.visitId}::${tableField.id}`;
+      const existingRows = listScopedTableRowKeys(
+        values,
+        scope,
+        tableField,
+        tableExtraRowKeys[scopeTableKey]
+      );
+      const nextKey = allocateNextRepeatKey(existingRows);
+      setTableExtraRowKeys((prev) => ({
+        ...prev,
+        [scopeTableKey]: Array.from(new Set([...existingRows, nextKey])),
+      }));
+    },
+    [scope, tableExtraRowKeys, values]
+  );
+
+  const handleDeleteTableRow = useCallback(
+    (tableField: CRFField, rowKey: string) => {
+      const scopeTableKey = `${scope.subjectId}::${scope.visitId}::${tableField.id}`;
+      setTableExtraRowKeys((prev) => ({
+        ...prev,
+        [scopeTableKey]: (prev[scopeTableKey] || []).filter(
+          (k) => k !== rowKey
+        ),
+      }));
+      onChangeValues(removeScopedTableRow(values, scope, tableField, rowKey));
+    },
+    [onChangeValues, scope, values]
+  );
+
   if (!isOpen || !form || !report) return null;
 
   const fields = (form.sections || []).flatMap((section) => section.fields);
@@ -170,9 +229,17 @@ export const FormTestDock: React.FC<FormTestDockProps> = ({
           </button>
           <button
             type="button"
-            onClick={() =>
-              onChangeValues(resetScopeValues(form, values, scope))
-            }
+            onClick={() => {
+              const prefix = `${scope.subjectId}::${scope.visitId}::`;
+              setTableExtraRowKeys((prev) => {
+                const copy = { ...prev };
+                for (const key of Object.keys(copy)) {
+                  if (key.startsWith(prefix)) delete copy[key];
+                }
+                return copy;
+              });
+              onChangeValues(resetScopeValues(form, values, scope));
+            }}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] rounded-lg text-[11px] font-mono studio-surface-subtle studio-hover-surface studio-fg-secondary studio-hover-fg-amber border studio-border-default transition-colors focus:outline-none focus-visible:ring-2 studio-focus-ring"
           >
             <IconRefresh className="w-3 h-3" />
@@ -263,6 +330,171 @@ export const FormTestDock: React.FC<FormTestDockProps> = ({
             const state = report.conditional.fields[field.id];
             if (state && !state.visible) return null;
             if (field.dataType === "calculated") return null;
+
+            if (field.dataType === "repeating_table") {
+              const scopeTableKey = `${scope.subjectId}::${scope.visitId}::${field.id}`;
+              const rowKeys = listScopedTableRowKeys(
+                values,
+                scope,
+                field,
+                tableExtraRowKeys[scopeTableKey]
+              );
+              const cols = field.repeatingColumns || [];
+
+              return (
+                <div
+                  key={field.id}
+                  data-testid={`test-dock-table-${field.id}`}
+                  className="rounded-lg border studio-border-default studio-surface-card p-2.5 space-y-2 min-w-0"
+                >
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <IconTable className="w-3.5 h-3.5 studio-fg-cyan shrink-0" />
+                      <span className="text-[11px] font-semibold studio-fg-primary truncate">
+                        {field.label}
+                        {state?.required && (
+                          <span className="studio-fg-red ml-0.5">*</span>
+                        )}
+                      </span>
+                      <span className="text-[10px] font-mono studio-fg-muted">
+                        {field.variableName}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleAddTableRow(field)}
+                      className="inline-flex items-center justify-center gap-1 px-2.5 min-h-12 rounded-lg text-[10px] font-mono font-bold studio-accent-cyan studio-hover-bg-cyan border transition-colors"
+                    >
+                      <IconPlus className="w-3 h-3" />
+                      <span>Add Row</span>
+                    </button>
+                  </div>
+
+                  {cols.length === 0 ? (
+                    <p className="text-[11px] studio-fg-muted">
+                      No columns configured yet. Add columns in the Field
+                      Inspector.
+                    </p>
+                  ) : (
+                    <div className="overflow-x-auto rounded border studio-border-default">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead>
+                          <tr className="studio-surface-subtle border-b studio-border-default">
+                            <th className="py-1.5 px-2 font-mono text-[10px] studio-fg-muted w-8 text-center border-r studio-border-default">
+                              #
+                            </th>
+                            {cols.map((col) => (
+                              <th
+                                key={col.id}
+                                className="py-1.5 px-2 font-mono text-[10px] studio-fg-secondary border-r studio-border-default"
+                              >
+                                <span className="font-sans font-semibold block studio-fg-primary">
+                                  {col.label}
+                                  {col.required && (
+                                    <span className="studio-fg-red ml-0.5">
+                                      *
+                                    </span>
+                                  )}
+                                </span>
+                                <span className="studio-fg-cyan">
+                                  {col.variableName}
+                                </span>
+                              </th>
+                            ))}
+                            <th className="py-1.5 px-2 w-12 text-center font-mono text-[10px] studio-fg-muted">
+                              Row
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y studio-divide-subtle">
+                          {rowKeys.map((rowKey) => (
+                            <tr key={rowKey}>
+                              <td className="py-1.5 px-2 text-center font-mono text-[10px] studio-fg-muted border-r studio-border-default">
+                                {rowKey}
+                              </td>
+                              {cols.map((col) => {
+                                const cellKey = buildScopedTableCellKey(
+                                  scope,
+                                  col.id,
+                                  rowKey
+                                );
+                                const cellVal = getScopedTableValue(
+                                  values,
+                                  scope,
+                                  col.id,
+                                  rowKey
+                                );
+                                return (
+                                  <td
+                                    key={cellKey}
+                                    className="py-1.5 px-2 border-r studio-border-default"
+                                  >
+                                    {col.dataType === "checkbox" ? (
+                                      <input
+                                        type="checkbox"
+                                        aria-label={`${col.label} row ${rowKey}`}
+                                        data-testid={cellKey}
+                                        checked={Boolean(cellVal)}
+                                        onChange={(e) =>
+                                          handleTableCellChange(
+                                            col,
+                                            rowKey,
+                                            e.target.checked
+                                          )
+                                        }
+                                        className="rounded studio-border-strong studio-surface-card studio-fg-cyan"
+                                      />
+                                    ) : (
+                                      <input
+                                        type={
+                                          col.dataType === "number" ||
+                                          col.dataType === "integer"
+                                            ? "number"
+                                            : "text"
+                                        }
+                                        aria-label={`${col.label} row ${rowKey}`}
+                                        data-testid={cellKey}
+                                        value={
+                                          cellVal === null ||
+                                          cellVal === undefined
+                                            ? ""
+                                            : String(cellVal)
+                                        }
+                                        onChange={(e) =>
+                                          handleTableCellChange(
+                                            col,
+                                            rowKey,
+                                            e.target.value
+                                          )
+                                        }
+                                        className="w-full min-w-[96px] px-2 py-1 min-h-[36px] text-xs studio-surface-subtle border studio-border-strong rounded studio-fg-primary focus:outline-none focus-visible:ring-2 studio-focus-ring"
+                                      />
+                                    )}
+                                  </td>
+                                );
+                              })}
+                              <td className="py-1 px-1 text-center">
+                                <button
+                                  type="button"
+                                  disabled={rowKeys.length <= 1}
+                                  onClick={() =>
+                                    handleDeleteTableRow(field, rowKey)
+                                  }
+                                  aria-label={`Remove row ${rowKey} from ${field.label}`}
+                                  className="inline-flex items-center justify-center min-h-12 min-w-12 rounded-lg studio-surface-subtle studio-hover-surface studio-fg-muted studio-hover-fg-red border studio-border-default disabled:opacity-30 transition-colors"
+                                >
+                                  <IconTrash className="w-3.5 h-3.5" />
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              );
+            }
 
             const inputId = `test-dock-${field.id}`;
             const raw = getScopedValue(values, scope, field.id);

@@ -25,7 +25,6 @@ import {
 import { TelemetryTracker } from "@/components/TelemetryTracker";
 import { TerminologyToggle } from "@/components/TerminologyToggle";
 import { CaseStudyHeroActions } from "@/components/CaseStudyHeroActions";
-import SchemaFlowWorkspaceWrapper from "@/components/SchemaFlowWorkspaceWrapper";
 import { VectorComparisonViewer } from "@/components/laser-loon/VectorComparisonViewer";
 import { AssetDistributionHub } from "@/components/laser-loon/AssetDistributionHub";
 import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
@@ -318,34 +317,6 @@ export default async function CaseStudyPage({ params }: PageProps) {
                   playback={playback}
                   slug={slug}
                 />
-              </div>
-            )}
-
-            {/* Interactive Proof Tactic Canvas & Telemetry Gauge */}
-            {slug === "schemaflow" && (
-              <div className="mt-12 border-t border-zinc-900/50 pt-10">
-                <h2 className="text-xl font-bold font-sans text-neutral-100 mb-3 flex items-center gap-2">
-                  <svg
-                    className="w-5 h-5 text-accent"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"
-                    />
-                  </svg>
-                  Try a Proof Tree
-                </h2>
-                <p className="text-xs font-mono text-muted mb-6 leading-relaxed">
-                  Apply logical tactics to branch and navigate the mathematical
-                  proof tree. Click nodes to connect/disconnect, track real-time
-                  telemetry, and run/rollback proof states.
-                </p>
-                <SchemaFlowWorkspaceWrapper />
               </div>
             )}
 

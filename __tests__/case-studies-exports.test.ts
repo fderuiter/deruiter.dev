@@ -10,7 +10,7 @@ import type {
 } from "@/lib/case-studies-data";
 
 describe("lib/case-studies-data export contract snapshot (#3488)", () => {
-  it("exports the exact set of 13 runtime symbols from the facade", () => {
+  it("exports the exact set of 11 runtime symbols from the facade", () => {
     expect(Object.keys(caseStudiesData).sort()).toEqual([
       "CARDIAC_RISK_COMMANDS_OBJ",
       "CARDIAC_RISK_PLAYBACK_OBJ",
@@ -23,8 +23,6 @@ describe("lib/case-studies-data export contract snapshot (#3488)", () => {
       "FOUR_GLORY_PLAYBACK_OBJ",
       "IMEDNET_COMMANDS_OBJ",
       "IMEDNET_PLAYBACK_OBJ",
-      "PROMPTOPS_COMMANDS_OBJ",
-      "PROMPTOPS_PLAYBACK_OBJ",
     ]);
   });
 
@@ -41,8 +39,6 @@ describe("lib/case-studies-data export contract snapshot (#3488)", () => {
       "FOUR_GLORY_PLAYBACK_OBJ",
       "IMEDNET_COMMANDS_OBJ",
       "IMEDNET_PLAYBACK_OBJ",
-      "PROMPTOPS_COMMANDS_OBJ",
-      "PROMPTOPS_PLAYBACK_OBJ",
       "compileCaseStudy",
     ]);
   });
@@ -72,9 +68,6 @@ describe("lib/case-studies-data export contract snapshot (#3488)", () => {
     expect(caseStudiesData.CRF_XL_COMMANDS_OBJ).toBe(
       caseStudiesBarrel.CRF_XL_COMMANDS_OBJ
     );
-    expect(caseStudiesData.PROMPTOPS_COMMANDS_OBJ).toBe(
-      caseStudiesBarrel.PROMPTOPS_COMMANDS_OBJ
-    );
   });
 
   it("re-exports public TypeScript type contracts", () => {
@@ -100,8 +93,8 @@ describe("lib/case-studies-data export contract snapshot (#3488)", () => {
     expectTypeOf<CaseStudyPlaybackStep>().toHaveProperty("description");
   });
 
-  it("preserves exact canonical sequence of all 23 case studies (ADR 0012, ADR 0016)", () => {
-    expect(caseStudiesData.FALLBACK_CASE_STUDIES).toHaveLength(23);
+  it("preserves exact canonical sequence of all 15 case studies (ADR 0012, ADR 0016)", () => {
+    expect(caseStudiesData.FALLBACK_CASE_STUDIES).toHaveLength(15);
 
     const slugs = caseStudiesData.FALLBACK_CASE_STUDIES.map((s) => s.slug);
     expect(slugs).toEqual([
@@ -109,25 +102,17 @@ describe("lib/case-studies-data export contract snapshot (#3488)", () => {
       "cadence-clinical",
       "imednet-python-sdk",
       "wedding-website",
-      "schemaflow",
       "hono-kiln",
-      "inbody-qr-decoder",
-      "polyglot-tsp",
       "oxidizemath",
-      "ualbf",
       "sortify",
       "laser-loon",
-      "sonos-network-controller",
-      "clintrials",
       "equipose-randomization",
       "lambda-wave",
       "duckdeploy",
       "cardiac-risk-modeling",
       "4glory",
       "crf-xl",
-      "promptops",
       "designing-for-my-brother",
-      "study-data-pipeline",
     ]);
 
     for (const study of caseStudiesData.FALLBACK_CASE_STUDIES) {
@@ -147,7 +132,6 @@ describe("lib/case-studies-data export contract snapshot (#3488)", () => {
       "cardiac-risk-modeling",
       "4glory",
       "crf-xl",
-      "promptops",
       "designing-for-my-brother",
     ];
 

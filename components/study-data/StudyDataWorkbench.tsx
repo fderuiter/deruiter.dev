@@ -4,7 +4,10 @@ import {
   CLINICAL_STANDARDS_PROFILE,
   type UsdmStudySelection,
 } from "@/lib/clinical-standards";
-import type { StudyRepositoryRecord } from "@/lib/study-workspace";
+import {
+  resolveStudyRandomizationPlan,
+  type StudyRepositoryRecord,
+} from "@/lib/study-workspace";
 import { StudyRepositoryBar } from "@/components/clinical/StudyRepositoryBar";
 import type { StudyRepositoryClient } from "@/components/clinical/study-repository-client";
 import { useStudyRepository } from "@/components/clinical/useStudyRepository";
@@ -37,6 +40,11 @@ import {
   type StudyDesignDefinition,
 } from "@/lib/study-data";
 import { useAnnouncer } from "@/components/providers/A11yProvider";
+import {
+  AllocationPlanField,
+  type AllocationChoice,
+  type AllocationPlanOption,
+} from "./AllocationPlanField";
 import { ConformancePanel } from "./ConformancePanel";
 import type { RailStageId } from "./copy";
 import { DatasetViewer, type RowReveal } from "./DatasetViewer";
@@ -57,6 +65,7 @@ import {
 import {
   ROW_PAGE_SIZE,
   TRACE_LIMIT,
+  type AllocationRequest,
   type InjectedIssue,
   type PackageKind,
   type PreparedStudy,
@@ -126,6 +135,20 @@ interface Handoff {
   readonly study: unknown;
   readonly selection?: UsdmStudySelection;
   readonly prepared: Extract<PreparedStudy, { ok: true }>;
+  /** Ready randomization plans in the study's workspace (#4015). */
+  readonly plans?: readonly AllocationPlanOption[];
+}
+
+/** The ready randomization plans of a repository study's workspace. */
+function readyPlans(
+  record: StudyRepositoryRecord
+): readonly AllocationPlanOption[] {
+  return record.workspace.randomizationPlans.flatMap((plan) => {
+    const resolved = resolveStudyRandomizationPlan(record.workspace, plan.id);
+    return resolved.status === "ready"
+      ? [{ id: plan.id, name: plan.name, request: resolved.request }]
+      : [];
+  });
 }
 
 function handoffNotice(taken: TakenHandoff, prepared?: PreparedStudy): string {
@@ -228,6 +251,10 @@ export function StudyDataWorkbench({
   }>({});
   const [status, setStatus] = useState<RunStatus>("running");
   const [handoff, setHandoff] = useState<Handoff | null>(null);
+  const [allocationChoice, setAllocationChoice] =
+    useState<AllocationChoice | null>(null);
+  // The plan the last started run used, so Cancel restores it as it was.
+  const runAllocation = useRef<AllocationRequest | undefined>(undefined);
   const [handoffMessage, setHandoffMessage] = useState("");
   const handoffTaken = useRef<TakenHandoff | null>(null);
   const [runError, setRunError] = useState<string | null>(null);
@@ -298,9 +325,11 @@ export function StudyDataWorkbench({
       study: unknown,
       restoring = false,
       injected?: ScenarioId,
-      selection?: UsdmStudySelection
+      selection?: UsdmStudySelection,
+      allocation?: AllocationRequest
     ) => {
       const token = ++runToken.current;
+      runAllocation.current = allocation;
       const pipeline = client();
       pipeline
         .request<"run">({
@@ -310,6 +339,7 @@ export function StudyDataWorkbench({
           ...(study === undefined ? {} : { study }),
           ...(selection === undefined ? {} : { selection }),
           ...(injected === undefined ? {} : { scenario: injected }),
+          ...(allocation === undefined ? {} : { allocation }),
         })
         .then((result) => {
           if (token !== runToken.current) return;
@@ -437,10 +467,12 @@ export function StudyDataWorkbench({
             startRun(runSeed, runSubjects, undefined, false, activeScenario);
             return;
           }
+          setAllocationChoice(null);
           setHandoff({
             study: record.workspace.usdm,
             selection: record.workspace.selection,
             prepared,
+            plans: readyPlans(record),
           });
           if (shouldAnnounce) {
             announce(
@@ -585,6 +617,15 @@ export function StudyDataWorkbench({
     repoSnapshot.remoteEventSeq,
   ]);
 
+  const allocationPlans = handoff?.plans ?? [];
+  const chosenPlan = allocationPlans.find(
+    (plan) => plan.id === allocationChoice?.planId
+  );
+  const allocationRequest: AllocationRequest | undefined =
+    chosenPlan && allocationChoice
+      ? { plan: chosenPlan.request, sites: allocationChoice.sites }
+      : undefined;
+
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const seed = parseWhole(seedText);
@@ -616,7 +657,8 @@ export function StudyDataWorkbench({
       handoff?.study,
       false,
       scenario || undefined,
-      handoff?.selection
+      handoff?.selection,
+      allocationRequest
     );
   };
 
@@ -629,6 +671,7 @@ export function StudyDataWorkbench({
       void repository.selectStudy("DEMO-301");
     }
     setHandoff(null);
+    setAllocationChoice(null);
     setHandoffMessage(
       "Showing DEMO-301. Select another study from the repository bar or hand one over from CRF Studio to run it again."
     );
@@ -660,7 +703,8 @@ export function StudyDataWorkbench({
         handoff?.study,
         true,
         summary.injected?.scenario.id,
-        handoff?.selection
+        handoff?.selection,
+        runAllocation.current
       );
     } else {
       setStatus("error");
@@ -1000,6 +1044,14 @@ export function StudyDataWorkbench({
                 : "Change one subject's records, then see whether the gate catches it."}
             </p>
           </div>
+          {handoff && allocationPlans.length > 0 ? (
+            <AllocationPlanField
+              plans={allocationPlans}
+              siteIds={handoff.prepared.allocationSiteIds}
+              choice={allocationChoice}
+              onChange={setAllocationChoice}
+            />
+          ) : null}
           <div className="flex flex-wrap gap-2 sm:col-span-3">
             <button type="submit" className={`${BUTTON_PRIMARY} min-h-12`}>
               Run pipeline
@@ -1031,6 +1083,20 @@ export function StudyDataWorkbench({
         >
           {statusText}
         </p>
+        {summary?.allocation && !running ? (
+          <p className="mt-1 break-words text-xs text-slate-300">
+            Allocated by Study Studio plan &ldquo;{summary.allocation.planName}
+            &rdquo;: {summary.allocation.assigned.toLocaleString("en-US")}{" "}
+            assigned, {summary.allocation.capExhausted.toLocaleString("en-US")}{" "}
+            eligible with no slot left (not enrolled),{" "}
+            {summary.allocation.screenFailures.toLocaleString("en-US")} screen
+            failures, which take no slot. Plan digest{" "}
+            <span className="font-mono">
+              {summary.allocation.planDigest.slice(0, 12)}
+            </span>
+            .
+          </p>
+        ) : null}
         {summary ? (
           <SandboxEditPanel
             design={summary.design}

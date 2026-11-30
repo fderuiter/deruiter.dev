@@ -632,17 +632,9 @@ const PD_CHIP = (kind: string) =>
   `${PD_ROOT} .react-flow__node:has([data-chip-kind="${kind}"])`;
 
 /**
- * Launches the Protocol Drift cabinet. The workbench loads after the cabinet
- * opens, so this waits for the immersive cabinet and the briefing (#2045).
+ * Waits for the Protocol Drift workbench to mount directly on the page (#3168).
  */
 async function launchProtocolDriftCabinet(page: Page) {
-  const launch = page.getByRole("button", { name: /Launch Cabinet/i });
-  await expect(async () => {
-    if ((await page.locator(IMMERSIVE).count()) > 0) return;
-    await launch.tap({ timeout: 5000 });
-    await expect(page.locator(IMMERSIVE)).toBeVisible({ timeout: 5000 });
-  }).toPass({ timeout: 180000 });
-  await expect(page.locator(IMMERSIVE)).toBeVisible({ timeout: 90000 });
   await expect(page.locator(PD_ROOT)).toBeVisible({ timeout: 90000 });
 }
 
@@ -741,17 +733,15 @@ test.describe("Protocol Drift on a tablet (iPad projects, #2045)", () => {
     await page.goto(PD_ROUTE);
   });
 
-  test("the notice is hidden, and the cabinet launches fit to the viewport", async ({
+  test("the workbench mounts directly with no Launch Cabinet gate or horizontal overflow", async ({
     page,
   }) => {
     await expect(page.locator(NOTICE)).toBeHidden();
     await launchProtocolDriftCabinet(page);
-    await expect(page.locator(IMMERSIVE)).toHaveAttribute(
-      "data-mobile-layout",
-      "fit"
-    );
+    await expect(
+      page.getByRole("button", { name: /Launch Cabinet/i })
+    ).toHaveCount(0);
     await expect(page.locator(PD_ROOT)).toBeVisible();
-    await expectFillsViewport(page, page.locator(IMMERSIVE));
     await assertNoHorizontalOverflow(page);
   });
 
@@ -761,6 +751,11 @@ test.describe("Protocol Drift on a tablet (iPad projects, #2045)", () => {
     await launchProtocolDriftCabinet(page);
     const viewport = page.viewportSize();
     expect(viewport).not.toBeNull();
+    const root = page.locator(PD_ROOT);
+    await root.scrollIntoViewIfNeeded();
+    const rootBox = await root.boundingBox();
+    expect(rootBox).not.toBeNull();
+    expect(rootBox!.height).toBeLessThanOrEqual(viewport!.height + 1);
     const parts = [
       `${PD_ROOT} > header`,
       `${PD_ROOT} > section`,
@@ -781,22 +776,15 @@ test.describe("Protocol Drift on a tablet (iPad projects, #2045)", () => {
         expect(
           box.y + box.height,
           `${selector} ${i} bottom`
-        ).toBeLessThanOrEqual(viewport!.height + 1);
+        ).toBeLessThanOrEqual(rootBox!.y + rootBox!.height + 1);
       }
     }
     const canvas = await page.locator(`${PD_ROOT} .react-flow`).boundingBox();
     expect(canvas).not.toBeNull();
     expect(canvas!.height).toBeGreaterThanOrEqual(200);
-    // The canvas wins the cabinet: at least 55% of its height (#2045 round 2).
-    expect(canvas!.height).toBeGreaterThanOrEqual(viewport!.height * 0.55);
+    // The canvas wins the workbench: at least 55% of its height (#2045 round 2).
+    expect(canvas!.height).toBeGreaterThanOrEqual(rootBox!.height * 0.55);
     await assertNoHorizontalOverflow(page);
-  });
-
-  test("the page cannot scroll behind the open cabinet", async ({ page }) => {
-    await launchProtocolDriftCabinet(page);
-    await attemptPageScroll(page);
-    await settleScroll(page);
-    expect(await page.evaluate(() => window.scrollY)).toBe(0);
   });
 
   test("the canvas keeps its pan and pinch gestures inside itself", async ({
@@ -855,25 +843,31 @@ test.describe("Protocol Drift on a tablet (iPad projects, #2045)", () => {
     page,
   }) => {
     await launchProtocolDriftCabinet(page);
+    const root = page.locator(PD_ROOT);
+    await root.scrollIntoViewIfNeeded();
+    const rootBox = await root.boundingBox();
+    expect(rootBox).not.toBeNull();
     const dialog = page.getByRole("dialog", { name: /Trial Briefing/ });
     await expect(dialog).toBeVisible();
     const viewport = page.viewportSize();
     const box = await dialog.boundingBox();
     expect(box).not.toBeNull();
-    expect(box!.y).toBeGreaterThanOrEqual(0);
-    expect(box!.y + box!.height).toBeLessThanOrEqual(viewport!.height + 1);
+    expect(box!.height).toBeLessThanOrEqual(viewport!.height + 1);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(
+      rootBox!.y + rootBox!.height + 1
+    );
     await assertNoHorizontalOverflow(page);
-    // The briefing must be accepted, so Escape holds the press (#2045).
+    // The briefing must be accepted, so Escape keeps it open (#2045).
     await page.keyboard.press("Escape");
     await expect(dialog).toBeVisible();
-    await expect(page.locator(IMMERSIVE)).toBeVisible();
+    await expect(page.locator(PD_ROOT)).toBeVisible();
     await page
       .getByRole("button", { name: /accept assignment/i })
       .tap({ timeout: 15000 });
     await expect(dialog).toBeHidden();
   });
 
-  test("the inspector opens as a sheet, and Escape closes it while the cabinet stays open", async ({
+  test("the inspector opens as a sheet, and Escape closes it while the workbench stays open", async ({
     page,
   }) => {
     await launchProtocolDriftCabinet(page);
@@ -897,15 +891,13 @@ test.describe("Protocol Drift on a tablet (iPad projects, #2045)", () => {
       "data-expanded",
       "false"
     );
-    await expect(page.locator(IMMERSIVE)).toBeVisible();
+    await expect(page.locator(PD_ROOT)).toBeVisible();
   });
 
-  test("the immersive cabinet has no blocking axe violations", async ({
-    page,
-  }) => {
+  test("the workbench has no blocking axe violations", async ({ page }) => {
     await launchProtocolDriftCabinet(page);
     const results = await new AxeBuilder({ page })
-      .include(IMMERSIVE)
+      .include(PD_ROOT)
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "best-practice"])
       .analyze();
     const blocking = results.violations

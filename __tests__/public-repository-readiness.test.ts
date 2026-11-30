@@ -24,7 +24,7 @@ const sha256 = (content: string): string =>
  */
 const EXPECTED_HASHES: Record<string, string> = {
   LICENSE: "f8225b59f17909e08220e9dc57d38d8ec857a1e77cc780c03ea5176a7b2c120d",
-  NOTICE: "0d3b84af06403e71cc9fc9d34dbc28787ca1c4c8a5c33d90258197425a33bd76",
+  NOTICE: "ee9cd07f907e95a473ae4d0780192c3fdb8566d8d9d79f720daf31625827a80e",
   "public/files/LICENSE.txt":
     "fe200206479d4485ef58d8a73d8bdc4a4bf6467619876701b3d08aa0f2fd1d98",
 };
@@ -158,6 +158,9 @@ describe("public repository readiness contracts", () => {
     expect(notice).toContain("Licensed under the Apache License, Version 2.0");
     expect(notice).toContain(
       "1. Application source code — Apache License 2.0 (LICENSE)."
+    );
+    expect(notice).toContain(
+      "first-party agent skills and hooks in .agents/skills/"
     );
   });
 

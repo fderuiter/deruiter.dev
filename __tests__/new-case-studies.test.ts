@@ -55,7 +55,6 @@ const NEW_CASE_STUDY_SLUGS = [
   "cardiac-risk-modeling",
   "4glory",
   "crf-xl",
-  "promptops",
 ] as const;
 
 describe("New Production Engineering Case Studies Unit Test Suite", () => {
@@ -141,13 +140,6 @@ describe("New Production Engineering Case Studies Unit Test Suite", () => {
       expect(crfXl?.tags).toContain("TypeScript");
       expect(crfXl?.tags).toContain("CDISC");
       expect(crfXl?.tags).toContain("ODM-XML");
-
-      const promptOps = FALLBACK_CASE_STUDIES.find(
-        (s) => s.slug === "promptops"
-      );
-      expect(promptOps?.tags).toContain("TypeScript");
-      expect(promptOps?.tags).toContain("LLM");
-      expect(promptOps?.tags).toContain("Semantic Versioning");
     });
   });
 
@@ -241,7 +233,6 @@ describe("New Production Engineering Case Studies Unit Test Suite", () => {
         "cardiacRiskModeling",
         "fourGlory",
         "crfXl",
-        "promptOps",
       ] as const;
       for (const key of configKeys) {
         const config = ROUTE_METADATA_CONFIGS[key];

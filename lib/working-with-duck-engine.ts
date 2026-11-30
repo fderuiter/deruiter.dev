@@ -201,7 +201,6 @@ export interface DuckFact {
   title: string;
   fact: string;
   photoUrl: string;
-  svgUrl: string;
   caption: string;
 }
 
@@ -241,7 +240,6 @@ export const DUCK_FACTS: DuckFact[] = [
     title: "The Puppy Headrest",
     fact: "Sprint 1 onboarding: Duck discovered that Fred's head was the premier napping perch during evening code reviews.",
     photoUrl: "/images/duck/duck-puppy-headrest.jpg",
-    svgUrl: "/duck/duck-prince.svg",
     caption:
       "Baby Duck curled up asleep across Fred's head like a cozy winter hat.",
   },
@@ -251,7 +249,6 @@ export const DUCK_FACTS: DuckFact[] = [
     title: "First Week Home",
     fact: "A very small, very fluffy Duck contemplating his future career as an 80-lb lap dog and full-time pair programmer.",
     photoUrl: "/images/duck/duck-puppy-bed.jpg",
-    svgUrl: "/duck/duck-pantleg.svg",
     caption:
       "Fluffy cloud on the bed, observing the world with solemn puppy innocence.",
   },
@@ -261,7 +258,6 @@ export const DUCK_FACTS: DuckFact[] = [
     title: "The Soulful Puppy Gaze",
     fact: "Duck's puppy eyes and black toe beans possess a 100% success rate in treat negotiations and extra dog park trips.",
     photoUrl: "/images/duck/duck-puppy-mirror.jpg",
-    svgUrl: "/duck/duck-puppy-eyes.svg",
     caption: "Inspecting puppy paws and optimal fluff density in the mirror.",
   },
   {
@@ -270,7 +266,6 @@ export const DUCK_FACTS: DuckFact[] = [
     title: "Couch Zoomies Explorer",
     fact: "Duck conquered the striped couch mountain in record time, sporting his signature open-mouthed grin beside Fred in his playoff tee.",
     photoUrl: "/images/bio/fred-duck-couch.jpg",
-    svgUrl: "/duck/duck-couch.svg",
     caption: "Full speed couch patrol celebrating a zero-downtime deploy.",
   },
   {
@@ -279,7 +274,6 @@ export const DUCK_FACTS: DuckFact[] = [
     title: "Standup Architecture Review",
     fact: "Fred in a yellow button-down holding adolescent Duck upright to review system architectures and microservice topologies.",
     photoUrl: "/images/bio/fred-duck-yellow-shirt.jpg",
-    svgUrl: "/duck/duck-hat.svg",
     caption: "Dressed up for a high-stakes architecture demo.",
   },
   {
@@ -288,7 +282,6 @@ export const DUCK_FACTS: DuckFact[] = [
     title: "The Giant Marshmallow Armful",
     fact: "Duck is an English Cream Golden Retriever who still firmly believes he is a pocket-sized lap dog that can be carried everywhere.",
     photoUrl: "/images/duck/fred-duck-carried-doorway.jpg",
-    svgUrl: "/duck/duck-carried.svg",
     caption:
       "Fred holding Duck (and his oversized bear paws) in the doorway during daily standup.",
   },
@@ -298,7 +291,6 @@ export const DUCK_FACTS: DuckFact[] = [
     title: "Shoulder Co-Pilot",
     fact: "Duck providing real-time peer code review and immediate chin-rest comfort on the couch during late-night debugging.",
     photoUrl: "/images/bio/fred-duck-shoulder.jpg",
-    svgUrl: "/duck/duck-bath.svg",
     caption: "Peaceful shoulder cuddle during long build pipelines.",
   },
   {
@@ -307,7 +299,6 @@ export const DUCK_FACTS: DuckFact[] = [
     title: "Hallway Standup Dance",
     fact: "Full 80-lb marshmallow height check between code compilations. Paws up, zero worries, and 100% test coverage.",
     photoUrl: "/images/duck/fred-duck-hallway.jpg",
-    svgUrl: "/duck/duck-flop.svg",
     caption: "Hallway dance partner ready for another sprint.",
   },
   {
@@ -316,7 +307,6 @@ export const DUCK_FACTS: DuckFact[] = [
     title: "Dog Park Wrestling League",
     fact: "Duck's signature wrestling move is the flop: flat on his back in the grass, paws in the air, still grinning at his friend.",
     photoUrl: "/duck/duck-flop.jpg",
-    svgUrl: "/duck/duck-happy.svg",
     caption: "Belly-up in the grass mid-wrestle, grinning at his opponent.",
   },
   {
@@ -325,7 +315,6 @@ export const DUCK_FACTS: DuckFact[] = [
     title: "Road Trip Co-Pilot",
     fact: "Duck takes car rides seriously: bolt upright in the back seat, leash on, watching the road as if he were the one navigating.",
     photoUrl: "/duck/duck-car.jpg",
-    svgUrl: "/duck/duck-car.svg",
     caption: "Back seat claimed and ready for the next drive.",
   },
 ];

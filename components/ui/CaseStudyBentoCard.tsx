@@ -29,8 +29,6 @@ import { compileTerms } from "@/lib/term-compiler";
 import { parsePretextBlocks } from "@/lib/pretext-block-parser";
 
 const REALITY_CONTENT: Record<string, string> = {
-  schemaflow:
-    "While the drag-and-drop canvas is extremely smooth, we initially faced major rendering bottlenecks when rendering over 150 schema nodes. We had to implement node occlusion culling and state debouncing to maintain 60 FPS, and cyclical dependency detection still requires optimized Web Worker postMessage parsing.",
   "clinical-data-mapper":
     "Handling 2GB+ XML structures in Node.js was a memory nightmare. Even with SAX streaming, V8 garbage collection spikes caused transient API container restarts in production. We had to tune Kubernetes memory limits and implement chunked database transaction commits to stabilize the service under heavy load.",
   "imednet-python-sdk":
@@ -41,14 +39,6 @@ const REALITY_CONTENT: Record<string, string> = {
     "The registry scraper, the admin page and the 3D heart all shipped before the wedding. Renewing the domain afterwards did not happen, so a year later the site was simply gone and came back as a static archive.",
   "hono-kiln":
     "Building an edge-native multi-tenant runtime requires intense discipline around dynamic imports and driver abstractions. We initially experienced subtle connection pool exhaustion during peak serverless burst traffic, which we resolved by implementing HTTP-based Neon database connection pooling and contextual tenant repository proxies.",
-  "inbody-qr-decoder":
-    "Reverse-engineering proprietary ASCII payloads without official documentation required building an automated fuzzing oracle. Probing production web services with mutated byte slices triggered aggressive rate limits and occasional session token invalidation, requiring us to implement a multi-stage session warmup loop and static offset caching to achieve sub-millisecond execution times.",
-  ualbf:
-    "Synchronizing Rust multi-threaded DFS tree search with Lean 4 formal verification required strict deterministic FFI serialization. Initial cross-language memory overhead caused GC pauses in Lean 4 during 10M+ certificate streams, resolved by introducing fixed-size binary manifests and bounded C shims.",
-  "sonos-network-controller":
-    "Bypassing official cloud APIs requires handling inconsistent XML namespaces and escaped DIDL-Lite metadata blocks returned inside SOAP body payloads across varying Sonos firmware versions. Un-memoized SSDP multicast queries caused UDP socket exhaustion on congested local networks, resolved by implementing a 10-second TTL memoization cache.",
-  clintrials:
-    "Executing multi-arm stochastic Monte Carlo loops directly inside Pyodide Web Workers eliminates server infrastructure costs, but browser memory constraints and Web Worker serialization overhead required custom memory buffers and deterministic seed synchronization to maintain parity with CPython.",
   "equipose-randomization":
     "The project reports that exported R and Python scripts reproduce the browser's MT19937 sequence, but dynamic SAS and Stata scripts sort and round differently and do not guarantee the same sequence, so exact matches there come from static exports that embed the generated list.",
   "lambda-wave":

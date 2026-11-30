@@ -13,8 +13,7 @@ const STEPS = [
   { path: "/crf", next: "Trial Data Pipeline Simulator" },
   { path: "/clinical/pipeline-simulator", next: "Study Data Pipeline" },
   { path: "/study-data", next: "Clinical Data Platform" },
-  { path: "/platform", next: "Study Data Pipeline case study" },
-  { path: "/case-studies/study-data-pipeline", next: null },
+  { path: "/platform", next: null },
 ] as const;
 
 function journeyNav(page: Page) {

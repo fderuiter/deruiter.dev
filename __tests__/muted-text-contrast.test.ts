@@ -39,7 +39,6 @@ describe("small metadata text contrast (WCAG 1.4.3)", () => {
       "components/crf/CenterCanvas/FieldRenderer.tsx",
       "components/arcade/MemeVaultClient.tsx",
       "components/laser-loon/VectorComparisonViewer.tsx",
-      "components/SchemaFlowWorkspace.tsx",
       "components/CaseStudyHeroActions.tsx",
     ];
     for (const f of files) {

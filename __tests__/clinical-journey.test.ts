@@ -33,13 +33,12 @@ function exists(path: string): boolean {
 }
 
 describe("clinical data journey map", () => {
-  it("runs collection, consequences, tabulation, governance, then lessons", () => {
+  it("runs collection, consequences, tabulation, then governance", () => {
     expect(CLINICAL_JOURNEY.map((step) => step.id)).toEqual([
       "collect",
       "consequences",
       "tabulate",
       "govern",
-      "lessons",
     ]);
     expect(new Set(CLINICAL_JOURNEY.map((step) => step.href)).size).toBe(
       CLINICAL_JOURNEY.length

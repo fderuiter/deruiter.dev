@@ -5,21 +5,14 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 // is gated on phones, and HTML5 drag out of the toolbox does nothing on a
 // touch screen, so a long-press picks a chip and a tap on the canvas places it.
 const ROUTE = "/clinical/pipeline-simulator";
-const IMMERSIVE = '[data-arcade-cabinet][data-immersive="true"]';
 const ROOT = ".pd-touch";
 const PANE = `${ROOT} .react-flow__pane`;
 const BANNER = '[data-testid="chip-pick-banner"]';
 const CHIP = (kind: string) =>
   `${ROOT} .react-flow__node:has([data-chip-kind="${kind}"])`;
 
-/** Launches the cabinet and accepts the briefing, so the workbench is in DRAFT. */
+/** Waits for the workbench to load and accepts the briefing, so it is in DRAFT (#3168). */
 async function launch(page: Page) {
-  const button = page.getByRole("button", { name: /Launch Cabinet/i });
-  await expect(async () => {
-    if ((await page.locator(IMMERSIVE).count()) > 0) return;
-    await button.tap({ timeout: 5000 });
-    await expect(page.locator(IMMERSIVE)).toBeVisible({ timeout: 5000 });
-  }).toPass({ timeout: 180000 });
   await expect(page.locator(ROOT)).toBeVisible({ timeout: 90000 });
   await page
     .getByRole("button", { name: /accept assignment/i })

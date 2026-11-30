@@ -3,49 +3,75 @@ import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import React from "react";
 import fs from "node:fs";
 import path from "node:path";
-import { render, cleanup } from "@testing-library/react";
+import { render, cleanup, screen } from "@testing-library/react";
 import {
   PROTOCOL_DRIFT_AUTO_PAUSE_EVENT,
   requestProtocolDriftAutoPause,
 } from "@/components/protocol-drift/auto-pause";
+import { useCabinetTouch } from "@/components/arcade/mobile/CabinetTouchContext";
 
-const cabinetProps = vi.hoisted(() => ({
-  current: null as Record<string, unknown> | null,
-}));
+const touchState = vi.hoisted(() => ({ current: false }));
 
-vi.mock("@/components/arcade/PlayCabinet", () => ({
-  PlayCabinet: (props: Record<string, unknown>) => {
-    cabinetProps.current = props;
-    return null;
-  },
-}));
+vi.mock("@/components/arcade/mobile", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/components/arcade/mobile")>();
+  return {
+    ...actual,
+    useTouchDevice: () => touchState.current,
+  };
+});
 
 vi.mock("next/dynamic", () => ({
-  default: () => () => null,
+  default: () =>
+    function MockProtocolDriftGame() {
+      const isTouch = useCabinetTouch();
+      return (
+        <div
+          data-testid="protocol-drift-workbench"
+          data-touch={String(isTouch)}
+        />
+      );
+    },
 }));
 
 import { ProtocolDriftClient } from "@/components/arcade/ProtocolDriftClient";
 
-describe("ProtocolDriftClient cabinet wiring (#2045)", () => {
+describe("ProtocolDriftClient direct workbench wiring (#3168)", () => {
   beforeEach(() => {
-    cabinetProps.current = null;
+    touchState.current = false;
   });
 
   afterEach(() => {
     cleanup();
   });
 
-  it("lays the workbench out to fit the touch cabinet viewport", () => {
+  it("renders the workbench directly without a Launch Cabinet gate", () => {
     render(<ProtocolDriftClient />);
-    expect(cabinetProps.current?.mobileLayout).toBe("fit");
+    expect(screen.getByTestId("protocol-drift-workbench")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: /launch cabinet/i })
+    ).toBeNull();
   });
 
-  it("pauses a running clock when the cabinet asks, and needs no control dock", () => {
+  it("provides touch context to the workbench so .pd-touch layout activates on tablets", () => {
+    touchState.current = true;
     render(<ProtocolDriftClient />);
-    expect(cabinetProps.current?.controlDock).toBeUndefined();
-    expect(cabinetProps.current?.onAutoPause).toBe(
-      requestProtocolDriftAutoPause
-    );
+    expect(
+      screen.getByTestId("protocol-drift-workbench").getAttribute("data-touch")
+    ).toBe("true");
+  });
+
+  it("auto-pauses a running clock when the page hides or a touch window blurs", () => {
+    touchState.current = true;
+    const listener = vi.fn();
+    window.addEventListener(PROTOCOL_DRIFT_AUTO_PAUSE_EVENT, listener);
+    render(<ProtocolDriftClient />);
+
+    window.dispatchEvent(new Event("pagehide"));
+    window.dispatchEvent(new Event("blur"));
+    window.removeEventListener(PROTOCOL_DRIFT_AUTO_PAUSE_EVENT, listener);
+
+    expect(listener).toHaveBeenCalledTimes(2);
   });
 
   it("the auto-pause request dispatches the event the workbench listens for", () => {

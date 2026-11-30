@@ -346,12 +346,13 @@ describe("NeuroRecon: QA Evaluation Engine Suite", () => {
     expect(resolvedMetrics.isResolved).toBe(true);
   });
 
-  it("verifies external dataset configurations for MNI152 and OASIS", () => {
+  it("routes all bundled dataset presets to procedural synthetic geometry (#3598)", () => {
     expect(SCENARIOS).toBeDefined();
-    expect(DATASET_CONFIGS.mni152.isRealHumanScan).toBe(true);
-    expect(DATASET_CONFIGS.mni152.modelUrl).toBe("/models/brain-surface.glb");
-    expect(DATASET_CONFIGS.oasis.isRealHumanScan).toBe(true);
-    expect(DATASET_CONFIGS.oasis.modelUrl).toBe("/models/brain.obj");
+    expect(DATASET_CONFIGS.mni152.isRealHumanScan).toBe(false);
+    expect(DATASET_CONFIGS.mni152.modelUrl).toBeUndefined();
+    expect(DATASET_CONFIGS.oasis.isRealHumanScan).toBe(false);
+    expect(DATASET_CONFIGS.oasis.modelUrl).toBeUndefined();
     expect(DATASET_CONFIGS.case_study.isRealHumanScan).toBe(false);
+    expect(DATASET_CONFIGS.case_study.modelUrl).toBeUndefined();
   });
 });

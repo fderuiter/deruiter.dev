@@ -17,8 +17,6 @@ const SEED_PAYLOAD_STUB_NAMES = [
   "FOUR_GLORY_PLAYBACK_OBJ",
   "CRF_XL_COMMANDS_OBJ",
   "CRF_XL_PLAYBACK_OBJ",
-  "PROMPTOPS_COMMANDS_OBJ",
-  "PROMPTOPS_PLAYBACK_OBJ",
 ];
 
 /** Reads `prisma/seed.ts` from the workspace root. */

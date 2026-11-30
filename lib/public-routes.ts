@@ -123,11 +123,6 @@ export const PUBLIC_ROUTE_REGISTRY = [
     category: "case-study",
   },
   {
-    path: "/case-studies/schemaflow",
-    name: "CS: SchemaFlow",
-    category: "case-study",
-  },
-  {
     path: "/case-studies/imednet-python-sdk",
     name: "CS: iMedNet SDK",
     category: "case-study",
@@ -143,18 +138,8 @@ export const PUBLIC_ROUTE_REGISTRY = [
     category: "case-study",
   },
   {
-    path: "/case-studies/inbody-qr-decoder",
-    name: "CS: InBody QR Decoder",
-    category: "case-study",
-  },
-  {
     path: "/case-studies/oxidizemath",
     name: "CS: OxidizeMath",
-    category: "case-study",
-  },
-  {
-    path: "/case-studies/ualbf",
-    name: "CS: UALBF Engine",
     category: "case-study",
   },
   {
@@ -165,16 +150,6 @@ export const PUBLIC_ROUTE_REGISTRY = [
   {
     path: "/work/laser-loon",
     name: "CS: Laser Loon Work Route",
-    category: "case-study",
-  },
-  {
-    path: "/case-studies/sonos-network-controller",
-    name: "CS: Sonos Network Controller",
-    category: "case-study",
-  },
-  {
-    path: "/case-studies/clintrials",
-    name: "CS: clintrials WASM Engine",
     category: "case-study",
   },
   {
@@ -205,16 +180,6 @@ export const PUBLIC_ROUTE_REGISTRY = [
   {
     path: "/case-studies/crf-xl",
     name: "CS: CRF.xl CDISC Compiler",
-    category: "case-study",
-  },
-  {
-    path: "/case-studies/promptops",
-    name: "CS: PromptOps LLM Framework",
-    category: "case-study",
-  },
-  {
-    path: "/case-studies/study-data-pipeline",
-    name: "CS: Study Data Pipeline",
     category: "case-study",
   },
   {

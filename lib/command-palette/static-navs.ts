@@ -222,57 +222,6 @@ export const STATIC_NAVS: readonly StaticNavEntry[] = [
     ],
   },
   {
-    id: "nav-sonos-network-controller",
-    title: "Sonos Network Controller: Technical Breakdown & Architecture",
-    subtitle:
-      "A local Sonos controller built with Python, FastAPI, and HTMX. It talks to speakers over UPnP/SOAP and exposes a REST API for playback control on your own network.",
-    category: "navigation",
-    url: "/case-studies/sonos-network-controller",
-    icon: { name: "IconDirections", className: "w-4 h-4 text-accent" },
-    badge: "Case Study",
-    status: "Python / IoT",
-    description:
-      "A local Sonos controller built with Python, FastAPI, and HTMX. It talks to speakers over UPnP/SOAP and exposes a REST API for playback control on your own network.",
-    techStack: [
-      "Python",
-      "FastAPI",
-      "AsyncIO",
-      "UPnP/SOAP",
-      "HTMX",
-      "TailwindCSS",
-    ],
-    highlights: [
-      "Sub-10ms route dispatch latency using FastAPI and async I/O",
-      "10s TTL SSDP multicast memoization cache eliminating socket exhaustion",
-      "Hypermedia-driven HTMX single-page architecture for low-power edge hosting",
-    ],
-  },
-  {
-    id: "nav-clintrials",
-    title: "clintrials: Adaptive Clinical Trial Design & WebAssembly Engine",
-    subtitle:
-      "A browser-based workspace for comparing adaptive clinical trial designs. Pyodide workers run models including CRM, EffTox, group sequential designs, and win ratio analyses.",
-    category: "navigation",
-    url: "/case-studies/clintrials",
-    icon: { name: "IconDirections", className: "w-4 h-4 text-accent" },
-    badge: "Case Study",
-    status: "Python / WASM",
-    description:
-      "A browser-based workspace for comparing adaptive clinical trial designs. Pyodide workers run models including CRM, EffTox, group sequential designs, and win ratio analyses.",
-    techStack: [
-      "Python",
-      "Pyodide",
-      "WebAssembly",
-      "Biostatistics",
-      "Service Worker",
-    ],
-    highlights: [
-      "Zero backend infrastructure costs via Web Workers",
-      "Deterministic numerical parity with CPython",
-      "Bayesian CRM & EffTox dose finding algorithms",
-    ],
-  },
-  {
     id: "nav-equipose-randomization",
     title:
       "Equipose Randomization: Technical Breakdown & Portfolio Integration",
@@ -426,51 +375,6 @@ export const STATIC_NAVS: readonly StaticNavEntry[] = [
       "Zero-dependency Excel AST formula transpiler",
       `Automated CDISC ${standardCitation("CDASHIG")} variable mapping linter`,
       `Deterministic ODM-XML v${CLINICAL_STANDARDS_PROFILE.ODM} export generator`,
-    ],
-  },
-  {
-    id: "nav-promptops",
-    title: "PromptOps: LLM Prompt Orchestration & Eval Engine",
-    subtitle:
-      "A TypeScript toolkit for versioning prompts, validating output with Zod, and running regression evaluations in CI. A prompt change should come with a way to check what changed in the results.",
-    category: "navigation",
-    url: "/case-studies/promptops",
-    icon: { name: "IconDirections", className: "w-4 h-4 text-accent" },
-    badge: "Case Study",
-    status: "LLM / DevOps",
-    description:
-      "A TypeScript toolkit for versioning prompts, validating output with Zod, and running regression evaluations in CI. A prompt change should come with a way to check what changed in the results.",
-    techStack: [
-      "TypeScript",
-      "Python",
-      "LLM Evals",
-      "SemVer",
-      "RAG",
-      "CI/CD Pipeline",
-    ],
-    highlights: [
-      "Automated prompt drift and regression test harness",
-      "Semantic versioning and schema lock for LLM prompts",
-      "Zero-cost local deterministic evaluation mock suites",
-    ],
-  },
-  {
-    id: "nav-study-data-pipeline-case-study",
-    title: "Study Data Pipeline: USDM to SDTM, ADaM and TLFs",
-    subtitle:
-      "How one synthetic study travels from a USDM definition through SDTM, ADaM and Define-XML to tables and figures, with lineage from every result back to its records.",
-    category: "navigation",
-    url: "/case-studies/study-data-pipeline",
-    icon: { name: "IconDirections", className: "w-4 h-4 text-accent" },
-    badge: "Case Study",
-    status: "Clinical Data",
-    description:
-      "How one synthetic study travels from a USDM definition through SDTM, ADaM and Define-XML to tables and figures, with lineage from every result back to its records.",
-    techStack: ["TypeScript", "USDM", "SDTM", "ADaM", "Define-XML", "ARS"],
-    highlights: [
-      "Seeded synthetic data, byte-identical packages per seed",
-      "Independent QC of the key derivations across 200 seeds",
-      "Reviewer guides written from each run",
     ],
   },
   {

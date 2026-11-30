@@ -22,6 +22,7 @@ import type {
   StudyDataAllocationEvidence,
   StudyDataAllocationOptIn,
   StudyDataAllocationOutcome,
+  StudyDataAllocationProposal,
   StudyDataAllocationSeam,
   StudyDefinition,
 } from "../../types";
@@ -228,5 +229,114 @@ export function openProfileAllocator(
         outcomes: [...outcomes],
       };
     },
+  };
+}
+
+function sameText(a: string, b: string): boolean {
+  return a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
+/**
+ * Builds the opt-in for a plan by matching it to the study, so a caller
+ * only has to choose what can't be matched (#4015). Arms match by USDM id,
+ * which is how Clinical Study Studio plans name them. A stratum matches the
+ * plan factor whose label or code is the factor's name or ADSL variable,
+ * and each level matches by label or code, ignoring case. A synthetic site
+ * takes the plan site the caller chose in `chosenSites`, or else the plan
+ * site whose code is the SITEID. Nothing is guessed beyond that: whatever
+ * stays unmatched is listed in `problems`, and `optIn` is null until the
+ * list is empty.
+ */
+export function proposeAllocationOptIn(
+  definition: StudyDefinition,
+  plan: StudyDataAllocationOptIn["plan"],
+  chosenSites: Readonly<Record<string, string>> = {}
+): StudyDataAllocationProposal {
+  const seam = describeAllocationSeam(definition);
+  const problems: string[] = [];
+
+  const planSiteIds = new Set(plan.sites.map((site) => site.id));
+  const siteMap: Record<string, string> = {};
+  for (const siteId of seam.siteIds) {
+    const chosen = chosenSites[siteId];
+    const byCode = plan.sites.find((site) => site.code === siteId)?.id;
+    const mapped =
+      chosen !== undefined && planSiteIds.has(chosen) ? chosen : byCode;
+    if (mapped === undefined) {
+      problems.push(`Choose a plan site for synthetic site ${siteId}.`);
+    } else {
+      siteMap[siteId] = mapped;
+    }
+  }
+
+  const strataMap: Record<
+    string,
+    StudyDataAllocationOptIn["strataMap"][string]
+  > = {};
+  for (const stratum of seam.strata) {
+    const factor = plan.factors.find((candidate) =>
+      [candidate.label, candidate.code].some(
+        (text) =>
+          sameText(text, stratum.factor) || sameText(text, stratum.adslVariable)
+      )
+    );
+    if (!factor) {
+      problems.push(
+        `The plan has no factor named "${stratum.factor}" (${stratum.adslVariable}).`
+      );
+      continue;
+    }
+    const levels: Record<string, string> = {};
+    for (const level of stratum.levels) {
+      const match = factor.levels.find(
+        (candidate) =>
+          sameText(candidate.label, level) || sameText(candidate.code, level)
+      );
+      if (match) levels[level] = match.id;
+      else
+        problems.push(
+          `Plan factor "${factor.label}" has no level named "${level}".`
+        );
+    }
+    strataMap[stratum.adslVariable] = { factorId: factor.id, levels };
+  }
+  const studyFactorCount = seam.strata.length;
+  if (plan.factors.length > studyFactorCount) {
+    problems.push(
+      `The plan stratifies by ${plan.factors.length} factors and the study by ${studyFactorCount}.`
+    );
+  }
+
+  const studyArmIds = new Set(seam.arms.map((arm) => arm.id));
+  const armMap: Record<string, string> = {};
+  for (const arm of plan.arms) {
+    if (studyArmIds.has(arm.id)) armMap[arm.id] = arm.id;
+    else problems.push(`Plan arm "${arm.label}" is not an arm of this study.`);
+  }
+  for (const arm of seam.arms) {
+    if (!plan.arms.some((planArm) => planArm.id === arm.id)) {
+      problems.push(`Study arm "${arm.name}" has no plan arm.`);
+    }
+  }
+
+  const optIn: StudyDataAllocationOptIn = {
+    kind: "profile-allocation",
+    version: 1,
+    plan,
+    siteMap,
+    strataMap,
+    armMap,
+  };
+  if (problems.length === 0) {
+    try {
+      openProfileAllocator(definition, optIn, 0);
+    } catch (error) {
+      problems.push(error instanceof Error ? error.message : String(error));
+    }
+  }
+  return {
+    optIn: problems.length === 0 ? optIn : null,
+    siteMap,
+    problems,
   };
 }

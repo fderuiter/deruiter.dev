@@ -549,6 +549,16 @@ export interface StudyDataAllocationSeam {
   }[];
 }
 
+/** A plan matched to a study by `proposeAllocationOptIn`. */
+export interface StudyDataAllocationProposal {
+  /** The complete opt-in, or null while anything is unmatched. */
+  readonly optIn: StudyDataAllocationOptIn | null;
+  /** Synthetic SITEID to plan site id, for every site that matched. */
+  readonly siteMap: Readonly<Record<string, string>>;
+  /** What still needs a choice or a plan change, in plain words. */
+  readonly problems: readonly string[];
+}
+
 /** One eligible subject's allocation outcome, in randomization order. */
 export interface StudyDataAllocationOutcome {
   readonly usubjid: string;

@@ -10,6 +10,7 @@ import {
 import {
   describeAllocationSeam,
   prepareStudyHandoff,
+  proposeAllocationOptIn,
   runPipeline,
   type Dataset,
   type PipelineOptions,
@@ -435,5 +436,102 @@ describe("refusing an incomplete opt-in", () => {
         allocation: optIn(blockPlan({ enrollmentTarget: 0 })),
       })
     ).toThrow(/plan is not valid/);
+  });
+});
+
+describe("proposing an opt-in from a Studio plan", () => {
+  // A Study Studio plan names arms by USDM id and uses its own site ids.
+  const studio = blockPlan({
+    arms: [
+      { id: seam.arms[0].id, code: "T", label: "TAVR", allocationRatio: 1 },
+      { id: seam.arms[1].id, code: "S", label: "SAVR", allocationRatio: 1 },
+    ],
+    factors: [
+      {
+        id: "p-risk",
+        code: "STRAT1R",
+        label: "Risk",
+        levels: [
+          { id: "p-low", code: "L", label: LOW.toUpperCase() },
+          { id: "p-high", code: "H", label: HIGH.toLowerCase() },
+        ],
+      },
+    ],
+  });
+
+  it("matches arms, strata and sites coded as SITEIDs", () => {
+    const proposal = proposeAllocationOptIn(device, studio);
+    expect(proposal.problems).toEqual([]);
+    expect(proposal.optIn?.armMap).toEqual({
+      [seam.arms[0].id]: seam.arms[0].id,
+      [seam.arms[1].id]: seam.arms[1].id,
+    });
+    expect(proposal.optIn?.strataMap.STRAT1R).toEqual({
+      factorId: "p-risk",
+      levels: { [LOW]: "p-low", [HIGH]: "p-high" },
+    });
+    expect(proposal.optIn?.siteMap["101"]).toBe("p-101");
+    const result = run({
+      seed: 4015,
+      nSubjects: 40,
+      allocation: proposal.optIn!,
+    });
+    expect(result.manifest.allocation?.assigned).toBeGreaterThan(0);
+  });
+
+  it("lists unmatched sites until the caller chooses them", () => {
+    const twoSites = blockPlan({
+      ...studio,
+      sites: [
+        { id: "north", code: "N", label: "North", recruitmentWeight: 1 },
+        { id: "south", code: "S", label: "South", recruitmentWeight: 1 },
+      ],
+    });
+    const open = proposeAllocationOptIn(device, twoSites);
+    expect(open.optIn).toBeNull();
+    expect(open.problems).toHaveLength(seam.siteIds.length);
+    expect(open.problems[0]).toBe("Choose a plan site for synthetic site 101.");
+    const chosen = Object.fromEntries(
+      seam.siteIds.map((id, index) => [id, index % 2 ? "south" : "north"])
+    );
+    const done = proposeAllocationOptIn(device, twoSites, chosen);
+    expect(done.problems).toEqual([]);
+    expect(done.optIn?.siteMap).toEqual(chosen);
+  });
+
+  it("ignores a choice that names no plan site", () => {
+    const proposal = proposeAllocationOptIn(device, studio, { "101": "nope" });
+    expect(proposal.siteMap["101"]).toBe("p-101");
+  });
+
+  it("names arms, factors and levels it can't match, and builds nothing", () => {
+    const proposal = proposeAllocationOptIn(device, blockPlan());
+    expect(proposal.optIn).toBeNull();
+    expect(proposal.problems).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/^The plan has no factor named/),
+        'Plan arm "TAVR" is not an arm of this study.',
+        `Study arm "${seam.arms[0].name}" has no plan arm.`,
+      ])
+    );
+  });
+
+  it("refuses a level the plan doesn't have", () => {
+    const missingLevel = blockPlan({
+      ...studio,
+      factors: [
+        { ...studio.factors[0], levels: [studio.factors[0].levels[0]] },
+      ],
+      caps: {
+        strategy: "manual",
+        capScope: "study-wide",
+        intersectionCaps: [{ stratumKey: '[["p-risk","p-low"]]', cap: 400 }],
+      },
+    });
+    const proposal = proposeAllocationOptIn(device, missingLevel);
+    expect(proposal.optIn).toBeNull();
+    expect(proposal.problems).toContain(
+      `Plan factor "Risk" has no level named "${HIGH}".`
+    );
   });
 });

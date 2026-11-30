@@ -111,7 +111,7 @@ for (const width of [320, 1440]) {
       }).toPass({ timeout: 20_000 });
     }
 
-    // The return path: the case study leads back to the platform. On a
+    // The return path: the platform leads back to the study data pipeline. On a
     // phone the previous step sits in the folded step list (#2896).
     if (width < 640) {
       await journeyNav(page)
@@ -119,18 +119,18 @@ for (const width of [320, 1440]) {
         .click();
       await journeyNav(page)
         .getByRole("link", {
-          name: "4. Govern the portfolio: Clinical Data Platform",
+          name: "3. Tabulate and analyse: Study Data Pipeline",
         })
         .click();
     } else {
       await journeyNav(page)
-        .getByRole("link", { name: "← Previous step: Clinical Data Platform" })
+        .getByRole("link", { name: "← Previous step: Study Data Pipeline" })
         .click();
     }
-    await expect(page).toHaveURL(/\/platform$/);
+    await expect(page).toHaveURL(/\/study-data$/);
     await expect(
       journeyNav(page).locator('[aria-current="step"]')
-    ).toContainText("Clinical Data Platform");
+    ).toContainText("Study Data Pipeline");
   });
 }
 

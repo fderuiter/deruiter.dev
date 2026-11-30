@@ -140,7 +140,7 @@ export interface AllocationRequest {
 }
 
 /** How a plan allocated a run's eligible subjects. */
-export interface AllocationSummary {
+interface AllocationSummary {
   readonly planName: string;
   readonly planDigest: string;
   readonly assigned: number;

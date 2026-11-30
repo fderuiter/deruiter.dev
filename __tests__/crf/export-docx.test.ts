@@ -157,6 +157,12 @@ describe("CRF Studio - Microsoft Word (.docx) Exporter", () => {
 
     expect(blob).toBeInstanceOf(Blob);
     expect(blob.size).toBeGreaterThan(1000);
+
+    const zip = await JSZip.loadAsync(new Uint8Array(await blob.arrayBuffer()));
+    const mediaFiles = Object.keys(zip.files).filter(
+      (name) => name.startsWith("word/media/") && !zip.files[name].dir
+    );
+    expect(mediaFiles.length).toBeGreaterThan(0);
   });
 
   it("should export a selective subset of forms when scope is selected", async () => {

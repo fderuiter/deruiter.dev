@@ -110,35 +110,22 @@ export interface GenerateIdOptions {
 const ID_RANDOM_LENGTH = 12;
 
 function randomIdPart(): string {
-  if (typeof crypto !== "undefined") {
-    try {
-      if (typeof crypto.randomUUID === "function") {
-        return crypto.randomUUID().replace(/-/g, "").slice(0, ID_RANDOM_LENGTH);
-      }
-      if (typeof crypto.getRandomValues === "function") {
-        const bytes = crypto.getRandomValues(
-          new Uint8Array(Math.ceil(ID_RANDOM_LENGTH / 2))
-        );
-        return Array.from(bytes, (b) => b.toString(16).padStart(2, "0"))
-          .join("")
-          .slice(0, ID_RANDOM_LENGTH);
-      }
-    } catch {
-      // Fall through to the non-cryptographic fallback below.
-    }
+  if (typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID().replace(/-/g, "").slice(0, ID_RANDOM_LENGTH);
   }
-  // Last resort for runtimes without Web Crypto. Padded so the length is fixed.
-  return Math.random()
-    .toString(36)
-    .substring(2, 2 + ID_RANDOM_LENGTH)
-    .padEnd(ID_RANDOM_LENGTH, "0");
+  const bytes = crypto.getRandomValues(
+    new Uint8Array(Math.ceil(ID_RANDOM_LENGTH / 2))
+  );
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0"))
+    .join("")
+    .slice(0, ID_RANDOM_LENGTH);
 }
 
 /**
  * Standardized random identifier generator for client-side and server-side
  * runtime identifiers (log entries, queue items, storage keys, message IDs).
  *
- * The random part is 12 hex characters drawn from Web Crypto when available.
+ * The random part is 12 hex characters drawn from Web Crypto.
  * A prefix is joined with `-`, unless it already ends in `-` or `_`, in which
  * case that delimiter is kept and reused before the timestamp's random part.
  *

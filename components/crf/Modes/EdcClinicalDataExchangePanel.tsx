@@ -4,26 +4,32 @@ import React, { useRef, useState } from "react";
 import { CLINICAL_STANDARDS_PROFILE } from "@/lib/clinical-standards";
 import {
   ClinicalDataCsvKind,
+  CommitStagedEdcImportResult,
+  EdcParsedImportPayload,
   EdcSimulationState,
+  EdcUserRole,
   StudyProtocol,
 } from "@/lib/crf/types";
 import {
-  detectClinicalCsvKind,
   exportSimulationAuditsCsv,
   exportSimulationQueriesCsv,
+  exportSimulationSnapshotCsv,
   exportSimulationSubjectsCsv,
   exportStudyToCdiscOdmXml,
   exportStudyToR,
   exportStudyToSas,
-  importClinicalCsvIntoSimulationState,
-  importStudyFromCdiscOdmXml,
+  parseEdcImportPayload,
 } from "@/lib/crf";
 import { downloadFile } from "@/lib/download";
 import { IconDownload, IconUpload } from "@tabler/icons-react";
+import { EdcImportReviewModal } from "./EdcImportReviewModal";
 
 interface EdcClinicalDataExchangePanelProps {
   study: StudyProtocol;
   currentSimSnapshot: EdcSimulationState;
+  currentRole?: EdcUserRole;
+  onChangeRole?: (nextRole: EdcUserRole) => void;
+  onReplaceStudy?: (nextStudy: StudyProtocol) => void;
   onApplyImportedSimulationState: (
     importedSim: EdcSimulationState,
     source: "odm" | "csv"
@@ -36,6 +42,9 @@ export const EdcClinicalDataExchangePanel: React.FC<
 > = ({
   study,
   currentSimSnapshot,
+  currentRole = "Site Coordinator",
+  onChangeRole,
+  onReplaceStudy,
   onApplyImportedSimulationState,
   announce,
 }) => {
@@ -43,8 +52,11 @@ export const EdcClinicalDataExchangePanel: React.FC<
     "odm"
   );
   const [statScriptLang, setStatScriptLang] = useState<"sas" | "r">("sas");
+  const [strictCapturedOnly, setStrictCapturedOnly] = useState(false);
   const [csvDatasetKind, setCsvDatasetKind] =
     useState<ClinicalDataCsvKind>("subjects");
+  const [stagedPayload, setStagedPayload] =
+    useState<EdcParsedImportPayload | null>(null);
   const [exchangeStatus, setExchangeStatus] = useState<string | null>(null);
   const [exchangeError, setExchangeError] = useState<string | null>(null);
   const exchangeFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -73,12 +85,16 @@ export const EdcClinicalDataExchangePanel: React.FC<
 
     if (exchangeFormat === "stat") {
       if (statScriptLang === "sas") {
-        const sas = exportStudyToSas(studyWithSim);
+        const sas = exportStudyToSas(studyWithSim, {
+          strictCapturedOnly,
+        });
         const filename = `study-${study.protocolNumber}-live.sas`;
         downloadFile(sas, filename, { mimeType: "text/x-sas" });
         setExchangeStatus(`Exported ${filename} with live simulation rows.`);
       } else {
-        const rCode = exportStudyToR(studyWithSim);
+        const rCode = exportStudyToR(studyWithSim, {
+          strictCapturedOnly,
+        });
         const filename = `study-${study.protocolNumber}-live.R`;
         downloadFile(rCode, filename, { mimeType: "text/x-r" });
         setExchangeStatus(`Exported ${filename} with live simulation rows.`);
@@ -87,11 +103,13 @@ export const EdcClinicalDataExchangePanel: React.FC<
     }
 
     const csvContent =
-      csvDatasetKind === "subjects"
-        ? exportSimulationSubjectsCsv(studyWithSim)
-        : csvDatasetKind === "queries"
-          ? exportSimulationQueriesCsv(studyWithSim)
-          : exportSimulationAuditsCsv(studyWithSim);
+      csvDatasetKind === "snapshot"
+        ? exportSimulationSnapshotCsv(studyWithSim)
+        : csvDatasetKind === "subjects"
+          ? exportSimulationSubjectsCsv(studyWithSim)
+          : csvDatasetKind === "queries"
+            ? exportSimulationQueriesCsv(studyWithSim)
+            : exportSimulationAuditsCsv(studyWithSim);
     const filename = `${study.protocolNumber}-${csvDatasetKind}.csv`;
     downloadFile(csvContent, filename, { mimeType: "text/csv" });
     setExchangeStatus(`Exported RFC 4180 ${filename}.`);
@@ -108,39 +126,17 @@ export const EdcClinicalDataExchangePanel: React.FC<
 
     try {
       const text = await file.text();
-      const trimmed = text.trim();
-      const isXml =
-        file.name.toLowerCase().endsWith(".xml") || trimmed.startsWith("<");
-
-      if (isXml) {
-        const importedStudy = importStudyFromCdiscOdmXml(text);
-        const importedSim = importedStudy.simulationState;
-        if (!importedSim) {
-          setExchangeError(
-            "The selected ODM-XML file contains study metadata only (no ClinicalData block)."
-          );
-          return;
-        }
-        onApplyImportedSimulationState(importedSim, "odm");
-        setExchangeStatus(
-          `Imported ODM v${CLINICAL_STANDARDS_PROFILE.ODM} ClinicalData (${importedSim.availableSubjects?.length ?? 0} subjects, ${importedSim.auditLog?.length ?? 0} audits, ${importedSim.signatures?.length ?? 0} simulated signatures).`
-        );
-        announce("ODM ClinicalData imported into simulation.", "polite");
-        return;
-      }
-
-      const detected = detectClinicalCsvKind(text) || csvDatasetKind;
-      const { kind, simulationState: nextSim } =
-        importClinicalCsvIntoSimulationState(
-          text,
-          study,
-          currentSimSnapshot,
-          detected
-        );
-      setCsvDatasetKind(kind);
-      onApplyImportedSimulationState(nextSim, "csv");
-      setExchangeStatus(`Imported RFC 4180 ${kind} CSV into simulation.`);
-      announce(`Imported ${kind} CSV into simulation.`, "polite");
+      const parsed = parseEdcImportPayload(
+        text,
+        file.name,
+        study,
+        csvDatasetKind
+      );
+      setStagedPayload(parsed);
+      announce(
+        `Staged ${file.name} for clinical import diff review.`,
+        "polite"
+      );
     } catch (err: unknown) {
       setExchangeError(
         err instanceof Error
@@ -148,6 +144,35 @@ export const EdcClinicalDataExchangePanel: React.FC<
           : "Failed to import ODM-XML or CSV file."
       );
     }
+  };
+
+  const handleCommitStagedImport = (result: CommitStagedEdcImportResult) => {
+    const activePayload = stagedPayload;
+    setStagedPayload(null);
+
+    if (result.replacedSchema && onReplaceStudy) {
+      onReplaceStudy(result.study);
+      setExchangeStatus(
+        `Replaced study schema and committed ${result.simulationState.availableSubjects?.length ?? 0} subjects.`
+      );
+      announce("Replaced study schema and committed staged import.", "polite");
+      return;
+    }
+
+    const isOdm = activePayload?.sourceFormat === "odm_xml";
+    if (activePayload && activePayload.sourceFormat !== "odm_xml") {
+      setCsvDatasetKind(activePayload.sourceFormat);
+    }
+    onApplyImportedSimulationState(
+      result.simulationState,
+      isOdm ? "odm" : "csv"
+    );
+    setExchangeStatus(
+      isOdm
+        ? `Committed staged ODM v${CLINICAL_STANDARDS_PROFILE.ODM} ClinicalData (${result.simulationState.availableSubjects?.length ?? 0} subjects, ${result.appendedAuditEntries.length} audit entries recorded).`
+        : `Committed staged RFC 4180 ${activePayload?.sourceFormat ?? "clinical"} CSV (${result.appendedAuditEntries.length} audit entries recorded).`
+    );
+    announce("Committed staged clinical import into simulation.", "polite");
   };
 
   return (
@@ -305,7 +330,7 @@ export const EdcClinicalDataExchangePanel: React.FC<
                   : "studio-surface-subtle studio-border-default studio-fg-muted studio-hover-fg-primary"
               }`}
             >
-              SAS (CARDS;)
+              SAS (CARDS4;)
             </button>
             <button
               type="button"
@@ -320,9 +345,40 @@ export const EdcClinicalDataExchangePanel: React.FC<
               R (tibble)
             </button>
           </div>
+          <div
+            role="group"
+            aria-label="Statistical export row fallback mode"
+            className="grid grid-cols-2 gap-1.5 pt-1"
+          >
+            <button
+              type="button"
+              aria-pressed={!strictCapturedOnly}
+              onClick={() => setStrictCapturedOnly(false)}
+              className={`px-2 py-1.5 rounded-lg text-[11px] font-mono border transition-all ${
+                !strictCapturedOnly
+                  ? "studio-accent-cyan font-bold"
+                  : "studio-surface-subtle studio-border-default studio-fg-muted studio-hover-fg-primary"
+              }`}
+            >
+              Per-Form Fallback
+            </button>
+            <button
+              type="button"
+              aria-pressed={strictCapturedOnly}
+              onClick={() => setStrictCapturedOnly(true)}
+              className={`px-2 py-1.5 rounded-lg text-[11px] font-mono border transition-all ${
+                strictCapturedOnly
+                  ? "studio-accent-cyan font-bold"
+                  : "studio-surface-subtle studio-border-default studio-fg-muted studio-hover-fg-primary"
+              }`}
+            >
+              Strict Captured Rows
+            </button>
+          </div>
           <p className="text-[11px] studio-fg-muted font-sans leading-relaxed">
-            Serializes captured subject values from active simulation rows
-            before falling back to synthetic template data.
+            {strictCapturedOnly
+              ? "Emits only forms with captured simulation observations; uncaptured domains emit empty datasets."
+              : "Serializes captured simulation rows per form and falls back to synthetic template rows on untouched forms."}
           </p>
         </div>
       )}
@@ -335,8 +391,20 @@ export const EdcClinicalDataExchangePanel: React.FC<
           <div
             role="group"
             aria-label="EDC CSV dataset type"
-            className="grid grid-cols-3 gap-1.5"
+            className="grid grid-cols-2 gap-1.5"
           >
+            <button
+              type="button"
+              aria-pressed={csvDatasetKind === "snapshot"}
+              onClick={() => setCsvDatasetKind("snapshot")}
+              className={`px-2 py-1.5 rounded-lg text-[11px] font-mono border transition-all ${
+                csvDatasetKind === "snapshot"
+                  ? "studio-accent-cyan font-bold"
+                  : "studio-surface-subtle studio-border-default studio-fg-muted studio-hover-fg-primary"
+              }`}
+            >
+              Snapshot CSV
+            </button>
             <button
               type="button"
               aria-pressed={csvDatasetKind === "subjects"}
@@ -375,8 +443,8 @@ export const EdcClinicalDataExchangePanel: React.FC<
             </button>
           </div>
           <p className="text-[11px] studio-fg-muted font-sans leading-relaxed">
-            Quoted CRLF flat files for clinical data review, discrepancy
-            tracking, and audit inspection.
+            Quoted CRLF flat files for full simulation snapshots (including
+            simulated signature records), subjects, queries, and audit logs.
           </p>
         </div>
       )}
@@ -395,11 +463,13 @@ export const EdcClinicalDataExchangePanel: React.FC<
               ? statScriptLang === "sas"
                 ? "Export Live SAS Script"
                 : "Export Live R Script"
-              : csvDatasetKind === "subjects"
-                ? "Export Subjects CSV"
-                : csvDatasetKind === "queries"
-                  ? "Export Queries CSV"
-                  : "Export Audits CSV"}
+              : csvDatasetKind === "snapshot"
+                ? "Export Snapshot CSV"
+                : csvDatasetKind === "subjects"
+                  ? "Export Subjects CSV"
+                  : csvDatasetKind === "queries"
+                    ? "Export Queries CSV"
+                    : "Export Audits CSV"}
         </span>
       </button>
 
@@ -442,6 +512,19 @@ export const EdcClinicalDataExchangePanel: React.FC<
         >
           {exchangeError}
         </div>
+      )}
+
+      {stagedPayload && (
+        <EdcImportReviewModal
+          study={study}
+          currentSimulationState={currentSimSnapshot}
+          payload={stagedPayload}
+          currentRole={currentRole}
+          onChangeRole={onChangeRole}
+          canReplaceStudySchema={Boolean(onReplaceStudy)}
+          onClose={() => setStagedPayload(null)}
+          onCommit={handleCommitStagedImport}
+        />
       )}
     </aside>
   );

@@ -358,6 +358,11 @@ export interface ExportSasOptions {
   includeProcContents?: boolean;
   includeProcFreq?: boolean;
   datasetPrefix?: string;
+  /**
+   * When true and live simulation records exist, emit 0-row datasets for forms
+   * without captured rows instead of falling back to per-form synthetic rows.
+   */
+  strictCapturedOnly?: boolean;
 }
 
 export interface ExportROptions {
@@ -366,6 +371,11 @@ export interface ExportROptions {
   includeGlimpse?: boolean;
   useLabelledPackage?: boolean;
   tibblePrefix?: string;
+  /**
+   * When true and live simulation records exist, emit 0-row tibbles for forms
+   * without captured rows instead of falling back to per-form synthetic rows.
+   */
+  strictCapturedOnly?: boolean;
 }
 
 /** Phases the studio offers when a study is created or edited. */
@@ -870,7 +880,8 @@ export interface ReopenEdcQueryInput {
   timestamp?: string;
 }
 
-export type ClinicalDataCsvKind = "subjects" | "queries" | "audits";
+export type ClinicalDataCsvKind =
+  "subjects" | "queries" | "audits" | "snapshot";
 
 export interface ExportClinicalCsvOptions {
   selectedFormId?: string;
@@ -1312,4 +1323,174 @@ export interface StudyBaseline {
     totalRules: number;
     totalFields: number;
   };
+}
+
+/**
+ * Schema reconciliation mode when staging a CDISC ODM-XML clinical import.
+ */
+export type EdcImportSchemaScope = "match_forms" | "replace_schema";
+
+/**
+ * Source format identifier for staged clinical data uploads.
+ */
+export type EdcImportSourceFormat = "odm_xml" | ClinicalDataCsvKind;
+
+/**
+ * Cell-level field value delta computed during clinical import staging.
+ */
+export interface EdcStagedFieldDiff {
+  key: string;
+  subjectId: string;
+  visitId: string;
+  visitName: string;
+  formId: string;
+  formDomain: string;
+  formName: string;
+  fieldId: string;
+  variableName: string;
+  fieldLabel: string;
+  previousValue: string | number | boolean | null;
+  newValue: string | number | boolean | null;
+  isTargetFormLocked: boolean;
+}
+
+/**
+ * Form-level Data Lock transition computed during clinical import staging.
+ */
+export interface EdcStagedLockDiff {
+  lockKey: string;
+  subjectId: string;
+  visitId: string;
+  visitName: string;
+  formId: string;
+  formDomain: string;
+  formName: string;
+  previousLocked: boolean;
+  previousLockedBy?: string;
+  newLocked: boolean;
+  newLockedBy?: string;
+  reason: "unlocked_by_import" | "locked_by_import" | "amended_while_locked";
+}
+
+/**
+ * Simulated electronic signature transition computed during clinical import staging.
+ */
+export interface EdcStagedSignatureDiff {
+  id: string;
+  subjectId: string;
+  visitId: string;
+  visitName: string;
+  formId: string;
+  formDomain: string;
+  formName: string;
+  previousDigest: string | null;
+  previousSignedBy?: string;
+  newDigest: string | null;
+  newSignedBy?: string;
+  transition: "added" | "revoked" | "replaced";
+}
+
+/**
+ * Source Data Verification cell transition computed during clinical import staging.
+ */
+export interface EdcStagedSdvDiff {
+  cellKey: string;
+  subjectId: string;
+  visitId: string;
+  visitName: string;
+  formId: string;
+  formDomain: string;
+  variableName: string;
+  previousVerified: boolean;
+  newVerified: boolean;
+}
+
+/**
+ * Role permission evaluation for committing a staged clinical import.
+ */
+export interface EdcImportRoleGate {
+  role: EdcUserRole;
+  actorLabel: string;
+  allowed: boolean;
+  requiresUnlockConfirmation: boolean;
+  lockedConflictCount: number;
+  blockingReason: string | null;
+}
+
+/**
+ * Parsed browser-local clinical import payload before staging against an active study.
+ */
+export interface EdcParsedImportPayload {
+  fileName: string;
+  sourceFormat: EdcImportSourceFormat;
+  rawText: string;
+  importedStudy?: StudyProtocol;
+}
+
+/**
+ * Complete staged import diff, target simulation preview, and role enforcement gate.
+ */
+export interface EdcImportStagingPlan {
+  fileName: string;
+  sourceFormat: EdcImportSourceFormat;
+  schemaScope: EdcImportSchemaScope;
+  supportsSchemaScopeToggle: boolean;
+  hasForeignSchema: boolean;
+  unmappedItemCount: number;
+  incomingSubjectCount: number;
+  incomingSignatureCount: number;
+  incomingQueryCount: number;
+  incomingAuditCount: number;
+  addedQueryCount: number;
+  addedAuditCount: number;
+  fieldDiffs: EdcStagedFieldDiff[];
+  lockDiffs: EdcStagedLockDiff[];
+  signatureDiffs: EdcStagedSignatureDiff[];
+  sdvDiffs: EdcStagedSdvDiff[];
+  lockedConflictForms: Array<{
+    lockKey: string;
+    subjectId: string;
+    visitId: string;
+    visitName: string;
+    formId: string;
+    formDomain: string;
+    formName: string;
+    lockedBy?: string;
+  }>;
+  roleGate: EdcImportRoleGate;
+  targetStudy: StudyProtocol;
+  stagedSimulationState: EdcSimulationState;
+}
+
+/**
+ * Input parameters for staging a clinical import against the active study.
+ */
+export interface StageEdcClinicalImportInput {
+  study: StudyProtocol;
+  currentSimulationState?: EdcSimulationState;
+  payload: EdcParsedImportPayload;
+  role: EdcUserRole;
+  schemaScope?: EdcImportSchemaScope;
+}
+
+/**
+ * Input parameters for committing an approved staged clinical import.
+ */
+export interface CommitStagedEdcImportInput {
+  plan: EdcImportStagingPlan;
+  role: EdcUserRole;
+  actorName?: string;
+  reasonForChange: string;
+  confirmUnlock?: boolean;
+  timestamp: string;
+}
+
+/**
+ * Result returned when a staged clinical import is approved and committed.
+ */
+export interface CommitStagedEdcImportResult {
+  study: StudyProtocol;
+  simulationState: EdcSimulationState;
+  replacedSchema: boolean;
+  appendedAuditEntries: AuditTrailEntry[];
 }

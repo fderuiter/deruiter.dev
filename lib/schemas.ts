@@ -789,6 +789,41 @@ export const ReactionPostResponseSchema = z.object({
   userReactions: z.array(z.string()),
 });
 
+/** Schema for Blog Post Reaction GET response */
+export const BlogPostReactionGetResponseSchema = z.object({
+  success: z.boolean(),
+  blogPostSlug: z.string(),
+  counts: ReactionCountsSchema,
+  userReactions: z.array(z.string()),
+});
+
+/** Schema for BlogDraft delete response */
+export const BlogDraftDeleteResponseSchema = z.object({
+  success: z.literal(true),
+  data: z.object({
+    id: z.string(),
+  }),
+});
+
+/** Schema for Project Image upload response */
+export const ProjectImageUploadResponseSchema = z.object({
+  success: z.literal(true),
+  data: z.object({
+    slug: z.string(),
+    hero_image_url: z.string(),
+    key: z.string(),
+  }),
+});
+
+/** Schema for Project Image delete response */
+export const ProjectImageDeleteResponseSchema = z.object({
+  success: z.literal(true),
+  data: z.object({
+    slug: z.string(),
+    hero_image_url: z.null(),
+  }),
+});
+
 /** Schema for CaseStudy POST response */
 export const CaseStudyPostResponseSchema = z.object({
   success: z.boolean(),
@@ -828,6 +863,7 @@ export const TelemetrySyncResponseSchema = z.object({
       inserted: z.number().int(),
     })
     .optional(),
+  maintenance: MaintenanceSummarySchema.optional(),
 });
 
 /**

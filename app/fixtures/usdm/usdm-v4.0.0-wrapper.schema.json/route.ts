@@ -1,0 +1,29 @@
+import usdmWrapperSchema from "@/lib/clinical-standards/usdm-v4.0.0-wrapper.schema.json";
+import { withOpenApiContract } from "@/lib/route-wrapper";
+
+export const dynamic = "force-static";
+
+export const GET = withOpenApiContract(
+  async () =>
+    new Response(JSON.stringify(usdmWrapperSchema, null, 2), {
+      headers: {
+        "content-type": "application/schema+json; charset=utf-8",
+        "cache-control": "public, max-age=3600",
+      },
+    }),
+  {
+    summary: "Retrieve CDISC USDM v4.0.0 Wrapper JSON Schema",
+    description:
+      "Serves the vendored CDISC DDF-RA USDM v4.0.0 Wrapper input JSON Schema Draft 2020-12 document.",
+    responses: {
+      200: {
+        description: "CDISC USDM v4.0.0 Wrapper JSON Schema",
+        content: {
+          "application/schema+json": {
+            schema: { jsonSchema: { type: "object" } },
+          },
+        },
+      },
+    },
+  }
+);

@@ -1,7 +1,16 @@
 import { NextResponse } from "next/server";
-import { NewsletterTokenQuerySchema } from "@/lib/schemas";
+import { z } from "zod";
+import {
+  ErrorResponseSchema,
+  NewsletterTokenQuerySchema,
+  ValidationErrorSchema,
+} from "@/lib/schemas";
 import { UnsubscribeSubscriberHandler } from "@/lib/services";
-import { createApiHandler, serviceFailureResponse } from "@/lib/route-wrapper";
+import {
+  createApiHandler,
+  openApiRef,
+  serviceFailureResponse,
+} from "@/lib/route-wrapper";
 import { logger } from "@/lib/logger";
 import { newsletterLinkPage } from "../link-page";
 
@@ -40,7 +49,46 @@ export const GET = createApiHandler(
       "This unsubscribe link is invalid. If you keep receiving dispatches, reply to one and ask to be removed."
     );
   },
-  { auth: "public", schema: NewsletterTokenQuerySchema, type: "query" }
+  {
+    auth: "public",
+    schema: NewsletterTokenQuerySchema,
+    type: "query",
+    openApi: {
+      summary: "Unsubscribe via one-click browser GET link",
+      description:
+        "Unsubscribes a newsletter recipient via the tokenized link included in every dispatch.",
+      responses: {
+        200: {
+          description: "HTML unsubscribe confirmation page",
+          content: {
+            "text/html": {
+              schema: z.string(),
+            },
+          },
+        },
+        400: {
+          description: "Malformed or missing token query parameter",
+          schema: openApiRef("ValidationError", ValidationErrorSchema),
+        },
+        404: {
+          description: "Unrecognised unsubscribe link HTML page",
+          content: {
+            "text/html": {
+              schema: z.string(),
+            },
+          },
+        },
+        503: {
+          description: "Temporary storage unavailability HTML page",
+          content: {
+            "text/html": {
+              schema: z.string(),
+            },
+          },
+        },
+      },
+    },
+  }
 );
 
 /**
@@ -63,5 +111,47 @@ export const POST = createApiHandler(
     }
     return NextResponse.json({ success: true }, { status: 200 });
   },
-  { auth: "public", schema: NewsletterTokenQuerySchema, type: "query" }
+  {
+    auth: "public",
+    schema: NewsletterTokenQuerySchema,
+    type: "query",
+    openApi: {
+      summary: "Unsubscribe via RFC 8058 one-click POST",
+      description:
+        "Processes automated mail-client List-Unsubscribe-Post requests keyed by the subscriber token.",
+      requestBody: {
+        required: false,
+        description: "Optional RFC 8058 List-Unsubscribe=One-Click form body",
+        content: {
+          "application/x-www-form-urlencoded": {
+            schema: z.object({
+              "List-Unsubscribe": z.string().optional(),
+            }),
+          },
+        },
+      },
+      responses: {
+        200: {
+          description: "Subscriber unsubscribed",
+          schema: z.object({ success: z.literal(true) }),
+        },
+        400: {
+          description: "Malformed or missing token query parameter",
+          schema: openApiRef("ValidationError", ValidationErrorSchema),
+        },
+        404: {
+          description: "Unknown unsubscribe token",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        500: {
+          description: "Internal server error",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        503: {
+          description: "Subscriber storage temporarily unavailable",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+      },
+    },
+  }
 );

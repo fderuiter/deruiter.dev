@@ -1,10 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
-import { NewsletterSubscriptionSchema } from "@/lib/schemas";
+import {
+  ErrorResponseSchema,
+  NewsletterResponseSchema,
+  NewsletterSubscriptionSchema,
+  ValidationErrorSchema,
+} from "@/lib/schemas";
 import {
   SubscribeNewsletterHandler,
   getConnectionHashFromRequest,
 } from "@/lib/services";
-import { createApiHandler, serviceFailureResponse } from "@/lib/route-wrapper";
+import {
+  createApiHandler,
+  openApiRef,
+  serviceFailureResponse,
+} from "@/lib/route-wrapper";
 import { checkSubmissionAttemptRateLimit } from "@/lib/moderation";
 import { logger } from "@/lib/logger";
 
@@ -108,5 +117,35 @@ export const POST = createApiHandler(
     schema: NewsletterSubscriptionSchema,
     type: "body",
     customJsonError: "Invalid JSON body payload",
+    openApi: {
+      summary: "Subscribe an email address to the Systems Dispatch newsletter",
+      description:
+        "Registers a pending subscriber and dispatches a double opt-in confirmation link.",
+      requestBody: {
+        schemaRef: "NewsletterSubmission",
+      },
+      responses: {
+        201: {
+          description: "Subscription request accepted",
+          schema: openApiRef("NewsletterResponse", NewsletterResponseSchema),
+        },
+        400: {
+          description: "Invalid JSON or email address",
+          schema: openApiRef("ValidationError", ValidationErrorSchema),
+        },
+        429: {
+          description: "Too many subscription attempts",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        500: {
+          description: "Internal server error",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        503: {
+          description: "Email delivery or subscriber storage unavailable",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+      },
+    },
   }
 );

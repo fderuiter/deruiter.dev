@@ -14,6 +14,12 @@ import { checkGitHygieneConfig } from "./git-guard";
 import { checkDeadCode } from "./dead-code";
 import { checkDocumentationIndexParity } from "./doctor/docs";
 import { checkApiRouteWrapper } from "./doctor/api-routes";
+import {
+  checkConfigPoliciesWithAjv,
+  checkRepositorySchemaIdRoutes,
+  findRouteOpenApiMetadataIssues,
+  validateOpenApiDocumentIntegrity,
+} from "./doctor/openapi-and-schemas";
 import { checkSetStateInEffectCeiling } from "./doctor/effect-suppressions";
 import {
   BASELINE_GENERATED_ARTIFACTS,
@@ -51,6 +57,13 @@ export {
   checkApiRouteWrapper,
   findApiRouteWrapperViolations,
 } from "./doctor/api-routes";
+export {
+  checkConfigPoliciesWithAjv,
+  checkJsonSchemaIdsAndPolicies,
+  checkRepositorySchemaIdRoutes,
+  findRouteOpenApiMetadataIssues,
+  validateOpenApiDocumentIntegrity,
+} from "./doctor/openapi-and-schemas";
 export {
   checkSetStateInEffectCeiling,
   findSetStateInEffectSuppressions,
@@ -1985,7 +1998,6 @@ export function checkOpenApiParity(
 ): DiagnosticCheckResult {
   const openApiFile = path.join(root, "openapi.json");
   const generatorScript = path.join(root, "scripts", "generate-openapi.ts");
-  const apiDir = path.join(root, "app", "api");
 
   if (!fs.existsSync(openApiFile) || !fs.existsSync(generatorScript)) {
     return {
@@ -2023,20 +2035,10 @@ export function checkOpenApiParity(
     }
   }
 
-  // 1. Discover all app/api routes
-  const routeFiles = findFiles(apiDir, /^route\.(ts|js)$/, [], root);
-  const expectedRoutes = routeFiles.map((file) => {
-    const rel = path
-      .relative(apiDir, path.dirname(file))
-      .replace(/\\/g, "/")
-      .replace(/\[([^\]/]+)\]/g, "{$1}");
-    return rel === "" ? "/api" : `/api/${rel}`;
-  });
-
-  let parsedSpec: { paths?: Record<string, unknown> } = {};
+  let parsedSpec: Record<string, unknown> = {};
   try {
     const fileContent = fs.readFileSync(openApiFile, "utf-8");
-    parsedSpec = JSON.parse(fileContent);
+    parsedSpec = JSON.parse(fileContent) as Record<string, unknown>;
   } catch {
     return {
       id: "api-openapi-sync",
@@ -2048,9 +2050,9 @@ export function checkOpenApiParity(
     };
   }
 
-  const documentedRoutes = Object.keys(parsedSpec.paths || {});
-  const missingRoutes = expectedRoutes.filter(
-    (r) => !documentedRoutes.includes(r)
+  const { missingRoutes, metadataErrors } = findRouteOpenApiMetadataIssues(
+    root,
+    parsedSpec as { paths?: Record<string, unknown> }
   );
 
   if (missingRoutes.length > 0) {
@@ -2065,13 +2067,38 @@ export function checkOpenApiParity(
     };
   }
 
+  const specErrors = validateOpenApiDocumentIntegrity(parsedSpec);
+  const schemaIdErrors = checkRepositorySchemaIdRoutes(root);
+  const policyErrors = checkConfigPoliciesWithAjv(root);
+  const contractViolations = [
+    ...specErrors,
+    ...metadataErrors,
+    ...schemaIdErrors,
+    ...policyErrors,
+  ];
+
+  if (contractViolations.length > 0) {
+    return {
+      id: "api-openapi-sync",
+      name: "OpenAPI Specification Contract Sync",
+      category: "architecture",
+      status: "fail",
+      message: `${contractViolations.length} OpenAPI 3.1, route metadata, $id route, or config policy violation(s) detected`,
+      details: contractViolations,
+      fixable:
+        metadataErrors.length === 0 &&
+        schemaIdErrors.length === 0 &&
+        policyErrors.length === 0,
+    };
+  }
+
   return {
     id: "api-openapi-sync",
     name: "OpenAPI Specification Contract Sync",
     category: "architecture",
     status: "pass",
     message:
-      "All app/api routes are documented in openapi.json with zero specification drift.",
+      "All app routes, OpenAPI 3.1.0 $ref links, static JSON Schema $id routes, and config policies are synchronized.",
   };
 }
 

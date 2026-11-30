@@ -179,14 +179,14 @@ describe("NeuroRecon Workspace UI Suite", () => {
     const buttons = () => Array.from(container.querySelectorAll("button"));
     await act(async () => {
       buttons()
-        .find((b) => b.textContent?.includes("MNI152 (GLB)"))
+        .find((b) => b.textContent?.includes("MNI152 (Synthetic)"))
         ?.click();
     });
     expect(
       container.querySelector('[data-testid="neuro-provenance"]')?.textContent
-    ).toMatch(/MNI152.*3D reference mesh/);
+    ).toMatch(/MNI152.*procedural synthetic/i);
     const case1 = buttons().find((b) => b.textContent?.includes("Case 01"));
-    expect(case1?.disabled).toBe(true);
+    expect(case1?.disabled).toBe(false);
     expect(
       buttons().find((b) => b.textContent?.includes("Sandbox"))?.disabled
     ).toBe(false);
@@ -263,7 +263,7 @@ describe("NeuroRecon Workspace UI Suite", () => {
     });
 
     const mniButton = Array.from(container.querySelectorAll("button")).find(
-      (btn) => btn.textContent?.includes("MNI152 (GLB)")
+      (btn) => btn.textContent?.includes("MNI152 (Synthetic)")
     );
     expect(mniButton).toBeDefined();
 
@@ -271,8 +271,10 @@ describe("NeuroRecon Workspace UI Suite", () => {
       mniButton?.click();
     });
 
-    // In MNI152 mode, sandbox is active with pristine baseline
-    expect(container.textContent).toContain("Freeview QA Sandbox");
+    // In MNI152 synthetic mode, provenance reflects the procedural synthetic mesh
+    expect(
+      container.querySelector('[data-testid="neuro-provenance"]')?.textContent
+    ).toMatch(/Synthetic Template: MNI152-Style/i);
   });
 
   it("renders onboarding banner with first action guide and non-clinical disclaimer, then dismisses it", async () => {

@@ -95,19 +95,18 @@ export function createOfflineDispatcher(
   async function attempt(
     entry: OfflineQueueEntry
   ): Promise<OfflineSendOutcome> {
-    const controller =
-      typeof AbortController === "undefined" ? null : new AbortController();
+    const controller = new AbortController();
     let timer: unknown = null;
     const timeout = new Promise<typeof TIMED_OUT>((resolve) => {
       timer = setTimer(() => resolve(TIMED_OUT), requestTimeoutMs);
     });
     try {
       const result = await Promise.race([
-        send(entry, controller?.signal),
+        send(entry, controller.signal),
         timeout,
       ]);
       if (result === TIMED_OUT) {
-        controller?.abort();
+        controller.abort();
         return { kind: "transient", status: 0, reason: "Request timed out" };
       }
       return result;

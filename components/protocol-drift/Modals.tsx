@@ -104,28 +104,19 @@ export function BriefingModal() {
       holdEscape
     >
       <p className="mb-2 text-zinc-300">
-        Study {STUDY_ID} is a Phase I antihypertensive single-ascending-dose
-        trial. Design the pipeline that carries site data into CDISC SDTM, keep
-        it honest when the data is not, and survive a protocol amendment before
-        Database Lock.
+        Study {STUDY_ID} is a fictional trial. Follow four steps to carry site
+        data through a protocol change and reach Database Lock:
       </p>
-      <ul className="mb-3 list-disc space-y-1 pl-5 text-zinc-200">
-        <li>
-          Drag chips onto the Tabulation Lane and wire them; nothing crosses the
-          Conservation Wall upward.
-        </li>
-        <li>
-          Run Local Test, then Publish Revision, then press Space to run the
-          clock.
-        </li>
-        <li>
-          Never impute what the site did not collect. Query with evidence.
-        </li>
-        <li>
-          This is fiction: sites, people and data are invented and nothing here
-          is clinical or regulatory advice.
-        </li>
-      </ul>
+      <ol className="mb-3 list-decimal space-y-1 pl-5 text-zinc-200">
+        <li>Place the parts onto the lane from the toolbox.</li>
+        <li>Connect them in order and run Local Test, then Publish.</li>
+        <li>Run the clock (Space) to watch site data move through the lane.</li>
+        <li>Query a site with evidence whenever a record conflicts.</li>
+      </ol>
+      <p className="mb-3 text-xs text-zinc-400">
+        Every study, site and person here is fictional; nothing is clinical or
+        regulatory advice.
+      </p>
       <fieldset className="mb-4 space-y-1.5">
         <legend className="mb-1 text-zinc-100">Scenario</legend>
         <label className="flex items-start gap-2">

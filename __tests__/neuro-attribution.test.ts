@@ -44,4 +44,13 @@ describe("NeuroRecon mesh attribution record (#3596)", () => {
     expect(notice).toContain("public/models/ATTRIBUTION.md");
     expect(acknowledgments).toContain("/models/ATTRIBUTION.md");
   });
+
+  it("retires the unverified binary meshes from public/models (#3598)", () => {
+    expect(
+      fs.existsSync(path.join(ROOT, "public", "models", "brain-surface.glb"))
+    ).toBe(false);
+    expect(
+      fs.existsSync(path.join(ROOT, "public", "models", "brain.obj"))
+    ).toBe(false);
+  });
 });

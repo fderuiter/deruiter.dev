@@ -449,13 +449,11 @@ describe("Working With Duck - Deterministic Game Engine", () => {
     expect(state.mode).toBe("endless");
   });
 
-  it("should include valid photoUrl and svgUrl for all 10 milestones in DUCK_FACTS", () => {
+  it("should include valid real photoUrl entries without legacy svgUrl for all 10 milestones in DUCK_FACTS", () => {
     expect(DUCK_FACTS).toHaveLength(10);
     DUCK_FACTS.forEach((fact) => {
-      expect(fact.photoUrl).toMatch(
-        /^\/(duck|images\/(duck|bio|sports))\/.*\.jpg$/
-      );
-      expect(fact.svgUrl).toMatch(/^\/duck\/duck-.*\.svg$/);
+      expect(fact.photoUrl).toMatch(/^\/(duck|images\/(duck|bio))\/.*\.jpg$/);
+      expect("svgUrl" in fact).toBe(false);
       expect(fact.fact.length).toBeGreaterThan(0);
       expect(fact.caption.length).toBeGreaterThan(0);
     });

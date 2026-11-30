@@ -381,13 +381,13 @@ export function walkTransitiveImports(
 export function workflowPathToScopeBranch(globPattern: string): string {
   if (globPattern.endsWith("/**")) {
     const prefix = globPattern.slice(0, -3);
-    return `${prefix.replace(/\./g, "\\.")}/`;
+    return `${escapeRegExp(prefix)}/`;
   }
   if (globPattern.endsWith("*")) {
     const prefix = globPattern.slice(0, -1);
-    return prefix.replace(/\./g, "\\.");
+    return escapeRegExp(prefix);
   }
-  return `${globPattern.replace(/\./g, "\\.")}$`;
+  return `${escapeRegExp(globPattern)}$`;
 }
 
 function buildStudyDataCoreInputsWithContext(ctx: WorkspaceScanContext) {

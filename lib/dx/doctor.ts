@@ -5103,16 +5103,27 @@ export function checkCiInputParity(
     const scheduledAuditAbs = path.join(root, scheduledAuditRel);
     if (fs.existsSync(scheduledAuditAbs)) {
       const scheduledContent = fs.readFileSync(scheduledAuditAbs, "utf8");
-      const hasPipAuditRequirements =
+      const stepBlocks = scheduledContent.split(/\n {6}- name: /).slice(1);
+      const parityStep = stepBlocks.find((step) =>
+        step.startsWith("Check requirements.txt matches the CORE constraints")
+      );
+      const pipAuditStep = stepBlocks.find((step) =>
+        step.startsWith("Audit Python Study-Data-Core Requirements")
+      );
+      const hasStandaloneParityStep =
+        Boolean(parityStep) &&
+        parityStep!.includes(STUDY_DATA_CORE_CONSTRAINTS_RELATIVE_PATH) &&
+        parityStep!.includes(PYTHON_REQUIREMENTS_RELATIVE_PATH) &&
+        !/continue-on-error:\s*true/.test(parityStep!);
+      const hasIsolatedPipAudit =
+        Boolean(pipAuditStep) &&
         /pip-audit["']?(?:\s*\\\s*|\s+)-r\s+scripts\/requirements\.txt\b/.test(
-          scheduledContent
-        );
-      if (
-        !hasPipAuditRequirements ||
-        !scheduledContent.includes(STUDY_DATA_CORE_CONSTRAINTS_RELATIVE_PATH)
-      ) {
+          pipAuditStep!
+        ) &&
+        !pipAuditStep!.includes(STUDY_DATA_CORE_CONSTRAINTS_RELATIVE_PATH);
+      if (!hasStandaloneParityStep || !hasIsolatedPipAudit) {
         nonFixableIssues.push(
-          `${scheduledAuditRel} must audit ${PYTHON_REQUIREMENTS_RELATIVE_PATH} with pip-audit and verify parity against ${STUDY_DATA_CORE_CONSTRAINTS_RELATIVE_PATH}.`
+          `${scheduledAuditRel} must check ${PYTHON_REQUIREMENTS_RELATIVE_PATH} against ${STUDY_DATA_CORE_CONSTRAINTS_RELATIVE_PATH} in its own step without continue-on-error, separate from pip-audit.`
         );
       }
     }
@@ -5208,7 +5219,9 @@ export function checkCiInputParity(
       for (const token of [
         "rc-browser-report",
         "report-playwright-flaky.js",
+        "npm run verify -- --skip-benchmark-evidence",
         "generate-accessibility-report.js",
+        "rc-failed",
       ]) {
         if (!rcSection.includes(token)) {
           nonFixableIssues.push(

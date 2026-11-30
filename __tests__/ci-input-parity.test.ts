@@ -11,6 +11,7 @@ import {
   PYTHON_REQUIREMENTS_RELATIVE_PATH,
   STUDY_DATA_CORE_CONSTRAINTS_RELATIVE_PATH,
   syncCiInputsToDisk,
+  workflowPathToScopeBranch,
 } from "../scripts/generate-ci-inputs";
 
 /**
@@ -248,9 +249,10 @@ describe("ci-input-parity DX Doctor check and auto-remediation", () => {
     expect(checkCiInputParity(tmp, false).status).toBe("pass");
 
     const adrPath = path.join(tmp, "adr/0063-weekly-release-train.md");
+    const originalAdr = fs.readFileSync(adrPath, "utf8");
     fs.writeFileSync(
       adrPath,
-      fs.readFileSync(adrPath, "utf8").replace(/rc-browser-report/g, "removed"),
+      originalAdr.replace(/rc-browser-report/g, "removed"),
       "utf8"
     );
     const adrDrift = checkCiInputParity(tmp, false);
@@ -259,6 +261,58 @@ describe("ci-input-parity DX Doctor check and auto-remediation", () => {
     expect(adrDrift.details?.join("\n")).toContain(
       "adr/0063-weekly-release-train.md"
     );
+    fs.writeFileSync(adrPath, originalAdr, "utf8");
+
+    const scheduledPath = path.join(
+      tmp,
+      ".github/workflows/scheduled-security-audit.yml"
+    );
+    fs.writeFileSync(
+      scheduledPath,
+      fs
+        .readFileSync(scheduledPath, "utf8")
+        .replace(
+          "- name: Check requirements.txt matches the CORE constraints\n",
+          "- name: Check requirements.txt matches the CORE constraints\n        continue-on-error: true\n"
+        ),
+      "utf8"
+    );
+    const scheduledDrift = checkCiInputParity(tmp, false);
+    expect(scheduledDrift.status).toBe("fail");
+    expect(scheduledDrift.fixable).toBe(false);
+    expect(scheduledDrift.details?.join("\n")).toContain(
+      ".github/workflows/scheduled-security-audit.yml"
+    );
+  });
+
+  it("escapes regex metacharacters like + and ( in workflowPathToScopeBranch without changing live study-data-core.yml filters", () => {
+    expect(workflowPathToScopeBranch("lib/c++/(v2)/helper.ts")).toBe(
+      "lib/c\\+\\+/\\(v2\\)/helper\\.ts$"
+    );
+    expect(workflowPathToScopeBranch("lib/c++/(v2)/**")).toBe(
+      "lib/c\\+\\+/\\(v2\\)/"
+    );
+    expect(workflowPathToScopeBranch("scripts/study+core(1)*")).toBe(
+      "scripts/study\\+core\\(1\\)"
+    );
+
+    const regex = new RegExp(
+      `^(${workflowPathToScopeBranch("lib/c++/(v2)/helper.ts")})`
+    );
+    expect(regex.test("lib/c++/(v2)/helper.ts")).toBe(true);
+    expect(regex.test("lib/ccc/v2/helperXts")).toBe(false);
+
+    const beforeStudyWf = fs.readFileSync(
+      path.join(repoRoot, ".github/workflows/study-data-core.yml"),
+      "utf8"
+    );
+    const syncResult = syncCiInputsToDisk(repoRoot);
+    expect(syncResult.updatedFiles).toEqual([]);
+    const afterStudyWf = fs.readFileSync(
+      path.join(repoRoot, ".github/workflows/study-data-core.yml"),
+      "utf8"
+    );
+    expect(afterStudyWf).toBe(beforeStudyWf);
   });
 
   it("preserves single-file sparse-checkout execution for scripts/ci-run-policy.mjs --merge-gate", () => {

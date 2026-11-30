@@ -58,14 +58,17 @@ jobs:
         run: npm run audit:security -- --fail-on-warning --severity=moderate
         continue-on-error: true
 
+      - name: Check requirements.txt matches the CORE constraints
+        run: |
+          diff -u \
+            <(grep -vE '^(#|$)' scripts/study-data-core-constraints.txt) \
+            <(grep -vE '^(#|$)' scripts/requirements.txt)
+
       - name: Audit Python Study-Data-Core Requirements
         id: pip_audit
         env:
           PYTHON: ${{ steps.python.outputs.python-path }}
         run: |
-          diff -u \
-            <(grep -vE '^(#|$)' scripts/study-data-core-constraints.txt) \
-            <(grep -vE '^(#|$)' scripts/requirements.txt)
           "$PYTHON" -m venv "$RUNNER_TEMP/pip-audit-venv"
           "$RUNNER_TEMP/pip-audit-venv/bin/pip" install --quiet "pip-audit==2.10.1"
           "$RUNNER_TEMP/pip-audit-venv/bin/pip-audit" \

@@ -19,9 +19,11 @@ name: Weekly Train
 #   1. Select: live SHA from /api/version; candidate = `main` HEAD.
 #   2. Gate: Merge Gate on the candidate must pass (wait while it runs), and
 #      no destructive migration may sit between live and candidate.
-#   3. Release candidate suite: build the candidate and run the full chromium
-#      Playwright suite against it (#2536). PRs ran it before they merged, but
-#      a squash merge makes a new commit that main push CI never browser-tests.
+#   3. Release candidate suite: build the candidate, run the full chromium
+#      Playwright suite against it (#2536), and run DX Doctor plus the merged
+#      accessibility gate in `rc-browser-report`. PRs ran these before they
+#      merged, but a squash merge makes a new commit that main push CI never
+#      browser-tests.
 #   4. Version: next semantic version from the Conventional Commits since the
 #      last `v*` tag; draft a GitHub Release with grouped notes.
 #   5. Fire: re-check that HEAD is still the candidate, POST the hook.
@@ -365,7 +367,7 @@ jobs:
     needs: [gate, rc-build, rc-browser]
     if: ${{ !cancelled() && needs.gate.outputs.rc == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     permissions:
       contents: read
 

@@ -52,12 +52,15 @@ the build starts.
   the browser jobs. The train builds the candidate with the same entrypoint
   and bundle budgets as CI's `build` job, runs the full chromium Playwright
   suite on it in three shards in the same digest-pinned image (#2536), and
-  merges the shard reports in `rc-browser-report` (`report-playwright-flaky.js`
-  and `generate-accessibility-report.js`) to verify combined accessibility
-  scans before `train` can run. These jobs get a read-only token. A failure
-  ships nothing and opens an issue for the operator, without `release:hold`,
-  since production is unchanged. An `rc_only` input runs just this stage on
-  `main` HEAD.
+  merges the shard reports in `rc-browser-report`, which runs
+  `report-playwright-flaky.js`, DX Doctor
+  (`npm run verify -- --skip-benchmark-evidence`), and
+  `generate-accessibility-report.js --enforce` before `train` can run. These
+  jobs get a read-only token. A build, browser shard, DX Doctor, or
+  accessibility regression failure on the release candidate blocks `train`,
+  ships nothing, and opens the failed-candidate issue (`rc-failed`) for the
+  operator, without `release:hold`, since production is unchanged. An
+  `rc_only` input runs just this stage on `main` HEAD.
 - **Versioning.** Semantic Versioning from the Conventional Commits since the
   last `v*` tag: a `feat` bumps the minor version, otherwise the patch; a
   breaking change bumps the major version, or the minor version before 1.0.0.

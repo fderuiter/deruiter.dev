@@ -45,9 +45,10 @@ describe("ProtocolDriftClient direct workbench wiring (#3168)", () => {
     cleanup();
   });
 
-  it("renders the workbench directly without a Launch Cabinet gate", () => {
+  it("renders the workbench directly without a Launch Cabinet gate and preserves the phone gate", () => {
     render(<ProtocolDriftClient />);
     expect(screen.getByTestId("protocol-drift-workbench")).toBeTruthy();
+    expect(screen.getByTestId("desktop-only-notice")).toBeTruthy();
     expect(
       screen.queryByRole("button", { name: /launch cabinet/i })
     ).toBeNull();

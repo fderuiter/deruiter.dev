@@ -751,6 +751,11 @@ test.describe("Protocol Drift on a tablet (iPad projects, #2045)", () => {
     await launchProtocolDriftCabinet(page);
     const viewport = page.viewportSize();
     expect(viewport).not.toBeNull();
+    const root = page.locator(PD_ROOT);
+    await root.scrollIntoViewIfNeeded();
+    const rootBox = await root.boundingBox();
+    expect(rootBox).not.toBeNull();
+    expect(rootBox!.height).toBeLessThanOrEqual(viewport!.height + 1);
     const parts = [
       `${PD_ROOT} > header`,
       `${PD_ROOT} > section`,
@@ -771,14 +776,14 @@ test.describe("Protocol Drift on a tablet (iPad projects, #2045)", () => {
         expect(
           box.y + box.height,
           `${selector} ${i} bottom`
-        ).toBeLessThanOrEqual(viewport!.height + 1);
+        ).toBeLessThanOrEqual(rootBox!.y + rootBox!.height + 1);
       }
     }
     const canvas = await page.locator(`${PD_ROOT} .react-flow`).boundingBox();
     expect(canvas).not.toBeNull();
     expect(canvas!.height).toBeGreaterThanOrEqual(200);
-    // The canvas wins the cabinet: at least 55% of its height (#2045 round 2).
-    expect(canvas!.height).toBeGreaterThanOrEqual(viewport!.height * 0.55);
+    // The canvas wins the workbench: at least 55% of its height (#2045 round 2).
+    expect(canvas!.height).toBeGreaterThanOrEqual(rootBox!.height * 0.55);
     await assertNoHorizontalOverflow(page);
   });
 
@@ -838,13 +843,19 @@ test.describe("Protocol Drift on a tablet (iPad projects, #2045)", () => {
     page,
   }) => {
     await launchProtocolDriftCabinet(page);
+    const root = page.locator(PD_ROOT);
+    await root.scrollIntoViewIfNeeded();
+    const rootBox = await root.boundingBox();
+    expect(rootBox).not.toBeNull();
     const dialog = page.getByRole("dialog", { name: /Trial Briefing/ });
     await expect(dialog).toBeVisible();
     const viewport = page.viewportSize();
     const box = await dialog.boundingBox();
     expect(box).not.toBeNull();
-    expect(box!.y).toBeGreaterThanOrEqual(0);
-    expect(box!.y + box!.height).toBeLessThanOrEqual(viewport!.height + 1);
+    expect(box!.height).toBeLessThanOrEqual(viewport!.height + 1);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(
+      rootBox!.y + rootBox!.height + 1
+    );
     await assertNoHorizontalOverflow(page);
     // The briefing must be accepted, so Escape keeps it open (#2045).
     await page.keyboard.press("Escape");
@@ -870,10 +881,13 @@ test.describe("Protocol Drift on a tablet (iPad projects, #2045)", () => {
     await page.getByRole("button", { name: /Expand \(I\)/ }).tap();
     const sheet = page.locator(PD_INSPECTOR_SHEET);
     await expect(sheet).toBeVisible();
-    const viewport = page.viewportSize();
+    const rootBox = await page.locator(PD_ROOT).boundingBox();
+    expect(rootBox).not.toBeNull();
     const box = await sheet.boundingBox();
     expect(box).not.toBeNull();
-    expect(box!.y + box!.height).toBeLessThanOrEqual(viewport!.height + 1);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(
+      rootBox!.y + rootBox!.height + 1
+    );
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
     await expect(page.locator(PD_INSPECTOR)).toHaveAttribute(

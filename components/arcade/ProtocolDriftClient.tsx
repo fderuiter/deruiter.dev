@@ -4,6 +4,7 @@ import React from "react";
 import dynamic from "next/dynamic";
 import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
 import { GlossaryTerm } from "@/components/ui/GlossaryTerm";
+import { DesktopOnlyGate } from "@/components/arcade/DesktopOnlyGate";
 import {
   CabinetTouchContext,
   useCabinetAutoPause,
@@ -74,11 +75,19 @@ export const ProtocolDriftClient: React.FC<ProtocolDriftClientProps> = ({
 
         {journey ? <div className="mb-8 min-w-0">{journey}</div> : null}
 
-        <div className="border border-zinc-800 bg-[#13151a] p-1.5 sm:p-4">
-          <CabinetTouchContext.Provider value={isTouch}>
-            <DynamicProtocolDrift />
-          </CabinetTouchContext.Provider>
-        </div>
+        <DesktopOnlyGate gameId="protocol-drift">
+          <div
+            className={
+              isTouch
+                ? "flex h-[calc(100dvh-5rem)] min-h-[560px] flex-col border border-zinc-800 bg-[#13151a] p-1.5 sm:p-2"
+                : "border border-zinc-800 bg-[#13151a] p-1.5 sm:p-4"
+            }
+          >
+            <CabinetTouchContext.Provider value={isTouch}>
+              <DynamicProtocolDrift />
+            </CabinetTouchContext.Provider>
+          </div>
+        </DesktopOnlyGate>
       </div>
     </div>
   );

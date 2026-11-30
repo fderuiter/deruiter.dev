@@ -7,13 +7,21 @@ import { warehouseArtifacts } from "./generate-warehouse-artifacts";
 import { metricArtifacts } from "./generate-metric-artifacts";
 import { contractArtifacts } from "./generate-data-contracts";
 import {
+  CI_INPUTS_MANIFEST_PATH,
   CLINICAL_DATA_CONTRACTS_CATALOG_PATH,
   CLINICAL_METRICS_CATALOG_PATH,
   CLINICAL_PLATFORM_CATALOG_PATHS,
   CLINICAL_STAR_SCHEMA_CATALOG_PATH,
   DESIGN_MANIFEST_PATH,
   GENERATED_FILE_REGISTRY,
+  PYTHON_REQUIREMENTS_PATH,
 } from "../lib/dx/generated-artifacts";
+import {
+  STUDY_DATA_CORE_CONSTRAINTS_RELATIVE_PATH,
+  buildCiInputsManifest,
+  renderCiInputsManifest,
+  renderPythonRequirementsFromConstraints,
+} from "./generate-ci-inputs";
 import {
   checkDocumentationDrift,
   compileDocumentation,
@@ -135,6 +143,65 @@ export function checkClinicalCatalogsDrift(
   return details.length > 0 ? { status: "fail", details } : { status: "pass" };
 }
 
+/**
+ * Verifies `config/ci-inputs.generated.json` and `scripts/requirements.txt` in
+ * memory without mutating tracked files.
+ */
+export function checkCiInputsDrift(workspaceRoot: string): DetailCheckResult {
+  const entries = GENERATED_FILE_REGISTRY.filter(
+    (entry) => entry.driftGroup === "ci-inputs"
+  );
+  const details: string[] = [];
+
+  let expectedManifest: string | undefined;
+  try {
+    expectedManifest = renderCiInputsManifest(
+      buildCiInputsManifest(workspaceRoot)
+    );
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    details.push(`Failed to build ${CI_INPUTS_MANIFEST_PATH}: ${message}`);
+  }
+
+  let expectedRequirements: string | undefined;
+  const constraintsPath = path.join(
+    workspaceRoot,
+    STUDY_DATA_CORE_CONSTRAINTS_RELATIVE_PATH
+  );
+  if (fs.existsSync(constraintsPath)) {
+    expectedRequirements = renderPythonRequirementsFromConstraints(
+      fs.readFileSync(constraintsPath, "utf8")
+    );
+  }
+
+  const expectedByPath: Record<string, string | undefined> = {
+    [CI_INPUTS_MANIFEST_PATH]: expectedManifest,
+    [PYTHON_REQUIREMENTS_PATH]: expectedRequirements,
+  };
+
+  for (const entry of entries) {
+    const targetPath = path.join(workspaceRoot, entry.path);
+    const expected = expectedByPath[entry.path];
+    if (expected === undefined) {
+      continue;
+    }
+    if (!fs.existsSync(targetPath)) {
+      details.push(
+        `${entry.path} is missing (regenerate with \`${entry.generatorCommand}\`).`
+      );
+      continue;
+    }
+    const actual = normalizeLineEndings(fs.readFileSync(targetPath, "utf8"));
+    if (actual !== normalizeLineEndings(expected)) {
+      details.push(
+        `${entry.path} is out of sync with workspace CI inputs (regenerate with \`${entry.generatorCommand}\`).`
+      );
+    }
+  }
+
+  return details.length > 0 ? { status: "fail", details } : { status: "pass" };
+}
+
 export interface DriftCheckDependencies {
   checkDocumentation: () => DocumentationDriftResult;
   checkOpenApi: () => OpenApiCheckResult;
@@ -148,6 +215,7 @@ export interface DriftCheckDependencies {
   checkDocumentationIndexParity?: () => DetailCheckResult;
   checkDesignManifest?: () => DetailCheckResult;
   checkClinicalCatalogs?: () => DetailCheckResult;
+  checkCiInputs?: () => DetailCheckResult;
 }
 
 function defaultDependencies(workspaceRoot: string): DriftCheckDependencies {
@@ -171,6 +239,7 @@ function defaultDependencies(workspaceRoot: string): DriftCheckDependencies {
     checkDocumentationIndex: () => checkDocumentationIndexParity(workspaceRoot),
     checkDesignManifest: () => checkDesignManifestDrift(workspaceRoot),
     checkClinicalCatalogs: () => checkClinicalCatalogsDrift(workspaceRoot),
+    checkCiInputs: () => checkCiInputsDrift(workspaceRoot),
   };
 }
 
@@ -186,7 +255,8 @@ export type DriftCategory =
   | "llms-manifests"
   | "docs-index-parity"
   | "design-manifest"
-  | "clinical-catalogs";
+  | "clinical-catalogs"
+  | "ci-inputs";
 
 const REMEDIES: Record<DriftCategory, { title: string; steps: string[] }> = {
   openapi: {
@@ -249,6 +319,13 @@ const REMEDIES: Record<DriftCategory, { title: string; steps: string[] }> = {
       "npx tsx scripts/generate-metric-artifacts.ts",
       "npx tsx scripts/generate-data-contracts.ts",
       `git add ${CLINICAL_PLATFORM_CATALOG_PATHS.join(" ")}`,
+    ],
+  },
+  "ci-inputs": {
+    title: `CI input manifest drift (${CI_INPUTS_MANIFEST_PATH} or ${PYTHON_REQUIREMENTS_PATH} is stale)`,
+    steps: [
+      "npm run doctor:fix",
+      `git add ${CI_INPUTS_MANIFEST_PATH} ${PYTHON_REQUIREMENTS_PATH}`,
     ],
   },
 };
@@ -460,6 +537,21 @@ export function checkDrift(
     driftSummary +=
       "• Clinical Data Platform catalog drift detected:\n" +
       (clinicalCatalogsResult.details || [])
+        .map((detail) => `  - ${detail}`)
+        .join("\n") +
+      "\n";
+  }
+
+  console.log("Checking generated CI input manifests synchronization...");
+  const ciInputsResult = dependencies.checkCiInputs
+    ? dependencies.checkCiInputs()
+    : { status: "pass" as const };
+  if (ciInputsResult.status === "fail") {
+    docsDrift = true;
+    categories.push("ci-inputs");
+    driftSummary +=
+      "• CI input manifest drift detected:\n" +
+      (ciInputsResult.details || [])
         .map((detail) => `  - ${detail}`)
         .join("\n") +
       "\n";

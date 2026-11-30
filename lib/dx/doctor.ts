@@ -77,6 +77,18 @@ import {
   writeLlmsManifests,
 } from "../../scripts/generate-llms-txt";
 import { runLicenseAudit } from "../../scripts/license-audit";
+import {
+  CI_INPUTS_MANIFEST_RELATIVE_PATH,
+  PYTHON_REQUIREMENTS_RELATIVE_PATH,
+  STUDY_DATA_CORE_CONSTRAINTS_RELATIVE_PATH,
+  buildCiInputsManifest,
+  findUnhashedTrackedBuildInputs,
+  renderCiInputsManifest,
+  renderPythonRequirementsFromConstraints,
+  renderSyncedNextjsCacheWorkflow,
+  renderSyncedStudyDataCoreWorkflow,
+  syncCiInputsToDisk,
+} from "../../scripts/generate-ci-inputs";
 
 export interface DiagnosticCheckResult {
   id: string;
@@ -138,6 +150,7 @@ export const AGENTS_SECTION_BY_CHECK: Readonly<Record<string, number>> = {
   "workspace-ide-config": 15,
   "ignore-attributes-parity": 15,
   "vercel-build-commands": 22,
+  "ci-input-parity": 22,
   "alternative-lockfiles": 15,
   "dead-code-review": 15,
   "dead-code-scanner": 15,
@@ -4969,6 +4982,286 @@ export function checkLicenseCompliance(root: string): DiagnosticCheckResult {
   }
 }
 
+/**
+ * Verify selective CI inputs, Python requirements, Next.js build cache globs,
+ * and shared Playwright shard-merge gates remain synchronized with repository
+ * import graphs, device specs, workflows, and ADR-0063.
+ */
+export function checkCiInputParity(
+  root: string,
+  fix = false
+): DiagnosticCheckResult {
+  const id = "ci-input-parity";
+  const name = "CI Input, Cache & Release-Train Parity Guard";
+
+  const requiredSources = [
+    "playwright.config.ts",
+    "scripts/study-data-core.ts",
+    "scripts/build.js",
+  ];
+  const missingSources = requiredSources.filter(
+    (relPath) => !fs.existsSync(path.join(root, relPath))
+  );
+  if (missingSources.length > 0) {
+    return {
+      id,
+      name,
+      category: "quality",
+      status: "fail",
+      message: `Missing required CI input source file(s): ${missingSources.join(", ")}.`,
+      details: missingSources.map((relPath) => `Missing ${relPath}`),
+      fixable: false,
+    };
+  }
+
+  try {
+    const manifest = buildCiInputsManifest(root);
+    const fixableIssues: string[] = [];
+    const nonFixableIssues: string[] = [];
+
+    for (const unmapped of manifest.arcadeDevice.unmappedSpecTitles) {
+      nonFixableIssues.push(
+        `Unmapped Playwright device spec title: ${unmapped} (map in scripts/generate-ci-inputs.ts or lib/arcade/registry.ts)`
+      );
+    }
+
+    for (const unhashed of findUnhashedTrackedBuildInputs(root, manifest)) {
+      nonFixableIssues.push(
+        `Tracked build input omitted from Next.js cache hashFiles globs: ${unhashed}`
+      );
+    }
+
+    const manifestAbs = path.join(root, CI_INPUTS_MANIFEST_RELATIVE_PATH);
+    const expectedManifest = renderCiInputsManifest(manifest);
+    if (!fs.existsSync(manifestAbs)) {
+      fixableIssues.push(
+        `${CI_INPUTS_MANIFEST_RELATIVE_PATH} is missing (regenerate with npm run doctor:fix).`
+      );
+    } else {
+      const actualManifest = fs
+        .readFileSync(manifestAbs, "utf8")
+        .replace(/\r\n/g, "\n");
+      if (actualManifest !== expectedManifest) {
+        fixableIssues.push(
+          `${CI_INPUTS_MANIFEST_RELATIVE_PATH} is out of sync with workspace import graphs and Playwright device specs.`
+        );
+      }
+    }
+
+    const constraintsAbs = path.join(
+      root,
+      STUDY_DATA_CORE_CONSTRAINTS_RELATIVE_PATH
+    );
+    if (fs.existsSync(constraintsAbs)) {
+      const expectedRequirements = renderPythonRequirementsFromConstraints(
+        fs.readFileSync(constraintsAbs, "utf8")
+      );
+      const requirementsAbs = path.join(
+        root,
+        PYTHON_REQUIREMENTS_RELATIVE_PATH
+      );
+      if (!fs.existsSync(requirementsAbs)) {
+        fixableIssues.push(
+          `${PYTHON_REQUIREMENTS_RELATIVE_PATH} is missing (regenerate from ${STUDY_DATA_CORE_CONSTRAINTS_RELATIVE_PATH} with npm run doctor:fix).`
+        );
+      } else {
+        const actualRequirements = fs
+          .readFileSync(requirementsAbs, "utf8")
+          .replace(/\r\n/g, "\n");
+        if (actualRequirements !== expectedRequirements) {
+          fixableIssues.push(
+            `${PYTHON_REQUIREMENTS_RELATIVE_PATH} is out of sync with ${STUDY_DATA_CORE_CONSTRAINTS_RELATIVE_PATH}.`
+          );
+        }
+      }
+    }
+
+    const dependabotAbs = path.join(root, ".github", "dependabot.yml");
+    if (fs.existsSync(dependabotAbs)) {
+      const dependabotContent = fs.readFileSync(dependabotAbs, "utf8");
+      const hasPipEcosystem = /package-ecosystem:\s*["']?pip["']?/.test(
+        dependabotContent
+      );
+      const hasScriptsDir = /directory:\s*["']?\/scripts["']?/.test(
+        dependabotContent
+      );
+      if (!hasPipEcosystem || !hasScriptsDir) {
+        nonFixableIssues.push(
+          ".github/dependabot.yml must configure package-ecosystem: pip on directory: /scripts."
+        );
+      }
+    }
+
+    const scheduledAuditRel = ".github/workflows/scheduled-security-audit.yml";
+    const scheduledAuditAbs = path.join(root, scheduledAuditRel);
+    if (fs.existsSync(scheduledAuditAbs)) {
+      const scheduledContent = fs.readFileSync(scheduledAuditAbs, "utf8");
+      const hasPipAuditRequirements =
+        /pip-audit["']?(?:\s*\\\s*|\s+)-r\s+scripts\/requirements\.txt\b/.test(
+          scheduledContent
+        );
+      if (
+        !hasPipAuditRequirements ||
+        !scheduledContent.includes(STUDY_DATA_CORE_CONSTRAINTS_RELATIVE_PATH)
+      ) {
+        nonFixableIssues.push(
+          `${scheduledAuditRel} must audit ${PYTHON_REQUIREMENTS_RELATIVE_PATH} with pip-audit and verify parity against ${STUDY_DATA_CORE_CONSTRAINTS_RELATIVE_PATH}.`
+        );
+      }
+    }
+
+    const studyWorkflowRel = ".github/workflows/study-data-core.yml";
+    const studyWorkflowAbs = path.join(root, studyWorkflowRel);
+    if (fs.existsSync(studyWorkflowAbs)) {
+      const currentStudyWf = fs
+        .readFileSync(studyWorkflowAbs, "utf8")
+        .replace(/\r\n/g, "\n");
+      const expectedStudyWf = renderSyncedStudyDataCoreWorkflow(
+        currentStudyWf,
+        manifest
+      );
+      if (currentStudyWf !== expectedStudyWf) {
+        fixableIssues.push(
+          `${studyWorkflowRel} push.paths or scope grep pattern is out of sync with scripts/study-data-core.ts transitive imports.`
+        );
+      }
+    }
+
+    const ciWorkflowRel = ".github/workflows/ci.yml";
+    const ciWorkflowAbs = path.join(root, ciWorkflowRel);
+    if (fs.existsSync(ciWorkflowAbs)) {
+      const currentCiWf = fs
+        .readFileSync(ciWorkflowAbs, "utf8")
+        .replace(/\r\n/g, "\n");
+      const expectedCiWf = renderSyncedNextjsCacheWorkflow(
+        currentCiWf,
+        manifest
+      );
+      if (currentCiWf !== expectedCiWf) {
+        fixableIssues.push(
+          `${ciWorkflowRel} Next.js cache hashFiles globs are out of sync with build inputs.`
+        );
+      }
+      for (const token of [
+        "heavy-gate-report:",
+        "playwright merge-reports",
+        "scripts/report-playwright-flaky.js",
+        "npm run verify -- --skip-benchmark-evidence",
+        "scripts/generate-accessibility-report.js",
+      ]) {
+        if (!currentCiWf.includes(token)) {
+          nonFixableIssues.push(
+            `${ciWorkflowRel} heavy-gate-report must include '${token}'.`
+          );
+        }
+      }
+    }
+
+    const weeklyTrainRel = ".github/workflows/weekly-train.yml";
+    const weeklyTrainAbs = path.join(root, weeklyTrainRel);
+    if (fs.existsSync(weeklyTrainAbs)) {
+      const currentWeeklyWf = fs
+        .readFileSync(weeklyTrainAbs, "utf8")
+        .replace(/\r\n/g, "\n");
+      const expectedWeeklyWf = renderSyncedNextjsCacheWorkflow(
+        currentWeeklyWf,
+        manifest
+      );
+      if (currentWeeklyWf !== expectedWeeklyWf) {
+        fixableIssues.push(
+          `${weeklyTrainRel} Next.js cache hashFiles globs are out of sync with build inputs.`
+        );
+      }
+      for (const token of [
+        "rc-browser-report:",
+        "rc-playwright-a11y-",
+        "playwright merge-reports",
+        "scripts/report-playwright-flaky.js",
+        "npm run verify -- --skip-benchmark-evidence",
+        "scripts/generate-accessibility-report.js",
+        "needs.rc-browser-report.result == 'success'",
+        "needs.rc-browser-report.result == 'failure'",
+      ]) {
+        if (!currentWeeklyWf.includes(token)) {
+          nonFixableIssues.push(
+            `${weeklyTrainRel} must wire shared shard-merge gate token '${token}'.`
+          );
+        }
+      }
+    }
+
+    const adrRel = "adr/0063-weekly-release-train.md";
+    const adrAbs = path.join(root, adrRel);
+    if (fs.existsSync(adrAbs)) {
+      const adrContent = fs.readFileSync(adrAbs, "utf8");
+      const rcSectionMatch = adrContent.match(
+        /- \*\*Test the release candidate itself\.\*\*[\s\S]*?(?=\n- \*\*|\n## |$)/
+      );
+      const rcSection = rcSectionMatch ? rcSectionMatch[0] : "";
+      for (const token of [
+        "rc-browser-report",
+        "report-playwright-flaky.js",
+        "generate-accessibility-report.js",
+      ]) {
+        if (!rcSection.includes(token)) {
+          nonFixableIssues.push(
+            `${adrRel} ('Test the release candidate itself.') must document '${token}' gating train.`
+          );
+        }
+      }
+    }
+
+    if (fix && fixableIssues.length > 0) {
+      const { updatedFiles } = syncCiInputsToDisk(root);
+      if (nonFixableIssues.length === 0) {
+        return {
+          id,
+          name,
+          category: "quality",
+          status: "fixed",
+          message: `Synchronized ${updatedFiles.length} CI input and workflow artifact(s): ${updatedFiles.join(", ")}.`,
+          fixedMessage: `Regenerated CI input artifacts (${updatedFiles.join(", ")}).`,
+          details: updatedFiles,
+        };
+      }
+    }
+
+    const remainingIssues = fix
+      ? nonFixableIssues
+      : [...nonFixableIssues, ...fixableIssues];
+
+    if (remainingIssues.length > 0) {
+      return {
+        id,
+        name,
+        category: "quality",
+        status: "fail",
+        message: `${remainingIssues.length} CI input, cache, or release-train parity violation(s) detected.`,
+        details: remainingIssues,
+        fixable: nonFixableIssues.length === 0 && fixableIssues.length > 0,
+      };
+    }
+
+    return {
+      id,
+      name,
+      category: "quality",
+      status: "pass",
+      message: `Verified ${manifest.studyDataCore.transitiveModules.length} study-data modules, ${manifest.securityAudit.transitiveModules.length} audit modules, ${manifest.arcadeDevice.specFiles.length} device specs, and ${manifest.build.nextjsHashFiles.length} Next.js cache globs in parity.`,
+    };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return {
+      id,
+      name,
+      category: "quality",
+      status: "fail",
+      message: `Failed to evaluate CI input parity: ${msg}`,
+      fixable: false,
+    };
+  }
+}
+
 export interface DiagnosticSummary {
   results: DiagnosticCheckResult[];
   hasFailures: boolean;
@@ -5027,6 +5320,7 @@ export async function runDiagnostics(
     checkWorkspaceIdeConfig(root, fix),
     checkIgnoreAndAttributesParity(root),
     checkVercelBuildCommands(root),
+    checkCiInputParity(root, fix),
     checkPackageLockfile(root),
     checkSeoSocialIntegrity(root),
     checkDesignTokens(root),

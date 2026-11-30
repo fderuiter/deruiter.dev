@@ -256,7 +256,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ github.workspace }}/.next/cache
-          key: nextjs-${{ hashFiles('package-lock.json') }}-${{ hashFiles('app/**', 'components/**', 'lib/**', 'hooks/**', '*.config.*') }}
+          key: nextjs-${{ hashFiles('package-lock.json') }}-${{ hashFiles('app/**', 'assets/**', 'components/**', 'hooks/**', 'lib/**', 'prisma/**', 'public/**', 'types/**', '*.config.*', 'instrumentation*.ts', 'openapi.json', 'package.json', 'proxy.ts', 'tsconfig.json', 'scripts/build-provenance.js', 'scripts/build-standalone-engine.ts', 'scripts/build.js', 'scripts/check-migration-integrity.js', 'scripts/check-migrations.js', 'scripts/compile-docs.ts', 'scripts/generate-llms-txt.ts', 'scripts/generate-openapi.ts', 'scripts/generate-theme.ts', 'scripts/vercel-preview-preflight.js', 'scripts/vercel-production-preflight.js', 'scripts/vercel-shaped-build.sh', 'scripts/verify-terms.ts') }}
           restore-keys: |
             nextjs-${{ hashFiles('package-lock.json') }}-
 
@@ -345,6 +345,106 @@ jobs:
         with:
           name: rc-playwright-blob-${{ matrix.shard }}
           path: blob-report/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload Accessibility Scan Results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rc-playwright-a11y-${{ matrix.shard }}
+          path: playwright-report/accessibility-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Merges the three release-candidate shard reports, surfaces retry-only
+  # tests, and runs DX Doctor plus the accessibility gate over the combined
+  # axe scans before `train` can draft or fire a release.
+  rc-browser-report:
+    name: Release candidate browser report (merged shards & accessibility)
+    needs: [gate, rc-build, rc-browser]
+    if: ${{ !cancelled() && needs.gate.outputs.rc == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.gate.outputs.candidate }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: "npm"
+          cache-dependency-path: "package-lock.json"
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Generate Theme and Prisma Schema (Pre-build steps)
+        run: |
+          npx --no-install tsx scripts/generate-theme.ts
+          npx --no-install prisma generate
+
+      - name: Download Playwright Blob Reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: rc-playwright-blob-*
+          path: playwright-report/blob-shards
+          merge-multiple: true
+
+      - name: Download Accessibility Scan Results
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: rc-playwright-a11y-*
+          path: playwright-report/accessibility-results
+          merge-multiple: true
+
+      - name: Merge Playwright Shard Reports
+        id: merge
+        run: npx --no-install playwright merge-reports --reporter=json playwright-report/blob-shards
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-report/merged-report.json
+
+      - name: Report Tests That Passed Only on Retry
+        run: node scripts/report-playwright-flaky.js playwright-report/merged-report.json
+
+      - name: Verify Accessibility Scan Integrity (Doctor, All Shards)
+        run: npm run verify -- --skip-benchmark-evidence
+
+      - name: Generate Release Candidate Health & Accessibility Summary
+        if: always()
+        env:
+          CANDIDATE: ${{ needs.gate.outputs.candidate }}
+          RC_BROWSER_RESULT: ${{ needs.rc-browser.result }}
+          RC_BUILD_RESULT: ${{ needs.rc-build.result }}
+        run: |
+          echo "# 🛡️ Release Candidate Browser & Accessibility Report" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Candidate: ${CANDIDATE}" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          node scripts/generate-accessibility-report.js --append-summary --enforce
+          if [ "${RC_BROWSER_RESULT}" != "success" ]; then
+            echo "::error::A release-candidate Playwright shard did not succeed (result: ${RC_BROWSER_RESULT})."
+            exit 1
+          fi
+          if [ "${RC_BUILD_RESULT}" != "success" ]; then
+            echo "::error::Release-candidate build did not succeed (result: ${RC_BUILD_RESULT})."
+            exit 1
+          fi
+
+      - name: Upload Merged Playwright Report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rc-playwright-merged-report
+          path: |
+            playwright-report/merged-report.json
+            playwright-report/accessibility-summary.md
           if-no-files-found: ignore
           retention-days: 7
 
@@ -352,8 +452,8 @@ jobs:
   # suite. The issue makes sure a person sees the failure before then.
   rc-failed:
     name: Report a failed release candidate
-    needs: [gate, rc-build, rc-browser]
-    if: always() && needs.gate.outputs.ship == 'true' && (needs.rc-build.result == 'failure' || needs.rc-browser.result == 'failure')
+    needs: [gate, rc-build, rc-browser, rc-browser-report]
+    if: always() && needs.gate.outputs.ship == 'true' && (needs.rc-build.result == 'failure' || needs.rc-browser.result == 'failure' || needs.rc-browser-report.result == 'failure')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -364,6 +464,7 @@ jobs:
       CANDIDATE: ${{ needs.gate.outputs.candidate }}
       BUILD: ${{ needs.rc-build.result }}
       BROWSER: ${{ needs.rc-browser.result }}
+      REPORT: ${{ needs.rc-browser-report.result }}
       OWNER: ${{ github.repository_owner }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
@@ -375,6 +476,7 @@ jobs:
 
           - Release candidate build: $BUILD
           - Release candidate browser suite: $BROWSER
+          - Release candidate merged report & accessibility: $REPORT
           - Run: $RUN_URL
 
           Fix the failure on \`main\`. The next weekly run tests the new HEAD; to release sooner, use Run workflow.
@@ -385,8 +487,8 @@ jobs:
 
   train:
     name: Weekly Train
-    needs: [gate, rc-browser]
-    if: always() && (needs.gate.outputs.dry == 'true' || (needs.gate.outputs.ship == 'true' && needs.rc-browser.result == 'success'))
+    needs: [gate, rc-browser, rc-browser-report]
+    if: always() && (needs.gate.outputs.dry == 'true' || (needs.gate.outputs.ship == 'true' && needs.rc-browser.result == 'success' && needs.rc-browser-report.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:

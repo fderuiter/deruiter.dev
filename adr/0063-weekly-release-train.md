@@ -50,11 +50,14 @@ the build starts.
 - **Test the release candidate itself.** PRs pass the browser suite before
   they merge, but a squash merge makes a new commit and `main` push CI skips
   the browser jobs. The train builds the candidate with the same entrypoint
-  and bundle budgets as CI's `build` job and runs the full chromium
-  Playwright suite on it in three shards, in the same digest-pinned image
-  (#2536). These jobs get a read-only token. A failure ships nothing and
-  opens an issue for the operator, without `release:hold`, since production
-  is unchanged. An `rc_only` input runs just this stage on `main` HEAD.
+  and bundle budgets as CI's `build` job, runs the full chromium Playwright
+  suite on it in three shards in the same digest-pinned image (#2536), and
+  merges the shard reports in `rc-browser-report` (`report-playwright-flaky.js`
+  and `generate-accessibility-report.js`) to verify combined accessibility
+  scans before `train` can run. These jobs get a read-only token. A failure
+  ships nothing and opens an issue for the operator, without `release:hold`,
+  since production is unchanged. An `rc_only` input runs just this stage on
+  `main` HEAD.
 - **Versioning.** Semantic Versioning from the Conventional Commits since the
   last `v*` tag: a `feat` bumps the minor version, otherwise the patch; a
   breaking change bumps the major version, or the minor version before 1.0.0.

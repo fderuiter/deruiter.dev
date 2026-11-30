@@ -78,9 +78,6 @@ export const SDTM_COL_WIDTH_6 = 936; // 10%
 function base64ToUint8Array(base64String: string): Uint8Array | null {
   try {
     const clean = base64String.replace(/^data:image\/\w+;base64,/, "");
-    if (typeof Buffer !== "undefined") {
-      return Buffer.from(clean, "base64");
-    }
     const binary = atob(clean);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) {

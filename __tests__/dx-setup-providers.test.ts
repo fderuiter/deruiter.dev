@@ -268,6 +268,19 @@ describe("setup provider adapters (#984)", () => {
         timeoutMs: 10,
       });
       expect(slow.detail).toBe("No answer within 10 ms.");
+
+      const nativeTimeout: ProbeFetch = (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init.signal.addEventListener("abort", () => {
+            reject(init.signal.reason);
+          });
+        });
+      const nativeSlow = await adapter("github").probe!({
+        values: { GITHUB_TOKEN: "t" },
+        fetch: nativeTimeout,
+        timeoutMs: 10,
+      });
+      expect(nativeSlow.detail).toBe("No answer within 10 ms.");
     });
 
     it("never probes providers whose only check would send data", () => {

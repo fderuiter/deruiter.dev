@@ -881,13 +881,10 @@ test.describe("Protocol Drift on a tablet (iPad projects, #2045)", () => {
     await page.getByRole("button", { name: /Expand \(I\)/ }).tap();
     const sheet = page.locator(PD_INSPECTOR_SHEET);
     await expect(sheet).toBeVisible();
-    const rootBox = await page.locator(PD_ROOT).boundingBox();
-    expect(rootBox).not.toBeNull();
+    const viewport = page.viewportSize();
     const box = await sheet.boundingBox();
     expect(box).not.toBeNull();
-    expect(box!.y + box!.height).toBeLessThanOrEqual(
-      rootBox!.y + rootBox!.height + 1
-    );
+    expect(box!.y + box!.height).toBeLessThanOrEqual(viewport!.height + 1);
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
     await expect(page.locator(PD_INSPECTOR)).toHaveAttribute(

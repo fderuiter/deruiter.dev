@@ -17,7 +17,7 @@ export const SDTM_METHODS = {
   EXPOSURE_ARM:
     "The code and name of the planned arm whose treatment the subject received (EXTRT on their exposure record). Missing, with the reason in ARMNRS, for a subject never dosed or dosed with a treatment no arm plans.",
   ARM_NULL_REASON:
-    "Why ARMCD or ACTARMCD is missing, as an Arm Null Reason (C142179) term: SCREEN FAILURE for a subject never randomized or dosed, NOT ASSIGNED for one dosed without being randomized, ASSIGNED, NOT TREATED for one randomized and never dosed, and UNPLANNED TREATMENT for one dosed with a treatment no arm plans. Missing when both arms are known.",
+    "Why ARMCD or ACTARMCD is missing, as an Arm Null Reason (C142179) term: SCREEN FAILURE for a subject never randomized or dosed, NOT ASSIGNED for one dosed without being randomized or, under an opted-in randomization plan, eligible with no slot left, ASSIGNED, NOT TREATED for one randomized and never dosed, and UNPLANNED TREATMENT for one dosed with a treatment no arm plans. Missing when both arms are known.",
   UNPLANNED_ARM:
     "The treatment a subject received (EXTRT) when no planned arm names it, so ACTARMCD is missing with ARMNRS = UNPLANNED TREATMENT; missing for every other subject.",
   ADAE_TREATMENT_EMERGENT:

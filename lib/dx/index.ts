@@ -1,3 +1,12 @@
+/**
+ * Developer Experience (DX) tooling and invariant diagnostics for Node.js
+ * scripts and CLIs only (`node:fs`, `node:child_process`).
+ *
+ * Never import `@/lib/dx` from `app/`, `components/`, or `hooks/`.
+ *
+ * @module
+ */
+
 export * from "./bench";
 export * from "./benchmark-evidence";
 export * from "./benchmark-runner";

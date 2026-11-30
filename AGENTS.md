@@ -77,8 +77,8 @@ One line per rule. The reasons, examples and incident history behind each sectio
 ### 9. Specification & API Documentation Synchronization
 
 - Treat API routes, `lib/`, `hooks/` and `types/` exports, `adr/` and `ARCHITECTURE.md` as one synchronized contract.
-- Declare a Zod schema in `lib/schemas.ts` for every HTTP route; `scripts/generate-openapi.ts` must cover 100% of `app/api/**/route.ts`.
-- Never commit the TypeDoc reference in `docs/reference/api/`; it is git-ignored ([ADR 0023](adr/0023-diataxis-documentation-architecture-and-zero-drift-governance.md)).
+- Declare Zod schemas in `lib/schemas.ts` and co-located `openApi` metadata (`createApiHandler` or `withOpenApiContract`) for every HTTP route; `scripts/generate-openapi.ts` must cover 100% of `app/**/route.ts` in OpenAPI 3.1.0 (`openapi.json`), and every canonical `$id` JSON Schema must have a `force-static` route.
+- Never commit the TypeDoc reference in `docs/reference/api/`; `typedoc.json` (`entryPointStrategy: "resolve"`) compiles public `lib/*/index.ts` barrels, root `lib/*.ts`, `hooks/` and `types/`, and the output is git-ignored ([ADR 0023](adr/0023-diataxis-documentation-architecture-and-zero-drift-governance.md)).
 - Run `npm run check-docs-drift` before committing. Pre-commit and CI both run it and fail on a TypeDoc warning, unstaged authored docs or an undocumented route.
 - After changing an API route, run `npm run doctor:fix` and stage `openapi.json` with the code. Stage authored markdown you edit under `docs/`.
 - Keep scratchpads and logs out of git and out of `npm run lint:docs`.
@@ -180,6 +180,7 @@ One line per rule. The reasons, examples and incident history behind each sectio
 - Import a `lib/` module only through its root entry points (`index.ts`, `types.ts`, `presets.ts`); see [lib/README.md](./lib/README.md).
 - Keep `lib/**/internal/*`, `lib/**/core/*` and `lib/**/presets/*` private to their module, in tests and components too.
 - Allow no circular dependencies (`npm run lint:boundaries`).
+- Keep `lib/dx/` Node-only (`node:fs`, `node:child_process`) for CLI and verification scripts; ESLint `no-restricted-imports` blocks `@/lib/dx` in `app/`, `components/` and `hooks/`.
 - Never let a Web Worker's import graph reach the module that constructs it; `ChunkCycleGuardPlugin` fails the build (#853). Never add the warning to `ignoreWarnings`.
 
 ### 22. Free-Tier Provider Quota Governance & Edge Offloading

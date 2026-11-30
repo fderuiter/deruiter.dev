@@ -232,7 +232,7 @@ export interface ApiWrapperOptions<TSchema extends z.ZodType = z.ZodType> {
   ) => { error: string; details?: ApiValidationDetail[] };
   customJsonError?: string;
   defaultStatus?: number;
-  /** Who may call the route. Defaults to `"public"`; name it anyway. */
+  /** Who may call the route. Defaults to `"public"`; name it anyway (#3472). */
   auth?: ApiAuthRequirement;
   /**
    * Replaces the Content-Security-Policy after the standard security headers

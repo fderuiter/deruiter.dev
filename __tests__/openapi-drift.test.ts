@@ -1,7 +1,10 @@
 // @vitest-environment node
 import { describe, it, expect } from "vitest";
+import { execFileSync } from "node:child_process";
 import path from "path";
 import fs from "fs";
+import { ESLint } from "eslint";
+import { fromPartial } from "@total-typescript/shoehorn";
 import {
   generateOpenApi,
   getExpectedApiRoutes,
@@ -170,5 +173,66 @@ describe("OpenAPI Specification & Route Parity Test Suite", () => {
     expect(spec.paths["/api/case-studies"].get.security).toBeUndefined();
     expect(spec.paths["/api/telemetry"].get.security).toBeUndefined();
     expect(spec.paths["/blog/rss.xml"].get.security).toBeUndefined();
+  });
+
+  it("generates OpenAPI 3.1.0 in a clean production environment with zero secrets", () => {
+    const tsxBin = path.join(workspaceRoot, "node_modules", ".bin", "tsx");
+    const cleanEnv = fromPartial<NodeJS.ProcessEnv>({
+      PATH: process.env.PATH ?? "",
+      HOME: process.env.HOME ?? "",
+      NODE_ENV: "production",
+      VERCEL_ENV: "production",
+      CI: "true",
+    });
+    const output = execFileSync(tsxBin, ["scripts/generate-openapi.ts"], {
+      cwd: workspaceRoot,
+      env: cleanEnv,
+      encoding: "utf8",
+    });
+
+    expect(output).toContain("openapi.json is fully up-to-date");
+  });
+
+  it("blocks @/lib/dx imports from app/, components/, and hooks/ via ESLint", async () => {
+    const eslint = new ESLint({ cwd: workspaceRoot });
+    const restrictedTargets = [
+      path.join(workspaceRoot, "app/dx-import-probe.ts"),
+      path.join(workspaceRoot, "components/DxImportProbe.tsx"),
+      path.join(workspaceRoot, "hooks/useDxImportProbe.ts"),
+    ];
+
+    for (const filePath of restrictedTargets) {
+      const [aliasResult] = await eslint.lintText(
+        'import { runDoctor } from "@/lib/dx";\nexport const probe = runDoctor;\n',
+        { filePath }
+      );
+      expect(
+        aliasResult.messages.some(
+          (msg) => msg.ruleId === "no-restricted-imports" && msg.severity === 2
+        ),
+        `expected no-restricted-imports error for @/lib/dx in ${filePath}`
+      ).toBe(true);
+
+      const [relativeResult] = await eslint.lintText(
+        'import { runDoctor } from "../lib/dx";\nexport const probe = runDoctor;\n',
+        { filePath }
+      );
+      expect(
+        relativeResult.messages.some(
+          (msg) => msg.ruleId === "no-restricted-imports" && msg.severity === 2
+        ),
+        `expected no-restricted-imports error for relative lib/dx import in ${filePath}`
+      ).toBe(true);
+    }
+
+    const [allowedScriptResult] = await eslint.lintText(
+      'import { runDoctor } from "@/lib/dx";\nexport const probe = runDoctor;\n',
+      { filePath: path.join(workspaceRoot, "scripts/dx-import-probe.ts") }
+    );
+    expect(
+      allowedScriptResult.messages.some(
+        (msg) => msg.ruleId === "no-restricted-imports"
+      )
+    ).toBe(false);
   });
 });

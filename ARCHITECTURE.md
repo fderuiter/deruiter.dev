@@ -25,7 +25,8 @@ app/                                       # Next.js 16 App Router routes, layou
 ├── merch/ acknowledgments/                # Merch page and Open Source Credits
 ├── schedule/ stack/ contact/ admin/       # Schedule, stack lab, contact form, Clerk-gated admin
 ├── wedding/ offline/                      # Wedding archive and the service-worker offline fallback
-└── api/                                   # Route handlers with Zod contracts (see openapi.json):
+├── schemas/ fixtures/                     # Static $id JSON Schema endpoints (force-static, Draft 2020-12)
+└── api/                                   # Route handlers with co-located OpenAPI 3.1.0 contracts (see openapi.json):
                                            #   admin, blog, case-studies, contact, cron/maintenance,
                                            #   media, newsletter, quasi-perfect, telemetry, webhooks
 
@@ -49,7 +50,7 @@ components/                                # React UI Component Ecosystem
 ├── Navbar.tsx                             # Top bar shell around the nav data
 └── Footer.tsx                             # Global footer & telemetry ticker
 
-config/                                    # Tool configs that need not sit at the root: stryker/ (mutation testing), license-policy.json, security-audit-ignore.json
+config/                                    # Tool configs & JSON Schemas: stryker/, license-policy.json, security-audit-ignore.json, coverage-file-floors.json, *.schema.json
 docs/                                      # Diátaxis docs: tutorials/, how-to/, reference/ (api/ is git-ignored TypeDoc), explanation/
 hooks/                                     # Custom React hooks (pretext, telemetry, sound, theme)
 infra/                                     # AWS: GitHub Actions OIDC role for the always-free data stores (ADR 0070)
@@ -473,12 +474,12 @@ These Python modules are **not part of this repository**. They live in the separ
 
 To guarantee that technical specifications, API documentation, and internal architectural guidelines evolve in lockstep with codebase mutations without developer friction, we implemented a zero-drift synchronization architecture:
 
-- **Schema-Driven API Contracts (`lib/schemas.ts` & `openapi.json`):**
-  - All API routes (`/api/telemetry`, `/api/telemetry/sync`, `/api/case-studies`) define declarative Zod contracts.
-  - The OpenAPI generator (`scripts/generate-openapi.ts`) compiles these schemas into OpenAPI 3.0 specifications.
-  - Automated route discovery enforces 100% route coverage, failing verification if any handler in `app/api/**/route.ts` lacks specification coverage.
-- **TypeDoc API Reference (`docs/reference/api/`, git-ignored):**
-  - Public hooks, types, and library symbols compile to Markdown with `npm run compile-docs`. The output is not committed; `npm run check-docs-drift` compiles it with warnings as errors on every commit and CI run.
+- **Co-Located OpenAPI 3.1.0 Route Contracts (`lib/route-wrapper.ts`, `lib/zod-to-openapi.ts` & `openapi.json`):**
+  - Every `app/api/**/route.ts` handler declares its Zod contract, explicit `auth` classification (`#3472`), and co-located `openApi` metadata via `createApiHandler` (with shared component schemas registered through `openApiRef`), while standalone static routes (`app/blog/rss.xml/route.ts`, `app/schemas/**/route.ts`, `app/fixtures/**/route.ts`) attach metadata via `withOpenApiContract`.
+  - The OpenAPI generator (`scripts/generate-openapi.ts`) dynamically imports every `app/**/route.ts` module under `OPENAPI_CONTRACT_INSPECTION=1` and compiles Zod schemas via `z.toJSONSchema()` into a validated OpenAPI 3.1.0 specification (`jsonSchemaDialect: "https://json-schema.org/draft/2020-12/schema"`).
+  - Automated route discovery enforces 100% route and method coverage across `app/**/route.ts`, security-scheme parity (`ClerkAuth`, `CronSecretAuth`), and `$id` JSON Schema parity across `config/*.schema.json` (validated against `config/*.json` with Ajv 2020-12).
+- **TypeDoc API Reference (`typedoc.json` & `docs/reference/api/`, git-ignored):**
+  - `typedoc.json` (`entryPointStrategy: "resolve"`, `readme: "none"`, `treatWarningsAsErrors: true`) compiles public package barrels (`lib/*/index.ts`), root `lib/*.ts` modules, `hooks/`, and `types/` without crawling private `internal/`, `core/`, or `presets/` subfolders. The output is not committed; `npm run check-docs-drift` compiles it into a scratch directory on every commit and CI run.
 - **Local Documentation Drift Verification (`scripts/check-drift.ts`):**
   - Contributors run `npm run check-docs-drift` prior to committing to detect uncommitted documentation mutations or undocumented API routes.
   - `scripts/check-drift.ts` verifies zero uncommitted modifications and zero untracked documentation files.

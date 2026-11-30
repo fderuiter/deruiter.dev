@@ -172,16 +172,18 @@ import { TooltipButton } from "@/components/ui/Tooltip";
 type NeuroViewMode = "split" | "3d" | "2d";
 type NeuroMobileTab = "canvas" | "qa" | "roi" | "terminal";
 
-const HASH_SCENARIOS: readonly string[] = SCENARIO_LIST;
 const HASH_TOOLS: readonly string[] = TOOL_MODES;
 const HASH_VIEWS: readonly string[] = ["split", "3d", "2d"];
 const HASH_DATASETS: readonly string[] = ["case_study", "mni152", "oasis"];
 
+/** Whether a raw hash or persisted value names a known studio scenario. */
+function isScenarioId(raw: string | undefined): raw is ScenarioId {
+  return Boolean(raw && (SCENARIO_LIST as readonly string[]).includes(raw));
+}
+
 /** The case a `scenario` hash value opens, or the default case when it names none. */
 function scenarioFromHash(raw: string | undefined): ScenarioId {
-  return raw && HASH_SCENARIOS.includes(raw)
-    ? (raw as ScenarioId)
-    : "dura_inclusion";
+  return isScenarioId(raw) ? raw : "dura_inclusion";
 }
 
 /** The layout a `view` hash value selects; unknown values fall back to split. */
@@ -749,13 +751,11 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
             : new URLSearchParams();
         const rawHashScenario = liveHashParams.get("scenario") ?? undefined;
         const rawHashDataset = liveHashParams.get("dataset") ?? undefined;
-        const hasExplicitScenarioHash = Boolean(
-          rawHashScenario && HASH_SCENARIOS.includes(rawHashScenario)
-        );
+        const hasExplicitScenarioHash = isScenarioId(rawHashScenario);
 
-        const targetScenario: ScenarioId = hasExplicitScenarioHash
-          ? (rawHashScenario as ScenarioId)
-          : HASH_SCENARIOS.includes(ws.activeScenarioId)
+        const targetScenario: ScenarioId = isScenarioId(rawHashScenario)
+          ? rawHashScenario
+          : isScenarioId(ws.activeScenarioId)
             ? ws.activeScenarioId
             : "dura_inclusion";
 

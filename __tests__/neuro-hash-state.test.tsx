@@ -272,9 +272,8 @@ describe("NeuroRecon hash-derived startup state (#1451)", () => {
   });
 
   it("opens #scenario=topological_handle (Case 04) directly without Case 01 diagnostics or synthetic switch commands", async () => {
-    const { HASH_SCENARIOS, SCENARIO_LIST } = await import("@/lib/neuro");
-    expect(HASH_SCENARIOS).toEqual(SCENARIO_LIST);
-    expect(HASH_SCENARIOS).toContain("topological_handle");
+    const { SCENARIO_LIST } = await import("@/lib/neuro");
+    expect(SCENARIO_LIST).toContain("topological_handle");
 
     setHash("scenario=topological_handle");
     const { container } = render(<NeuroReconClient />);

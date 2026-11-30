@@ -777,13 +777,8 @@ test.describe("Shift+Tab back from the footer clears the fixed navbar (#2325)", 
     test.setTimeout(120000);
     // /arcade/protocol-drift redirects here.
     await page.goto("/clinical/pipeline-simulator");
-    const launch = page.getByRole("button", { name: /Launch Cabinet/i });
     const briefing = page.getByRole("dialog", { name: /Trial Briefing/ });
-    await expect(async () => {
-      if (await briefing.isVisible()) return;
-      await launch.click({ timeout: 5000 });
-      await expect(briefing).toBeVisible({ timeout: 5000 });
-    }).toPass({ timeout: 60000 });
+    await expect(briefing).toBeVisible({ timeout: 60000 });
     await briefing.getByLabel(/Full study/).check();
     await briefing.getByRole("button", { name: /accept assignment/i }).click();
     await expect(briefing).toBeHidden();

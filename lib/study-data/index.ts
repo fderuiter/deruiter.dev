@@ -11,7 +11,10 @@ export * from "./types";
 export * from "./presets";
 export { MESSY_DATA_SCENARIOS } from "./internal/synth/scenarios";
 export { runPipeline } from "./internal/engine";
-export { describeAllocationSeam } from "./internal/synth/profile-allocation";
+export {
+  describeAllocationSeam,
+  proposeAllocationOptIn,
+} from "./internal/synth/profile-allocation";
 export { deriveAdamDatasets } from "./internal/adam/derive-adam";
 export type { AdamDerivation } from "./internal/adam/derive-adam";
 export { runConformance } from "./internal/conformance/run-conformance";

@@ -27,7 +27,9 @@ import {
   buildTlfOutputs,
   createLineageIndex,
   diffRuns,
+  describeAllocationSeam,
   prepareStudyHandoff,
+  proposeAllocationOptIn,
   recordedCoreView,
   renderReviewerGuideHtml,
   runPipeline,
@@ -47,6 +49,7 @@ import {
   FINDING_SAMPLE_SIZE,
   ROW_PAGE_SIZE,
   SCHEMA_ISSUE_SAMPLE_SIZE,
+  type AllocationRequest,
   type DatasetSummary,
   type InjectedIssue,
   type PackageFileResult,
@@ -67,6 +70,7 @@ interface ActiveRun {
     readonly seed: number;
     readonly nSubjects: number;
     readonly scenario: ScenarioId | undefined;
+    readonly allocation: AllocationRequest | undefined;
     /** Whether the run is DEMO-301 as published, which CORE has recorded. */
     readonly defaultStudy: boolean;
   };
@@ -214,6 +218,7 @@ async function prepare(
       report,
       design: toScheduleDesign(definition),
       counts: toDefinitionCounts(definition),
+      allocationSiteIds: describeAllocationSeam(definition).siteIds,
     };
   } catch (error) {
     if (!(error instanceof StudyDefinitionError)) throw error;
@@ -278,7 +283,8 @@ export function createStudyDataSession() {
     nSubjects: number,
     study: unknown,
     selection: UsdmStudySelection | undefined,
-    scenario: ScenarioId | undefined
+    scenario: ScenarioId | undefined,
+    allocation: AllocationRequest | undefined
   ): RunSummary =>
     runDefinition(
       study === undefined
@@ -287,7 +293,8 @@ export function createStudyDataSession() {
       seed,
       nSubjects,
       scenario,
-      study === undefined
+      study === undefined,
+      allocation
     );
 
   const runDefinition = (
@@ -295,7 +302,8 @@ export function createStudyDataSession() {
     seed: number,
     nSubjects: number,
     scenario: ScenarioId | undefined,
-    defaultStudy: boolean
+    defaultStudy: boolean,
+    allocation: AllocationRequest | undefined
   ): RunSummary => {
     const started = performance.now();
     if (
@@ -304,10 +312,21 @@ export function createStudyDataSession() {
     ) {
       throw new RangeError(`There is no scenario ${scenario}.`);
     }
+    // A plan that doesn't match the study in full refuses the run: the
+    // page never falls back to the keyed allocation behind a chosen plan.
+    const proposal = allocation
+      ? proposeAllocationOptIn(definition, allocation.plan, allocation.sites)
+      : undefined;
+    if (proposal && !proposal.optIn) {
+      throw new RangeError(
+        `Plan "${allocation!.plan.name}" can't allocate this study. ${proposal.problems.join(" ")}`
+      );
+    }
     const result = runPipeline(definition, {
       seed,
       nSubjects,
       ...(scenario === undefined ? {} : { scenarios: [scenario] }),
+      ...(proposal?.optIn ? { allocation: proposal.optIn } : {}),
     });
     const outputs = buildTlfOutputs(definition, result);
     const define = {
@@ -324,7 +343,14 @@ export function createStudyDataSession() {
     lastRunId += 1;
     active = {
       runId: lastRunId,
-      inputs: { definition, seed, nSubjects, scenario, defaultStudy },
+      inputs: {
+        definition,
+        seed,
+        nSubjects,
+        scenario,
+        defaultStudy,
+        allocation,
+      },
       run: result,
       outputs,
       lineage: createLineageIndex(definition, result, outputs),
@@ -362,6 +388,17 @@ export function createStudyDataSession() {
         csdrg: renderReviewerGuideHtml(guides.csdrg),
         adrg: renderReviewerGuideHtml(guides.adrg),
       },
+      ...(allocation && result.manifest.allocation
+        ? {
+            allocation: {
+              planName: allocation.plan.name,
+              planDigest: result.manifest.allocation.planDigest,
+              assigned: result.manifest.allocation.assigned,
+              capExhausted: result.manifest.allocation.capExhausted,
+              screenFailures: result.manifest.allocation.screenFailures,
+            },
+          }
+        : {}),
     };
   };
 
@@ -436,7 +473,7 @@ export function createStudyDataSession() {
     if (!previous) {
       throw new Error("There is no run to rerun. Run the pipeline first.");
     }
-    const { definition, seed, nSubjects, scenario, defaultStudy } =
+    const { definition, seed, nSubjects, scenario, defaultStudy, allocation } =
       previous.inputs;
     const unchanged =
       JSON.stringify(design) === JSON.stringify(definition.design);
@@ -445,7 +482,8 @@ export function createStudyDataSession() {
       seed,
       nSubjects,
       scenario,
-      defaultStudy && unchanged
+      defaultStudy && unchanged,
+      allocation
     );
     const next = current(summary.runId);
     return {
@@ -476,7 +514,8 @@ export function createStudyDataSession() {
           request.nSubjects,
           request.study,
           request.selection,
-          request.scenario
+          request.scenario,
+          request.allocation
         );
       case "rerun":
         return rerun(request.design);

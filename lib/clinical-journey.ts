@@ -26,8 +26,7 @@ export const JOURNEY_EVIDENCE_LABELS: Readonly<
 };
 
 /** Identifier of a step on the main path. */
-export type JourneyStepId =
-  "collect" | "consequences" | "tabulate" | "govern" | "lessons";
+export type JourneyStepId = "collect" | "consequences" | "tabulate" | "govern";
 
 /** One step on the main path, each a page a visitor can open now. */
 export interface ClinicalJourneyStep {
@@ -111,22 +110,13 @@ export const CLINICAL_JOURNEY: readonly ClinicalJourneyStep[] = [
       "See DEMO-301 as one of eight fictional studies in a sponsor's portfolio, with contracts, metrics and quality governed across them.",
     evidence: ["synthetic", "fictional-vendors"],
   },
-  {
-    id: "lessons",
-    stage: "Read the decisions",
-    title: "Study Data Pipeline case study",
-    href: "/case-studies/study-data-pipeline",
-    purpose:
-      "The design decisions, practices and limits behind the pipeline, in one write-up.",
-    evidence: ["synthetic"],
-  },
 ];
 
 /** Planned additions, shown with their issue and never as live links. */
 export const PLANNED_JOURNEY_ITEMS: readonly PlannedJourneyItem[] = [
   {
     title: "Modernizing a clinical data platform: a case study",
-    step: "lessons",
+    step: "govern",
     issue: 2647,
     evidence: ["verified-experience"],
   },

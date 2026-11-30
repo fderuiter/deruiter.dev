@@ -57,10 +57,9 @@ const TARGET_SLUGS = [
   "cardiac-risk-modeling",
   "4glory",
   "crf-xl",
-  "promptops",
 ] as const;
 
-describe("Adversarial Stress-Test Suite: 5 Production Engineering Case Studies", () => {
+describe("Adversarial Stress-Test Suite: 4 Production Engineering Case Studies", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(prisma.caseStudy.findUnique).mockResolvedValue(null);
@@ -375,13 +374,12 @@ describe("Adversarial Stress-Test Suite: 5 Production Engineering Case Studies",
       }
     );
 
-    it("registers all 5 new case studies in ROUTE_METADATA_CONFIGS with rich metadata", () => {
+    it("registers all 4 new case studies in ROUTE_METADATA_CONFIGS with rich metadata", () => {
       const mappings: Record<string, keyof typeof ROUTE_METADATA_CONFIGS> = {
         duckdeploy: "duckDeploy",
         "cardiac-risk-modeling": "cardiacRiskModeling",
         "4glory": "fourGlory",
         "crf-xl": "crfXl",
-        promptops: "promptOps",
       };
 
       for (const [slug, key] of Object.entries(mappings)) {

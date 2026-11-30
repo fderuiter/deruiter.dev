@@ -24,7 +24,7 @@ const sha256 = (content: string): string =>
  */
 const EXPECTED_HASHES: Record<string, string> = {
   LICENSE: "f8225b59f17909e08220e9dc57d38d8ec857a1e77cc780c03ea5176a7b2c120d",
-  NOTICE: "c0690209db32a68b599c8359d946aeb57398a99855a67704148679e13c5780e4",
+  NOTICE: "ee9cd07f907e95a473ae4d0780192c3fdb8566d8d9d79f720daf31625827a80e",
   "public/files/LICENSE.txt":
     "fe200206479d4485ef58d8a73d8bdc4a4bf6467619876701b3d08aa0f2fd1d98",
 };

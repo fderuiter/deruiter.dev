@@ -62,7 +62,6 @@ describe("named type scale (#2311)", () => {
   it.each([
     "app/blog/[slug]/page.tsx",
     "app/case-studies/[slug]/page.tsx",
-    "components/SchemaFlowWorkspace.tsx",
     "components/UnifiedErrorLayout.tsx",
     "components/crf/Modes/AcrfOverlayViewer.tsx",
   ])("%s does not use font-black", (file) => {

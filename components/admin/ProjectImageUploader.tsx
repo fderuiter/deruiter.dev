@@ -387,7 +387,6 @@ export function ProjectImageUploader({
           ) : (
             <>
               <option value="laser-loon">Laser Loon (laser-loon)</option>
-              <option value="schemaflow">SchemaFlow (schemaflow)</option>
               <option value="clinical-data-mapper">
                 Clinical Data Mapper (clinical-data-mapper)
               </option>

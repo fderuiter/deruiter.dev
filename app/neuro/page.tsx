@@ -24,7 +24,7 @@ export default function NeuroReconPage() {
       variant="studio"
       className="bg-zinc-950 text-white selection:bg-brand-cyan/30 selection:text-brand-cyan"
     >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mb-6 w-full">
+      <div className="max-w-7xl mx-auto mb-2 w-full">
         {/* The studio chrome carries no visible page title, so assistive
             technology had no top-level heading to land on and the document
             outline started at h2. Visually hidden rather than rendered, since a
@@ -35,7 +35,7 @@ export default function NeuroReconPage() {
 
       <NeuroReconClient />
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-12 w-full">
+      <div className="max-w-7xl mx-auto mt-8 pb-24 md:pb-0 w-full">
         <NextPrevNav
           prev={{
             title: "Logical Proof Workspace",

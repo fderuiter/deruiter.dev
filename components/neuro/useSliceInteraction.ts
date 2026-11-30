@@ -16,6 +16,7 @@ import {
 import {
   brushEdits,
   canvasPixel,
+  keyToSliceCrosshair,
   pixelToVoxel,
   scrollCrosshair,
   sliceIndex,
@@ -199,5 +200,12 @@ export function useSliceInteraction({
     );
   };
 
-  return { hoverIntensity, press, drag, hover, release, scroll };
+  const stepKey = (plane: SlicePlane, key: string): boolean => {
+    const next = keyToSliceCrosshair(crosshair, plane, key, volume.dimensions);
+    if (!next) return false;
+    onCrosshairChange(next);
+    return true;
+  };
+
+  return { hoverIntensity, press, drag, hover, release, scroll, stepKey };
 }

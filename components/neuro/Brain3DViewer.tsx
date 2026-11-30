@@ -18,7 +18,10 @@ import {
   world3DToVoxel,
 } from "@/lib/neuro/mesh-generator";
 import type { SyntheticVolume } from "@/lib/neuro/volume-generator";
-import { loadExternalBrainBuffers } from "@/lib/neuro/asset-loader";
+import {
+  hasCachedExternalBrainBuffers,
+  loadExternalBrainBuffers,
+} from "@/lib/neuro/asset-loader";
 import {
   createMeshGroupFromBuffers,
   loadGraphicsEngine,
@@ -367,7 +370,7 @@ export const Brain3DViewer: React.FC<Brain3DViewerProps> = ({
       }
 
       if (uploadedVolume) {
-        const cacheKey = `${uploadedVolume.fileName ?? "uploaded"}:${uploadedVolume.dimensions.width}x${uploadedVolume.dimensions.height}x${uploadedVolume.dimensions.depth}:${volumeRevision}:${surfaceMode}:${hemiFilter}:${isosurfaceThreshold}:${isScrubbingThreshold ? "preview" : "full"}`;
+        const cacheKey = `${uploadedVolume.fileName ?? uploadedVolume.scenarioId}:${uploadedVolume.dimensions.width}x${uploadedVolume.dimensions.height}x${uploadedVolume.dimensions.depth}:${volumeRevision}:${surfaceMode}:${hemiFilter}:${isosurfaceThreshold}:${isScrubbingThreshold ? "preview" : "full"}`;
         if (
           cachedVolumeMeshRef.current &&
           cachedVolumeMeshRef.current.key === cacheKey
@@ -421,35 +424,47 @@ export const Brain3DViewer: React.FC<Brain3DViewerProps> = ({
         surfaceMode === "pial" &&
         hemiFilter === "both"
       ) {
-        // Offload procedural surface generation to background Web Worker thread
-        createCorticalSurfaceMeshBuffersAsync(
+        let externalResolved = false;
+        const isBufferCached = hasCachedExternalBrainBuffers(
+          modelUrl,
           surfaceMode,
-          wireframeActive,
           hemiFilter
-        ).then((proceduralBuffers) => {
-          if (
-            !isMounted ||
-            reqId !== meshRequestIdRef.current ||
-            !sceneRef.current
-          )
-            return;
-          if (meshGroupRef.current) {
-            disposeGroup(meshGroupRef.current, sceneRef.current);
-          }
-          const fallbackGroup = createMeshGroupFromBuffers(
-            proceduralBuffers,
-            THREE,
-            {
-              wireframe: wireframeActive,
-              mode: surfaceMode,
+        );
+
+        if (!isBufferCached) {
+          // Offload procedural surface generation to background Web Worker thread
+          // only while the external brain asset is not yet cached in memory.
+          createCorticalSurfaceMeshBuffersAsync(
+            surfaceMode,
+            wireframeActive,
+            hemiFilter
+          ).then((proceduralBuffers) => {
+            if (
+              externalResolved ||
+              !isMounted ||
+              reqId !== meshRequestIdRef.current ||
+              !sceneRef.current
+            )
+              return;
+            if (meshGroupRef.current) {
+              disposeGroup(meshGroupRef.current, sceneRef.current);
             }
-          );
-          sceneRef.current.add(fallbackGroup);
-          meshGroupRef.current = fallbackGroup;
-        });
+            const fallbackGroup = createMeshGroupFromBuffers(
+              proceduralBuffers,
+              THREE,
+              {
+                wireframe: wireframeActive,
+                mode: surfaceMode,
+              }
+            );
+            sceneRef.current.add(fallbackGroup);
+            meshGroupRef.current = fallbackGroup;
+          });
+        }
 
         loadExternalBrainBuffers(modelUrl, surfaceMode, hemiFilter).then(
           (externalBuffers) => {
+            externalResolved = true;
             if (
               !isMounted ||
               reqId !== meshRequestIdRef.current ||
@@ -846,7 +861,7 @@ export const Brain3DViewer: React.FC<Brain3DViewerProps> = ({
                   onChange={(e) =>
                     onIsosurfaceThresholdChange?.(parseInt(e.target.value, 10))
                   }
-                  className="w-20 accent-brand-cyan h-1 bg-zinc-700 rounded cursor-pointer"
+                  className="w-16 sm:w-20 accent-brand-cyan h-1 bg-zinc-700 pointer-coarse:h-11 pointer-coarse:bg-transparent rounded cursor-pointer"
                 />
                 <span className="tabular-nums text-white font-bold">
                   {isosurfaceThreshold}

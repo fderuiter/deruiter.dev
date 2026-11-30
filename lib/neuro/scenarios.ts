@@ -162,6 +162,9 @@ export const SCENARIO_LIST: ScenarioId[] = [
   "sandbox",
 ];
 
+/** Canonical scenario IDs accepted in studio URL hash parameters. */
+export const HASH_SCENARIOS: readonly ScenarioId[] = SCENARIO_LIST;
+
 export const DATASET_CONFIGS: Record<DatasetSource, DatasetConfig> = {
   case_study: {
     id: "case_study",

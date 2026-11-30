@@ -5,6 +5,7 @@ import {
   canvasPixel,
   defectRect,
   isNearSlice,
+  keyToSliceCrosshair,
   pixelToVoxel,
   scrollCrosshair,
   sliceIndex,
@@ -100,6 +101,24 @@ describe("scrollCrosshair", () => {
   it("stops at the first and last slice", () => {
     expect(scrollCrosshair({ x: 0, y: 0, z: 0 }, "axial", 1).z).toBe(0);
     expect(scrollCrosshair({ x: 95, y: 0, z: 0 }, "sagittal", -1).x).toBe(95);
+    expect(scrollCrosshair(crosshair, "axial", -1, undefined, 10).z).toBe(40);
+    expect(scrollCrosshair(crosshair, "axial", 1, undefined, 10).z).toBe(20);
+  });
+});
+
+describe("keyToSliceCrosshair", () => {
+  it("maps Arrow, PageUp/PageDown, and Home/End keys to clamped slice coordinates", () => {
+    expect(keyToSliceCrosshair(crosshair, "sagittal", "ArrowUp")?.x).toBe(11);
+    expect(keyToSliceCrosshair(crosshair, "sagittal", "ArrowRight")?.x).toBe(
+      11
+    );
+    expect(keyToSliceCrosshair(crosshair, "sagittal", "ArrowDown")?.x).toBe(9);
+    expect(keyToSliceCrosshair(crosshair, "sagittal", "ArrowLeft")?.x).toBe(9);
+    expect(keyToSliceCrosshair(crosshair, "coronal", "PageUp")?.y).toBe(30);
+    expect(keyToSliceCrosshair(crosshair, "coronal", "PageDown")?.y).toBe(10);
+    expect(keyToSliceCrosshair(crosshair, "axial", "Home")?.z).toBe(0);
+    expect(keyToSliceCrosshair(crosshair, "axial", "End")?.z).toBe(95);
+    expect(keyToSliceCrosshair(crosshair, "axial", "Enter")).toBeNull();
   });
 });
 

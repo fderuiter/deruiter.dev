@@ -85,14 +85,10 @@ export function useResizeObserver<T extends HTMLElement | SVGSVGElement>(
       if (typeof window !== "undefined") {
         const isTestEnv = env.NODE_ENV === "test" || "vi" in globalThis;
         if (isTestEnv) {
-          // In test environments, queue the callback via queueMicrotask or synchronous fallback
+          // In test environments, queue the callback via queueMicrotask
           // to make sure it plays nicely with JSDOM and React's `act(...)` testing environment.
-          if (typeof queueMicrotask === "function") {
-            rAFIdRef.current = 1; // dummy handle
-            queueMicrotask(runCallback);
-          } else {
-            rAFIdRef.current = window.setTimeout(runCallback, 0);
-          }
+          rAFIdRef.current = 1; // dummy handle
+          queueMicrotask(runCallback);
         } else {
           rAFIdRef.current = window.requestAnimationFrame(runCallback);
         }
@@ -107,9 +103,7 @@ export function useResizeObserver<T extends HTMLElement | SVGSVGElement>(
       // Requirement: Scheduled layout frame updates are completely cancelled and cleaned up when monitored elements unmount
       if (rAFIdRef.current !== null && typeof window !== "undefined") {
         const isTestEnv = env.NODE_ENV === "test" || "vi" in globalThis;
-        if (isTestEnv && typeof queueMicrotask !== "function") {
-          window.clearTimeout(rAFIdRef.current);
-        } else if (!isTestEnv) {
+        if (!isTestEnv) {
           window.cancelAnimationFrame(rAFIdRef.current);
         }
         rAFIdRef.current = null;

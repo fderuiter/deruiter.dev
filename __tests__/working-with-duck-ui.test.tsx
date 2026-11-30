@@ -217,7 +217,7 @@ describe("Working With Duck - UI & Component Suite", () => {
     expect(container.querySelector("canvas")).toBeDefined();
   });
 
-  it("toggles Scrapbook view mode between Real Photos and Vector Art", async () => {
+  it("opens Polaroid Scrapbook in photo-only mode without the legacy Vector Art toggle", async () => {
     await act(async () => {
       root.render(<WorkingWithDuck />);
     });
@@ -226,25 +226,17 @@ describe("Working With Duck - UI & Component Suite", () => {
     const openBtn = Array.from(scrapbookButtons).find((b) =>
       b.textContent?.includes("Duck Scrapbook")
     );
+    expect(openBtn).toBeDefined();
+
     if (openBtn) {
       await act(async () => {
         openBtn.click();
       });
 
-      expect(container.textContent).toContain("Real Photos 📷");
-      expect(container.textContent).toContain("Vector Art 🎨");
-
-      const vectorModeBtn = Array.from(
-        container.querySelectorAll("button")
-      ).find((b) => b.textContent?.includes("Vector Art 🎨"));
-      expect(vectorModeBtn).toBeDefined();
-
-      if (vectorModeBtn) {
-        await act(async () => {
-          vectorModeBtn.click();
-        });
-        expect(container.textContent).toContain("Vector Art 🎨");
-      }
+      expect(container.textContent).toContain("Duck's Polaroid Scrapbook");
+      expect(container.textContent).toContain("Real puppy milestones & facts");
+      expect(container.textContent).not.toContain("Vector Art");
+      expect(container.textContent).not.toContain("Real Photos");
     }
   });
 

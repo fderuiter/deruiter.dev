@@ -3,6 +3,7 @@ name: humanizer
 description: Edit deruiter.dev prose so it reads like Fred wrote it, without changing what it says. Use when writing or editing a blog post, case study, page or game copy, the README, docs, a PR body, an issue or a commit message in this repository.
 license: MIT
 metadata:
+  author: "Siqi Chen (adapted by Frederick de Ruiter)"
   adapted-from: "blader/humanizer 3.1.0 (commit 8c307f367c91bd974002f10f2be2965d642c13df)"
 ---
 

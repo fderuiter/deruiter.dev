@@ -55,13 +55,11 @@ async function httpProbe(
   headers: Record<string, string>,
   accept: (status: number, body: string) => ProbeResult | null
 ): Promise<ProbeResult> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), context.timeoutMs);
   try {
     const response = await context.fetch(url, {
       method: "GET",
       headers,
-      signal: controller.signal,
+      signal: AbortSignal.timeout(context.timeoutMs),
     });
     const body = await response.text().catch(() => "");
     const mapped = accept(response.status, body);
@@ -71,15 +69,14 @@ async function httpProbe(
       detail: `Provider answered HTTP ${response.status}.`,
     };
   } catch (error) {
-    const aborted = (error as Error).name === "AbortError";
+    const errorName = (error as Error).name;
+    const timedOut = errorName === "TimeoutError" || errorName === "AbortError";
     return {
       status: "failed",
-      detail: aborted
+      detail: timedOut
         ? `No answer within ${context.timeoutMs} ms.`
         : "Could not reach the provider.",
     };
-  } finally {
-    clearTimeout(timer);
   }
 }
 

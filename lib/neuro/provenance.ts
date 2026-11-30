@@ -1,10 +1,10 @@
 /**
  * Data provenance for NeuroRecon Studio views and metrics.
  *
- * The 2D orthoview volume and QA metrics are always generated from the
- * synthetic phantom (`computeSyntheticVolume`). Real-scan datasets only
- * supply the 3D reference mesh, so the UI must say so and must not pair a
- * real-dataset label with a synthetic defect case.
+ * The 2D orthoview volume, QA metrics, and bundled 3D cortical surfaces are
+ * generated synthetically (`computeSyntheticVolume` and
+ * `lib/neuro/mesh-generator.ts`, see `public/models/ATTRIBUTION.md`). Only a
+ * visitor's own uploaded NIfTI/MGZ scan supplies real volumetric data.
  */
 
 import type {
@@ -58,27 +58,27 @@ export function getNeuroProvenance(
   }
   if (dataset === "case_study") {
     return {
-      mesh: "Bundled reference cortical mesh",
+      mesh: "Procedural synthetic cortical mesh (generated)",
       volume: SYNTHETIC_VOLUME,
       qa: SYNTHETIC_QA,
       isMixedSource: false,
     };
   }
   return {
-    mesh: `${datasetName ?? dataset} 3D reference mesh`,
+    mesh: `${datasetName ?? dataset} — procedural synthetic cortical mesh`,
     volume: SYNTHETIC_VOLUME,
     qa: SYNTHETIC_QA,
-    isMixedSource: true,
+    isMixedSource: false,
   };
 }
 
 /**
- * Whether a dataset and scenario may be active together. Real-scan datasets
- * only pair with the Sandbox, because the defect cases are synthetic.
+ * Whether a dataset and scenario may be active together. All bundled datasets
+ * now use procedural synthetic geometry (#3598), so every scenario is valid.
  */
 export function isNeuroSelectionValid(
-  dataset: DatasetSource,
-  scenarioId: ScenarioId
+  _dataset: DatasetSource,
+  _scenarioId: ScenarioId
 ): boolean {
-  return dataset === "case_study" || scenarioId === "sandbox";
+  return true;
 }

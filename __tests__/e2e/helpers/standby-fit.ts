@@ -12,7 +12,10 @@ import { ARCADE_REGISTRY } from "../../../lib/arcade/registry";
  * @param projects - The Playwright projects that run the checks.
  */
 export function describeStandbyCardFit(device: string, projects: RegExp) {
-  for (const { route, name } of ARCADE_REGISTRY) {
+  for (const { slug, route, name } of ARCADE_REGISTRY) {
+    // Pipeline Simulator mounts directly on the page without PlayCabinet (#3168),
+    // so it has no standby card even after "Try it anyway" on phones.
+    if (slug === "protocol-drift") continue;
     test(`${name}'s standby card shows Launch Cabinet on a ${device} (#2890)`, async ({
       page,
     }, testInfo) => {

@@ -13,6 +13,7 @@ import {
 import { checkGitHygieneConfig } from "./git-guard";
 import { checkDeadCode } from "./dead-code";
 import { checkDocumentationIndexParity } from "./doctor/docs";
+import { checkAgentSkillsIntegrity } from "./doctor/agent-skills";
 import { checkApiRouteWrapper } from "./doctor/api-routes";
 import { checkSetStateInEffectCeiling } from "./doctor/effect-suppressions";
 import {
@@ -51,6 +52,11 @@ export {
   checkApiRouteWrapper,
   findApiRouteWrapperViolations,
 } from "./doctor/api-routes";
+export {
+  checkAgentSkillsIntegrity,
+  parseSkillFrontmatter,
+  type ParsedSkillFrontmatter,
+} from "./doctor/agent-skills";
 export {
   checkSetStateInEffectCeiling,
   findSetStateInEffectSuppressions,
@@ -126,6 +132,7 @@ export const AGENTS_SECTION_BY_CHECK: Readonly<Record<string, number>> = {
   "arcade-three-view-guardrails": 3,
   "hydration-safety": 4,
   "architecture-session-determinism": 4,
+  "architecture-agent-skills": 5,
   "security-license-compliance": 6,
   "docs-drift": 9,
   "docs-index-parity": 9,
@@ -5328,6 +5335,7 @@ export async function runDiagnostics(
     checkBundleBudgets(root),
     checkSubRoutePerformance(root),
     checkModuleBoundaries(root),
+    checkAgentSkillsIntegrity(root),
   ];
 
   const checks = rawChecks.map(withAgentsSection).map((check) => {

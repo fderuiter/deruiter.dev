@@ -133,12 +133,14 @@ describe("NeuroRecon: Edge Cases & Mathematical Invariants", () => {
       expect(fallbackGroup.children.length).toBeGreaterThan(0);
     });
 
-    it("registers all supported dataset sources in DATASET_CONFIGS", () => {
+    it("registers all supported synthetic dataset aliases without retired binary URLs (#3598)", () => {
       expect(DATASET_CONFIGS.case_study.id).toBe("case_study");
       expect(DATASET_CONFIGS.mni152.id).toBe("mni152");
       expect(DATASET_CONFIGS.oasis.id).toBe("oasis");
-      expect(DATASET_CONFIGS.mni152.modelUrl).toBe("/models/brain-surface.glb");
-      expect(DATASET_CONFIGS.oasis.modelUrl).toBe("/models/brain.obj");
+      expect(DATASET_CONFIGS.mni152.modelUrl).toBeUndefined();
+      expect(DATASET_CONFIGS.oasis.modelUrl).toBeUndefined();
+      expect(DATASET_CONFIGS.mni152.isRealHumanScan).toBe(false);
+      expect(DATASET_CONFIGS.oasis.isRealHumanScan).toBe(false);
     });
   });
 });

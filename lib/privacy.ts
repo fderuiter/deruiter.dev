@@ -64,18 +64,9 @@ export async function generateClientConnectionHash(
   const normalizedIp = ip?.trim() || "127.0.0.1";
   const encoder = new TextEncoder();
   const data = encoder.encode(normalizedIp);
-  const cryptoObj =
-    typeof globalThis !== "undefined" && globalThis.crypto
-      ? globalThis.crypto
-      : undefined;
-  if (cryptoObj?.subtle) {
-    const hashBuffer = await cryptoObj.subtle.digest("SHA-256", data);
-    const hashArray = Array.from(new Uint8Array(hashBuffer));
-    return hashArray.map((b) => b.toString(16).padStart(2, "0")).join("");
-  }
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const nodeCrypto = require("crypto");
-  return nodeCrypto.createHash("sha256").update(normalizedIp).digest("hex");
+  const hashBuffer = await globalThis.crypto.subtle.digest("SHA-256", data);
+  const hashArray = Array.from(new Uint8Array(hashBuffer));
+  return hashArray.map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 /**

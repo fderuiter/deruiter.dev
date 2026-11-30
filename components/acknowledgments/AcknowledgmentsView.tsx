@@ -85,6 +85,13 @@ const NON_NPM_CREDITS: readonly {
     url: "https://github.com/bitol-io/open-data-contract-standard",
     note: "The Bitol Contributors. Text: __tests__/fixtures/schemas/odcs-3.2.0/LICENSE",
   },
+  {
+    name: "NeuroRecon Procedural Cortical Mesh Geometry",
+    use: "Runtime procedural 3D cortical and subcortical surface buffers synthesized in-browser for NeuroRecon Studio; no bundled human participant scan is used.",
+    license: "Apache-2.0",
+    url: "/models/ATTRIBUTION.md",
+    note: "Generator entry point: lib/neuro/mesh-generator.ts. Per-asset provenance and historical unverified binary record: public/models/ATTRIBUTION.md",
+  },
 ];
 
 function projectUrl(pkg: CreditPackage): string {

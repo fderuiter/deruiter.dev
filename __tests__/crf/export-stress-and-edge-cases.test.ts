@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from "vitest";
+import JSZip from "jszip";
 import { generateStudyDocx } from "@/lib/crf/export-docx";
 import { generateStudyPdf } from "@/lib/crf/export-pdf";
 import { STUDY_PRESETS } from "@/lib/crf/presets";
@@ -73,6 +74,14 @@ describe("CRF Studio - Exhaustive Clinical Stress & Edge-Case Test Suite", () =>
 
       expect(docx).toBeInstanceOf(Blob);
       expect(docx.size).toBeGreaterThan(1000);
+
+      const zip = await JSZip.loadAsync(
+        new Uint8Array(await docx.arrayBuffer())
+      );
+      const mediaFiles = Object.keys(zip.files).filter((name) =>
+        name.startsWith("word/media/")
+      );
+      expect(mediaFiles).toEqual([]);
     });
 
     it("should handle invalid / corrupt base64 logo strings gracefully in PDF export", async () => {

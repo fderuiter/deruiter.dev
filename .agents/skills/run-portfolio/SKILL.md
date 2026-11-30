@@ -1,6 +1,9 @@
 ---
 name: run-portfolio
 description: Build, run, and drive the fderuiter/deruiter.dev Next.js web app. Use when asked to start the portfolio site, run the dev server, take a screenshot of a page (home, /patrol, /crf, /proof, arcade games, etc.), or interact with its UI.
+license: Apache-2.0
+metadata:
+  author: Frederick de Ruiter
 ---
 
 This is a Next.js 16 (App Router, Turbopack) web app. For agent/automated

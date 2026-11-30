@@ -79,7 +79,7 @@ export const ProtocolDriftClient: React.FC<ProtocolDriftClientProps> = ({
           <div
             className={
               isTouch
-                ? "flex h-[calc(100dvh-5rem)] min-h-[560px] flex-col border border-zinc-800 bg-[#13151a] p-1.5 sm:p-2"
+                ? "flex h-[calc(100dvh-2rem)] min-h-[560px] flex-col border border-zinc-800 bg-[#13151a]"
                 : "border border-zinc-800 bg-[#13151a] p-1.5 sm:p-4"
             }
           >

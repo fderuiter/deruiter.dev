@@ -42,3 +42,5 @@ assets/og-fonts/ are under the SIL Open Font License 1.1; their license files
 sit beside them. Signed DuckDB WebAssembly extensions (parquet, json) vendored
 in components/platform/sql/extensions/ from https://github.com/duckdb/duckdb are
 under the MIT License; their license file and SHA-256 pins sit beside them.
+Provenance and license scope for NeuroRecon Studio procedural 3D meshes and
+historical unverified binaries are recorded in public/models/ATTRIBUTION.md.

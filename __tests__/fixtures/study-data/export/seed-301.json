@@ -1,5 +1,5 @@
 {
-  "manifestSha256": "79c720277db78241e8bac4f759d968b1962a0bc2ad56f8e42cc16922b8e28be3",
+  "manifestSha256": "4d8222f7d50db86ecf047abd818bf24a259fa16e3a6709b14eb7c9309f485ab2",
   "files": {
     "README.txt": {
       "bytes": 1910,
@@ -146,12 +146,12 @@
       "sha256": "1c79b248e69cb2eca6cc62cb7ddf6e054175c65c3285c2a8235baa73a9b8b3e3"
     },
     "m5/datasets/tabulations/sdtm/csdrg.html": {
-      "bytes": 19856,
-      "sha256": "1fa71a1801014bc3e48a703da76213e7b1900ba8991dc193a8e8b346207b786d"
+      "bytes": 19925,
+      "sha256": "c48af8d35fd7987f33041040dd617a8eaa0bf1e0ccc412be8aa4982f73bcfb5b"
     },
     "m5/datasets/tabulations/sdtm/define.xml": {
-      "bytes": 239962,
-      "sha256": "138b45e9799bf7e61aca048e489220d7f7ae6f7cb8dd61a4774ddc2eac935c49"
+      "bytes": 240031,
+      "sha256": "0ecb96aa310b9731df63f8310a84cd2c35f2a48c98915f81067c92e4c19a5641"
     },
     "m5/datasets/tabulations/sdtm/dm.csv": {
       "bytes": 14764,

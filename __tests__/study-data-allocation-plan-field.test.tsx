@@ -1,3 +1,4 @@
+import { fromPartial } from "@total-typescript/shoehorn";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -19,12 +20,12 @@ afterEach(cleanup);
 const PLAN = {
   id: "plan-1",
   name: "Main plan",
-  request: {
+  request: fromPartial<RandomizationRequest>({
     sites: [
       { id: "s-101", code: "101", label: "Coded", recruitmentWeight: 1 },
       { id: "north", code: "N", label: "North", recruitmentWeight: 1 },
     ],
-  } as unknown as RandomizationRequest,
+  }),
 } satisfies AllocationPlanOption;
 
 const SITES = ["101", "102"];

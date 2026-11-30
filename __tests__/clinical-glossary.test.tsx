@@ -155,7 +155,8 @@ describe("glossary terms on the clinical pages", () => {
     ["app/study-data/page.tsx", ["usdm", "sdtm", "adam", "define-xml"]],
     ["app/platform/page.tsx", ["sdtm", "adam"]],
     ["app/clinical/standards/page.tsx", ["core"]],
-    ["components/arcade/ProtocolDriftClient.tsx", ["protocol-amendment"]],
+    // ProtocolDriftClient renders its five shared terms inside a closed
+    // "Terms used here" <details> list (#3169) rather than inline popovers.
   ])("%s wraps each present term exactly once", (file, terms) => {
     expect(wrapped(read(file))).toEqual(terms);
   });

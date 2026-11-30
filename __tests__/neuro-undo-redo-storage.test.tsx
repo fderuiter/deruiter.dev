@@ -679,7 +679,7 @@ describe("Per-Stroke Undo/Redo & IndexedDB Workspace Persistence", () => {
       screen.getByRole("button", { name: /^Case 01/i }).textContent
     ).not.toContain("has unsaved edits");
 
-    // Switching to Sandbox uses bundled cortical mesh ("SYNTHETIC") and preserves provenance
+    // Switching to Sandbox uses procedural synthetic cortical mesh ("SYNTHETIC") and preserves provenance
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /^Sandbox/i }));
     });
@@ -687,12 +687,14 @@ describe("Per-Stroke Undo/Redo & IndexedDB Workspace Persistence", () => {
       expect(screen.getByTestId("brain-3d-stub").textContent).toBe("SYNTHETIC");
     });
     expect(screen.getByTestId("neuro-provenance").textContent).toContain(
-      "Bundled reference cortical mesh"
+      "Procedural synthetic cortical mesh (generated)"
     );
 
-    // Switch dataset to MNI152 (GLB), wait for persistence, and verify reload restores activeDataset
+    // Switch dataset to MNI152 (Synthetic), wait for persistence, and verify reload restores activeDataset
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /MNI152 \(GLB\)/i }));
+      fireEvent.click(
+        screen.getByRole("button", { name: /MNI152 \(Synthetic\)/i })
+      );
     });
     await new Promise((r) => setTimeout(r, 180));
     secondView.unmount();

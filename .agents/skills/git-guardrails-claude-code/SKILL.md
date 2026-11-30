@@ -29,11 +29,11 @@ Ask the user: install for **this project only** (`.claude/settings.json`) or **a
 
 ### 2. Copy the hook script
 
-The bundled script is at: [scripts/block-dangerous-git.sh](./references/block-dangerous-git.sh)
+The bundled script is at: [references/block-dangerous-git.sh](./references/block-dangerous-git.sh)
 
 Copy it to the target location based on scope:
 
-- **Project**: `.claude/hooks/block-dangerous-git.sh`
+- **Project**: `.claude/hooks/block-dangerous-git.sh` (in `deruiter.dev`, `.claude/hooks/block-dangerous-git.sh` already delegates to `scripts/git-guardrail.sh` so feature-branch pushes, `ALLOW_DANGEROUS_GIT=1`, and CLI deploy guards stay aligned — keep that wrapper rather than overwriting it)
 - **Global**: `~/.claude/hooks/block-dangerous-git.sh`
 
 Make it executable with `chmod +x`.

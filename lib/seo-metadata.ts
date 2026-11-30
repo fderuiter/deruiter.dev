@@ -778,38 +778,6 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     locale: "en-US",
     isAccessibleForFree: true,
   },
-  sonosNetworkController: {
-    title: "Sonos Network Controller in Python",
-    description:
-      "Control Sonos speakers on your own network with a Python API and a small web interface. Read about the protocols and implementation choices.",
-    path: "/case-studies/sonos-network-controller",
-    keywords: [
-      "Sonos Local Control Plane",
-      "Python FastAPI UPnP",
-      "IoT Network Reverse Engineering",
-      "AsyncIO Smart Speaker API",
-    ],
-    ogType: "article",
-    inLanguage: "en-US",
-    locale: "en-US",
-    isAccessibleForFree: true,
-  },
-  clintrials: {
-    title: "clintrials: Trial Designs in Browser",
-    description:
-      "Compare adaptive clinical trial designs in a browser workspace. See how Pyodide workers run statistical models without a separate Python setup.",
-    path: "/case-studies/clintrials",
-    keywords: [
-      "Adaptive Clinical Trial Design",
-      "Pyodide WebAssembly Biostats",
-      "CRM Simulation Algorithm",
-      "In Silico Trial Modeling",
-    ],
-    ogType: "article",
-    inLanguage: "en-US",
-    locale: "en-US",
-    isAccessibleForFree: true,
-  },
   equiposeRandomization: {
     title: "Equipose: Trial Randomization",
     description:
@@ -907,42 +875,6 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
       "ODM-XML Export Engine",
       "AST Derivation Logic",
       "Clinical Forms",
-    ],
-    ogType: "article",
-    inLanguage: "en-US",
-    locale: "en-US",
-    isAccessibleForFree: true,
-  },
-  promptOps: {
-    title: "PromptOps: Test Prompts Like Code",
-    description:
-      "Version prompts, validate response shapes, and run regression evaluations in CI. Read how PromptOps makes changes easier to inspect and compare.",
-    path: "/case-studies/promptops",
-    keywords: [
-      "LLM Prompt Orchestration",
-      "Deterministic Evaluation Gates",
-      "Prompt Semantic Versioning",
-      "AI Pipeline Drift Detection",
-      "Prompt Engineering",
-    ],
-    ogType: "article",
-    inLanguage: "en-US",
-    locale: "en-US",
-    isAccessibleForFree: true,
-  },
-  studyDataPipelineCaseStudy: {
-    title: "Study Data Pipeline: USDM to TLFs",
-    description:
-      "One synthetic study carried from a USDM definition through SDTM, ADaM and Define-XML to traceable tables and figures, reproducibly, in the browser.",
-    path: "/case-studies/study-data-pipeline",
-    keywords: [
-      "Study Data Pipeline",
-      "USDM",
-      "SDTM",
-      "ADaM",
-      "Define-XML",
-      "Analysis Results Standard",
-      "Clinical Data Traceability",
     ],
     ogType: "article",
     inLanguage: "en-US",

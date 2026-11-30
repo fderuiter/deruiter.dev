@@ -1730,7 +1730,7 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
           {
             id: `out-ds-list-${Date.now()}`,
             type: "info",
-            text: `Available datasets:\n  dataset cases   : FreeSurfer Clinical QA Cases 01-04 (synthetic)\n  dataset mni152  : MNI152 ICBM 2009c 3D reference mesh (slices and QA stay synthetic)\n  dataset oasis   : OASIS-1 3D reference mesh (slices and QA stay synthetic)`,
+            text: `Available datasets (all bundled meshes are procedural synthetic geometry; see /models/ATTRIBUTION.md):\n  dataset cases   : FreeSurfer Clinical QA Cases 01-04 (synthetic)\n  dataset mni152  : MNI152-style procedural synthetic cortical preset\n  dataset oasis   : OASIS-style procedural synthetic cortical preset`,
             timestamp,
           },
         ]);
@@ -1904,8 +1904,15 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
                 <div className="text-brand-cyan font-bold">1. SELECT CASE</div>
                 <p className="text-[11px] text-zinc-400 leading-snug">
                   Choose a defect scenario (e.g. Dura Over-Inclusion or
-                  Hypointensity), or pair the Sandbox with an MNI152 / OASIS 3D
-                  reference mesh. 2D slices and QA metrics are always synthetic.
+                  Hypointensity) or switch between procedural synthetic presets.
+                  Bundled 3D meshes, 2D slices and QA metrics are synthetic (see{" "}
+                  <a
+                    href="/models/ATTRIBUTION.md"
+                    className="underline decoration-zinc-500 hover:text-white"
+                  >
+                    mesh attribution
+                  </a>
+                  ).
                 </p>
               </div>
               <div className="bg-zinc-950/80 p-3 rounded-2xl border border-zinc-800 space-y-1">
@@ -1993,9 +2000,6 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
                     key={dId}
                     onClick={() => {
                       setActiveDataset(dId);
-                      if (dId !== "case_study") {
-                        handleSelectScenario("sandbox");
-                      }
                       playNote(440, 0.08);
                     }}
                     tooltip={dCfg ? dCfg.subtitle : dId}
@@ -2009,8 +2013,8 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
                       {dId === "case_study"
                         ? "QA Scenarios"
                         : dId === "mni152"
-                          ? "MNI152 (GLB)"
-                          : "OASIS (OBJ)"}
+                          ? "MNI152 (Synthetic)"
+                          : "OASIS (Synthetic)"}
                     </span>
                   </TooltipButton>
                 );
@@ -2309,9 +2313,7 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
             <Brain3DViewer
               surfaceMode={surfaceMode}
               crosshair={crosshair}
-              modelUrl={
-                activeDatasetConfig?.modelUrl || "/models/brain-surface.glb"
-              }
+              modelUrl={activeDatasetConfig?.modelUrl}
               uploadedVolume={viewer3DVolume}
               volumeRevision={meshRevision}
               isosurfaceThreshold={isosurfaceThreshold}

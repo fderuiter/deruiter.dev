@@ -1921,7 +1921,7 @@ exports[`lib/game-manuals export contract snapshot (#3487) > matches the exact c
       },
       {
         "badge": "Collectibles",
-        "detail": "Capturing milestone moments unlocks 10 high-resolution real photos and vector artwork in your persistent scrapbook.",
+        "detail": "Capturing milestone moments unlocks 10 high-resolution real photos in your persistent scrapbook.",
         "title": "Polaroid Scrapbook",
       },
     ],

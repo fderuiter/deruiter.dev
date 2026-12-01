@@ -53,14 +53,20 @@ vi.mock("@/hooks/useTelemetry", () => ({
 vi.mock("@/components/neuro/Brain3DViewer", () => ({
   Brain3DViewer: ({
     uploadedVolume,
+    volumeRevision,
     isosurfaceThreshold,
   }: {
-    uploadedVolume?: { fileName?: string } | null;
+    uploadedVolume?: { fileName?: string; scenarioId?: string } | null;
+    volumeRevision?: number;
     isosurfaceThreshold?: number;
   }) => (
-    <div data-testid="brain-3d-stub">
+    <div
+      data-testid="brain-3d-stub"
+      data-volume-revision={String(volumeRevision ?? 0)}
+      data-scenario-id={uploadedVolume?.scenarioId ?? ""}
+    >
       {uploadedVolume
-        ? `MC:${uploadedVolume.fileName}:${isosurfaceThreshold}`
+        ? `MC:${uploadedVolume.fileName ?? uploadedVolume.scenarioId}:${isosurfaceThreshold}`
         : "SYNTHETIC"}
     </div>
   ),
@@ -571,5 +577,200 @@ describe("Per-Stroke Undo/Redo & IndexedDB Workspace Persistence", () => {
         "96×96×96"
       );
     });
+  });
+
+  it("restores Case 02 edits from IndexedDB on reload while keeping Case 01 unedited, forwards defect volumes for Cases 01-04, and updates 3D meshRevision only on stroke commit", async () => {
+    window.history.replaceState(null, "", window.location.pathname);
+    const idb = new IDBFactory();
+    const { unmount } = render(
+      <NeuroReconClient storageOptions={{ indexedDB: idb }} />
+    );
+
+    // Case 01 starts with its synthetic defect volume forwarded to Brain3DViewer
+    await waitFor(() => {
+      expect(screen.getByTestId("brain-3d-stub").textContent).toContain(
+        "MC:dura_inclusion:65"
+      );
+    });
+
+    // Switch to Case 02 (wm_hypointensity)
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Case 02/i }));
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("brain-3d-stub").textContent).toContain(
+        "MC:wm_hypointensity:65"
+      );
+    });
+
+    // Add a control point on Case 02
+    pressKey("2");
+    const coronalCanvas = screen.getByRole("img", {
+      name: /^2D Coronal MRI Slice View/,
+    });
+    vi.spyOn(coronalCanvas, "getBoundingClientRect").mockReturnValue(
+      fromPartial<DOMRect>({
+        left: 0,
+        top: 0,
+        width: 96,
+        height: 96,
+      })
+    );
+    fireEvent.mouseDown(coronalCanvas, { clientX: 48, clientY: 48 });
+    fireEvent.mouseUp(coronalCanvas);
+
+    // Paint a drag stroke and verify volumeRevision updates ONLY on mouseUp (committed stroke), not during drag moves
+    pressKey("3");
+    const revBeforeStroke = Number(
+      screen
+        .getByTestId("brain-3d-stub")
+        .getAttribute("data-volume-revision") ?? "0"
+    );
+    fireEvent.mouseDown(coronalCanvas, { clientX: 20, clientY: 20 });
+    fireEvent.mouseMove(coronalCanvas, { clientX: 24, clientY: 22 });
+    fireEvent.mouseMove(coronalCanvas, { clientX: 28, clientY: 24 });
+    expect(
+      Number(
+        screen
+          .getByTestId("brain-3d-stub")
+          .getAttribute("data-volume-revision") ?? "0"
+      )
+    ).toBe(revBeforeStroke);
+
+    fireEvent.mouseUp(coronalCanvas);
+    expect(
+      Number(
+        screen
+          .getByTestId("brain-3d-stub")
+          .getAttribute("data-volume-revision") ?? "0"
+      )
+    ).toBeGreaterThan(revBeforeStroke);
+
+    // Wait for debounced IndexedDB persistence, then clear URL hash and remount (simulating /neuro reload)
+    await new Promise((r) => setTimeout(r, 180));
+    unmount();
+    window.history.replaceState(null, "", window.location.pathname);
+
+    const secondView = render(
+      <NeuroReconClient storageOptions={{ indexedDB: idb }} />
+    );
+
+    // Reload reopens Case 02 with its unsaved edits badge and Undo enabled, while Case 01 has no unsaved edits
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", {
+          level: 2,
+          name: /Case 02: White Matter Dropout & B1 Inhomogeneity/i,
+        })
+      ).toBeDefined();
+    });
+    expect(screen.getByTestId("brain-3d-stub").textContent).toContain(
+      "MC:wm_hypointensity:65"
+    );
+    expect(
+      screen
+        .getByRole("button", { name: "Undo stroke" })
+        .hasAttribute("disabled")
+    ).toBe(false);
+    expect(
+      screen.getByRole("button", { name: /^Case 02/i }).textContent
+    ).toContain("has unsaved edits");
+    expect(
+      screen.getByRole("button", { name: /^Case 01/i }).textContent
+    ).not.toContain("has unsaved edits");
+
+    // Switching to Sandbox uses procedural synthetic cortical mesh ("SYNTHETIC") and preserves provenance
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Sandbox/i }));
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("brain-3d-stub").textContent).toBe("SYNTHETIC");
+    });
+    expect(screen.getByTestId("neuro-provenance").textContent).toContain(
+      "Procedural synthetic cortical mesh (generated)"
+    );
+
+    // Switch dataset to MNI152 (Synthetic), wait for persistence, and verify reload restores activeDataset
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: /MNI152 \(Synthetic\)/i })
+      );
+    });
+    await new Promise((r) => setTimeout(r, 180));
+    secondView.unmount();
+    window.history.replaceState(null, "", window.location.pathname);
+
+    render(<NeuroReconClient storageOptions={{ indexedDB: idb }} />);
+    await waitFor(() => {
+      expect(screen.getByTestId("neuro-provenance").textContent).toContain(
+        "MNI152"
+      );
+    });
+    expect(screen.getByTestId("brain-3d-stub").textContent).toBe("SYNTHETIC");
+
+    // Pairing MNI152 (Synthetic) with Case 04 still feeds the procedural defect volume and committed meshRevision
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Case 04/i }));
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("brain-3d-stub").textContent).toContain(
+        "MC:topological_handle:65"
+      );
+    });
+    pressKey("4");
+    const axialCanvas = screen.getByRole("img", {
+      name: /^2D Axial MRI Slice View/,
+    });
+    vi.spyOn(axialCanvas, "getBoundingClientRect").mockReturnValue(
+      fromPartial<DOMRect>({
+        left: 0,
+        top: 0,
+        width: 96,
+        height: 96,
+      })
+    );
+    const revBeforeMniStroke = Number(
+      screen
+        .getByTestId("brain-3d-stub")
+        .getAttribute("data-volume-revision") ?? "0"
+    );
+    fireEvent.mouseDown(axialCanvas, { clientX: 32, clientY: 32 });
+    fireEvent.mouseMove(axialCanvas, { clientX: 36, clientY: 36 });
+    expect(
+      Number(
+        screen
+          .getByTestId("brain-3d-stub")
+          .getAttribute("data-volume-revision") ?? "0"
+      )
+    ).toBe(revBeforeMniStroke);
+    fireEvent.mouseUp(axialCanvas);
+    expect(
+      Number(
+        screen
+          .getByTestId("brain-3d-stub")
+          .getAttribute("data-volume-revision") ?? "0"
+      )
+    ).toBeGreaterThan(revBeforeMniStroke);
+
+    // Verify mobile bottom tabs switch aria-pressed state cleanly
+    const mobileTabs = screen.getByTestId("neuro-mobile-tabs");
+    const qaTab = Array.from(mobileTabs.querySelectorAll("button")).find(
+      (btn) => btn.textContent === "QA"
+    )!;
+    const roiTab = Array.from(mobileTabs.querySelectorAll("button")).find(
+      (btn) => btn.textContent === "ROI"
+    )!;
+    const terminalTab = Array.from(mobileTabs.querySelectorAll("button")).find(
+      (btn) => btn.textContent === "Terminal"
+    )!;
+    expect(qaTab.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(qaTab);
+    expect(qaTab.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(roiTab);
+    expect(roiTab.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(terminalTab);
+    expect(terminalTab.getAttribute("aria-pressed")).toBe("true");
+
+    window.history.replaceState(null, "", window.location.pathname);
   });
 });

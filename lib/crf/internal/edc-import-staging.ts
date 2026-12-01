@@ -43,6 +43,12 @@ import {
 } from "./edc-simulation-engine";
 import { importStudyFromCdiscOdmXml } from "./odm-xml-parser";
 import { generateEngineId } from "./precision-date";
+import {
+  DEFAULT_REPEAT_KEY,
+  buildSimulationCellKey,
+  buildStudyFieldDirectory,
+  splitSimulationCellKeyRepeat,
+} from "./repeat-keys";
 import { parseSimulationFormValues } from "./simulation-records";
 
 /**
@@ -176,7 +182,7 @@ function buildStudyLookup(study: StudyProtocol): IndexedStudyLookup {
 
   const formById = new Map<string, CRFForm>();
   const formByDomain = new Map<string, CRFForm>();
-  const fieldById = new Map<string, { form: CRFForm; field: CRFField }>();
+  const fieldById = buildStudyFieldDirectory(study);
   const fieldByFormAndVar = new Map<
     string,
     { form: CRFForm; field: CRFField }
@@ -187,16 +193,14 @@ function buildStudyLookup(study: StudyProtocol): IndexedStudyLookup {
     if (form.domain && !formByDomain.has(form.domain.toUpperCase())) {
       formByDomain.set(form.domain.toUpperCase(), form);
     }
-    for (const sec of form.sections || []) {
-      for (const field of sec.fields || []) {
-        fieldById.set(field.id, { form, field });
-        if (field.variableName) {
-          fieldByFormAndVar.set(
-            `${form.id}::${field.variableName.toUpperCase()}`,
-            { form, field }
-          );
-        }
-      }
+  }
+  for (const entry of fieldById.values()) {
+    const { form, field } = entry;
+    if (field.variableName) {
+      fieldByFormAndVar.set(
+        `${form.id}::${field.variableName.toUpperCase()}`,
+        entry
+      );
     }
   }
 
@@ -228,13 +232,10 @@ function detectForeignOdmSchema(
   }
   for (const form of importedStudy.forms || []) {
     if (!currentLookup.formById.has(form.id)) return true;
-    for (const sec of form.sections || []) {
-      for (const field of sec.fields || []) {
-        if (!currentLookup.fieldById.has(field.id)) return true;
-      }
-    }
   }
-  return false;
+  return [...buildStudyFieldDirectory(importedStudy).keys()].some(
+    (fieldId) => !currentLookup.fieldById.has(fieldId)
+  );
 }
 
 function splitLockKey(
@@ -366,7 +367,13 @@ function reconcileOdmToMatchingForms(
       continue;
     }
 
-    const targetKey = `${cell.subjectId}_${targetVisit.id}_${matchedField.field.id}`;
+    const targetKey = buildSimulationCellKey(
+      cell.subjectId,
+      targetVisit.id,
+      matchedField.field.id,
+      cell.formRepeatKey,
+      cell.itemGroupRepeatKey
+    );
     mappedValues[targetKey] = coerceValueForTargetField(
       cell.value,
       matchedField.field
@@ -720,6 +727,14 @@ export function stageEdcClinicalImport(
       formDomain: fieldMeta?.form.domain || "CRF",
       formName: fieldMeta?.form.name || formId || "Clinical Form",
       fieldId,
+      formRepeatKey:
+        nextCell?.formRepeatKey ??
+        prevCell?.formRepeatKey ??
+        DEFAULT_REPEAT_KEY,
+      itemGroupRepeatKey:
+        nextCell?.itemGroupRepeatKey ??
+        prevCell?.itemGroupRepeatKey ??
+        DEFAULT_REPEAT_KEY,
       variableName: fieldMeta?.field.variableName || fieldId,
       fieldLabel: fieldMeta?.field.label || fieldId,
       previousValue: prevVal,
@@ -884,6 +899,8 @@ export function stageEdcClinicalImport(
     const nextVer = Boolean(nextSdvMap[cellKey]?.verified);
     if (prevVer === nextVer) continue;
     const cell = incomingCellMap.get(cellKey) || currentCellMap.get(cellKey);
+    const { formRepeatKey, itemGroupRepeatKey } =
+      splitSimulationCellKeyRepeat(cellKey);
     const fieldMeta = cell
       ? targetLookup.fieldById.get(cell.fieldId) ||
         currentLookup.fieldById.get(cell.fieldId)
@@ -894,6 +911,8 @@ export function stageEdcClinicalImport(
       : undefined;
     sdvDiffs.push({
       cellKey,
+      formRepeatKey,
+      itemGroupRepeatKey,
       subjectId: cell?.subjectId || "",
       visitId: cell?.visitId || "",
       visitName: visit?.name || cell?.visitId || "",
@@ -1046,6 +1065,12 @@ export function commitStagedEdcImport(
       formId: diff.formId,
       fieldId: diff.fieldId,
       fieldName: diff.variableName,
+      ...(diff.formRepeatKey !== DEFAULT_REPEAT_KEY
+        ? { formRepeatKey: diff.formRepeatKey }
+        : {}),
+      ...(diff.itemGroupRepeatKey !== DEFAULT_REPEAT_KEY
+        ? { itemGroupRepeatKey: diff.itemGroupRepeatKey }
+        : {}),
       previousValue: diff.previousValue,
       newValue: diff.newValue,
       changedBy: actorName,

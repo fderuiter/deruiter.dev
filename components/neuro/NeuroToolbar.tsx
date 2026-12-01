@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef } from "react";
+import React, { useRef, useState } from "react";
 import { NeuroEditLayer, ToolMode } from "@/lib/neuro/types";
 import {
   DEFAULT_ROI_INTENSITY_TOLERANCE,
@@ -100,39 +100,48 @@ export const NeuroToolbar: React.FC<NeuroToolbarProps> = ({
 }) => {
   const volumeInputRef = useRef<HTMLInputElement | null>(null);
   const overlayInputRef = useRef<HTMLInputElement | null>(null);
+  const [isIoOpen, setIsIoOpen] = useState(false);
+  const showIoDrawer =
+    isIoOpen || Boolean(uploadedFileName) || Boolean(hasOverlayMask);
 
   const tools: {
     id: ToolMode;
+    shortLabel: string;
     label: string;
     key: string;
     icon: React.ReactNode;
   }[] = [
     {
       id: "inspect",
+      shortLabel: "Inspect",
       label: "Inspect / Navigate",
       key: `${NEURO_TOOL_HOTKEYS.inspect.digit} / ${NEURO_TOOL_HOTKEYS.inspect.letter}`,
       icon: <IconPointer className="w-4 h-4" />,
     },
     {
       id: "control_point",
+      shortLabel: "Control",
       label: "Control Point (110 Intensity)",
       key: `${NEURO_TOOL_HOTKEYS.control_point.digit} / ${NEURO_TOOL_HOTKEYS.control_point.letter}`,
       icon: <IconMapPin className="w-4 h-4 text-brand-cyan" />,
     },
     {
       id: "paint",
+      shortLabel: "Paint",
       label: "Voxel Paint Brush",
       key: `${NEURO_TOOL_HOTKEYS.paint.digit} / ${NEURO_TOOL_HOTKEYS.paint.letter}`,
       icon: <IconBrush className="w-4 h-4 text-emerald-400" />,
     },
     {
       id: "erase",
+      shortLabel: "Erase",
       label: "Voxel Erase Brush",
       key: `${NEURO_TOOL_HOTKEYS.erase.digit} / ${NEURO_TOOL_HOTKEYS.erase.letter}`,
       icon: <IconEraser className="w-4 h-4 text-rose-400" />,
     },
     {
       id: "roi_select",
+      shortLabel: "ROI",
       label: "ROI Region Grow",
       key: `${NEURO_TOOL_HOTKEYS.roi_select.digit} / ${NEURO_TOOL_HOTKEYS.roi_select.letter}`,
       icon: <IconTarget className="w-4 h-4 text-purple-400" />,
@@ -153,10 +162,10 @@ export const NeuroToolbar: React.FC<NeuroToolbarProps> = ({
   ];
 
   return (
-    <div className="flex flex-col gap-2.5 bg-zinc-900/80 backdrop-blur-md border border-zinc-800/80 p-2.5 rounded-2xl">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="flex flex-col gap-1.5 bg-zinc-900/80 backdrop-blur-md border border-zinc-800/80 p-1.5 sm:p-2 rounded-2xl">
+      <div className="flex flex-wrap items-center justify-between gap-1 sm:gap-2">
         {/* Primary Tool Palette */}
-        <div className="flex flex-wrap items-center gap-1.5 bg-zinc-950 p-1 rounded-xl border border-zinc-800">
+        <div className="flex flex-wrap items-center gap-0.5 sm:gap-1 bg-zinc-950 p-0.5 sm:p-1 rounded-xl border border-zinc-800">
           {tools.map((tool) => {
             const isActive = toolMode === tool.id;
             return (
@@ -164,7 +173,7 @@ export const NeuroToolbar: React.FC<NeuroToolbarProps> = ({
                 key={tool.id}
                 onClick={() => onToolModeChange(tool.id)}
                 tooltip={`${tool.label} [${tool.key}]`}
-                className={`flex items-center gap-2 px-3 py-2.5 min-h-[44px] rounded-lg text-xs font-mono transition-all select-none ${
+                className={`flex items-center justify-center gap-1.5 px-1.5 sm:px-2.5 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-mono transition-all select-none ${
                   isActive
                     ? "bg-zinc-800 text-white font-bold border border-zinc-700 shadow-sm"
                     : "text-zinc-400 hover:text-white hover:bg-zinc-900"
@@ -174,9 +183,9 @@ export const NeuroToolbar: React.FC<NeuroToolbarProps> = ({
                 {/* Below sm the word is visually hidden but still names the
                     button, so the name matches the visible text at every width. */}
                 <span className="sr-only sm:not-sr-only sm:inline">
-                  {tool.label.split(" ")[0]}
+                  {tool.shortLabel}
                 </span>
-                <span className="text-[10px] text-zinc-400 hidden lg:inline">
+                <span className="text-[10px] text-zinc-400 hidden 2xl:inline">
                   [{tool.key}]
                 </span>
               </TooltipButton>
@@ -186,13 +195,13 @@ export const NeuroToolbar: React.FC<NeuroToolbarProps> = ({
 
         {/* Per-Stroke Undo / Redo Controls */}
         {(onUndo || onRedo) && (
-          <div className="flex items-center gap-1 bg-zinc-950 p-1 rounded-xl border border-zinc-800">
+          <div className="flex items-center gap-0.5 bg-zinc-950 p-0.5 sm:p-1 rounded-xl border border-zinc-800">
             <TooltipButton
               onClick={() => onUndo?.()}
               disabled={!canUndo}
               tooltip="Undo stroke [Ctrl+Z / Cmd+Z]"
               aria-label="Undo stroke"
-              className="p-2.5 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-900 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+              className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-900 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
             >
               <IconArrowBackUp className="w-4 h-4" />
             </TooltipButton>
@@ -201,7 +210,7 @@ export const NeuroToolbar: React.FC<NeuroToolbarProps> = ({
               disabled={!canRedo}
               tooltip="Redo stroke [Ctrl+Shift+Z / Ctrl+Y]"
               aria-label="Redo stroke"
-              className="p-2.5 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-900 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+              className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-900 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
             >
               <IconArrowForwardUp className="w-4 h-4" />
             </TooltipButton>
@@ -210,15 +219,17 @@ export const NeuroToolbar: React.FC<NeuroToolbarProps> = ({
 
         {/* Brush Radius & Target Layer Controls (when Paint or Erase active) */}
         {(toolMode === "paint" || toolMode === "erase") && (
-          <div className="flex flex-wrap items-center gap-2 bg-zinc-950 px-3 py-1.5 rounded-xl border border-zinc-800 text-xs font-mono">
-            <span className="text-zinc-400">BRUSH RADIUS:</span>
-            <div className="flex gap-1">
+          <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 bg-zinc-950 px-1.5 sm:px-2.5 py-0.5 sm:py-1 rounded-xl border border-zinc-800 text-xs font-mono">
+            <span className="hidden lg:inline text-zinc-400">
+              BRUSH RADIUS:
+            </span>
+            <div className="flex gap-0.5 sm:gap-1">
               {[1, 2, 3, 4].map((r) => (
                 <button
                   key={r}
                   onClick={() => onBrushRadiusChange(r)}
                   aria-label={`Brush radius ${r}`}
-                  className={`min-h-[44px] min-w-[44px] px-2 rounded-md font-bold text-xs flex items-center justify-center transition-all ${
+                  className={`min-h-[44px] min-w-[44px] px-1.5 rounded-md font-bold text-xs flex items-center justify-center transition-all ${
                     brushRadius === r
                       ? "bg-brand-cyan text-zinc-950 shadow-sm"
                       : "text-zinc-400 hover:text-white hover:bg-zinc-800"
@@ -231,15 +242,15 @@ export const NeuroToolbar: React.FC<NeuroToolbarProps> = ({
             {onActiveLayerChange && (
               <>
                 <span className="text-zinc-700">|</span>
-                <span className="text-zinc-400">LAYER:</span>
-                <div className="flex gap-1">
+                <span className="hidden lg:inline text-zinc-400">LAYER:</span>
+                <div className="flex gap-0.5 sm:gap-1">
                   {availableLayers.map((layer) => (
                     <button
                       key={layer.id}
                       type="button"
                       onClick={() => onActiveLayerChange(layer.id)}
                       aria-label={`Edit ${layer.label} layer`}
-                      className={`min-h-[44px] px-2.5 rounded-md font-bold text-xs transition-all ${
+                      className={`min-h-[44px] min-w-[44px] px-1.5 sm:px-2 rounded-md font-bold text-xs transition-all ${
                         activeLayer === layer.id
                           ? "bg-emerald-500/20 border border-emerald-500/40 text-emerald-300"
                           : "text-zinc-400 hover:text-white hover:bg-zinc-800"
@@ -258,7 +269,7 @@ export const NeuroToolbar: React.FC<NeuroToolbarProps> = ({
         {toolMode === "roi_select" && (
           <div
             data-testid="neuro-roi-toolbar-prompt"
-            className="flex flex-wrap items-center gap-2 min-w-0 bg-zinc-950 px-3 py-2 min-h-[44px] rounded-xl border border-zinc-800 text-xs font-mono"
+            className="flex flex-wrap items-center gap-2 min-w-0 bg-zinc-950 px-3 py-1.5 min-h-[44px] rounded-xl border border-zinc-800 text-xs font-mono"
           >
             <span className="text-zinc-400">ROI TOLERANCE:</span>
             <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-bold tabular-nums">
@@ -270,8 +281,12 @@ export const NeuroToolbar: React.FC<NeuroToolbarProps> = ({
           </div>
         )}
 
-        {/* Surface Contour Overlays */}
-        <div className="flex flex-wrap items-center gap-1.5 max-w-full min-w-0 bg-zinc-950 p-1 rounded-xl border border-zinc-800 text-xs font-mono">
+        {/* Surface Contour Overlays (Always visible on >= md, toggled via Files & Overlays on < md) */}
+        <div
+          className={`${
+            showIoDrawer ? "flex" : "hidden md:flex"
+          } flex-wrap items-center gap-1.5 max-w-full min-w-0 bg-zinc-950 p-1 rounded-xl border border-zinc-800 text-xs font-mono`}
+        >
           <button
             onClick={onTogglePialContour}
             className={`flex items-center gap-1.5 px-2.5 py-2 min-h-[44px] rounded-lg transition-all ${
@@ -349,17 +364,22 @@ export const NeuroToolbar: React.FC<NeuroToolbarProps> = ({
         </div>
 
         {/* Pipeline Action Trigger & Reset */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <TooltipButton
             onClick={onRunRecon}
             disabled={isProcessing}
             tooltip={`Run FreeSurfer recon-all pipeline [${NEURO_RUN_RECON_KEY}]`}
-            className="flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] bg-brand-cyan hover:bg-brand-cyan/90 text-zinc-950 font-mono font-bold text-xs rounded-xl shadow-lg shadow-brand-cyan/15 transition-all disabled:opacity-50"
+            className="flex items-center gap-1.5 px-3 py-2 min-h-[44px] bg-brand-cyan hover:bg-brand-cyan/90 text-zinc-950 font-mono font-bold text-xs rounded-xl shadow-lg shadow-brand-cyan/15 transition-all disabled:opacity-50"
           >
             <IconPlayerPlay
               className={`w-4 h-4 ${isProcessing ? "animate-spin" : ""}`}
             />
-            <span>{isProcessing ? "RECON RUNNING..." : "RUN RECON-ALL"}</span>
+            <span className="sr-only sm:not-sr-only sm:inline">
+              {isProcessing ? "RECON RUNNING..." : "RUN RECON-ALL"}
+            </span>
+            <span aria-hidden="true" className="sm:hidden">
+              {isProcessing ? "RECON..." : "RECON"}
+            </span>
             <span className="text-[10px] opacity-75 font-mono hidden md:inline">
               [{NEURO_RUN_RECON_KEY}]
             </span>
@@ -369,7 +389,7 @@ export const NeuroToolbar: React.FC<NeuroToolbarProps> = ({
             onClick={onReset}
             tooltip="Reset this case: clears its edits and control points (other cases keep their drafts). Undo is offered afterward."
             aria-label="Reset workspace"
-            className="p-2.5 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-zinc-950 border border-zinc-800 text-zinc-400 hover:text-white hover:bg-zinc-900 transition-all"
+            className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-zinc-950 border border-zinc-800 text-zinc-400 hover:text-white hover:bg-zinc-900 transition-all"
           >
             <IconRotateClockwise2 className="w-4 h-4" />
           </TooltipButton>
@@ -379,20 +399,37 @@ export const NeuroToolbar: React.FC<NeuroToolbarProps> = ({
             tooltip="Open FreeSurfer Field Manual & Defect Guide [M]"
             aria-label="Open Field Manual, M"
             aria-keyshortcuts="M"
-            className="flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-xl bg-zinc-950 border border-zinc-800 text-brand-cyan hover:bg-zinc-900 text-xs font-mono font-bold transition-all"
+            className="flex items-center justify-center gap-1.5 px-2.5 py-2 min-h-[44px] min-w-[44px] rounded-xl bg-zinc-950 border border-zinc-800 text-brand-cyan hover:bg-zinc-900 text-xs font-mono font-bold transition-all"
           >
             <IconBook className="w-4 h-4" />
             <span className="hidden sm:inline">FIELD MANUAL</span>{" "}
-            <span className="text-[10px] text-zinc-400 font-mono hidden lg:inline">
+            <span className="text-[10px] text-zinc-400 font-mono hidden xl:inline">
               [M]
             </span>
           </TooltipButton>
+
+          {showNativeIoBar && (
+            <button
+              type="button"
+              aria-expanded={showIoDrawer}
+              onClick={() => setIsIoOpen((prev) => !prev)}
+              className="flex items-center justify-center gap-1.5 px-2.5 py-2 min-h-[44px] min-w-[44px] rounded-xl bg-zinc-950 border border-zinc-800 text-zinc-300 hover:text-white text-xs font-mono font-bold transition-all"
+            >
+              <IconDatabase className="w-4 h-4 text-brand-cyan" />
+              <span className="hidden sm:inline">Files &amp; Cache</span>
+              <span className="sm:hidden">I/O</span>
+            </button>
+          )}
         </div>
       </div>
 
       {/* Native NIfTI / MGZ I/O & Local Persistence Bar */}
       {showNativeIoBar && (
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-800/80 text-xs font-mono">
+        <div
+          className={`${
+            showIoDrawer ? "flex" : "hidden"
+          } flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-800/80 text-xs font-mono`}
+        >
           <div className="flex flex-wrap items-center gap-2">
             {onUploadVolumeFile && (
               <>

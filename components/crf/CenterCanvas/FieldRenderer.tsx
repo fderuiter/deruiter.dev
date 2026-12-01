@@ -14,6 +14,7 @@ import {
   IconArrowUp,
   IconArrowDown,
   IconDots,
+  IconTable,
 } from "@tabler/icons-react";
 import { CRFField, CodelistDefinition } from "@/lib/crf/types";
 
@@ -622,6 +623,97 @@ export const FieldRenderer: React.FC<FieldRendererProps> = ({
             <div className="flex justify-between text-[10px] studio-fg-muted font-mono">
               <span>{field.scaleMinLabel || "0 mm"}</span>
               <span>{field.scaleMaxLabel || "100 mm"}</span>
+            </div>
+          </div>
+        )}
+
+        {field.dataType === "repeating_table" && (
+          <div
+            data-testid={`repeating-table-preview-${field.id}`}
+            className="rounded-lg border studio-border-default studio-surface-subtle overflow-hidden"
+          >
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-[11px]">
+                <thead>
+                  <tr className="studio-surface-card border-b studio-border-default">
+                    <th className="py-1.5 px-2 font-mono text-[10px] studio-fg-muted w-8 text-center border-r studio-border-default">
+                      #
+                    </th>
+                    {(field.repeatingColumns &&
+                    field.repeatingColumns.length > 0
+                      ? field.repeatingColumns
+                      : [
+                          {
+                            id: "placeholder_col",
+                            variableName: "TBL_COL",
+                            label: "Configure columns in Inspector",
+                            dataType: "text" as const,
+                            required: false,
+                            columnSpan: 12,
+                          },
+                        ]
+                    ).map((col) => (
+                      <th
+                        key={col.id}
+                        className="py-1.5 px-2.5 border-r last:border-r-0 studio-border-default"
+                      >
+                        <div className="font-semibold studio-fg-primary leading-tight">
+                          {col.label}
+                          {col.required && (
+                            <span className="studio-fg-red ml-0.5">*</span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1 mt-0.5 text-[10px] font-mono studio-fg-cyan">
+                          <span>{col.variableName}</span>
+                          {col.unit && (
+                            <span className="studio-fg-muted">
+                              ({col.unit})
+                            </span>
+                          )}
+                        </div>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y studio-divide-subtle font-mono text-[10px] studio-fg-muted">
+                  {[1, 2].map((rowNum) => (
+                    <tr key={rowNum}>
+                      <td className="py-1.5 px-2 text-center border-r studio-border-default">
+                        {rowNum}
+                      </td>
+                      {(field.repeatingColumns &&
+                      field.repeatingColumns.length > 0
+                        ? field.repeatingColumns
+                        : [{ id: "placeholder_col", dataType: "text" }]
+                      ).map((col) => (
+                        <td
+                          key={`${rowNum}_${col.id}`}
+                          className="py-1.5 px-2.5 border-r last:border-r-0 studio-border-default"
+                        >
+                          <div className="px-2 py-1 rounded studio-surface-card border studio-border-subtle truncate">
+                            {col.dataType === "number" ||
+                            col.dataType === "integer"
+                              ? "0"
+                              : col.dataType === "checkbox"
+                                ? "[ ] Flag"
+                                : `Row ${rowNum} entry...`}
+                          </div>
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="px-2.5 py-1.5 border-t studio-border-default studio-surface-card flex items-center justify-between text-[10px] font-mono studio-fg-muted">
+              <span className="inline-flex items-center gap-1">
+                <IconTable className="w-3 h-3 studio-fg-cyan" />
+                <span>
+                  ItemGroupRepeatKey · {field.repeatingColumns?.length || 0}{" "}
+                  columns
+                </span>
+              </span>
+              <span className="studio-fg-cyan font-semibold">+ Add Row</span>
             </div>
           </div>
         )}

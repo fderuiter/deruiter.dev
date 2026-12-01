@@ -305,6 +305,7 @@ export const UniversalCrfSectionSchema = z.object({
   description: z.string().optional(),
   collapsible: z.boolean().optional(),
   isRepeating: z.boolean().optional(),
+  repeatMax: z.number().optional(),
   fields: z.array(UniversalCrfFieldSchema).default([]),
 });
 export type UniversalCrfSection = z.infer<typeof UniversalCrfSectionSchema>;
@@ -506,6 +507,8 @@ export const AuditTrailEntrySchema = z.object({
   formId: z.string().optional(),
   fieldId: z.string().optional(),
   fieldName: z.string().optional(),
+  formRepeatKey: z.string().optional(),
+  itemGroupRepeatKey: z.string().optional(),
   previousValue: z.unknown().optional(),
   newValue: z.unknown().optional(),
   userRole: z.string().optional(),
@@ -540,6 +543,8 @@ export const EDCQuerySchema = z.object({
   formId: z.string().min(1),
   visitId: z.string().min(1),
   subjectId: z.string().min(1),
+  formRepeatKey: z.string().optional(),
+  itemGroupRepeatKey: z.string().optional(),
   status: z.enum(["Open", "Answered", "Closed", "Cancelled"]),
   severity: z.enum(["info", "warning", "error"]),
   message: z.string(),
@@ -584,6 +589,9 @@ export const EdcSimulationStateSchema = z.object({
     .optional(),
   queries: z.array(EDCQuerySchema).optional(),
   availableSubjects: z.array(z.string()).optional(),
+  repeatInstances: z.record(z.string(), z.array(z.string())).optional(),
+  activeRepeatKeys: z.record(z.string(), z.string()).optional(),
+  retiredRepeatKeys: z.record(z.string(), z.array(z.string())).optional(),
 });
 export type UniversalEdcSimulationState = z.infer<
   typeof EdcSimulationStateSchema

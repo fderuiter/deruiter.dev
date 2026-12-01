@@ -10,6 +10,7 @@ import {
   StudyProtocol,
 } from "@/lib/crf/types";
 import {
+  DEFAULT_REPEAT_KEY,
   commitStagedEdcImport,
   getEdcRoleActorLabel,
   stageEdcClinicalImport,
@@ -50,6 +51,19 @@ function formatCellValue(val: string | number | boolean | null): string {
   if (val === null || val === undefined || val === "") return "— (Empty)";
   if (typeof val === "boolean") return val ? "true" : "false";
   return String(val);
+}
+
+function formatRepeatContext(
+  formRepeatKey: string,
+  itemGroupRepeatKey: string
+): string | undefined {
+  if (
+    formRepeatKey === DEFAULT_REPEAT_KEY &&
+    itemGroupRepeatKey === DEFAULT_REPEAT_KEY
+  ) {
+    return undefined;
+  }
+  return `Form repeat: ${formRepeatKey} · Item group repeat: ${itemGroupRepeatKey}`;
 }
 
 export const EdcImportReviewModal: React.FC<EdcImportReviewModalProps> = ({
@@ -395,6 +409,12 @@ export const EdcImportReviewModal: React.FC<EdcImportReviewModalProps> = ({
                     <div className="text-[10px] studio-fg-muted font-sans">
                       {diff.fieldLabel}
                     </div>
+                    <div className="text-[10px] studio-fg-muted">
+                      {formatRepeatContext(
+                        diff.formRepeatKey,
+                        diff.itemGroupRepeatKey
+                      )}
+                    </div>
                   </td>
                   <td className="p-2.5 align-top studio-fg-red line-through">
                     {formatCellValue(diff.previousValue)}
@@ -481,6 +501,12 @@ export const EdcImportReviewModal: React.FC<EdcImportReviewModalProps> = ({
                   </td>
                   <td className="p-2.5 align-top font-bold studio-fg-primary">
                     [{sdv.formDomain}] SDV ({sdv.variableName})
+                    <div className="text-[10px] studio-fg-muted">
+                      {formatRepeatContext(
+                        sdv.formRepeatKey,
+                        sdv.itemGroupRepeatKey
+                      )}
+                    </div>
                   </td>
                   <td className="p-2.5 align-top studio-fg-muted">
                     {sdv.previousVerified ? "SDV Verified" : "Unverified"}

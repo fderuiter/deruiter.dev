@@ -8,6 +8,7 @@ import { ONCOLOGY_RECIST_PRESET } from "@/lib/crf/presets";
 import {
   MAX_EDC_IMPORT_FILE_SIZE_BYTES,
   StudyProtocolEngine,
+  buildSimulationCellKey,
   commitStagedEdcImport,
   detectClinicalCsvKind,
   exportSimulationSnapshotCsv,
@@ -31,6 +32,7 @@ import {
 import { LiveEdcSimulator } from "@/components/crf/Modes/LiveEdcSimulator";
 import { ExportImportModal } from "@/components/crf/Modes/ExportImportModal";
 import { EdcManualQueryModal } from "@/components/crf/Modes/EdcManualQueryModal";
+import { EdcImportReviewModal } from "@/components/crf/Modes/EdcImportReviewModal";
 import * as downloadModule from "@/lib/download";
 
 vi.mock("@/hooks/useTelemetry", () => ({
@@ -80,6 +82,117 @@ describe("Staged EDC Clinical Imports, Snapshot CSV, Statistical Fallbacks & Acc
     container.remove();
     vi.restoreAllMocks();
   });
+
+  it.each(["subjects", "snapshot"] as const)(
+    "reviews and commits distinct repeat rows for the same item in a %s CSV",
+    (kind) => {
+      const preset = ONCOLOGY_RECIST_PRESET;
+      const visit = preset.visits[0]!;
+      const dm = preset.forms.find((form) => form.domain === "DM")!;
+      const section = dm.sections.find((group) =>
+        group.fields.some((field) => field.variableName === "BRTHYR")
+      )!;
+      const field = section.fields.find(
+        (item) => item.variableName === "BRTHYR"
+      )!;
+      const subjectId = "001-101";
+      const study: StudyProtocol = {
+        ...preset,
+        forms: preset.forms.map((form) =>
+          form.id === dm.id
+            ? {
+                ...form,
+                isLogForm: true,
+                sections: form.sections.map((group) =>
+                  group.id === section.id
+                    ? { ...group, isRepeating: true }
+                    : group
+                ),
+              }
+            : form
+        ),
+      };
+      const firstKey = buildSimulationCellKey(
+        subjectId,
+        visit.id,
+        field.id,
+        "2",
+        "3"
+      );
+      const secondKey = buildSimulationCellKey(
+        subjectId,
+        visit.id,
+        field.id,
+        "2",
+        "4"
+      );
+      const currentSimulationState = { availableSubjects: [subjectId] };
+      const toExport = {
+        ...study,
+        simulationState: {
+          ...currentSimulationState,
+          formValues: { [firstKey]: 1984, [secondKey]: 1989 },
+        },
+      };
+      const csv =
+        kind === "subjects"
+          ? exportSimulationSubjectsCsv(toExport)
+          : exportSimulationSnapshotCsv(toExport);
+      const payload = parseEdcImportPayload(csv, "repeat-rows.csv", study);
+      expect(payload.sourceFormat).toBe(kind);
+      const role = "Site Coordinator";
+      const plan = stageEdcClinicalImport({
+        study,
+        currentSimulationState,
+        payload,
+        role,
+      });
+      expect(plan.fieldDiffs.map(({ key }) => key)).toEqual([
+        firstKey,
+        secondKey,
+      ]);
+      const { appendedAuditEntries, simulationState } = commitStagedEdcImport({
+        plan,
+        role,
+        reasonForChange: "Import independently captured repeat rows",
+        confirmUnlock: false,
+        timestamp: "2026-11-30T12:00:00Z",
+      });
+      expect(simulationState.formValues).toMatchObject({
+        [firstKey]: 1984,
+        [secondKey]: 1989,
+      });
+      expect(appendedAuditEntries).toMatchObject([
+        { fieldId: field.id, formRepeatKey: "2", itemGroupRepeatKey: "3" },
+        { fieldId: field.id, formRepeatKey: "2", itemGroupRepeatKey: "4" },
+      ]);
+
+      root = createRoot(container);
+      act(() => {
+        root.render(
+          <EdcImportReviewModal
+            study={study}
+            currentSimulationState={currentSimulationState}
+            payload={payload}
+            currentRole={role}
+            onClose={vi.fn()}
+            onCommit={vi.fn()}
+          />
+        );
+      });
+      const rows = [...container.querySelectorAll("tbody tr")].map(
+        (row) => row.textContent
+      );
+      expect(rows).toEqual([
+        expect.stringMatching(
+          /BRTHYR.*Form repeat: 2 · Item group repeat: 3.*1984/
+        ),
+        expect.stringMatching(
+          /BRTHYR.*Form repeat: 2 · Item group repeat: 4.*1989/
+        ),
+      ]);
+    }
+  );
 
   it("enforces role permissions, PI lock revocation confirmation, and per-field + FORM_UNLOCK audit entries during staging", () => {
     const baseStudy = ONCOLOGY_RECIST_PRESET;

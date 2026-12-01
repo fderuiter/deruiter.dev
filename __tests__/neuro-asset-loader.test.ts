@@ -2,7 +2,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import * as THREE from "three";
-import { loadExternalBrainMesh } from "@/lib/neuro/asset-loader";
+import {
+  hasCachedExternalBrainBuffers,
+  loadExternalBrainBuffers,
+  loadExternalBrainMesh,
+} from "@/lib/neuro/asset-loader";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
@@ -167,5 +171,22 @@ describe("NeuroRecon 3D Asset Loader (loadExternalBrainMesh)", () => {
     );
     expect(result).toBeInstanceOf(THREE.Group);
     expect(Number.isFinite(result.scale.x)).toBe(true);
+  });
+
+  it("reports rawBufferCache hits via hasCachedExternalBrainBuffers so Brain3DViewer skips procedural worker fallbacks", async () => {
+    const url = "/models/cache-probe-brain.glb";
+    expect(hasCachedExternalBrainBuffers(url, "pial", "both")).toBe(false);
+
+    const mockScene = new THREE.Group();
+    mockScene.add(new THREE.Mesh(new THREE.SphereGeometry(8)));
+    vi.mocked(GLTFLoader).mockImplementation(function (this: any) {
+      this.load = (_u: string, onLoad: (res: { scene: THREE.Group }) => void) =>
+        onLoad({ scene: mockScene });
+    } as any);
+
+    const buffers = await loadExternalBrainBuffers(url, "pial", "both");
+    expect(buffers.length).toBeGreaterThan(0);
+    expect(hasCachedExternalBrainBuffers(url, "pial", "both")).toBe(true);
+    expect(hasCachedExternalBrainBuffers(url, "white", "both")).toBe(false);
   });
 });

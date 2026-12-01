@@ -22,6 +22,7 @@ import {
 interface MultiPlanarSliceViewerProps {
   volume: SyntheticVolume;
   crosshair: VoxelCoord;
+  targetPlane?: SlicePlane;
   toolMode: ToolMode;
   brushRadius: number;
   activeLayer?: NeuroEditLayer;
@@ -120,6 +121,13 @@ function SliceCanvas({
         interaction.drag(plane, e.currentTarget, touch.clientX, touch.clientY);
       }}
       onTouchEnd={interaction.release}
+      onKeyDown={(e) => {
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        if (interaction.stepKey(plane, e.key)) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
       onWheel={(e) => {
         e.preventDefault();
         interaction.scroll(plane, e.deltaY);
@@ -133,6 +141,7 @@ function SliceCanvas({
 export const MultiPlanarSliceViewer: React.FC<MultiPlanarSliceViewerProps> = ({
   volume,
   crosshair,
+  targetPlane,
   toolMode,
   brushRadius,
   activeLayer = "brainmask",
@@ -150,7 +159,14 @@ export const MultiPlanarSliceViewer: React.FC<MultiPlanarSliceViewerProps> = ({
   onCommitStroke,
   onSelectROISeed,
 }) => {
-  const [activePlane, setActivePlane] = useState<SlicePlane>("coronal");
+  const [manualPlane, setManualPlane] = useState<{
+    forTarget: SlicePlane | undefined;
+    plane: SlicePlane;
+  } | null>(null);
+  const activePlane: SlicePlane =
+    manualPlane && manualPlane.forTarget === targetPlane
+      ? manualPlane.plane
+      : (targetPlane ?? "coronal");
   const [viewLayout, setViewLayout] = useState<"focused" | "multi">("multi");
 
   const maxIndexForAxis = (axis: "x" | "y" | "z") =>
@@ -380,7 +396,9 @@ export const MultiPlanarSliceViewer: React.FC<MultiPlanarSliceViewerProps> = ({
               {PLANE_ORDER.map((p) => (
                 <button
                   key={p}
-                  onClick={() => setActivePlane(p)}
+                  onClick={() =>
+                    setManualPlane({ forTarget: targetPlane, plane: p })
+                  }
                   className={`px-3 py-1 pointer-coarse:min-h-11 rounded-lg text-xs font-mono uppercase font-bold transition-all ${
                     activePlane === p
                       ? "bg-brand-cyan text-zinc-950"
@@ -399,6 +417,14 @@ export const MultiPlanarSliceViewer: React.FC<MultiPlanarSliceViewerProps> = ({
           </div>
 
           <div className="flex-1 flex items-center justify-center relative overflow-hidden rounded-lg bg-black max-h-[480px]">
+            {PLANES[activePlane].compass.map((badge, i) => (
+              <span
+                key={COMPASS_POSITIONS[i]}
+                className={`absolute ${COMPASS_POSITIONS[i]} text-[10px] font-mono font-bold text-zinc-400 bg-zinc-950/80 px-1 rounded pointer-events-none z-10`}
+              >
+                {badge}
+              </span>
+            ))}
             <SliceCanvas
               key={activePlane}
               plane={activePlane}
@@ -408,6 +434,21 @@ export const MultiPlanarSliceViewer: React.FC<MultiPlanarSliceViewerProps> = ({
               interaction={interaction}
             />
           </div>
+          <input
+            type="range"
+            min="0"
+            max={maxIndexForAxis(PLANES[activePlane].axis)}
+            value={crosshair[PLANES[activePlane].axis]}
+            aria-label={`${PLANES[activePlane].title} slice`}
+            aria-valuetext={`${PLANES[activePlane].title} slice ${PLANES[activePlane].axis.toUpperCase()} = ${crosshair[PLANES[activePlane].axis]}`}
+            onChange={(e) =>
+              onCrosshairChange({
+                ...crosshair,
+                [PLANES[activePlane].axis]: parseInt(e.target.value, 10),
+              })
+            }
+            className="w-full mt-2 accent-brand-cyan h-11 bg-transparent rounded-lg cursor-pointer"
+          />
         </div>
       )}
     </div>

@@ -13,6 +13,7 @@ import {
   IconCopy,
   IconFileSpreadsheet,
   IconBookmark,
+  IconRepeat,
 } from "@tabler/icons-react";
 import {
   CRFForm,
@@ -21,6 +22,7 @@ import {
   DeviceViewport,
   StudioMode,
 } from "@/lib/crf/types";
+import { createDefaultRepeatingColumns } from "@/lib/crf";
 import { FieldRenderer } from "./FieldRenderer";
 import { ViewportSwitcher } from "./ViewportSwitcher";
 import { generateId } from "@/lib/utils";
@@ -284,6 +286,16 @@ export const FormCanvas: React.FC<FormCanvasProps> = ({
           customOptions: defaultField.customOptions
             ? defaultField.customOptions.map((o) => ({ ...o }))
             : undefined,
+          repeatingColumns:
+            widgetType === "repeating_table"
+              ? (
+                  (defaultField as Partial<CRFField>).repeatingColumns ||
+                  createDefaultRepeatingColumns()
+                ).map((col) => ({
+                  ...col,
+                  id: generateId("f_col"),
+                }))
+              : undefined,
           calculationFormula: defaultField.calculationFormula,
           scaleMinLabel: defaultField.scaleMinLabel,
           scaleMaxLabel: defaultField.scaleMaxLabel,
@@ -610,6 +622,12 @@ export const FormCanvas: React.FC<FormCanvasProps> = ({
                       <h2 className="text-xs sm:text-sm font-bold studio-fg-primary font-mono truncate">
                         {section.title}
                       </h2>
+                      {section.isRepeating && (
+                        <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold studio-accent-cyan border shrink-0">
+                          REPEATING
+                          {section.repeatMax ? ` (≤${section.repeatMax})` : ""}
+                        </span>
+                      )}
                       <TooltipButton
                         onClick={(e) => {
                           e.stopPropagation();
@@ -656,6 +674,32 @@ export const FormCanvas: React.FC<FormCanvasProps> = ({
                       {section.fields.length}{" "}
                       {section.fields.length === 1 ? "field" : "fields"}
                     </span>
+                    <TooltipButton
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const updatedSections = form.sections.map((s) =>
+                          s.id === section.id
+                            ? { ...s, isRepeating: !s.isRepeating }
+                            : s
+                        );
+                        onUpdateFormMeta({ sections: updatedSections });
+                      }}
+                      className={`inline-flex items-center justify-center gap-1 px-2 min-h-12 min-w-12 rounded-lg text-[10px] font-mono border transition-colors ml-1 ${
+                        section.isRepeating
+                          ? "studio-accent-cyan font-bold"
+                          : "studio-surface-subtle studio-fg-muted studio-hover-fg-cyan studio-border-default"
+                      }`}
+                      tooltip={
+                        section.isRepeating
+                          ? "Disable Repeating Section (ItemGroupRepeatKey)"
+                          : "Enable Repeating Section (ItemGroupRepeatKey)"
+                      }
+                      aria-label={`Repeat rows for ${section.title}`}
+                      aria-pressed={!!section.isRepeating}
+                    >
+                      <IconRepeat className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">Repeat</span>
+                    </TooltipButton>
                     <TooltipButton
                       onClick={(e) => {
                         e.stopPropagation();

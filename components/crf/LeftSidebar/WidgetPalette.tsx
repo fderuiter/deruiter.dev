@@ -12,8 +12,10 @@ import {
   IconMathFunction,
   IconWriting,
   IconPlus,
+  IconTable,
 } from "@tabler/icons-react";
 import { ClinicalDataType, CRFField } from "@/lib/crf/types";
+import { createDefaultRepeatingColumns } from "@/lib/crf";
 import { generateId } from "@/lib/utils";
 
 interface WidgetItem {
@@ -224,6 +226,19 @@ const WIDGETS: WidgetItem[] = [
     },
   },
   {
+    type: "repeating_table",
+    label: "Repeating Table (Inline Grid)",
+    category: "clinical",
+    icon: <IconTable className="w-4 h-4 studio-fg-cyan" />,
+    defaultField: {
+      label: "Repeating Observation Table",
+      variableName: "REP_TBL",
+      columnSpan: 12,
+      required: false,
+      repeatingColumns: createDefaultRepeatingColumns(),
+    },
+  },
+  {
     type: "signature",
     label: "21 CFR Part 11 Electronic Signature",
     category: "clinical",
@@ -270,6 +285,16 @@ export const WidgetPalette: React.FC<WidgetPaletteProps> = ({ onAddField }) => {
       customOptions: widget.defaultField.customOptions
         ? widget.defaultField.customOptions.map((o) => ({ ...o }))
         : undefined,
+      repeatingColumns:
+        widget.type === "repeating_table"
+          ? (
+              widget.defaultField.repeatingColumns ||
+              createDefaultRepeatingColumns()
+            ).map((col) => ({
+              ...col,
+              id: generateId("f_col"),
+            }))
+          : undefined,
       calculationFormula: widget.defaultField.calculationFormula,
       scaleMinLabel: widget.defaultField.scaleMinLabel,
       scaleMaxLabel: widget.defaultField.scaleMaxLabel,

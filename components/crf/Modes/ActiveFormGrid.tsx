@@ -9,6 +9,7 @@ import {
   ClinicalDataType,
   StudyProtocolEngine,
   StudyReviewActor,
+  createDefaultRepeatingColumns,
   validateCdashVariableName,
 } from "@/lib/crf";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
@@ -379,16 +380,32 @@ export const ActiveFormGrid: React.FC<ActiveFormGridProps> = ({
         }
       }
     } else if (col.key === "dataType") {
+      const nextDataType = trimmed as ClinicalDataType;
+      const needsDefaultCols =
+        nextDataType === "repeating_table" &&
+        (!row.field.repeatingColumns ||
+          row.field.repeatingColumns.length === 0);
+      const usedVars = rows.flatMap((r) => [
+        r.field.variableName,
+        ...(r.field.repeatingColumns || []).map((c) => c.variableName),
+      ]);
+      const typeUpdates: Partial<CRFField> = needsDefaultCols
+        ? {
+            dataType: nextDataType,
+            columnSpan: 12,
+            repeatingColumns: createDefaultRepeatingColumns(usedVars),
+          }
+        : { dataType: nextDataType };
       const editRes = StudyProtocolEngine.updateField(
         study,
         form.id,
         row.field.id,
-        { dataType: trimmed as ClinicalDataType }
+        typeUpdates
       );
       if (!editRes.error && editRes.study) {
         onUpdateStudy(editRes.study);
       } else {
-        onUpdateField(row.field.id, { dataType: trimmed as ClinicalDataType });
+        onUpdateField(row.field.id, typeUpdates);
       }
     } else if (col.key === "sectionId") {
       if (trimmed && trimmed !== row.sectionId) {
@@ -1055,12 +1072,18 @@ export const ActiveFormGrid: React.FC<ActiveFormGridProps> = ({
                             {cellVal === "true" ? "Required" : "Optional"}
                           </span>
                         ) : col.key === "codelistId" ? (
-                          <span className="studio-fg-muted italic text-[11px]">
-                            {col.options?.find((o) => o.value === cellVal)
-                              ?.label ||
-                              cellVal ||
-                              "—"}
-                          </span>
+                          row.field.dataType === "repeating_table" ? (
+                            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded studio-accent-cyan border">
+                              {row.field.repeatingColumns?.length || 0} columns
+                            </span>
+                          ) : (
+                            <span className="studio-fg-muted italic text-[11px]">
+                              {col.options?.find((o) => o.value === cellVal)
+                                ?.label ||
+                                cellVal ||
+                                "—"}
+                            </span>
+                          )
                         ) : col.key === "dataType" ? (
                           <span className="studio-fg-secondary text-[11px] px-1.5 py-0.5 studio-surface-card rounded border studio-border-default">
                             {cellVal}

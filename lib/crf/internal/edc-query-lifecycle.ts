@@ -10,6 +10,7 @@ import {
   StudyProtocol,
 } from "../types";
 import { generateEngineId } from "./precision-date";
+import { DEFAULT_REPEAT_KEY, normalizeRepeatKey } from "./repeat-keys";
 
 /**
  * Maps an EDC simulation role to its representative actor label.
@@ -41,9 +42,15 @@ function resolveFieldDisplayName(
   if (study) {
     const form = study.forms.find((f) => f.id === formId);
     for (const sec of form?.sections || []) {
-      const field = sec.fields.find((f) => f.id === fieldId);
-      if (field) {
-        return field.variableName || field.label || fieldId;
+      for (const field of sec.fields) {
+        if (field.id === fieldId) {
+          return field.variableName || field.label || fieldId;
+        }
+        for (const col of field.repeatingColumns || []) {
+          if (col.id === fieldId) {
+            return col.variableName || col.label || fieldId;
+          }
+        }
       }
     }
   }
@@ -62,6 +69,8 @@ function buildQueryAuditEntry(params: {
   formId: string;
   fieldId: string;
   fieldName: string;
+  formRepeatKey?: string;
+  itemGroupRepeatKey?: string;
   previousValue: string | null;
   newValue: string;
   changedBy: string;
@@ -77,6 +86,13 @@ function buildQueryAuditEntry(params: {
     formId: params.formId,
     fieldId: params.fieldId,
     fieldName: params.fieldName,
+    ...(params.formRepeatKey && params.formRepeatKey !== DEFAULT_REPEAT_KEY
+      ? { formRepeatKey: params.formRepeatKey }
+      : {}),
+    ...(params.itemGroupRepeatKey &&
+    params.itemGroupRepeatKey !== DEFAULT_REPEAT_KEY
+      ? { itemGroupRepeatKey: params.itemGroupRepeatKey }
+      : {}),
     targetId: params.queryId,
     targetType: "query",
     actionType: params.actionType,
@@ -114,6 +130,15 @@ export function raiseSimulationQuery(
   );
   const actor = input.actor.trim() || getEdcRoleActorLabel(input.userRole);
 
+  const formRepeatKey =
+    input.formRepeatKey !== undefined
+      ? normalizeRepeatKey(input.formRepeatKey)
+      : undefined;
+  const itemGroupRepeatKey =
+    input.itemGroupRepeatKey !== undefined
+      ? normalizeRepeatKey(input.itemGroupRepeatKey)
+      : undefined;
+
   const newQuery: EDCQuery = {
     id: queryId,
     subjectId: input.subjectId,
@@ -121,6 +146,12 @@ export function raiseSimulationQuery(
     formId: input.formId,
     fieldId: input.fieldId,
     fieldName,
+    ...(formRepeatKey && formRepeatKey !== DEFAULT_REPEAT_KEY
+      ? { formRepeatKey }
+      : {}),
+    ...(itemGroupRepeatKey && itemGroupRepeatKey !== DEFAULT_REPEAT_KEY
+      ? { itemGroupRepeatKey }
+      : {}),
     ...(input.ruleId ? { ruleId: input.ruleId } : {}),
     severity: input.severity || "warning",
     message,
@@ -136,6 +167,8 @@ export function raiseSimulationQuery(
     formId: input.formId,
     fieldId: input.fieldId,
     fieldName,
+    formRepeatKey,
+    itemGroupRepeatKey,
     previousValue: null,
     newValue: "Open",
     changedBy: actor,
@@ -198,6 +231,8 @@ export function answerSimulationQuery(
     formId: target.formId,
     fieldId: target.fieldId,
     fieldName: target.fieldName,
+    formRepeatKey: target.formRepeatKey,
+    itemGroupRepeatKey: target.itemGroupRepeatKey,
     previousValue: previousStatus,
     newValue: "Answered",
     changedBy: actor,
@@ -251,6 +286,8 @@ export function closeSimulationQuery(
     formId: target.formId,
     fieldId: target.fieldId,
     fieldName: target.fieldName,
+    formRepeatKey: target.formRepeatKey,
+    itemGroupRepeatKey: target.itemGroupRepeatKey,
     previousValue: previousStatus,
     newValue: "Closed",
     changedBy: actor,
@@ -303,6 +340,8 @@ export function cancelSimulationQuery(
     formId: target.formId,
     fieldId: target.fieldId,
     fieldName: target.fieldName,
+    formRepeatKey: target.formRepeatKey,
+    itemGroupRepeatKey: target.itemGroupRepeatKey,
     previousValue: previousStatus,
     newValue: "Cancelled",
     changedBy: actor,
@@ -355,6 +394,8 @@ export function reopenSimulationQuery(
     formId: target.formId,
     fieldId: target.fieldId,
     fieldName: target.fieldName,
+    formRepeatKey: target.formRepeatKey,
+    itemGroupRepeatKey: target.itemGroupRepeatKey,
     previousValue: previousStatus,
     newValue: "Open",
     changedBy: actor,

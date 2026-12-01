@@ -50,6 +50,7 @@ import {
   requestVolumeQAScanAsync,
   revertVoxelEditsOnVolume,
   saveNeuroWorkspaceState,
+  SCENARIO_LIST,
   serializeVolumeForStorage,
   stepRedoStrokeHistory,
   stepUndoStrokeHistory,
@@ -153,12 +154,15 @@ import { useTelemetry } from "@/hooks/useTelemetry";
 import { useStudioHashParams } from "@/hooks/useStudioHashParams";
 import { useHotkeys } from "@/hooks/useHotkeys";
 import {
+  IconActivity,
   IconBrain,
   IconCheck,
+  IconChevronDown,
   IconInfoCircle,
   Icon3dCubeSphere,
   IconLayersSubtract,
   IconLink,
+  IconTerminal2,
   IconX,
   IconCompass,
   IconAlertCircle,
@@ -166,22 +170,20 @@ import {
 import { TooltipButton } from "@/components/ui/Tooltip";
 
 type NeuroViewMode = "split" | "3d" | "2d";
+type NeuroMobileTab = "canvas" | "qa" | "roi" | "terminal";
 
-const HASH_SCENARIOS: readonly string[] = [
-  "dura_inclusion",
-  "wm_hypointensity",
-  "skull_strip_erosion",
-  "sandbox",
-];
 const HASH_TOOLS: readonly string[] = TOOL_MODES;
 const HASH_VIEWS: readonly string[] = ["split", "3d", "2d"];
 const HASH_DATASETS: readonly string[] = ["case_study", "mni152", "oasis"];
 
+/** Whether a raw hash or persisted value names a known studio scenario. */
+function isScenarioId(raw: string | undefined): raw is ScenarioId {
+  return Boolean(raw && (SCENARIO_LIST as readonly string[]).includes(raw));
+}
+
 /** The case a `scenario` hash value opens, or the default case when it names none. */
 function scenarioFromHash(raw: string | undefined): ScenarioId {
-  return raw && HASH_SCENARIOS.includes(raw)
-    ? (raw as ScenarioId)
-    : "dura_inclusion";
+  return isScenarioId(raw) ? raw : "dura_inclusion";
 }
 
 /** The layout a `view` hash value selects; unknown values fall back to split. */
@@ -322,11 +324,19 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
 
   const currentScenario = scenarios ? scenarios[activeScenarioId] : null;
 
-  const [crosshair, setCrosshair] = useState<VoxelCoord>({
-    x: 42,
-    y: 58,
-    z: 28,
-  });
+  const [crosshair, setCrosshair] = useState<VoxelCoord>(() =>
+    params.scenario
+      ? (getNeuroScenariosSync()[activeScenarioId]?.targetCoords ?? {
+          x: 42,
+          y: 58,
+          z: 28,
+        })
+      : {
+          x: 42,
+          y: 58,
+          z: 28,
+        }
+  );
   // View, dataset and tool are derived from the hash rather than mirrored
   // into state, so deep links, in-app changes and Back/Forward all flow
   // through useStudioHashParams, and the server snapshot keeps the first
@@ -367,11 +377,18 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
     useState<NeuroEditLayer>("brainmask");
   const [isosurfaceThreshold, setIsosurfaceThreshold] = useState<number>(65);
   const [editRevision, setEditRevision] = useState<number>(0);
+  const [meshRevision, setMeshRevision] = useState<number>(0);
   const [isDragOver, setIsDragOver] = useState(false);
   const [storageBytes, setStorageBytes] = useState<number>(0);
   const [storageBackend, setStorageBackend] =
     useState<NeuroStorageBackend | null>(null);
-  const hasHydratedStorageRef = useRef(false);
+  const [isStorageHydrated, setIsStorageHydrated] = useState<boolean>(
+    () => storageOptions === undefined && typeof indexedDB === "undefined"
+  );
+  const [mobileTab, setMobileTab] = useState<NeuroMobileTab>("canvas");
+  const [isGuideExpanded, setIsGuideExpanded] = useState(false);
+  const [isLoreExpanded, setIsLoreExpanded] = useState(false);
+  const hasHydratedStorageRef = useRef(isStorageHydrated);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const viewMode = useMemo(() => viewModeFromHash(params.view), [params.view]);
@@ -573,6 +590,7 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
       strokeHistoryRef.current = restoredHistory;
       setStrokeHistory(restoredHistory);
       setEditRevision((r) => r + 1);
+      setMeshRevision((r) => r + 1);
       setShowSuccessModal(false);
 
       setLogs((prev) => [
@@ -692,28 +710,97 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
       return;
     }
     let isMounted = true;
+    const hydrationBaselineLoad = scenarioLoadRef.current;
     loadNeuroWorkspaceState(storageOptions)
       .then((res) => {
         if (!isMounted) return;
-        hasHydratedStorageRef.current = true;
         setStorageBackend(res.backend);
         setStorageBytes(res.bytes);
         const ws = res.workspace;
-        if (!ws) return;
+        if (!ws) {
+          hasHydratedStorageRef.current = true;
+          setIsStorageHydrated(true);
+          return;
+        }
 
-        draftsRef.current = ws.drafts;
-        setDrafts(ws.drafts);
+        // Merge the saved active scenario's edits into per-case drafts so no
+        // case's edits leak onto Case 01 or get lost when opening another case.
+        const mergedDrafts = withNeuroDraft(ws.drafts, ws.activeScenarioId, {
+          controlPoints: ws.controlPoints,
+          voxelEdits: ws.voxelEdits,
+          strokeHistory: ws.strokeHistory,
+        });
+
+        // If a user interaction switched cases or uploaded a volume before IDB
+        // resolved, preserve the newer active state and merge older case drafts.
+        if (scenarioLoadRef.current !== hydrationBaselineLoad) {
+          const combinedDrafts: NeuroDraftMap = {
+            ...mergedDrafts,
+            ...draftsRef.current,
+          };
+          draftsRef.current = combinedDrafts;
+          setDrafts(combinedDrafts);
+          hasHydratedStorageRef.current = true;
+          setIsStorageHydrated(true);
+          return;
+        }
+
+        const liveHashParams =
+          typeof window !== "undefined"
+            ? new URLSearchParams(window.location.hash.replace(/^#/, ""))
+            : new URLSearchParams();
+        const rawHashScenario = liveHashParams.get("scenario") ?? undefined;
+        const rawHashDataset = liveHashParams.get("dataset") ?? undefined;
+        const hasExplicitScenarioHash = isScenarioId(rawHashScenario);
+
+        const targetScenario: ScenarioId = isScenarioId(rawHashScenario)
+          ? rawHashScenario
+          : isScenarioId(ws.activeScenarioId)
+            ? ws.activeScenarioId
+            : "dura_inclusion";
+
+        const candidateDataset: DatasetSource =
+          rawHashDataset && HASH_DATASETS.includes(rawHashDataset)
+            ? (rawHashDataset as DatasetSource)
+            : !hasExplicitScenarioHash &&
+                HASH_DATASETS.includes(ws.activeDataset)
+              ? ws.activeDataset
+              : "case_study";
+        const targetDataset: DatasetSource = isNeuroSelectionValid(
+          candidateDataset,
+          targetScenario
+        )
+          ? candidateDataset
+          : "case_study";
+
+        draftsRef.current = mergedDrafts;
+        setDrafts(mergedDrafts);
         setIsosurfaceThreshold(ws.isosurfaceThreshold);
         setActiveEditLayer(ws.activeEditLayer);
 
-        if (ws.overlayLayer) {
+        if (ws.overlayLayer && targetScenario === ws.activeScenarioId) {
           setOverlayLayer(ws.overlayLayer);
           setOverlayOpacity(ws.overlayLayer.opacity);
           setShowOverlayMask(ws.overlayLayer.visible);
         }
 
-        if (ws.uploadedVolume) {
-          scenarioLoadRef.current += 1;
+        scenarioLoadRef.current += 1;
+        committedScenarioRef.current = targetScenario;
+        activeScenarioRef.current = targetScenario;
+        setActiveScenarioId(targetScenario);
+
+        if (!hasExplicitScenarioHash) {
+          setParams(
+            {
+              scenario:
+                targetScenario === "dura_inclusion" ? null : targetScenario,
+              dataset: targetDataset === "case_study" ? null : targetDataset,
+            },
+            { replace: true }
+          );
+        }
+
+        if (ws.uploadedVolume && targetScenario === ws.activeScenarioId) {
           const hydratedVol = hydrateVolumeFromStorage(
             ws.uploadedVolume,
             ws.overlayLayer
@@ -730,37 +817,88 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
           strokeHistoryRef.current = ws.strokeHistory;
           setStrokeHistory(ws.strokeHistory);
           setEditRevision((r) => r + 1);
-        } else if (
-          ws.controlPoints.length > 0 ||
-          ws.voxelEdits.length > 0 ||
-          ws.strokeHistory.undoStack.length > 0
-        ) {
-          setVolume((curr) => {
-            if (ws.overlayLayer) {
-              curr.overlayMask = ws.overlayLayer.data.slice();
-            }
-            applyVoxelEditsToVolume(curr, ws.voxelEdits);
-            return curr;
-          });
-          setControlPoints(ws.controlPoints);
-          setVoxelEdits(ws.voxelEdits);
-          strokeHistoryRef.current = ws.strokeHistory;
-          setStrokeHistory(ws.strokeHistory);
+          setMeshRevision((r) => r + 1);
+        } else {
+          const targetDraft = mergedDrafts[targetScenario];
+          const scs = getNeuroScenariosSync();
+          const targetConfig = scs[targetScenario];
+          const baseVol = computeSyntheticVolumeSync(targetScenario);
+          if (ws.overlayLayer && targetScenario === ws.activeScenarioId) {
+            baseVol.overlayMask = ws.overlayLayer.data.slice();
+          }
+          if (targetDraft && targetDraft.voxelEdits.length > 0) {
+            applyVoxelEditsToVolume(baseVol, targetDraft.voxelEdits);
+          }
+          const nextControlPoints = targetDraft
+            ? targetDraft.controlPoints
+            : [];
+          const nextVoxelEdits = targetDraft ? targetDraft.voxelEdits : [];
+          const nextHistory =
+            targetDraft?.strokeHistory ?? createEmptyStrokeHistory();
+          const nextMetrics = targetConfig
+            ? computeQAMetricsSync(
+                targetConfig,
+                baseVol,
+                nextControlPoints,
+                nextVoxelEdits
+              )
+            : null;
+
+          setVolume(baseVol);
+          if (targetConfig) {
+            setCrosshair(targetConfig.targetCoords);
+          }
+          if (nextMetrics) {
+            setQaMetrics(nextMetrics);
+          }
+          setControlPoints(nextControlPoints);
+          setVoxelEdits(nextVoxelEdits);
+          strokeHistoryRef.current = nextHistory;
+          setStrokeHistory(nextHistory);
           setEditRevision((r) => r + 1);
+          setMeshRevision((r) => r + 1);
+
+          if (!hasExplicitScenarioHash && targetConfig && nextMetrics) {
+            setLogs([
+              {
+                id: "log-init-1",
+                type: "info",
+                text: "FreeSurfer v7.4.1 (Linux x86_64) environment loaded.",
+                timestamp: "00:00:01",
+              },
+              {
+                id: "log-init-sim",
+                type: "info",
+                text: NEURO_TERMINAL_SIMULATION_NOTICE,
+                timestamp: "00:00:01",
+              },
+              {
+                id: "log-init-2",
+                type: "output",
+                text: `Loaded subject sub-01 [${targetConfig.title}]\n${formatScenarioDiagnostics(targetConfig, nextMetrics)}`,
+                timestamp: "00:00:02",
+              },
+            ]);
+          }
         }
+
+        hasHydratedStorageRef.current = true;
+        setIsStorageHydrated(true);
       })
       .catch((err) => {
+        if (!isMounted) return;
         hasHydratedStorageRef.current = true;
+        setIsStorageHydrated(true);
         logger.warn("Failed to hydrate NeuroRecon IndexedDB workspace:", err);
       });
     return () => {
       isMounted = false;
     };
-  }, [storageOptions]);
+  }, [storageOptions, setParams]);
 
   // Persist workspace snapshot to IndexedDB (capped at 250 MB) with in-memory fallback
   useEffect(() => {
-    if (!hasHydratedStorageRef.current) return;
+    if (!isStorageHydrated || !hasHydratedStorageRef.current) return;
     if (storageOptions === undefined && typeof indexedDB === "undefined") {
       return;
     }
@@ -772,7 +910,10 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
       voxelEdits.length > 0 ||
       strokeHistory.undoStack.length > 0 ||
       strokeHistory.redoStack.length > 0 ||
-      Object.keys(drafts).length > 0;
+      Object.keys(drafts).length > 0 ||
+      activeScenarioId !== "dura_inclusion" ||
+      activeDataset !== "case_study" ||
+      storageBytes > 0;
     if (!hasPersistedData) return;
 
     if (saveTimerRef.current !== null) {
@@ -854,6 +995,8 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
     activeDataset,
     activeEditLayer,
     isosurfaceThreshold,
+    isStorageHydrated,
+    storageBytes,
     editRevision,
     volume,
     storageOptions,
@@ -894,6 +1037,7 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
     strokeHistoryRef.current = nextHistory;
     setStrokeHistory(nextHistory);
     setControlPoints((prev) => [...prev, newCP]);
+    setMeshRevision((r) => r + 1);
     playNote(620, 0.08); // Pleasant high tick
 
     setLogs((prev) => [
@@ -964,6 +1108,7 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
     });
     strokeHistoryRef.current = nextHistory;
     setStrokeHistory(nextHistory);
+    setMeshRevision((r) => r + 1);
   }, []);
 
   // Per-Stroke Undo Handler (Ctrl+Z / Cmd+Z)
@@ -981,6 +1126,7 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
     setControlPoints(derived.controlPoints);
     setVoxelEdits(derived.voxelEdits);
     setEditRevision((r) => r + 1);
+    setMeshRevision((r) => r + 1);
     playNote(360, 0.06);
     setLogs((prev) => [
       ...prev,
@@ -1008,6 +1154,7 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
     setControlPoints(derived.controlPoints);
     setVoxelEdits(derived.voxelEdits);
     setEditRevision((r) => r + 1);
+    setMeshRevision((r) => r + 1);
     playNote(500, 0.06);
     setLogs((prev) => [
       ...prev,
@@ -1067,6 +1214,7 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
         z: Math.floor(loadedVol.dimensions.depth / 2),
       });
       setEditRevision((r) => r + 1);
+      setMeshRevision((r) => r + 1);
       playSuccess();
 
       const sp = loadedVol.spacing ?? DEFAULT_VOXEL_SPACING;
@@ -1129,6 +1277,7 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
       setShowOverlayMask(true);
       setActiveEditLayer("overlay");
       setEditRevision((r) => r + 1);
+      setMeshRevision((r) => r + 1);
       playSuccess();
       toast.success(`Imported aligned overlay mask: ${layer.name}`);
       setLogs((prev) => [
@@ -1235,6 +1384,7 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
       setCrosshair(currentScenario.targetCoords);
     }
     setEditRevision((r) => r + 1);
+    setMeshRevision((r) => r + 1);
     toast.success("Cleared local NeuroRecon storage.");
     setLogs((prev) => [
       ...prev,
@@ -1277,12 +1427,19 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
         setCrosshair(currentScenario.targetCoords);
       }
     }
+    const cleanedDrafts = withNeuroDraft(draftsRef.current, activeScenarioId, {
+      controlPoints: [],
+      voxelEdits: [],
+    });
+    draftsRef.current = cleanedDrafts;
+    setDrafts(cleanedDrafts);
     setControlPoints([]);
     setVoxelEdits([]);
     const emptyHistory = createEmptyStrokeHistory();
     strokeHistoryRef.current = emptyHistory;
     setStrokeHistory(emptyHistory);
     setEditRevision((r) => r + 1);
+    setMeshRevision((r) => r + 1);
     playNote(300, 0.1);
 
     setLogs((prev) => [
@@ -1328,6 +1485,7 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
     strokeHistoryRef.current = restoredHistory;
     setStrokeHistory(restoredHistory);
     setEditRevision((r) => r + 1);
+    setMeshRevision((r) => r + 1);
     setResetUndo(null);
     setLogs((prev) => [
       ...prev,
@@ -1647,6 +1805,11 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
   }
 
   const activeDatasetConfig = datasetConfigs[activeDataset];
+  const viewer3DVolume =
+    uploadedVolume ??
+    (!activeDatasetConfig?.modelUrl && activeScenarioId !== "sandbox"
+      ? volume
+      : null);
   const provenance = getNeuroProvenance(
     activeDataset,
     activeDatasetConfig?.name,
@@ -1675,7 +1838,7 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
           void handleUploadVolumeFile(file);
         }
       }}
-      className={`w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 transition-colors ${
+      className={`w-full max-w-7xl mx-auto py-1.5 space-y-2 transition-colors ${
         isDragOver
           ? "ring-2 ring-brand-cyan/60 rounded-3xl bg-brand-cyan/5"
           : ""
@@ -1683,19 +1846,35 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
       data-keyboard-boundary="true"
       inert={isDialogOpen}
     >
-      {/* Interactive First Action Guide & Onboarding Banner */}
+      {/* Interactive First Action Guide & Onboarding Disclosure Banner */}
       {showOnboarding && (
         <div
           data-testid="neuro-onboarding-banner"
-          className="bg-zinc-900/90 border border-brand-cyan/30 rounded-3xl p-4 sm:p-5 backdrop-blur-xl relative overflow-hidden space-y-3"
+          className={`${
+            mobileTab === "qa" ? "block" : "hidden md:block"
+          } bg-zinc-900/90 border border-brand-cyan/30 rounded-2xl px-3.5 py-1.5 backdrop-blur-xl relative overflow-hidden`}
         >
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-2 text-brand-cyan">
-              <IconCompass className="w-5 h-5 shrink-0" />
-              <h2 className="text-sm font-bold font-mono uppercase tracking-wider text-white">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              aria-expanded={isGuideExpanded}
+              aria-controls="neuro-onboarding-body"
+              onClick={() => setIsGuideExpanded((prev) => !prev)}
+              className="flex items-center gap-2 text-left min-h-[44px] py-1 pr-2 rounded-xl hover:bg-zinc-800/60 transition-colors min-w-0 flex-1"
+            >
+              <IconCompass className="w-4 h-4 shrink-0 text-brand-cyan" />
+              <span className="text-xs font-bold font-mono uppercase tracking-wider text-white truncate">
                 First Action Guide · How to Repair Cortical Surfaces
-              </h2>
-            </div>
+              </span>
+              <span className="hidden lg:inline text-[11px] font-mono text-amber-400/90 truncate">
+                · Educational Simulation Notice: Not for clinical diagnosis
+              </span>
+              <IconChevronDown
+                className={`w-4 h-4 text-zinc-400 shrink-0 transition-transform ${
+                  isGuideExpanded ? "rotate-180" : ""
+                }`}
+              />
+            </button>
             <TooltipButton
               onClick={() => setShowOnboarding(false)}
               tooltip="Dismiss Guide"
@@ -1706,109 +1885,112 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
             </TooltipButton>
           </div>
 
-          <p className="text-xs text-zinc-300 leading-relaxed font-sans">
-            Welcome to <strong>NeuroRecon Studio</strong>, an interactive CAD
-            simulator for FreeSurfer cortical surface reconstruction and
-            topological defect repair.
-          </p>
+          <div
+            id="neuro-onboarding-body"
+            className={
+              isGuideExpanded
+                ? "space-y-3 pt-2.5 pb-1.5 border-t border-zinc-800/70"
+                : "hidden"
+            }
+          >
+            <p className="text-xs text-zinc-300 leading-relaxed font-sans">
+              Welcome to <strong>NeuroRecon Studio</strong>, an interactive CAD
+              simulator for FreeSurfer cortical surface reconstruction and
+              topological defect repair.
+            </p>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs font-mono">
-            <div className="bg-zinc-950/80 p-3 rounded-2xl border border-zinc-800 space-y-1">
-              <div className="text-brand-cyan font-bold">1. SELECT CASE</div>
-              <p className="text-[11px] text-zinc-400 leading-snug">
-                Choose a defect scenario (e.g. Dura Over-Inclusion or
-                Hypointensity) or switch between procedural synthetic presets.
-                Bundled 3D meshes, 2D slices and QA metrics are synthetic (see{" "}
-                <a
-                  href="/models/ATTRIBUTION.md"
-                  className="underline decoration-zinc-500 hover:text-white"
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs font-mono">
+              <div className="bg-zinc-950/80 p-3 rounded-2xl border border-zinc-800 space-y-1">
+                <div className="text-brand-cyan font-bold">1. SELECT CASE</div>
+                <p className="text-[11px] text-zinc-400 leading-snug">
+                  Choose a defect scenario (e.g. Dura Over-Inclusion or
+                  Hypointensity) or switch between procedural synthetic presets.
+                  Bundled 3D meshes, 2D slices and QA metrics are synthetic (see{" "}
+                  <a
+                    href="/models/ATTRIBUTION.md"
+                    className="underline decoration-zinc-500 hover:text-white"
+                  >
+                    mesh attribution
+                  </a>
+                  ).
+                </p>
+              </div>
+              <div className="bg-zinc-950/80 p-3 rounded-2xl border border-zinc-800 space-y-1">
+                <div className="text-emerald-400 font-bold">2. EDIT VOXELS</div>
+                <p className="text-[11px] text-zinc-400 leading-snug">
+                  Use Control Points <kbd className="text-brand-cyan">[2]</kbd>{" "}
+                  or Paint/Erase Brushes{" "}
+                  <kbd className="text-emerald-400">[3/4]</kbd> on 2D slices.
+                </p>
+              </div>
+              <div className="bg-zinc-950/80 p-3 rounded-2xl border border-zinc-800 space-y-1">
+                <div className="text-amber-400 font-bold">3. RUN RECON-ALL</div>
+                <p className="text-[11px] text-zinc-400 leading-snug">
+                  Click{" "}
+                  <strong className="text-brand-cyan">[RUN RECON-ALL]</strong>{" "}
+                  or press <kbd>[{NEURO_RUN_RECON_KEY}]</kbd> to check the
+                  simulated Euler target χ = 2.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-zinc-800/60 text-xs font-mono">
+              <div className="flex items-center gap-1.5 text-amber-400/90 text-[11px]">
+                <IconAlertCircle className="w-4 h-4 shrink-0 text-amber-400" />
+                <span>
+                  <strong>Educational Simulation Notice:</strong> Illustrative
+                  visualization for software &amp; neuroimaging engineering. Not
+                  for clinical diagnosis or medical decision-making.
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setIsFieldManualOpen(true)}
+                  className="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-brand-cyan font-bold transition-all min-h-[44px] flex items-center justify-center"
                 >
-                  mesh attribution
-                </a>
-                ).
-              </p>
-            </div>
-            <div className="bg-zinc-950/80 p-3 rounded-2xl border border-zinc-800 space-y-1">
-              <div className="text-emerald-400 font-bold">2. EDIT VOXELS</div>
-              <p className="text-[11px] text-zinc-400 leading-snug">
-                Use Control Points <kbd className="text-brand-cyan">[2]</kbd> or
-                Paint/Erase Brushes{" "}
-                <kbd className="text-emerald-400">[3/4]</kbd> on 2D slices.
-              </p>
-            </div>
-            <div className="bg-zinc-950/80 p-3 rounded-2xl border border-zinc-800 space-y-1">
-              <div className="text-amber-400 font-bold">3. RUN RECON-ALL</div>
-              <p className="text-[11px] text-zinc-400 leading-snug">
-                Click{" "}
-                <strong className="text-brand-cyan">[RUN RECON-ALL]</strong> or
-                press <kbd>[{NEURO_RUN_RECON_KEY}]</kbd> to check the simulated
-                Euler target χ = 2.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-zinc-800/60 text-xs font-mono">
-            <div className="flex items-center gap-1.5 text-amber-400/90 text-[11px]">
-              <IconAlertCircle className="w-4 h-4 shrink-0 text-amber-400" />
-              <span>
-                <strong>Educational Simulation Notice:</strong> Illustrative
-                visualization for software & neuroimaging engineering. Not for
-                clinical diagnosis or medical decision-making.
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setIsFieldManualOpen(true)}
-                className="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-brand-cyan font-bold transition-all min-h-[44px] flex items-center justify-center"
-              >
-                Field Manual [M]
-              </button>
-              <button
-                onClick={() => setShowOnboarding(false)}
-                className="px-3 py-1.5 rounded-xl bg-brand-cyan text-zinc-950 font-bold hover:bg-brand-cyan/90 transition-all min-h-[44px] flex items-center justify-center"
-              >
-                Start Editing
-              </button>
+                  Field Manual [M]
+                </button>
+                <button
+                  onClick={() => setShowOnboarding(false)}
+                  className="px-3 py-1.5 rounded-xl bg-brand-cyan text-zinc-950 font-bold hover:bg-brand-cyan/90 transition-all min-h-[44px] flex items-center justify-center"
+                >
+                  Start Editing
+                </button>
+              </div>
             </div>
           </div>
         </div>
       )}
 
       {/* Top Banner / Scenario Selector Header */}
-      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 bg-zinc-900/90 border border-zinc-800 p-4 rounded-3xl backdrop-blur-xl">
-        <div className="flex items-center gap-3.5">
-          <div className="w-12 h-12 rounded-2xl bg-brand-cyan/10 border border-brand-cyan/20 flex items-center justify-center text-brand-cyan shadow-inner">
-            <IconBrain className="w-6 h-6" />
+      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2 bg-zinc-900/90 border border-zinc-800 p-2 sm:p-2.5 rounded-2xl backdrop-blur-xl">
+        <div className="flex items-center gap-2.5 min-w-0 md:flex-1">
+          <div className="w-9 h-9 rounded-xl bg-brand-cyan/10 border border-brand-cyan/20 flex items-center justify-center text-brand-cyan shadow-inner shrink-0">
+            <IconBrain className="w-5 h-5" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-mono font-bold uppercase tracking-wider text-brand-cyan">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-brand-cyan truncate">
                 {currentScenario.badge}
               </span>
               <span className="text-xs font-mono text-zinc-400">·</span>
-              <span className="text-xs font-mono text-zinc-400">
+              <span className="text-[11px] font-mono text-zinc-400 shrink-0">
                 Difficulty: {currentScenario.difficulty}
               </span>
             </div>
-            <h1 className="text-lg sm:text-xl font-bold text-white font-mono">
+            <h2 className="text-sm sm:text-base font-bold text-white font-mono truncate">
               {currentScenario.title}
-            </h1>
+            </h2>
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 self-stretch md:self-auto">
-          {/* Share Link Button */}
-          <TooltipButton
-            onClick={handleCopyShareLink}
-            className="flex items-center gap-1.5 px-3 py-2.5 min-h-[44px] bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 rounded-xl text-xs font-mono text-zinc-300 hover:text-white transition-all shadow-sm"
-            tooltip="Copy a link to this case, view and tool. Edits are not included in the link."
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5 self-stretch md:self-auto shrink-0 max-w-full">
+          {/* Dataset Source Selector (QA Tab on Mobile, Always on Desktop) */}
+          <div
+            className={`${
+              mobileTab === "qa" ? "flex" : "hidden md:flex"
+            } items-center gap-0.5 bg-zinc-950 p-1 rounded-xl border border-zinc-800 text-xs font-mono shrink-0 overflow-x-auto max-w-full`}
           >
-            <IconLink className="w-3.5 h-3.5 text-brand-cyan" />
-            <span>Share</span>
-          </TooltipButton>
-
-          {/* Dataset Source Selector */}
-          <div className="flex items-center gap-1 bg-zinc-950 p-1 rounded-xl border border-zinc-800 text-xs font-mono">
             {(["case_study", "mni152", "oasis"] as DatasetSource[]).map(
               (dId) => {
                 const dCfg = datasetConfigs[dId];
@@ -1821,7 +2003,7 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
                       playNote(440, 0.08);
                     }}
                     tooltip={dCfg ? dCfg.subtitle : dId}
-                    className={`px-2.5 py-2 min-h-[44px] flex items-center justify-center rounded-lg transition-all ${
+                    className={`px-2 py-1.5 min-h-[44px] flex items-center justify-center rounded-lg transition-all whitespace-nowrap ${
                       isSelected
                         ? "bg-zinc-800 text-white font-bold border border-zinc-700 shadow-sm"
                         : "text-zinc-400 hover:text-white"
@@ -1840,60 +2022,63 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
             )}
           </div>
 
-          {/* Scenario Carousel Tabs */}
-          <div className="flex flex-wrap items-center gap-1.5 bg-zinc-950 p-1.5 rounded-2xl border border-zinc-800 self-stretch md:self-auto overflow-x-auto">
-            {scenarioList.map((scId, idx) => {
-              const isResolved = scoreState.resolvedScenarios.includes(scId);
-              const isActive = activeScenarioId === scId;
-              return (
-                <TooltipButton
-                  key={scId}
-                  onClick={() => handleSelectScenario(scId)}
-                  disabled={!isNeuroSelectionValid(activeDataset, scId)}
-                  tooltip={
-                    isNeuroSelectionValid(activeDataset, scId)
-                      ? undefined
-                      : "Defect cases use synthetic slices and QA; switch to QA Scenarios to open them."
-                  }
-                  className={`disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-xl text-xs font-mono transition-all whitespace-nowrap ${
-                    isActive
-                      ? "bg-brand-cyan text-zinc-950 font-bold shadow-md"
-                      : "text-zinc-400 hover:text-white hover:bg-zinc-900"
-                  }`}
-                >
-                  <span>
-                    {scId === "sandbox" ? "Sandbox" : `Case 0${idx + 1}`}
-                  </span>
-                  {isResolved && (
-                    <IconCheck className="w-3.5 h-3.5 text-emerald-400" />
-                  )}
-                  {(isActive
-                    ? controlPoints.length + voxelEdits.length
-                    : countNeuroDraftEdits(drafts[scId])) > 0 && (
-                    <>
-                      <span
-                        aria-hidden="true"
-                        className="w-1.5 h-1.5 rounded-full bg-amber-400"
-                      />
-                      <span className="sr-only">has unsaved edits</span>
-                    </>
-                  )}
-                </TooltipButton>
-              );
-            })}
+          <div className="flex items-center gap-1.5 min-w-0 max-w-full">
+            {/* Share Link Button */}
+            <TooltipButton
+              onClick={handleCopyShareLink}
+              className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 min-h-[44px] min-w-[44px] bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 rounded-xl text-xs font-mono text-zinc-300 hover:text-white transition-all shadow-sm shrink-0"
+              tooltip="Copy a link to this case, view and tool. Edits are not included in the link."
+            >
+              <IconLink className="w-3.5 h-3.5 text-brand-cyan" />
+              <span className="sr-only sm:not-sr-only sm:inline">Share</span>
+            </TooltipButton>
+
+            {/* Scenario Carousel Tabs */}
+            <div className="flex flex-nowrap items-center gap-0.5 bg-zinc-950 p-1 rounded-xl border border-zinc-800 overflow-x-auto max-w-full min-w-0">
+              {scenarioList.map((scId, idx) => {
+                const isResolved = scoreState.resolvedScenarios.includes(scId);
+                const isActive = activeScenarioId === scId;
+                return (
+                  <TooltipButton
+                    key={scId}
+                    onClick={() => handleSelectScenario(scId)}
+                    disabled={!isNeuroSelectionValid(activeDataset, scId)}
+                    tooltip={
+                      isNeuroSelectionValid(activeDataset, scId)
+                        ? undefined
+                        : "Defect cases use synthetic slices and QA; switch to QA Scenarios to open them."
+                    }
+                    className={`disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 px-2 py-1.5 min-h-[44px] rounded-lg text-xs font-mono transition-all whitespace-nowrap shrink-0 ${
+                      isActive
+                        ? "bg-brand-cyan text-zinc-950 font-bold shadow-md"
+                        : "text-zinc-400 hover:text-white hover:bg-zinc-900"
+                    }`}
+                  >
+                    <span>
+                      {scId === "sandbox" ? "Sandbox" : `Case 0${idx + 1}`}
+                    </span>
+                    {isResolved && (
+                      <IconCheck className="w-3.5 h-3.5 text-emerald-400" />
+                    )}
+                    {(isActive
+                      ? controlPoints.length + voxelEdits.length
+                      : countNeuroDraftEdits(drafts[scId])) > 0 && (
+                      <>
+                        <span
+                          aria-hidden="true"
+                          className="w-1.5 h-1.5 rounded-full bg-amber-400"
+                        />
+                        <span className="sr-only">has unsaved edits</span>
+                      </>
+                    )}
+                  </TooltipButton>
+                );
+              })}
+            </div>
           </div>
         </div>
       </div>
 
-      <p
-        className="text-[11px] font-mono text-zinc-400"
-        data-testid="neuro-draft-note"
-      >
-        Edits are kept per case and persisted locally in IndexedDB up to 250 MB
-        (amber dot marks unsaved edits). Share links never include them; use
-        Clear Local Storage to purge cached volumes and edits, or Reset to clear
-        only the current case.
-      </p>
       {resetUndo && (
         <div
           role="status"
@@ -1913,27 +2098,128 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
         </div>
       )}
 
-      {/* Live FreeSurfer QA HUD Metrics */}
-      <NeuroMetricsPanel
-        scenario={currentScenario}
-        metrics={qaMetrics}
-        scoreState={scoreState}
-      />
+      {/* Freeview Tool Palette Toolbar (Canvas Tab on Mobile, Always on Desktop) */}
+      <div className={mobileTab === "canvas" ? "block" : "hidden md:block"}>
+        <NeuroToolbar
+          toolMode={toolMode}
+          brushRadius={brushRadius}
+          activeLayer={activeEditLayer}
+          hasOverlayMask={Boolean(overlayLayer)}
+          overlayMaskName={overlayLayer?.name}
+          showPialContour={showPialContour}
+          showWmContour={showWmContour}
+          showOverlayMask={showOverlayMask}
+          overlayOpacity={overlayOpacity}
+          uploadedFileName={uploadedVolume?.fileName}
+          canUndo={strokeHistory.undoStack.length > 0}
+          canRedo={strokeHistory.redoStack.length > 0}
+          storageBytes={storageBytes}
+          storageBackend={storageBackend}
+          isProcessing={isProcessing}
+          onToolModeChange={setToolMode}
+          onBrushRadiusChange={setBrushRadius}
+          onActiveLayerChange={setActiveEditLayer}
+          onTogglePialContour={() => setShowPialContour((prev) => !prev)}
+          onToggleWmContour={() => setShowWmContour((prev) => !prev)}
+          onToggleOverlayMask={() => setShowOverlayMask((prev) => !prev)}
+          onOverlayOpacityChange={setOverlayOpacity}
+          onUploadVolumeFile={handleUploadVolumeFile}
+          onImportOverlayFile={handleImportOverlayFile}
+          onExportMask={handleExportMask}
+          onUndo={handleUndoStroke}
+          onRedo={handleRedoStroke}
+          onClearLocalStorage={handleClearLocalStorage}
+          onRunRecon={handleRunRecon}
+          onReset={handleReset}
+          onOpenFieldManual={() => setIsFieldManualOpen(true)}
+        />
+      </div>
 
-      {/* Web Worker ROI Analytics, Histogram & Continuous QA Panel */}
-      <ROIAnalyticsPanel
-        histogram={histogram}
-        roiStats={roiStats}
-        qaAlerts={qaAlerts}
-        scanDurationMs={qaScanDurationMs}
-        onJumpToCoord={(coord) => setCrosshair(coord)}
-        onExportCsv={handleExportCsv}
-      />
+      {/* Explanatory Lore & Provenance Disclosure + View Mode Splitter */}
+      <div
+        className={`${
+          mobileTab === "canvas" || mobileTab === "qa"
+            ? "block"
+            : "hidden md:block"
+        } ${
+          mobileTab === "canvas"
+            ? "md:bg-zinc-900/60 md:border md:border-zinc-800/80 md:px-2.5 md:py-1.5"
+            : "bg-zinc-900/60 border border-zinc-800/80 px-2.5 py-1.5"
+        } rounded-2xl space-y-2`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            aria-expanded={isLoreExpanded || mobileTab === "qa"}
+            aria-controls="neuro-lore-disclosure-body"
+            onClick={() => setIsLoreExpanded((prev) => !prev)}
+            className={`${
+              mobileTab === "qa" ? "flex" : "hidden md:flex"
+            } items-center gap-2 min-h-[44px] py-1 pr-2 rounded-xl hover:bg-zinc-800/60 text-left text-xs min-w-0 flex-1 transition-colors`}
+          >
+            <IconInfoCircle className="w-4 h-4 text-amber-400 shrink-0" />
+            <span className="font-mono font-bold uppercase tracking-wider text-amber-400 shrink-0">
+              Case Brief &amp; Provenance
+            </span>
+            <span className="hidden sm:inline text-zinc-400 truncate font-sans">
+              · {currentScenario.defectDescription}
+            </span>
+            <IconChevronDown
+              className={`w-4 h-4 text-zinc-400 shrink-0 transition-transform ${
+                isLoreExpanded || mobileTab === "qa" ? "rotate-180" : ""
+              }`}
+            />
+          </button>
 
-      {/* Explanatory Lore Banner */}
-      <div className="bg-zinc-900/60 border border-zinc-800/80 p-4 rounded-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <IconInfoCircle className="w-5 h-5 text-amber-400 flex-shrink-0 mt-0.5" />
+          {/* View Mode Splitter */}
+          <div
+            className={`${
+              mobileTab === "canvas" ? "flex" : "hidden md:flex"
+            } items-center justify-between sm:justify-start w-full md:w-auto gap-1 bg-zinc-950 p-1 rounded-xl border border-zinc-800 text-xs font-mono shrink-0`}
+          >
+            <button
+              onClick={() => setViewMode("split")}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 pointer-coarse:min-h-11 rounded-lg transition-all ${
+                viewMode === "split"
+                  ? "bg-zinc-800 text-white font-bold"
+                  : "text-zinc-400 hover:text-white"
+              }`}
+            >
+              <span>Split 3D/2D</span>
+            </button>
+            <button
+              onClick={() => setViewMode("3d")}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 pointer-coarse:min-h-11 rounded-lg transition-all ${
+                viewMode === "3d"
+                  ? "bg-zinc-800 text-white font-bold"
+                  : "text-zinc-400 hover:text-white"
+              }`}
+            >
+              <Icon3dCubeSphere className="w-3.5 h-3.5" />
+              <span>3D Only</span>
+            </button>
+            <button
+              onClick={() => setViewMode("2d")}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 pointer-coarse:min-h-11 rounded-lg transition-all ${
+                viewMode === "2d"
+                  ? "bg-zinc-800 text-white font-bold"
+                  : "text-zinc-400 hover:text-white"
+              }`}
+            >
+              <IconLayersSubtract className="w-3.5 h-3.5" />
+              <span>2D Only</span>
+            </button>
+          </div>
+        </div>
+
+        <div
+          id="neuro-lore-disclosure-body"
+          className={
+            isLoreExpanded || mobileTab === "qa"
+              ? "space-y-2.5 pt-2 pb-1 border-t border-zinc-800/70"
+              : "hidden"
+          }
+        >
           <div className="text-xs space-y-1">
             <p className="text-zinc-200 leading-relaxed font-sans">
               <strong className="text-amber-400 font-mono uppercase tracking-wider">
@@ -1948,102 +2234,43 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
               {currentScenario.lore.remediationProtocol}
             </p>
           </div>
-        </div>
 
-        {/* View Mode Splitter */}
-        <div className="flex items-center gap-1 bg-zinc-950 p-1 rounded-xl border border-zinc-800 text-xs font-mono self-end md:self-auto">
-          <button
-            onClick={() => setViewMode("split")}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition-all ${
-              viewMode === "split"
-                ? "bg-zinc-800 text-white font-bold"
-                : "text-zinc-400 hover:text-white"
-            }`}
+          <p
+            className="text-[11px] font-mono text-zinc-400"
+            data-testid="neuro-draft-note"
           >
-            <span>Split 3D/2D</span>
-          </button>
-          <button
-            onClick={() => setViewMode("3d")}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition-all ${
-              viewMode === "3d"
-                ? "bg-zinc-800 text-white font-bold"
-                : "text-zinc-400 hover:text-white"
-            }`}
+            Edits are kept per case and persisted locally in IndexedDB up to 250
+            MB (amber dot marks unsaved edits). Share links never include them;
+            use Clear Local Storage to purge cached volumes and edits, or Reset
+            to clear only the current case.
+          </p>
+
+          {/* Data provenance for each view and metric */}
+          <dl
+            aria-label="Data provenance"
+            className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] font-mono text-zinc-400"
+            data-testid="neuro-provenance"
           >
-            <Icon3dCubeSphere className="w-3.5 h-3.5" />
-            <span>3D Only</span>
-          </button>
-          <button
-            onClick={() => setViewMode("2d")}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition-all ${
-              viewMode === "2d"
-                ? "bg-zinc-800 text-white font-bold"
-                : "text-zinc-400 hover:text-white"
-            }`}
-          >
-            <IconLayersSubtract className="w-3.5 h-3.5" />
-            <span>2D Only</span>
-          </button>
+            {(
+              [
+                ["3D mesh", provenance.mesh],
+                ["2D slices", provenance.volume],
+                ["QA metrics", provenance.qa],
+              ] as const
+            ).map(([label, value]) => (
+              <div
+                key={label}
+                className="min-w-0 break-words rounded-xl border border-zinc-800 bg-zinc-950/60 px-3 py-2"
+              >
+                <dt className="text-zinc-400 uppercase tracking-wider">
+                  {label}
+                </dt>
+                <dd className="text-zinc-300">{value}</dd>
+              </div>
+            ))}
+          </dl>
         </div>
       </div>
-
-      {/* Freeview Tool Palette Toolbar */}
-      <NeuroToolbar
-        toolMode={toolMode}
-        brushRadius={brushRadius}
-        activeLayer={activeEditLayer}
-        hasOverlayMask={Boolean(overlayLayer)}
-        overlayMaskName={overlayLayer?.name}
-        showPialContour={showPialContour}
-        showWmContour={showWmContour}
-        showOverlayMask={showOverlayMask}
-        overlayOpacity={overlayOpacity}
-        uploadedFileName={uploadedVolume?.fileName}
-        canUndo={strokeHistory.undoStack.length > 0}
-        canRedo={strokeHistory.redoStack.length > 0}
-        storageBytes={storageBytes}
-        storageBackend={storageBackend}
-        isProcessing={isProcessing}
-        onToolModeChange={setToolMode}
-        onBrushRadiusChange={setBrushRadius}
-        onActiveLayerChange={setActiveEditLayer}
-        onTogglePialContour={() => setShowPialContour((prev) => !prev)}
-        onToggleWmContour={() => setShowWmContour((prev) => !prev)}
-        onToggleOverlayMask={() => setShowOverlayMask((prev) => !prev)}
-        onOverlayOpacityChange={setOverlayOpacity}
-        onUploadVolumeFile={handleUploadVolumeFile}
-        onImportOverlayFile={handleImportOverlayFile}
-        onExportMask={handleExportMask}
-        onUndo={handleUndoStroke}
-        onRedo={handleRedoStroke}
-        onClearLocalStorage={handleClearLocalStorage}
-        onRunRecon={handleRunRecon}
-        onReset={handleReset}
-        onOpenFieldManual={() => setIsFieldManualOpen(true)}
-      />
-
-      {/* Data provenance for each view and metric */}
-      <dl
-        aria-label="Data provenance"
-        className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] font-mono text-zinc-400"
-        data-testid="neuro-provenance"
-      >
-        {(
-          [
-            ["3D mesh", provenance.mesh],
-            ["2D slices", provenance.volume],
-            ["QA metrics", provenance.qa],
-          ] as const
-        ).map(([label, value]) => (
-          <div
-            key={label}
-            className="min-w-0 break-words rounded-xl border border-zinc-800 bg-zinc-950/60 px-3 py-2"
-          >
-            <dt className="text-zinc-400 uppercase tracking-wider">{label}</dt>
-            <dd className="text-zinc-300">{value}</dd>
-          </div>
-        ))}
-      </dl>
 
       {/* Contextual 2D Slice Seeding Hint when ROI Region Grow is active in 3D-only view */}
       {toolMode === "roi_select" && viewMode === "3d" && (
@@ -2071,7 +2298,11 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
       )}
 
       {/* Main Viewport Canvas Workspace */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div
+        className={`${
+          mobileTab === "canvas" ? "grid" : "hidden md:grid"
+        } grid-cols-1 lg:grid-cols-12 gap-4`}
+      >
         {/* 3D Brain Surface Canvas (Span 5 or 12 or 0) */}
         {(viewMode === "split" || viewMode === "3d") && (
           <div
@@ -2083,8 +2314,8 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
               surfaceMode={surfaceMode}
               crosshair={crosshair}
               modelUrl={activeDatasetConfig?.modelUrl}
-              uploadedVolume={uploadedVolume}
-              volumeRevision={editRevision}
+              uploadedVolume={viewer3DVolume}
+              volumeRevision={meshRevision}
               isosurfaceThreshold={isosurfaceThreshold}
               onIsosurfaceThresholdChange={setIsosurfaceThreshold}
               onSurfaceChange={setSurfaceMode}
@@ -2103,6 +2334,7 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
             <MultiPlanarSliceViewer
               volume={volume}
               crosshair={crosshair}
+              targetPlane={currentScenario.targetPlane}
               toolMode={toolMode}
               brushRadius={brushRadius}
               activeLayer={activeEditLayer}
@@ -2123,12 +2355,87 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
         )}
       </div>
 
-      {/* FreeSurfer Interactive CLI Terminal */}
-      <FreeSurferTerminal
-        logs={logs}
-        onExecuteCommand={handleExecuteCliCommand}
-        onClearLogs={() => setLogs([])}
-      />
+      {/* Live FreeSurfer QA HUD Metrics (QA Tab on Mobile, Always on Desktop) */}
+      <div className={mobileTab === "qa" ? "block" : "hidden md:block"}>
+        <NeuroMetricsPanel
+          scenario={currentScenario}
+          metrics={qaMetrics}
+          scoreState={scoreState}
+        />
+      </div>
+
+      {/* Web Worker ROI Analytics Disclosure Panel (ROI Tab on Mobile, Collapsible on Desktop) */}
+      <div className={mobileTab === "roi" ? "block" : "hidden md:block"}>
+        <ROIAnalyticsPanel
+          histogram={histogram}
+          roiStats={roiStats}
+          qaAlerts={qaAlerts}
+          scanDurationMs={qaScanDurationMs}
+          collapsible
+          forceExpanded={toolMode === "roi_select" || mobileTab === "roi"}
+          onJumpToCoord={(coord) => setCrosshair(coord)}
+          onExportCsv={handleExportCsv}
+        />
+      </div>
+
+      {/* FreeSurfer Interactive CLI Terminal (Terminal Tab on Mobile, Always on Desktop) */}
+      <div className={mobileTab === "terminal" ? "block" : "hidden md:block"}>
+        <FreeSurferTerminal
+          logs={logs}
+          onExecuteCommand={handleExecuteCliCommand}
+          onClearLogs={() => setLogs([])}
+        />
+      </div>
+
+      {/* Mobile Bottom Workspace Tabs (< 768px) */}
+      <nav
+        aria-label="NeuroRecon mobile workspace tabs"
+        data-testid="neuro-mobile-tabs"
+        className="md:hidden fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-zinc-800 bg-zinc-950 px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+      >
+        {(
+          [
+            {
+              id: "canvas" as const,
+              label: "Canvas",
+              icon: <Icon3dCubeSphere className="w-4 h-4" />,
+            },
+            {
+              id: "qa" as const,
+              label: "QA",
+              icon: <IconBrain className="w-4 h-4" />,
+            },
+            {
+              id: "roi" as const,
+              label: "ROI",
+              icon: <IconActivity className="w-4 h-4" />,
+            },
+            {
+              id: "terminal" as const,
+              label: "Terminal",
+              icon: <IconTerminal2 className="w-4 h-4" />,
+            },
+          ] as const
+        ).map((tab) => {
+          const isActive = mobileTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              aria-pressed={isActive}
+              onClick={() => setMobileTab(tab.id)}
+              className={`flex flex-col items-center justify-center gap-0.5 min-h-[44px] min-w-[64px] px-3 py-1 rounded-xl font-mono text-[11px] active:scale-[0.98] transition-all ${
+                isActive
+                  ? "bg-brand-cyan/15 text-brand-cyan font-bold border border-brand-cyan/30"
+                  : "text-zinc-400 hover:text-white"
+              }`}
+            >
+              {tab.icon}
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </nav>
 
       {/* Field Manual Modal */}
       <NeuroFieldManual

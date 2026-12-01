@@ -34,4 +34,24 @@ describe("NeuroRecon narrow-screen and symbol regressions (#1224)", () => {
       expect(text, sc.id).not.toMatch(texPattern);
     }
   });
+
+  it("keeps a single h1 in app/neuro/page.tsx and uses h2 for the scenario title in NeuroReconClient", () => {
+    const pageSrc = read("app/neuro/page.tsx");
+    const clientSrc = read("components/neuro/NeuroReconClient.tsx");
+    expect(pageSrc.match(/<h1\b/g)).toHaveLength(1);
+    expect(clientSrc.match(/<h1\b/g)).toBeNull();
+    expect(clientSrc).toMatch(
+      /<h2[^>]*>\s*\{currentScenario\.title\}\s*<\/h2>/
+    );
+  });
+
+  it("renders mobile bottom tabs (Canvas, QA, ROI, Terminal) below 768px with 44px touch targets and safe-area inset", () => {
+    const clientSrc = read("components/neuro/NeuroReconClient.tsx");
+    expect(clientSrc).toContain('data-testid="neuro-mobile-tabs"');
+    expect(clientSrc).toContain("md:hidden fixed inset-x-0 bottom-0");
+    expect(clientSrc).toContain("env(safe-area-inset-bottom)");
+    for (const label of ["Canvas", "QA", "ROI", "Terminal"]) {
+      expect(clientSrc).toContain(`label: "${label}"`);
+    }
+  });
 });

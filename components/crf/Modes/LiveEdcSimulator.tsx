@@ -12,18 +12,21 @@ import {
 import {
   CDISC_NULL_FLAVORS,
   DEFAULT_EDC_SUBJECTS,
+  DEFAULT_REPEAT_KEY,
+  type RepeatScopeQuery,
   StudyProtocolEngine,
+  buildSimulationCellKey,
   buildSubjectFieldValues,
   describeFieldConditionalState,
   evaluateDerivedFormValues,
   formatPrecisionDate,
+  getActiveRepeatKey,
   getEdcRoleActorLabel,
   getEdcRolePermissions,
   getFormSignatureStatus,
   getScheduledFormsForVisit,
-  getSubjectFormStatus,
   isCdiscNullFlavor,
-  isUnscheduledEdcQuery,
+  listActiveRepeatKeys,
   parsePrecisionDate,
   resolveFormConditionalState,
   seedEdcSimulationState,
@@ -31,13 +34,16 @@ import {
 } from "@/lib/crf";
 import { NoPhiNotice } from "../NoPhiNotice";
 import { EdcClinicalDataExchangePanel } from "./EdcClinicalDataExchangePanel";
+import { EdcLedgerViews } from "./EdcLedgerViews";
+import { EdcLogFormTable } from "./EdcLogFormTable";
 import { EdcManualQueryModal } from "./EdcManualQueryModal";
+import { EdcRepeatingSectionHeader } from "./EdcRepeatingSectionHeader";
+import { EdcRepeatingTableInput } from "./EdcRepeatingTableInput";
 import { EdcUnlockRevocationModal } from "./EdcUnlockRevocationModal";
 import { useAnnouncer } from "@/components/providers/A11yProvider";
 import { ModalContainer } from "@/components/ui/ModalContainer";
 import {
   IconAlertTriangle,
-  IconArrowUpRight,
   IconCheck,
   IconDeviceFloppy,
   IconEyeOff,
@@ -163,6 +169,40 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
   );
   const effectiveFormId = activeForm?.id || "";
 
+  const logFormScope = useMemo<RepeatScopeQuery | null>(
+    () =>
+      activeForm?.isLogForm
+        ? {
+            scope: "form",
+            subjectId: effectiveSubjectId,
+            visitId: effectiveVisitId,
+            formId: effectiveFormId,
+          }
+        : null,
+    [
+      activeForm?.isLogForm,
+      effectiveSubjectId,
+      effectiveVisitId,
+      effectiveFormId,
+    ]
+  );
+
+  const logFormRowKeys = useMemo(
+    () =>
+      logFormScope
+        ? listActiveRepeatKeys(study, resolvedSimState, logFormScope)
+        : [DEFAULT_REPEAT_KEY],
+    [study, resolvedSimState, logFormScope]
+  );
+
+  const activeFormRepeatKey = useMemo(
+    () =>
+      logFormScope
+        ? getActiveRepeatKey(study, resolvedSimState, logFormScope)
+        : DEFAULT_REPEAT_KEY,
+    [study, resolvedSimState, logFormScope]
+  );
+
   const effectiveFormValues = useMemo(
     () =>
       evaluateDerivedFormValues(
@@ -186,10 +226,6 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
   const queries = useMemo(
     () => resolvedSimState.queries || [],
     [resolvedSimState.queries]
-  );
-  const unscheduledQueries = useMemo(
-    () => queries.filter((q) => isUnscheduledEdcQuery(study, q)),
-    [study, queries]
   );
   const auditLog = useMemo(
     () => resolvedSimState.auditLog || [],
@@ -229,6 +265,8 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
     field: CRFField;
     oldVal: string | number | boolean | null;
     newVal: string | number | boolean | null;
+    formRepeatKey: string;
+    itemGroupRepeatKey: string;
   } | null>(null);
   const [changeReasonInput, setChangeReasonInput] = useState(
     "Transcription correction against source chart"
@@ -306,6 +344,12 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
         message: submission.message,
         actor: getEdcRoleActorLabel(currentRole),
         userRole: currentRole,
+        formRepeatKey:
+          submission.subjectId === effectiveSubjectId &&
+          submission.visitId === effectiveVisitId &&
+          submission.formId === effectiveFormId
+            ? activeFormRepeatKey
+            : undefined,
       },
     });
     setIsManualQueryModalOpen(false);
@@ -399,6 +443,12 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
       queries: importedSim.queries ?? resolvedSimState.queries,
       auditLog: importedSim.auditLog ?? resolvedSimState.auditLog,
       signatures: importedSim.signatures ?? resolvedSimState.signatures,
+      repeatInstances:
+        importedSim.repeatInstances ?? resolvedSimState.repeatInstances,
+      activeRepeatKeys:
+        importedSim.activeRepeatKeys ?? resolvedSimState.activeRepeatKeys,
+      retiredRepeatKeys:
+        importedSim.retiredRepeatKeys ?? resolvedSimState.retiredRepeatKeys,
     };
 
     dispatchAction({
@@ -425,9 +475,16 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
         activeForm,
         effectiveSubjectId,
         effectiveVisitId,
-        effectiveFormValues
+        effectiveFormValues,
+        activeFormRepeatKey
       ),
-    [activeForm, effectiveSubjectId, effectiveVisitId, effectiveFormValues]
+    [
+      activeForm,
+      effectiveSubjectId,
+      effectiveVisitId,
+      effectiveFormValues,
+      activeFormRepeatKey,
+    ]
   );
 
   /**
@@ -449,7 +506,9 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
     field: CRFField,
     _oldVal: string | number | boolean | null,
     newVal: string | number | boolean | null,
-    reason: string
+    reason: string,
+    formRepeatKey: string = activeFormRepeatKey,
+    itemGroupRepeatKey: string = DEFAULT_REPEAT_KEY
   ) => {
     if (!activeForm || !rolePermissions.canEditActiveForm) return;
     dispatchAction({
@@ -461,19 +520,29 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
       value: newVal,
       role: currentRole,
       reasonForChange: reason,
+      formRepeatKey,
+      itemGroupRepeatKey,
     });
     setPendingChange(null);
   };
 
   const handleFieldChange = (
     field: CRFField,
-    rawValue: string | number | boolean | null
+    rawValue: string | number | boolean | null,
+    formRepeatKey: string = activeFormRepeatKey,
+    itemGroupRepeatKey: string = DEFAULT_REPEAT_KEY
   ) => {
     if (!rolePermissions.canEditActiveForm) {
       return;
     }
 
-    const key = `${effectiveSubjectId}_${effectiveVisitId}_${field.id}`;
+    const key = buildSimulationCellKey(
+      effectiveSubjectId,
+      effectiveVisitId,
+      field.id,
+      formRepeatKey,
+      itemGroupRepeatKey
+    );
     const previousVal = effectiveFormValues[key] ?? null;
     if (previousVal === rawValue) return;
 
@@ -483,14 +552,28 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
         field,
         oldVal: previousVal,
         newVal: rawValue,
+        formRepeatKey,
+        itemGroupRepeatKey,
       });
       return;
     }
 
-    applyValueChange(field, previousVal, rawValue, "Initial Entry");
+    applyValueChange(
+      field,
+      previousVal,
+      rawValue,
+      "Initial Entry",
+      formRepeatKey,
+      itemGroupRepeatKey
+    );
   };
 
-  const handleToggleSdv = (fieldId: string, fieldName: string) => {
+  const handleToggleSdv = (
+    fieldId: string,
+    fieldName: string,
+    formRepeatKey: string = activeFormRepeatKey,
+    itemGroupRepeatKey: string = DEFAULT_REPEAT_KEY
+  ) => {
     if (!activeForm || !rolePermissions.canToggleSdv) return;
     dispatchAction({
       type: "TOGGLE_SDV",
@@ -500,6 +583,8 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
       fieldId,
       fieldName,
       role: currentRole,
+      formRepeatKey,
+      itemGroupRepeatKey,
     });
   };
 
@@ -540,7 +625,8 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
       effectiveSubjectId,
       effectiveVisitId,
       effectiveFormValues,
-      saveTimestamp
+      saveTimestamp,
+      { formRepeatKey: activeFormRepeatKey }
     );
 
     setValidationErrors(validation.errors);
@@ -552,6 +638,7 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
       formId: activeForm.id,
       role: currentRole,
       timestamp: saveTimestamp,
+      formRepeatKey: activeFormRepeatKey,
     });
 
     if (!validation.isValid) {
@@ -1007,750 +1094,1016 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
                   </div>
                 )}
 
+                {/* Log Form Multi-Row Summary Table */}
+                {activeForm.isLogForm && logFormScope && (
+                  <EdcLogFormTable
+                    form={activeForm}
+                    study={study}
+                    subjectId={effectiveSubjectId}
+                    visitId={effectiveVisitId}
+                    rowKeys={logFormRowKeys}
+                    activeRowKey={activeFormRepeatKey}
+                    formValues={effectiveFormValues}
+                    sdvMap={sdvMap}
+                    queries={activeFormQueries}
+                    canEdit={rolePermissions.canEditActiveForm}
+                    onSelectRow={(repeatKey) => {
+                      clearTransientValidation();
+                      dispatchAction({
+                        type: "SELECT_REPEAT_INSTANCE",
+                        ...logFormScope,
+                        repeatKey,
+                      });
+                    }}
+                    onAddRow={() => {
+                      clearTransientValidation();
+                      dispatchAction({
+                        type: "ADD_REPEAT_INSTANCE",
+                        ...logFormScope,
+                        role: currentRole,
+                      });
+                      announce("Added new continuous log line.", "polite");
+                    }}
+                    onRetireRow={(repeatKey) => {
+                      clearTransientValidation();
+                      dispatchAction({
+                        type: "RETIRE_REPEAT_INSTANCE",
+                        ...logFormScope,
+                        repeatKey,
+                        role: currentRole,
+                      });
+                      announce(`Retired log line #${repeatKey}.`, "polite");
+                    }}
+                  />
+                )}
+
                 {/* Form Fields Rendering */}
-                {activeForm.sections.map((section) => (
-                  <div key={section.id} className="space-y-3">
-                    <h3 className="text-xs font-bold studio-fg-secondary font-mono border-b studio-border-subtle pb-1.5">
-                      {section.title}
-                    </h3>
+                {activeForm.sections.map((section) => {
+                  const sectionScope: RepeatScopeQuery | null =
+                    section.isRepeating
+                      ? {
+                          scope: "section",
+                          subjectId: effectiveSubjectId,
+                          visitId: effectiveVisitId,
+                          formId: activeForm.id,
+                          sectionId: section.id,
+                          formRepeatKey: activeFormRepeatKey,
+                        }
+                      : null;
+                  const sectionRowKeys = sectionScope
+                    ? listActiveRepeatKeys(
+                        study,
+                        resolvedSimState,
+                        sectionScope
+                      )
+                    : [DEFAULT_REPEAT_KEY];
+                  const sectionRepeatKey = sectionScope
+                    ? getActiveRepeatKey(study, resolvedSimState, sectionScope)
+                    : DEFAULT_REPEAT_KEY;
+                  const effectiveSectionConditionalState =
+                    section.isRepeating &&
+                    sectionRepeatKey !== DEFAULT_REPEAT_KEY
+                      ? resolveFormConditionalState(
+                          section.fields,
+                          activeForm.rules || [],
+                          buildSubjectFieldValues(
+                            activeForm,
+                            effectiveSubjectId,
+                            effectiveVisitId,
+                            effectiveFormValues,
+                            activeFormRepeatKey,
+                            sectionRepeatKey
+                          ),
+                          effectiveVisitId
+                        )
+                      : conditionalState;
 
-                    <div className="grid grid-cols-12 gap-3 sm:gap-4">
-                      {section.fields.map((field) => {
-                        // Conditional visibility (#670): a hidden field is not
-                        // rendered at all, so it is absent from the accessibility
-                        // tree and the tab order rather than merely dimmed.
-                        const fieldState = conditionalState?.fields[field.id];
-                        if (fieldState && !fieldState.visible) return null;
+                  return (
+                    <div key={section.id} className="space-y-3">
+                      {section.isRepeating && sectionScope ? (
+                        <EdcRepeatingSectionHeader
+                          section={section}
+                          instanceKeys={sectionRowKeys}
+                          activeInstanceKey={sectionRepeatKey}
+                          canEdit={rolePermissions.canEditActiveForm}
+                          onSelectInstance={(repeatKey) => {
+                            clearTransientValidation();
+                            dispatchAction({
+                              type: "SELECT_REPEAT_INSTANCE",
+                              ...sectionScope,
+                              repeatKey,
+                            });
+                          }}
+                          onAddInstance={() => {
+                            clearTransientValidation();
+                            dispatchAction({
+                              type: "ADD_REPEAT_INSTANCE",
+                              ...sectionScope,
+                              role: currentRole,
+                            });
+                            announce(
+                              `Added row to repeating section ${section.title}.`,
+                              "polite"
+                            );
+                          }}
+                          onRetireInstance={(repeatKey) => {
+                            clearTransientValidation();
+                            dispatchAction({
+                              type: "RETIRE_REPEAT_INSTANCE",
+                              ...sectionScope,
+                              repeatKey,
+                              role: currentRole,
+                            });
+                            announce(
+                              `Retired row #${repeatKey} from ${section.title}.`,
+                              "polite"
+                            );
+                          }}
+                        />
+                      ) : (
+                        <h3 className="text-xs font-bold studio-fg-secondary font-mono border-b studio-border-subtle pb-1.5">
+                          {section.title}
+                        </h3>
+                      )}
 
-                        const isFieldRequired =
-                          fieldState?.required ?? field.required;
-                        const conditionalExplanation = fieldState
-                          ? describeFieldConditionalState(fieldState)
-                          : null;
+                      <div className="grid grid-cols-12 gap-3 sm:gap-4">
+                        {section.fields.map((field) => {
+                          // Conditional visibility (#670): a hidden field is not
+                          // rendered at all, so it is absent from the accessibility
+                          // tree and the tab order rather than merely dimmed.
+                          const fieldState =
+                            effectiveSectionConditionalState?.fields[field.id];
+                          if (fieldState && !fieldState.visible) return null;
 
-                        const key = `${effectiveSubjectId}_${effectiveVisitId}_${field.id}`;
-                        const currentVal = effectiveFormValues[key];
-                        const isSdv = sdvMap[key]?.verified || false;
-                        const fieldQueries = activeFormQueries.filter(
-                          (q) => q.fieldId === field.id && q.status === "Open"
-                        );
-                        const fieldError = validationErrors[field.id];
-                        const allowsNullFlavor = Boolean(field.allowNullFlavor);
-                        const hasNullFlavor = isCdiscNullFlavor(currentVal);
-                        const isFieldReadOnly =
-                          !rolePermissions.canEditActiveForm;
-                        const isBlindedForUser =
-                          field.isBlinded &&
-                          currentRole !== "Principal Investigator";
-
-                        const parsedPrecision =
-                          field.dataType === "precision_date"
-                            ? parsePrecisionDate(String(currentVal || ""))
+                          const isFieldRequired =
+                            fieldState?.required ?? field.required;
+                          const conditionalExplanation = fieldState
+                            ? describeFieldConditionalState(fieldState)
                             : null;
 
-                        const formDomain = activeForm.domain || activeForm.id;
-                        const fieldKey = field.variableName || field.id;
-                        const inputId = `ecrf-input-${formDomain.toLowerCase()}-${fieldKey.toLowerCase()}`;
-                        const errorId = `ecrf-error-${formDomain.toLowerCase()}-${fieldKey.toLowerCase()}`;
+                          const key = buildSimulationCellKey(
+                            effectiveSubjectId,
+                            effectiveVisitId,
+                            field.id,
+                            activeFormRepeatKey,
+                            sectionRepeatKey
+                          );
+                          const currentVal = effectiveFormValues[key];
+                          const isSdv = sdvMap[key]?.verified || false;
+                          const fieldQueries = activeFormQueries.filter(
+                            (q) =>
+                              q.fieldId === field.id &&
+                              q.status === "Open" &&
+                              (q.formRepeatKey || DEFAULT_REPEAT_KEY) ===
+                                activeFormRepeatKey &&
+                              (q.itemGroupRepeatKey || DEFAULT_REPEAT_KEY) ===
+                                sectionRepeatKey
+                          );
+                          const fieldError =
+                            validationErrors[key] ||
+                            (activeFormRepeatKey === DEFAULT_REPEAT_KEY &&
+                            sectionRepeatKey === DEFAULT_REPEAT_KEY
+                              ? validationErrors[field.id]
+                              : undefined);
+                          const allowsNullFlavor = Boolean(
+                            field.allowNullFlavor
+                          );
+                          const hasNullFlavor = isCdiscNullFlavor(currentVal);
+                          const isFieldReadOnly =
+                            !rolePermissions.canEditActiveForm;
+                          const isBlindedForUser =
+                            field.isBlinded &&
+                            currentRole !== "Principal Investigator";
+                          const onChangeField = (
+                            val: string | number | boolean | null
+                          ) =>
+                            handleFieldChange(
+                              field,
+                              val,
+                              activeFormRepeatKey,
+                              sectionRepeatKey
+                            );
 
-                        return (
-                          <div
-                            key={field.id}
-                            className={`p-3 rounded-xl border transition-all ${
-                              fieldError
-                                ? "studio-bg-red studio-border-red ring-1 ring-red-500/30"
-                                : fieldQueries.length > 0
-                                  ? "studio-bg-amber studio-border-amber ring-1 ring-amber-500/20"
-                                  : "studio-surface-subtle studio-border-default"
-                            }`}
-                            style={{ gridColumn: `span ${field.columnSpan}` }}
-                          >
-                            {/* Field Header */}
-                            <div className="flex items-start justify-between gap-2 mb-2">
-                              <div>
-                                <label
-                                  htmlFor={inputId}
-                                  className="block text-xs font-semibold studio-fg-primary cursor-pointer"
-                                >
-                                  {field.label}
-                                  {isFieldRequired && (
-                                    <span
-                                      className="studio-fg-red ml-0.5"
-                                      title={
-                                        fieldState?.requirednessSource
-                                          ? `Required by rule: ${fieldState.requirednessSource.ruleName}`
-                                          : undefined
-                                      }
-                                    >
-                                      *
+                          const parsedPrecision =
+                            field.dataType === "precision_date"
+                              ? parsePrecisionDate(String(currentVal || ""))
+                              : null;
+
+                          const formDomain = activeForm.domain || activeForm.id;
+                          const fieldKey = field.variableName || field.id;
+                          const inputId = `ecrf-input-${formDomain.toLowerCase()}-${fieldKey.toLowerCase()}`;
+                          const errorId = `ecrf-error-${formDomain.toLowerCase()}-${fieldKey.toLowerCase()}`;
+
+                          return (
+                            <div
+                              key={field.id}
+                              className={`p-3 rounded-xl border transition-all ${
+                                fieldError
+                                  ? "studio-bg-red studio-border-red ring-1 ring-red-500/30"
+                                  : fieldQueries.length > 0
+                                    ? "studio-bg-amber studio-border-amber ring-1 ring-amber-500/20"
+                                    : "studio-surface-subtle studio-border-default"
+                              }`}
+                              style={{ gridColumn: `span ${field.columnSpan}` }}
+                            >
+                              {/* Field Header */}
+                              <div className="flex items-start justify-between gap-2 mb-2">
+                                <div>
+                                  <label
+                                    htmlFor={inputId}
+                                    className="block text-xs font-semibold studio-fg-primary cursor-pointer"
+                                  >
+                                    {field.label}
+                                    {isFieldRequired && (
+                                      <span
+                                        className="studio-fg-red ml-0.5"
+                                        title={
+                                          fieldState?.requirednessSource
+                                            ? `Required by rule: ${fieldState.requirednessSource.ruleName}`
+                                            : undefined
+                                        }
+                                      >
+                                        *
+                                      </span>
+                                    )}
+                                  </label>
+                                  {conditionalExplanation && (
+                                    <span className="sr-only">
+                                      {conditionalExplanation}
                                     </span>
                                   )}
-                                </label>
-                                {conditionalExplanation && (
-                                  <span className="sr-only">
-                                    {conditionalExplanation}
-                                  </span>
-                                )}
-                                <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                                  <span className="text-[10px] font-mono studio-fg-muted">
-                                    {field.variableName}
-                                  </span>
+                                  <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                                    <span className="text-[10px] font-mono studio-fg-muted">
+                                      {field.variableName}
+                                    </span>
 
-                                  {/* Requirement Tier Badge */}
-                                  <span
-                                    className={`px-1.5 py-0.2 rounded text-[9px] font-mono font-bold border ${
-                                      field.requirementTier === "auto_query"
-                                        ? "studio-accent-amber"
+                                    {/* Requirement Tier Badge */}
+                                    <span
+                                      className={`px-1.5 py-0.2 rounded text-[9px] font-mono font-bold border ${
+                                        field.requirementTier === "auto_query"
+                                          ? "studio-accent-amber"
+                                          : field.requirementTier ===
+                                                "hard_stop" ||
+                                              (!field.requirementTier &&
+                                                isFieldRequired)
+                                            ? "studio-accent-red"
+                                            : "studio-surface-card studio-fg-muted studio-border-default"
+                                      }`}
+                                    >
+                                      {field.requirementTier === "auto_query"
+                                        ? "? Auto-Query"
                                         : field.requirementTier ===
                                               "hard_stop" ||
                                             (!field.requirementTier &&
                                               isFieldRequired)
-                                          ? "studio-accent-red"
-                                          : "studio-surface-card studio-fg-muted studio-border-default"
-                                    }`}
-                                  >
-                                    {field.requirementTier === "auto_query"
-                                      ? "? Auto-Query"
-                                      : field.requirementTier === "hard_stop" ||
-                                          (!field.requirementTier &&
-                                            isFieldRequired)
-                                        ? "* Hard Stop"
-                                        : "Opt"}
-                                  </span>
-
-                                  {field.requiresSdv && (
-                                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[9px] font-mono studio-accent-emerald border">
-                                      <IconShieldCheck className="w-3 h-3" />
-                                      <span>SDV</span>
+                                          ? "* Hard Stop"
+                                          : "Opt"}
                                     </span>
-                                  )}
 
-                                  {field.isBlinded && (
-                                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[9px] font-mono studio-accent-indigo border">
-                                      <span>Blinded</span>
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-
-                              <div className="flex items-center gap-1 shrink-0">
-                                {/* CRA SDV Toggle */}
-                                {currentRole === "CRA Monitor" && (
-                                  <TooltipButton
-                                    disabled={!rolePermissions.canToggleSdv}
-                                    onClick={() =>
-                                      handleToggleSdv(
-                                        field.id,
-                                        field.variableName
-                                      )
-                                    }
-                                    className={`px-1.5 py-0.5 rounded text-[9px] font-mono transition-colors border disabled:opacity-50 ${
-                                      isSdv
-                                        ? "studio-accent-emerald-strong"
-                                        : "studio-surface-card studio-fg-muted studio-border-default studio-hover-fg-primary"
-                                    }`}
-                                    tooltip="Source Data Verification"
-                                  >
-                                    {isSdv ? "✓ SDV Done" : "SDV Verify"}
-                                  </TooltipButton>
-                                )}
-
-                                {/* CDISC Null Flavor Toggle Pills (only when field.allowNullFlavor === true) */}
-                                {allowsNullFlavor &&
-                                  field.dataType !== "calculated" && (
-                                    <div className="flex items-center gap-0.5 studio-surface-card p-0.5 rounded-lg border studio-border-default">
-                                      {(["ND", "NA", "UNK"] as const).map(
-                                        (nf) => {
-                                          const isSelectedNf =
-                                            currentVal === nf;
-                                          return (
-                                            <TooltipButton
-                                              key={nf}
-                                              type="button"
-                                              onClick={() => {
-                                                if (isSelectedNf) {
-                                                  handleFieldChange(
-                                                    field,
-                                                    null
-                                                  );
-                                                } else {
-                                                  handleFieldChange(field, nf);
-                                                }
-                                              }}
-                                              disabled={isFieldReadOnly}
-                                              className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold transition-all border disabled:opacity-50 ${
-                                                isSelectedNf
-                                                  ? "studio-btn-cyan font-extrabold"
-                                                  : "studio-surface-subtle studio-fg-muted studio-border-default studio-hover-fg-primary"
-                                              }`}
-                                              tooltip={`Set Null Flavor: ${CDISC_NULL_FLAVORS[nf]} (${nf})`}
-                                            >
-                                              {nf}
-                                            </TooltipButton>
-                                          );
-                                        }
-                                      )}
-                                    </div>
-                                  )}
-                              </div>
-                            </div>
-
-                            {/* Field Input Area */}
-                            {isBlindedForUser ? (
-                              <div className="p-2.5 studio-surface-card border studio-border-default rounded-lg studio-fg-muted font-mono text-xs flex items-center gap-2">
-                                <IconEyeOff className="w-4 h-4 studio-fg-indigo shrink-0" />
-                                <span>
-                                  [MASKED PROTOCOL DATA: BLINDED TO SPONSOR]
-                                </span>
-                              </div>
-                            ) : allowsNullFlavor && hasNullFlavor ? (
-                              <div className="p-2 studio-surface-card border studio-border-cyan rounded-lg studio-fg-cyan font-mono text-xs flex items-center justify-between">
-                                <span className="font-bold">
-                                  Null Flavor: {currentVal} (
-                                  {
-                                    CDISC_NULL_FLAVORS[
-                                      currentVal as keyof typeof CDISC_NULL_FLAVORS
-                                    ]
-                                  }
-                                  )
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => handleFieldChange(field, null)}
-                                  disabled={isFieldReadOnly}
-                                  className="text-[10px] studio-fg-muted studio-hover-fg-primary underline font-mono disabled:opacity-50"
-                                >
-                                  Clear Null Flavor
-                                </button>
-                              </div>
-                            ) : (
-                              <>
-                                {/* Precision Date Input */}
-                                {field.dataType === "precision_date" && (
-                                  <div className="space-y-1.5">
-                                    <div className="grid grid-cols-3 gap-2">
-                                      {/* Day Selector */}
-                                      <div>
-                                        <label
-                                          htmlFor={`${inputId}-day`}
-                                          className="block text-[9px] font-mono studio-fg-muted mb-0.5"
-                                        >
-                                          Day
-                                        </label>
-                                        <select
-                                          id={`${inputId}-day`}
-                                          aria-invalid={
-                                            fieldError ? "true" : undefined
-                                          }
-                                          aria-describedby={
-                                            fieldError ? errorId : undefined
-                                          }
-                                          value={
-                                            parsedPrecision?.day !== null &&
-                                            parsedPrecision?.day !== undefined
-                                              ? String(
-                                                  parsedPrecision.day
-                                                ).padStart(2, "0")
-                                              : parsedPrecision?.isPartial &&
-                                                  parsedPrecision?.day === null
-                                                ? "UNK"
-                                                : ""
-                                          }
-                                          onChange={(e) => {
-                                            const dVal = e.target.value;
-                                            const yVal =
-                                              parsedPrecision?.year || 2026;
-                                            const mVal =
-                                              parsedPrecision?.month !== null &&
-                                              parsedPrecision?.month !==
-                                                undefined
-                                                ? parsedPrecision.month
-                                                : field.allowPartial
-                                                  ? "UNK"
-                                                  : 1;
-                                            const newIso = formatPrecisionDate(
-                                              yVal,
-                                              mVal,
-                                              dVal || null
-                                            );
-                                            handleFieldChange(field, newIso);
-                                          }}
-                                          disabled={isFieldReadOnly}
-                                          className="w-full px-2 py-1 text-xs studio-surface-card border studio-border-strong rounded studio-fg-primary font-mono studio-focus-input focus:outline-none disabled:opacity-50"
-                                        >
-                                          <option value="">-- Day --</option>
-                                          {field.allowPartial && (
-                                            <option value="UNK">
-                                              UNK (Unknown)
-                                            </option>
-                                          )}
-                                          {Array.from({ length: 31 }, (_, i) =>
-                                            String(i + 1).padStart(2, "0")
-                                          ).map((d) => (
-                                            <option key={d} value={d}>
-                                              {d}
-                                            </option>
-                                          ))}
-                                        </select>
-                                      </div>
-
-                                      {/* Month Selector */}
-                                      <div>
-                                        <label
-                                          htmlFor={`${inputId}-month`}
-                                          className="block text-[9px] font-mono studio-fg-muted mb-0.5"
-                                        >
-                                          Month
-                                        </label>
-                                        <select
-                                          id={`${inputId}-month`}
-                                          aria-invalid={
-                                            fieldError ? "true" : undefined
-                                          }
-                                          aria-describedby={
-                                            fieldError ? errorId : undefined
-                                          }
-                                          value={
-                                            parsedPrecision?.month !== null &&
-                                            parsedPrecision?.month !== undefined
-                                              ? String(
-                                                  parsedPrecision.month
-                                                ).padStart(2, "0")
-                                              : parsedPrecision?.isPartial &&
-                                                  parsedPrecision?.month ===
-                                                    null
-                                                ? "UNK"
-                                                : ""
-                                          }
-                                          onChange={(e) => {
-                                            const mVal = e.target.value;
-                                            const yVal =
-                                              parsedPrecision?.year || 2026;
-                                            const dVal =
-                                              parsedPrecision?.day !== null &&
-                                              parsedPrecision?.day !== undefined
-                                                ? parsedPrecision.day
-                                                : field.allowPartial
-                                                  ? "UNK"
-                                                  : null;
-                                            const newIso = formatPrecisionDate(
-                                              yVal,
-                                              mVal || null,
-                                              dVal
-                                            );
-                                            handleFieldChange(field, newIso);
-                                          }}
-                                          disabled={isFieldReadOnly}
-                                          className="w-full px-2 py-1 text-xs studio-surface-card border studio-border-strong rounded studio-fg-primary font-mono studio-focus-input focus:outline-none disabled:opacity-50"
-                                        >
-                                          <option value="">-- Month --</option>
-                                          {field.allowPartial && (
-                                            <option value="UNK">
-                                              UNK (Unknown)
-                                            </option>
-                                          )}
-                                          {[
-                                            "01 (Jan)",
-                                            "02 (Feb)",
-                                            "03 (Mar)",
-                                            "04 (Apr)",
-                                            "05 (May)",
-                                            "06 (Jun)",
-                                            "07 (Jul)",
-                                            "08 (Aug)",
-                                            "09 (Sep)",
-                                            "10 (Oct)",
-                                            "11 (Nov)",
-                                            "12 (Dec)",
-                                          ].map((m, idx) => (
-                                            <option
-                                              key={m}
-                                              value={String(idx + 1).padStart(
-                                                2,
-                                                "0"
-                                              )}
-                                            >
-                                              {m}
-                                            </option>
-                                          ))}
-                                        </select>
-                                      </div>
-
-                                      {/* Year Input */}
-                                      <div>
-                                        <label
-                                          htmlFor={inputId}
-                                          className="block text-[9px] font-mono studio-fg-muted mb-0.5"
-                                        >
-                                          Year
-                                        </label>
-                                        <input
-                                          id={inputId}
-                                          type="number"
-                                          min={1900}
-                                          max={2100}
-                                          aria-invalid={
-                                            fieldError ? "true" : undefined
-                                          }
-                                          aria-describedby={
-                                            fieldError ? errorId : undefined
-                                          }
-                                          value={
-                                            parsedPrecision?.year !== null &&
-                                            parsedPrecision?.year !== undefined
-                                              ? parsedPrecision.year
-                                              : ""
-                                          }
-                                          placeholder="YYYY"
-                                          onChange={(e) => {
-                                            const yVal = e.target.value;
-                                            const mVal =
-                                              parsedPrecision?.month !== null &&
-                                              parsedPrecision?.month !==
-                                                undefined
-                                                ? parsedPrecision.month
-                                                : field.allowPartial
-                                                  ? "UNK"
-                                                  : null;
-                                            const dVal =
-                                              parsedPrecision?.day !== null &&
-                                              parsedPrecision?.day !== undefined
-                                                ? parsedPrecision.day
-                                                : field.allowPartial
-                                                  ? "UNK"
-                                                  : null;
-                                            const newIso = formatPrecisionDate(
-                                              yVal,
-                                              mVal,
-                                              dVal
-                                            );
-                                            handleFieldChange(field, newIso);
-                                          }}
-                                          disabled={isFieldReadOnly}
-                                          className="w-full px-2 py-1 text-xs studio-surface-card border studio-border-strong rounded studio-fg-primary font-mono studio-focus-input focus:outline-none disabled:opacity-50"
-                                        />
-                                      </div>
-                                    </div>
-
-                                    <div className="flex items-center justify-between text-[10px] font-mono studio-fg-muted pt-0.5">
-                                      <span>
-                                        ISO:{" "}
-                                        <strong className="studio-fg-cyan">
-                                          {String(currentVal || "—")}
-                                        </strong>
+                                    {field.requiresSdv && (
+                                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[9px] font-mono studio-accent-emerald border">
+                                        <IconShieldCheck className="w-3 h-3" />
+                                        <span>SDV</span>
                                       </span>
-                                      {field.preventFutureDate && (
-                                        <span className="studio-fg-amber">
-                                          ≤ Current UTC
-                                        </span>
-                                      )}
-                                    </div>
-                                  </div>
-                                )}
+                                    )}
 
-                                {/* Standard Text Input */}
-                                {field.dataType === "text" && (
-                                  <input
-                                    id={inputId}
-                                    type="text"
-                                    aria-invalid={
-                                      fieldError ? "true" : undefined
-                                    }
-                                    aria-describedby={
-                                      fieldError ? errorId : undefined
-                                    }
-                                    value={String(currentVal || "")}
-                                    onChange={(e) =>
-                                      handleFieldChange(field, e.target.value)
-                                    }
-                                    disabled={isFieldReadOnly}
-                                    className="w-full px-2.5 py-1.5 text-xs studio-surface-card border studio-border-strong rounded-lg studio-fg-primary font-sans studio-focus-input focus:outline-none disabled:opacity-50"
-                                    placeholder={
-                                      field.placeholder || "Enter value..."
-                                    }
-                                  />
-                                )}
-
-                                {field.dataType === "textarea" && (
-                                  <textarea
-                                    id={inputId}
-                                    rows={2}
-                                    aria-invalid={
-                                      fieldError ? "true" : undefined
-                                    }
-                                    aria-describedby={
-                                      fieldError ? errorId : undefined
-                                    }
-                                    value={String(currentVal || "")}
-                                    onChange={(e) =>
-                                      handleFieldChange(field, e.target.value)
-                                    }
-                                    disabled={isFieldReadOnly}
-                                    className="w-full px-2.5 py-1.5 text-xs studio-surface-card border studio-border-strong rounded-lg studio-fg-primary font-sans studio-focus-input focus:outline-none resize-none disabled:opacity-50"
-                                    placeholder={
-                                      field.placeholder || "Enter narrative..."
-                                    }
-                                  />
-                                )}
-
-                                {(field.dataType === "number" ||
-                                  field.dataType === "integer") && (
-                                  <div className="relative">
-                                    <input
-                                      id={inputId}
-                                      type="number"
-                                      min={field.minValue}
-                                      max={field.maxValue}
-                                      step={
-                                        field.dataType === "integer" ? 1 : "any"
-                                      }
-                                      aria-invalid={
-                                        fieldError ? "true" : undefined
-                                      }
-                                      aria-describedby={
-                                        fieldError ? errorId : undefined
-                                      }
-                                      value={
-                                        currentVal !== undefined &&
-                                        currentVal !== null &&
-                                        !hasNullFlavor
-                                          ? Number(currentVal)
-                                          : ""
-                                      }
-                                      onChange={(e) =>
-                                        handleFieldChange(
-                                          field,
-                                          e.target.value === ""
-                                            ? null
-                                            : parseFloat(e.target.value)
-                                        )
-                                      }
-                                      disabled={isFieldReadOnly}
-                                      className="w-full px-2.5 py-1.5 text-xs studio-surface-card border studio-border-strong rounded-lg studio-fg-primary font-mono studio-focus-input focus:outline-none disabled:opacity-50"
-                                      placeholder={field.placeholder || "0"}
-                                    />
-                                    {field.unit && (
-                                      <span className="absolute right-2.5 top-1.5 text-[11px] font-mono studio-fg-muted">
-                                        {field.unit}
+                                    {field.isBlinded && (
+                                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[9px] font-mono studio-accent-indigo border">
+                                        <span>Blinded</span>
                                       </span>
                                     )}
                                   </div>
-                                )}
+                                </div>
 
-                                {(field.dataType === "date" ||
-                                  field.dataType === "partial_date" ||
-                                  field.dataType === "datetime") && (
-                                  <input
-                                    id={inputId}
-                                    type="text"
-                                    aria-invalid={
-                                      fieldError ? "true" : undefined
-                                    }
-                                    aria-describedby={
-                                      fieldError ? errorId : undefined
-                                    }
-                                    value={String(currentVal || "")}
-                                    onChange={(e) =>
-                                      handleFieldChange(field, e.target.value)
-                                    }
-                                    disabled={isFieldReadOnly}
-                                    placeholder={
-                                      field.placeholder ||
-                                      (field.dataType === "partial_date"
-                                        ? "YYYY-MM-DD (e.g. 2026-08-UNK)"
-                                        : "YYYY-MM-DD")
-                                    }
-                                    className="w-full px-2.5 py-1.5 text-xs studio-surface-card border studio-border-strong rounded-lg studio-fg-primary font-mono studio-focus-input focus:outline-none disabled:opacity-50"
-                                  />
-                                )}
-
-                                {field.dataType === "radio" && (
-                                  <div
-                                    id={inputId}
-                                    role="radiogroup"
-                                    aria-labelledby={inputId}
-                                    aria-invalid={
-                                      fieldError ? "true" : undefined
-                                    }
-                                    aria-describedby={
-                                      fieldError ? errorId : undefined
-                                    }
-                                    className="space-y-1.5 pt-0.5"
-                                  >
-                                    {(
-                                      field.customOptions ||
-                                      study.codelists.find(
-                                        (cl) => cl.id === field.codelistId
-                                      )?.options || [
-                                        { code: "Y", label: "Yes", order: 1 },
-                                        { code: "N", label: "No", order: 2 },
-                                      ]
-                                    ).map((opt) => (
-                                      <label
-                                        key={opt.code}
-                                        className="flex items-center gap-2 text-xs studio-fg-secondary cursor-pointer"
+                                <div className="flex items-center gap-1 shrink-0">
+                                  {/* CRA SDV Toggle */}
+                                  {currentRole === "CRA Monitor" &&
+                                    field.dataType !== "repeating_table" && (
+                                      <TooltipButton
+                                        disabled={!rolePermissions.canToggleSdv}
+                                        onClick={() =>
+                                          handleToggleSdv(
+                                            field.id,
+                                            field.variableName,
+                                            activeFormRepeatKey,
+                                            sectionRepeatKey
+                                          )
+                                        }
+                                        className={`px-1.5 py-0.5 rounded text-[9px] font-mono transition-colors border disabled:opacity-50 ${
+                                          isSdv
+                                            ? "studio-accent-emerald-strong"
+                                            : "studio-surface-card studio-fg-muted studio-border-default studio-hover-fg-primary"
+                                        }`}
+                                        tooltip="Source Data Verification"
                                       >
-                                        <input
-                                          type="radio"
-                                          name={key}
-                                          value={opt.code}
-                                          checked={currentVal === opt.code}
-                                          onChange={(e) =>
-                                            handleFieldChange(
-                                              field,
-                                              e.target.value
-                                            )
+                                        {isSdv ? "✓ SDV Done" : "SDV Verify"}
+                                      </TooltipButton>
+                                    )}
+
+                                  {/* CDISC Null Flavor Toggle Pills (only when field.allowNullFlavor === true) */}
+                                  {allowsNullFlavor &&
+                                    field.dataType !== "calculated" && (
+                                      <div className="flex items-center gap-0.5 studio-surface-card p-0.5 rounded-lg border studio-border-default">
+                                        {(["ND", "NA", "UNK"] as const).map(
+                                          (nf) => {
+                                            const isSelectedNf =
+                                              currentVal === nf;
+                                            return (
+                                              <TooltipButton
+                                                key={nf}
+                                                type="button"
+                                                onClick={() => {
+                                                  if (isSelectedNf) {
+                                                    onChangeField(null);
+                                                  } else {
+                                                    onChangeField(nf);
+                                                  }
+                                                }}
+                                                disabled={isFieldReadOnly}
+                                                className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold transition-all border disabled:opacity-50 ${
+                                                  isSelectedNf
+                                                    ? "studio-btn-cyan font-extrabold"
+                                                    : "studio-surface-subtle studio-fg-muted studio-border-default studio-hover-fg-primary"
+                                                }`}
+                                                tooltip={`Set Null Flavor: ${CDISC_NULL_FLAVORS[nf]} (${nf})`}
+                                              >
+                                                {nf}
+                                              </TooltipButton>
+                                            );
                                           }
-                                          disabled={isFieldReadOnly}
-                                          className="studio-fg-cyan focus:ring-0"
-                                        />
-                                        <span>{opt.label}</span>
-                                      </label>
-                                    ))}
-                                  </div>
-                                )}
+                                        )}
+                                      </div>
+                                    )}
+                                </div>
+                              </div>
 
-                                {field.dataType === "single_select" && (
-                                  <select
-                                    id={inputId}
-                                    aria-invalid={
-                                      fieldError ? "true" : undefined
+                              {/* Field Input Area */}
+                              {isBlindedForUser ? (
+                                <div className="p-2.5 studio-surface-card border studio-border-default rounded-lg studio-fg-muted font-mono text-xs flex items-center gap-2">
+                                  <IconEyeOff className="w-4 h-4 studio-fg-indigo shrink-0" />
+                                  <span>
+                                    [MASKED PROTOCOL DATA: BLINDED TO SPONSOR]
+                                  </span>
+                                </div>
+                              ) : allowsNullFlavor && hasNullFlavor ? (
+                                <div className="p-2 studio-surface-card border studio-border-cyan rounded-lg studio-fg-cyan font-mono text-xs flex items-center justify-between">
+                                  <span className="font-bold">
+                                    Null Flavor: {currentVal} (
+                                    {
+                                      CDISC_NULL_FLAVORS[
+                                        currentVal as keyof typeof CDISC_NULL_FLAVORS
+                                      ]
                                     }
-                                    aria-describedby={
-                                      fieldError ? errorId : undefined
-                                    }
-                                    value={String(currentVal || "")}
-                                    onChange={(e) =>
-                                      handleFieldChange(field, e.target.value)
-                                    }
+                                    )
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => onChangeField(null)}
                                     disabled={isFieldReadOnly}
-                                    className="w-full px-2.5 py-1.5 text-xs studio-surface-card border studio-border-strong rounded-lg studio-fg-primary font-sans studio-focus-input focus:outline-none disabled:opacity-50"
+                                    className="text-[10px] studio-fg-muted studio-hover-fg-primary underline font-mono disabled:opacity-50"
                                   >
-                                    <option value="">
-                                      -- Select Option --
-                                    </option>
-                                    {(
-                                      field.customOptions ||
-                                      study.codelists.find(
-                                        (cl) => cl.id === field.codelistId
-                                      )?.options ||
-                                      []
-                                    ).map((opt) => (
-                                      <option key={opt.code} value={opt.code}>
-                                        {opt.label} ({opt.code})
-                                      </option>
-                                    ))}
-                                  </select>
-                                )}
-
-                                {field.dataType === "multi_select" && (
-                                  <div
-                                    id={inputId}
-                                    role="group"
-                                    aria-labelledby={inputId}
-                                    aria-describedby={
-                                      fieldError ? errorId : undefined
-                                    }
-                                    className="space-y-1.5 pt-0.5"
-                                  >
-                                    {(
-                                      field.customOptions ||
-                                      study.codelists.find(
-                                        (cl) => cl.id === field.codelistId
-                                      )?.options ||
-                                      []
-                                    ).map((opt) => {
-                                      const selectedArray: string[] =
-                                        Array.isArray(currentVal)
-                                          ? currentVal
-                                          : typeof currentVal === "string" &&
-                                              currentVal
-                                            ? currentVal.split(",")
-                                            : [];
-                                      const isChecked = selectedArray.includes(
-                                        opt.code
-                                      );
-
-                                      return (
-                                        <label
-                                          key={opt.code}
-                                          className="flex items-center gap-2 text-xs studio-fg-secondary cursor-pointer"
-                                        >
-                                          <input
-                                            type="checkbox"
-                                            checked={isChecked}
+                                    Clear Null Flavor
+                                  </button>
+                                </div>
+                              ) : (
+                                <>
+                                  {/* Precision Date Input */}
+                                  {field.dataType === "precision_date" && (
+                                    <div className="space-y-1.5">
+                                      <div className="grid grid-cols-3 gap-2">
+                                        {/* Day Selector */}
+                                        <div>
+                                          <label
+                                            htmlFor={`${inputId}-day`}
+                                            className="block text-[9px] font-mono studio-fg-muted mb-0.5"
+                                          >
+                                            Day
+                                          </label>
+                                          <select
+                                            id={`${inputId}-day`}
                                             aria-invalid={
                                               fieldError ? "true" : undefined
                                             }
                                             aria-describedby={
                                               fieldError ? errorId : undefined
                                             }
+                                            value={
+                                              parsedPrecision?.day !== null &&
+                                              parsedPrecision?.day !== undefined
+                                                ? String(
+                                                    parsedPrecision.day
+                                                  ).padStart(2, "0")
+                                                : parsedPrecision?.isPartial &&
+                                                    parsedPrecision?.day ===
+                                                      null
+                                                  ? "UNK"
+                                                  : ""
+                                            }
                                             onChange={(e) => {
-                                              const updated = e.target.checked
-                                                ? [...selectedArray, opt.code]
-                                                : selectedArray.filter(
-                                                    (c) => c !== opt.code
-                                                  );
-                                              handleFieldChange(
-                                                field,
-                                                updated.join(",")
-                                              );
+                                              const dVal = e.target.value;
+                                              const yVal =
+                                                parsedPrecision?.year || 2026;
+                                              const mVal =
+                                                parsedPrecision?.month !==
+                                                  null &&
+                                                parsedPrecision?.month !==
+                                                  undefined
+                                                  ? parsedPrecision.month
+                                                  : field.allowPartial
+                                                    ? "UNK"
+                                                    : 1;
+                                              const newIso =
+                                                formatPrecisionDate(
+                                                  yVal,
+                                                  mVal,
+                                                  dVal || null
+                                                );
+                                              onChangeField(newIso);
                                             }}
                                             disabled={isFieldReadOnly}
-                                            className="studio-fg-cyan rounded studio-border-strong studio-surface-card focus:ring-0"
+                                            className="w-full px-2 py-1 text-xs studio-surface-card border studio-border-strong rounded studio-fg-primary font-mono studio-focus-input focus:outline-none disabled:opacity-50"
+                                          >
+                                            <option value="">-- Day --</option>
+                                            {field.allowPartial && (
+                                              <option value="UNK">
+                                                UNK (Unknown)
+                                              </option>
+                                            )}
+                                            {Array.from(
+                                              { length: 31 },
+                                              (_, i) =>
+                                                String(i + 1).padStart(2, "0")
+                                            ).map((d) => (
+                                              <option key={d} value={d}>
+                                                {d}
+                                              </option>
+                                            ))}
+                                          </select>
+                                        </div>
+
+                                        {/* Month Selector */}
+                                        <div>
+                                          <label
+                                            htmlFor={`${inputId}-month`}
+                                            className="block text-[9px] font-mono studio-fg-muted mb-0.5"
+                                          >
+                                            Month
+                                          </label>
+                                          <select
+                                            id={`${inputId}-month`}
+                                            aria-invalid={
+                                              fieldError ? "true" : undefined
+                                            }
+                                            aria-describedby={
+                                              fieldError ? errorId : undefined
+                                            }
+                                            value={
+                                              parsedPrecision?.month !== null &&
+                                              parsedPrecision?.month !==
+                                                undefined
+                                                ? String(
+                                                    parsedPrecision.month
+                                                  ).padStart(2, "0")
+                                                : parsedPrecision?.isPartial &&
+                                                    parsedPrecision?.month ===
+                                                      null
+                                                  ? "UNK"
+                                                  : ""
+                                            }
+                                            onChange={(e) => {
+                                              const mVal = e.target.value;
+                                              const yVal =
+                                                parsedPrecision?.year || 2026;
+                                              const dVal =
+                                                parsedPrecision?.day !== null &&
+                                                parsedPrecision?.day !==
+                                                  undefined
+                                                  ? parsedPrecision.day
+                                                  : field.allowPartial
+                                                    ? "UNK"
+                                                    : null;
+                                              const newIso =
+                                                formatPrecisionDate(
+                                                  yVal,
+                                                  mVal || null,
+                                                  dVal
+                                                );
+                                              onChangeField(newIso);
+                                            }}
+                                            disabled={isFieldReadOnly}
+                                            className="w-full px-2 py-1 text-xs studio-surface-card border studio-border-strong rounded studio-fg-primary font-mono studio-focus-input focus:outline-none disabled:opacity-50"
+                                          >
+                                            <option value="">
+                                              -- Month --
+                                            </option>
+                                            {field.allowPartial && (
+                                              <option value="UNK">
+                                                UNK (Unknown)
+                                              </option>
+                                            )}
+                                            {[
+                                              "01 (Jan)",
+                                              "02 (Feb)",
+                                              "03 (Mar)",
+                                              "04 (Apr)",
+                                              "05 (May)",
+                                              "06 (Jun)",
+                                              "07 (Jul)",
+                                              "08 (Aug)",
+                                              "09 (Sep)",
+                                              "10 (Oct)",
+                                              "11 (Nov)",
+                                              "12 (Dec)",
+                                            ].map((m, idx) => (
+                                              <option
+                                                key={m}
+                                                value={String(idx + 1).padStart(
+                                                  2,
+                                                  "0"
+                                                )}
+                                              >
+                                                {m}
+                                              </option>
+                                            ))}
+                                          </select>
+                                        </div>
+
+                                        {/* Year Input */}
+                                        <div>
+                                          <label
+                                            htmlFor={inputId}
+                                            className="block text-[9px] font-mono studio-fg-muted mb-0.5"
+                                          >
+                                            Year
+                                          </label>
+                                          <input
+                                            id={inputId}
+                                            type="number"
+                                            min={1900}
+                                            max={2100}
+                                            aria-invalid={
+                                              fieldError ? "true" : undefined
+                                            }
+                                            aria-describedby={
+                                              fieldError ? errorId : undefined
+                                            }
+                                            value={
+                                              parsedPrecision?.year !== null &&
+                                              parsedPrecision?.year !==
+                                                undefined
+                                                ? parsedPrecision.year
+                                                : ""
+                                            }
+                                            placeholder="YYYY"
+                                            onChange={(e) => {
+                                              const yVal = e.target.value;
+                                              const mVal =
+                                                parsedPrecision?.month !==
+                                                  null &&
+                                                parsedPrecision?.month !==
+                                                  undefined
+                                                  ? parsedPrecision.month
+                                                  : field.allowPartial
+                                                    ? "UNK"
+                                                    : null;
+                                              const dVal =
+                                                parsedPrecision?.day !== null &&
+                                                parsedPrecision?.day !==
+                                                  undefined
+                                                  ? parsedPrecision.day
+                                                  : field.allowPartial
+                                                    ? "UNK"
+                                                    : null;
+                                              const newIso =
+                                                formatPrecisionDate(
+                                                  yVal,
+                                                  mVal,
+                                                  dVal
+                                                );
+                                              onChangeField(newIso);
+                                            }}
+                                            disabled={isFieldReadOnly}
+                                            className="w-full px-2 py-1 text-xs studio-surface-card border studio-border-strong rounded studio-fg-primary font-mono studio-focus-input focus:outline-none disabled:opacity-50"
+                                          />
+                                        </div>
+                                      </div>
+
+                                      <div className="flex items-center justify-between text-[10px] font-mono studio-fg-muted pt-0.5">
+                                        <span>
+                                          ISO:{" "}
+                                          <strong className="studio-fg-cyan">
+                                            {String(currentVal || "—")}
+                                          </strong>
+                                        </span>
+                                        {field.preventFutureDate && (
+                                          <span className="studio-fg-amber">
+                                            ≤ Current UTC
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {/* Standard Text Input */}
+                                  {field.dataType === "text" && (
+                                    <input
+                                      id={inputId}
+                                      type="text"
+                                      aria-invalid={
+                                        fieldError ? "true" : undefined
+                                      }
+                                      aria-describedby={
+                                        fieldError ? errorId : undefined
+                                      }
+                                      value={String(currentVal || "")}
+                                      onChange={(e) =>
+                                        onChangeField(e.target.value)
+                                      }
+                                      disabled={isFieldReadOnly}
+                                      className="w-full px-2.5 py-1.5 text-xs studio-surface-card border studio-border-strong rounded-lg studio-fg-primary font-sans studio-focus-input focus:outline-none disabled:opacity-50"
+                                      placeholder={
+                                        field.placeholder || "Enter value..."
+                                      }
+                                    />
+                                  )}
+
+                                  {field.dataType === "textarea" && (
+                                    <textarea
+                                      id={inputId}
+                                      rows={2}
+                                      aria-invalid={
+                                        fieldError ? "true" : undefined
+                                      }
+                                      aria-describedby={
+                                        fieldError ? errorId : undefined
+                                      }
+                                      value={String(currentVal || "")}
+                                      onChange={(e) =>
+                                        onChangeField(e.target.value)
+                                      }
+                                      disabled={isFieldReadOnly}
+                                      className="w-full px-2.5 py-1.5 text-xs studio-surface-card border studio-border-strong rounded-lg studio-fg-primary font-sans studio-focus-input focus:outline-none resize-none disabled:opacity-50"
+                                      placeholder={
+                                        field.placeholder ||
+                                        "Enter narrative..."
+                                      }
+                                    />
+                                  )}
+
+                                  {(field.dataType === "number" ||
+                                    field.dataType === "integer") && (
+                                    <div className="relative">
+                                      <input
+                                        id={inputId}
+                                        type="number"
+                                        min={field.minValue}
+                                        max={field.maxValue}
+                                        step={
+                                          field.dataType === "integer"
+                                            ? 1
+                                            : "any"
+                                        }
+                                        aria-invalid={
+                                          fieldError ? "true" : undefined
+                                        }
+                                        aria-describedby={
+                                          fieldError ? errorId : undefined
+                                        }
+                                        value={
+                                          currentVal !== undefined &&
+                                          currentVal !== null &&
+                                          !hasNullFlavor
+                                            ? Number(currentVal)
+                                            : ""
+                                        }
+                                        onChange={(e) =>
+                                          onChangeField(
+                                            e.target.value === ""
+                                              ? null
+                                              : parseFloat(e.target.value)
+                                          )
+                                        }
+                                        disabled={isFieldReadOnly}
+                                        className="w-full px-2.5 py-1.5 text-xs studio-surface-card border studio-border-strong rounded-lg studio-fg-primary font-mono studio-focus-input focus:outline-none disabled:opacity-50"
+                                        placeholder={field.placeholder || "0"}
+                                      />
+                                      {field.unit && (
+                                        <span className="absolute right-2.5 top-1.5 text-[11px] font-mono studio-fg-muted">
+                                          {field.unit}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+
+                                  {(field.dataType === "date" ||
+                                    field.dataType === "partial_date" ||
+                                    field.dataType === "datetime") && (
+                                    <input
+                                      id={inputId}
+                                      type="text"
+                                      aria-invalid={
+                                        fieldError ? "true" : undefined
+                                      }
+                                      aria-describedby={
+                                        fieldError ? errorId : undefined
+                                      }
+                                      value={String(currentVal || "")}
+                                      onChange={(e) =>
+                                        onChangeField(e.target.value)
+                                      }
+                                      disabled={isFieldReadOnly}
+                                      placeholder={
+                                        field.placeholder ||
+                                        (field.dataType === "partial_date"
+                                          ? "YYYY-MM-DD (e.g. 2026-08-UNK)"
+                                          : "YYYY-MM-DD")
+                                      }
+                                      className="w-full px-2.5 py-1.5 text-xs studio-surface-card border studio-border-strong rounded-lg studio-fg-primary font-mono studio-focus-input focus:outline-none disabled:opacity-50"
+                                    />
+                                  )}
+
+                                  {field.dataType === "radio" && (
+                                    <div
+                                      id={inputId}
+                                      role="radiogroup"
+                                      aria-labelledby={inputId}
+                                      aria-invalid={
+                                        fieldError ? "true" : undefined
+                                      }
+                                      aria-describedby={
+                                        fieldError ? errorId : undefined
+                                      }
+                                      className="space-y-1.5 pt-0.5"
+                                    >
+                                      {(
+                                        field.customOptions ||
+                                        study.codelists.find(
+                                          (cl) => cl.id === field.codelistId
+                                        )?.options || [
+                                          { code: "Y", label: "Yes", order: 1 },
+                                          { code: "N", label: "No", order: 2 },
+                                        ]
+                                      ).map((opt) => (
+                                        <label
+                                          key={opt.code}
+                                          className="flex items-center gap-2 text-xs studio-fg-secondary cursor-pointer"
+                                        >
+                                          <input
+                                            type="radio"
+                                            name={key}
+                                            value={opt.code}
+                                            checked={currentVal === opt.code}
+                                            onChange={(e) =>
+                                              onChangeField(e.target.value)
+                                            }
+                                            disabled={isFieldReadOnly}
+                                            className="studio-fg-cyan focus:ring-0"
                                           />
                                           <span>{opt.label}</span>
                                         </label>
+                                      ))}
+                                    </div>
+                                  )}
+
+                                  {field.dataType === "single_select" && (
+                                    <select
+                                      id={inputId}
+                                      aria-invalid={
+                                        fieldError ? "true" : undefined
+                                      }
+                                      aria-describedby={
+                                        fieldError ? errorId : undefined
+                                      }
+                                      value={String(currentVal || "")}
+                                      onChange={(e) =>
+                                        onChangeField(e.target.value)
+                                      }
+                                      disabled={isFieldReadOnly}
+                                      className="w-full px-2.5 py-1.5 text-xs studio-surface-card border studio-border-strong rounded-lg studio-fg-primary font-sans studio-focus-input focus:outline-none disabled:opacity-50"
+                                    >
+                                      <option value="">
+                                        -- Select Option --
+                                      </option>
+                                      {(
+                                        field.customOptions ||
+                                        study.codelists.find(
+                                          (cl) => cl.id === field.codelistId
+                                        )?.options ||
+                                        []
+                                      ).map((opt) => (
+                                        <option key={opt.code} value={opt.code}>
+                                          {opt.label} ({opt.code})
+                                        </option>
+                                      ))}
+                                    </select>
+                                  )}
+
+                                  {field.dataType === "multi_select" && (
+                                    <div
+                                      id={inputId}
+                                      role="group"
+                                      aria-labelledby={inputId}
+                                      aria-describedby={
+                                        fieldError ? errorId : undefined
+                                      }
+                                      className="space-y-1.5 pt-0.5"
+                                    >
+                                      {(
+                                        field.customOptions ||
+                                        study.codelists.find(
+                                          (cl) => cl.id === field.codelistId
+                                        )?.options ||
+                                        []
+                                      ).map((opt) => {
+                                        const selectedArray: string[] =
+                                          Array.isArray(currentVal)
+                                            ? currentVal
+                                            : typeof currentVal === "string" &&
+                                                currentVal
+                                              ? currentVal.split(",")
+                                              : [];
+                                        const isChecked =
+                                          selectedArray.includes(opt.code);
+
+                                        return (
+                                          <label
+                                            key={opt.code}
+                                            className="flex items-center gap-2 text-xs studio-fg-secondary cursor-pointer"
+                                          >
+                                            <input
+                                              type="checkbox"
+                                              checked={isChecked}
+                                              aria-invalid={
+                                                fieldError ? "true" : undefined
+                                              }
+                                              aria-describedby={
+                                                fieldError ? errorId : undefined
+                                              }
+                                              onChange={(e) => {
+                                                const updated = e.target.checked
+                                                  ? [...selectedArray, opt.code]
+                                                  : selectedArray.filter(
+                                                      (c) => c !== opt.code
+                                                    );
+                                                onChangeField(
+                                                  updated.join(",")
+                                                );
+                                              }}
+                                              disabled={isFieldReadOnly}
+                                              className="studio-fg-cyan rounded studio-border-strong studio-surface-card focus:ring-0"
+                                            />
+                                            <span>{opt.label}</span>
+                                          </label>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+
+                                  {field.dataType === "checkbox" && (
+                                    <label className="flex items-center gap-2 min-h-12 text-xs studio-fg-secondary cursor-pointer">
+                                      <input
+                                        id={inputId}
+                                        type="checkbox"
+                                        checked={Boolean(currentVal)}
+                                        onChange={(e) =>
+                                          onChangeField(e.target.checked)
+                                        }
+                                        disabled={isFieldReadOnly}
+                                        className="studio-fg-cyan rounded studio-border-strong studio-surface-card focus:ring-0"
+                                      />
+                                      <span>Confirm / Flag</span>
+                                    </label>
+                                  )}
+
+                                  {field.dataType === "repeating_table" &&
+                                    (() => {
+                                      const tableScope: RepeatScopeQuery = {
+                                        scope: "table",
+                                        subjectId: effectiveSubjectId,
+                                        visitId: effectiveVisitId,
+                                        formId: activeForm.id,
+                                        tableFieldId: field.id,
+                                        formRepeatKey: activeFormRepeatKey,
+                                      };
+                                      const tableRowKeys = listActiveRepeatKeys(
+                                        study,
+                                        resolvedSimState,
+                                        tableScope
                                       );
-                                    })}
-                                  </div>
-                                )}
+                                      return (
+                                        <EdcRepeatingTableInput
+                                          field={field}
+                                          study={study}
+                                          subjectId={effectiveSubjectId}
+                                          visitId={effectiveVisitId}
+                                          formRepeatKey={activeFormRepeatKey}
+                                          rowKeys={tableRowKeys}
+                                          formValues={effectiveFormValues}
+                                          sdvMap={sdvMap}
+                                          validationErrors={validationErrors}
+                                          currentRole={currentRole}
+                                          canEdit={!isFieldReadOnly}
+                                          canToggleSdv={
+                                            rolePermissions.canToggleSdv
+                                          }
+                                          onCellChange={(
+                                            col,
+                                            rowRepeatKey,
+                                            cellVal
+                                          ) =>
+                                            handleFieldChange(
+                                              col,
+                                              cellVal,
+                                              activeFormRepeatKey,
+                                              rowRepeatKey
+                                            )
+                                          }
+                                          onToggleCellSdv={(
+                                            col,
+                                            rowRepeatKey
+                                          ) =>
+                                            handleToggleSdv(
+                                              col.id,
+                                              col.variableName,
+                                              activeFormRepeatKey,
+                                              rowRepeatKey
+                                            )
+                                          }
+                                          onAddRow={() => {
+                                            clearTransientValidation();
+                                            dispatchAction({
+                                              type: "ADD_REPEAT_INSTANCE",
+                                              ...tableScope,
+                                              role: currentRole,
+                                            });
+                                            announce(
+                                              `Added row to ${field.label}.`,
+                                              "polite"
+                                            );
+                                          }}
+                                          onRetireRow={(rowRepeatKey) => {
+                                            clearTransientValidation();
+                                            dispatchAction({
+                                              type: "RETIRE_REPEAT_INSTANCE",
+                                              ...tableScope,
+                                              repeatKey: rowRepeatKey,
+                                              role: currentRole,
+                                            });
+                                            announce(
+                                              `Retired row #${rowRepeatKey} from ${field.label}.`,
+                                              "polite"
+                                            );
+                                          }}
+                                        />
+                                      );
+                                    })()}
 
-                                {field.dataType === "calculated" && (
-                                  <div
-                                    id={inputId}
-                                    aria-invalid={
-                                      fieldError ? "true" : undefined
-                                    }
-                                    aria-describedby={
-                                      fieldError ? errorId : undefined
-                                    }
-                                    className="p-2 rounded-lg studio-bg-cyan border studio-border-cyan flex items-center justify-between font-mono min-h-[34px]"
-                                  >
-                                    <span className="text-xs studio-fg-cyan font-bold">
-                                      {currentVal !== undefined &&
-                                      currentVal !== null
-                                        ? String(currentVal)
-                                        : ""}
-                                    </span>
-                                    {field.unit && (
-                                      <span className="text-[10px] studio-fg-muted">
-                                        {field.unit}
+                                  {field.dataType === "calculated" && (
+                                    <div
+                                      id={inputId}
+                                      aria-invalid={
+                                        fieldError ? "true" : undefined
+                                      }
+                                      aria-describedby={
+                                        fieldError ? errorId : undefined
+                                      }
+                                      className="p-2 rounded-lg studio-bg-cyan border studio-border-cyan flex items-center justify-between font-mono min-h-[34px]"
+                                    >
+                                      <span className="text-xs studio-fg-cyan font-bold">
+                                        {currentVal !== undefined &&
+                                        currentVal !== null
+                                          ? String(currentVal)
+                                          : ""}
                                       </span>
-                                    )}
-                                  </div>
-                                )}
-                              </>
-                            )}
+                                      {field.unit && (
+                                        <span className="text-[10px] studio-fg-muted">
+                                          {field.unit}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+                                </>
+                              )}
 
-                            {/* Validation Error Feedback */}
-                            {fieldError && (
-                              <p
-                                id={errorId}
-                                role="alert"
-                                aria-live="polite"
-                                className="text-[10px] studio-fg-red font-mono mt-1.5 flex items-center gap-1"
-                              >
-                                <IconAlertTriangle className="w-3 h-3 studio-fg-red shrink-0" />
-                                <span>{fieldError}</span>
-                              </p>
-                            )}
-                          </div>
-                        );
-                      })}
+                              {/* Validation Error Feedback */}
+                              {fieldError && (
+                                <p
+                                  id={errorId}
+                                  role="alert"
+                                  aria-live="polite"
+                                  className="text-[10px] studio-fg-red font-mono mt-1.5 flex items-center gap-1"
+                                >
+                                  <IconAlertTriangle className="w-3 h-3 studio-fg-red shrink-0" />
+                                  <span>{fieldError}</span>
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
 
                 {/* Bottom Save Action */}
                 <div className="pt-4 border-t studio-border-default flex items-center justify-between">
@@ -1772,559 +2125,37 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
             </div>
           )}
 
-          {/* VIEW 2: SUBJECT STATUS MATRIX (Rave / Veeva CDMS Style) */}
-          {subView === "subject_matrix" && (
-            <div className="p-5 rounded-2xl studio-surface-subtle border studio-border-default space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-sm font-bold studio-fg-primary font-mono">
-                    Longitudinal Subject vs. Visit Progression Matrix
-                  </h2>
-                  <p className="text-xs studio-fg-muted font-sans mt-0.5">
-                    Click any cell to jump into patient form data entry.
-                  </p>
-                </div>
-                <div className="flex items-center gap-3 text-[10px] font-mono">
-                  <span className="flex items-center gap-1 studio-fg-emerald">
-                    <span className="w-2 h-2 rounded-full studio-dot-emerald" />{" "}
-                    Complete
-                  </span>
-                  <span className="flex items-center gap-1 studio-fg-amber">
-                    <span className="w-2 h-2 rounded-full studio-dot-amber" />{" "}
-                    Incomplete
-                  </span>
-                  <span className="flex items-center gap-1 studio-fg-sky">
-                    <span className="w-2 h-2 rounded-full studio-dot-sky" />{" "}
-                    Locked
-                  </span>
-                  <span className="flex items-center gap-1 studio-fg-red">
-                    <span className="w-2 h-2 rounded-full studio-dot-red" />{" "}
-                    Query
-                  </span>
-                </div>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table
-                  className="w-full text-left font-mono text-xs border-collapse"
-                  role="grid"
-                  aria-label="Subject Status Progression Matrix"
-                >
-                  <caption className="sr-only">
-                    Subject Status Progression Matrix
-                  </caption>
-                  <thead>
-                    <tr
-                      className="border-b studio-border-default studio-surface-subtle studio-fg-muted"
-                      role="row"
-                    >
-                      <th scope="col" role="columnheader" className="p-3">
-                        Subject ID
-                      </th>
-                      {study.visits.map((v) => (
-                        <th
-                          key={v.id}
-                          scope="col"
-                          role="columnheader"
-                          className="p-3 text-center"
-                        >
-                          <div>{v.name}</div>
-                          <div className="text-[10px] studio-fg-muted">
-                            Day {v.targetDay}
-                          </div>
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y studio-divide-default">
-                    {availableSubjects.map((subj) => (
-                      <tr
-                        key={subj}
-                        role="row"
-                        className="studio-hover-surface transition-colors"
-                      >
-                        <th
-                          scope="row"
-                          role="rowheader"
-                          className="p-3 font-bold studio-fg-cyan text-left font-normal"
-                        >
-                          {subj}
-                        </th>
-                        {study.visits.map((v) => {
-                          const formsForVisit = getScheduledFormsForVisit(
-                            study,
-                            v.id
-                          );
-
-                          return (
-                            <td
-                              key={v.id}
-                              role="gridcell"
-                              className="p-3 text-center align-top"
-                            >
-                              <div className="flex flex-wrap justify-center gap-1.5">
-                                {formsForVisit.map((form) => {
-                                  const status = getSubjectFormStatus(
-                                    study,
-                                    resolvedSimState,
-                                    subj,
-                                    v.id,
-                                    form.id
-                                  );
-
-                                  return (
-                                    <TooltipButton
-                                      key={form.id}
-                                      onClick={() => {
-                                        setSubjectId(subj);
-                                        setActiveVisitId(v.id);
-                                        setActiveFormId(form.id);
-                                        setUnscheduledFormOverrideId(null);
-                                        clearTransientValidation();
-                                        setSubView("form_entry");
-                                      }}
-                                      className={`px-2 py-1 rounded text-[10px] font-mono font-bold transition-all border ${
-                                        status.openQueriesCount > 0
-                                          ? "studio-accent-red-strong motion-safe:animate-pulse"
-                                          : status.isLocked
-                                            ? "studio-accent-sky-strong"
-                                            : status.isComplete
-                                              ? "studio-accent-emerald-strong"
-                                              : "studio-surface-muted studio-fg-muted studio-border-strong studio-hover-fg-primary"
-                                      }`}
-                                      tooltip={`Open ${form.name} for ${subj}`}
-                                    >
-                                      <span>{form.domain}</span>
-                                      {status.openQueriesCount > 0 && (
-                                        <span> !</span>
-                                      )}
-                                      {status.isLocked && <span> 🔒</span>}
-                                    </TooltipButton>
-                                  );
-                                })}
-                              </div>
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {unscheduledQueries.length > 0 && (
-                <div
-                  data-testid="edc-unscheduled-queries-bar"
-                  className="p-3.5 rounded-xl studio-surface-card border studio-border-strong space-y-2.5"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 font-mono text-xs font-bold studio-fg-amber">
-                      <IconAlertTriangle className="w-4 h-4 shrink-0" />
-                      <span>
-                        Unscheduled Discrepancy Queries (
-                        {unscheduledQueries.length})
-                      </span>
-                    </div>
-                    <span className="text-[11px] font-sans studio-fg-muted">
-                      Queries raised outside the Visit Schedule Matrix
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {unscheduledQueries.map((uq) => {
-                      const uqVisit = study.visits.find(
-                        (v) => v.id === uq.visitId
-                      );
-                      const uqForm = study.forms.find(
-                        (f) => f.id === uq.formId
-                      );
-                      return (
-                        <button
-                          key={uq.id}
-                          type="button"
-                          onClick={() => jumpToQueryForm(uq)}
-                          className="inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 rounded-lg studio-surface-subtle border studio-border-strong studio-hover-border text-left font-mono text-[11px] transition-all"
-                        >
-                          <span
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase border ${
-                              uq.status === "Open"
-                                ? "studio-accent-red-strong"
-                                : uq.status === "Answered"
-                                  ? "studio-accent-amber-strong"
-                                  : "studio-surface-muted studio-fg-muted studio-border-default"
-                            }`}
-                          >
-                            {uq.status}
-                          </span>
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase studio-accent-amber-strong border">
-                            Unscheduled
-                          </span>
-                          <span className="font-bold studio-fg-cyan">
-                            {uq.subjectId}
-                          </span>
-                          <span className="studio-fg-secondary">
-                            {uqVisit ? uqVisit.name : uq.visitId} ·{" "}
-                            {uqForm
-                              ? `[${uqForm.domain}] ${uqForm.name}`
-                              : uq.formId}{" "}
-                            · {uq.fieldName}
-                          </span>
-                          <IconArrowUpRight className="w-3.5 h-3.5 studio-fg-cyan shrink-0" />
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* VIEW 3: QUERIES & DISCREPANCIES */}
-          {subView === "queries" && (
-            <div className="p-5 rounded-2xl studio-surface-subtle border studio-border-default space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="min-w-0 space-y-1">
-                  <h2 className="text-sm font-bold studio-fg-primary font-mono">
-                    Clinical Discrepancy &amp; Query Management Ledger
-                  </h2>
-                  <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
-                    <span className="px-2 py-0.5 rounded studio-accent-red-strong border">
-                      {queries.filter((q) => q.status === "Open").length} Open
-                    </span>
-                    <span className="px-2 py-0.5 rounded studio-accent-amber-strong border">
-                      {queries.filter((q) => q.status === "Answered").length}{" "}
-                      Answered
-                    </span>
-                    <span className="px-2 py-0.5 rounded studio-accent-emerald-strong border">
-                      {queries.filter((q) => q.status === "Closed").length}{" "}
-                      Closed
-                    </span>
-                    <span className="px-2 py-0.5 rounded studio-surface-card studio-fg-muted border studio-border-default">
-                      {queries.filter((q) => q.status === "Cancelled").length}{" "}
-                      Cancelled
-                    </span>
-                  </div>
-                </div>
-
-                {rolePermissions.canManageQueries && (
-                  <button
-                    type="button"
-                    onClick={openManualQueryModal}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg studio-btn-cyan font-mono font-bold text-xs"
-                  >
-                    <IconPlus className="w-3.5 h-3.5" />
-                    <span>New Manual Query</span>
-                  </button>
-                )}
-              </div>
-
-              {queries.length === 0 ? (
-                <div className="p-8 text-center studio-fg-muted font-mono text-xs border border-dashed studio-border-default rounded-xl">
-                  No open queries or validation discrepancies across subjects.
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {queries.map((q) => {
-                    const queryVisit = study.visits.find(
-                      (v) => v.id === q.visitId
-                    );
-                    const queryForm = study.forms.find(
-                      (f) => f.id === q.formId
-                    );
-                    const isUnscheduled = isUnscheduledEdcQuery(study, q);
-                    return (
-                      <div
-                        key={q.id}
-                        data-testid={`edc-query-card-${q.id}`}
-                        className="p-4 rounded-xl studio-surface-card border studio-border-default space-y-2.5 font-mono text-xs"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-2 min-w-0">
-                            <span
-                              className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${
-                                q.status === "Open"
-                                  ? "studio-accent-red-strong"
-                                  : q.status === "Answered"
-                                    ? "studio-accent-amber-strong"
-                                    : q.status === "Closed"
-                                      ? "studio-accent-emerald-strong"
-                                      : "studio-surface-muted studio-fg-muted studio-border-default"
-                              }`}
-                            >
-                              {q.status}
-                            </span>
-                            <span
-                              className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${
-                                q.severity === "error"
-                                  ? "studio-accent-red-strong"
-                                  : "studio-accent-amber-strong"
-                              }`}
-                            >
-                              {q.severity}
-                            </span>
-                            {isUnscheduled && (
-                              <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase border studio-accent-amber-strong">
-                                Unscheduled Override
-                              </span>
-                            )}
-                            <span className="font-bold studio-fg-primary">
-                              Subject {q.subjectId}
-                            </span>
-                            <span className="px-2 py-0.5 rounded studio-surface-subtle border studio-border-default text-[10px] studio-fg-secondary">
-                              Visit: {queryVisit ? queryVisit.name : q.visitId}
-                            </span>
-                            <span className="px-2 py-0.5 rounded studio-surface-subtle border studio-border-default text-[10px] studio-fg-secondary">
-                              Form:{" "}
-                              {queryForm
-                                ? `[${queryForm.domain}] ${queryForm.name}`
-                                : q.formId}
-                            </span>
-                            <span className="studio-fg-muted">
-                              • Variable: {q.fieldName}
-                            </span>
-                            <span className="text-[10px] studio-fg-muted">
-                              (
-                              {q.ruleId
-                                ? `Rule ${q.ruleId}`
-                                : `Raised by ${q.raisedBy}`}
-                              )
-                            </span>
-                          </div>
-                          <span className="text-[10px] studio-fg-muted">
-                            {q.raisedAt.slice(0, 19)}
-                          </span>
-                        </div>
-
-                        <p className="studio-fg-secondary font-sans text-xs">
-                          {q.message}
-                        </p>
-
-                        {q.response && (
-                          <div className="p-2.5 rounded-lg studio-surface-subtle border studio-border-default text-[11px] studio-fg-muted font-sans space-y-0.5">
-                            <div>
-                              <span className="font-bold studio-fg-primary">
-                                Site Response:
-                              </span>{" "}
-                              {q.response}
-                            </div>
-                            {q.respondedBy && (
-                              <div className="text-[10px] font-mono studio-fg-muted">
-                                Responded by {q.respondedBy}
-                                {q.respondedAt
-                                  ? ` · ${q.respondedAt.slice(0, 19)}`
-                                  : ""}
-                              </div>
-                            )}
-                          </div>
-                        )}
-
-                        {(q.status === "Closed" || q.status === "Cancelled") &&
-                          (q.resolvedBy || q.resolutionReason) && (
-                            <div className="p-2.5 rounded-lg studio-surface-subtle border studio-border-default text-[11px] studio-fg-muted font-sans space-y-0.5">
-                              <div>
-                                <span className="font-bold studio-fg-primary">
-                                  {q.status} Resolution:
-                                </span>{" "}
-                                {q.resolutionReason || "Completed"}
-                              </div>
-                              {q.resolvedBy && (
-                                <div className="text-[10px] font-mono studio-fg-muted">
-                                  {q.status} by {q.resolvedBy}
-                                  {q.resolvedAt
-                                    ? ` · ${q.resolvedAt.slice(0, 19)}`
-                                    : ""}
-                                </div>
-                              )}
-                            </div>
-                          )}
-
-                        <div className="pt-2 border-t studio-border-default flex flex-wrap items-center justify-between gap-2">
-                          {rolePermissions.canManageQueries ? (
-                            <input
-                              type="text"
-                              aria-label={`Resolution note for query ${q.id}`}
-                              value={queryResolutionNotes[q.id] || ""}
-                              onChange={(e) =>
-                                setQueryResolutionNotes((prev) => ({
-                                  ...prev,
-                                  [q.id]: e.target.value,
-                                }))
-                              }
-                              placeholder="Optional resolution / transition note..."
-                              className="flex-1 min-w-[180px] px-2.5 py-1 rounded-lg studio-surface-subtle border studio-border-default text-xs font-sans studio-fg-primary focus:outline-none studio-focus-input"
-                            />
-                          ) : (
-                            <span className="text-[11px] font-sans studio-fg-muted">
-                              {q.status === "Answered"
-                                ? "Awaiting CRA Monitor / Data Manager review"
-                                : ""}
-                            </span>
-                          )}
-
-                          <div className="flex flex-wrap items-center justify-end gap-2 ml-auto">
-                            <button
-                              type="button"
-                              onClick={() => jumpToQueryForm(q)}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg studio-surface-subtle border studio-border-strong studio-fg-cyan studio-hover-border text-xs font-bold"
-                            >
-                              <span>Open Form</span>
-                              <IconArrowUpRight className="w-3.5 h-3.5" />
-                            </button>
-                            {q.status === "Open" &&
-                              rolePermissions.canRespondToQueries && (
-                                <button
-                                  type="button"
-                                  onClick={() => setActiveQueryToAnswer(q)}
-                                  className="px-3 py-1.5 rounded-lg studio-btn-cyan font-bold text-xs"
-                                >
-                                  Respond to Query
-                                </button>
-                              )}
-
-                            {q.status === "Open" &&
-                              rolePermissions.canManageQueries && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleCancelQuery(q.id)}
-                                  className="px-3 py-1.5 rounded-lg studio-surface-muted border studio-border-strong studio-fg-secondary studio-hover-fg-primary text-xs font-bold"
-                                >
-                                  Cancel Query
-                                </button>
-                              )}
-
-                            {q.status === "Answered" &&
-                              rolePermissions.canManageQueries && (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleReopenQuery(q.id)}
-                                    className="px-3 py-1.5 rounded-lg studio-surface-muted border studio-border-strong studio-fg-primary studio-hover-border text-xs font-bold"
-                                  >
-                                    Reopen Query
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleCloseQuery(q.id)}
-                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg studio-btn-cyan font-bold text-xs"
-                                  >
-                                    <IconCheck className="w-3.5 h-3.5" />
-                                    <span>Close Query</span>
-                                  </button>
-                                </>
-                              )}
-
-                            {(q.status === "Closed" ||
-                              q.status === "Cancelled") &&
-                              rolePermissions.canManageQueries && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleReopenQuery(q.id)}
-                                  className="px-3 py-1.5 rounded-lg studio-surface-muted border studio-border-strong studio-fg-primary studio-hover-border text-xs font-bold"
-                                >
-                                  Reopen Query
-                                </button>
-                              )}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* VIEW 4: PART 11 AUDIT TRAIL */}
-          {subView === "audit_trail" && (
-            <div className="p-5 rounded-2xl studio-surface-subtle border studio-border-default space-y-4">
-              <h2 className="text-sm font-bold studio-fg-primary font-mono">
-                Part 11-style audit trail (simulation)
-              </h2>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-left font-mono text-xs border-collapse">
-                  <caption className="sr-only">
-                    Part 11-style audit trail (simulation)
-                  </caption>
-                  <thead>
-                    <tr className="border-b studio-border-default studio-surface-subtle studio-fg-muted">
-                      <th scope="col" className="p-2.5">
-                        Timestamp
-                      </th>
-                      <th scope="col" className="p-2.5">
-                        Subject
-                      </th>
-                      <th scope="col" className="p-2.5">
-                        Action
-                      </th>
-                      <th scope="col" className="p-2.5">
-                        Variable
-                      </th>
-                      <th scope="col" className="p-2.5">
-                        Previous Value
-                      </th>
-                      <th scope="col" className="p-2.5">
-                        New Value
-                      </th>
-                      <th scope="col" className="p-2.5">
-                        Actor &amp; Role
-                      </th>
-                      <th scope="col" className="p-2.5">
-                        Justification Reason
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y studio-divide-default">
-                    {auditLog.map((entry) => (
-                      <tr key={entry.id} className="studio-hover-surface">
-                        <td className="p-2.5 studio-fg-muted whitespace-nowrap">
-                          {entry.timestamp.slice(0, 19)}
-                        </td>
-                        <td className="p-2.5 studio-fg-cyan font-bold">
-                          {entry.subjectId}
-                        </td>
-                        <td className="p-2.5 whitespace-nowrap">
-                          {(() => {
-                            const actionLabel =
-                              entry.actionType || entry.action || "UPDATE";
-                            return (
-                              <span
-                                className={`inline-flex px-2 py-0.5 rounded-md border text-[10px] font-bold ${
-                                  actionLabel === "FORM_UNLOCK"
-                                    ? "studio-accent-red"
-                                    : actionLabel === "FORM_LOCK"
-                                      ? "studio-accent-sky"
-                                      : "studio-surface-card studio-border-default studio-fg-secondary"
-                                }`}
-                              >
-                                {actionLabel}
-                              </span>
-                            );
-                          })()}
-                        </td>
-                        <td className="p-2.5 studio-fg-primary">
-                          {entry.fieldName}
-                        </td>
-                        <td className="p-2.5 studio-fg-muted">
-                          {String(entry.previousValue ?? "—")}
-                        </td>
-                        <td className="p-2.5 studio-fg-emerald font-bold">
-                          {String(entry.newValue ?? "—")}
-                        </td>
-                        <td className="p-2.5 studio-fg-secondary">
-                          <div>{entry.changedBy}</div>
-                          <div className="text-[10px] studio-fg-muted">
-                            {entry.userRole}
-                          </div>
-                        </td>
-                        <td className="p-2.5 studio-fg-muted font-sans text-xs">
-                          {entry.reasonForChange}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+          {subView !== "form_entry" && (
+            <EdcLedgerViews
+              subView={subView}
+              study={study}
+              resolvedSimState={resolvedSimState}
+              availableSubjects={availableSubjects}
+              queries={queries}
+              auditLog={auditLog}
+              rolePermissions={rolePermissions}
+              queryResolutionNotes={queryResolutionNotes}
+              onChangeQueryResolutionNote={(queryId, val) =>
+                setQueryResolutionNotes((prev) => ({
+                  ...prev,
+                  [queryId]: val,
+                }))
+              }
+              onSelectSubjectVisitForm={(subj, vId, fId) => {
+                setSubjectId(subj);
+                setActiveVisitId(vId);
+                setActiveFormId(fId);
+                setUnscheduledFormOverrideId(null);
+                clearTransientValidation();
+                setSubView("form_entry");
+              }}
+              onOpenQueryForm={jumpToQueryForm}
+              onOpenManualQueryModal={openManualQueryModal}
+              onSelectQueryToAnswer={setActiveQueryToAnswer}
+              onCancelQuery={handleCancelQuery}
+              onReopenQuery={handleReopenQuery}
+              onCloseQuery={handleCloseQuery}
+            />
           )}
         </div>
 
@@ -2442,7 +2273,9 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
                     pendingChange.field,
                     pendingChange.oldVal,
                     pendingChange.newVal,
-                    changeReasonInput
+                    changeReasonInput,
+                    pendingChange.formRepeatKey,
+                    pendingChange.itemGroupRepeatKey
                   )
                 }
                 className="min-h-12 px-4 py-2 rounded-xl studio-btn-cyan font-bold text-xs font-mono"

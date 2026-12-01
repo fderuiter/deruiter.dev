@@ -367,7 +367,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="flex items-center gap-2 cursor-pointer select-none pt-1">
+                  <label className="flex items-center gap-2 min-h-12 cursor-pointer select-none pt-1">
                     <input
                       type="checkbox"
                       checked={form.isLogForm || false}
@@ -381,6 +381,81 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     </span>
                   </label>
                 </div>
+
+                {/* Section Repetition (ItemGroupRepeatKey) */}
+                {form.sections.length > 0 && (
+                  <div className="pt-2 border-t studio-border-subtle space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-mono uppercase tracking-wider studio-fg-muted font-semibold">
+                        Section Repetition (ItemGroupRepeatKey)
+                      </span>
+                    </div>
+                    <div className="space-y-1.5">
+                      {form.sections.map((sec, idx) => (
+                        <div
+                          key={sec.id}
+                          className="p-2 rounded-lg studio-surface-subtle border studio-border-default space-y-1.5"
+                        >
+                          <label className="flex items-center justify-between gap-2 min-h-12 cursor-pointer select-none">
+                            <span className="text-xs font-mono studio-fg-primary truncate">
+                              §{idx + 1}. {sec.title}
+                            </span>
+                            <input
+                              type="checkbox"
+                              checked={!!sec.isRepeating}
+                              onChange={(e) => {
+                                const updatedSections = form.sections.map(
+                                  (s) =>
+                                    s.id === sec.id
+                                      ? { ...s, isRepeating: e.target.checked }
+                                      : s
+                                );
+                                onUpdateFormMeta({ sections: updatedSections });
+                              }}
+                              aria-label={`Repeatable section ${sec.title}`}
+                              className="rounded studio-border-strong studio-surface-card studio-fg-cyan focus:ring-0 shrink-0"
+                            />
+                          </label>
+                          {sec.isRepeating && (
+                            <div className="flex items-center justify-between gap-2 pt-1 border-t studio-border-subtle">
+                              <label
+                                htmlFor={`sec-repeat-max-${sec.id}`}
+                                className="text-[10px] font-mono studio-fg-muted"
+                              >
+                                Max Repeat Rows (blank = unbounded)
+                              </label>
+                              <input
+                                id={`sec-repeat-max-${sec.id}`}
+                                type="number"
+                                min={1}
+                                max={999}
+                                placeholder="∞"
+                                value={sec.repeatMax ?? ""}
+                                onChange={(e) => {
+                                  const raw = e.target.value.trim();
+                                  const parsed =
+                                    raw === ""
+                                      ? undefined
+                                      : Math.max(1, parseInt(raw, 10) || 1);
+                                  const updatedSections = form.sections.map(
+                                    (s) =>
+                                      s.id === sec.id
+                                        ? { ...s, repeatMax: parsed }
+                                        : s
+                                  );
+                                  onUpdateFormMeta({
+                                    sections: updatedSections,
+                                  });
+                                }}
+                                className="w-20 px-2 py-1 text-xs font-mono studio-surface-card border studio-border-default rounded studio-fg-primary focus:outline-none"
+                              />
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 

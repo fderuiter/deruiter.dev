@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  BlogDraftCollectionSchema,
+  BlogDraftCreateResponseSchema,
   BlogDraftCreateSchema,
   BlogDraftPaginationSchema,
+  ErrorResponseSchema,
+  ValidationErrorSchema,
 } from "@/lib/schemas";
 import {
   CreateDraftBlogPostHandler,
@@ -9,6 +13,7 @@ import {
 } from "@/lib/services";
 import {
   createApiHandler,
+  openApiRef,
   serviceFailureResponse,
   zodIssueDetails,
 } from "@/lib/route-wrapper";
@@ -46,6 +51,33 @@ export const GET = createApiHandler(
     type: "query",
     customValidationError: validationError,
     auth: "clerk_admin",
+    openApi: {
+      summary: "List unpublished blog post drafts",
+      description:
+        "Returns a bounded, deterministically paginated collection of unpublished blog post drafts.",
+      responses: {
+        200: {
+          description: "Paginated blog draft collection",
+          schema: openApiRef("BlogDraftCollection", BlogDraftCollectionSchema),
+        },
+        400: {
+          description: "Invalid pagination query parameters",
+          schema: openApiRef("ValidationError", ValidationErrorSchema),
+        },
+        403: {
+          description: "Administrator access required",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        500: {
+          description: "Internal server error",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        503: {
+          description: "Draft storage temporarily unavailable",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+      },
+    },
   }
 );
 
@@ -81,5 +113,42 @@ export const POST = createApiHandler(
     customJsonError: "Invalid JSON payload",
     customValidationError: validationError,
     auth: "clerk_admin",
+    openApi: {
+      summary: "Create a new unpublished blog post draft",
+      description:
+        "Creates an unpublished blog post draft validated against the authoring schema.",
+      requestBody: {
+        schemaRef: "BlogDraftCreate",
+      },
+      responses: {
+        201: {
+          description: "Blog post draft created",
+          schema: openApiRef(
+            "BlogDraftCreateResponse",
+            BlogDraftCreateResponseSchema
+          ),
+        },
+        400: {
+          description: "Invalid blog draft payload",
+          schema: openApiRef("ValidationError", ValidationErrorSchema),
+        },
+        403: {
+          description: "Administrator access required",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        409: {
+          description: "A blog post with this slug already exists",
+          schema: openApiRef("ValidationError", ValidationErrorSchema),
+        },
+        500: {
+          description: "Internal server error",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        503: {
+          description: "Draft storage temporarily unavailable",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+      },
+    },
   }
 );

@@ -170,6 +170,13 @@ export default defineConfig({
         "lib/randomization/index.ts",
         "lib/offline-queue/types.ts",
         "lib/offline-queue/index.ts",
+        "lib/a11y/index.ts",
+        "lib/auth/index.ts",
+        "lib/clinical-tools/index.ts",
+        "lib/dx/index.ts",
+        "lib/garmin/index.ts",
+        "lib/utils/index.ts",
+        "lib/webgl/index.ts",
       ],
       thresholds: coverageThresholdsDeferred
         ? undefined

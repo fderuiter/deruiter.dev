@@ -13,6 +13,10 @@
  * watch bundle.
  */
 
+import { isNegativeSplit } from "./splits";
+
+export { isNegativeSplit } from "./splits";
+
 /**
  * The race courses. Race Day is the Training Plan's last workout (#1994): it
  * keeps its own board, and is entered from the map rather than picked.
@@ -207,15 +211,6 @@ export interface RaceVerdict {
   result: "time" | "dnf" | "dnq";
   /** Why it is a DNF or DNQ, in a few words; empty for a time. */
   reason: string;
-}
-
-/** True when every lap is faster than the one before it. */
-export function isNegativeSplit(lapSplits: readonly number[]): boolean {
-  if (lapSplits.length < 2) return false;
-  for (let i = 1; i < lapSplits.length; i++) {
-    if (!(lapSplits[i] < lapSplits[i - 1])) return false;
-  }
-  return true;
 }
 
 /** Judges `outcome` against the rule of `category`. */

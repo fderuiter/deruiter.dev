@@ -233,10 +233,10 @@ directly.
 
 ## 7. API Documentation & Drift Verification Workflow
 
-When you add or change a public interface (`lib/`, `hooks/`, `types/`) or an HTTP API route (`app/api/`), update the docs and the API contract with it. Otherwise the pre-commit hook blocks the commit and CI fails:
+When you add or change a public interface (`lib/`, `hooks/`, `types/`) or an HTTP route (`app/**/route.ts`), update the docs and the OpenAPI 3.1.0 contract with it (see [How-To: Add an API Route with a Zod Contract](./docs/how-to/add-api-route-and-zod-contract.md)). Otherwise the pre-commit hook blocks the commit and CI fails:
 
 1. **Check the docs compile**
-   Run the drift check before committing. It compiles the TypeDoc reference with warnings as errors, so a broken `{@link}` or doc comment fails here rather than in CI:
+   Run the drift check before committing. It compiles the TypeDoc reference (`typedoc.json`, `entryPointStrategy: "resolve"` across `lib/*/index.ts` barrels, root `lib/*.ts`, `hooks/`, and `types/`) with warnings as errors, and verifies 100% route and `$id` JSON Schema parity in `openapi.json`:
 
    ```bash
    npm run check-docs-drift
@@ -245,7 +245,7 @@ When you add or change a public interface (`lib/`, `hooks/`, `types/`) or an HTT
    The compiled reference lands in `docs/reference/api/`, which is git-ignored. Run `npm run compile-docs` to browse it locally; never commit it.
 
 2. **Regenerate and stage the API contract**
-   If the check reports an API route missing from `openapi.json`, run `npm run doctor:fix` and stage the contract with your code:
+   Every handler in `app/api/**/route.ts` declares explicit `auth` (`#3472`) and co-located `openApi` metadata on `createApiHandler` (or `withOpenApiContract` for standalone static routes). If the check reports drift in `openapi.json`, run `npm run doctor:fix` and stage the contract with your code:
 
    ```bash
    git add openapi.json

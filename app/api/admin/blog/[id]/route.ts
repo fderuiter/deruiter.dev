@@ -1,5 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { BlogDraftIdParamsSchema, BlogDraftUpdateSchema } from "@/lib/schemas";
+import {
+  BlogDraftDeleteResponseSchema,
+  BlogDraftIdParamsSchema,
+  BlogDraftReadResponseSchema,
+  BlogDraftUpdateResponseSchema,
+  BlogDraftUpdateSchema,
+  ErrorResponseSchema,
+  ValidationErrorSchema,
+} from "@/lib/schemas";
 import {
   DeleteBlogPostHandler,
   GetDraftBlogPostHandler,
@@ -7,6 +15,7 @@ import {
 } from "@/lib/services";
 import {
   createApiHandler,
+  openApiRef,
   serviceFailureResponse,
   zodIssueDetails,
 } from "@/lib/route-wrapper";
@@ -53,7 +62,49 @@ export const GET = createApiHandler(
 
     return NextResponse.json({ data: result.data });
   },
-  { auth: "clerk_admin" }
+  {
+    auth: "clerk_admin",
+    openApi: {
+      summary: "Retrieve a blog post draft by ID",
+      description:
+        "Loads an existing unpublished blog post draft for administrative editing.",
+      pathParams: {
+        id: {
+          description: "Blog post draft identifier",
+          schema: BlogDraftIdParamsSchema.shape.id,
+        },
+      },
+      responses: {
+        200: {
+          description: "Blog post draft record",
+          schema: openApiRef(
+            "BlogDraftReadResponse",
+            BlogDraftReadResponseSchema
+          ),
+        },
+        400: {
+          description: "Invalid draft identifier",
+          schema: openApiRef("ValidationError", ValidationErrorSchema),
+        },
+        403: {
+          description: "Administrator access required",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        404: {
+          description: "Blog draft not found",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        500: {
+          description: "Internal server error",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        503: {
+          description: "Draft storage temporarily unavailable",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+      },
+    },
+  }
 );
 
 export const PATCH = createApiHandler(
@@ -99,6 +150,53 @@ export const PATCH = createApiHandler(
     customJsonError: "Invalid JSON payload",
     customValidationError: validationError,
     auth: "clerk_admin",
+    openApi: {
+      summary: "Partially update a blog post draft",
+      description:
+        "Applies partial edits or publication state transitions to an existing blog post draft.",
+      pathParams: {
+        id: {
+          description: "Blog post draft identifier",
+          schema: BlogDraftIdParamsSchema.shape.id,
+        },
+      },
+      requestBody: {
+        schemaRef: "BlogDraftUpdate",
+      },
+      responses: {
+        200: {
+          description: "Updated blog post draft",
+          schema: openApiRef(
+            "BlogDraftUpdateResponse",
+            BlogDraftUpdateResponseSchema
+          ),
+        },
+        400: {
+          description: "Invalid draft identifier or update payload",
+          schema: openApiRef("ValidationError", ValidationErrorSchema),
+        },
+        403: {
+          description: "Administrator access required",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        404: {
+          description: "Blog draft not found",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        409: {
+          description: "A blog post with this slug already exists",
+          schema: openApiRef("ValidationError", ValidationErrorSchema),
+        },
+        500: {
+          description: "Internal server error",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        503: {
+          description: "Draft storage temporarily unavailable",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+      },
+    },
   }
 );
 
@@ -127,5 +225,46 @@ export const DELETE = createApiHandler(
 
     return NextResponse.json({ success: true, data: { id: parsed.id } });
   },
-  { auth: "clerk_admin" }
+  {
+    auth: "clerk_admin",
+    openApi: {
+      summary: "Delete a blog post draft",
+      description: "Permanently deletes an existing blog post by identifier.",
+      pathParams: {
+        id: {
+          description: "Blog post identifier",
+          schema: BlogDraftIdParamsSchema.shape.id,
+        },
+      },
+      responses: {
+        200: {
+          description: "Blog post deleted",
+          schema: openApiRef(
+            "BlogDraftDeleteResponse",
+            BlogDraftDeleteResponseSchema
+          ),
+        },
+        400: {
+          description: "Invalid draft identifier",
+          schema: openApiRef("ValidationError", ValidationErrorSchema),
+        },
+        403: {
+          description: "Administrator access required",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        404: {
+          description: "Blog draft not found",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        500: {
+          description: "Internal server error",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        503: {
+          description: "Draft storage temporarily unavailable",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+      },
+    },
+  }
 );

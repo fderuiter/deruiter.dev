@@ -1,11 +1,18 @@
 import { NextResponse, NextRequest } from "next/server";
-import { CaseStudySubmissionSchema } from "@/lib/schemas";
+import {
+  CaseStudyPostResponseSchema,
+  CaseStudySubmissionSchema,
+  CaseStudySummarySchema,
+  ErrorResponseSchema,
+  ValidationErrorSchema,
+} from "@/lib/schemas";
 import {
   CreateCaseStudyDraftHandler,
   ListCaseStudySummariesHandler,
 } from "@/lib/services";
 import {
   createApiHandler,
+  openApiRef,
   serviceFailureResponse,
   zodIssueDetails,
 } from "@/lib/route-wrapper";
@@ -37,7 +44,31 @@ export const GET = createApiHandler(
       );
     }
   },
-  { auth: "public" }
+  {
+    auth: "public",
+    openApi: {
+      summary: "Retrieve published case studies",
+      description:
+        "Fetches a list of published case studies including title, slug, primary language, and tags.",
+      responses: {
+        200: {
+          description: "Successful retrieval of case studies",
+          schema: {
+            arrayOfRef: "CaseStudySummary",
+            schema: CaseStudySummarySchema,
+          },
+        },
+        500: {
+          description: "Internal server error",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        503: {
+          description: "Case study storage temporarily unavailable",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+      },
+    },
+  }
 );
 
 export const POST = createApiHandler(
@@ -112,5 +143,38 @@ export const POST = createApiHandler(
       };
     },
     auth: "clerk_admin",
+    openApi: {
+      summary: "Submit draft technical post-mortem case study",
+      description:
+        "Submits a new technical case study or prototype post-mortem as an unpublished draft record.",
+      requestBody: {
+        schemaRef: "CaseStudySubmission",
+      },
+      responses: {
+        201: {
+          description: "Case study draft created",
+          schema: openApiRef(
+            "CaseStudyPostResponse",
+            CaseStudyPostResponseSchema
+          ),
+        },
+        400: {
+          description: "Validation error or duplicate slug",
+          schema: openApiRef("ValidationError", ValidationErrorSchema),
+        },
+        403: {
+          description: "Administrator access required",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        429: {
+          description: "Too many submission attempts",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        500: {
+          description: "Failed to submit case study",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+      },
+    },
   }
 );

@@ -56,3 +56,11 @@ We establish an automated, zero-drift technical documentation and API specificat
 ### Negative / Trade-offs
 
 - Developers must regenerate `openapi.json` and `docs/` (or run `npm run doctor:fix`) when modifying public library exports or API routes before committing.
+
+## Amendment 2026-11-30: Co-located OpenAPI 3.1.0 route contracts and JSON Schema parity
+
+Maintaining a monolithic route-metadata switch inside `scripts/generate-openapi.ts` decoupled HTTP route handlers from their published OpenAPI metadata and emitted OpenAPI 3.0.3 syntax (`nullable: true`) rather than native JSON Schema Draft 2020-12 (#4206).
+
+- `openapi.json` now targets **OpenAPI 3.1.0** (`jsonSchemaDialect: "https://json-schema.org/draft/2020-12/schema"`), compiled from Zod v4 schemas via `z.toJSONSchema()` in `lib/zod-to-openapi.ts` (`nullable` converted to type arrays or `anyOf` with `{ type: "null" }`, exclusive bounds emitted as numeric `exclusiveMinimum` / `exclusiveMaximum`, and shared schemas registered via `openApiRef` under `#/components/schemas/*`).
+- Route metadata is co-located with each handler: `createApiHandler` in `lib/route-wrapper.ts` accepts `openApi` alongside explicit `auth` (`#3472`), and standalone static routes (`app/blog/rss.xml/route.ts`, `app/schemas/**/route.ts`, `app/fixtures/**/route.ts`) use `withOpenApiContract`.
+- `scripts/generate-openapi.ts` dynamically imports every `app/**/route.ts` module under `OPENAPI_CONTRACT_INSPECTION=1` (`isOpenApiContractInspection()` skips module-scope cron secret startup checks) to enforce 100% route and method coverage across all 24 HTTP endpoints, security-scheme parity (`ClerkAuth`, `CronSecretAuth`), structural 3.1 validation, and `force-static` route parity for every canonical `https://deruiter.dev/...` `$id` JSON Schema (`config/*.schema.json`, validated with Ajv 2020-12).

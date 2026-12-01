@@ -66,7 +66,7 @@ export function checkDocumentationDrift({
         status: "error",
         details: [
           `Documentation generator failed: ${message}`,
-          "Fix the doc comment TypeDoc names above; `npm run compile-docs` prints the same warnings.",
+          "Fix the doc comment or barrel warning reported by TypeDoc above; `npm run compile-docs` and `npx --no-install typedoc` enforce the same strict `typedoc.json` flags.",
         ],
       };
     }

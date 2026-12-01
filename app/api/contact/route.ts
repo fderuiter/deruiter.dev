@@ -1,10 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
-import { ContactSubmissionSchema } from "@/lib/schemas";
+import {
+  ContactPostResponseSchema,
+  ContactSubmissionSchema,
+  ErrorResponseSchema,
+  ValidationErrorSchema,
+} from "@/lib/schemas";
 import {
   SendContactInquiryHandler,
   getConnectionHashFromRequest,
 } from "@/lib/services";
-import { createApiHandler, zodIssueDetails } from "@/lib/route-wrapper";
+import {
+  createApiHandler,
+  openApiRef,
+  zodIssueDetails,
+} from "@/lib/route-wrapper";
 import { checkSubmissionAttemptRateLimit } from "@/lib/moderation";
 import { logger } from "@/lib/logger";
 
@@ -133,6 +142,32 @@ export const POST = createApiHandler(
           : "Validation failed",
         details: zodIssueDetails(err),
       };
+    },
+    openApi: {
+      summary: "Submit visitor contact inquiry",
+      description:
+        "Validates, moderates, rate-limits, and dispatches inbound contact inquiries with honeypot and timing anti-spam checks.",
+      requestBody: {
+        schemaRef: "ContactSubmission",
+      },
+      responses: {
+        201: {
+          description: "Contact inquiry accepted",
+          schema: openApiRef("ContactPostResponse", ContactPostResponseSchema),
+        },
+        400: {
+          description: "Invalid JSON or moderated contact payload",
+          schema: openApiRef("ValidationError", ValidationErrorSchema),
+        },
+        429: {
+          description: "Too many contact submission attempts",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        500: {
+          description: "Unable to deliver contact inquiry",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+      },
     },
   }
 );

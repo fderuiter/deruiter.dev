@@ -16,15 +16,6 @@ vi.mock("@clerk/nextjs/server", () => ({
   auth: () => mockAuth(),
   currentUser: () => mockCurrentUser(),
   clerkMiddleware: (handler: unknown) => handler,
-  createRouteMatcher:
-    (routes: string[]) => (req: { nextUrl: { pathname: string } }) => {
-      return routes.some((pattern) => {
-        const regex = new RegExp(
-          "^" + pattern.replace(/\(\.\*\)/g, ".*") + "$"
-        );
-        return regex.test(req.nextUrl.pathname);
-      });
-    },
 }));
 
 vi.mock("next/navigation", () => ({

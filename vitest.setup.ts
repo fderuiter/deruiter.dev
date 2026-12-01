@@ -275,16 +275,6 @@ vi.mock("@clerk/nextjs/server", () => {
         return cb(mockAuth, req, ...args);
       };
     }),
-    createRouteMatcher: vi.fn(
-      (routes: string[]) => (req: { nextUrl: { pathname: string } }) => {
-        return routes.some((pattern) => {
-          const regex = new RegExp(
-            "^" + pattern.replace(/\(\.\*\)/g, ".*") + "$"
-          );
-          return regex.test(req.nextUrl.pathname);
-        });
-      }
-    ),
   };
 });
 

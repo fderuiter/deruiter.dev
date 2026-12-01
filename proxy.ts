@@ -1,14 +1,18 @@
-import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
+import { clerkMiddleware } from "@clerk/nextjs/server";
 import { NextFetchEvent, NextRequest, NextResponse } from "next/server";
 import { applySecurityHeaders } from "@/lib/security-headers";
 
-/** Matchers for routes that require Clerk middleware protection or hydration. */
-const isAdminRoute = createRouteMatcher(["/admin(.*)", "/api/admin(.*)"]);
-const isProtectedAdminRoute = createRouteMatcher([
-  "/admin(.*)",
-  "/api/admin(.*)",
-]);
-const isPublicAuthRoute = createRouteMatcher(["/admin/login(.*)"]);
+// Segment-safe matchers aligned with ADMIN_SURFACE_PATTERN in lib/security-headers.ts.
+const ADMIN_ROUTE_PATTERN = /^\/(?:admin|api\/admin)(?:\/|$)/;
+const PUBLIC_AUTH_ROUTE_PATTERN = /^\/admin\/login(?:\/|$)/;
+
+function isAdminRoute(req: NextRequest): boolean {
+  return ADMIN_ROUTE_PATTERN.test(req.nextUrl.pathname);
+}
+
+function isPublicAuthRoute(req: NextRequest): boolean {
+  return PUBLIC_AUTH_ROUTE_PATTERN.test(req.nextUrl.pathname);
+}
 
 /**
  * Determines whether a request requires Clerk session hydration.
@@ -44,7 +48,7 @@ function decorateRequest(req: NextRequest): NextResponse {
 }
 
 const authMiddleware = clerkMiddleware(async (auth, req: NextRequest) => {
-  if (isProtectedAdminRoute(req) && !isPublicAuthRoute(req)) {
+  if (isAdminRoute(req) && !isPublicAuthRoute(req)) {
     await auth.protect();
   }
 

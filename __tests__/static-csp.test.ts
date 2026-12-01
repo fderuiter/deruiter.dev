@@ -15,13 +15,6 @@ vi.mock("next/headers", () => ({ headers: headersSpy }));
 vi.mock("@clerk/nextjs/server", () => ({
   clerkMiddleware: () => (_req: NextRequest) =>
     new Response(null, { status: 200 }),
-  createRouteMatcher:
-    (patterns: string[]) => (req: { nextUrl: { pathname: string } }) =>
-      patterns.some((pattern) =>
-        new RegExp("^" + pattern.replace(/\(\.\*\)/g, ".*") + "$").test(
-          req.nextUrl.pathname
-        )
-      ),
 }));
 
 import { proxy, config } from "@/proxy";

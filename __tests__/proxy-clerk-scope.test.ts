@@ -34,13 +34,6 @@ vi.mock("@clerk/nextjs/server", () => ({
         req
       );
     },
-  createRouteMatcher:
-    (patterns: string[]) => (req: { nextUrl: { pathname: string } }) =>
-      patterns.some((pattern) =>
-        new RegExp("^" + pattern.replace(/\(\.\*\)/g, ".*") + "$").test(
-          req.nextUrl.pathname
-        )
-      ),
 }));
 
 const { proxy } = await import("@/proxy");
@@ -125,6 +118,21 @@ describe("Proxy Clerk Scope", () => {
     await call("/admin/login");
     await call("/api/case-studies", "POST");
     expect(protectedPaths).toEqual(["/admin", "/api/admin/case-studies"]);
+  });
+
+  it("enforces segment boundaries for nested login, admin blog, and lookalike prefixes", async () => {
+    expect(await call("/administrator", "GET")).toEqual([]);
+    expect(await call("/administrator", "POST")).toEqual([]);
+    expect(await call("/api/administrator", "GET")).toEqual([]);
+    expect(await call("/admin/login/", "GET")).toEqual(["/admin/login/"]);
+    expect(await call("/admin/login/sso-callback", "GET")).toEqual([
+      "/admin/login/sso-callback",
+    ]);
+    expect(await call("/admin/login/sso-callback", "POST")).toEqual([
+      "/admin/login/sso-callback",
+    ]);
+    expect(await call("/admin/blog", "GET")).toEqual(["/admin/blog"]);
+    expect(protectedPaths).toEqual(["/admin/blog"]);
   });
 
   it("gives Clerk routes the security headers too", async () => {

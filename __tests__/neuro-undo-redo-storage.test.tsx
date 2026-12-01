@@ -706,6 +706,51 @@ describe("Per-Stroke Undo/Redo & IndexedDB Workspace Persistence", () => {
         "MNI152"
       );
     });
+    expect(screen.getByTestId("brain-3d-stub").textContent).toBe("SYNTHETIC");
+
+    // Pairing MNI152 (Synthetic) with Case 04 still feeds the procedural defect volume and committed meshRevision
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Case 04/i }));
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("brain-3d-stub").textContent).toContain(
+        "MC:topological_handle:65"
+      );
+    });
+    pressKey("4");
+    const axialCanvas = screen.getByRole("img", {
+      name: /^2D Axial MRI Slice View/,
+    });
+    vi.spyOn(axialCanvas, "getBoundingClientRect").mockReturnValue(
+      fromPartial<DOMRect>({
+        left: 0,
+        top: 0,
+        width: 96,
+        height: 96,
+      })
+    );
+    const revBeforeMniStroke = Number(
+      screen
+        .getByTestId("brain-3d-stub")
+        .getAttribute("data-volume-revision") ?? "0"
+    );
+    fireEvent.mouseDown(axialCanvas, { clientX: 32, clientY: 32 });
+    fireEvent.mouseMove(axialCanvas, { clientX: 36, clientY: 36 });
+    expect(
+      Number(
+        screen
+          .getByTestId("brain-3d-stub")
+          .getAttribute("data-volume-revision") ?? "0"
+      )
+    ).toBe(revBeforeMniStroke);
+    fireEvent.mouseUp(axialCanvas);
+    expect(
+      Number(
+        screen
+          .getByTestId("brain-3d-stub")
+          .getAttribute("data-volume-revision") ?? "0"
+      )
+    ).toBeGreaterThan(revBeforeMniStroke);
 
     // Verify mobile bottom tabs switch aria-pressed state cleanly
     const mobileTabs = screen.getByTestId("neuro-mobile-tabs");

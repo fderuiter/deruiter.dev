@@ -1807,7 +1807,7 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
   const activeDatasetConfig = datasetConfigs[activeDataset];
   const viewer3DVolume =
     uploadedVolume ??
-    (activeDataset === "case_study" && activeScenarioId !== "sandbox"
+    (!activeDatasetConfig?.modelUrl && activeScenarioId !== "sandbox"
       ? volume
       : null);
   const provenance = getNeuroProvenance(

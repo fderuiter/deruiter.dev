@@ -631,7 +631,7 @@ describe("Security Audit Script", () => {
         })
       );
 
-      await expect(runSecurityAudit({ now: testNow })).rejects.toThrowError(
+      await expect(runSecurityAudit({ now: testNow })).rejects.toThrow(
         "process.exit called with 0"
       );
       expect(exitSpy).toHaveBeenCalledWith(0);
@@ -663,7 +663,7 @@ describe("Security Audit Script", () => {
         })
       );
 
-      await expect(runSecurityAudit({ now: testNow })).rejects.toThrowError(
+      await expect(runSecurityAudit({ now: testNow })).rejects.toThrow(
         "process.exit called with 0"
       );
       expect(exitSpy).toHaveBeenCalledWith(0);
@@ -697,7 +697,7 @@ describe("Security Audit Script", () => {
 
       await expect(
         runSecurityAudit({ now: testNow, severity: "moderate" })
-      ).rejects.toThrowError("process.exit called with 1");
+      ).rejects.toThrow("process.exit called with 1");
       expect(exitSpy).toHaveBeenCalledWith(1);
     });
 
@@ -739,7 +739,7 @@ describe("Security Audit Script", () => {
       );
       vi.spyOn(fs, "existsSync").mockReturnValue(true);
 
-      await expect(runSecurityAudit({ now: testNow })).rejects.toThrowError(
+      await expect(runSecurityAudit({ now: testNow })).rejects.toThrow(
         "process.exit called with 0"
       );
       expect(exitSpy).toHaveBeenCalledWith(0);
@@ -783,7 +783,7 @@ describe("Security Audit Script", () => {
       );
       vi.spyOn(fs, "existsSync").mockReturnValue(true);
 
-      await expect(runSecurityAudit({ now: testNow })).rejects.toThrowError(
+      await expect(runSecurityAudit({ now: testNow })).rejects.toThrow(
         "process.exit called with 1"
       );
       expect(exitSpy).toHaveBeenCalledWith(1);
@@ -811,7 +811,7 @@ describe("Security Audit Script", () => {
       );
       vi.spyOn(fs, "existsSync").mockReturnValue(true);
 
-      await expect(runSecurityAudit({ now: testNow })).rejects.toThrowError(
+      await expect(runSecurityAudit({ now: testNow })).rejects.toThrow(
         "process.exit called with 1"
       );
       expect(exitSpy).toHaveBeenCalledWith(1);
@@ -847,7 +847,7 @@ describe("Security Audit Script", () => {
       );
       vi.spyOn(fs, "existsSync").mockReturnValue(true);
 
-      await expect(runSecurityAudit({ now: testNow })).rejects.toThrowError(
+      await expect(runSecurityAudit({ now: testNow })).rejects.toThrow(
         "process.exit called with 1"
       );
       expect(exitSpy).toHaveBeenCalledWith(1);
@@ -894,7 +894,7 @@ describe("Security Audit Script", () => {
       );
       vi.spyOn(fs, "existsSync").mockReturnValue(true);
 
-      await expect(runSecurityAudit({ now: testNow })).rejects.toThrowError(
+      await expect(runSecurityAudit({ now: testNow })).rejects.toThrow(
         "process.exit called with 1"
       );
       expect(exitSpy).toHaveBeenCalledWith(1);
@@ -929,7 +929,7 @@ describe("Security Audit Script", () => {
         })
       );
 
-      await expect(runSecurityAudit({ now: testNow })).rejects.toThrowError(
+      await expect(runSecurityAudit({ now: testNow })).rejects.toThrow(
         "process.exit called with 1"
       );
       expect(exitSpy).toHaveBeenCalledWith(1);
@@ -957,7 +957,7 @@ describe("Security Audit Script", () => {
         })
       );
 
-      await expect(runSecurityAudit({ now: testNow })).rejects.toThrowError(
+      await expect(runSecurityAudit({ now: testNow })).rejects.toThrow(
         "process.exit called with 1"
       );
       expect(exitSpy).toHaveBeenCalledWith(1);
@@ -987,9 +987,7 @@ describe("Security Audit Script", () => {
 
       await expect(
         runSecurityAudit({ now: testNow, throwOnError: true })
-      ).rejects.toThrowError(
-        "npm audit execution failed or returned invalid JSON."
-      );
+      ).rejects.toThrow("npm audit execution failed or returned invalid JSON.");
     });
 
     it("rejects non-report JSON even after a successful child exit", async () => {
@@ -1002,9 +1000,7 @@ describe("Security Audit Script", () => {
       );
       await expect(
         runSecurityAudit({ now: testNow, throwOnError: true })
-      ).rejects.toThrowError(
-        "npm audit execution failed or returned invalid JSON."
-      );
+      ).rejects.toThrow("npm audit execution failed or returned invalid JSON.");
       expect(errorSpy.mock.calls.flat().join(" ")).not.toContain(
         "private-error-output"
       );
@@ -1022,9 +1018,7 @@ describe("Security Audit Script", () => {
       );
       await expect(
         runSecurityAudit({ now: testNow, throwOnError: true })
-      ).rejects.toThrowError(
-        "npm audit execution failed or returned invalid JSON."
-      );
+      ).rejects.toThrow("npm audit execution failed or returned invalid JSON.");
     });
 
     it("should fail closed on spawn execution error", async () => {
@@ -1038,9 +1032,7 @@ describe("Security Audit Script", () => {
 
       await expect(
         runSecurityAudit({ now: testNow, throwOnError: true })
-      ).rejects.toThrowError(
-        "npm audit execution failed or returned invalid JSON."
-      );
+      ).rejects.toThrow("npm audit execution failed or returned invalid JSON.");
     });
 
     it("should parse warning-prefixed valid JSON output in stdout or stderr successfully", async () => {
@@ -1117,7 +1109,7 @@ describe("Security Audit Script", () => {
       );
       vi.spyOn(fs, "existsSync").mockReturnValue(true);
 
-      await expect(runSecurityAudit({ now: testNow })).rejects.toThrowError(
+      await expect(runSecurityAudit({ now: testNow })).rejects.toThrow(
         "process.exit called with 0"
       );
       expect(exitSpy).toHaveBeenCalledWith(0);
@@ -1162,7 +1154,7 @@ describe("Security Audit Script", () => {
 
       await expect(
         runSecurityAudit({ now: testNow, failOnWarning: true })
-      ).rejects.toThrowError("process.exit called with 1");
+      ).rejects.toThrow("process.exit called with 1");
       expect(exitSpy).toHaveBeenCalledWith(1);
 
       const errorCalls = errorSpy.mock.calls
@@ -1208,7 +1200,7 @@ describe("Security Audit Script", () => {
       );
       vi.spyOn(fs, "existsSync").mockReturnValue(true);
 
-      await expect(runSecurityAudit({ now: testNow })).rejects.toThrowError(
+      await expect(runSecurityAudit({ now: testNow })).rejects.toThrow(
         "process.exit called with 0"
       );
 
@@ -1312,7 +1304,7 @@ describe("Security Audit Script", () => {
           throwOnError: true,
           fetchImpl: fetchImpl as unknown as typeof fetch,
         })
-      ).rejects.toThrowError("Security audit failed");
+      ).rejects.toThrow("Security audit failed");
 
       const warnCalls = warnSpy.mock.calls
         .map((call) => call[0] as string)

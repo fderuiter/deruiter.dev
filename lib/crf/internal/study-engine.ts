@@ -105,9 +105,11 @@ import {
   exportSimulationSubjectsCsv,
   exportSimulationQueriesCsv,
   exportSimulationAuditsCsv,
+  exportSimulationSnapshotCsv,
   importSimulationSubjectsCsv,
   importSimulationQueriesCsv,
   importSimulationAuditsCsv,
+  importSimulationSnapshotCsv,
 } from "./clinical-data-csv";
 import {
   DEFAULT_EDC_SUBJECTS,
@@ -3781,6 +3783,28 @@ export class StudyProtocolEngine {
     options?: ExportClinicalCsvOptions
   ): string {
     return exportSimulationAuditsCsv(study, options);
+  }
+
+  /**
+   * Exports a complete Snapshot CSV bundle (subjects, values, SDV, locks, signatures, queries, audits).
+   */
+  static exportSnapshotCsv(
+    study: StudyProtocol,
+    options?: ExportClinicalCsvOptions
+  ): string {
+    return exportSimulationSnapshotCsv(study, options);
+  }
+
+  /**
+   * Restores a complete Snapshot CSV bundle into a cloned `StudyProtocol`.
+   */
+  static importSnapshotCsv(
+    study: StudyProtocol,
+    csvText: string
+  ): StudyProtocol {
+    const next = cloneDeep(study);
+    next.simulationState = importSimulationSnapshotCsv(csvText, next);
+    return next;
   }
 
   /**

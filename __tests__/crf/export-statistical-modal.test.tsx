@@ -112,7 +112,7 @@ describe("ExportImportModal Statistical Tabs & Domain Filtering", () => {
     expect(pre?.textContent).toContain("PROC FORMAT;");
     expect(pre?.textContent).toContain("DATA raw_dm");
     expect(pre?.textContent).toContain("ATTRIB");
-    expect(pre?.textContent).toContain("CARDS;");
+    expect(pre?.textContent).toContain("CARDS4;");
   });
 
   it("switches to R Scaffolding tab and displays generated tibble code", async () => {

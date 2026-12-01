@@ -19,7 +19,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     return getRouteLastModified(routePath, serverGenerationDate);
   };
 
-  // 1. Root and Hub entries
+  // 1. Root and Hub entries (hub paths derived from shared palette/metadata config, #3493)
   sitemapMap.set(baseUrl, {
     url: baseUrl,
     lastModified: resolveStaticDate("/"),
@@ -27,19 +27,18 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 1.0,
   });
 
-  sitemapMap.set(`${baseUrl}/case-studies`, {
-    url: `${baseUrl}/case-studies`,
-    lastModified: resolveStaticDate("/case-studies"),
-    changeFrequency: "weekly",
-    priority: 0.9,
-  });
-
-  sitemapMap.set(`${baseUrl}/arcade`, {
-    url: `${baseUrl}/arcade`,
-    lastModified: resolveStaticDate("/arcade"),
-    changeFrequency: "weekly",
-    priority: 0.9,
-  });
+  for (const hubPath of [
+    ROUTE_METADATA_CONFIGS.caseStudies.path,
+    ROUTE_METADATA_CONFIGS.arcade.path,
+  ]) {
+    const hubUrl = `${baseUrl}${hubPath}`;
+    sitemapMap.set(hubUrl, {
+      url: hubUrl,
+      lastModified: resolveStaticDate(hubPath),
+      changeFrequency: "weekly",
+      priority: 0.9,
+    });
+  }
 
   // 2. Derive all registered route entries from ROUTE_METADATA_CONFIGS (excluding /offline)
   for (const config of Object.values(ROUTE_METADATA_CONFIGS)) {

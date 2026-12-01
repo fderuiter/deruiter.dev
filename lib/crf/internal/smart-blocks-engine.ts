@@ -1642,6 +1642,58 @@ export const ATOMIC_SLASH_COMMANDS: SlashCommandItem[] = [
     },
   },
   {
+    id: "table",
+    title: "Repeating Table (Inline Grid)",
+    description:
+      "Multi-row tabular matrix for repeatable clinical observations within a form.",
+    category: "widget",
+    command: "/table",
+    keywords: [
+      "table",
+      "grid",
+      "repeating",
+      "matrix",
+      "rows",
+      "tabular",
+      "gtable",
+    ],
+    badge: "table",
+    action: "insert_field",
+    fieldTemplate: {
+      dataType: "repeating_table",
+      label: "Repeating Observation Table",
+      variableName: "REP_TBL",
+      required: false,
+      columnSpan: 12,
+      repeatingColumns: [
+        {
+          id: "tpl_col_term",
+          variableName: "TBL_TERM",
+          label: "Parameter / Term",
+          dataType: "text",
+          required: true,
+          columnSpan: 4,
+        },
+        {
+          id: "tpl_col_val",
+          variableName: "TBL_VAL",
+          label: "Result / Value",
+          dataType: "number",
+          required: false,
+          columnSpan: 4,
+        },
+        {
+          id: "tpl_col_unit",
+          variableName: "TBL_UNIT",
+          label: "Unit",
+          dataType: "text",
+          required: false,
+          columnSpan: 4,
+        },
+      ],
+    },
+  },
+  {
     id: "section",
     title: "New Form Section",
     description:
@@ -1755,6 +1807,24 @@ export function instantiateSmartBlock(
       variableMap[originalVar] = originalVar;
       existingVars.add(originalVar);
     }
+
+    if (field.repeatingColumns && field.repeatingColumns.length > 0) {
+      field.repeatingColumns = field.repeatingColumns.map((col) => {
+        const nextColId = generateEngineId("fld");
+        idMap[col.id] = nextColId;
+        const origColVar = col.variableName.toUpperCase();
+        const nextColVar = existingVars.has(origColVar)
+          ? generateCdashVariableName(origColVar, existingVars)
+          : origColVar;
+        variableMap[origColVar] = nextColVar;
+        existingVars.add(nextColVar);
+        return {
+          ...col,
+          id: nextColId,
+          variableName: nextColVar,
+        };
+      });
+    }
   }
 
   // Remap calculation formulas if variables changed
@@ -1816,6 +1886,58 @@ export interface InstantiateAtomicFieldOptions {
 }
 
 /**
+ * Builds three default CDASH-friendly columns for a newly inserted repeating_table field,
+ * ensuring generated variable names stay within 8 characters and avoid existing collisions.
+ */
+export function createDefaultRepeatingColumns(
+  existingVariableNames?: Iterable<string>
+): CRFField[] {
+  const existingVars = new Set(
+    Array.from(existingVariableNames || []).map((v) => v.toUpperCase())
+  );
+  const specs: Array<{
+    baseVar: string;
+    label: string;
+    dataType: ClinicalDataType;
+    required: boolean;
+  }> = [
+    {
+      baseVar: "TBL_TERM",
+      label: "Parameter / Term",
+      dataType: "text",
+      required: true,
+    },
+    {
+      baseVar: "TBL_VAL",
+      label: "Result / Value",
+      dataType: "number",
+      required: false,
+    },
+    {
+      baseVar: "TBL_UNIT",
+      label: "Unit",
+      dataType: "text",
+      required: false,
+    },
+  ];
+
+  return specs.map((spec) => {
+    const colVar = existingVars.has(spec.baseVar)
+      ? generateCdashVariableName(spec.baseVar, existingVars)
+      : spec.baseVar;
+    existingVars.add(colVar);
+    return {
+      id: generateEngineId("fld"),
+      variableName: colVar,
+      label: spec.label,
+      dataType: spec.dataType,
+      required: spec.required,
+      columnSpan: 4,
+    };
+  });
+}
+
+/**
  * Instantiates an atomic CRF Field from a slash command with valid CDASH variable naming (<= 8 chars)
  */
 export function instantiateAtomicField(
@@ -1840,6 +1962,29 @@ export function instantiateAtomicField(
   const varName = existingVars.has(baseVar)
     ? generateCdashVariableName(baseVar, existingVars)
     : baseVar;
+  existingVars.add(varName);
+
+  const repeatingColumns: CRFField[] | undefined = template.repeatingColumns
+    ? template.repeatingColumns.map((col) => {
+        const baseColVar = (col.variableName || "TBL_COL")
+          .toUpperCase()
+          .slice(0, 8);
+        const colVar = existingVars.has(baseColVar)
+          ? generateCdashVariableName(baseColVar, existingVars)
+          : baseColVar;
+        existingVars.add(colVar);
+        return {
+          ...col,
+          id: generateEngineId("fld"),
+          variableName: colVar,
+          customOptions: col.customOptions
+            ? col.customOptions.map((o) => ({ ...o }))
+            : undefined,
+        };
+      })
+    : dataType === "repeating_table"
+      ? createDefaultRepeatingColumns(existingVars)
+      : undefined;
 
   return {
     id: generateEngineId("fld"),
@@ -1855,6 +2000,7 @@ export function instantiateAtomicField(
     customOptions: template.customOptions
       ? template.customOptions.map((o) => ({ ...o }))
       : undefined,
+    repeatingColumns,
     columnSpan: template.columnSpan || 6,
     cdashMetadata: template.cdashMetadata
       ? { ...template.cdashMetadata }

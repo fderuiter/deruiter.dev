@@ -1,0 +1,151 @@
+{
+  "study": {
+    "id": "study_legacy_pre_repeat_001",
+    "name": "Legacy Saved Study Before Repeat Keys",
+    "protocolNumber": "PROTO-LEG-001",
+    "phase": "Phase II",
+    "therapeuticArea": "Oncology",
+    "sponsorName": "Simulated Sponsor",
+    "createdAt": "2026-06-15T10:00:00Z",
+    "updatedAt": "2026-06-15T10:00:00Z",
+    "codelists": [],
+    "auditTrail": [],
+    "visits": [
+      {
+        "id": "v_c1d1",
+        "oid": "SE.C1D1",
+        "name": "Cycle 1 Day 1",
+        "visitType": "Scheduled",
+        "targetDay": 1,
+        "windowBefore": 0,
+        "windowAfter": 2,
+        "assignedFormIds": ["form_vs", "form_ae"]
+      }
+    ],
+    "forms": [
+      {
+        "id": "form_vs",
+        "name": "Vital Signs",
+        "domain": "VS",
+        "description": "Baseline vital signs",
+        "version": "1.0",
+        "isLogForm": false,
+        "sections": [
+          {
+            "id": "sec_vs_main",
+            "title": "Measurements",
+            "fields": [
+              {
+                "id": "fld_height",
+                "variableName": "HEIGHT",
+                "label": "Height",
+                "dataType": "number",
+                "unit": "cm",
+                "columnSpan": 4,
+                "required": true,
+                "minValue": 100,
+                "maxValue": 250
+              },
+              {
+                "id": "fld_weight",
+                "variableName": "WEIGHT",
+                "label": "Weight",
+                "dataType": "number",
+                "unit": "kg",
+                "columnSpan": 4,
+                "required": true,
+                "minValue": 30,
+                "maxValue": 250
+              },
+              {
+                "id": "fld_bmi",
+                "variableName": "BMI",
+                "label": "Body Mass Index",
+                "dataType": "calculated",
+                "unit": "kg/m2",
+                "calculationFormula": "ROUND(WEIGHT / ((HEIGHT / 100) * (HEIGHT / 100)), 1)",
+                "columnSpan": 4,
+                "required": false
+              }
+            ]
+          }
+        ],
+        "rules": []
+      },
+      {
+        "id": "form_ae",
+        "name": "Adverse Events",
+        "domain": "AE",
+        "description": "Safety log",
+        "version": "1.0",
+        "isLogForm": true,
+        "sections": [
+          {
+            "id": "sec_ae_main",
+            "title": "Event Details",
+            "fields": [
+              {
+                "id": "fld_aeterm",
+                "variableName": "AETERM",
+                "label": "Adverse Event Term",
+                "dataType": "text",
+                "columnSpan": 8,
+                "required": true
+              },
+              {
+                "id": "fld_aetoxgr",
+                "variableName": "AETOXGR",
+                "label": "CTCAE Grade",
+                "dataType": "integer",
+                "columnSpan": 4,
+                "required": true,
+                "minValue": 1,
+                "maxValue": 5
+              }
+            ]
+          }
+        ],
+        "rules": []
+      }
+    ],
+    "simulationState": {
+      "availableSubjects": ["001-101"],
+      "formValues": {
+        "001-101_v_c1d1_fld_height": 180,
+        "001-101_v_c1d1_fld_aeterm": "Mild Fatigue"
+      },
+      "sdvMap": {
+        "001-101_v_c1d1_fld_height": {
+          "verified": true,
+          "verifiedBy": "M. Vance, CRA",
+          "timestamp": "2026-06-15T10:05:00Z"
+        }
+      },
+      "lockedForms": {},
+      "queries": [],
+      "auditLog": [
+        {
+          "id": "aud_leg_1",
+          "timestamp": "2026-06-15T10:01:00Z",
+          "actionType": "FIELD_UPDATE",
+          "subjectId": "001-101",
+          "formId": "form_vs",
+          "fieldId": "fld_height",
+          "fieldName": "HEIGHT",
+          "previousValue": null,
+          "newValue": 180,
+          "changedBy": "S. Jenkins, RN",
+          "userRole": "Site Coordinator",
+          "reasonForChange": "Initial Entry"
+        }
+      ],
+      "signatures": []
+    }
+  },
+  "expectedMainExports": {
+    "odm": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Schedule Consultation: http://localhost:3000/schedule -->\n<ODM xmlns=\"http://www.cdisc.org/ns/odm/v1.3\"\n     xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"\n     xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"\n     xmlns:crfs=\"https://deruiter.dev/ns/crf-studio/v1\"\n     FileType=\"Snapshot\"\n     FileOID=\"ODM.PROTO-LEG-001.1.0\"\n     CreationDateTime=\"1970-01-01T00:00:00Z\"\n     ODMVersion=\"1.3.2\">\n  <Study OID=\"STUDY.PROTO_LEG_001\">\n    <GlobalVariables>\n      <StudyName>PROTO-LEG-001</StudyName>\n      <StudyDescription>Protocol PROTO-LEG-001 - Phase II • Schedule Consultation: http://localhost:3000/schedule</StudyDescription>\n      <ProtocolName>PROTO-LEG-001</ProtocolName>\n    </GlobalVariables>\n    <BasicDefinitions>\n      <MeasurementUnit OID=\"MU.cm\" Name=\"cm\">\n        <Symbol><TranslatedText xml:lang=\"en\">cm</TranslatedText></Symbol>\n      </MeasurementUnit>\n      <MeasurementUnit OID=\"MU.kg\" Name=\"kg\">\n        <Symbol><TranslatedText xml:lang=\"en\">kg</TranslatedText></Symbol>\n      </MeasurementUnit>\n      <MeasurementUnit OID=\"MU.kg_m2\" Name=\"kg/m2\">\n        <Symbol><TranslatedText xml:lang=\"en\">kg/m2</TranslatedText></Symbol>\n      </MeasurementUnit>\n    </BasicDefinitions>\n    <MetaDataVersion OID=\"MDV.1.0\" Name=\"Protocol Definition Version 1.0\">\n      <Protocol>\n        <StudyEventRef StudyEventOID=\"SE.C1D1\" OrderNumber=\"1\" Mandatory=\"Yes\"/>\n        <Alias Context=\"crfs:studyMeta\" Name=\"{&quot;id&quot;:&quot;study_legacy_pre_repeat_001&quot;,&quot;therapeuticArea&quot;:&quot;Oncology&quot;,&quot;phase&quot;:&quot;Phase II&quot;}\"/>\n      </Protocol>\n\n      <StudyEventDef OID=\"SE.C1D1\" Name=\"Cycle 1 Day 1\" Repeating=\"No\" Type=\"Scheduled\">\n        <FormRef FormOID=\"FORM.form_vs\" OrderNumber=\"1\" Mandatory=\"Yes\"/>\n        <FormRef FormOID=\"FORM.form_ae\" OrderNumber=\"2\" Mandatory=\"Yes\"/>\n        <Alias Context=\"crfs:visitId\" Name=\"v_c1d1\"/>\n        <Alias Context=\"crfs:targetDay\" Name=\"1\"/>\n        <Alias Context=\"crfs:windowBefore\" Name=\"0\"/>\n        <Alias Context=\"crfs:windowAfter\" Name=\"2\"/>\n      </StudyEventDef>\n\n      <FormDef OID=\"FORM.form_vs\" Name=\"Vital Signs\" Repeating=\"No\">\n        <Description><TranslatedText xml:lang=\"en\">Baseline vital signs</TranslatedText></Description>\n        <ItemGroupRef ItemGroupOID=\"IG.VS.sec_vs_main\" OrderNumber=\"1\" Mandatory=\"Yes\"/>\n        <Alias Context=\"crfs:domain\" Name=\"VS\"/>\n        <Alias Context=\"crfs:version\" Name=\"1.0\"/>\n      </FormDef>\n      <FormDef OID=\"FORM.form_ae\" Name=\"Adverse Events\" Repeating=\"Yes\">\n        <Description><TranslatedText xml:lang=\"en\">Safety log</TranslatedText></Description>\n        <ItemGroupRef ItemGroupOID=\"IG.AE.sec_ae_main\" OrderNumber=\"1\" Mandatory=\"Yes\"/>\n        <Alias Context=\"crfs:domain\" Name=\"AE\"/>\n        <Alias Context=\"crfs:version\" Name=\"1.0\"/>\n      </FormDef>\n\n      <ItemGroupDef OID=\"IG.VS.sec_vs_main\" Name=\"Measurements\" Repeating=\"No\">\n        <ItemRef ItemOID=\"IT.form_vs.HEIGHT\" OrderNumber=\"1\" Mandatory=\"Yes\"/>\n        <ItemRef ItemOID=\"IT.form_vs.WEIGHT\" OrderNumber=\"2\" Mandatory=\"Yes\"/>\n        <ItemRef ItemOID=\"IT.form_vs.BMI\" OrderNumber=\"3\" Mandatory=\"No\" MethodOID=\"METH.form_vs.fld_bmi\"/>\n        <Alias Context=\"crfs:sectionId\" Name=\"sec_vs_main\"/>\n      </ItemGroupDef>\n      <ItemGroupDef OID=\"IG.AE.sec_ae_main\" Name=\"Event Details\" Repeating=\"No\">\n        <ItemRef ItemOID=\"IT.form_ae.AETERM\" OrderNumber=\"1\" Mandatory=\"Yes\"/>\n        <ItemRef ItemOID=\"IT.form_ae.AETOXGR\" OrderNumber=\"2\" Mandatory=\"Yes\"/>\n        <Alias Context=\"crfs:sectionId\" Name=\"sec_ae_main\"/>\n      </ItemGroupDef>\n\n      <ItemDef OID=\"IT.form_vs.HEIGHT\" Name=\"HEIGHT\" DataType=\"float\">\n        <Description><TranslatedText xml:lang=\"en\">Height</TranslatedText></Description>\n        <Question><TranslatedText xml:lang=\"en\">Height</TranslatedText></Question>\n        <MeasurementUnitRef MeasurementUnitOID=\"MU.cm\"/>\n        <RangeCheck Comparator=\"GE\" SoftHard=\"Hard\">\n          <CheckValue>100</CheckValue>\n          <MeasurementUnitRef MeasurementUnitOID=\"MU.cm\"/>\n          <ErrorMessage><TranslatedText xml:lang=\"en\">Height must be greater than or equal to 100</TranslatedText></ErrorMessage>\n        </RangeCheck>\n        <RangeCheck Comparator=\"LE\" SoftHard=\"Hard\">\n          <CheckValue>250</CheckValue>\n          <MeasurementUnitRef MeasurementUnitOID=\"MU.cm\"/>\n          <ErrorMessage><TranslatedText xml:lang=\"en\">Height must be less than or equal to 250</TranslatedText></ErrorMessage>\n        </RangeCheck>\n        <Alias Context=\"crfs:formId\" Name=\"form_vs\"/>\n        <Alias Context=\"crfs:fieldId\" Name=\"fld_height\"/>\n        <Alias Context=\"crfs:dataType\" Name=\"number\"/>\n        <Alias Context=\"crfs:fieldMeta\" Name=\"{&quot;columnSpan&quot;:4,&quot;unit&quot;:&quot;cm&quot;}\"/>\n      </ItemDef>\n      <ItemDef OID=\"IT.form_vs.WEIGHT\" Name=\"WEIGHT\" DataType=\"float\">\n        <Description><TranslatedText xml:lang=\"en\">Weight</TranslatedText></Description>\n        <Question><TranslatedText xml:lang=\"en\">Weight</TranslatedText></Question>\n        <MeasurementUnitRef MeasurementUnitOID=\"MU.kg\"/>\n        <RangeCheck Comparator=\"GE\" SoftHard=\"Hard\">\n          <CheckValue>30</CheckValue>\n          <MeasurementUnitRef MeasurementUnitOID=\"MU.kg\"/>\n          <ErrorMessage><TranslatedText xml:lang=\"en\">Weight must be greater than or equal to 30</TranslatedText></ErrorMessage>\n        </RangeCheck>\n        <RangeCheck Comparator=\"LE\" SoftHard=\"Hard\">\n          <CheckValue>250</CheckValue>\n          <MeasurementUnitRef MeasurementUnitOID=\"MU.kg\"/>\n          <ErrorMessage><TranslatedText xml:lang=\"en\">Weight must be less than or equal to 250</TranslatedText></ErrorMessage>\n        </RangeCheck>\n        <Alias Context=\"crfs:formId\" Name=\"form_vs\"/>\n        <Alias Context=\"crfs:fieldId\" Name=\"fld_weight\"/>\n        <Alias Context=\"crfs:dataType\" Name=\"number\"/>\n        <Alias Context=\"crfs:fieldMeta\" Name=\"{&quot;columnSpan&quot;:4,&quot;unit&quot;:&quot;kg&quot;}\"/>\n      </ItemDef>\n      <ItemDef OID=\"IT.form_vs.BMI\" Name=\"BMI\" DataType=\"float\">\n        <Description><TranslatedText xml:lang=\"en\">Body Mass Index</TranslatedText></Description>\n        <Question><TranslatedText xml:lang=\"en\">Body Mass Index</TranslatedText></Question>\n        <MeasurementUnitRef MeasurementUnitOID=\"MU.kg_m2\"/>\n        <Alias Context=\"crfs:formId\" Name=\"form_vs\"/>\n        <Alias Context=\"crfs:fieldId\" Name=\"fld_bmi\"/>\n        <Alias Context=\"crfs:dataType\" Name=\"calculated\"/>\n        <Alias Context=\"crfs:fieldMeta\" Name=\"{&quot;columnSpan&quot;:4,&quot;unit&quot;:&quot;kg/m2&quot;}\"/>\n      </ItemDef>\n      <ItemDef OID=\"IT.form_ae.AETERM\" Name=\"AETERM\" DataType=\"text\">\n        <Description><TranslatedText xml:lang=\"en\">Adverse Event Term</TranslatedText></Description>\n        <Question><TranslatedText xml:lang=\"en\">Adverse Event Term</TranslatedText></Question>\n        <Alias Context=\"crfs:formId\" Name=\"form_ae\"/>\n        <Alias Context=\"crfs:fieldId\" Name=\"fld_aeterm\"/>\n        <Alias Context=\"crfs:dataType\" Name=\"text\"/>\n        <Alias Context=\"crfs:fieldMeta\" Name=\"{&quot;columnSpan&quot;:8}\"/>\n      </ItemDef>\n      <ItemDef OID=\"IT.form_ae.AETOXGR\" Name=\"AETOXGR\" DataType=\"integer\">\n        <Description><TranslatedText xml:lang=\"en\">CTCAE Grade</TranslatedText></Description>\n        <Question><TranslatedText xml:lang=\"en\">CTCAE Grade</TranslatedText></Question>\n        <RangeCheck Comparator=\"GE\" SoftHard=\"Hard\">\n          <CheckValue>1</CheckValue>\n          <ErrorMessage><TranslatedText xml:lang=\"en\">CTCAE Grade must be greater than or equal to 1</TranslatedText></ErrorMessage>\n        </RangeCheck>\n        <RangeCheck Comparator=\"LE\" SoftHard=\"Hard\">\n          <CheckValue>5</CheckValue>\n          <ErrorMessage><TranslatedText xml:lang=\"en\">CTCAE Grade must be less than or equal to 5</TranslatedText></ErrorMessage>\n        </RangeCheck>\n        <Alias Context=\"crfs:formId\" Name=\"form_ae\"/>\n        <Alias Context=\"crfs:fieldId\" Name=\"fld_aetoxgr\"/>\n        <Alias Context=\"crfs:dataType\" Name=\"integer\"/>\n        <Alias Context=\"crfs:fieldMeta\" Name=\"{&quot;columnSpan&quot;:4}\"/>\n      </ItemDef>\n\n\n      <MethodDef OID=\"METH.form_vs.fld_bmi\" Name=\"Calc_BMI\" Type=\"Computation\">\n        <Description><TranslatedText xml:lang=\"en\">Derived calculation for Body Mass Index</TranslatedText></Description>\n        <FormalExpression Context=\"crfs:formula\">ROUND(WEIGHT / ((HEIGHT / 100) * (HEIGHT / 100)), 1)</FormalExpression>\n        <Alias Context=\"crfs:targetItem\" Name=\"IT.form_vs.BMI\"/>\n      </MethodDef>\n    </MetaDataVersion>\n  </Study>\n  <AdminData StudyOID=\"STUDY.PROTO_LEG_001\">\n    <User OID=\"USR.1\" UserType=\"Investigator\">\n      <DisplayName>Dr. A. Patel, MD (PI)</DisplayName>\n      <FullName>Dr. A. Patel, MD (PI)</FullName>\n      <Organization>Principal Investigator</Organization>\n    </User>\n    <User OID=\"USR.2\" UserType=\"Sponsor\">\n      <DisplayName>D. Patel, CCDM</DisplayName>\n      <FullName>D. Patel, CCDM</FullName>\n      <Organization>Data Manager</Organization>\n    </User>\n    <User OID=\"USR.3\" UserType=\"Sponsor\">\n      <DisplayName>M. Vance, CRA (Monitor)</DisplayName>\n      <FullName>M. Vance, CRA (Monitor)</FullName>\n      <Organization>CRA Monitor</Organization>\n    </User>\n    <User OID=\"USR.4\" UserType=\"Investigator\">\n      <DisplayName>S. Jenkins, RN (Site 001)</DisplayName>\n      <FullName>S. Jenkins, RN (Site 001)</FullName>\n      <Organization>Site Coordinator</Organization>\n    </User>\n    <User OID=\"USR.5\" UserType=\"Investigator\">\n      <DisplayName>S. Jenkins, RN</DisplayName>\n      <FullName>S. Jenkins, RN</FullName>\n      <Organization>Site Coordinator</Organization>\n    </User>\n    <User OID=\"USR.6\" UserType=\"Other\">\n      <DisplayName>D. Patel, CCDM</DisplayName>\n      <FullName>D. Patel, CCDM</FullName>\n      <Organization>System</Organization>\n    </User>\n    <Location OID=\"LOC.SITE_001\" Name=\"Simulated Clinical Site 001\" LocationType=\"Site\">\n      <MetaDataVersionRef StudyOID=\"STUDY.PROTO_LEG_001\" MetaDataVersionOID=\"MDV.1.0\" EffectiveDate=\"1970-01-01\"/>\n    </Location>\n    <SignatureDef OID=\"SIGDEF.1\" Methodology=\"Electronic\">\n      <Meaning>Data Lock</Meaning>\n      <LegalReason>Simulated electronic signature reference in CRF Studio (not a validated system)</LegalReason>\n    </SignatureDef>\n  </AdminData>\n  <ClinicalData StudyOID=\"STUDY.PROTO_LEG_001\" MetaDataVersionOID=\"MDV.1.0\">\n    <SubjectData SubjectKey=\"001-101\">\n      <SiteRef LocationOID=\"LOC.SITE_001\"/>\n      <StudyEventData StudyEventOID=\"SE.C1D1\">\n        <FormData FormOID=\"FORM.form_vs\">\n          <ItemGroupData ItemGroupOID=\"IG.VS.sec_vs_main\">\n            <ItemData ItemOID=\"IT.form_vs.HEIGHT\" Value=\"180\"/>\n            <ItemData ItemOID=\"IT.form_vs.WEIGHT\" Value=\"81\"/>\n            <ItemData ItemOID=\"IT.form_vs.BMI\" Value=\"25\"/>\n          </ItemGroupData>\n        </FormData>\n        <FormData FormOID=\"FORM.form_ae\">\n          <ItemGroupData ItemGroupOID=\"IG.AE.sec_ae_main\">\n            <ItemData ItemOID=\"IT.form_ae.AETERM\" Value=\"Mild Fatigue\"/>\n            <ItemData ItemOID=\"IT.form_ae.AETOXGR\" Value=\"1\"/>\n          </ItemGroupData>\n        </FormData>\n      </StudyEventData>\n    </SubjectData>\n    <AuditRecords>\n      <AuditRecord ID=\"aud_ce25629deefb\" EditPoint=\"DataManagement\">\n        <UserRef UserOID=\"USR.1\"/>\n        <LocationRef LocationOID=\"LOC.SITE_001\"/>\n        <DateTimeStamp>2026-06-16T09:30:00Z</DateTimeStamp>\n        <ReasonForChange>Data Lock electronic signature applied (sim_0a0d6f13fb44)</ReasonForChange>\n        <SourceID>urn:crf-studio:audit:{&quot;id&quot;:&quot;aud_ce25629deefb&quot;,&quot;subjectId&quot;:&quot;001-101&quot;,&quot;formId&quot;:&quot;form_vs&quot;,&quot;fieldId&quot;:&quot;form_vs&quot;,&quot;fieldName&quot;:&quot;VS&quot;,&quot;previousValue&quot;:&quot;Unlocked&quot;,&quot;newValue&quot;:&quot;Locked &amp; Signed&quot;,&quot;actionType&quot;:&quot;FORM_LOCK&quot;,&quot;targetId&quot;:&quot;form_vs&quot;,&quot;targetType&quot;:&quot;form&quot;}</SourceID>\n      </AuditRecord>\n      <AuditRecord ID=\"aud_q_60d08d6cb5cd\" EditPoint=\"DataManagement\">\n        <UserRef UserOID=\"USR.2\"/>\n        <LocationRef LocationOID=\"LOC.SITE_001\"/>\n        <DateTimeStamp>2026-06-16T09:20:00Z</DateTimeStamp>\n        <ReasonForChange>Query raised: Confirm verbatim term against source chart.</ReasonForChange>\n        <SourceID>urn:crf-studio:audit:{&quot;id&quot;:&quot;aud_q_60d08d6cb5cd&quot;,&quot;subjectId&quot;:&quot;001-101&quot;,&quot;formId&quot;:&quot;form_ae&quot;,&quot;fieldId&quot;:&quot;fld_aeterm&quot;,&quot;fieldName&quot;:&quot;AETERM&quot;,&quot;previousValue&quot;:null,&quot;newValue&quot;:&quot;Open&quot;,&quot;actionType&quot;:&quot;QUERY_RAISE&quot;,&quot;targetId&quot;:&quot;q_man_60d08d6cb5cd&quot;,&quot;targetType&quot;:&quot;query&quot;}</SourceID>\n      </AuditRecord>\n      <AuditRecord ID=\"aud_d44df4858c56\" EditPoint=\"DataManagement\">\n        <UserRef UserOID=\"USR.3\"/>\n        <LocationRef LocationOID=\"LOC.SITE_001\"/>\n        <DateTimeStamp>2026-06-16T09:10:00Z</DateTimeStamp>\n        <ReasonForChange>Source Data Verification (SDV) against medical records completed</ReasonForChange>\n        <SourceID>urn:crf-studio:audit:{&quot;id&quot;:&quot;aud_d44df4858c56&quot;,&quot;subjectId&quot;:&quot;001-101&quot;,&quot;formId&quot;:&quot;form_vs&quot;,&quot;fieldId&quot;:&quot;fld_weight&quot;,&quot;fieldName&quot;:&quot;WEIGHT&quot;,&quot;previousValue&quot;:&quot;Unverified&quot;,&quot;newValue&quot;:&quot;SDV Verified&quot;,&quot;actionType&quot;:&quot;SDV_VERIFY&quot;}</SourceID>\n      </AuditRecord>\n      <AuditRecord ID=\"aud_488082b96d70\" EditPoint=\"DataManagement\">\n        <UserRef UserOID=\"USR.4\"/>\n        <LocationRef LocationOID=\"LOC.SITE_001\"/>\n        <DateTimeStamp>2026-06-16T09:05:00Z</DateTimeStamp>\n        <ReasonForChange>Initial Entry</ReasonForChange>\n        <SourceID>urn:crf-studio:audit:{&quot;id&quot;:&quot;aud_488082b96d70&quot;,&quot;subjectId&quot;:&quot;001-101&quot;,&quot;formId&quot;:&quot;form_ae&quot;,&quot;fieldId&quot;:&quot;fld_aetoxgr&quot;,&quot;fieldName&quot;:&quot;AETOXGR&quot;,&quot;previousValue&quot;:null,&quot;newValue&quot;:1,&quot;actionType&quot;:&quot;FIELD_UPDATE&quot;}</SourceID>\n      </AuditRecord>\n      <AuditRecord ID=\"aud_0fe9d7f9a6f4\" EditPoint=\"DataManagement\">\n        <UserRef UserOID=\"USR.4\"/>\n        <LocationRef LocationOID=\"LOC.SITE_001\"/>\n        <DateTimeStamp>2026-06-16T09:00:00Z</DateTimeStamp>\n        <ReasonForChange>Initial Entry</ReasonForChange>\n        <SourceID>urn:crf-studio:audit:{&quot;id&quot;:&quot;aud_0fe9d7f9a6f4&quot;,&quot;subjectId&quot;:&quot;001-101&quot;,&quot;formId&quot;:&quot;form_vs&quot;,&quot;fieldId&quot;:&quot;fld_weight&quot;,&quot;fieldName&quot;:&quot;WEIGHT&quot;,&quot;previousValue&quot;:null,&quot;newValue&quot;:81,&quot;actionType&quot;:&quot;FIELD_UPDATE&quot;}</SourceID>\n      </AuditRecord>\n      <AuditRecord ID=\"aud_leg_1\" EditPoint=\"DataManagement\">\n        <UserRef UserOID=\"USR.5\"/>\n        <LocationRef LocationOID=\"LOC.SITE_001\"/>\n        <DateTimeStamp>2026-06-15T10:01:00Z</DateTimeStamp>\n        <ReasonForChange>Initial Entry</ReasonForChange>\n        <SourceID>urn:crf-studio:audit:{&quot;id&quot;:&quot;aud_leg_1&quot;,&quot;subjectId&quot;:&quot;001-101&quot;,&quot;formId&quot;:&quot;form_vs&quot;,&quot;fieldId&quot;:&quot;fld_height&quot;,&quot;fieldName&quot;:&quot;HEIGHT&quot;,&quot;previousValue&quot;:null,&quot;newValue&quot;:180,&quot;actionType&quot;:&quot;FIELD_UPDATE&quot;}</SourceID>\n      </AuditRecord>\n    </AuditRecords>\n    <Signatures>\n      <Signature ID=\"sig_e3a7c2fe093c\">\n        <UserRef UserOID=\"USR.1\"/>\n        <LocationRef LocationOID=\"LOC.SITE_001\"/>\n        <SignatureRef SignatureOID=\"SIGDEF.1\"/>\n        <DateTimeStamp>2026-06-16T09:30:00Z</DateTimeStamp>\n        <CryptoBindingManifest>urn:crf-studio:simulated-signature:{&quot;id&quot;:&quot;sig_e3a7c2fe093c&quot;,&quot;subjectId&quot;:&quot;001-101&quot;,&quot;visitId&quot;:&quot;v_c1d1&quot;,&quot;formId&quot;:&quot;form_vs&quot;,&quot;digest&quot;:&quot;sim_0a0d6f13fb44&quot;,&quot;note&quot;:&quot;Simulated signature reference token (not a validated system)&quot;}</CryptoBindingManifest>\n      </Signature>\n    </Signatures>\n    <Annotations>\n      <Annotation SeqNum=\"1\" ID=\"ANN_q_man_60d08d6cb5cd\">\n        <Comment SponsorOrSite=\"Sponsor\">urn:crf-studio:query:{&quot;id&quot;:&quot;q_man_60d08d6cb5cd&quot;,&quot;subjectId&quot;:&quot;001-101&quot;,&quot;visitId&quot;:&quot;v_c1d1&quot;,&quot;formId&quot;:&quot;form_ae&quot;,&quot;fieldId&quot;:&quot;fld_aeterm&quot;,&quot;fieldName&quot;:&quot;AETERM&quot;,&quot;severity&quot;:&quot;warning&quot;,&quot;message&quot;:&quot;Confirm verbatim term against source chart.&quot;,&quot;status&quot;:&quot;Open&quot;,&quot;raisedBy&quot;:&quot;D. Patel, CCDM&quot;,&quot;raisedAt&quot;:&quot;2026-06-16T09:20:00Z&quot;}</Comment>\n      </Annotation>\n      <Annotation SeqNum=\"2\" ID=\"ANN_STATE_1\">\n        <Comment SponsorOrSite=\"Site\">urn:crf-studio:state:{&quot;lockedForms&quot;:{&quot;001-101_v_c1d1_form_vs&quot;:{&quot;locked&quot;:true,&quot;lockedBy&quot;:&quot;Dr. A. Patel, MD (PI)&quot;,&quot;timestamp&quot;:&quot;2026-06-16T09:30:00Z&quot;}},&quot;sdvMap&quot;:{&quot;001-101_v_c1d1_fld_height&quot;:{&quot;verified&quot;:true,&quot;verifiedBy&quot;:&quot;M. Vance, CRA&quot;,&quot;timestamp&quot;:&quot;2026-06-15T10:05:00Z&quot;},&quot;001-101_v_c1d1_fld_weight&quot;:{&quot;verified&quot;:true,&quot;timestamp&quot;:&quot;2026-06-16T09:10:00Z&quot;,&quot;auditedBy&quot;:&quot;M. Vance, CRA (Monitor)&quot;}}}</Comment>\n      </Annotation>\n    </Annotations>\n  </ClinicalData>\n</ODM>",
+    "subjectsCsv": "STUDYID,SUBJECT_ID,VISIT_ID,VISIT_NAME,FORM_ID,DOMAIN,FIELD_ID,VARIABLE_NAME,VALUE,VALUE_TYPE,SDV_VERIFIED,SDV_AUDITED_BY,SDV_TIMESTAMP,FORM_LOCKED,FORM_LOCKED_BY,FORM_LOCKED_TIMESTAMP\r\nPROTO-LEG-001,001-101,v_c1d1,Cycle 1 Day 1,form_vs,VS,fld_height,HEIGHT,180,number,true,,2026-06-15T10:05:00Z,true,\"Dr. A. Patel, MD (PI)\",2026-06-16T09:30:00Z\r\nPROTO-LEG-001,001-101,v_c1d1,Cycle 1 Day 1,form_ae,AE,fld_aeterm,AETERM,Mild Fatigue,string,,,,,,\r\nPROTO-LEG-001,001-101,v_c1d1,Cycle 1 Day 1,form_vs,VS,fld_weight,WEIGHT,81,number,true,\"M. Vance, CRA (Monitor)\",2026-06-16T09:10:00Z,true,\"Dr. A. Patel, MD (PI)\",2026-06-16T09:30:00Z\r\nPROTO-LEG-001,001-101,v_c1d1,Cycle 1 Day 1,form_vs,VS,fld_bmi,BMI,25,number,,,,true,\"Dr. A. Patel, MD (PI)\",2026-06-16T09:30:00Z\r\nPROTO-LEG-001,001-101,v_c1d1,Cycle 1 Day 1,form_ae,AE,fld_aetoxgr,AETOXGR,1,number,,,,,,\r\n",
+    "queriesCsv": "QUERY_ID,SUBJECT_ID,VISIT_ID,FORM_ID,FIELD_ID,FIELD_NAME,RULE_ID,SEVERITY,STATUS,MESSAGE,RAISED_BY,RAISED_AT,RESPONSE,RESPONDED_BY,RESPONDED_AT,RESOLVED_BY,RESOLVED_AT,RESOLUTION_REASON\r\nq_man_60d08d6cb5cd,001-101,v_c1d1,form_ae,fld_aeterm,AETERM,,warning,Open,Confirm verbatim term against source chart.,\"D. Patel, CCDM\",2026-06-16T09:20:00Z,,,,,,\r\n",
+    "auditsCsv": "AUDIT_ID,TIMESTAMP,SUBJECT_ID,FORM_ID,FIELD_ID,FIELD_NAME,PREVIOUS_VALUE,PREVIOUS_VALUE_TYPE,NEW_VALUE,NEW_VALUE_TYPE,CHANGED_BY,USER_ROLE,REASON_FOR_CHANGE,ACTION_TYPE\r\naud_ce25629deefb,2026-06-16T09:30:00Z,001-101,form_vs,form_vs,VS,Unlocked,string,Locked & Signed,string,\"Dr. A. Patel, MD (PI)\",Principal Investigator,Data Lock electronic signature applied (sim_0a0d6f13fb44),FORM_LOCK\r\naud_q_60d08d6cb5cd,2026-06-16T09:20:00Z,001-101,form_ae,fld_aeterm,AETERM,,null,Open,string,\"D. Patel, CCDM\",Data Manager,Query raised: Confirm verbatim term against source chart.,QUERY_RAISE\r\naud_d44df4858c56,2026-06-16T09:10:00Z,001-101,form_vs,fld_weight,WEIGHT,Unverified,string,SDV Verified,string,\"M. Vance, CRA (Monitor)\",CRA Monitor,Source Data Verification (SDV) against medical records completed,SDV_VERIFY\r\naud_488082b96d70,2026-06-16T09:05:00Z,001-101,form_ae,fld_aetoxgr,AETOXGR,,null,1,number,\"S. Jenkins, RN (Site 001)\",Site Coordinator,Initial Entry,FIELD_UPDATE\r\naud_0fe9d7f9a6f4,2026-06-16T09:00:00Z,001-101,form_vs,fld_weight,WEIGHT,,null,81,number,\"S. Jenkins, RN (Site 001)\",Site Coordinator,Initial Entry,FIELD_UPDATE\r\naud_leg_1,2026-06-15T10:01:00Z,001-101,form_vs,fld_height,HEIGHT,,null,180,number,\"S. Jenkins, RN\",Site Coordinator,Initial Entry,FIELD_UPDATE\r\n"
+  }
+}

@@ -147,34 +147,44 @@ function getROIWorker(): Worker | null {
   return workerInstance;
 }
 
-/**
- * Perform 3D automated region growing segmentation asynchronously via worker with zero-copy transfer.
- */
-export async function requestROISegmentationAsync(
-  rawT1: Uint8Array,
-  brainmask: Uint8Array,
-  dimensions: { width: number; height: number; depth: number },
-  seed: VoxelCoord,
-  intensityTolerance = DEFAULT_ROI_INTENSITY_TOLERANCE,
-  spacing?: VoxelSpacing
-): Promise<ROISegmentationResult> {
+interface ROIWorkerTaskOptions<TResult> {
+  taskType: ROIWorkerRequest["type"];
+  requestIdPrefix: string;
+  buildRequest: (
+    requestId: string,
+    seq: number
+  ) => {
+    request: ROIWorkerRequest;
+    transfers: Transferable[];
+  };
+  selectResult: (response: ROIWorkerResponse) => TResult | undefined;
+  fallback: () => TResult;
+}
+
+async function dispatchROIWorkerTask<TResult>({
+  taskType,
+  requestIdPrefix,
+  buildRequest,
+  selectResult,
+  fallback,
+}: ROIWorkerTaskOptions<TResult>): Promise<TResult> {
   const worker = getROIWorker();
   const seq = ++globalSequence;
-  latestSequenceByTask.set("region_grow", seq);
+  latestSequenceByTask.set(taskType, seq);
 
   if (!worker) {
-    return runRegionGrowing(
-      rawT1,
-      brainmask,
-      dimensions,
-      seed,
-      intensityTolerance,
-      spacing
-    );
+    return fallback();
   }
 
-  return new Promise((resolve, reject) => {
-    const requestId = `roi_grow_${seq}`;
+  return new Promise<TResult>((resolve, reject) => {
+    const requestId = `${requestIdPrefix}_${seq}`;
+    const settleWithFallback = () => {
+      try {
+        resolve(fallback());
+      } catch (err) {
+        reject(err);
+      }
+    };
 
     const timeoutId = setTimeout(() => {
       const pending = pendingRequests.get(requestId);
@@ -192,48 +202,21 @@ export async function requestROISegmentationAsync(
     const pending: PendingROIRequest = {
       id: requestId,
       seq,
-      type: "region_grow",
+      type: taskType,
       timeoutId,
       onWorkerSuccess: (res) => {
         try {
-          if (res.segmentation) {
-            resolve(res.segmentation);
-          } else {
-            resolve(
-              runRegionGrowing(
-                rawT1,
-                brainmask,
-                dimensions,
-                seed,
-                intensityTolerance,
-                spacing
-              )
-            );
-          }
+          const selected = selectResult(res);
+          resolve(selected !== undefined ? selected : fallback());
         } catch (err) {
           reject(err);
         }
       },
-      onWorkerFailure: () => {
-        try {
-          resolve(
-            runRegionGrowing(
-              rawT1,
-              brainmask,
-              dimensions,
-              seed,
-              intensityTolerance,
-              spacing
-            )
-          );
-        } catch (err) {
-          reject(err);
-        }
-      },
+      onWorkerFailure: settleWithFallback,
       onSuperseded: () => {
         reject(
           new RoiRequestSupersededError(
-            `ROI region_grow request ${requestId} superseded`
+            `ROI ${taskType} request ${requestId} superseded`
           )
         );
       },
@@ -241,41 +224,59 @@ export async function requestROISegmentationAsync(
 
     pendingRequests.set(requestId, pending);
 
-    const rawT1Buffer = rawT1.slice().buffer;
-    const brainmaskBuffer = brainmask.slice().buffer;
-
-    const request: ROIWorkerRequest = {
-      id: requestId,
-      seq,
-      type: "region_grow",
-      seed,
-      intensityTolerance,
-      dimensions,
-      spacing,
-      rawT1: new Uint8Array(rawT1Buffer),
-      brainmask: new Uint8Array(brainmaskBuffer),
-    };
-
     try {
-      worker.postMessage(request, [rawT1Buffer, brainmaskBuffer]);
+      const { request, transfers } = buildRequest(requestId, seq);
+      worker.postMessage(request, transfers);
     } catch {
       clearTimeout(timeoutId);
       pendingRequests.delete(requestId);
-      try {
-        resolve(
-          runRegionGrowing(
-            rawT1,
-            brainmask,
-            dimensions,
-            seed,
-            intensityTolerance,
-            spacing
-          )
-        );
-      } catch (err) {
-        reject(err);
-      }
+      settleWithFallback();
     }
+  });
+}
+
+/**
+ * Perform 3D automated region growing segmentation asynchronously via worker with zero-copy transfer.
+ */
+export async function requestROISegmentationAsync(
+  rawT1: Uint8Array,
+  brainmask: Uint8Array,
+  dimensions: { width: number; height: number; depth: number },
+  seed: VoxelCoord,
+  intensityTolerance = DEFAULT_ROI_INTENSITY_TOLERANCE,
+  spacing?: VoxelSpacing
+): Promise<ROISegmentationResult> {
+  return dispatchROIWorkerTask({
+    taskType: "region_grow",
+    requestIdPrefix: "roi_grow",
+    buildRequest: (requestId, seq) => {
+      const rawT1Buffer = rawT1.slice().buffer;
+      const brainmaskBuffer = brainmask.slice().buffer;
+      return {
+        request: {
+          id: requestId,
+          seq,
+          type: "region_grow",
+          seed,
+          intensityTolerance,
+          dimensions,
+          spacing,
+          rawT1: new Uint8Array(rawT1Buffer),
+          brainmask: new Uint8Array(brainmaskBuffer),
+        },
+        transfers: [rawT1Buffer, brainmaskBuffer],
+      };
+    },
+    selectResult: (res) => res.segmentation,
+    fallback: () =>
+      runRegionGrowing(
+        rawT1,
+        brainmask,
+        dimensions,
+        seed,
+        intensityTolerance,
+        spacing
+      ),
   });
 }
 
@@ -288,90 +289,26 @@ export async function requestMarchingSquaresAsync(
   height: number,
   isovalue = 0.5
 ): Promise<VectorContourPath[]> {
-  const worker = getROIWorker();
-  const seq = ++globalSequence;
-  latestSequenceByTask.set("marching_squares", seq);
-
-  if (!worker) {
-    return computeMarchingSquares(pixelsOrMask, width, height, isovalue);
-  }
-
-  return new Promise((resolve, reject) => {
-    const requestId = `ms_contour_${seq}`;
-
-    const timeoutId = setTimeout(() => {
-      const pending = pendingRequests.get(requestId);
-      if (!pending) return;
-      pendingRequests.delete(requestId);
-
-      const latestSeq = latestSequenceByTask.get(pending.type) || 0;
-      if (pending.seq < latestSeq) {
-        pending.onSuperseded();
-      } else {
-        pending.onWorkerFailure();
-      }
-    }, 1000);
-
-    const pending: PendingROIRequest = {
-      id: requestId,
-      seq,
-      type: "marching_squares",
-      timeoutId,
-      onWorkerSuccess: (res) => {
-        try {
-          if (res.contours) {
-            resolve(res.contours);
-          } else {
-            resolve(
-              computeMarchingSquares(pixelsOrMask, width, height, isovalue)
-            );
-          }
-        } catch (err) {
-          reject(err);
-        }
-      },
-      onWorkerFailure: () => {
-        try {
-          resolve(
-            computeMarchingSquares(pixelsOrMask, width, height, isovalue)
-          );
-        } catch (err) {
-          reject(err);
-        }
-      },
-      onSuperseded: () => {
-        reject(
-          new RoiRequestSupersededError(
-            `ROI marching_squares request ${requestId} superseded`
-          )
-        );
-      },
-    };
-
-    pendingRequests.set(requestId, pending);
-
-    const pixelBuffer = pixelsOrMask.slice().buffer;
-
-    const request: ROIWorkerRequest = {
-      id: requestId,
-      seq,
-      type: "marching_squares",
-      dimensions: { width, height, depth: 1 },
-      isovalue,
-      rawT1: new Uint8Array(pixelBuffer),
-    };
-
-    try {
-      worker.postMessage(request, [pixelBuffer]);
-    } catch {
-      clearTimeout(timeoutId);
-      pendingRequests.delete(requestId);
-      try {
-        resolve(computeMarchingSquares(pixelsOrMask, width, height, isovalue));
-      } catch (err) {
-        reject(err);
-      }
-    }
+  return dispatchROIWorkerTask({
+    taskType: "marching_squares",
+    requestIdPrefix: "ms_contour",
+    buildRequest: (requestId, seq) => {
+      const pixelBuffer = pixelsOrMask.slice().buffer;
+      return {
+        request: {
+          id: requestId,
+          seq,
+          type: "marching_squares",
+          dimensions: { width, height, depth: 1 },
+          isovalue,
+          rawT1: new Uint8Array(pixelBuffer),
+        },
+        transfers: [pixelBuffer],
+      };
+    },
+    selectResult: (res) => res.contours,
+    fallback: () =>
+      computeMarchingSquares(pixelsOrMask, width, height, isovalue),
   });
 }
 
@@ -383,90 +320,28 @@ export async function requestHistogramAsync(
   mask?: Uint8Array,
   spacing?: VoxelSpacing
 ): Promise<HistogramStats> {
-  const worker = getROIWorker();
-  const seq = ++globalSequence;
-  latestSequenceByTask.set("histogram", seq);
-
-  if (!worker) {
-    return compute256BinHistogram(data, mask, spacing);
-  }
-
-  return new Promise((resolve, reject) => {
-    const requestId = `histogram_${seq}`;
-
-    const timeoutId = setTimeout(() => {
-      const pending = pendingRequests.get(requestId);
-      if (!pending) return;
-      pendingRequests.delete(requestId);
-
-      const latestSeq = latestSequenceByTask.get(pending.type) || 0;
-      if (pending.seq < latestSeq) {
-        pending.onSuperseded();
-      } else {
-        pending.onWorkerFailure();
-      }
-    }, 1000);
-
-    const pending: PendingROIRequest = {
-      id: requestId,
-      seq,
-      type: "histogram",
-      timeoutId,
-      onWorkerSuccess: (res) => {
-        try {
-          if (res.histogram) {
-            resolve(res.histogram);
-          } else {
-            resolve(compute256BinHistogram(data, mask, spacing));
-          }
-        } catch (err) {
-          reject(err);
-        }
-      },
-      onWorkerFailure: () => {
-        try {
-          resolve(compute256BinHistogram(data, mask, spacing));
-        } catch (err) {
-          reject(err);
-        }
-      },
-      onSuperseded: () => {
-        reject(
-          new RoiRequestSupersededError(
-            `ROI histogram request ${requestId} superseded`
-          )
-        );
-      },
-    };
-
-    pendingRequests.set(requestId, pending);
-
-    const dataBuf = data.slice().buffer;
-    const maskBuf = mask ? mask.slice().buffer : undefined;
-
-    const request: ROIWorkerRequest = {
-      id: requestId,
-      seq,
-      type: "histogram",
-      spacing,
-      rawT1: new Uint8Array(dataBuf),
-      brainmask: maskBuf ? new Uint8Array(maskBuf) : undefined,
-    };
-
-    const transfers: ArrayBuffer[] = [dataBuf];
-    if (maskBuf) transfers.push(maskBuf);
-
-    try {
-      worker.postMessage(request, transfers);
-    } catch {
-      clearTimeout(timeoutId);
-      pendingRequests.delete(requestId);
-      try {
-        resolve(compute256BinHistogram(data, mask, spacing));
-      } catch (err) {
-        reject(err);
-      }
-    }
+  return dispatchROIWorkerTask({
+    taskType: "histogram",
+    requestIdPrefix: "histogram",
+    buildRequest: (requestId, seq) => {
+      const dataBuf = data.slice().buffer;
+      const maskBuf = mask ? mask.slice().buffer : undefined;
+      const transfers: Transferable[] = [dataBuf];
+      if (maskBuf) transfers.push(maskBuf);
+      return {
+        request: {
+          id: requestId,
+          seq,
+          type: "histogram",
+          spacing,
+          rawT1: new Uint8Array(dataBuf),
+          brainmask: maskBuf ? new Uint8Array(maskBuf) : undefined,
+        },
+        transfers,
+      };
+    },
+    selectResult: (res) => res.histogram,
+    fallback: () => compute256BinHistogram(data, mask, spacing),
   });
 }
 
@@ -481,93 +356,35 @@ export async function requestVolumeQAScanAsync(volume: {
   defectRegion?: { min: VoxelCoord; max: VoxelCoord };
   scenarioId?: ScenarioId;
 }): Promise<{ alerts: QAAnomalyAlert[]; scanDurationMs: number }> {
-  const worker = getROIWorker();
-  const seq = ++globalSequence;
-  latestSequenceByTask.set("qa_scan", seq);
-
-  if (!worker) {
-    return scanVolumeQAAnomalies(volume);
-  }
-
-  return new Promise((resolve, reject) => {
-    const requestId = `qa_scan_${seq}`;
-
-    const timeoutId = setTimeout(() => {
-      const pending = pendingRequests.get(requestId);
-      if (!pending) return;
-      pendingRequests.delete(requestId);
-
-      const latestSeq = latestSequenceByTask.get(pending.type) || 0;
-      if (pending.seq < latestSeq) {
-        pending.onSuperseded();
-      } else {
-        pending.onWorkerFailure();
-      }
-    }, 1000);
-
-    const pending: PendingROIRequest = {
-      id: requestId,
-      seq,
-      type: "qa_scan",
-      timeoutId,
-      onWorkerSuccess: (res) => {
-        try {
-          if (res.qaAlerts) {
-            resolve({
-              alerts: res.qaAlerts,
-              scanDurationMs: res.scanDurationMs || 0,
-            });
-          } else {
-            resolve(scanVolumeQAAnomalies(volume));
+  return dispatchROIWorkerTask({
+    taskType: "qa_scan",
+    requestIdPrefix: "qa_scan",
+    buildRequest: (requestId, seq) => {
+      const rawT1Buf = volume.rawT1.slice().buffer;
+      const brainmaskBuf = volume.brainmask.slice().buffer;
+      const wmMaskBuf = volume.wmMask.slice().buffer;
+      return {
+        request: {
+          id: requestId,
+          seq,
+          type: "qa_scan",
+          dimensions: volume.dimensions,
+          scenarioId: volume.scenarioId,
+          rawT1: new Uint8Array(rawT1Buf),
+          brainmask: new Uint8Array(brainmaskBuf),
+          wmMask: new Uint8Array(wmMaskBuf),
+        },
+        transfers: [rawT1Buf, brainmaskBuf, wmMaskBuf],
+      };
+    },
+    selectResult: (res) =>
+      res.qaAlerts
+        ? {
+            alerts: res.qaAlerts,
+            scanDurationMs: res.scanDurationMs || 0,
           }
-        } catch (err) {
-          reject(err);
-        }
-      },
-      onWorkerFailure: () => {
-        try {
-          resolve(scanVolumeQAAnomalies(volume));
-        } catch (err) {
-          reject(err);
-        }
-      },
-      onSuperseded: () => {
-        reject(
-          new RoiRequestSupersededError(
-            `ROI qa_scan request ${requestId} superseded`
-          )
-        );
-      },
-    };
-
-    pendingRequests.set(requestId, pending);
-
-    const rawT1Buf = volume.rawT1.slice().buffer;
-    const brainmaskBuf = volume.brainmask.slice().buffer;
-    const wmMaskBuf = volume.wmMask.slice().buffer;
-
-    const request: ROIWorkerRequest = {
-      id: requestId,
-      seq,
-      type: "qa_scan",
-      dimensions: volume.dimensions,
-      scenarioId: volume.scenarioId,
-      rawT1: new Uint8Array(rawT1Buf),
-      brainmask: new Uint8Array(brainmaskBuf),
-      wmMask: new Uint8Array(wmMaskBuf),
-    };
-
-    try {
-      worker.postMessage(request, [rawT1Buf, brainmaskBuf, wmMaskBuf]);
-    } catch {
-      clearTimeout(timeoutId);
-      pendingRequests.delete(requestId);
-      try {
-        resolve(scanVolumeQAAnomalies(volume));
-      } catch (err) {
-        reject(err);
-      }
-    }
+        : undefined,
+    fallback: () => scanVolumeQAAnomalies(volume),
   });
 }
 

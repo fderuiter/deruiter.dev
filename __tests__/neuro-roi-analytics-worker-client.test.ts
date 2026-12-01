@@ -90,22 +90,76 @@ describe("ROI analytics worker client", () => {
     expect(FakeWorker.instances).toHaveLength(0);
   });
 
-  it("computes on the main thread when the worker cannot be constructed", async () => {
-    vi.stubGlobal(
-      "Worker",
-      class {
-        constructor() {
-          throw new Error("worker blocked by CSP");
-        }
-      }
-    );
-    const neuro = await loadNeuro();
-    const data = new Uint8Array([0, 10, 10, 255]);
+  const fallbackTaskCases = [
+    {
+      task: "histogram" as const,
+      verifyFallback: async (neuro: NeuroModule) => {
+        const data = new Uint8Array([0, 10, 10, 255]);
+        await expect(neuro.requestHistogramAsync(data)).resolves.toEqual(
+          neuro.compute256BinHistogram(data)
+        );
+      },
+    },
+    {
+      task: "region_grow" as const,
+      verifyFallback: async (neuro: NeuroModule) => {
+        const volume = smallVolume(neuro);
+        const seed = { x: 48, y: 48, z: 48 };
+        await expect(
+          neuro.requestROISegmentationAsync(
+            volume.rawT1,
+            volume.brainmask,
+            volume.dimensions,
+            seed
+          )
+        ).resolves.toEqual(
+          neuro.runRegionGrowing(
+            volume.rawT1,
+            volume.brainmask,
+            volume.dimensions,
+            seed
+          )
+        );
+      },
+    },
+    {
+      task: "marching_squares" as const,
+      verifyFallback: async (neuro: NeuroModule) => {
+        const mask = new Uint8Array([0, 1, 1, 0]);
+        await expect(
+          neuro.requestMarchingSquaresAsync(mask, 2, 2, 0.5)
+        ).resolves.toEqual(neuro.computeMarchingSquares(mask, 2, 2, 0.5));
+      },
+    },
+    {
+      task: "qa_scan" as const,
+      verifyFallback: async (neuro: NeuroModule) => {
+        const volume = smallVolume(neuro);
+        const expected = neuro.scanVolumeQAAnomalies(volume);
+        await expect(neuro.requestVolumeQAScanAsync(volume)).resolves.toEqual({
+          alerts: expected.alerts,
+          scanDurationMs: expect.any(Number),
+        });
+      },
+    },
+  ];
 
-    await expect(neuro.requestHistogramAsync(data)).resolves.toEqual(
-      neuro.compute256BinHistogram(data)
-    );
-  });
+  it.each(fallbackTaskCases)(
+    "computes $task on the main thread when the worker cannot be constructed",
+    async ({ verifyFallback }) => {
+      vi.stubGlobal(
+        "Worker",
+        class {
+          constructor() {
+            throw new Error("worker blocked by CSP");
+          }
+        }
+      );
+      const neuro = await loadNeuro();
+
+      await verifyFallback(neuro);
+    }
+  );
 
   it("transfers copies of the histogram buffers and returns the worker's result", async () => {
     const neuro = await loadNeuro();
@@ -467,6 +521,7 @@ describe("ROI analytics worker client", () => {
   describe.each([
     {
       task: "histogram",
+      requestIdPrefix: "histogram",
       dispatch: (neuro: NeuroModule) =>
         neuro.requestHistogramAsync(new Uint8Array([1, 2, 3])),
       staleReply: {
@@ -481,6 +536,7 @@ describe("ROI analytics worker client", () => {
     },
     {
       task: "region_grow",
+      requestIdPrefix: "roi_grow",
       dispatch: (neuro: NeuroModule) => {
         const v = smallVolume(neuro);
         return neuro.requestROISegmentationAsync(
@@ -502,6 +558,7 @@ describe("ROI analytics worker client", () => {
     },
     {
       task: "marching_squares",
+      requestIdPrefix: "ms_contour",
       dispatch: (neuro: NeuroModule) =>
         neuro.requestMarchingSquaresAsync(
           new Uint8Array([0, 1, 1, 0]),
@@ -521,6 +578,7 @@ describe("ROI analytics worker client", () => {
     },
     {
       task: "qa_scan",
+      requestIdPrefix: "qa_scan",
       dispatch: (neuro: NeuroModule) =>
         neuro.requestVolumeQAScanAsync(smallVolume(neuro)),
       staleReply: {
@@ -538,19 +596,31 @@ describe("ROI analytics worker client", () => {
     },
   ])(
     "Task family supersession: $task (#3797)",
-    ({ dispatch, staleReply, freshReply, expectedFresh }) => {
+    ({
+      task,
+      requestIdPrefix,
+      dispatch,
+      staleReply,
+      freshReply,
+      expectedFresh,
+    }) => {
       it("settles superseded request when stale reply arrives before fallback timeout", async () => {
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
         const neuro = await loadNeuro();
         const first = dispatch(neuro);
-        const firstRejection = expect(first).rejects.toSatisfy((err) =>
-          neuro.isRoiRequestSupersededError(err)
+        const firstRejection = expect(first).rejects.toSatisfy(
+          (err) =>
+            neuro.isRoiRequestSupersededError(err) &&
+            err.message ===
+              `ROI ${task} request ${requestIdPrefix}_1 superseded`
         );
         const worker = FakeWorker.instances[0];
         const firstReq = worker.lastRequest().message;
+        expect(firstReq.id).toBe(`${requestIdPrefix}_1`);
 
         const second = dispatch(neuro);
         const secondReq = worker.lastRequest().message;
+        expect(secondReq.id).toBe(`${requestIdPrefix}_2`);
 
         // Deliver stale response for first
         worker.respond({
@@ -806,17 +876,23 @@ describe("ROI analytics worker client", () => {
       await expect(second).resolves.toEqual(freshHistogram);
     });
 
-    it("falls back to main thread and cleans up pending state when worker.postMessage throws", async () => {
-      const neuro = await loadNeuro();
-      vi.spyOn(FakeWorker.prototype, "postMessage").mockImplementation(() => {
-        throw new Error("DataCloneError: buffer detached");
-      });
+    it.each(fallbackTaskCases)(
+      "falls back to main thread and cleans up pending state when worker.postMessage throws ($task)",
+      async ({ verifyFallback }) => {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        const clearTimeoutSpy = vi.spyOn(globalThis, "clearTimeout");
+        const neuro = await loadNeuro();
+        vi.spyOn(FakeWorker.prototype, "postMessage").mockImplementation(() => {
+          throw new Error("DataCloneError: buffer detached");
+        });
 
-      const data = new Uint8Array([1, 2, 3, 4]);
-      const result = await neuro.requestHistogramAsync(data);
+        await verifyFallback(neuro);
 
-      expect(result).toEqual(neuro.compute256BinHistogram(data));
-    });
+        expect(clearTimeoutSpy).toHaveBeenCalledTimes(1);
+        expect(vi.getTimerCount()).toBe(0);
+        await vi.advanceTimersByTimeAsync(2000);
+      }
+    );
 
     it("recognizes Error instances and serialized objects in isRoiRequestSupersededError", async () => {
       const neuro = await loadNeuro();

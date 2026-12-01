@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import Ajv from "ajv";
 import Ajv2020 from "ajv/dist/2020";
+import { GENERATED_FILE_REGISTRY } from "../generated-artifacts";
 
 const HTTP_METHODS = [
   "GET",
@@ -333,12 +334,17 @@ export function checkRepositorySchemaIdRoutes(root: string): string[] {
 }
 
 /**
- * Validates every `config/*.json` policy file against its sibling
+ * Validates authored `config/*.json` policies against their sibling
  * `config/*.schema.json` contract using Ajv (Draft-07 and Draft 2020-12).
  */
 export function checkConfigPoliciesWithAjv(root: string): string[] {
   const configDir = path.join(root, "config");
   if (!fs.existsSync(configDir)) return [];
+  const driftCheckedArtifacts = new Set(
+    GENERATED_FILE_REGISTRY.filter(({ driftGroup }) => driftGroup).map(
+      ({ path: artifactPath }) => artifactPath
+    )
+  );
 
   const policyFiles = fs
     .readdirSync(configDir, { withFileTypes: true })
@@ -346,7 +352,8 @@ export function checkConfigPoliciesWithAjv(root: string): string[] {
       (entry) =>
         entry.isFile() &&
         entry.name.endsWith(".json") &&
-        !entry.name.endsWith(".schema.json")
+        !entry.name.endsWith(".schema.json") &&
+        !driftCheckedArtifacts.has(`config/${entry.name}`)
     )
     .map((entry) => path.join(configDir, entry.name))
     .sort();

@@ -1,5 +1,11 @@
 import { NextResponse } from "next/server";
-import { TelemetryEventSchema } from "@/lib/schemas";
+import { z } from "zod";
+import {
+  ErrorResponseSchema,
+  TelemetryEventSchema,
+  TelemetryPostResponseSchema,
+  ValidationErrorSchema,
+} from "@/lib/schemas";
 import {
   CheckTelemetryRateLimitHandler,
   GetTelemetryAggregateStatsHandler,
@@ -7,6 +13,7 @@ import {
 } from "@/lib/services";
 import {
   createApiHandler,
+  openApiRef,
   serviceFailureResponse,
   zodIssueDetails,
 } from "@/lib/route-wrapper";
@@ -51,7 +58,30 @@ export const GET = createApiHandler(
       },
     });
   },
-  { auth: "public" }
+  {
+    auth: "public",
+    openApi: {
+      summary: "Retrieve aggregate portfolio telemetry statistics",
+      description:
+        "Returns cached per-project view and click aggregates compiled from telemetry rollups.",
+      responses: {
+        200: {
+          description: "Aggregate telemetry counts keyed by project slug",
+          schema: z.record(
+            z.string(),
+            z.object({
+              views: z.number().int(),
+              clicks: z.number().int(),
+            })
+          ),
+        },
+        500: {
+          description: "Aggregate telemetry unavailable",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+      },
+    },
+  }
 );
 
 export const POST = createApiHandler(
@@ -130,6 +160,43 @@ export const POST = createApiHandler(
         error: errorMessage,
         details: zodIssueDetails(err),
       };
+    },
+    openApi: {
+      summary: "Record an anonymous portfolio telemetry event",
+      description:
+        "Buffers a rate-limited anonymous interaction event for asynchronous persistence.",
+      requestBody: {
+        schemaRef: "TelemetryEvent",
+      },
+      responses: {
+        201: {
+          description: "Telemetry event durably buffered",
+          schema: openApiRef(
+            "TelemetryPostResponse",
+            TelemetryPostResponseSchema
+          ),
+        },
+        202: {
+          description:
+            "Telemetry event accepted when transient buffer storage is unreachable",
+          schema: openApiRef(
+            "TelemetryPostResponse",
+            TelemetryPostResponseSchema
+          ),
+        },
+        400: {
+          description: "Invalid JSON or telemetry event payload",
+          schema: openApiRef("ValidationError", ValidationErrorSchema),
+        },
+        429: {
+          description: "Telemetry rate limit exceeded",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        500: {
+          description: "Internal server error",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+      },
     },
   }
 );

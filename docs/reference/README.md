@@ -6,8 +6,9 @@ lookup rather than sequential reading.
 
 ## Contracts
 
-- TypeDoc API reference for the TypeScript API contracts: run `npm run compile-docs` and open `api/README.md`. It is generated and git-ignored.
-- [`openapi.json`](../../openapi.json), generated HTTP API contract.
+- TypeDoc API reference for the TypeScript API contracts ([`typedoc.json`](../../typedoc.json), `entryPointStrategy: "resolve"`): run `npm run compile-docs` and open `api/README.md`. It compiles public `lib/*/index.ts` barrels, root `lib/*.ts` modules, `hooks/`, and `types/`, and is git-ignored.
+- [`openapi.json`](../../openapi.json), generated OpenAPI 3.1.0 (`draft-2020-12`) HTTP contract covering every `app/**/route.ts` endpoint via co-located `createApiHandler` / `withOpenApiContract` metadata.
+- Published JSON Schema (`draft-2020-12`) endpoints served via `force-static` routes at their canonical `$id` URLs: `/schemas/license-policy.schema.json`, `/schemas/coverage-file-floors.schema.json`, `/schemas/security-audit-ignore.schema.json`, `/schemas/crf/v1/universal-crf.schema.json`, and `/fixtures/usdm/usdm-v4.0.0-wrapper.schema.json`.
 - [Integration catalog](integrations-catalog.md), external services and their
   environment boundaries.
 - [CMS guidelines](cms-guidelines.md), the Prisma-backed content schema and

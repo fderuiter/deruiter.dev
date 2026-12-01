@@ -1,5 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { BlogPostReactionSubmissionSchema } from "@/lib/schemas";
+import { z } from "zod";
+import {
+  BlogPostReactionGetResponseSchema,
+  BlogPostReactionSubmissionSchema,
+  ErrorResponseSchema,
+  ReactionPostResponseSchema,
+  ValidationErrorSchema,
+} from "@/lib/schemas";
 import {
   type DuplicateBlogReactionDetails,
   GetBlogReactionsHandler,
@@ -8,6 +15,7 @@ import {
 } from "@/lib/services";
 import {
   createApiHandler,
+  openApiRef,
   serviceFailureResponse,
   zodIssueDetails,
 } from "@/lib/route-wrapper";
@@ -42,7 +50,43 @@ export const GET = createApiHandler(
       ...result.data,
     });
   },
-  { auth: "public" }
+  {
+    auth: "public",
+    openApi: {
+      summary: "Retrieve reaction counts for a blog post",
+      description:
+        "Returns aggregate reaction counts and caller-specific active reactions for a published blog post slug.",
+      queryParams: {
+        slug: {
+          description: "Blog post slug (primary query parameter)",
+          required: false,
+          schema: z.string().min(1),
+        },
+        blogPostSlug: {
+          description: "Alternate query parameter alias for the blog post slug",
+          required: false,
+          schema: z.string().min(1),
+        },
+      },
+      responses: {
+        200: {
+          description: "Blog post reaction counts and caller reactions",
+          schema: openApiRef(
+            "BlogPostReactionGetResponse",
+            BlogPostReactionGetResponseSchema
+          ),
+        },
+        400: {
+          description: "Missing or invalid blog post slug query parameter",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        500: {
+          description: "Internal server error",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+      },
+    },
+  }
 );
 
 export const POST = createApiHandler(
@@ -163,6 +207,43 @@ export const POST = createApiHandler(
         error: "Validation failed",
         details: zodIssueDetails(err),
       };
+    },
+    openApi: {
+      summary: "Submit a reaction to a published blog post",
+      description:
+        "Records a rate-limited visitor reaction on a published blog post.",
+      requestBody: {
+        schemaRef: "BlogPostReactionSubmission",
+      },
+      responses: {
+        200: {
+          description: "Updated blog post reaction counts",
+          schema: openApiRef(
+            "ReactionPostResponse",
+            ReactionPostResponseSchema
+          ),
+        },
+        400: {
+          description: "Invalid JSON or reaction payload",
+          schema: openApiRef("ValidationError", ValidationErrorSchema),
+        },
+        404: {
+          description: "Blog post not found or not published",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        429: {
+          description: "Rate limited or duplicate reaction within window",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        500: {
+          description: "Internal server error",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        503: {
+          description: "Reaction storage temporarily unavailable",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+      },
     },
   }
 );

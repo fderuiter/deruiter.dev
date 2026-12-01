@@ -1,5 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { FeedbackSubmissionSchema } from "@/lib/schemas";
+import { z } from "zod";
+import {
+  ErrorResponseSchema,
+  FeedbackPostResponseSchema,
+  FeedbackSubmissionSchema,
+  ValidationErrorSchema,
+} from "@/lib/schemas";
 import {
   SendFeedbackNotificationHandler,
   SubmitCaseStudyFeedbackHandler,
@@ -7,6 +13,7 @@ import {
 } from "@/lib/services";
 import {
   createApiHandler,
+  openApiRef,
   serviceFailureResponse,
   zodIssueDetails,
 } from "@/lib/route-wrapper";
@@ -119,6 +126,47 @@ export const POST = createApiHandler(
           : "Validation failed",
         details: zodIssueDetails(err),
       };
+    },
+    openApi: {
+      summary: "Submit learning feedback for a case study",
+      description:
+        "Persists moderated learning takeaways and comments for a published case study with optional idempotency replay support.",
+      headers: {
+        "Idempotency-Key": {
+          description:
+            "Optional offline-queue replay key deduplicating identical submissions",
+          required: false,
+          schema: z.string().regex(IDEMPOTENCY_KEY),
+        },
+      },
+      requestBody: {
+        schemaRef: "FeedbackSubmission",
+      },
+      responses: {
+        201: {
+          description: "Feedback submission recorded",
+          schema: openApiRef(
+            "FeedbackPostResponse",
+            FeedbackPostResponseSchema
+          ),
+        },
+        400: {
+          description: "Invalid JSON, header, or moderated feedback payload",
+          schema: openApiRef("ValidationError", ValidationErrorSchema),
+        },
+        429: {
+          description: "Too many submission attempts",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        500: {
+          description: "Internal server error",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        503: {
+          description: "Feedback storage temporarily unavailable",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+      },
     },
   }
 );

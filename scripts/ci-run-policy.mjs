@@ -160,6 +160,7 @@ export const SECURITY_AUDIT_INPUTS = Object.freeze([
   "package-lock.json",
   "SECURITY.md",
   "config/security-audit-ignore.json",
+  "config/security-audit-ignore.schema.json",
   "config/license-policy.json",
   "config/license-policy.schema.json",
   "infra/docker/postgres/Dockerfile",

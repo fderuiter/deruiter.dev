@@ -1,6 +1,10 @@
-import { NewsletterTokenQuerySchema } from "@/lib/schemas";
+import { z } from "zod";
+import {
+  NewsletterTokenQuerySchema,
+  ValidationErrorSchema,
+} from "@/lib/schemas";
 import { ConfirmSubscriberHandler } from "@/lib/services";
-import { createApiHandler } from "@/lib/route-wrapper";
+import { createApiHandler, openApiRef } from "@/lib/route-wrapper";
 import { logger } from "@/lib/logger";
 import { newsletterLinkPage } from "../link-page";
 
@@ -39,5 +43,44 @@ export const GET = createApiHandler(
       "This confirmation link is invalid or has already been replaced by a newer one. Subscribe again to get a fresh link."
     );
   },
-  { auth: "public", schema: NewsletterTokenQuerySchema, type: "query" }
+  {
+    auth: "public",
+    schema: NewsletterTokenQuerySchema,
+    type: "query",
+    openApi: {
+      summary: "Confirm a double opt-in newsletter subscription",
+      description:
+        "Transitions a pending newsletter subscriber to confirmed status using a single-use confirmation token.",
+      responses: {
+        200: {
+          description: "HTML confirmation page",
+          content: {
+            "text/html": {
+              schema: z.string(),
+            },
+          },
+        },
+        400: {
+          description: "Malformed or missing token query parameter",
+          schema: openApiRef("ValidationError", ValidationErrorSchema),
+        },
+        404: {
+          description: "Unrecognised or expired confirmation link HTML page",
+          content: {
+            "text/html": {
+              schema: z.string(),
+            },
+          },
+        },
+        503: {
+          description: "Temporary storage unavailability HTML page",
+          content: {
+            "text/html": {
+              schema: z.string(),
+            },
+          },
+        },
+      },
+    },
+  }
 );

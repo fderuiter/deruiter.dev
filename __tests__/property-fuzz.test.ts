@@ -12,6 +12,9 @@ import {
   type ShiftState,
 } from "@/lib/patty-drive-thru";
 import {
+  buildSimulationCellKey,
+  decodeSimulationCellKey,
+  encodeSimulationCellKey,
   escapeRfc4180Cell,
   exportStudyToCdiscOdmXml,
   exportStudyToUsdm,
@@ -21,6 +24,8 @@ import {
   diffUniversalCrfStudies,
   compareStudyToBaseline,
   parseRfc4180Csv,
+  parseSimulationFormValues,
+  splitSimulationCellKeyRepeat,
   OdmXml132Codec,
   UniversalYamlCodec,
   CodecValidationError,
@@ -3067,6 +3072,182 @@ describe("clinical RFC 4180 CSV formula guard & round-trip bijection (#4147)", (
         }
       ),
       { seed: 4147, numRuns: 200 }
+    );
+  });
+});
+
+describe("CRF repeat-keys encode and decode round-trip bijection (#4212)", () => {
+  const idSegmentArb = fc.oneof(
+    fc.string({ minLength: 1, maxLength: 24 }),
+    fc
+      .array(
+        fc.constantFrom(
+          "a",
+          "f",
+          "r",
+          "k",
+          ":",
+          "_",
+          "~",
+          "%",
+          "1",
+          "2",
+          "::rk:",
+          "::rk:2:3::",
+          "::r~k",
+          "::r~~k",
+          "::"
+        ),
+        { minLength: 1, maxLength: 8 }
+      )
+      .map((parts) => parts.join(""))
+  );
+
+  const repeatKeyGe1Arb = fc.oneof(
+    fc.integer({ min: 1, max: 10_000 }),
+    fc.integer({ min: 1, max: 10_000 }).map(String),
+    fc
+      .string({ minLength: 1, maxLength: 16 })
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0 && s !== "0")
+  );
+
+  it("round-trips arbitrary non-empty IDs and repeat keys >= 1 without ::rk: delimiter collisions", () => {
+    fc.assert(
+      fc.property(
+        idSegmentArb,
+        idSegmentArb,
+        idSegmentArb,
+        repeatKeyGe1Arb,
+        repeatKeyGe1Arb,
+        (subjectId, visitId, fieldId, rawFormKey, rawGroupKey) => {
+          const expectedFrk = String(rawFormKey).trim();
+          const expectedIgrk = String(rawGroupKey).trim();
+          const encoded = encodeSimulationCellKey(
+            subjectId,
+            visitId,
+            fieldId,
+            rawFormKey,
+            rawGroupKey
+          );
+          expect(encoded).toBe(
+            buildSimulationCellKey(
+              subjectId,
+              visitId,
+              fieldId,
+              rawFormKey,
+              rawGroupKey
+            )
+          );
+
+          const decoded = splitSimulationCellKeyRepeat(encoded);
+          expect(decoded.legacyCompositeKey).toBe(
+            `${subjectId}_${visitId}_${fieldId}`
+          );
+          expect(decoded.formRepeatKey).toBe(expectedFrk);
+          expect(decoded.itemGroupRepeatKey).toBe(expectedIgrk);
+          expect(decoded.hasExplicitRepeatToken).toBe(
+            !(expectedFrk === "1" && expectedIgrk === "1")
+          );
+
+          expect(
+            decodeSimulationCellKey(encoded, { subjectId, visitId })
+          ).toEqual({
+            subjectId,
+            visitId,
+            fieldId,
+            formRepeatKey: expectedFrk,
+            itemGroupRepeatKey: expectedIgrk,
+            hasExplicitRepeatToken: !(
+              expectedFrk === "1" && expectedIgrk === "1"
+            ),
+          });
+          if (!subjectId.includes("_") && !visitId.includes("_")) {
+            expect(decodeSimulationCellKey(encoded)).toEqual({
+              subjectId,
+              visitId,
+              fieldId,
+              formRepeatKey: expectedFrk,
+              itemGroupRepeatKey: expectedIgrk,
+              hasExplicitRepeatToken: !(
+                expectedFrk === "1" && expectedIgrk === "1"
+              ),
+            });
+          }
+
+          // Full protocol round-trip via parseSimulationFormValues recovers exact IDs & repeat keys
+          const minimalStudy: StudyProtocol = {
+            id: "s_fuzz",
+            studyName: "Fuzz Study",
+            protocolNumber: "P-FUZZ",
+            phase: "Phase I",
+            therapeuticArea: "General",
+            sponsor: "Sim",
+            version: "1.0",
+            lastModified: "2026-01-01T00:00:00Z",
+            codelists: [],
+            auditTrail: [],
+            visits: [
+              {
+                id: visitId,
+                oid: "SE.V1",
+                name: "V1",
+                visitType: "Scheduled",
+                targetDay: 1,
+                windowBefore: 0,
+                windowAfter: 0,
+                assignedFormIds: ["f1"],
+              },
+            ],
+            forms: [
+              {
+                id: "f1",
+                name: "F1",
+                domain: "DM",
+                description: "",
+                version: "1.0",
+                sections: [
+                  {
+                    id: "sec1",
+                    title: "S1",
+                    fields: [
+                      {
+                        id: fieldId,
+                        variableName: "VAR1",
+                        label: "L1",
+                        dataType: "text",
+                        columnSpan: 12,
+                        required: false,
+                      },
+                    ],
+                  },
+                ],
+                rules: [],
+              },
+            ],
+          };
+
+          const cells = parseSimulationFormValues(minimalStudy, {
+            availableSubjects: [subjectId],
+            formValues: { [encoded]: "ok" },
+            sdvMap: {},
+            lockedForms: {},
+            queries: [],
+            auditLog: [],
+            signatures: [],
+          });
+          expect(cells).toHaveLength(1);
+          expect(cells[0]).toMatchObject({
+            subjectId,
+            visitId,
+            fieldId,
+            formRepeatKey: expectedFrk,
+            itemGroupRepeatKey: expectedIgrk,
+            value: "ok",
+          });
+        }
+      ),
+      { seed: 4212, numRuns: 300 }
     );
   });
 });

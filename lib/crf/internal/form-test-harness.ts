@@ -64,7 +64,7 @@ export const DEFAULT_TEST_SCOPE: FormTestScope = {
  * legible to the same tooling.
  */
 export function buildScopedKey(scope: FormTestScope, fieldId: string): string {
-  return `${scope.subjectId}_${scope.visitId}_${fieldId}`;
+  return buildSimulationCellKey(scope.subjectId, scope.visitId, fieldId);
 }
 
 /**
@@ -106,26 +106,14 @@ export function listScopedTableRowKeys(
   rowKeys.add(DEFAULT_REPEAT_KEY);
 
   const legacyPrefix = `${scope.subjectId}_${scope.visitId}_`;
-  const rkPrefix = `${scope.subjectId}_${scope.visitId}::rk:`;
 
   for (const [rawKey, rawVal] of Object.entries(values)) {
     if (rawVal === undefined) continue;
-    if (rawKey.startsWith(rkPrefix)) {
-      const split = splitSimulationCellKeyRepeat(rawKey);
-      if (
-        split.hasExplicitRepeatToken &&
-        split.legacyCompositeKey.startsWith(legacyPrefix)
-      ) {
-        const tail = split.legacyCompositeKey.slice(legacyPrefix.length);
-        if (colIds.has(tail)) {
-          rowKeys.add(split.itemGroupRepeatKey);
-        }
-      }
-    } else if (rawKey.startsWith(legacyPrefix)) {
-      const tail = rawKey.slice(legacyPrefix.length);
-      if (colIds.has(tail)) {
-        rowKeys.add(DEFAULT_REPEAT_KEY);
-      }
+    const split = splitSimulationCellKeyRepeat(rawKey);
+    if (!split.legacyCompositeKey.startsWith(legacyPrefix)) continue;
+    const tail = split.legacyCompositeKey.slice(legacyPrefix.length);
+    if (colIds.has(tail)) {
+      rowKeys.add(split.itemGroupRepeatKey);
     }
   }
 
@@ -302,9 +290,7 @@ export function resetScopeValues(
   }
   if (tableColumnIds.size > 0) {
     const legacyPrefix = `${scope.subjectId}_${scope.visitId}_`;
-    const rkPrefix = `${scope.subjectId}_${scope.visitId}::rk:`;
     for (const rawKey of Object.keys(next)) {
-      if (!rawKey.startsWith(rkPrefix)) continue;
       const split = splitSimulationCellKeyRepeat(rawKey);
       if (
         split.hasExplicitRepeatToken &&

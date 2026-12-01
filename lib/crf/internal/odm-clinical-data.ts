@@ -12,6 +12,7 @@ import { escapeXml } from "../../utils";
 import type { ParsedSimulationCell } from "./simulation-records";
 import {
   DEFAULT_REPEAT_KEY,
+  buildRepeatScopeKey,
   buildSimulationCellKey,
   normalizeRepeatKey,
   sortRepeatKeys,
@@ -25,26 +26,27 @@ import {
   queryElementsByLocalName,
 } from "./codecs/xml-parser";
 
-export interface OdmPreparedFieldRef {
+interface OdmPreparedFieldRef {
   field: CRFField;
   itemOid: string;
 }
 
-export interface OdmPreparedItemGroupRef {
+interface OdmPreparedItemGroupRef {
   igOid: string;
+  sectionId?: string;
   isRepeating: boolean;
   isTableGroup?: boolean;
   parentTableFieldId?: string;
   fields: OdmPreparedFieldRef[];
 }
 
-export interface OdmPreparedFormRef {
+interface OdmPreparedFormRef {
   form: CRFForm;
   formOid: string;
   itemGroups: OdmPreparedItemGroupRef[];
 }
 
-export interface OdmPreparedVisitRef {
+interface OdmPreparedVisitRef {
   visit: StudyVisit;
   oid: string;
 }
@@ -102,7 +104,7 @@ export function normalizeOdmDateTime(
   return fallback;
 }
 
-export function allocateXmlNcNameId(
+function allocateXmlNcNameId(
   prefix: string,
   rawId: string | undefined,
   usedIds: Set<string>
@@ -327,10 +329,21 @@ export function serializeOdmAdminAndClinicalData(
         const orderedFrks = sortRepeatKeys(discoveredFrks);
         if (orderedFrks.length === 0) return;
 
+        const hasExplicitFormRepeats = Boolean(
+          simRepeatInstances?.[
+            buildRepeatScopeKey({
+              scope: "form",
+              subjectId,
+              visitId: visit.id,
+              formId: form.id,
+            })
+          ]?.length
+        );
+
         for (const frk of orderedFrks) {
           let formDataXml = "";
 
-          itemGroups.forEach(({ igOid, isRepeating, fields }) => {
+          itemGroups.forEach(({ igOid, sectionId, isTableGroup, fields }) => {
             const igFieldSet = new Set<string>();
             fields.forEach(({ field }) => {
               if (formFieldSet.has(field.id)) {
@@ -350,6 +363,19 @@ export function serializeOdmAdminAndClinicalData(
               }
             }
             const orderedIgrks = sortRepeatKeys(discoveredIgrks);
+            const hasExplicitSectionRepeats = Boolean(
+              sectionId &&
+              simRepeatInstances?.[
+                buildRepeatScopeKey({
+                  scope: "section",
+                  subjectId,
+                  visitId: visit.id,
+                  formId: form.id,
+                  formRepeatKey: frk,
+                  sectionId,
+                })
+              ]?.length
+            );
 
             for (const igrk of orderedIgrks) {
               let itemGroupXml = "";
@@ -370,9 +396,10 @@ export function serializeOdmAdminAndClinicalData(
 
               if (itemGroupXml) {
                 const emitIgRepeatAttr =
-                  isRepeating ||
+                  Boolean(isTableGroup) ||
                   orderedIgrks.length > 1 ||
-                  igrk !== DEFAULT_REPEAT_KEY;
+                  igrk !== DEFAULT_REPEAT_KEY ||
+                  hasExplicitSectionRepeats;
                 const igRepeatAttr = emitIgRepeatAttr
                   ? ` ItemGroupRepeatKey="${escapeXml(igrk)}"`
                   : "";
@@ -383,9 +410,9 @@ export function serializeOdmAdminAndClinicalData(
 
           if (formDataXml) {
             const emitFormRepeatAttr =
-              Boolean(form.isLogForm) ||
               orderedFrks.length > 1 ||
-              frk !== DEFAULT_REPEAT_KEY;
+              frk !== DEFAULT_REPEAT_KEY ||
+              hasExplicitFormRepeats;
             const formRepeatAttr = emitFormRepeatAttr
               ? ` FormRepeatKey="${escapeXml(frk)}"`
               : "";

@@ -927,6 +927,7 @@ export function exportStudyToCdiscOdmXml(study: StudyProtocol): string {
         itemGroups: sections.map(
           ({ section: sec, igOid, fields, parentTableFieldId }) => ({
             igOid,
+            ...(parentTableFieldId ? {} : { sectionId: sec.id }),
             isRepeating: Boolean(sec.isRepeating),
             isTableGroup: Boolean(parentTableFieldId),
             parentTableFieldId,

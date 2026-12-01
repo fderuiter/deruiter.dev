@@ -17,6 +17,30 @@ const REPEAT_KEY_TOKEN_PREFIX = "::rk:";
 const REPEAT_KEY_TOKEN_SUFFIX = "::";
 
 /**
+ * Escapes `::rk` sequences inside an identifier segment (`subjectId`, `visitId`, or `fieldId`)
+ * using a prefix-free tilde stuffing bijection (`::r~` -> `::r~~`, `::rk` -> `::r~k`) that
+ * leaves normal identifiers untouched while guaranteeing `::rk:` never appears in any escaped segment.
+ */
+export function escapeRepeatKeySegment(segment: string): string {
+  return segment.replace(/::r(~+)/g, "::r~$1").replace(/::rk/g, "::r~k");
+}
+
+/**
+ * Reverses `escapeRepeatKeySegment`, restoring literal `::rk` and `::r~` sequences.
+ */
+export function unescapeRepeatKeySegment(segment: string): string {
+  return segment.replace(/::r~k/g, "::rk").replace(/::r~(~+)/g, "::r$1");
+}
+
+function encodeRepeatTokenComponent(value: string): string {
+  return value.replace(/%/g, "%25").replace(/:/g, "%3A");
+}
+
+function decodeRepeatTokenComponent(encoded: string): string {
+  return encoded.replace(/%3A/gi, ":").replace(/%25/g, "%");
+}
+
+/**
  * Normalizes a caller-supplied or imported repeat key into a non-empty string.
  * Empty values, `0`, `null`, and `undefined` normalize to `"1"`.
  */
@@ -52,7 +76,8 @@ export function isDefaultRepeatTuple(
 
 /**
  * Builds the canonical simulation storage key for `(subjectId, visitId, formRepeatKey, itemGroupRepeatKey, fieldId)`.
- * Maps the default instance `(1, 1)` to `${subjectId}_${visitId}_${fieldId}` for backward compatibility.
+ * Maps the default instance `(1, 1)` to `${subjectId}_${visitId}_${fieldId}` for backward compatibility
+ * while escaping any literal `::rk` sequence inside identifier segments to prevent repeat-token collisions.
  */
 export function buildSimulationCellKey(
   subjectId: string,
@@ -63,10 +88,13 @@ export function buildSimulationCellKey(
 ): string {
   const frk = normalizeRepeatKey(formRepeatKey);
   const igrk = normalizeRepeatKey(itemGroupRepeatKey);
+  const escSubject = escapeRepeatKeySegment(subjectId);
+  const escVisit = escapeRepeatKeySegment(visitId);
+  const escField = escapeRepeatKeySegment(fieldId);
   if (frk === DEFAULT_REPEAT_KEY && igrk === DEFAULT_REPEAT_KEY) {
-    return `${subjectId}_${visitId}_${fieldId}`;
+    return `${escSubject}_${escVisit}_${escField}`;
   }
-  return `${subjectId}_${visitId}${REPEAT_KEY_TOKEN_PREFIX}${encodeURIComponent(frk)}:${encodeURIComponent(igrk)}${REPEAT_KEY_TOKEN_SUFFIX}${fieldId}`;
+  return `${escSubject}_${escVisit}${REPEAT_KEY_TOKEN_PREFIX}${encodeRepeatTokenComponent(frk)}:${encodeRepeatTokenComponent(igrk)}${REPEAT_KEY_TOKEN_SUFFIX}${escField}`;
 }
 
 /**
@@ -82,7 +110,7 @@ export function splitSimulationCellKeyRepeat(rawKey: string): {
   const markerIdx = rawKey.indexOf(REPEAT_KEY_TOKEN_PREFIX);
   if (markerIdx <= 0) {
     return {
-      legacyCompositeKey: rawKey,
+      legacyCompositeKey: unescapeRepeatKeySegment(rawKey),
       formRepeatKey: DEFAULT_REPEAT_KEY,
       itemGroupRepeatKey: DEFAULT_REPEAT_KEY,
       hasExplicitRepeatToken: false,
@@ -93,7 +121,7 @@ export function splitSimulationCellKeyRepeat(rawKey: string): {
   const closeIdx = rawKey.indexOf(REPEAT_KEY_TOKEN_SUFFIX, payloadStart);
   if (closeIdx === -1) {
     return {
-      legacyCompositeKey: rawKey,
+      legacyCompositeKey: unescapeRepeatKeySegment(rawKey),
       formRepeatKey: DEFAULT_REPEAT_KEY,
       itemGroupRepeatKey: DEFAULT_REPEAT_KEY,
       hasExplicitRepeatToken: false,
@@ -104,7 +132,7 @@ export function splitSimulationCellKeyRepeat(rawKey: string): {
   const colonIdx = tokenPayload.indexOf(":");
   if (colonIdx === -1) {
     return {
-      legacyCompositeKey: rawKey,
+      legacyCompositeKey: unescapeRepeatKeySegment(rawKey),
       formRepeatKey: DEFAULT_REPEAT_KEY,
       itemGroupRepeatKey: DEFAULT_REPEAT_KEY,
       hasExplicitRepeatToken: false,
@@ -115,32 +143,86 @@ export function splitSimulationCellKeyRepeat(rawKey: string): {
   const fieldPart = rawKey.slice(closeIdx + REPEAT_KEY_TOKEN_SUFFIX.length);
   if (!subjectVisitPart || !fieldPart) {
     return {
-      legacyCompositeKey: rawKey,
+      legacyCompositeKey: unescapeRepeatKeySegment(rawKey),
       formRepeatKey: DEFAULT_REPEAT_KEY,
       itemGroupRepeatKey: DEFAULT_REPEAT_KEY,
       hasExplicitRepeatToken: false,
     };
   }
 
-  let frk = DEFAULT_REPEAT_KEY;
-  let igrk = DEFAULT_REPEAT_KEY;
-  try {
-    frk = normalizeRepeatKey(
-      decodeURIComponent(tokenPayload.slice(0, colonIdx))
-    );
-    igrk = normalizeRepeatKey(
-      decodeURIComponent(tokenPayload.slice(colonIdx + 1))
-    );
-  } catch {
-    frk = normalizeRepeatKey(tokenPayload.slice(0, colonIdx));
-    igrk = normalizeRepeatKey(tokenPayload.slice(colonIdx + 1));
-  }
+  const frk = normalizeRepeatKey(
+    decodeRepeatTokenComponent(tokenPayload.slice(0, colonIdx))
+  );
+  const igrk = normalizeRepeatKey(
+    decodeRepeatTokenComponent(tokenPayload.slice(colonIdx + 1))
+  );
 
   return {
-    legacyCompositeKey: `${subjectVisitPart}_${fieldPart}`,
+    legacyCompositeKey: `${unescapeRepeatKeySegment(subjectVisitPart)}_${unescapeRepeatKeySegment(fieldPart)}`,
     formRepeatKey: frk,
     itemGroupRepeatKey: igrk,
     hasExplicitRepeatToken: true,
+  };
+}
+
+/**
+ * Decoded components of a simulation storage cell key.
+ */
+export interface DecodedSimulationCellKey {
+  subjectId: string;
+  visitId: string;
+  fieldId: string;
+  formRepeatKey: string;
+  itemGroupRepeatKey: string;
+  hasExplicitRepeatToken: boolean;
+}
+
+/**
+ * Encodes `(subjectId, visitId, fieldId, formRepeatKey, itemGroupRepeatKey)` into a collision-safe simulation cell key.
+ */
+export const encodeSimulationCellKey = buildSimulationCellKey;
+
+/**
+ * Decodes a simulation cell key back into `{ subjectId, visitId, fieldId, formRepeatKey, itemGroupRepeatKey }`.
+ * Pass `knownScope` when `subjectId` or `visitId` may themselves contain underscores.
+ */
+export function decodeSimulationCellKey(
+  rawKey: string,
+  knownScope?: { subjectId: string; visitId: string }
+): DecodedSimulationCellKey | null {
+  const split = splitSimulationCellKeyRepeat(rawKey);
+  if (knownScope) {
+    const expectedPrefix = `${knownScope.subjectId}_${knownScope.visitId}_`;
+    if (!split.legacyCompositeKey.startsWith(expectedPrefix)) {
+      return null;
+    }
+    const fieldId = split.legacyCompositeKey.slice(expectedPrefix.length);
+    if (!fieldId) return null;
+    return {
+      subjectId: knownScope.subjectId,
+      visitId: knownScope.visitId,
+      fieldId,
+      formRepeatKey: split.formRepeatKey,
+      itemGroupRepeatKey: split.itemGroupRepeatKey,
+      hasExplicitRepeatToken: split.hasExplicitRepeatToken,
+    };
+  }
+  const firstIdx = split.legacyCompositeKey.indexOf("_");
+  if (firstIdx <= 0) return null;
+  const secondIdx = split.legacyCompositeKey.indexOf("_", firstIdx + 1);
+  if (
+    secondIdx <= firstIdx + 1 ||
+    secondIdx >= split.legacyCompositeKey.length - 1
+  ) {
+    return null;
+  }
+  return {
+    subjectId: split.legacyCompositeKey.slice(0, firstIdx),
+    visitId: split.legacyCompositeKey.slice(firstIdx + 1, secondIdx),
+    fieldId: split.legacyCompositeKey.slice(secondIdx + 1),
+    formRepeatKey: split.formRepeatKey,
+    itemGroupRepeatKey: split.itemGroupRepeatKey,
+    hasExplicitRepeatToken: split.hasExplicitRepeatToken,
   };
 }
 

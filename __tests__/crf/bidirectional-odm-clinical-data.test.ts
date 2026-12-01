@@ -773,9 +773,11 @@ describe("Bidirectional ODM 1.3.2 ClinicalData, EDC query lifecycle, live SAS/R,
 
     // All newly added and export-related CRF modules pass both checkRegulatoryWording and findClinicalClaims
     const strictRegulatoryFiles = [
+      "lib/crf/internal/repeat-keys.ts",
       "lib/crf/internal/simulation-records.ts",
       "lib/crf/internal/edc-query-lifecycle.ts",
       "lib/crf/internal/clinical-data-csv.ts",
+      "lib/crf/internal/odm-clinical-data.ts",
       "lib/crf/internal/odm-xml-serializer.ts",
       "lib/crf/internal/odm-xml-parser.ts",
       "lib/crf/internal/export-sas.ts",

@@ -33,6 +33,7 @@ import {
   importStudyFromCdiscOdmXml,
   instantiateAtomicField,
   parseRfc4180Csv,
+  reduceEdcSimulationState,
   searchSlashCommands,
   splitSimulationCellKeyRepeat,
   type ConditionalFieldValues,
@@ -47,7 +48,11 @@ import {
   checkRegulatoryWording,
   findClinicalClaims,
 } from "@/lib/clinical-platform";
+import fs from "node:fs";
+import path from "node:path";
+import { fromAny } from "@total-typescript/shoehorn";
 import { validateOdmXml } from "../helpers/odm-xml-schema";
+import legacyPreRepeatFixture from "../fixtures/crf-pre-repeat-study-save.json";
 
 describe("CRF Hierarchical Repeat Keys & Repeating Tables", () => {
   beforeEach(() => {
@@ -1174,6 +1179,185 @@ describe("CRF Hierarchical Repeat Keys & Repeating Tables", () => {
         name: /Retire log line 1/i,
       });
       expect(retireRow1Btn.className).toContain("min-h-12");
+    });
+
+    it("loads a pre-change study fixture (legacy keys only), runs the simulation, and exports ODM-XML and CSVs byte-identical to main", () => {
+      const loadedStudy: StudyProtocol = fromAny(
+        structuredClone(legacyPreRepeatFixture.study)
+      );
+      let sim = loadedStudy.simulationState!;
+
+      sim = reduceEdcSimulationState(loadedStudy, sim, {
+        type: "UPDATE_FIELD_VALUE",
+        role: "Site Coordinator",
+        subjectId: "001-101",
+        visitId: "v_c1d1",
+        formId: "form_vs",
+        fieldId: "fld_weight",
+        value: 81,
+        timestamp: "2026-06-16T09:00:00Z",
+      });
+      sim = reduceEdcSimulationState(loadedStudy, sim, {
+        type: "UPDATE_FIELD_VALUE",
+        role: "Site Coordinator",
+        subjectId: "001-101",
+        visitId: "v_c1d1",
+        formId: "form_ae",
+        fieldId: "fld_aetoxgr",
+        value: 1,
+        timestamp: "2026-06-16T09:05:00Z",
+      });
+      sim = reduceEdcSimulationState(loadedStudy, sim, {
+        type: "TOGGLE_SDV",
+        role: "CRA Monitor",
+        subjectId: "001-101",
+        visitId: "v_c1d1",
+        formId: "form_vs",
+        fieldId: "fld_weight",
+        timestamp: "2026-06-16T09:10:00Z",
+      });
+      sim = reduceEdcSimulationState(loadedStudy, sim, {
+        type: "SAVE_FORM",
+        role: "Site Coordinator",
+        subjectId: "001-101",
+        visitId: "v_c1d1",
+        formId: "form_vs",
+        timestamp: "2026-06-16T09:15:00Z",
+      });
+      sim = reduceEdcSimulationState(loadedStudy, sim, {
+        type: "RAISE_QUERY",
+        input: {
+          subjectId: "001-101",
+          visitId: "v_c1d1",
+          formId: "form_ae",
+          fieldId: "fld_aeterm",
+          severity: "warning",
+          message: "Confirm verbatim term against source chart.",
+          actor: "D. Patel, CCDM",
+          userRole: "Data Manager",
+          timestamp: "2026-06-16T09:20:00Z",
+        },
+      });
+      sim = reduceEdcSimulationState(loadedStudy, sim, {
+        type: "LOCK_FORM",
+        role: "Principal Investigator",
+        subjectId: "001-101",
+        visitId: "v_c1d1",
+        formId: "form_vs",
+        timestamp: "2026-06-16T09:30:00Z",
+      });
+
+      const simulatedStudy: StudyProtocol = {
+        ...loadedStudy,
+        simulationState: sim,
+      };
+
+      expect(exportStudyToCdiscOdmXml(simulatedStudy)).toBe(
+        legacyPreRepeatFixture.expectedMainExports.odm
+      );
+      expect(exportSimulationSubjectsCsv(simulatedStudy)).toBe(
+        legacyPreRepeatFixture.expectedMainExports.subjectsCsv
+      );
+      expect(exportSimulationQueriesCsv(simulatedStudy)).toBe(
+        legacyPreRepeatFixture.expectedMainExports.queriesCsv
+      );
+      expect(exportSimulationAuditsCsv(simulatedStudy)).toBe(
+        legacyPreRepeatFixture.expectedMainExports.auditsCsv
+      );
+    });
+
+    it("prevents crafted ODM fieldIds containing ::rk: from colliding with real repeat instances", () => {
+      const craftedOdm = `<?xml version="1.0" encoding="UTF-8"?>
+<ODM xmlns="http://www.cdisc.org/ns/odm/v1.3" ODMVersion="1.3.2" FileType="Snapshot" FileOID="OID.CRAFTED" CreationDateTime="2026-10-01T00:00:00Z">
+  <Study OID="STUDY.CRAFT">
+    <GlobalVariables>
+      <StudyName>Crafted Repeat Collision Check</StudyName>
+      <StudyDescription>Collision check</StudyDescription>
+      <ProtocolName>PROTO-CRAFT</ProtocolName>
+    </GlobalVariables>
+    <MetaDataVersion OID="MDV.1" Name="v1">
+      <Protocol>
+        <StudyEventRef StudyEventOID="SE.V1" OrderNumber="1" Mandatory="Yes"/>
+      </Protocol>
+      <StudyEventDef OID="SE.V1" Name="Visit 1" Repeating="No" Type="Scheduled">
+        <FormRef FormOID="FORM.AE" OrderNumber="1" Mandatory="Yes"/>
+        <Alias Context="crfs:visitId" Name="v1"/>
+      </StudyEventDef>
+      <FormDef OID="FORM.AE" Name="Adverse Events" Repeating="Yes">
+        <ItemGroupRef ItemGroupOID="IG.AE" OrderNumber="1" Mandatory="Yes"/>
+        <Alias Context="crfs:formId" Name="form_ae"/>
+      </FormDef>
+      <ItemGroupDef OID="IG.AE" Name="Events" Repeating="No">
+        <ItemRef ItemOID="IT.AE.CRAFTED" OrderNumber="1" Mandatory="No"/>
+        <ItemRef ItemOID="IT.AE.REAL" OrderNumber="2" Mandatory="No"/>
+        <Alias Context="crfs:sectionId" Name="sec_ae"/>
+      </ItemGroupDef>
+      <ItemDef OID="IT.AE.CRAFTED" Name="CRAFTED_VAR" DataType="text">
+        <Question><TranslatedText xml:lang="en">Crafted Field</TranslatedText></Question>
+        <Alias Context="crfs:fieldId" Name="fld_x::rk:2:1::real"/>
+      </ItemDef>
+      <ItemDef OID="IT.AE.REAL" Name="REAL_VAR" DataType="text">
+        <Question><TranslatedText xml:lang="en">Real Field</TranslatedText></Question>
+        <Alias Context="crfs:fieldId" Name="fld_x_real"/>
+      </ItemDef>
+    </MetaDataVersion>
+  </Study>
+  <ClinicalData StudyOID="STUDY.CRAFT" MetaDataVersionOID="MDV.1">
+    <SubjectData SubjectKey="SUBJ-1">
+      <StudyEventData StudyEventOID="SE.V1">
+        <FormData FormOID="FORM.AE" FormRepeatKey="1">
+          <ItemGroupData ItemGroupOID="IG.AE">
+            <ItemData ItemOID="IT.AE.CRAFTED" Value="SpoofAttempt"/>
+            <ItemData ItemOID="IT.AE.REAL" Value="Row1Real"/>
+          </ItemGroupData>
+        </FormData>
+        <FormData FormOID="FORM.AE" FormRepeatKey="2">
+          <ItemGroupData ItemGroupOID="IG.AE">
+            <ItemData ItemOID="IT.AE.REAL" Value="Row2Real"/>
+          </ItemGroupData>
+        </FormData>
+      </StudyEventData>
+    </SubjectData>
+  </ClinicalData>
+</ODM>`;
+
+      const imported = importStudyFromCdiscOdmXml(craftedOdm);
+      const aeForm = imported.forms[0]!;
+      const rows = extractCapturedFormRows(aeForm, imported);
+      expect(rows).toHaveLength(2);
+      expect(rows[0]).toMatchObject({
+        formRepeatKey: "1",
+        itemGroupRepeatKey: "1",
+        values: {
+          "fld_x::rk:2:1::real": "SpoofAttempt",
+          fld_x_real: "Row1Real",
+        },
+      });
+      expect(rows[1]).toMatchObject({
+        formRepeatKey: "2",
+        itemGroupRepeatKey: "1",
+        values: {
+          fld_x_real: "Row2Real",
+        },
+      });
+      expect(rows[1]!.values["fld_x::rk:2:1::real"]).toBeUndefined();
+    });
+
+    it("keeps odm-clinical-data.ts private under lib/crf/internal/ and exports public APIs only through lib/crf/index.ts", () => {
+      const rootDir = process.cwd();
+      const internalPath = path.join(
+        rootDir,
+        "lib/crf/internal/odm-clinical-data.ts"
+      );
+      expect(fs.existsSync(internalPath)).toBe(true);
+      expect(
+        fs.existsSync(path.join(rootDir, "lib/crf/odm-clinical-data.ts"))
+      ).toBe(false);
+      const indexSource = fs.readFileSync(
+        path.join(rootDir, "lib/crf/index.ts"),
+        "utf8"
+      );
+      expect(indexSource).not.toContain("odm-clinical-data");
     });
   });
 });

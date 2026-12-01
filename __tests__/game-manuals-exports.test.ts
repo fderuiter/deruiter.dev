@@ -80,7 +80,7 @@ describe("lib/game-manuals export contract snapshot (#3487)", () => {
 
       // Verify controls schema
       for (const ctrl of manual.controls) {
-        expectTypeOf(ctrl).toMatchTypeOf<ManualControl>();
+        expectTypeOf(ctrl).toExtend<ManualControl>();
         expect(ctrl.action).toBeTruthy();
         expect(ctrl.description).toBeTruthy();
         expect(ctrl.key).toBeTruthy();
@@ -88,14 +88,14 @@ describe("lib/game-manuals export contract snapshot (#3487)", () => {
 
       // Verify rules schema
       for (const rule of manual.rules) {
-        expectTypeOf(rule).toMatchTypeOf<ManualRule>();
+        expectTypeOf(rule).toExtend<ManualRule>();
         expect(rule.title).toBeTruthy();
         expect(rule.detail).toBeTruthy();
         expect(rule.badge).toBeTruthy();
       }
 
       // Verify lore schema
-      expectTypeOf(manual.lore).toMatchTypeOf<EngineeringLore>();
+      expectTypeOf(manual.lore).toExtend<EngineeringLore>();
     }
   });
 

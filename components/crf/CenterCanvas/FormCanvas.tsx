@@ -694,7 +694,7 @@ export const FormCanvas: React.FC<FormCanvasProps> = ({
                           ? "Disable Repeating Section (ItemGroupRepeatKey)"
                           : "Enable Repeating Section (ItemGroupRepeatKey)"
                       }
-                      aria-label={`Toggle repeating rows for ${section.title}`}
+                      aria-label={`Repeat rows for ${section.title}`}
                       aria-pressed={!!section.isRepeating}
                     >
                       <IconRepeat className="w-3.5 h-3.5" />

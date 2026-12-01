@@ -253,7 +253,7 @@ export const EdcLogFormTable: React.FC<EdcLogFormTableProps> = ({
                         <button
                           type="button"
                           aria-pressed={isSelected}
-                          aria-label={`Select log line ${rowMeta.rowKey}`}
+                          aria-label={`${isSelected ? "Active" : "Edit"} — select log line ${rowMeta.rowKey}`}
                           onClick={() => onSelectRow(rowMeta.rowKey)}
                           className={`inline-flex items-center justify-center gap-1 px-3 min-h-12 rounded-lg font-mono text-[11px] border transition-colors ${
                             isSelected

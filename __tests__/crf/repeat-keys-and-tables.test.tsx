@@ -122,10 +122,17 @@ describe("CRF Hierarchical Repeat Keys & Repeating Tables", () => {
       expect(exchangeAside.textContent).toContain("FormRepeatKey");
       expect(exchangeAside.textContent).toContain("2 log rows");
 
-      // Switch back to row #1 to confirm independent editing state
+      // Switch back to row #1 to confirm independent editing state & WCAG 2.5.3 label-in-name
       fireEvent.click(
-        within(logTable).getByRole("button", { name: /Select log line 1/i })
+        within(logTable).getByRole("button", {
+          name: "Edit — select log line 1",
+        })
       );
+      expect(
+        within(logTable)
+          .getByRole("button", { name: "Active — select log line 1" })
+          .getAttribute("aria-pressed")
+      ).toBe("true");
       expect(
         (container.querySelector("#ecrf-input-ae-aeterm") as HTMLInputElement)
           .value
@@ -367,6 +374,7 @@ describe("CRF Hierarchical Repeat Keys & Repeating Tables", () => {
           { ...baseForm.sections[0]!, isRepeating: true, repeatMax: 5 },
         ],
       };
+      const onCanvasUpdateFormMeta = vi.fn();
       render(
         <FormCanvas
           form={repeatingForm}
@@ -381,11 +389,27 @@ describe("CRF Hierarchical Repeat Keys & Repeating Tables", () => {
           onAddSection={vi.fn()}
           onDeleteSection={vi.fn()}
           onUpdateSectionTitle={vi.fn()}
-          onUpdateFormMeta={vi.fn()}
+          onUpdateFormMeta={onCanvasUpdateFormMeta}
           onOpenPalette={vi.fn()}
         />
       );
       expect(screen.getAllByText(/REPEATING/i).length).toBeGreaterThan(0);
+
+      // WCAG 2.5.3 (axe label-content-name-mismatch): accessible name starts with visible "Repeat"
+      expect(
+        screen.queryByRole("button", { name: /Toggle repeating rows/i })
+      ).toBeNull();
+      const repeatSectionBtn = screen.getByRole("button", {
+        name: "Repeat rows for Target Lesions",
+      });
+      expect(repeatSectionBtn.getAttribute("aria-pressed")).toBe("true");
+      expect(repeatSectionBtn.textContent).toContain("Repeat");
+      fireEvent.click(repeatSectionBtn);
+      expect(onCanvasUpdateFormMeta).toHaveBeenCalledWith({
+        sections: [
+          expect.objectContaining({ id: "sec_lesions", isRepeating: false }),
+        ],
+      });
     });
 
     it("supports multi-row tabular entry, Fill sample, and Reset in FormTestDock and LiveEdcSimulator", () => {
@@ -1171,7 +1195,7 @@ describe("CRF Hierarchical Repeat Keys & Repeating Tables", () => {
       expect(addLogBtn.className).toContain("min-h-12");
 
       const selectRow1Btn = screen.getByRole("button", {
-        name: /Select log line 1/i,
+        name: "Active — select log line 1",
       });
       expect(selectRow1Btn.className).toContain("min-h-12");
 

@@ -41,6 +41,7 @@ import { EdcRepeatingSectionHeader } from "./EdcRepeatingSectionHeader";
 import { EdcRepeatingTableInput } from "./EdcRepeatingTableInput";
 import { EdcUnlockRevocationModal } from "./EdcUnlockRevocationModal";
 import { useAnnouncer } from "@/components/providers/A11yProvider";
+import { ModalContainer } from "@/components/ui/ModalContainer";
 import {
   IconAlertTriangle,
   IconCheck,
@@ -55,6 +56,7 @@ import {
   IconPlus,
   IconShieldCheck,
   IconTable,
+  IconX,
 } from "@tabler/icons-react";
 import { TooltipButton } from "@/components/ui/Tooltip";
 
@@ -63,6 +65,7 @@ interface LiveEdcSimulatorProps {
   simulationState?: EdcSimulationState;
   onDispatchSimulationAction?: (action: EdcSimulationActionInput) => void;
   onUpdateSimulationState?: (nextState: EdcSimulationState) => void;
+  onReplaceStudy?: (nextStudy: StudyProtocol) => void;
 }
 
 type EdcSubView = "form_entry" | "subject_matrix" | "audit_trail" | "queries";
@@ -72,6 +75,7 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
   simulationState,
   onDispatchSimulationAction,
   onUpdateSimulationState,
+  onReplaceStudy,
 }) => {
   const { announce } = useAnnouncer();
   const [subView, setSubView] = useState<EdcSubView>("form_entry");
@@ -84,6 +88,9 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
   const [activeFormId, setActiveFormId] = useState<string>(
     study.forms[0]?.id || ""
   );
+  const [unscheduledFormOverrideId, setUnscheduledFormOverrideId] = useState<
+    string | null
+  >(null);
   const [currentRole, setCurrentRole] =
     useState<EdcUserRole>("Site Coordinator");
 
@@ -144,10 +151,21 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
     [study, effectiveVisitId]
   );
 
+  const explicitUnscheduledForm = useMemo(
+    () =>
+      unscheduledFormOverrideId &&
+      !scheduledForms.some((f) => f.id === unscheduledFormOverrideId)
+        ? study.forms.find((f) => f.id === unscheduledFormOverrideId)
+        : undefined,
+    [unscheduledFormOverrideId, scheduledForms, study.forms]
+  );
+
   const activeForm = useMemo(
     () =>
-      scheduledForms.find((f) => f.id === activeFormId) || scheduledForms[0],
-    [scheduledForms, activeFormId]
+      explicitUnscheduledForm ||
+      scheduledForms.find((f) => f.id === activeFormId) ||
+      scheduledForms[0],
+    [explicitUnscheduledForm, scheduledForms, activeFormId]
   );
   const effectiveFormId = activeForm?.id || "";
 
@@ -282,6 +300,23 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
   const clearTransientValidation = () => {
     setValidationErrors({});
     setSaveStatus(null);
+  };
+
+  const jumpToQueryForm = (query: EDCQuery) => {
+    const targetScheduled = getScheduledFormsForVisit(study, query.visitId);
+    const isScheduledTarget = targetScheduled.some(
+      (f) => f.id === query.formId
+    );
+    setSubjectId(query.subjectId);
+    setActiveVisitId(query.visitId);
+    setActiveFormId(query.formId);
+    setUnscheduledFormOverrideId(isScheduledTarget ? null : query.formId);
+    clearTransientValidation();
+    setSubView("form_entry");
+    announce(
+      `Opened ${query.fieldName} form for Subject ${query.subjectId}.`,
+      "polite"
+    );
   };
 
   const openManualQueryModal = () => {
@@ -852,7 +887,19 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
                     id="edc-protocol-visit-select"
                     value={effectiveVisitId}
                     onChange={(e) => {
-                      setActiveVisitId(e.target.value);
+                      const nextVisitId = e.target.value;
+                      const nextScheduled = getScheduledFormsForVisit(
+                        study,
+                        nextVisitId
+                      );
+                      setActiveVisitId(nextVisitId);
+                      setUnscheduledFormOverrideId(null);
+                      if (
+                        nextScheduled.length > 0 &&
+                        !nextScheduled.some((f) => f.id === activeFormId)
+                      ) {
+                        setActiveFormId(nextScheduled[0].id);
+                      }
                       clearTransientValidation();
                     }}
                     className="w-full px-3 py-1.5 studio-surface-subtle border studio-border-strong rounded-xl text-xs studio-fg-primary font-mono studio-focus-input focus:outline-none"
@@ -865,7 +912,7 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
                   </select>
                 </div>
 
-                {/* Form Selector (Scheduled forms + continuous AE / CM log forms) */}
+                {/* Form Selector (Scheduled forms + explicit unscheduled override when jumped) */}
                 <div>
                   <label
                     htmlFor="edc-crf-form-select"
@@ -877,7 +924,13 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
                     id="edc-crf-form-select"
                     value={effectiveFormId}
                     onChange={(e) => {
-                      setActiveFormId(e.target.value);
+                      const nextFormId = e.target.value;
+                      setActiveFormId(nextFormId);
+                      setUnscheduledFormOverrideId(
+                        scheduledForms.some((f) => f.id === nextFormId)
+                          ? null
+                          : nextFormId
+                      );
                       clearTransientValidation();
                     }}
                     className="w-full px-3 py-1.5 studio-surface-subtle border studio-border-strong rounded-xl text-xs studio-fg-primary font-mono studio-focus-input focus:outline-none"
@@ -887,6 +940,12 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
                         [{f.domain}] {f.name}
                       </option>
                     ))}
+                    {explicitUnscheduledForm && (
+                      <option value={explicitUnscheduledForm.id}>
+                        [{explicitUnscheduledForm.domain}]{" "}
+                        {explicitUnscheduledForm.name} (Unscheduled Override)
+                      </option>
+                    )}
                   </select>
                 </div>
               </div>
@@ -902,6 +961,11 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
                       <h2 className="text-base font-bold studio-fg-primary font-mono">
                         {activeForm.name}
                       </h2>
+                      {explicitUnscheduledForm && (
+                        <span className="inline-flex items-center gap-1 font-mono text-[10px] studio-accent-amber-strong px-2 py-0.5 rounded border uppercase font-bold">
+                          Unscheduled Override
+                        </span>
+                      )}
                       {signatureStatus.isLocked && (
                         <span className="inline-flex items-center gap-1 font-mono text-[10px] studio-accent-sky px-2 py-0.5 rounded border">
                           <IconLock className="w-3 h-3" />
@@ -2081,9 +2145,11 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
                 setSubjectId(subj);
                 setActiveVisitId(vId);
                 setActiveFormId(fId);
+                setUnscheduledFormOverrideId(null);
                 clearTransientValidation();
                 setSubView("form_entry");
               }}
+              onOpenQueryForm={jumpToQueryForm}
               onOpenManualQueryModal={openManualQueryModal}
               onSelectQueryToAnswer={setActiveQueryToAnswer}
               onCancelQuery={handleCancelQuery}
@@ -2097,6 +2163,9 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
         <EdcClinicalDataExchangePanel
           study={study}
           currentSimSnapshot={currentSimSnapshot}
+          currentRole={currentRole}
+          onChangeRole={setCurrentRole}
+          onReplaceStudy={onReplaceStudy}
           onApplyImportedSimulationState={handleApplyImportedSimulationState}
           announce={announce}
         />
@@ -2118,12 +2187,35 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
 
       {/* MODAL: 21 CFR Part 11 Reason for Change Prompt */}
       {pendingChange && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 studio-surface-scrim backdrop-blur-sm">
-          <div className="studio-surface-elevated border studio-border-strong rounded-2xl w-full max-w-md p-5 space-y-4 shadow-2xl">
-            <h3 className="text-sm font-bold studio-fg-primary font-mono flex items-center gap-2">
-              <IconShieldCheck className="w-5 h-5 studio-fg-cyan" />
-              <span>21 CFR Part 11 Audit Justification</span>
+        <ModalContainer
+          isOpen={true}
+          onClose={() => setPendingChange(null)}
+          titleId="edc-audit-justification-title"
+          maxWidth="max-w-md"
+          overlayClassName="studio-surface-scrim"
+          className="studio-surface-elevated studio-border-strong studio-fg-primary overflow-hidden"
+        >
+          <div className="px-5 py-4 studio-surface-subtle border-b studio-border-default flex items-center justify-between gap-3">
+            <h3
+              id="edc-audit-justification-title"
+              className="text-sm font-bold studio-fg-primary font-mono flex items-center gap-2 min-w-0"
+            >
+              <IconShieldCheck className="w-5 h-5 studio-fg-cyan shrink-0" />
+              <span className="truncate">
+                21 CFR Part 11 Audit Justification
+              </span>
             </h3>
+            <button
+              type="button"
+              aria-label="Dismiss audit justification dialog"
+              onClick={() => setPendingChange(null)}
+              className="min-h-12 min-w-12 flex items-center justify-center rounded-xl studio-fg-muted studio-hover-fg-primary transition-colors shrink-0"
+            >
+              <IconX className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="p-5 space-y-4">
             <p className="text-xs studio-fg-muted font-sans">
               Modifying existing clinical observation data requires a documented
               Reason for Change.
@@ -2170,7 +2262,7 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
               <button
                 type="button"
                 onClick={() => setPendingChange(null)}
-                className="px-3 py-1.5 rounded-lg studio-surface-muted studio-hover-active studio-fg-secondary text-xs font-mono"
+                className="min-h-12 px-4 py-2 rounded-xl studio-surface-muted studio-hover-active studio-fg-secondary text-xs font-mono"
               >
                 Cancel
               </button>
@@ -2186,52 +2278,82 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
                     pendingChange.itemGroupRepeatKey
                   )
                 }
-                className="px-3 py-1.5 rounded-lg studio-btn-cyan font-bold text-xs font-mono"
+                className="min-h-12 px-4 py-2 rounded-xl studio-btn-cyan font-bold text-xs font-mono"
               >
                 Confirm Audit Signature
               </button>
             </div>
           </div>
-        </div>
+        </ModalContainer>
       )}
 
       {/* MODAL: Query Response */}
       {activeQueryToAnswer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 studio-surface-scrim backdrop-blur-sm">
-          <div className="studio-surface-elevated border studio-border-strong rounded-2xl w-full max-w-md p-5 space-y-4 shadow-2xl">
-            <h3 className="text-sm font-bold studio-fg-primary font-mono">
+        <ModalContainer
+          isOpen={true}
+          onClose={() => setActiveQueryToAnswer(null)}
+          titleId="edc-query-response-title"
+          maxWidth="max-w-md"
+          overlayClassName="studio-surface-scrim"
+          className="studio-surface-elevated studio-border-strong studio-fg-primary overflow-hidden"
+        >
+          <div className="px-5 py-4 studio-surface-subtle border-b studio-border-default flex items-center justify-between gap-3">
+            <h3
+              id="edc-query-response-title"
+              className="text-sm font-bold studio-fg-primary font-mono truncate"
+            >
               Respond to Clinical Query
             </h3>
+            <button
+              type="button"
+              aria-label="Dismiss query response dialog"
+              onClick={() => setActiveQueryToAnswer(null)}
+              className="min-h-12 min-w-12 flex items-center justify-center rounded-xl studio-fg-muted studio-hover-fg-primary transition-colors shrink-0"
+            >
+              <IconX className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="p-5 space-y-4">
             <p className="text-xs studio-fg-muted font-sans">
               {activeQueryToAnswer.message}
             </p>
 
-            <textarea
-              rows={3}
-              value={queryResponseText}
-              onChange={(e) => setQueryResponseText(e.target.value)}
-              placeholder="Enter site investigator response and verification rationale..."
-              className="w-full px-3 py-2 text-xs studio-surface-subtle border studio-border-strong rounded-lg studio-fg-primary font-sans studio-focus-input focus:outline-none"
-            />
+            <div>
+              <label
+                htmlFor="edc-query-response-textarea"
+                className="block text-[10px] font-mono studio-fg-muted mb-1"
+              >
+                Site Query Response &amp; Rationale:
+              </label>
+              <textarea
+                id="edc-query-response-textarea"
+                rows={3}
+                value={queryResponseText}
+                onChange={(e) => setQueryResponseText(e.target.value)}
+                placeholder="Enter site investigator response and verification rationale..."
+                className="w-full px-3 py-2 text-xs studio-surface-subtle border studio-border-strong rounded-lg studio-fg-primary font-sans studio-focus-input focus:outline-none"
+              />
+            </div>
 
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setActiveQueryToAnswer(null)}
-                className="px-3 py-1.5 rounded-lg studio-surface-muted studio-fg-secondary text-xs font-mono"
+                className="min-h-12 px-4 py-2 rounded-xl studio-surface-muted studio-fg-secondary text-xs font-mono"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={handleSubmitQueryAnswer}
-                className="px-3 py-1.5 rounded-lg studio-btn-cyan font-bold text-xs font-mono"
+                className="min-h-12 px-4 py-2 rounded-xl studio-btn-cyan font-bold text-xs font-mono"
               >
                 Submit Response
               </button>
             </div>
           </div>
-        </div>
+        </ModalContainer>
       )}
 
       {/* MODAL: Raise Manual Query */}

@@ -184,9 +184,11 @@ export function ModalContainer({
 
     // A browser may still close the dialog after a prevented cancel (Chrome
     // does so for repeated requests without user activation). Treat that as
-    // the user's close request, or reopen when Escape may not close.
+    // the user's close request, or reopen when Escape may not close. Ignore a
+    // stale close task queued by an earlier close() (such as StrictMode's
+    // effect cleanup) when showModal() has already reopened the dialog.
     const handleClose = () => {
-      if (closingOnUnmount) return;
+      if (closingOnUnmount || dialog.open) return;
       if (closeOnEscapeRef.current) requestClose();
       else if (dialog.isConnected) open();
     };

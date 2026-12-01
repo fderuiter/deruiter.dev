@@ -4094,3 +4094,103 @@ describe("Editorial widget degraded write states & Clerk subroute scoping regres
     });
   });
 });
+
+describe("CRF EDC staged clinical import, Snapshot CSV & statistical export regressions", () => {
+  it("clears omitted locks on Snapshot CSV restore, gates locked overwrites behind PI unlock confirmation, and emits SAS CARDS4 + R character null flavors", async () => {
+    const { ONCOLOGY_RECIST_PRESET } = await import("@/lib/crf/presets");
+    const {
+      MAX_EDC_IMPORT_FILE_SIZE_BYTES,
+      commitStagedEdcImport,
+      exportSimulationSnapshotCsv,
+      exportStudyToR,
+      exportStudyToSas,
+      importSimulationSnapshotCsv,
+      parseEdcImportPayload,
+      reduceEdcSimulationState,
+      seedEdcSimulationState,
+      stageEdcClinicalImport,
+    } = await import("@/lib/crf");
+
+    const study = ONCOLOGY_RECIST_PRESET;
+    expect(() =>
+      parseEdcImportPayload(
+        "<ODM/>",
+        "oversized.xml",
+        study,
+        undefined,
+        MAX_EDC_IMPORT_FILE_SIZE_BYTES + 1
+      )
+    ).toThrow(/exceeds the 5 MB clinical staging limit/);
+    const visitId = study.visits[0]!.id;
+    const dmForm = study.forms.find((f) => f.domain === "DM")!;
+    const brthyrField = dmForm.sections
+      .flatMap((s) => s.fields)
+      .find((f) => f.variableName === "BRTHYR")!;
+    const lockKey = `001-101_${visitId}_${dmForm.id}`;
+
+    const lockedSim = reduceEdcSimulationState(
+      study,
+      seedEdcSimulationState(study),
+      {
+        type: "LOCK_FORM",
+        subjectId: "001-101",
+        visitId,
+        formId: dmForm.id,
+        role: "Principal Investigator",
+        timestamp: "2026-11-30T10:00:00Z",
+      }
+    );
+    expect(lockedSim.lockedForms?.[lockKey]?.locked).toBe(true);
+
+    const unlockedCsv = exportSimulationSnapshotCsv({
+      ...study,
+      simulationState: {
+        ...lockedSim,
+        formValues: {
+          ...lockedSim.formValues,
+          [`001-101_${visitId}_${brthyrField.id}`]: "UNK",
+        },
+        lockedForms: {},
+        signatures: [],
+      },
+    });
+    const restored = importSimulationSnapshotCsv(unlockedCsv, study, lockedSim);
+    expect(restored.lockedForms?.[lockKey]).toBeUndefined();
+
+    const payload = parseEdcImportPayload(unlockedCsv, "snapshot.csv", study);
+    const coordPlan = stageEdcClinicalImport({
+      study,
+      currentSimulationState: lockedSim,
+      payload,
+      role: "Site Coordinator",
+    });
+    expect(coordPlan.roleGate.allowed).toBe(false);
+
+    const piPlan = stageEdcClinicalImport({
+      study,
+      currentSimulationState: lockedSim,
+      payload,
+      role: "Principal Investigator",
+    });
+    expect(piPlan.roleGate.requiresUnlockConfirmation).toBe(true);
+    const committed = commitStagedEdcImport({
+      plan: piPlan,
+      role: "Principal Investigator",
+      actorName: "Dr. E. Vance, MD (Principal Investigator)",
+      reasonForChange: "Approved snapshot amendment",
+      confirmUnlock: true,
+      timestamp: "2026-11-30T10:05:00Z",
+    });
+    expect(committed.simulationState.lockedForms?.[lockKey]).toBeUndefined();
+
+    const updatedStudy = {
+      ...study,
+      simulationState: committed.simulationState,
+    };
+    const sas = exportStudyToSas(updatedStudy);
+    expect(sas).toContain("INFILE DATALINES4 DSD DLM=',' TRUNCOVER;");
+    expect(sas).toContain("CARDS4;");
+    const rCode = exportStudyToR(updatedStudy);
+    expect(rCode).toContain('"UNK"');
+  });
+});

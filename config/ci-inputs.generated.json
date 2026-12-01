@@ -50,6 +50,7 @@
       "lib/crf/internal/conformance/types.ts",
       "lib/crf/internal/cross-visit-rules.ts",
       "lib/crf/internal/csv-spec-parser.ts",
+      "lib/crf/internal/edc-import-staging.ts",
       "lib/crf/internal/edc-query-lifecycle.ts",
       "lib/crf/internal/edc-simulation-engine.ts",
       "lib/crf/internal/export-acrf.ts",

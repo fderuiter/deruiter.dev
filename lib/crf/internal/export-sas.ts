@@ -29,6 +29,8 @@ import {
   resolveStudyCodelist,
 } from "./export-common";
 import {
+  type CapturedFormRow,
+  discoverSimulationSubjects,
   extractCapturedFormRows,
   hasSimulationRecords,
   parseMultiSelectValue,
@@ -432,8 +434,15 @@ function generateSyntheticMockData(
       ? study.visits.map((v) => v.name)
       : ["Screening", "Visit 1 (Day 1)", "Visit 2 (Day 28)"];
 
+  const discoveredSubjects = hasSimulationRecords(study)
+    ? discoverSimulationSubjects(study, study.simulationState)
+    : [];
+
   for (let i = 1; i <= rowCount; i++) {
-    const subjid = `101-${1000 + i}`;
+    const subjid =
+      discoveredSubjects.length > 0
+        ? discoveredSubjects[(i - 1) % discoveredSubjects.length]!
+        : `101-${1000 + i}`;
     const visit = visitNames[(i - 1) % visitNames.length];
     const visitNum = ((i - 1) % visitNames.length) + 1;
 
@@ -517,13 +526,14 @@ function generateSyntheticMockData(
 }
 
 function formatSasCardsBlock(rows: string[][]): string {
-  let datalinesStr = `  CARDS;\n`;
+  let datalinesStr = `  CARDS4;\n`;
   rows.forEach((row) => {
     const formattedRow = row
       .map((val) => {
-        const strVal = String(val ?? "");
+        const strVal = String(val ?? "").replace(/;;;;/g, "; ; ; ;");
         if (
           strVal.includes(",") ||
+          strVal.includes(";") ||
           strVal.includes('"') ||
           strVal.includes("\n") ||
           strVal.includes("\r") ||
@@ -537,16 +547,16 @@ function formatSasCardsBlock(rows: string[][]): string {
       .join(",");
     datalinesStr += `${formattedRow}\n`;
   });
-  datalinesStr += `;\n`;
+  datalinesStr += `;;;;\n`;
   return datalinesStr;
 }
 
 function generateLiveSimulationData(
   form: CRFForm,
   fieldsWithAttrs: ExpandedSasField[],
-  study: StudyProtocol
+  study: StudyProtocol,
+  capturedRows: CapturedFormRow[]
 ): string {
-  const capturedRows = extractCapturedFormRows(form, study);
   const rows: string[][] = capturedRows.map((captured) => {
     const rowValues: string[] = [
       study.protocolNumber || "STUDY01",
@@ -679,11 +689,25 @@ function renderSasDataStepForForm(
     ];
 
     code += `  /* Ingestion from Delimited Source / EDC Transfer */\n`;
-    code += `  INFILE DATALINES DSD DLM=',' TRUNCOVER;\n`;
+    code += `  INFILE DATALINES4 DSD DLM=',' TRUNCOVER;\n`;
     code += `  INPUT\n    ${allInputVars.join("\n    ")};\n\n`;
-    code += hasSimulationRecords(study)
-      ? generateLiveSimulationData(form, fieldsWithAttrs, study)
-      : generateSyntheticMockData(form, fieldsWithAttrs, study, 3);
+    if (hasSimulationRecords(study)) {
+      const capturedRows = extractCapturedFormRows(form, study);
+      if (capturedRows.length > 0) {
+        code += generateLiveSimulationData(
+          form,
+          fieldsWithAttrs,
+          study,
+          capturedRows
+        );
+      } else if (options?.strictCapturedOnly) {
+        code += formatSasCardsBlock([]);
+      } else {
+        code += generateSyntheticMockData(form, fieldsWithAttrs, study, 3);
+      }
+    } else {
+      code += generateSyntheticMockData(form, fieldsWithAttrs, study, 3);
+    }
   }
 
   code += `RUN;\n\n`;

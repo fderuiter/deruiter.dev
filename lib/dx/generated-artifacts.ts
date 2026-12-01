@@ -7,7 +7,7 @@
 
 /** Drift check category associated with a committed generated artifact. */
 export type GeneratedArtifactDriftGroup =
-  "design-manifest" | "clinical-catalogs";
+  "design-manifest" | "clinical-catalogs" | "ci-inputs";
 
 /** Metadata contract for one committed generated file in the repository. */
 export interface GeneratedArtifactEntry {
@@ -23,6 +23,12 @@ export interface GeneratedArtifactEntry {
 
 /** Canonical path for the compiled CSS design token manifest. */
 export const DESIGN_MANIFEST_PATH = "lib/design-manifest.ts";
+
+/** Canonical path for the generated CI input manifest. */
+export const CI_INPUTS_MANIFEST_PATH = "config/ci-inputs.generated.json";
+
+/** Canonical path for the generated Python requirements manifest. */
+export const PYTHON_REQUIREMENTS_PATH = "scripts/requirements.txt";
 
 /** Canonical path for the Clinical Data Platform star-schema reference page. */
 export const CLINICAL_STAR_SCHEMA_CATALOG_PATH =
@@ -91,6 +97,18 @@ export const GENERATED_FILE_REGISTRY: readonly GeneratedArtifactEntry[] = [
     generatorCommand: "npx tsx scripts/generate-data-contracts.ts",
     excludeFromFormatting: false,
     driftGroup: "clinical-catalogs",
+  },
+  {
+    path: CI_INPUTS_MANIFEST_PATH,
+    generatorCommand: "npm run doctor:fix",
+    excludeFromFormatting: true,
+    driftGroup: "ci-inputs",
+  },
+  {
+    path: PYTHON_REQUIREMENTS_PATH,
+    generatorCommand: "npm run doctor:fix",
+    excludeFromFormatting: true,
+    driftGroup: "ci-inputs",
   },
 ];
 

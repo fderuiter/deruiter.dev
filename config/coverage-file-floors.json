@@ -1,4 +1,5 @@
 {
+  "$schema": "./coverage-file-floors.schema.json",
   "$comment": "#3486 (G1 of #2513): every file under lib/ and hooks/ meets the floor on its own, so a well-covered folder cannot hide a weak file. The baseline lists the files below the floor when this check landed (merged CI coverage on main a32dd8d, 2026-11-02), each at its measured coverage. A baseline file may not fall below its recorded numbers; once it reaches the floor, remove its entry. Never add an entry for a new file. scripts/check-coverage-file-floors.ts enforces this in CI.",
   "include": ["lib/", "hooks/"],
   "floor": {

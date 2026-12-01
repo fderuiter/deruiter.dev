@@ -613,6 +613,13 @@ describe("DX Invariant Doctor Engine", () => {
   });
 
   describe("checkOpenApiParity", () => {
+    const validWrappedGetSource = `import { createApiHandler } from "@/lib/route-wrapper";
+export const GET = createApiHandler(async () => null as never, {
+  auth: "public",
+  openApi: { summary: "Test", responses: { 200: { description: "OK" } } },
+});
+`;
+
     it("warns if openapi.json or generator script is missing", () => {
       const result = checkOpenApiParity(tempDir, false);
       expect(result.status).toBe("warn");
@@ -622,61 +629,7 @@ describe("DX Invariant Doctor Engine", () => {
     it("fails when an app/api route is missing from openapi.json", () => {
       const apiDir = path.join(tempDir, "app", "api", "metrics");
       fs.mkdirSync(apiDir, { recursive: true });
-      fs.writeFileSync(
-        path.join(apiDir, "route.ts"),
-        "export async function GET() { return null; }"
-      );
-
-      const scriptsDir = path.join(tempDir, "scripts");
-      fs.mkdirSync(scriptsDir, { recursive: true });
-      fs.writeFileSync(
-        path.join(scriptsDir, "generate-openapi.ts"),
-        "// generator"
-      );
-
-      fs.writeFileSync(
-        path.join(tempDir, "openapi.json"),
-        JSON.stringify({ openapi: "3.0.0", paths: { "/api/other": {} } })
-      );
-
-      const result = checkOpenApiParity(tempDir, false);
-      expect(result.status).toBe("fail");
-      expect(result.message).toContain("1 route(s) missing from openapi.json");
-      expect(result.details?.[0]).toContain("/api/metrics");
-    });
-
-    it("passes when all app/api routes are documented in openapi.json", () => {
-      const apiDir = path.join(tempDir, "app", "api", "telemetry");
-      fs.mkdirSync(apiDir, { recursive: true });
-      fs.writeFileSync(
-        path.join(apiDir, "route.ts"),
-        "export async function GET() { return null; }"
-      );
-
-      const scriptsDir = path.join(tempDir, "scripts");
-      fs.mkdirSync(scriptsDir, { recursive: true });
-      fs.writeFileSync(
-        path.join(scriptsDir, "generate-openapi.ts"),
-        "// generator"
-      );
-
-      fs.writeFileSync(
-        path.join(tempDir, "openapi.json"),
-        JSON.stringify({ openapi: "3.0.0", paths: { "/api/telemetry": {} } })
-      );
-
-      const result = checkOpenApiParity(tempDir, false);
-      expect(result.status).toBe("pass");
-      expect(result.message).toContain("All app/api routes are documented");
-    });
-
-    it("normalizes a dynamic route segment from [id] to its OpenAPI {id} path", () => {
-      const apiDir = path.join(tempDir, "app", "api", "case-studies", "[id]");
-      fs.mkdirSync(apiDir, { recursive: true });
-      fs.writeFileSync(
-        path.join(apiDir, "route.ts"),
-        "export async function GET() { return null; }"
-      );
+      fs.writeFileSync(path.join(apiDir, "route.ts"), validWrappedGetSource);
 
       const scriptsDir = path.join(tempDir, "scripts");
       fs.mkdirSync(scriptsDir, { recursive: true });
@@ -688,8 +641,65 @@ describe("DX Invariant Doctor Engine", () => {
       fs.writeFileSync(
         path.join(tempDir, "openapi.json"),
         JSON.stringify({
-          openapi: "3.0.0",
-          paths: { "/api/case-studies/{id}": {} },
+          openapi: "3.1.0",
+          paths: { "/api/other": { get: { summary: "Other", responses: {} } } },
+        })
+      );
+
+      const result = checkOpenApiParity(tempDir, false);
+      expect(result.status).toBe("fail");
+      expect(result.message).toContain("1 route(s) missing from openapi.json");
+      expect(result.details?.[0]).toContain("/api/metrics");
+    });
+
+    it("passes when all app routes are documented in OpenAPI 3.1.0 with co-located metadata", () => {
+      const apiDir = path.join(tempDir, "app", "api", "telemetry");
+      fs.mkdirSync(apiDir, { recursive: true });
+      fs.writeFileSync(path.join(apiDir, "route.ts"), validWrappedGetSource);
+
+      const scriptsDir = path.join(tempDir, "scripts");
+      fs.mkdirSync(scriptsDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(scriptsDir, "generate-openapi.ts"),
+        "// generator"
+      );
+
+      fs.writeFileSync(
+        path.join(tempDir, "openapi.json"),
+        JSON.stringify({
+          openapi: "3.1.0",
+          paths: {
+            "/api/telemetry": { get: { summary: "Test", responses: {} } },
+          },
+        })
+      );
+
+      const result = checkOpenApiParity(tempDir, false);
+      expect(result.status).toBe("pass");
+      expect(result.message).toContain("OpenAPI 3.1.0");
+    });
+
+    it("normalizes a dynamic route segment from [id] to its OpenAPI {id} path", () => {
+      const apiDir = path.join(tempDir, "app", "api", "case-studies", "[id]");
+      fs.mkdirSync(apiDir, { recursive: true });
+      fs.writeFileSync(path.join(apiDir, "route.ts"), validWrappedGetSource);
+
+      const scriptsDir = path.join(tempDir, "scripts");
+      fs.mkdirSync(scriptsDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(scriptsDir, "generate-openapi.ts"),
+        "// generator"
+      );
+
+      fs.writeFileSync(
+        path.join(tempDir, "openapi.json"),
+        JSON.stringify({
+          openapi: "3.1.0",
+          paths: {
+            "/api/case-studies/{id}": {
+              get: { summary: "Test", responses: {} },
+            },
+          },
         })
       );
 
@@ -699,10 +709,7 @@ describe("DX Invariant Doctor Engine", () => {
     it("converts Next.js bracket parameter syntax to OpenAPI template syntax for admin routes", () => {
       const apiDir = path.join(tempDir, "app", "api", "admin", "blog", "[id]");
       fs.mkdirSync(apiDir, { recursive: true });
-      fs.writeFileSync(
-        path.join(apiDir, "route.ts"),
-        "export async function GET() { return null; }"
-      );
+      fs.writeFileSync(path.join(apiDir, "route.ts"), validWrappedGetSource);
 
       const scriptsDir = path.join(tempDir, "scripts");
       fs.mkdirSync(scriptsDir, { recursive: true });
@@ -714,14 +721,91 @@ describe("DX Invariant Doctor Engine", () => {
       fs.writeFileSync(
         path.join(tempDir, "openapi.json"),
         JSON.stringify({
-          openapi: "3.0.0",
-          paths: { "/api/admin/blog/{id}": {} },
+          openapi: "3.1.0",
+          paths: {
+            "/api/admin/blog/{id}": {
+              get: { summary: "Test", responses: {} },
+            },
+          },
         })
       );
 
       const result = checkOpenApiParity(tempDir, false);
       expect(result.status).toBe("pass");
-      expect(result.message).toContain("All app/api routes are documented");
+      expect(result.message).toContain("OpenAPI 3.1.0");
+    });
+
+    it("fails on broken $ref pointers, orphaned schemas, missing $id routes, or invalid Ajv config policies", () => {
+      const apiDir = path.join(tempDir, "app", "api", "telemetry");
+      fs.mkdirSync(apiDir, { recursive: true });
+      fs.writeFileSync(path.join(apiDir, "route.ts"), validWrappedGetSource);
+
+      const scriptsDir = path.join(tempDir, "scripts");
+      fs.mkdirSync(scriptsDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(scriptsDir, "generate-openapi.ts"),
+        "// generator"
+      );
+
+      const configDir = path.join(tempDir, "config");
+      fs.mkdirSync(configDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(configDir, "sample.schema.json"),
+        JSON.stringify({
+          $schema: "https://json-schema.org/draft/2020-12/schema",
+          $id: "https://deruiter.dev/schemas/sample.schema.json",
+          type: "object",
+          required: ["enabled"],
+          properties: { enabled: { type: "boolean" } },
+        })
+      );
+      fs.writeFileSync(
+        path.join(configDir, "sample.json"),
+        JSON.stringify({ enabled: "not-a-boolean" })
+      );
+
+      fs.writeFileSync(
+        path.join(tempDir, "openapi.json"),
+        JSON.stringify({
+          openapi: "3.1.0",
+          paths: {
+            "/api/telemetry": {
+              get: {
+                summary: "Test",
+                responses: {
+                  200: {
+                    description: "OK",
+                    content: {
+                      "application/json": {
+                        schema: { $ref: "#/components/schemas/MissingTarget" },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          components: {
+            schemas: {
+              UnusedSchema: { type: "object" },
+            },
+          },
+        })
+      );
+
+      const result = checkOpenApiParity(tempDir, false);
+      expect(result.status).toBe("fail");
+      const joined = (result.details ?? []).join("\n");
+      expect(joined).toContain("MissingTarget");
+      expect(joined).toContain("UnusedSchema");
+      expect(joined).toContain("app/schemas/sample.schema.json/route.ts");
+      expect(joined).toContain("config/sample.json failed");
+    });
+
+    it("passes on the real repository root", () => {
+      const repoRoot = path.resolve(__dirname, "..");
+      const result = checkOpenApiParity(repoRoot, false);
+      expect(result.status).toBe("pass");
     });
   });
 

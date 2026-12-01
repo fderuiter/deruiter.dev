@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://deruiter.dev/schemas/coverage-file-floors.schema.json",
+  "title": "Per-File Coverage Floor Policy",
+  "description": "Minimum statement and branch coverage floors and monotonically shrinking legacy baseline for repository modules.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["include", "floor", "baseline"],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "const": "./coverage-file-floors.schema.json"
+    },
+    "$comment": {
+      "type": "string",
+      "minLength": 1
+    },
+    "include": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "floor": {
+      "$ref": "#/$defs/MetricThresholds"
+    },
+    "baseline": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/MetricThresholds"
+      }
+    }
+  },
+  "$defs": {
+    "MetricThresholds": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["statements", "branches"],
+      "properties": {
+        "statements": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "branches": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        }
+      }
+    }
+  }
+}

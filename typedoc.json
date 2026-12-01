@@ -1,0 +1,39 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "entryPointStrategy": "resolve",
+  "entryPoints": [
+    "hooks/*.ts",
+    "hooks/*.tsx",
+    "types/*.ts",
+    "lib/*.ts",
+    "lib/*.tsx",
+    "lib/*/index.ts"
+  ],
+  "exclude": ["**/env.d.ts", "**/tests/**", "**/*.test.*"],
+  "out": "docs/reference/api",
+  "readme": "none",
+  "plugin": ["typedoc-plugin-markdown"],
+  "hideGenerator": true,
+  "disableSources": true,
+  "skipErrorChecking": true,
+  "highlightLanguages": [
+    "bash",
+    "console",
+    "css",
+    "html",
+    "javascript",
+    "json",
+    "jsonc",
+    "json5",
+    "mermaid",
+    "tsx",
+    "typescript",
+    "yaml"
+  ],
+  "intentionallyNotExported": ["TypeMap", "GlobalOmitConfig", "TypeMapCb"],
+  "validation": {
+    "notExported": false
+  },
+  "treatWarningsAsErrors": true,
+  "treatValidationWarningsAsErrors": true
+}

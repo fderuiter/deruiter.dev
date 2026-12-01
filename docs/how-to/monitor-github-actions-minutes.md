@@ -88,7 +88,9 @@ a gate or lowering a threshold:
   every file under `lib/` and `hooks/` to a floor of its own, 60% statements
   and 50% branches, with `scripts/check-coverage-file-floors.ts` (#3486). The
   files below that floor when the check landed are listed in
-  `config/coverage-file-floors.json` at their coverage then; none may slip,
+  `config/coverage-file-floors.json` (validated against
+  `config/coverage-file-floors.schema.json`, published at
+  `/schemas/coverage-file-floors.schema.json`) at their coverage then; none may slip,
   and an entry goes once its file reaches the floor. Property fuzzing runs
   inside this suite.
 - `mutation-gate` runs Stryker. PRs and `main` pushes run incrementally

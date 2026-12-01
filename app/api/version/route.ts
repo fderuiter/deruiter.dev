@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { buildTimestamp, getEnv } from "@/lib/env";
-import { createApiHandler } from "@/lib/route-wrapper";
+import { createApiHandler, openApiRef } from "@/lib/route-wrapper";
 import { VersionResponseSchema, type VersionResponse } from "@/lib/schemas";
 
 export const dynamic = "force-dynamic";
@@ -24,5 +24,18 @@ export const GET = createApiHandler(
       headers: { "Cache-Control": "no-store" },
     });
   },
-  { auth: "public" }
+  {
+    auth: "public",
+    openApi: {
+      summary: "Retrieve deployment build version metadata",
+      description:
+        "Reports public git commit SHA, ref, environment, and build timestamp for the serving deployment.",
+      responses: {
+        200: {
+          description: "Deployment build metadata",
+          schema: openApiRef("VersionResponse", VersionResponseSchema),
+        },
+      },
+    },
+  }
 );

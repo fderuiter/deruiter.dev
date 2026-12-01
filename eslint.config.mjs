@@ -235,6 +235,37 @@ const eslintConfig = defineConfig([
       "no-restricted-syntax": ["error", processEnvRestriction],
     },
   },
+  // lib/dx re-exports Node-only CLIs and diagnostics (node:fs, node:child_process)
+  // and must never enter application route, component, or hook bundles. Kept in
+  // its own block so flat config never replaces no-restricted-imports elsewhere.
+  {
+    files: [
+      "app/**/*.{ts,tsx,js,jsx}",
+      "components/**/*.{ts,tsx,js,jsx}",
+      "hooks/**/*.{ts,tsx,js,jsx}",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@/lib/dx",
+              message:
+                "@/lib/dx is for Node scripts and CLIs only and must never be imported from app/, components/, or hooks/.",
+            },
+          ],
+          patterns: [
+            {
+              group: ["@/lib/dx/*", "**/lib/dx", "**/lib/dx/**"],
+              message:
+                "lib/dx is for Node scripts and CLIs only and must never be imported from app/, components/, or hooks/.",
+            },
+          ],
+        },
+      ],
+    },
+  },
   // Playwright specs wait on state, never on the clock (#2528). A fixed sleep
   // is either wasted time or a flake on a slower runner. Wait on a web-first
   // assertion, expect.poll or toPass, or count frames with the helpers in

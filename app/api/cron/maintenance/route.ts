@@ -1,6 +1,16 @@
 import { NextResponse } from "next/server";
-import { createApiHandler, serviceFailureResponse } from "@/lib/route-wrapper";
-import { SyncParamsSchema } from "@/lib/schemas";
+import {
+  createApiHandler,
+  isOpenApiContractInspection,
+  openApiRef,
+  serviceFailureResponse,
+} from "@/lib/route-wrapper";
+import {
+  ErrorResponseSchema,
+  MaintenanceSummarySchema,
+  SyncParamsSchema,
+  ValidationErrorSchema,
+} from "@/lib/schemas";
 import { validateRouteInitialization } from "@/lib/security";
 import { RunMaintenancePipelineHandler } from "@/lib/services";
 import { logger } from "@/lib/logger";
@@ -21,7 +31,9 @@ export const maxDuration = 8;
  */
 const PLATFORM_HEADROOM_MS = 1000;
 
-validateRouteInitialization();
+if (!isOpenApiContractInspection()) {
+  validateRouteInitialization();
+}
 
 export const GET = createApiHandler(
   async (_req, { data }) => {
@@ -56,5 +68,33 @@ export const GET = createApiHandler(
 
     return NextResponse.json(summary, { status: 200 });
   },
-  { schema: SyncParamsSchema, type: "query", auth: "cron_secret" }
+  {
+    schema: SyncParamsSchema,
+    type: "query",
+    auth: "cron_secret",
+    openApi: {
+      summary: "Execute daily background maintenance pipeline",
+      description:
+        "Runs bounded telemetry flushing, reaction aggregation, email retry queue processing, and rollup pruning within the Vercel Hobby execution budget.",
+      responses: {
+        200: {
+          description: "Maintenance pipeline completed",
+          schema: openApiRef("MaintenanceSummary", MaintenanceSummarySchema),
+        },
+        400: {
+          description: "Invalid batch query parameter",
+          schema: openApiRef("ValidationError", ValidationErrorSchema),
+        },
+        401: {
+          description: "Missing or invalid cron bearer secret",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        500: {
+          description:
+            "Maintenance pipeline completed only partially or encountered an unhandled error",
+          schema: openApiRef("MaintenanceSummary", MaintenanceSummarySchema),
+        },
+      },
+    },
+  }
 );

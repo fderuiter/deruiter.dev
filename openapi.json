@@ -1,1129 +1,16 @@
 {
-  "openapi": "3.0.0",
+  "openapi": "3.1.0",
+  "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "info": {
     "title": "Portfolio Service API",
     "description": "Declarative Zod Validated & Programmatically Generated API Spec",
     "version": "1.0.0"
   },
   "paths": {
-    "/api/case-studies": {
-      "get": {
-        "summary": "Retrieve published case studies",
-        "description": "Fetches a list of published case studies including title, slug, primary language, and tags.",
-        "responses": {
-          "200": {
-            "description": "Successful retrieval of case studies",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/CaseStudySummary"
-                  }
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "summary": "Submit draft technical post-mortem case study",
-        "description": "Submits a new technical case study or prototype post-mortem as an unpublished draft record.",
-        "security": [
-          {
-            "ClerkAuth": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CaseStudySubmission"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Case study submitted successfully in unpublished draft state",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CaseStudyPostResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Missing or malformed payload fields or duplicate slug",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Administrator access required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Primary persistence is temporarily unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/case-studies/feedback": {
-      "post": {
-        "summary": "Submit structured learning feedback",
-        "description": "Validates and persists structured learning takeaways and free-form constructive text. A request with an Idempotency-Key that this visitor already used returns the row that key created, with 201, instead of adding a second row.",
-        "parameters": [
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": false,
-            "description": "Identifies one submission across retries. The offline queue sends `<entry id>:<revision>`. 1 to 128 letters, digits, `.`, `_`, `:` or `-`; anything else is rejected with 400.",
-            "schema": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FeedbackSubmission"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Feedback submitted successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeedbackPostResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Validation error on payload, or a malformed Idempotency-Key header",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationError"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Rate limit or duplicate submission limit reached",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Feedback storage is temporarily unavailable; offline queue retains item for retry",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/case-studies/reactions": {
-      "get": {
-        "summary": "Retrieve case study reaction counts",
-        "description": "Fetches aggregate quick reaction counts for a case study slug.",
-        "parameters": [
-          {
-            "name": "slug",
-            "in": "query",
-            "required": false,
-            "description": "Case study slug identifier (interchangeable with caseStudySlug)",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "caseStudySlug",
-            "in": "query",
-            "required": false,
-            "description": "Case study slug identifier (interchangeable with slug)",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful retrieval of reaction counts",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ReactionGetResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Missing required query parameter",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "summary": "Submit quick reaction badge",
-        "description": "Increments quick reaction badge count for a case study slug.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ReactionSubmission"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Reaction registered successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ReactionPostResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Validation error on payload",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationError"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Reaction storage is temporarily unavailable; offline queue retains item for retry",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/blog/reactions": {
-      "get": {
-        "summary": "Retrieve blog post reaction counts",
-        "description": "Fetches aggregate quick reaction counts for a blog post slug.",
-        "parameters": [
-          {
-            "name": "slug",
-            "in": "query",
-            "required": false,
-            "description": "Blog post slug identifier (interchangeable with blogPostSlug)",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "blogPostSlug",
-            "in": "query",
-            "required": false,
-            "description": "Blog post slug identifier (interchangeable with slug)",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful retrieval of reaction counts",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BlogPostReactionGetResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Missing required query parameter",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "summary": "Submit blog post reaction badge",
-        "description": "Increments quick reaction badge count for a published blog post slug.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BlogPostReactionSubmission"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Reaction registered successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ReactionPostResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Validation error on payload",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationError"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Blog post not found or unpublished",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Reaction storage is temporarily unavailable; offline queue retains item for retry",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/telemetry": {
-      "get": {
-        "summary": "Retrieve compiled telemetry metrics",
-        "description": "Perform dynamic grouping aggregates on TelemetryEvents to sum view & click metrics.",
-        "responses": {
-          "200": {
-            "description": "Successful retrieval of aggregated statistics",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": {
-                    "type": "object",
-                    "properties": {
-                      "views": {
-                        "type": "integer"
-                      },
-                      "clicks": {
-                        "type": "integer"
-                      }
-                    },
-                    "required": [
-                      "views",
-                      "clicks"
-                    ]
-                  }
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error"
-          }
-        }
-      },
-      "post": {
-        "summary": "Ingest telemetry event",
-        "description": "Buffers telemetry transaction events for asynchronous synchronization to the primary datastore. The Redis buffer is the only store in front of the sync job, so a failed enqueue drops the event: such a request is answered with 202 and durable=false rather than being reported as stored.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TelemetryEvent"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Event buffered durably",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TelemetryPostResponse"
-                }
-              }
-            }
-          },
-          "202": {
-            "description": "Event accepted but not durably buffered; the buffer write failed and the event was dropped. Clients must not retry.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TelemetryPostResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Validation failure detailing verification mismatch",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationError"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Rate limited"
-          },
-          "500": {
-            "description": "Internal server error"
-          }
-        }
-      }
-    },
-    "/api/cron/maintenance": {
-      "get": {
-        "summary": "Run the unified daily maintenance pipeline",
-        "description": "Authenticated Vercel Hobby cron route that drains telemetry and reaction buffers, processes a bounded email retry batch, and rolls raw telemetry older than 30 days into daily aggregates before pruning it. Returns isolated per-phase outcomes; the route declares an eight-second maxDuration and gives the pipeline a seven-second deadline.",
-        "security": [
-          {
-            "CronSecretAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "Authorization",
-            "in": "header",
-            "required": true,
-            "description": "Bearer authorization secret token",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "batch",
-            "in": "query",
-            "required": false,
-            "description": "Maximum telemetry and reaction items to drain",
-            "schema": {
-              "$ref": "#/components/schemas/SyncParams"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Complete execution summary with isolated phase counts and durations",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MaintenanceSummary"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid batch parameters"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "500": {
-            "description": "Partial run: at least one phase failed, timed out or was skipped. The body is the same summary, naming each phase's outcome and error.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MaintenanceSummary"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/telemetry/sync": {
-      "get": {
-        "summary": "Cron synchronization of buffered events",
-        "description": "Backward-compatible alias for the unified daily maintenance pass. Pulls buffered telemetry events from the secondary Redis cache and flushes them to the primary datastore in batches, then drains the case-study reaction write-buffer into Postgres.",
-        "security": [
-          {
-            "CronSecretAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "Authorization",
-            "in": "header",
-            "required": true,
-            "description": "Bearer authorization secret token",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "batch",
-            "in": "query",
-            "required": false,
-            "description": "Batch parameters for loading buffered items",
-            "schema": {
-              "$ref": "#/components/schemas/SyncParams"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful batch sync",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TelemetrySyncResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid batch parameters",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "500": {
-            "description": "Internal server error"
-          }
-        }
-      }
-    },
-    "/api/contact": {
-      "post": {
-        "summary": "Submit visitor contact and collaboration inquiry",
-        "description": "Validates and processes inbound contact form submissions, evaluates spam protection gates, and dispatches notification emails.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ContactSubmission"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Contact inquiry dispatched successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ContactPostResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Validation or tone policy violation on submission payload",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationError"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many contact submission attempts",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error delivering message",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/newsletter": {
-      "post": {
-        "summary": "Subscribe email address to the systems engineering dispatch newsletter",
-        "description": "Validates the email address and the spam and duration gates, records the address as a PENDING subscriber, and emails a double opt-in confirmation link. The response is the same whether or not the address was already subscribed. Only confirmed addresses ever receive a dispatch.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/NewsletterSubmission"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Signup recorded; the visitor is asked to confirm by email",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NewsletterResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request payload or malformed email address",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationError"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many subscription attempts",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error registering subscription",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Subscription storage or confirmation delivery temporarily unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/newsletter/confirm": {
-      "get": {
-        "summary": "Confirm a newsletter subscription (double opt-in)",
-        "description": "Follows the link in the confirmation email. Moves a PENDING subscriber to CONFIRMED, clears the single-use token, and sends the welcome email. Returns an uncached, unindexed HTML page.",
-        "parameters": [
-          {
-            "name": "token",
-            "in": "query",
-            "required": true,
-            "description": "Opaque token from the email link",
-            "schema": {
-              "type": "string",
-              "minLength": 16,
-              "maxLength": 128
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Subscription confirmed (HTML page)",
-            "content": {
-              "text/html": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Missing or malformed token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationError"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Unknown or already-used token (HTML page)",
-            "content": {
-              "text/html": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Confirmation storage temporarily unavailable (branded HTML page; token preserved)",
-            "content": {
-              "text/html": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/newsletter/unsubscribe": {
-      "get": {
-        "summary": "One-click newsletter unsubscribe",
-        "description": "Follows the unsubscribe link carried by every dispatch. Unsubscribes in a single request with no sign-in and no confirmation step, and cancels any dispatch still queued for the address. Returns an uncached, unindexed HTML page.",
-        "parameters": [
-          {
-            "name": "token",
-            "in": "query",
-            "required": true,
-            "description": "Opaque token from the email link",
-            "schema": {
-              "type": "string",
-              "minLength": 16,
-              "maxLength": 128
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Unsubscribed (HTML page)",
-            "content": {
-              "text/html": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Missing or malformed token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationError"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Unknown token (HTML page)",
-            "content": {
-              "text/html": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Unsubscribe storage temporarily unavailable (branded HTML page)",
-            "content": {
-              "text/html": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "summary": "RFC 8058 one-click unsubscribe",
-        "description": "Target of the List-Unsubscribe header. Mail clients POST `List-Unsubscribe=One-Click` to the URL from the header, token included.",
-        "parameters": [
-          {
-            "name": "token",
-            "in": "query",
-            "required": true,
-            "description": "Opaque token from the email link",
-            "schema": {
-              "type": "string",
-              "minLength": 16,
-              "maxLength": 128
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Unsubscribed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "success": {
-                      "type": "boolean"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Missing or malformed token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationError"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Unknown token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Unsubscribe storage temporarily unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/webhooks/resend": {
-      "post": {
-        "summary": "Ingest Resend deliverability webhook events",
-        "description": "Cryptographically verifies Svix webhook signatures and processes email lifecycle events (bounces, complaints, delivery status) to maintain suppression lists.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ResendWebhookEvent"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Webhook event processed successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ResendWebhookResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Missing required Svix headers or invalid JSON payload",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Invalid Svix signature",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Payload does not match Resend webhook schema",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error processing webhook",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Suppression storage temporarily unavailable; Resend/Svix will redeliver",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/webhooks/qstash/retry": {
-      "post": {
-        "summary": "Run a targeted outbound email retry from a QStash delivery",
-        "description": "Verifies the Upstash-Signature header against the current and next QStash signing keys, then retries one OutboundEmailQueue row and schedules the next sub-daily attempt if it is still retrying. Optional: without QStash configuration the daily maintenance cron is the only retry path.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/QStashRetryPayload"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Retry executed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/QStashRetryResponse"
-                }
-              }
-            }
-          },
-          "202": {
-            "description": "Ignored: delivery reached a non-production deployment",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/QStashRetryResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid JSON payload",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid QStash signature",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Payload does not match the retry schema",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Retry failed; QStash will redeliver",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "QStash signing keys are not configured or email retry storage is temporarily unavailable; QStash will redeliver",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/admin/blog": {
       "get": {
-        "summary": "List unpublished blog drafts",
-        "description": "Returns persisted unpublished BlogPost rows for authorized administrators only. Public fallback content is never used for this inventory.",
+        "summary": "List unpublished blog post drafts",
+        "description": "Returns a bounded, deterministically paginated collection of unpublished blog post drafts.",
         "security": [
           {
             "ClerkAuth": []
@@ -1135,10 +22,10 @@
             "in": "query",
             "required": false,
             "schema": {
+              "default": 1,
               "type": "integer",
               "minimum": 1,
-              "maximum": 10000,
-              "default": 1
+              "maximum": 10000
             }
           },
           {
@@ -1146,16 +33,16 @@
             "in": "query",
             "required": false,
             "schema": {
+              "default": 20,
               "type": "integer",
               "minimum": 1,
-              "maximum": 100,
-              "default": 20
+              "maximum": 100
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "Authenticated draft collection",
+            "description": "Paginated blog draft collection",
             "content": {
               "application/json": {
                 "schema": {
@@ -1165,7 +52,7 @@
             }
           },
           "400": {
-            "description": "Invalid bounded pagination request",
+            "description": "Invalid pagination query parameters",
             "content": {
               "application/json": {
                 "schema": {
@@ -1185,7 +72,7 @@
             }
           },
           "500": {
-            "description": "Unable to load drafts from persistence",
+            "description": "Internal server error",
             "content": {
               "application/json": {
                 "schema": {
@@ -1195,7 +82,7 @@
             }
           },
           "503": {
-            "description": "Database storage is temporarily unavailable",
+            "description": "Draft storage temporarily unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -1207,8 +94,8 @@
         }
       },
       "post": {
-        "summary": "Create an unpublished sanitized blog draft",
-        "description": "Creates a persisted BlogPost in server-owned unpublished state for an authorized administrator. Publication, identity, and timestamp fields are rejected.",
+        "summary": "Create a new unpublished blog post draft",
+        "description": "Creates an unpublished blog post draft validated against the authoring schema.",
         "security": [
           {
             "ClerkAuth": []
@@ -1226,7 +113,7 @@
         },
         "responses": {
           "201": {
-            "description": "Sanitized unpublished draft created",
+            "description": "Blog post draft created",
             "content": {
               "application/json": {
                 "schema": {
@@ -1236,7 +123,7 @@
             }
           },
           "400": {
-            "description": "Invalid body, taxonomy, field bounds, or mass-assignment attempt",
+            "description": "Invalid blog draft payload",
             "content": {
               "application/json": {
                 "schema": {
@@ -1256,7 +143,7 @@
             }
           },
           "409": {
-            "description": "A draft with the slug already exists",
+            "description": "A blog post with this slug already exists",
             "content": {
               "application/json": {
                 "schema": {
@@ -1266,7 +153,7 @@
             }
           },
           "500": {
-            "description": "Unable to create draft",
+            "description": "Internal server error",
             "content": {
               "application/json": {
                 "schema": {
@@ -1276,7 +163,7 @@
             }
           },
           "503": {
-            "description": "Database storage is temporarily unavailable",
+            "description": "Draft storage temporarily unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -1290,8 +177,8 @@
     },
     "/api/admin/blog/{id}": {
       "get": {
-        "summary": "Read an unpublished blog draft",
-        "description": "Returns one persisted unpublished BlogPost row for an authorized administrator. Published records and public fallback content are not available through this endpoint.",
+        "summary": "Retrieve a blog post draft by ID",
+        "description": "Loads an existing unpublished blog post draft for administrative editing.",
         "security": [
           {
             "ClerkAuth": []
@@ -1302,6 +189,7 @@
             "name": "id",
             "in": "path",
             "required": true,
+            "description": "Blog post draft identifier",
             "schema": {
               "type": "string",
               "minLength": 1,
@@ -1311,210 +199,11 @@
         ],
         "responses": {
           "200": {
-            "description": "Authenticated unpublished draft",
+            "description": "Blog post draft record",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BlogDraftReadResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid draft identifier",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Administrator access required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Unpublished draft not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unable to load draft",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Database storage is temporarily unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "patch": {
-        "summary": "Edit an unpublished sanitized blog draft",
-        "description": "Partially updates a persisted BlogPost only while it remains unpublished. Publication, identity, and timestamp fields are rejected, changed HTML is sanitized, and old and new slug caches are invalidated only after persistence succeeds.",
-        "security": [
-          {
-            "ClerkAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 191
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BlogDraftUpdate"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Sanitized unpublished draft updated",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BlogDraftUpdateResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid body, empty edit, taxonomy, field bounds, or mass-assignment attempt",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Administrator access required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Unpublished draft not found or no longer editable after concurrent publication",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "A draft with the requested slug already exists",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationError"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unable to update draft",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Database storage is temporarily unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "summary": "Delete a blog post or draft",
-        "description": "Deletes a persisted BlogPost or draft record by ID and evicts associated caches.",
-        "security": [
-          {
-            "ClerkAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 191
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Blog post or draft deleted successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "success": {
-                      "type": "boolean"
-                    },
-                    "data": {
-                      "type": "object",
-                      "properties": {
-                        "id": {
-                          "type": "string"
-                        }
-                      }
-                    }
-                  }
                 }
               }
             }
@@ -1550,7 +239,7 @@
             }
           },
           "500": {
-            "description": "Unable to delete blog post",
+            "description": "Internal server error",
             "content": {
               "application/json": {
                 "schema": {
@@ -1560,7 +249,195 @@
             }
           },
           "503": {
-            "description": "Database storage is temporarily unavailable",
+            "description": "Draft storage temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "Partially update a blog post draft",
+        "description": "Applies partial edits or publication state transitions to an existing blog post draft.",
+        "security": [
+          {
+            "ClerkAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Blog post draft identifier",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 191
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BlogDraftUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated blog post draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlogDraftUpdateResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid draft identifier or update payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administrator access required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Blog draft not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A blog post with this slug already exists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Draft storage temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete a blog post draft",
+        "description": "Permanently deletes an existing blog post by identifier.",
+        "security": [
+          {
+            "ClerkAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Blog post identifier",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 191
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Blog post deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlogDraftDeleteResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid draft identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administrator access required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Blog draft not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Draft storage temporarily unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -1574,8 +451,8 @@
     },
     "/api/admin/projects/{slug}/image": {
       "post": {
-        "summary": "Upload and link project hero image",
-        "description": "Stores a validated media asset and updates the target case study hero image URL for authorized administrators.",
+        "summary": "Upload or replace a project hero image",
+        "description": "Validates, sanitizes, and stores a multipart hero image asset (up to 5 MB) for the specified case study slug.",
         "security": [
           {
             "ClerkAuth": []
@@ -1586,15 +463,16 @@
             "name": "slug",
             "in": "path",
             "required": true,
+            "description": "Target project / case study slug",
             "schema": {
               "type": "string",
-              "minLength": 1,
-              "maxLength": 100
+              "minLength": 1
             }
           }
         ],
         "requestBody": {
           "required": true,
+          "description": "Multipart form payload containing the image binary in either the 'file' or 'image' field.",
           "content": {
             "multipart/form-data": {
               "schema": {
@@ -1602,12 +480,26 @@
                 "properties": {
                   "file": {
                     "type": "string",
-                    "format": "binary",
-                    "description": "Image file buffer (PNG, JPEG, WebP, GIF, SVG, AVIF; max 5MB)"
+                    "contentMediaType": "application/octet-stream",
+                    "description": "Project hero image file upload"
+                  },
+                  "image": {
+                    "type": "string",
+                    "contentMediaType": "application/octet-stream",
+                    "description": "Alternate form field alias for the project hero image file upload"
                   }
                 },
-                "required": [
-                  "file"
+                "anyOf": [
+                  {
+                    "required": [
+                      "file"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "image"
+                    ]
+                  }
                 ]
               }
             }
@@ -1615,46 +507,17 @@
         },
         "responses": {
           "200": {
-            "description": "Image asset uploaded and persisted successfully",
+            "description": "Project hero image stored and linked",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "success": {
-                      "type": "boolean"
-                    },
-                    "data": {
-                      "type": "object",
-                      "properties": {
-                        "slug": {
-                          "type": "string"
-                        },
-                        "hero_image_url": {
-                          "type": "string"
-                        },
-                        "key": {
-                          "type": "string"
-                        }
-                      }
-                    }
-                  }
+                  "$ref": "#/components/schemas/ProjectImageUploadResponse"
                 }
               }
             }
           },
           "400": {
-            "description": "Validation or payload error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
+            "description": "Missing file, unsupported MIME/magic bytes, oversized file, or unknown case study slug",
             "content": {
               "application/json": {
                 "schema": {
@@ -1672,12 +535,22 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Failed to process and store project image",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       },
       "delete": {
-        "summary": "Clear project hero image",
-        "description": "Clears the hero image URL associated with a project for authorized administrators.",
+        "summary": "Clear a project hero image",
+        "description": "Clears the hero_image_url reference on the specified case study and removes the stored media asset when applicable.",
         "security": [
           {
             "ClerkAuth": []
@@ -1688,56 +561,1172 @@
             "name": "slug",
             "in": "path",
             "required": true,
+            "description": "Target project / case study slug",
             "schema": {
               "type": "string",
-              "minLength": 1,
-              "maxLength": 100
+              "minLength": 1
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "Hero image cleared successfully",
+            "description": "Project hero image cleared",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectImageDeleteResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing project slug parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administrator access required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Case study not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Failed to clear project image",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/blog/reactions": {
+      "get": {
+        "summary": "Retrieve reaction counts for a blog post",
+        "description": "Returns aggregate reaction counts and caller-specific active reactions for a published blog post slug.",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "query",
+            "required": false,
+            "description": "Blog post slug (primary query parameter)",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "blogPostSlug",
+            "in": "query",
+            "required": false,
+            "description": "Alternate query parameter alias for the blog post slug",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Blog post reaction counts and caller reactions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlogPostReactionGetResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing or invalid blog post slug query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Submit a reaction to a published blog post",
+        "description": "Records a rate-limited visitor reaction on a published blog post.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BlogPostReactionSubmission"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated blog post reaction counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReactionPostResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid JSON or reaction payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Blog post not found or not published",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited or duplicate reaction within window",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Reaction storage temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/case-studies": {
+      "get": {
+        "summary": "Retrieve published case studies",
+        "description": "Fetches a list of published case studies including title, slug, primary language, and tags.",
+        "responses": {
+          "200": {
+            "description": "Successful retrieval of case studies",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CaseStudySummary"
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Case study storage temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Submit draft technical post-mortem case study",
+        "description": "Submits a new technical case study or prototype post-mortem as an unpublished draft record.",
+        "security": [
+          {
+            "ClerkAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaseStudySubmission"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Case study draft created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseStudyPostResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error or duplicate slug",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administrator access required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many submission attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Failed to submit case study",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/case-studies/feedback": {
+      "post": {
+        "summary": "Submit learning feedback for a case study",
+        "description": "Persists moderated learning takeaways and comments for a published case study with optional idempotency replay support.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Optional offline-queue replay key deduplicating identical submissions",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackSubmission"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Feedback submission recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackPostResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid JSON, header, or moderated feedback payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many submission attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Feedback storage temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/case-studies/reactions": {
+      "get": {
+        "summary": "Retrieve reaction counts for a case study",
+        "description": "Returns aggregate reaction counts and caller-specific active reactions for a case study slug.",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "query",
+            "required": false,
+            "description": "Case study slug (primary query parameter)",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "caseStudySlug",
+            "in": "query",
+            "required": false,
+            "description": "Alternate query parameter alias for the case study slug",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Case study reaction counts and caller reactions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReactionGetResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing or invalid case study slug query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Submit a reaction to a case study",
+        "description": "Records a rate-limited visitor reaction on a published case study.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReactionSubmission"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated case study reaction counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReactionPostResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid JSON or reaction payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited or duplicate reaction within window",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Reaction storage temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/contact": {
+      "post": {
+        "summary": "Submit visitor contact inquiry",
+        "description": "Validates, moderates, rate-limits, and dispatches inbound contact inquiries with honeypot and timing anti-spam checks.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContactSubmission"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Contact inquiry accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactPostResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid JSON or moderated contact payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many contact submission attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unable to deliver contact inquiry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cron/maintenance": {
+      "get": {
+        "summary": "Execute daily background maintenance pipeline",
+        "description": "Runs bounded telemetry flushing, reaction aggregation, email retry queue processing, and rollup pruning within the Vercel Hobby execution budget.",
+        "security": [
+          {
+            "CronSecretAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "batch",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 500
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Maintenance pipeline completed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid batch query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid cron bearer secret",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Maintenance pipeline completed only partially or encountered an unhandled error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceSummary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/media/{key}": {
+      "get": {
+        "summary": "Retrieve a stored media asset by key",
+        "description": "Streams an immutable uploaded project image asset with strict sandboxed Content-Security-Policy headers.",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "description": "Stored media asset key",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Binary image asset payload",
+            "content": {
+              "image/*": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "application/octet-stream"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing media asset key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Media asset not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Media asset could not be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/newsletter": {
+      "post": {
+        "summary": "Subscribe an email address to the Systems Dispatch newsletter",
+        "description": "Registers a pending subscriber and dispatches a double opt-in confirmation link.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewsletterSubmission"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Subscription request accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewsletterResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid JSON or email address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many subscription attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Email delivery or subscriber storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/newsletter/confirm": {
+      "get": {
+        "summary": "Confirm a double opt-in newsletter subscription",
+        "description": "Transitions a pending newsletter subscriber to confirmed status using a single-use confirmation token.",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTML confirmation page",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed or missing token query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unrecognised or expired confirmation link HTML page",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporary storage unavailability HTML page",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/newsletter/unsubscribe": {
+      "get": {
+        "summary": "Unsubscribe via one-click browser GET link",
+        "description": "Unsubscribes a newsletter recipient via the tokenized link included in every dispatch.",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTML unsubscribe confirmation page",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed or missing token query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unrecognised unsubscribe link HTML page",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporary storage unavailability HTML page",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Unsubscribe via RFC 8058 one-click POST",
+        "description": "Processes automated mail-client List-Unsubscribe-Post requests keyed by the subscriber token.",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "description": "Optional RFC 8058 List-Unsubscribe=One-Click form body",
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "List-Unsubscribe": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Subscriber unsubscribed",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "properties": {
                     "success": {
-                      "type": "boolean"
-                    },
-                    "data": {
-                      "type": "object",
-                      "properties": {
-                        "slug": {
-                          "type": "string"
-                        },
-                        "hero_image_url": {
-                          "type": "null"
-                        }
-                      }
+                      "type": "boolean",
+                      "const": true
                     }
+                  },
+                  "required": [
+                    "success"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed or missing token query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown unsubscribe token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Subscriber storage temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/telemetry": {
+      "get": {
+        "summary": "Retrieve aggregate portfolio telemetry statistics",
+        "description": "Returns cached per-project view and click aggregates compiled from telemetry rollups.",
+        "responses": {
+          "200": {
+            "description": "Aggregate telemetry counts keyed by project slug",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "views": {
+                        "type": "integer"
+                      },
+                      "clicks": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "views",
+                      "clicks"
+                    ]
                   }
                 }
               }
             }
           },
-          "401": {
-            "description": "Authentication required"
+          "500": {
+            "description": "Aggregate telemetry unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Record an anonymous portfolio telemetry event",
+        "description": "Buffers a rate-limited anonymous interaction event for asynchronous persistence.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelemetryEvent"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Telemetry event durably buffered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetryPostResponse"
+                }
+              }
+            }
           },
-          "403": {
-            "description": "Administrator access required"
+          "202": {
+            "description": "Telemetry event accepted when transient buffer storage is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetryPostResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid JSON or telemetry event payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Telemetry rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/telemetry/sync": {
+      "get": {
+        "summary": "Flush buffered telemetry and reaction events to PostgreSQL",
+        "description": "Synchronizes buffered Redis telemetry and reaction events into PostgreSQL and returns phase counters.",
+        "security": [
+          {
+            "CronSecretAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "batch",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 500
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Buffered telemetry events synchronized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetrySyncResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid batch query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid cron bearer secret",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Failed to synchronize buffered events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
     },
     "/api/version": {
       "get": {
-        "summary": "Report the deployed commit",
-        "description": "Returns the commit SHA, branch, Vercel environment and build time of the serving deployment, so the release train can tell what is live without a Vercel token. Public build metadata only; never cached.",
+        "summary": "Retrieve deployment build version metadata",
+        "description": "Reports public git commit SHA, ref, environment, and build timestamp for the serving deployment.",
         "responses": {
           "200": {
-            "description": "Build metadata of the serving deployment",
+            "description": "Deployment build metadata",
             "content": {
               "application/json": {
                 "schema": {
@@ -1749,68 +1738,307 @@
         }
       }
     },
-    "/api/media/{key}": {
-      "get": {
-        "summary": "Retrieve media asset by key",
-        "description": "Serves stored media asset binary with strict Content-Type and security headers.",
+    "/api/webhooks/qstash/retry": {
+      "post": {
+        "summary": "Process a signed Upstash QStash outbound email retry delivery",
+        "description": "Verifies the Upstash-Signature header against QStash signing keys and executes a targeted OutboundEmailQueue retry.",
         "parameters": [
           {
-            "name": "key",
-            "in": "path",
+            "name": "Upstash-Signature",
+            "in": "header",
             "required": true,
+            "description": "Signed Upstash QStash JWT signature header",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QStashRetryPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
-            "description": "Media asset content stream",
+            "description": "Queued email retry processed",
             "content": {
-              "image/png": {
+              "application/json": {
                 "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              },
-              "image/jpeg": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              },
-              "image/webp": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              },
-              "image/gif": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              },
-              "image/svg+xml": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              },
-              "image/avif": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
+                  "$ref": "#/components/schemas/QStashRetryResponse"
                 }
               }
             }
           },
-          "404": {
-            "description": "Media asset not found",
+          "202": {
+            "description": "Delivery acknowledged and ignored outside production",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QStashRetryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid JSON payload",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid Upstash QStash signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Payload failed QStash retry schema validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "QStash verification unconfigured or retry processing failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/webhooks/resend": {
+      "post": {
+        "summary": "Process a signed Resend email lifecycle webhook",
+        "description": "Verifies Svix cryptographic headers and updates outbound email delivery and bounce/complaint suppression state.",
+        "parameters": [
+          {
+            "name": "svix-id",
+            "in": "header",
+            "required": true,
+            "description": "Unique Svix webhook message identifier",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "svix-timestamp",
+            "in": "header",
+            "required": true,
+            "description": "Unix epoch timestamp of webhook dispatch",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "svix-signature",
+            "in": "header",
+            "required": true,
+            "description": "Svix HMAC cryptographic signature list",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResendWebhookEvent"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Resend webhook event processed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResendWebhookResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing Svix headers or invalid JSON payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid Svix webhook signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Payload failed Resend webhook schema validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error processing webhook",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Durable suppression storage temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/blog/rss.xml": {
+      "get": {
+        "summary": "Retrieve blog RSS 2.0 XML syndication feed",
+        "description": "Generates an RSS 2.0 XML syndication feed of published engineering dispatches.",
+        "responses": {
+          "200": {
+            "description": "RSS 2.0 XML document",
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/fixtures/usdm/usdm-v4.0.0-wrapper.schema.json": {
+      "get": {
+        "summary": "Retrieve CDISC USDM v4.0.0 Wrapper JSON Schema",
+        "description": "Serves the vendored CDISC DDF-RA USDM v4.0.0 Wrapper input JSON Schema Draft 2020-12 document.",
+        "responses": {
+          "200": {
+            "description": "CDISC USDM v4.0.0 Wrapper JSON Schema",
+            "content": {
+              "application/schema+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/schemas/coverage-file-floors.schema.json": {
+      "get": {
+        "summary": "Retrieve per-file coverage floor policy JSON Schema",
+        "description": "Serves the canonical JSON Schema Draft 2020-12 document validating config/coverage-file-floors.json.",
+        "responses": {
+          "200": {
+            "description": "Per-file coverage floor policy JSON Schema",
+            "content": {
+              "application/schema+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/schemas/crf/v1/universal-crf.schema.json": {
+      "get": {
+        "summary": "Retrieve Universal CRF v1 Study Protocol JSON Schema",
+        "description": "Serves the canonical JSON Schema Draft 2020-12 document generated from UniversalCrfProtocolSchema.",
+        "responses": {
+          "200": {
+            "description": "Universal CRF Study Protocol JSON Schema",
+            "content": {
+              "application/schema+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/schemas/license-policy.schema.json": {
+      "get": {
+        "summary": "Retrieve lockfile license compliance policy JSON Schema",
+        "description": "Serves the canonical JSON Schema document validating config/license-policy.json.",
+        "responses": {
+          "200": {
+            "description": "Lockfile license compliance policy JSON Schema",
+            "content": {
+              "application/schema+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/schemas/security-audit-ignore.schema.json": {
+      "get": {
+        "summary": "Retrieve security audit advisory exception policy JSON Schema",
+        "description": "Serves the canonical JSON Schema Draft 2020-12 document validating config/security-audit-ignore.json.",
+        "responses": {
+          "200": {
+            "description": "Security audit advisory exception policy JSON Schema",
+            "content": {
+              "application/schema+json": {
+                "schema": {
+                  "type": "object"
                 }
               }
             }
@@ -1835,110 +2063,640 @@
       }
     },
     "schemas": {
-      "MaintenanceSummary": {
+      "BlogDraftCollection": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "slug": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "dek": {
+                  "type": "string"
+                },
+                "body": {
+                  "type": "string"
+                },
+                "pillar": {
+                  "type": "string"
+                },
+                "tags": {
+                  "type": "string"
+                },
+                "published": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "reading_time_minutes": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "hero_image_url": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "updated_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "id",
+                "slug",
+                "title",
+                "dek",
+                "body",
+                "pillar",
+                "tags",
+                "published",
+                "created_at",
+                "updated_at"
+              ]
+            }
+          },
+          "pagination": {
+            "type": "object",
+            "properties": {
+              "page": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "pageSize": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "page",
+              "pageSize",
+              "total"
+            ]
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ]
+      },
+      "BlogDraftCreate": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 180
+          },
+          "slug": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 120,
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "dek": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 500
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50000
+          },
+          "pillar": {
+            "type": "string",
+            "enum": [
+              "clinical-data-engineering",
+              "formal-verification",
+              "accessibility-engineering",
+              "browser-graphics-engineering",
+              "agent-first-dx",
+              "field-notes"
+            ]
+          },
+          "tags": {
+            "minItems": 1,
+            "maxItems": 12,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 50
+            }
+          },
+          "heroImageUrl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2048,
+                "format": "uri"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "slug",
+          "dek",
+          "body",
+          "pillar",
+          "tags"
+        ],
+        "additionalProperties": false
+      },
+      "BlogDraftCreateResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "const": true
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "slug": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "dek": {
+                "type": "string"
+              },
+              "body": {
+                "type": "string"
+              },
+              "pillar": {
+                "type": "string"
+              },
+              "tags": {
+                "type": "string"
+              },
+              "published": {
+                "type": "boolean",
+                "const": false
+              },
+              "reading_time_minutes": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "hero_image_url": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uri"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "updated_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "id",
+              "slug",
+              "title",
+              "dek",
+              "body",
+              "pillar",
+              "tags",
+              "published",
+              "created_at",
+              "updated_at"
+            ]
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "BlogDraftDeleteResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "const": true
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "BlogDraftReadResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "slug": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "dek": {
+                "type": "string"
+              },
+              "body": {
+                "type": "string"
+              },
+              "pillar": {
+                "type": "string"
+              },
+              "tags": {
+                "type": "string"
+              },
+              "published": {
+                "type": "boolean",
+                "const": false
+              },
+              "reading_time_minutes": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "hero_image_url": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uri"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "updated_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "id",
+              "slug",
+              "title",
+              "dek",
+              "body",
+              "pillar",
+              "tags",
+              "published",
+              "created_at",
+              "updated_at"
+            ]
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "BlogDraftUpdate": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 180
+          },
+          "slug": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 120,
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "dek": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 500
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50000
+          },
+          "pillar": {
+            "type": "string",
+            "enum": [
+              "clinical-data-engineering",
+              "formal-verification",
+              "accessibility-engineering",
+              "browser-graphics-engineering",
+              "agent-first-dx",
+              "field-notes"
+            ]
+          },
+          "tags": {
+            "minItems": 1,
+            "maxItems": 12,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 50
+            }
+          },
+          "heroImageUrl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2048,
+                "format": "uri"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "published": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BlogDraftUpdateResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "const": true
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "slug": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "dek": {
+                "type": "string"
+              },
+              "body": {
+                "type": "string"
+              },
+              "pillar": {
+                "type": "string"
+              },
+              "tags": {
+                "type": "string"
+              },
+              "published": {
+                "type": "boolean",
+                "const": false
+              },
+              "reading_time_minutes": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "hero_image_url": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uri"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "updated_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "id",
+              "slug",
+              "title",
+              "dek",
+              "body",
+              "pillar",
+              "tags",
+              "published",
+              "created_at",
+              "updated_at"
+            ]
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "BlogPostReactionGetResponse": {
         "type": "object",
         "properties": {
           "success": {
             "type": "boolean"
           },
-          "partial": {
-            "type": "boolean"
+          "blogPostSlug": {
+            "type": "string"
           },
-          "startedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "completedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "durationMs": {
-            "type": "integer"
-          },
-          "deadlineMs": {
-            "type": "integer",
-            "maximum": 8000
-          },
-          "phases": {
+          "counts": {
             "type": "object",
-            "additionalProperties": {
-              "type": "object",
-              "properties": {
-                "status": {
-                  "type": "string",
-                  "enum": [
-                    "completed",
-                    "failed",
-                    "timed_out",
-                    "skipped"
-                  ]
-                },
-                "durationMs": {
-                  "type": "integer"
-                },
-                "counts": {
-                  "type": "object",
-                  "additionalProperties": {
-                    "type": "integer",
-                    "nullable": true
-                  }
-                },
-                "error": {
-                  "type": "string"
-                }
+            "properties": {
+              "insightful": {
+                "type": "integer"
               },
-              "required": [
-                "status",
-                "durationMs",
-                "counts"
-              ],
-              "additionalProperties": false
+              "mind_blowing": {
+                "type": "integer"
+              },
+              "actionable": {
+                "type": "integer"
+              },
+              "thorough": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "insightful",
+              "mind_blowing",
+              "actionable",
+              "thorough"
+            ]
+          },
+          "userReactions": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           }
         },
         "required": [
           "success",
-          "partial",
-          "startedAt",
-          "completedAt",
-          "durationMs",
-          "deadlineMs",
-          "phases"
-        ],
-        "additionalProperties": false
+          "blogPostSlug",
+          "counts",
+          "userReactions"
+        ]
       },
-      "CaseStudySummary": {
+      "BlogPostReactionSubmission": {
         "type": "object",
         "properties": {
-          "id": {
+          "blogPostSlug": {
             "type": "string",
             "minLength": 1
           },
-          "slug": {
+          "reactionType": {
             "type": "string",
-            "minLength": 1
-          },
-          "title": {
-            "type": "string",
-            "minLength": 1
-          },
-          "primary_language": {
-            "type": "string",
-            "minLength": 1
-          },
-          "tags": {
-            "type": "string",
-            "description": "Comma-separated tag list exactly as stored on the case study, e.g. \"clinical, edc, mapping\". Split on commas and trim each entry to get individual tags."
+            "enum": [
+              "insightful",
+              "mind_blowing",
+              "actionable",
+              "thorough"
+            ]
           }
         },
         "required": [
-          "id",
-          "slug",
-          "title",
-          "primary_language",
-          "tags"
-        ],
-        "additionalProperties": false
+          "blogPostSlug",
+          "reactionType"
+        ]
+      },
+      "CaseStudyPostResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "slug": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "primary_language": {
+                "type": "string"
+              },
+              "editorial_content": {
+                "type": "string"
+              },
+              "architectural_narrative": {
+                "type": "string"
+              },
+              "published": {
+                "type": "boolean"
+              },
+              "tags": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "id",
+              "slug",
+              "title",
+              "primary_language",
+              "editorial_content",
+              "architectural_narrative",
+              "published",
+              "tags"
+            ]
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
       },
       "CaseStudySubmission": {
         "type": "object",
@@ -1996,895 +2754,69 @@
             "type": "string"
           },
           "hero_image_url": {
-            "type": "string",
-            "maxLength": 2048,
-            "format": "uri",
-            "nullable": true
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2048,
+                "format": "uri"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "heroImageUrl": {
-            "type": "string",
-            "maxLength": 2048,
-            "format": "uri",
-            "nullable": true
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2048,
+                "format": "uri"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "title",
           "slug",
           "tags"
-        ],
-        "additionalProperties": false
+        ]
       },
-      "CaseStudyPostResponse": {
+      "CaseStudySummary": {
         "type": "object",
         "properties": {
-          "success": {
-            "type": "boolean"
-          },
-          "data": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "slug": {
-                "type": "string"
-              },
-              "title": {
-                "type": "string"
-              },
-              "primary_language": {
-                "type": "string"
-              },
-              "editorial_content": {
-                "type": "string"
-              },
-              "architectural_narrative": {
-                "type": "string"
-              },
-              "published": {
-                "type": "boolean"
-              },
-              "tags": {
-                "type": "string"
-              },
-              "created_at": {
-                "type": "string",
-                "format": "date-time"
-              }
-            },
-            "required": [
-              "id",
-              "slug",
-              "title",
-              "primary_language",
-              "editorial_content",
-              "architectural_narrative",
-              "published",
-              "tags"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "success",
-          "data"
-        ],
-        "additionalProperties": false
-      },
-      "BlogDraftCreate": {
-        "type": "object",
-        "properties": {
-          "title": {
+          "id": {
             "type": "string",
-            "minLength": 3,
-            "maxLength": 180
+            "minLength": 1
           },
           "slug": {
             "type": "string",
-            "minLength": 3,
-            "maxLength": 120,
-            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            "minLength": 1
           },
-          "dek": {
+          "title": {
             "type": "string",
-            "minLength": 10,
-            "maxLength": 500
+            "minLength": 1
           },
-          "body": {
+          "primary_language": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 50000
-          },
-          "pillar": {
-            "type": "string",
-            "enum": [
-              "clinical-data-engineering",
-              "formal-verification",
-              "accessibility-engineering",
-              "browser-graphics-engineering",
-              "agent-first-dx",
-              "field-notes"
-            ]
+            "minLength": 1
           },
           "tags": {
-            "minItems": 1,
-            "maxItems": 12,
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 50
-            }
-          },
-          "heroImageUrl": {
             "type": "string",
-            "maxLength": 2048,
-            "format": "uri",
-            "nullable": true
+            "description": "Comma-separated tag list exactly as stored on the case study, e.g. \"clinical, edc, mapping\". Split on commas and trim each entry to get individual tags."
           }
         },
         "required": [
-          "title",
+          "id",
           "slug",
-          "dek",
-          "body",
-          "pillar",
+          "title",
+          "primary_language",
           "tags"
-        ],
-        "additionalProperties": false
+        ]
       },
-      "BlogDraftUpdate": {
-        "type": "object",
-        "properties": {
-          "title": {
-            "type": "string",
-            "minLength": 3,
-            "maxLength": 180
-          },
-          "slug": {
-            "type": "string",
-            "minLength": 3,
-            "maxLength": 120,
-            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
-          },
-          "dek": {
-            "type": "string",
-            "minLength": 10,
-            "maxLength": 500
-          },
-          "body": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 50000
-          },
-          "pillar": {
-            "type": "string",
-            "enum": [
-              "clinical-data-engineering",
-              "formal-verification",
-              "accessibility-engineering",
-              "browser-graphics-engineering",
-              "agent-first-dx",
-              "field-notes"
-            ]
-          },
-          "tags": {
-            "minItems": 1,
-            "maxItems": 12,
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 50
-            }
-          },
-          "heroImageUrl": {
-            "type": "string",
-            "maxLength": 2048,
-            "format": "uri",
-            "nullable": true
-          },
-          "published": {
-            "type": "boolean"
-          }
-        },
-        "additionalProperties": false
-      },
-      "BlogDraft": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "slug": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "dek": {
-            "type": "string"
-          },
-          "body": {
-            "type": "string"
-          },
-          "pillar": {
-            "type": "string"
-          },
-          "tags": {
-            "type": "string"
-          },
-          "published": {
-            "type": "boolean",
-            "const": false
-          },
-          "reading_time_minutes": {
-            "type": "integer",
-            "minimum": 1,
-            "nullable": true
-          },
-          "hero_image_url": {
-            "type": "string",
-            "format": "uri",
-            "nullable": true
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "slug",
-          "title",
-          "dek",
-          "body",
-          "pillar",
-          "tags",
-          "published",
-          "created_at",
-          "updated_at"
-        ],
-        "additionalProperties": false
-      },
-      "BlogDraftCollection": {
-        "type": "object",
-        "properties": {
-          "data": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string"
-                },
-                "slug": {
-                  "type": "string"
-                },
-                "title": {
-                  "type": "string"
-                },
-                "dek": {
-                  "type": "string"
-                },
-                "body": {
-                  "type": "string"
-                },
-                "pillar": {
-                  "type": "string"
-                },
-                "tags": {
-                  "type": "string"
-                },
-                "published": {
-                  "type": "boolean",
-                  "const": false
-                },
-                "reading_time_minutes": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "nullable": true
-                },
-                "hero_image_url": {
-                  "type": "string",
-                  "format": "uri",
-                  "nullable": true
-                },
-                "created_at": {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                "updated_at": {
-                  "type": "string",
-                  "format": "date-time"
-                }
-              },
-              "required": [
-                "id",
-                "slug",
-                "title",
-                "dek",
-                "body",
-                "pillar",
-                "tags",
-                "published",
-                "created_at",
-                "updated_at"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "pagination": {
-            "type": "object",
-            "properties": {
-              "page": {
-                "type": "integer",
-                "minimum": 1
-              },
-              "pageSize": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 100
-              },
-              "total": {
-                "type": "integer",
-                "minimum": 0
-              }
-            },
-            "required": [
-              "page",
-              "pageSize",
-              "total"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "data",
-          "pagination"
-        ],
-        "additionalProperties": false
-      },
-      "BlogDraftCreateResponse": {
-        "type": "object",
-        "properties": {
-          "success": {
-            "type": "boolean",
-            "const": true
-          },
-          "data": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "slug": {
-                "type": "string"
-              },
-              "title": {
-                "type": "string"
-              },
-              "dek": {
-                "type": "string"
-              },
-              "body": {
-                "type": "string"
-              },
-              "pillar": {
-                "type": "string"
-              },
-              "tags": {
-                "type": "string"
-              },
-              "published": {
-                "type": "boolean",
-                "const": false
-              },
-              "reading_time_minutes": {
-                "type": "integer",
-                "minimum": 1,
-                "nullable": true
-              },
-              "hero_image_url": {
-                "type": "string",
-                "format": "uri",
-                "nullable": true
-              },
-              "created_at": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "updated_at": {
-                "type": "string",
-                "format": "date-time"
-              }
-            },
-            "required": [
-              "id",
-              "slug",
-              "title",
-              "dek",
-              "body",
-              "pillar",
-              "tags",
-              "published",
-              "created_at",
-              "updated_at"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "success",
-          "data"
-        ],
-        "additionalProperties": false
-      },
-      "BlogDraftReadResponse": {
-        "type": "object",
-        "properties": {
-          "data": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "slug": {
-                "type": "string"
-              },
-              "title": {
-                "type": "string"
-              },
-              "dek": {
-                "type": "string"
-              },
-              "body": {
-                "type": "string"
-              },
-              "pillar": {
-                "type": "string"
-              },
-              "tags": {
-                "type": "string"
-              },
-              "published": {
-                "type": "boolean",
-                "const": false
-              },
-              "reading_time_minutes": {
-                "type": "integer",
-                "minimum": 1,
-                "nullable": true
-              },
-              "hero_image_url": {
-                "type": "string",
-                "format": "uri",
-                "nullable": true
-              },
-              "created_at": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "updated_at": {
-                "type": "string",
-                "format": "date-time"
-              }
-            },
-            "required": [
-              "id",
-              "slug",
-              "title",
-              "dek",
-              "body",
-              "pillar",
-              "tags",
-              "published",
-              "created_at",
-              "updated_at"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "additionalProperties": false
-      },
-      "BlogDraftUpdateResponse": {
-        "type": "object",
-        "properties": {
-          "success": {
-            "type": "boolean",
-            "const": true
-          },
-          "data": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "slug": {
-                "type": "string"
-              },
-              "title": {
-                "type": "string"
-              },
-              "dek": {
-                "type": "string"
-              },
-              "body": {
-                "type": "string"
-              },
-              "pillar": {
-                "type": "string"
-              },
-              "tags": {
-                "type": "string"
-              },
-              "published": {
-                "type": "boolean",
-                "const": false
-              },
-              "reading_time_minutes": {
-                "type": "integer",
-                "minimum": 1,
-                "nullable": true
-              },
-              "hero_image_url": {
-                "type": "string",
-                "format": "uri",
-                "nullable": true
-              },
-              "created_at": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "updated_at": {
-                "type": "string",
-                "format": "date-time"
-              }
-            },
-            "required": [
-              "id",
-              "slug",
-              "title",
-              "dek",
-              "body",
-              "pillar",
-              "tags",
-              "published",
-              "created_at",
-              "updated_at"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "success",
-          "data"
-        ],
-        "additionalProperties": false
-      },
-      "ErrorResponse": {
-        "type": "object",
-        "properties": {
-          "error": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "error"
-        ],
-        "additionalProperties": false
-      },
-      "TelemetryEvent": {
-        "type": "object",
-        "properties": {
-          "projectSlug": {
-            "type": "string",
-            "minLength": 1
-          },
-          "eventType": {
-            "type": "string",
-            "enum": [
-              "page_view",
-              "project_click",
-              "route_error",
-              "simulator_option_select",
-              "simulator_milestone_reached",
-              "simulator_report_copy"
-            ]
-          }
-        },
-        "required": [
-          "projectSlug",
-          "eventType"
-        ],
-        "additionalProperties": false
-      },
-      "TelemetryPostResponse": {
-        "type": "object",
-        "properties": {
-          "success": {
-            "type": "boolean"
-          },
-          "durable": {
-            "type": "boolean"
-          },
-          "event": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "projectSlug": {
-                "type": "string"
-              },
-              "eventType": {
-                "type": "string"
-              },
-              "createdAt": {
-                "type": "string",
-                "format": "date-time"
-              }
-            },
-            "required": [
-              "id",
-              "projectSlug",
-              "eventType",
-              "createdAt"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "success",
-          "durable",
-          "event"
-        ],
-        "additionalProperties": false
-      },
-      "TelemetrySyncResponse": {
-        "type": "object",
-        "properties": {
-          "success": {
-            "type": "boolean"
-          },
-          "processed": {
-            "type": "integer"
-          },
-          "inserted": {
-            "type": "integer"
-          },
-          "reactions": {
-            "type": "object",
-            "properties": {
-              "processed": {
-                "type": "integer"
-              },
-              "inserted": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "processed",
-              "inserted"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "success",
-          "processed"
-        ],
-        "additionalProperties": false
-      },
-      "RateLimitParams": {
-        "type": "object",
-        "properties": {
-          "windowMs": {
-            "default": 60000,
-            "type": "integer",
-            "exclusiveMinimum": 0
-          },
-          "maxRequests": {
-            "default": 100,
-            "type": "integer",
-            "exclusiveMinimum": 0
-          }
-        },
-        "required": [
-          "windowMs",
-          "maxRequests"
-        ],
-        "additionalProperties": false
-      },
-      "FallbackMemory": {
-        "type": "object",
-        "properties": {
-          "redisUrl": {
-            "type": "string",
-            "format": "uri"
-          },
-          "redisToken": {
-            "type": "string",
-            "minLength": 1
-          },
-          "ttlSeconds": {
-            "default": 172800,
-            "type": "integer",
-            "exclusiveMinimum": 0
-          }
-        },
-        "required": [
-          "ttlSeconds"
-        ],
-        "additionalProperties": false
-      },
-      "SyncParams": {
-        "type": "object",
-        "properties": {
-          "batch": {
-            "default": 50,
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 500
-          }
-        },
-        "required": [
-          "batch"
-        ],
-        "additionalProperties": false
-      },
-      "ValidationError": {
-        "type": "object",
-        "properties": {
-          "error": {
-            "type": "string"
-          },
-          "details": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "path": {
-                  "type": "string"
-                },
-                "message": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "path",
-                "message"
-              ],
-              "additionalProperties": false
-            }
-          }
-        },
-        "required": [
-          "error"
-        ],
-        "additionalProperties": false
-      },
-      "FeedbackSubmission": {
-        "type": "object",
-        "properties": {
-          "caseStudySlug": {
-            "type": "string",
-            "minLength": 1
-          },
-          "takeaways": {
-            "minItems": 1,
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1
-            }
-          },
-          "comments": {
-            "type": "string",
-            "minLength": 3,
-            "maxLength": 2000
-          }
-        },
-        "required": [
-          "caseStudySlug",
-          "takeaways",
-          "comments"
-        ],
-        "additionalProperties": false
-      },
-      "FeedbackItem": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "takeaways": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "comments": {
-            "type": "string"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "takeaways",
-          "comments",
-          "createdAt"
-        ],
-        "additionalProperties": false
-      },
-      "FeedbackGetResponse": {
-        "type": "object",
-        "properties": {
-          "success": {
-            "type": "boolean"
-          },
-          "caseStudySlug": {
-            "type": "string"
-          },
-          "hasSubmitted": {
-            "type": "boolean"
-          },
-          "totalFeedback": {
-            "type": "integer"
-          },
-          "feedback": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string"
-                },
-                "takeaways": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "comments": {
-                  "type": "string"
-                },
-                "createdAt": {
-                  "type": "string",
-                  "format": "date-time"
-                }
-              },
-              "required": [
-                "id",
-                "takeaways",
-                "comments",
-                "createdAt"
-              ],
-              "additionalProperties": false
-            }
-          }
-        },
-        "required": [
-          "success",
-          "caseStudySlug",
-          "hasSubmitted",
-          "totalFeedback",
-          "feedback"
-        ],
-        "additionalProperties": false
-      },
-      "FeedbackPostResponse": {
+      "ContactPostResponse": {
         "type": "object",
         "properties": {
           "success": {
@@ -2893,194 +2825,17 @@
           "message": {
             "type": "string"
           },
-          "feedback": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "caseStudySlug": {
-                "type": "string"
-              },
-              "takeaways": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "comments": {
-                "type": "string"
-              },
-              "createdAt": {
-                "type": "string",
-                "format": "date-time"
-              }
-            },
-            "required": [
-              "id",
-              "caseStudySlug",
-              "takeaways",
-              "comments",
-              "createdAt"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "success",
-          "message",
-          "feedback"
-        ],
-        "additionalProperties": false
-      },
-      "ReactionSubmission": {
-        "type": "object",
-        "properties": {
-          "caseStudySlug": {
-            "type": "string",
-            "minLength": 1
-          },
-          "reactionType": {
-            "type": "string",
-            "enum": [
-              "insightful",
-              "mind_blowing",
-              "actionable",
-              "thorough"
-            ]
-          }
-        },
-        "required": [
-          "caseStudySlug",
-          "reactionType"
-        ],
-        "additionalProperties": false
-      },
-      "ReactionCounts": {
-        "type": "object",
-        "properties": {
-          "insightful": {
-            "type": "integer"
-          },
-          "mind_blowing": {
-            "type": "integer"
-          },
-          "actionable": {
-            "type": "integer"
-          },
-          "thorough": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "insightful",
-          "mind_blowing",
-          "actionable",
-          "thorough"
-        ],
-        "additionalProperties": false
-      },
-      "ReactionGetResponse": {
-        "type": "object",
-        "properties": {
-          "success": {
-            "type": "boolean"
-          },
-          "caseStudySlug": {
+          "messageId": {
             "type": "string"
           },
-          "counts": {
-            "type": "object",
-            "properties": {
-              "insightful": {
-                "type": "integer"
-              },
-              "mind_blowing": {
-                "type": "integer"
-              },
-              "actionable": {
-                "type": "integer"
-              },
-              "thorough": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "insightful",
-              "mind_blowing",
-              "actionable",
-              "thorough"
-            ],
-            "additionalProperties": false
-          },
-          "userReactions": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "success",
-          "caseStudySlug",
-          "counts",
-          "userReactions"
-        ],
-        "additionalProperties": false
-      },
-      "ReactionPostResponse": {
-        "type": "object",
-        "properties": {
-          "success": {
+          "simulated": {
             "type": "boolean"
-          },
-          "reactionType": {
-            "type": "string",
-            "enum": [
-              "insightful",
-              "mind_blowing",
-              "actionable",
-              "thorough"
-            ]
-          },
-          "counts": {
-            "type": "object",
-            "properties": {
-              "insightful": {
-                "type": "integer"
-              },
-              "mind_blowing": {
-                "type": "integer"
-              },
-              "actionable": {
-                "type": "integer"
-              },
-              "thorough": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "insightful",
-              "mind_blowing",
-              "actionable",
-              "thorough"
-            ],
-            "additionalProperties": false
-          },
-          "userReactions": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
           }
         },
         "required": [
           "success",
-          "reactionType",
-          "counts",
-          "userReactions"
-        ],
-        "additionalProperties": false
+          "message"
+        ]
       },
       "ContactSubmission": {
         "type": "object",
@@ -3126,13 +2881,22 @@
         "required": [
           "name",
           "email",
-          "intent",
           "subject",
           "message"
-        ],
-        "additionalProperties": false
+        ]
       },
-      "ContactPostResponse": {
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "FeedbackPostResponse": {
         "type": "object",
         "properties": {
           "success": {
@@ -3141,38 +2905,152 @@
           "message": {
             "type": "string"
           },
-          "messageId": {
-            "type": "string"
-          },
-          "simulated": {
-            "type": "boolean"
+          "feedback": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "caseStudySlug": {
+                "type": "string"
+              },
+              "takeaways": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "comments": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "id",
+              "caseStudySlug",
+              "takeaways",
+              "comments",
+              "createdAt"
+            ]
           }
         },
         "required": [
           "success",
-          "message"
-        ],
-        "additionalProperties": false
+          "message",
+          "feedback"
+        ]
       },
-      "NewsletterSubmission": {
+      "FeedbackSubmission": {
         "type": "object",
         "properties": {
-          "email": {
+          "caseStudySlug": {
             "type": "string",
-            "format": "email"
+            "minLength": 1
           },
-          "_gotcha": {
-            "type": "string"
+          "takeaways": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
           },
-          "_clientTimestamp": {
-            "type": "integer",
-            "exclusiveMinimum": 0
+          "comments": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 2000
           }
         },
         "required": [
-          "email"
-        ],
-        "additionalProperties": false
+          "caseStudySlug",
+          "takeaways",
+          "comments"
+        ]
+      },
+      "MaintenanceSummary": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "partial": {
+            "type": "boolean"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "durationMs": {
+            "type": "integer"
+          },
+          "deadlineMs": {
+            "type": "integer",
+            "maximum": 8000
+          },
+          "phases": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "completed",
+                    "failed",
+                    "timed_out",
+                    "skipped"
+                  ]
+                },
+                "durationMs": {
+                  "type": "integer"
+                },
+                "counts": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "error": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "status",
+                "durationMs",
+                "counts"
+              ]
+            }
+          }
+        },
+        "required": [
+          "success",
+          "partial",
+          "startedAt",
+          "completedAt",
+          "durationMs",
+          "deadlineMs",
+          "phases"
+        ]
       },
       "NewsletterResponse": {
         "type": "object",
@@ -3193,8 +3071,255 @@
         "required": [
           "success",
           "message"
-        ],
-        "additionalProperties": false
+        ]
+      },
+      "NewsletterSubmission": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "_gotcha": {
+            "type": "string"
+          },
+          "_clientTimestamp": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "email"
+        ]
+      },
+      "ProjectImageDeleteResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "const": true
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "slug": {
+                "type": "string"
+              },
+              "hero_image_url": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "slug",
+              "hero_image_url"
+            ]
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "ProjectImageUploadResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "const": true
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "slug": {
+                "type": "string"
+              },
+              "hero_image_url": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "slug",
+              "hero_image_url",
+              "key"
+            ]
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "QStashRetryPayload": {
+        "type": "object",
+        "properties": {
+          "queueId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "followUps": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "queueId"
+        ]
+      },
+      "QStashRetryResponse": {
+        "type": "object",
+        "properties": {
+          "received": {
+            "type": "boolean"
+          },
+          "queueId": {
+            "type": "string"
+          },
+          "processed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "succeeded": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "failed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "rescheduled": {
+            "type": "boolean"
+          },
+          "ignored": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "received"
+        ]
+      },
+      "ReactionGetResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "caseStudySlug": {
+            "type": "string"
+          },
+          "counts": {
+            "type": "object",
+            "properties": {
+              "insightful": {
+                "type": "integer"
+              },
+              "mind_blowing": {
+                "type": "integer"
+              },
+              "actionable": {
+                "type": "integer"
+              },
+              "thorough": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "insightful",
+              "mind_blowing",
+              "actionable",
+              "thorough"
+            ]
+          },
+          "userReactions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "success",
+          "caseStudySlug",
+          "counts",
+          "userReactions"
+        ]
+      },
+      "ReactionPostResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "reactionType": {
+            "type": "string",
+            "enum": [
+              "insightful",
+              "mind_blowing",
+              "actionable",
+              "thorough"
+            ]
+          },
+          "counts": {
+            "type": "object",
+            "properties": {
+              "insightful": {
+                "type": "integer"
+              },
+              "mind_blowing": {
+                "type": "integer"
+              },
+              "actionable": {
+                "type": "integer"
+              },
+              "thorough": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "insightful",
+              "mind_blowing",
+              "actionable",
+              "thorough"
+            ]
+          },
+          "userReactions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "success",
+          "reactionType",
+          "counts",
+          "userReactions"
+        ]
+      },
+      "ReactionSubmission": {
+        "type": "object",
+        "properties": {
+          "caseStudySlug": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reactionType": {
+            "type": "string",
+            "enum": [
+              "insightful",
+              "mind_blowing",
+              "actionable",
+              "thorough"
+            ]
+          }
+        },
+        "required": [
+          "caseStudySlug",
+          "reactionType"
+        ]
       },
       "ResendWebhookEvent": {
         "type": "object",
@@ -3247,8 +3372,7 @@
                   "type": {
                     "type": "string"
                   }
-                },
-                "additionalProperties": false
+                }
               }
             },
             "additionalProperties": {}
@@ -3257,8 +3381,7 @@
         "required": [
           "type",
           "data"
-        ],
-        "additionalProperties": false
+        ]
       },
       "ResendWebhookResponse": {
         "type": "object",
@@ -3275,8 +3398,215 @@
         },
         "required": [
           "received"
-        ],
-        "additionalProperties": false
+        ]
+      },
+      "TelemetryEvent": {
+        "type": "object",
+        "properties": {
+          "projectSlug": {
+            "type": "string",
+            "minLength": 1
+          },
+          "eventType": {
+            "type": "string",
+            "enum": [
+              "page_view",
+              "project_click",
+              "route_error",
+              "simulator_option_select",
+              "simulator_milestone_reached",
+              "simulator_report_copy"
+            ]
+          }
+        },
+        "required": [
+          "projectSlug",
+          "eventType"
+        ]
+      },
+      "TelemetryPostResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "durable": {
+            "type": "boolean"
+          },
+          "event": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "projectSlug": {
+                "type": "string"
+              },
+              "eventType": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "id",
+              "projectSlug",
+              "eventType",
+              "createdAt"
+            ]
+          }
+        },
+        "required": [
+          "success",
+          "durable",
+          "event"
+        ]
+      },
+      "TelemetrySyncResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "processed": {
+            "type": "integer"
+          },
+          "inserted": {
+            "type": "integer"
+          },
+          "reactions": {
+            "type": "object",
+            "properties": {
+              "processed": {
+                "type": "integer"
+              },
+              "inserted": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "processed",
+              "inserted"
+            ]
+          },
+          "maintenance": {
+            "type": "object",
+            "properties": {
+              "success": {
+                "type": "boolean"
+              },
+              "partial": {
+                "type": "boolean"
+              },
+              "startedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "completedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "durationMs": {
+                "type": "integer"
+              },
+              "deadlineMs": {
+                "type": "integer",
+                "maximum": 8000
+              },
+              "phases": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "completed",
+                        "failed",
+                        "timed_out",
+                        "skipped"
+                      ]
+                    },
+                    "durationMs": {
+                      "type": "integer"
+                    },
+                    "counts": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "durationMs",
+                    "counts"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "success",
+              "partial",
+              "startedAt",
+              "completedAt",
+              "durationMs",
+              "deadlineMs",
+              "phases"
+            ]
+          }
+        },
+        "required": [
+          "success",
+          "processed"
+        ]
+      },
+      "ValidationError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path",
+                "message"
+              ]
+            }
+          }
+        },
+        "required": [
+          "error"
+        ]
       },
       "VersionResponse": {
         "type": "object",
@@ -3285,21 +3615,31 @@
             "type": "string"
           },
           "ref": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "env": {
-            "type": "string",
-            "enum": [
-              "production",
-              "preview",
-              "development"
-            ],
-            "nullable": true
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "production",
+                  "preview",
+                  "development"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "builtAt": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -3307,59 +3647,7 @@
           "ref",
           "env",
           "builtAt"
-        ],
-        "additionalProperties": false
-      },
-      "QStashRetryPayload": {
-        "type": "object",
-        "properties": {
-          "queueId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64
-          },
-          "followUps": {
-            "type": "integer",
-            "minimum": 0
-          }
-        },
-        "required": [
-          "queueId"
-        ],
-        "additionalProperties": false
-      },
-      "QStashRetryResponse": {
-        "type": "object",
-        "properties": {
-          "received": {
-            "type": "boolean"
-          },
-          "queueId": {
-            "type": "string"
-          },
-          "processed": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "succeeded": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "failed": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "rescheduled": {
-            "type": "boolean"
-          },
-          "ignored": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "received"
-        ],
-        "additionalProperties": false
+        ]
       }
     }
   }

@@ -35,7 +35,7 @@ describe("Telemetry Sync Route Security Utilities", () => {
     it("should fail initialization in production when CRON_SECRET is missing", () => {
       vi.stubEnv("NODE_ENV", "production");
       vi.stubEnv("CRON_SECRET", "");
-      expect(() => validateRouteInitialization()).toThrowError(
+      expect(() => validateRouteInitialization()).toThrow(
         "Route initialization failed: Required validation secret is missing."
       );
     });
@@ -46,7 +46,7 @@ describe("Telemetry Sync Route Security Utilities", () => {
       vi.stubEnv("NEXT_PHASE", "");
       vi.stubEnv("PLAYWRIGHT_TEST", "");
       vi.stubEnv("CRON_SECRET", "");
-      expect(() => validateRouteInitialization()).toThrowError(
+      expect(() => validateRouteInitialization()).toThrow(
         "Route initialization failed: Required validation secret is missing."
       );
     });

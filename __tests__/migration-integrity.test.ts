@@ -346,12 +346,10 @@ describe("Prisma migration integrity", () => {
 
       expect(() =>
         validateDocMigrations(tempDocFile, tempMigrationsDir)
-      ).toThrowError(/Documentation drift detected/);
+      ).toThrow(/Documentation drift detected/);
       expect(() =>
         validateDocMigrations(tempDocFile, tempMigrationsDir)
-      ).toThrowError(
-        /Missing in documentation: 20260201000000_second_migration/
-      );
+      ).toThrow(/Missing in documentation: 20260201000000_second_migration/);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -383,7 +381,7 @@ describe("Prisma migration integrity", () => {
 
       expect(() =>
         validateDocMigrations(tempDocFile, tempMigrationsDir)
-      ).toThrowError(
+      ).toThrow(
         /Extra\/mismatched in documentation: 20260909000000_obsolete_migration/
       );
     } finally {

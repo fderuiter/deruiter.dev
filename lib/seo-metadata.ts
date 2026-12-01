@@ -1,6 +1,50 @@
 import type { Metadata } from "next";
 import { SITE_BASE_URL } from "@/lib/seo";
 import { PIPELINE_SIMULATOR_NAME } from "@/lib/clinical-tools/pipeline-simulator";
+import { STATIC_NAVS, type StaticNavEntry } from "@/lib/command-palette";
+
+const STATIC_NAV_BY_URL = new Map<string, StaticNavEntry>(
+  STATIC_NAVS.map((entry) => [entry.url, entry])
+);
+
+/**
+ * Derives a route's SEO metadata config from its Command Palette entry in
+ * `STATIC_NAVS` (#3493), guaranteeing canonical path parity without duplicating
+ * route URLs across discovery tables.
+ */
+function paletteRouteConfig(
+  url: string,
+  overrides: Omit<RouteMetaConfig, "path">
+): RouteMetaConfig {
+  const entry = STATIC_NAV_BY_URL.get(url);
+  if (!entry) {
+    throw new Error(
+      `Route "${url}" is not registered in STATIC_NAVS (lib/command-palette/static-navs.ts).`
+    );
+  }
+  return {
+    title: overrides.title,
+    description: overrides.description,
+    path: entry.url,
+    ...(overrides.canonicalPath !== undefined
+      ? { canonicalPath: overrides.canonicalPath }
+      : {}),
+    ...(overrides.keywords !== undefined
+      ? { keywords: overrides.keywords }
+      : {}),
+    ...(overrides.ogType !== undefined ? { ogType: overrides.ogType } : {}),
+    ...(overrides.ogImageType !== undefined
+      ? { ogImageType: overrides.ogImageType }
+      : {}),
+    ...(overrides.inLanguage !== undefined
+      ? { inLanguage: overrides.inLanguage }
+      : {}),
+    ...(overrides.locale !== undefined ? { locale: overrides.locale } : {}),
+    ...(overrides.isAccessibleForFree !== undefined
+      ? { isAccessibleForFree: overrides.isAccessibleForFree }
+      : {}),
+  };
+}
 
 export interface RouteMetaConfig {
   title: string;
@@ -17,11 +61,10 @@ export interface RouteMetaConfig {
 }
 
 export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
-  clinical: {
+  clinical: paletteRouteConfig("/clinical", {
     title: "Clinical Data, End to End: The Journey",
     description:
       "One synthetic study followed from case report forms through SDTM, ADaM and study tables to a governed portfolio, with the evidence behind each step.",
-    path: "/clinical",
     keywords: [
       "Clinical Data Management",
       "CDISC",
@@ -32,12 +75,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  clinicalStandards: {
+  }),
+  clinicalStandards: paletteRouteConfig("/clinical/standards", {
     title: "CDISC Standards Conformance Matrix",
     description:
       "Each CDISC standard a synthetic clinical data pipeline uses, the version it is pinned to, the newest published, and what CDISC CORE and local rules found.",
-    path: "/clinical/standards",
     keywords: [
       "CDISC",
       "CDISC CORE",
@@ -49,12 +91,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  clinicalAiGovernance: {
+  }),
+  clinicalAiGovernance: paletteRouteConfig("/clinical/ai-governance", {
     title: "AI Governance in Clinical Data Work",
     description:
       "How AI-assisted clinical data work is governed on synthetic studies: failure modes, standards and guidance, validation evidence and walkthroughs.",
-    path: "/clinical/ai-governance",
     keywords: [
       "Clinical AI Governance",
       "FDA AI Guidance",
@@ -65,12 +106,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  labs: {
+  }),
+  labs: paletteRouteConfig("/labs", {
     title: "Labs: Studios and Simulators",
     description:
       "Interactive studios and simulators outside clinical data: a proof workspace, a 3D MRI viewer, an outage triage drill and a ski-patrol judgment simulator.",
-    path: "/labs",
     keywords: [
       "Interactive Simulators",
       "Proof Assistant",
@@ -81,12 +121,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  platformStrategy: {
+  }),
+  platformStrategy: paletteRouteConfig("/platform/strategy", {
     title: "Clinical Platform Strategy Toolkit",
     description:
       "Compare fictional platform vendors with weighted scoring, sensitivity, five-year build versus buy economics, maturity and roadmap tools, then export a memo.",
-    path: "/platform/strategy",
     keywords: [
       "Clinical Data Platform",
       "Vendor Evaluation",
@@ -97,12 +136,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  platformPortfolio: {
+  }),
+  platformPortfolio: paletteRouteConfig("/platform/portfolio", {
     title: "Clinical Portfolio Dashboard",
     description:
       "Eight synthetic studies against their plans: every milestone on one timeline with its slips, and start-up, enrollment and close-out times compared.",
-    path: "/platform/portfolio",
     keywords: [
       "Clinical Portfolio Management",
       "Clinical Data Platform",
@@ -113,12 +151,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  platformExplore: {
+  }),
+  platformExplore: paletteRouteConfig("/platform/explore", {
     title: "Self-Service Clinical Metrics Explorer",
     description:
       "Pick a governed clinical metric, group and filter it only the ways its semantic layer allows, and see its chart, data table, definition and generated SQL.",
-    path: "/platform/explore",
     keywords: [
       "Self-Service Analytics",
       "Semantic Layer",
@@ -129,12 +166,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  platformSql: {
+  }),
+  platformSql: paletteRouteConfig("/platform/sql", {
     title: "In-Browser Clinical SQL Workbench",
     description:
       "Run read-only SQL on a synthetic clinical warehouse in your browser with DuckDB-WASM: saved queries, governed metric SQL in three dialects and a schema browser.",
-    path: "/platform/sql",
     keywords: [
       "SQL Workbench",
       "DuckDB-WASM",
@@ -145,12 +181,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  platformGovernance: {
+  }),
+  platformGovernance: paletteRouteConfig("/platform/governance", {
     title: "Clinical Data Governance & Catalog",
     description:
       "Search a synthetic clinical data catalog of products and governed metrics with their owners, stewards, contracts and quality scores, plus a glossary and RACI.",
-    path: "/platform/governance",
     keywords: [
       "Data Governance",
       "Data Catalog",
@@ -161,12 +196,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  platformOperations: {
+  }),
+  platformOperations: paletteRouteConfig("/platform/operations", {
     title: "Clinical Operations Dashboards",
     description:
       "Drill a synthetic sponsor portfolio from study to country to site: enrollment, site activation, queries, deviations and milestones from governed metrics.",
-    path: "/platform/operations",
     keywords: [
       "Clinical Operations",
       "Clinical Data Platform",
@@ -177,12 +211,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  studyData: {
+  }),
+  studyData: paletteRouteConfig("/study-data", {
     title: "Study Data Pipeline: USDM to TLFs",
     description:
       "Run a synthetic study from a USDM definition through SDTM, conformance checks, ADaM, Define-XML and tables, then trace any result back to its source.",
-    path: "/study-data",
     keywords: [
       "Study Data Pipeline",
       "CDISC SDTM",
@@ -195,12 +228,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  studyStudio: {
+  }),
+  studyStudio: paletteRouteConfig("/study-studio", {
     title: "Clinical Study Studio: USDM Workspace",
     description:
       "Work on a USDM study's design, schedule, narrative, analysis intent and randomization as views of one workspace, so every clinical tool reads the same facts.",
-    path: "/study-studio",
     keywords: [
       "Clinical Study Studio",
       "USDM",
@@ -212,12 +244,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  platform: {
+  }),
+  platform: paletteRouteConfig("/platform", {
     title: "Clinical Data Platform Architecture",
     description:
       "Explore a synthetic clinical sponsor portfolio, its governed data architecture, and a capability map linking live demonstrations with planned evidence.",
-    path: "/platform",
     keywords: [
       "Clinical Data Platform",
       "Clinical Data Products",
@@ -228,12 +259,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  blog: {
+  }),
+  blog: paletteRouteConfig("/blog", {
     title: "Engineering Dispatches: Blog",
     description:
       "Cross-project retrospectives and technique write-ups on clinical data engineering, formal verification, accessibility, and browser graphics by Fred de Ruiter.",
-    path: "/blog",
     keywords: [
       "Engineering Blog",
       "Clinical Data Engineering",
@@ -246,12 +276,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  crf: {
+  }),
+  crf: paletteRouteConfig("/crf", {
     title: "CRF Studio: Clinical Form Designer",
     description:
       "Build clinical research forms, add validation rules, and try them with sample data. Explore a browser-based study designer by Fred de Ruiter.",
-    path: "/crf",
     keywords: [
       "CRF Studio",
       "Clinical Trial Designer",
@@ -264,7 +293,7 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
+  }),
   mCrf: {
     title: "Mobile CRF Studio for Clinical Forms",
     description:
@@ -281,11 +310,10 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     locale: "en-US",
     isAccessibleForFree: true,
   },
-  patrol: {
+  patrol: paletteRouteConfig("/patrol", {
     title: "Ski Patrol Shift Studio Simulation",
     description:
       "Work a Midwest ski-patrol shift and make the judgment calls. A deterministic state machine and its dispatch routines decide what comes next.",
-    path: "/patrol",
     keywords: [
       "Patrol Shift Studio",
       "Ski Patrol Simulator",
@@ -297,7 +325,7 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
+  }),
   mPatrol: {
     title: "Mobile Ski Patrol Shift Studio",
     description:
@@ -346,11 +374,10 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     locale: "en-US",
     isAccessibleForFree: true,
   },
-  arcade: {
+  arcade: paletteRouteConfig("/arcade", {
     title: "Arcade: Browser Games and Puzzles",
     description:
       "Try browser games by Fred de Ruiter: a laser loon, a demanding puppy, logic puzzles, clinical trial games, and a smartwatch with little memory to spare.",
-    path: "/arcade",
     ogImageType: "image/jpeg",
     keywords: [
       "Engineering Arcade",
@@ -363,12 +390,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  laserLoon: {
+  }),
+  laserLoon: paletteRouteConfig("/arcade/laser-loon", {
     title: "Laser Loon: Quest for the State Flag",
     description:
       "Fly F277 Laser Loon through four campaign acts from Lake Minnetonka to the State Capitol dome, blasting rival flags and red tape in this browser game.",
-    path: "/arcade/laser-loon",
     ogImageType: "image/jpeg",
     keywords: [
       "Laser Loon Game",
@@ -380,12 +406,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  quasiPuzzler: {
+  }),
+  quasiPuzzler: paletteRouteConfig("/arcade/quasi-puzzler", {
     title: "Formal Verification Puzzler Game",
     description:
       "Apply deductive proof tactics to a tree in this Lean-inspired puzzle game and reach a complete proof. Skipping a goal with “sorry” costs you score.",
-    path: "/arcade/quasi-puzzler",
     ogImageType: "image/jpeg",
     keywords: [
       "Formal Verification Game",
@@ -397,12 +422,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  garminWatch: {
+  }),
+  garminWatch: paletteRouteConfig("/arcade/garmin-watch", {
     title: "Monkey C Mayhem: Garmin 5K Platformer",
     description:
       "Run a 5K platformer on a smartwatch in Monkey C Mayhem: stomp Couch Potatoes, jump Hurdles and keep your Body Battery above zero through five stages.",
-    path: "/arcade/garmin-watch",
     ogImageType: "image/jpeg",
     keywords: [
       "Monkey C Mayhem",
@@ -417,12 +441,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  clinicalChaos: {
+  }),
+  clinicalChaos: paletteRouteConfig("/arcade/clinical-chaos", {
     title: "Clinical Trial Chaos: SDTM Game",
     description:
       "Sort clinical data into SDTM domains, sign the submissions, and keep up with the conveyor belt while the auditor watches. At least there is a restart button.",
-    path: "/arcade/clinical-chaos",
     ogImageType: "image/jpeg",
     keywords: [
       "CDISC Compliance Game",
@@ -434,12 +457,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  trialAndError: {
+  }),
+  trialAndError: paletteRouteConfig("/arcade/trial-and-error", {
     title: "Trial & Error: Biostat Deckbuilder",
     description:
       "Clinical outputs are the cards. Review tables against the SAP, correct redlines for +Mult, and play Chips × Mult hands to beat the Blinds in this deckbuilder.",
-    path: "/arcade/trial-and-error",
     ogImageType: "image/jpeg",
     keywords: [
       "Biostatistics Deckbuilder",
@@ -451,12 +473,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  studyDirector: {
+  }),
+  studyDirector: paletteRouteConfig("/arcade/study-director", {
     title: "Study Director: Everything Is Fine",
     description:
       "Walk the floor of a CRO and run a clinical study from kickoff to closeout. Talk to your team, visit the sites, and defend your decisions to the FDA.",
-    path: "/arcade/study-director",
     ogImageType: "image/jpeg",
     keywords: [
       "Clinical Study Management Simulator",
@@ -468,12 +489,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  pattyDriveThru: {
+  }),
+  pattyDriveThru: paletteRouteConfig("/arcade/patty-drive-thru", {
     title: "Patty's Drive-Thru: A First-Job Diary",
     description:
       "One drive-thru shift from my first job, as a first-person 3D diary game. Fight the register, re-enter the drinks the machine loses, and never stand still.",
-    path: "/arcade/patty-drive-thru",
     ogImageType: "image/jpeg",
     keywords: [
       "First-Person 3D Game",
@@ -485,12 +505,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  forBetterOrBulk: {
+  }),
+  forBetterOrBulk: paletteRouteConfig("/arcade/for-better-or-bulk", {
     title: "For Better or Bulk: Costco Wedding",
     description:
       "Set up our real Costco wedding before the 4:00 ceremony: grill hot dogs, arrange Kirkland roses and stack chairs, solo or as two players on one keyboard.",
-    path: "/arcade/for-better-or-bulk",
     keywords: [
       "Co-op Browser Game",
       "Couch Co-op",
@@ -501,12 +520,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  protocolDrift: {
+  }),
+  protocolDrift: paletteRouteConfig("/clinical/pipeline-simulator", {
     title: PIPELINE_SIMULATOR_NAME,
     description:
       "A browser puzzle about the gap between a clean regulatory specification and the messy way people collect clinical data, played as a systems simulation.",
-    path: "/clinical/pipeline-simulator",
     ogImageType: "image/jpeg",
     keywords: [
       PIPELINE_SIMULATOR_NAME,
@@ -520,12 +538,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  retroLabyrinth: {
+  }),
+  retroLabyrinth: paletteRouteConfig("/arcade/retro-labyrinth", {
     title: "Retro Labyrinth: Graveyard Roguelike",
     description:
       "An abandoned codebase, now with corridors. Navigate moving walls, wield developer-themed weapons, and break two wireframe bosses in this browser roguelike.",
-    path: "/arcade/retro-labyrinth",
     ogImageType: "image/jpeg",
     keywords: [
       "Legacy Code Roguelike",
@@ -537,12 +554,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  workingWithDuck: {
+  }),
+  workingWithDuck: paletteRouteConfig("/arcade/working-with-duck", {
     title: "Working With Duck: Pet Sim Arcade",
     description:
       "You have a deadline. Duck the puppy has a ball. Keep the project and the puppy happy with toys, treats, and park breaks in this browser game.",
-    path: "/arcade/working-with-duck",
     ogImageType: "image/jpeg",
     keywords: [
       "Developer Pet Simulator",
@@ -553,12 +569,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  proof: {
+  }),
+  proof: paletteRouteConfig("/proof", {
     title: "Logical Proof Workspace: Step by Step",
     description:
       "Build a proof one step at a time. Connect premises, try inference rules, and inspect where an argument goes wrong. Export finished proofs to Lean 4 or LaTeX.",
-    path: "/proof",
     keywords: [
       "Formal Verification Workspace",
       "Deductive Logic Prover",
@@ -569,12 +584,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  simulator: {
+  }),
+  simulator: paletteRouteConfig("/simulator", {
     title: "Architectural Archetype Simulator",
     description:
       "Pick an architecture bias, triage a production latency spike and review an async pipeline, then see which architectural archetype your trade-offs map to.",
-    path: "/simulator",
     keywords: [
       "Architectural Archetype Simulator",
       "Incident Commander Simulator",
@@ -584,12 +598,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  schedule: {
+  }),
+  schedule: paletteRouteConfig("/schedule", {
     title: "Book a 30-Minute Chat With Fred",
     description:
       "Pick a time on Google Calendar to talk about a project, ask a question, or say hello. Each booking is a 30-minute Google Meet chat with Fred de Ruiter.",
-    path: "/schedule",
     keywords: [
       "Clinical Software Coffee Chat",
       "Tech Talk",
@@ -599,12 +612,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  contact: {
+  }),
+  contact: paletteRouteConfig("/contact", {
     title: "Contact Fred: Builds, Bugs, Questions",
     description:
       "Working on something interesting, found an open-source bug, or have a clinical data question? Send Fred de Ruiter a note, or book a video chat to talk it over.",
-    path: "/contact",
     keywords: [
       "Contact Frederick de Ruiter",
       "Direct Inquiries",
@@ -615,12 +627,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  neuro: {
+  }),
+  neuro: paletteRouteConfig("/neuro", {
     title: "NeuroRecon Studio: Brain Viewer",
     description:
       "Explore brain surfaces and MRI slices, place control points, and work through simulated reconstruction problems in a FreeSurfer-style pipeline simulator.",
-    path: "/neuro",
     keywords: [
       "FreeSurfer Cortical Mesh Repair",
       "Neuroimaging CAD Studio",
@@ -631,12 +642,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  stack: {
+  }),
+  stack: paletteRouteConfig("/stack", {
     title: "Under the Hood: How This Site Works",
     description:
       "See how this site works: text layout, browser audio, the application stack, and the checks I use while building it. Demos and source included.",
-    path: "/stack",
     keywords: [
       "Next.js 16 Systems Architecture",
       "Pretext Layout Physics",
@@ -647,12 +657,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  acknowledgments: {
+  }),
+  acknowledgments: paletteRouteConfig("/acknowledgments", {
     title: "Open Source Credits and Licenses",
     description:
       "The open source projects this site is built on, each linked to its home, with versions, licenses and why it is used. Full license texts are included.",
-    path: "/acknowledgments",
     keywords: [
       "Open Source Acknowledgments",
       "Third-Party Licenses",
@@ -663,12 +672,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  merch: {
+  }),
+  merch: paletteRouteConfig("/merch", {
     title: "Laser Loon Merch, Coming Soon",
     description:
       "Laser Loon stickers, shirts, desk mats, mugs and prints, planned at base production cost through Redbubble with no artist markup. The artwork is CC0.",
-    path: "/merch",
     keywords: [
       "Laser Loon Merch",
       "Minnesota Flag F277",
@@ -679,12 +687,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  wedding: {
+  }),
+  wedding: paletteRouteConfig("/wedding", {
     title: "Abbi & Fred: Our Wedding Archive",
     description:
       "An archive of Abbi and Fred's wedding website: the story, the wedding party and photos from the Plummer House in Rochester, Minnesota, on October 10, 2025.",
-    path: "/wedding",
     keywords: [
       "Abbi and Fred Wedding",
       "Plummer House Wedding",
@@ -695,12 +702,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  memeVault: {
+  }),
+  memeVault: paletteRouteConfig("/arcade/meme-vault", {
     title: "Meme Vault: Soundboard and Trophies",
     description:
       "Play Echo, a memory game on a synthesized browser soundboard, hunt hidden trophies, and enjoy a few jokes about code, clinical data, and the working day.",
-    path: "/arcade/meme-vault",
     ogImageType: "image/jpeg",
     keywords: [
       "Developer Meme Vault",
@@ -713,12 +719,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  offline: {
+  }),
+  offline: paletteRouteConfig("/offline", {
     title: "You’re Offline: Page Not Saved",
     description:
       "This page has not been saved for offline use. Check your connection, retry the page, or open one of the pages already cached in your browser.",
-    path: "/offline",
     keywords: [
       "Progressive Web App Shell",
       "Offline Developer Fallback",
@@ -728,12 +733,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  caseStudies: {
+  }),
+  caseStudies: paletteRouteConfig("/case-studies", {
     title: "Project Writeups and Case Studies",
     description:
       "Read about the problems, implementation choices, and lessons behind Fred de Ruiter’s clinical data tools, web apps, and side projects, with code on GitHub.",
-    path: "/case-studies",
     keywords: [
       "Engineering Case Studies",
       "Clinical Data Systems",
@@ -744,12 +748,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  oxidizeMath: {
+  }),
+  oxidizeMath: paletteRouteConfig("/case-studies/oxidizemath", {
     title: "OxidizeMath: Rust Scientific Computing",
     description:
       "Explore scientific computing in Rust with numerical solvers, compile-time checks, and interactive simulations. Read the OxidizeMath writeup.",
-    path: "/case-studies/oxidizemath",
     keywords: [
       "Rust Scientific Computing",
       "Verified Numerical Solvers",
@@ -760,12 +763,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  laserLoonCaseStudy: {
+  }),
+  laserLoonCaseStudy: paletteRouteConfig("/work/laser-loon", {
     title: "Laser Loon: Artwork & Downloads",
     description:
       "Meet Laser Loon, my Minnesota flag submission, and download the artwork in print and web formats. The eye lasers are included in the download.",
-    path: "/work/laser-loon",
     keywords: [
       "Laser Loon Vector Download",
       "Minnesota State Flag F277",
@@ -777,30 +779,31 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  equiposeRandomization: {
-    title: "Equipose: Trial Randomization",
-    description:
-      "Explore reproducible clinical trial randomization in the browser, with generated Python, R, SAS, and Stata code for inspecting the allocation.",
-    path: "/case-studies/equipose-randomization",
-    keywords: [
-      "Clinical Trial Randomization Engine",
-      "Deterministic Mersenne Twister",
-      "Pocock-Simon Minimization",
-      "R Python SAS Stata Code Export",
-      "Angular",
-      "Web Workers",
-    ],
-    ogType: "article",
-    inLanguage: "en-US",
-    locale: "en-US",
-    isAccessibleForFree: true,
-  },
-  lambdaWave: {
+  }),
+  equiposeRandomization: paletteRouteConfig(
+    "/case-studies/equipose-randomization",
+    {
+      title: "Equipose: Trial Randomization",
+      description:
+        "Explore reproducible clinical trial randomization in the browser, with generated Python, R, SAS, and Stata code for inspecting the allocation.",
+      keywords: [
+        "Clinical Trial Randomization Engine",
+        "Deterministic Mersenne Twister",
+        "Pocock-Simon Minimization",
+        "R Python SAS Stata Code Export",
+        "Angular",
+        "Web Workers",
+      ],
+      ogType: "article",
+      inLanguage: "en-US",
+      locale: "en-US",
+      isAccessibleForFree: true,
+    }
+  ),
+  lambdaWave: paletteRouteConfig("/case-studies/lambda-wave", {
     title: "Lambda-Wave: Respiratory Motion Radar",
     description:
       "Explore respiratory motion tracking for surface guided radiation therapy using FMCW radar, Haskell signal processing, and C++ sample transport.",
-    path: "/case-studies/lambda-wave",
     keywords: [
       "SGRT FMCW Radar System",
       "Haskell DSP Pipeline",
@@ -812,12 +815,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  duckDeploy: {
+  }),
+  duckDeploy: paletteRouteConfig("/case-studies/duckdeploy", {
     title: "DuckDeploy: Config to Deployed Forms",
     description:
       "Turn JSON Schema into configuration forms, then compile the values into deployment manifests. See how DuckDeploy uses TypeScript and workers.",
-    path: "/case-studies/duckdeploy",
     keywords: [
       "JSON Schema UI Compiler",
       "Polymorphic State Machine",
@@ -829,29 +831,30 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  cardiacRiskModeling: {
-    title: "Inspectable Cardiac Risk Models",
-    description:
-      "Read a cardiac risk modeling project using Python, XGBoost, and SHAP. Explore data leakage, cross-validation, calibration, and model explanations.",
-    path: "/case-studies/cardiac-risk-modeling",
-    keywords: [
-      "Clinical Tabular ML Pipeline",
-      "Adversarial Validation",
-      "Stratified Cross-Validation",
-      "LightGBM Risk Calibration",
-      "Healthcare Analytics",
-    ],
-    ogType: "article",
-    inLanguage: "en-US",
-    locale: "en-US",
-    isAccessibleForFree: true,
-  },
-  fourGlory: {
+  }),
+  cardiacRiskModeling: paletteRouteConfig(
+    "/case-studies/cardiac-risk-modeling",
+    {
+      title: "Inspectable Cardiac Risk Models",
+      description:
+        "Read a cardiac risk modeling project using Python, XGBoost, and SHAP. Explore data leakage, cross-validation, calibration, and model explanations.",
+      keywords: [
+        "Clinical Tabular ML Pipeline",
+        "Adversarial Validation",
+        "Stratified Cross-Validation",
+        "LightGBM Risk Calibration",
+        "Healthcare Analytics",
+      ],
+      ogType: "article",
+      inLanguage: "en-US",
+      locale: "en-US",
+      isAccessibleForFree: true,
+    }
+  ),
+  fourGlory: paletteRouteConfig("/case-studies/4glory", {
     title: "4Glory: Does Fred Know Ball?",
     description:
       "Does Fred know ball? Compare basketball opinions with Python and XGBoost predictions on NBA data, using rolling features, walk-forward validation, and SHAP.",
-    path: "/case-studies/4glory",
     keywords: [
       "Real-Time Sports Analytics",
       "Expected Points Added EPA",
@@ -863,12 +866,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  crfXl: {
+  }),
+  crfXl: paletteRouteConfig("/case-studies/crf-xl", {
     title: "CRF.xl: Spreadsheet to Clinical Forms",
     description:
       "Turn Excel protocol grids into clinical form definitions and ODM-XML exports. Read how CRF.xl handles rules, dependencies, and background work.",
-    path: "/case-studies/crf-xl",
     keywords: [
       "Spreadsheet to CDISC Compiler",
       "CDASH Protocol Workbook Parser",
@@ -880,28 +882,30 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  },
-  designingForMyBrother: {
-    title: "Designing for My Brother: Typography",
-    description:
-      "A personal case study on cognitive typography: replacing generic fonts with Lexend, Atkinson Hyperlegible, and OpenDyslexic with zero-CLS Pretext reflow.",
-    path: "/case-studies/designing-for-my-brother",
-    keywords: [
-      "Dyslexia Typography",
-      "OpenDyslexic",
-      "Atkinson Hyperlegible",
-      "Lexend",
-      "Cognitive Accessibility",
-      "Pretext Text Reflow",
-      "Zero CLS",
-      "WCAG 2.1 AA",
-      "ADR 0040",
-    ],
-    ogType: "article",
-    inLanguage: "en-US",
-    locale: "en-US",
-    isAccessibleForFree: true,
-  },
+  }),
+  designingForMyBrother: paletteRouteConfig(
+    "/case-studies/designing-for-my-brother",
+    {
+      title: "Designing for My Brother: Typography",
+      description:
+        "A personal case study on cognitive typography: replacing generic fonts with Lexend, Atkinson Hyperlegible, and OpenDyslexic with zero-CLS Pretext reflow.",
+      keywords: [
+        "Dyslexia Typography",
+        "OpenDyslexic",
+        "Atkinson Hyperlegible",
+        "Lexend",
+        "Cognitive Accessibility",
+        "Pretext Text Reflow",
+        "Zero CLS",
+        "WCAG 2.1 AA",
+        "ADR 0040",
+      ],
+      ogType: "article",
+      inLanguage: "en-US",
+      locale: "en-US",
+      isAccessibleForFree: true,
+    }
+  ),
 };
 
 const TRAILING_BRAND_PATTERN =

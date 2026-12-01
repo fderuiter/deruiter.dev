@@ -9,7 +9,10 @@ import type {
   StudyProtocol,
   ComplianceViolation,
   ClinicalDataCsvKind,
+  CommitStagedEdcImportResult,
+  EdcParsedImportPayload,
   EdcSimulationState,
+  EdcUserRole,
 } from "@/lib/crf/types";
 import { useTelemetry } from "@/hooks/useTelemetry";
 import { downloadFile } from "@/lib/download";
@@ -33,13 +36,16 @@ import {
 } from "@tabler/icons-react";
 
 import {
+  MAX_EDC_IMPORT_FILE_SIZE_BYTES,
   exportUniversalCrfJson,
+  exportSimulationSnapshotCsv,
   exportSimulationSubjectsCsv,
   exportSimulationQueriesCsv,
   exportSimulationAuditsCsv,
   detectClinicalCsvKind,
-  importClinicalCsvIntoSimulationState,
   discoverSimulationSubjects,
+  formatEdcImportSizeLimitError,
+  parseEdcImportPayload,
   type ParsedStudyFileResult,
 } from "@/lib/crf";
 import {
@@ -48,6 +54,7 @@ import {
 } from "@/components/study-data/handoff-storage";
 import { ImportDropzone } from "../ImportDropzone";
 import { NoPhiNotice } from "../NoPhiNotice";
+import { EdcImportReviewModal } from "./EdcImportReviewModal";
 
 interface ExportImportModalProps {
   study: StudyProtocol;
@@ -130,6 +137,12 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
   const [pendingStudy, setPendingStudy] = useState<StudyProtocol | null>(null);
   const [clinicalCsvKind, setClinicalCsvKind] =
     useState<ClinicalDataCsvKind>("subjects");
+  const [strictCapturedOnly, setStrictCapturedOnly] = useState(false);
+  const [stagedImportPayload, setStagedImportPayload] =
+    useState<EdcParsedImportPayload | null>(null);
+  const [importReviewerRole, setImportReviewerRole] = useState<EdcUserRole>(
+    "Principal Investigator"
+  );
   const [clinicalCsvStatus, setClinicalCsvStatus] = useState<string | null>(
     null
   );
@@ -212,6 +225,7 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
           includeSampleData: true,
           includeProcContents: true,
           includeProcFreq: true,
+          strictCapturedOnly,
         });
       } else if (activeTab === "r") {
         const { exportStudyToR } = await import("@/lib/crf");
@@ -220,6 +234,7 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
           includeSampleData: true,
           includeGlimpse: true,
           useLabelledPackage: true,
+          strictCapturedOnly,
         });
       } else if (activeTab === "fhir") {
         const {
@@ -258,7 +273,7 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [activeTab, study, selectedForm, specFields]);
+  }, [activeTab, study, selectedForm, specFields, strictCapturedOnly]);
 
   // The USDM tab's content is the export itself, so the handoff stores it
   // synchronously and lets the link navigate in the same tab, where
@@ -357,6 +372,22 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
     setImportJsonText(rawText);
 
     try {
+      if (
+        parsedResult.format.includes("ODM") &&
+        (Boolean(parsedResult.study.simulationState) ||
+          /<\s*(?:[A-Za-z0-9_.-]+:)?ClinicalData\b/i.test(rawText))
+      ) {
+        const staged = parseEdcImportPayload(
+          rawText,
+          parsedResult.fileName || "study-import.xml",
+          study,
+          clinicalCsvKind,
+          parsedResult.fileSize
+        );
+        setStagedImportPayload(staged);
+        return;
+      }
+
       const { validateStudyCompliance } = await import("@/lib/crf");
       const violations = validateStudyCompliance(parsedResult.study);
 
@@ -382,6 +413,11 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
     selectedFormId === "all" ? undefined : selectedFormId;
 
   const clinicalCsvPreview = useMemo(() => {
+    if (clinicalCsvKind === "snapshot") {
+      return exportSimulationSnapshotCsv(study, {
+        selectedFormId: clinicalScopeFormId,
+      });
+    }
     if (clinicalCsvKind === "subjects") {
       return exportSimulationSubjectsCsv(study, {
         selectedFormId: clinicalScopeFormId,
@@ -410,13 +446,54 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
       });
     }
     const label =
-      importedKind === "subjects"
-        ? `${nextSimState.availableSubjects?.length ?? 0} simulated subject(s)`
-        : importedKind === "queries"
-          ? `${nextSimState.queries?.length ?? 0} discrepancy querie(s)`
-          : `${nextSimState.auditLog?.length ?? 0} audit log row(s)`;
+      importedKind === "snapshot"
+        ? `${nextSimState.availableSubjects?.length ?? 0} simulated subject(s), ${nextSimState.signatures?.length ?? 0} signature(s)`
+        : importedKind === "subjects"
+          ? `${nextSimState.availableSubjects?.length ?? 0} simulated subject(s)`
+          : importedKind === "queries"
+            ? `${nextSimState.queries?.length ?? 0} discrepancy querie(s)`
+            : `${nextSimState.auditLog?.length ?? 0} audit log row(s)`;
     setClinicalCsvError(null);
     setClinicalCsvStatus(`Imported ${importedKind} CSV (${label}).`);
+  };
+
+  const handleCommitStagedImport = (
+    commitResult: CommitStagedEdcImportResult
+  ) => {
+    const activePayload = stagedImportPayload;
+    setStagedImportPayload(null);
+    setImportJsonText("");
+
+    if (commitResult.replacedSchema) {
+      onImportStudy(attachProvenance(commitResult.study));
+      setClinicalCsvError(null);
+      setClinicalCsvStatus(
+        `Replaced study schema and committed ${commitResult.simulationState.availableSubjects?.length ?? 0} simulated subject(s).`
+      );
+      return;
+    }
+
+    if (activePayload && activePayload.sourceFormat !== "odm_xml") {
+      setClinicalCsvKind(activePayload.sourceFormat);
+      applyImportedSimulationState(
+        commitResult.simulationState,
+        activePayload.sourceFormat
+      );
+      return;
+    }
+
+    if (onUpdateSimulationState) {
+      onUpdateSimulationState(commitResult.simulationState);
+    } else {
+      onImportStudy({
+        ...study,
+        simulationState: commitResult.simulationState,
+      });
+    }
+    setClinicalCsvError(null);
+    setClinicalCsvStatus(
+      `Committed staged ODM ClinicalData (${commitResult.simulationState.availableSubjects?.length ?? 0} simulated subject(s), ${commitResult.appendedAuditEntries.length} audit row(s)).`
+    );
   };
 
   const handleExportClinicalCsv = (kind: ClinicalDataCsvKind) => {
@@ -427,17 +504,21 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
         ? `-${study.forms.find((f) => f.id === clinicalScopeFormId)?.domain || clinicalScopeFormId}`
         : "";
     const content =
-      kind === "subjects"
-        ? exportSimulationSubjectsCsv(study, {
+      kind === "snapshot"
+        ? exportSimulationSnapshotCsv(study, {
             selectedFormId: clinicalScopeFormId,
           })
-        : kind === "queries"
-          ? exportSimulationQueriesCsv(study, {
+        : kind === "subjects"
+          ? exportSimulationSubjectsCsv(study, {
               selectedFormId: clinicalScopeFormId,
             })
-          : exportSimulationAuditsCsv(study, {
-              selectedFormId: clinicalScopeFormId,
-            });
+          : kind === "queries"
+            ? exportSimulationQueriesCsv(study, {
+                selectedFormId: clinicalScopeFormId,
+              })
+            : exportSimulationAuditsCsv(study, {
+                selectedFormId: clinicalScopeFormId,
+              });
     const filename = `${study.protocolNumber}${domainPart}-${kind}.csv`;
     downloadFile(content, filename, { mimeType: "text/csv" });
   };
@@ -450,18 +531,20 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
     if (!file) return;
     setClinicalCsvError(null);
     setClinicalCsvStatus(null);
+    if (file.size > MAX_EDC_IMPORT_FILE_SIZE_BYTES) {
+      setClinicalCsvError(formatEdcImportSizeLimitError(file.name, file.size));
+      return;
+    }
     try {
       const text = await file.text();
-      const detected = detectClinicalCsvKind(text) || clinicalCsvKind;
-      const { kind, simulationState: nextSim } =
-        importClinicalCsvIntoSimulationState(
-          text,
-          study,
-          study.simulationState,
-          detected
-        );
-      setClinicalCsvKind(kind);
-      applyImportedSimulationState(nextSim, kind);
+      const parsed = parseEdcImportPayload(
+        text,
+        file.name,
+        study,
+        clinicalCsvKind,
+        file.size
+      );
+      setStagedImportPayload(parsed);
     } catch (err: unknown) {
       setClinicalCsvError(
         err instanceof Error ? err.message : "Failed to parse clinical CSV file"
@@ -473,19 +556,30 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
     setImportError(null);
     setPreflightViolations([]);
     setPendingStudy(null);
+    const pastedByteLength =
+      importJsonText.length > MAX_EDC_IMPORT_FILE_SIZE_BYTES
+        ? importJsonText.length
+        : importJsonText.length >
+              Math.floor(MAX_EDC_IMPORT_FILE_SIZE_BYTES / 3) &&
+            typeof TextEncoder !== "undefined"
+          ? new TextEncoder().encode(importJsonText).byteLength
+          : importJsonText.length;
+    if (pastedByteLength > MAX_EDC_IMPORT_FILE_SIZE_BYTES) {
+      setImportError(
+        formatEdcImportSizeLimitError("pasted-import", pastedByteLength)
+      );
+      return;
+    }
     try {
       const detectedClinicalCsv = detectClinicalCsvKind(importJsonText);
       if (detectedClinicalCsv) {
-        const { kind, simulationState: nextSim } =
-          importClinicalCsvIntoSimulationState(
-            importJsonText,
-            study,
-            study.simulationState,
-            detectedClinicalCsv
-          );
-        setClinicalCsvKind(kind);
-        applyImportedSimulationState(nextSim, kind);
-        setImportJsonText("");
+        const parsed = parseEdcImportPayload(
+          importJsonText,
+          `pasted-${detectedClinicalCsv}.csv`,
+          study,
+          detectedClinicalCsv
+        );
+        setStagedImportPayload(parsed);
         return;
       }
 
@@ -494,6 +588,20 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
         importJsonText,
         "pasted_protocol.json"
       );
+      if (
+        result.format.includes("ODM") &&
+        (Boolean(result.study.simulationState) ||
+          /<\s*(?:[A-Za-z0-9_.-]+:)?ClinicalData\b/i.test(importJsonText))
+      ) {
+        const parsed = parseEdcImportPayload(
+          importJsonText,
+          "pasted-odm.xml",
+          study,
+          clinicalCsvKind
+        );
+        setStagedImportPayload(parsed);
+        return;
+      }
       const imported = result.study;
 
       const { validateStudyCompliance } = await import("@/lib/crf");
@@ -888,6 +996,51 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
         </div>
       )}
 
+      {(activeTab === "sas" || activeTab === "r") && (
+        <div className="shrink-0 min-w-0 flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl studio-surface-subtle border studio-border-default">
+          <div className="min-w-0 space-y-0.5">
+            <div className="text-xs font-mono font-bold studio-fg-primary">
+              Simulation Row Fallback Scope
+            </div>
+            <p className="text-xs font-sans studio-fg-secondary">
+              {strictCapturedOnly
+                ? "Strict Captured Rows emits only forms with captured simulation observations."
+                : "Per-Form Fallback emits captured simulation observations where available and synthetic template rows on untouched forms."}
+            </p>
+          </div>
+          <div
+            role="group"
+            aria-label="Statistical export row fallback mode"
+            className="flex items-center gap-1.5"
+          >
+            <button
+              type="button"
+              aria-pressed={!strictCapturedOnly}
+              onClick={() => setStrictCapturedOnly(false)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-mono border transition-colors ${
+                !strictCapturedOnly
+                  ? "studio-btn-cyan font-bold border-transparent"
+                  : "studio-surface-card studio-border-default studio-fg-muted studio-hover-fg-primary"
+              }`}
+            >
+              Per-Form Fallback
+            </button>
+            <button
+              type="button"
+              aria-pressed={strictCapturedOnly}
+              onClick={() => setStrictCapturedOnly(true)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-mono border transition-colors ${
+                strictCapturedOnly
+                  ? "studio-btn-cyan font-bold border-transparent"
+                  : "studio-surface-card studio-border-default studio-fg-muted studio-hover-fg-primary"
+              }`}
+            >
+              Strict Captured Rows
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Main Tab Content */}
       {EXPORT_TABS.map((tabId) => {
         if (tabId === "sdtm_spec") {
@@ -1049,6 +1202,7 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
           >
             {(
               [
+                ["snapshot", "Snapshot CSV"],
                 ["subjects", "Subjects CSV"],
                 ["queries", "Queries CSV"],
                 ["audits", "Audit Log CSV"],
@@ -1071,6 +1225,14 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleExportClinicalCsv("snapshot")}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg studio-surface-card border studio-border-strong text-xs font-mono studio-fg-primary studio-hover-border"
+            >
+              <IconDownload className="w-3.5 h-3.5 studio-fg-cyan" />
+              <span>Export Snapshot CSV</span>
+            </button>
             <button
               type="button"
               onClick={() => handleExportClinicalCsv("subjects")}
@@ -1153,6 +1315,7 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
         </div>
 
         <ImportDropzone
+          maxFileSizeBytes={MAX_EDC_IMPORT_FILE_SIZE_BYTES}
           onFileParsed={handleStudyParsed}
           onError={(err) => setImportError(err)}
         />
@@ -1176,7 +1339,10 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
         </div>
 
         {importError && (
-          <div className="p-2.5 rounded-lg studio-accent-red border text-xs font-mono">
+          <div
+            role="alert"
+            className="p-2.5 rounded-lg studio-accent-red border text-xs font-mono"
+          >
             {importError}
           </div>
         )}
@@ -1291,6 +1457,18 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
           </button>
         </div>
       </div>
+
+      {stagedImportPayload && (
+        <EdcImportReviewModal
+          study={study}
+          currentSimulationState={study.simulationState}
+          payload={stagedImportPayload}
+          currentRole={importReviewerRole}
+          onChangeRole={setImportReviewerRole}
+          onClose={() => setStagedImportPayload(null)}
+          onCommit={handleCommitStagedImport}
+        />
+      )}
     </div>
   );
 };

@@ -249,6 +249,55 @@ describe("ODM import keeps markup-looking text as text (CodeQL alert 30)", () =>
         await new Promise((r) => setTimeout(r, 15));
       });
 
+      // Verify hostile markup is inert inside the staged diff modal before commit
+      expect(domParserSpy).not.toHaveBeenCalled();
+      expect(updatedSim).toBeUndefined();
+      expect(container.textContent).toContain(`SUBJ-${MARKUP}`);
+      expect(
+        container.querySelector("img, script, iframe, svg[onload]")
+      ).toBeNull();
+
+      // Switch to Principal Investigator, confirm lock revocation, and commit staged import
+      const roleSelect = container.querySelector(
+        "#edc-import-reviewer-role"
+      ) as HTMLSelectElement;
+      await act(async () => {
+        const roleSetter = Object.getOwnPropertyDescriptor(
+          HTMLSelectElement.prototype,
+          "value"
+        )?.set;
+        roleSetter?.call(roleSelect, "Principal Investigator");
+        roleSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      const unlockBox = container.querySelector(
+        "#edc-import-confirm-unlock"
+      ) as HTMLInputElement | null;
+      if (unlockBox) {
+        await act(async () => {
+          unlockBox.click();
+        });
+      }
+      const reasonInput = container.querySelector(
+        "#edc-import-justification"
+      ) as HTMLTextAreaElement;
+      await act(async () => {
+        const textSetter = Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          "value"
+        )?.set;
+        textSetter?.call(reasonInput, "Boundary security verification");
+        reasonInput.dispatchEvent(new Event("input", { bubbles: true }));
+        reasonInput.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      const commitBtn = Array.from(container.querySelectorAll("button")).find(
+        (b) =>
+          b.textContent?.includes("Commit Staged Import") ||
+          b.textContent?.includes("Revoke Lock & Commit Import")
+      );
+      await act(async () => {
+        commitBtn?.click();
+      });
+
       expect(domParserSpy).not.toHaveBeenCalled();
       expect(updatedSim?.availableSubjects).toContain(`SUBJ-${MARKUP}`);
       expect(updatedSim?.queries?.[0]?.message).toBe(`Query ${MARKUP}`);

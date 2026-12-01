@@ -1401,6 +1401,9 @@ export const CRFStudioContainer: React.FC<CRFStudioContainerProps> = ({
             simulationState={study.simulationState}
             onDispatchSimulationAction={editor.dispatchSimulationAction}
             onUpdateSimulationState={editor.updateSimulationState}
+            onReplaceStudy={(nextStudy) => {
+              editor.requestStudyReplacement(nextStudy, "Imported ODM Study");
+            }}
           />
         )}
 

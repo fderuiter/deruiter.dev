@@ -41,11 +41,25 @@ on:
   push:
     branches: [main]
     paths:
-      - "lib/study-data/**"
-      - "lib/crf/**"
-      - "lib/clinical-standards/**"
-      - "scripts/study-data-core*"
       - ".github/workflows/study-data-core.yml"
+      - "lib/arcade/utils.ts"
+      - "lib/clinical-standards/**"
+      - "lib/crf/**"
+      - "lib/domain.ts"
+      - "lib/download.ts"
+      - "lib/env.ts"
+      - "lib/error-sanitization.ts"
+      - "lib/game-utils.ts"
+      - "lib/logger.ts"
+      - "lib/privacy.ts"
+      - "lib/randomization/**"
+      - "lib/safe-storage.ts"
+      - "lib/search-utils.ts"
+      - "lib/study-data/**"
+      - "lib/utils.ts"
+      - "lib/utils/**"
+      - "scripts/requirements.txt"
+      - "scripts/study-data-core*"
   # Every pull request, with no paths filter: the ruleset requires this
   # check, and a required check that never starts blocks the merge. The
   # `scope` job skips CORE when nothing it reads changed; GitHub counts a
@@ -103,7 +117,7 @@ jobs:
             if [ "$#" -eq 3 ] && [ "$3" = "$PR_HEAD_SHA" ] &&
               changed="$(git diff --name-only --no-renames HEAD^1 HEAD)"; then
               # The same paths as the push trigger above.
-              if printf '%s\n' "$changed" | grep -qE '^(lib/study-data/|lib/crf/|lib/clinical-standards/|scripts/study-data-core|\.github/workflows/study-data-core\.yml$)'; then
+              if printf '%s\n' "$changed" | grep -qE '^(\.github/workflows/study-data-core\.yml$|lib/arcade/utils\.ts$|lib/clinical-standards/|lib/crf/|lib/domain\.ts$|lib/download\.ts$|lib/env\.ts$|lib/error-sanitization\.ts$|lib/game-utils\.ts$|lib/logger\.ts$|lib/privacy\.ts$|lib/randomization/|lib/safe-storage\.ts$|lib/search-utils\.ts$|lib/study-data/|lib/utils\.ts$|lib/utils/|scripts/requirements\.txt$|scripts/study-data-core)'; then
                 echo "The PR changes a path CORE reads."
               else
                 run=false

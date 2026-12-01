@@ -48,9 +48,24 @@ describe("CI Workflow Dual Caching and Isolation Suite", () => {
    * restore, and the cache-warm job saves from each main push.
    */
   describe("Next.js Build Caching Config", () => {
-    const sourceKey =
-      "nextjs-${{ hashFiles('package-lock.json') }}-${{ hashFiles('app/**', 'components/**', 'lib/**', 'hooks/**', '*.config.*') }}";
+    const manifest = JSON.parse(
+      fs.readFileSync(
+        path.join(process.cwd(), "config/ci-inputs.generated.json"),
+        "utf8"
+      )
+    ) as {
+      build: {
+        nextjsHashFiles: string[];
+        nextjsCacheKey: string;
+        buildScripts: string[];
+      };
+    };
+    const sourceKey = manifest.build.nextjsCacheKey;
     const prefixKey = "nextjs-${{ hashFiles('package-lock.json') }}-";
+    const weeklyTrainContent = fs.readFileSync(
+      path.join(process.cwd(), ".github/workflows/weekly-train.yml"),
+      "utf8"
+    );
 
     const nextSections = content
       .split("- name:")
@@ -58,16 +73,47 @@ describe("CI Workflow Dual Caching and Isolation Suite", () => {
         section.includes("path: ${{ github.workspace }}/.next/cache")
       );
 
-    it("restores the webpack cache in the PR build and saves it only from cache-warm", () => {
+    it("restores the webpack cache in the PR build and weekly-train rc-build and saves it only from cache-warm", () => {
       // build: restore; cache-warm: restore + save.
       expect(nextSections.length).toBe(3);
       for (const section of nextSections) {
         expect(section).toContain(`key: ${sourceKey}`);
         expect(section).not.toMatch(/uses: actions\/cache@/);
       }
+      expect(weeklyTrainContent).toContain(`key: ${sourceKey}`);
       const saves = nextSections.filter((s) => /actions\/cache\/save@/.test(s));
       expect(saves).toHaveLength(1);
       expect(saves[0]).toContain("Save Next.js Cache");
+    });
+
+    it("hashes every tracked Next.js build input and build script (0 unhashed build inputs)", async () => {
+      const { buildCiInputsManifest, findUnhashedTrackedBuildInputs } =
+        await import("../scripts/generate-ci-inputs");
+      const liveManifest = buildCiInputsManifest(process.cwd());
+      expect(liveManifest.build.nextjsCacheKey).toBe(sourceKey);
+      expect(
+        findUnhashedTrackedBuildInputs(process.cwd(), liveManifest)
+      ).toEqual([]);
+      for (const requiredGlob of [
+        "app/**",
+        "assets/**",
+        "components/**",
+        "hooks/**",
+        "lib/**",
+        "prisma/**",
+        "public/**",
+        "types/**",
+        "*.config.*",
+        "instrumentation*.ts",
+        "openapi.json",
+        "package.json",
+        "proxy.ts",
+        "tsconfig.json",
+        "typedoc.json",
+        ...liveManifest.build.buildScripts,
+      ]) {
+        expect(liveManifest.build.nextjsHashFiles).toContain(requiredGlob);
+      }
     });
 
     it("falls back only to a lockfile-scoped prefix", () => {

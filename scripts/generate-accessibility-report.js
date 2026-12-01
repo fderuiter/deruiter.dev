@@ -177,6 +177,7 @@ function main({
   resultsDir = DEFAULT_RESULTS_DIR,
   summaryPath = DEFAULT_SUMMARY_PATH,
   statusPath = DEFAULT_STATUS_PATH,
+  stepSummaryPath = "",
 } = {}) {
   fs.mkdirSync(path.dirname(summaryPath), { recursive: true });
   const collected = collectResults(resultsDir);
@@ -184,8 +185,12 @@ function main({
     collected.totalChecked > 0 && collected.totalViolations === 0
       ? "✅ Pass"
       : "❌ Fail";
+  const reportMarkdown = buildReport(collected);
   fs.writeFileSync(statusPath, overallStatus);
-  fs.writeFileSync(summaryPath, buildReport(collected));
+  fs.writeFileSync(summaryPath, reportMarkdown);
+  if (stepSummaryPath) {
+    fs.appendFileSync(stepSummaryPath, `\n${reportMarkdown}`);
+  }
   console.log(
     `Successfully generated accessibility summary report at ${summaryPath}`
   );
@@ -193,8 +198,27 @@ function main({
   return overallStatus;
 }
 
+/**
+ * CLI runner shared across `ci.yml` (`heavy-gate-report`) and
+ * `weekly-train.yml` (`rc-browser-report`).
+ */
+function runCli(argv = process.argv.slice(2), env = process.env) {
+  const appendSummary = argv.includes("--append-summary");
+  const enforce = argv.includes("--enforce");
+  const status = main({
+    stepSummaryPath: appendSummary ? env.GITHUB_STEP_SUMMARY || "" : "",
+  });
+  if (enforce && status !== "✅ Pass") {
+    console.error(
+      "::error::Accessibility audit gate failed: WCAG violations or unhandled accessibility issues detected."
+    );
+    return 1;
+  }
+  return 0;
+}
+
 if (require.main === module) {
-  main();
+  process.exitCode = runCli();
 }
 
 module.exports = {
@@ -204,4 +228,5 @@ module.exports = {
   markdownCodeSpan,
   markdownLink,
   markdownText,
+  runCli,
 };

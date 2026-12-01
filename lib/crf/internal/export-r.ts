@@ -27,10 +27,12 @@ import {
 } from "./export-common";
 import {
   type CapturedFormRow,
+  discoverSimulationSubjects,
   extractCapturedFormRows,
   hasSimulationRecords,
   parseMultiSelectValue,
 } from "./simulation-records";
+import { isCdiscNullFlavor } from "./precision-date";
 
 /**
  * Sanitizes a string into a valid R variable name.
@@ -379,12 +381,19 @@ function getRLiveColumnCode(
   if (field.dataType === "multi_select" || field.dataType === "checkbox") {
     if (optionCode) {
       const encoded = rawValues
-        .map((raw) =>
-          raw === null || raw === undefined || raw === ""
-            ? "NA_character_"
-            : `"${escapeRString(parseMultiSelectValue(String(raw), optionCode))}"`
-        )
+        .map((raw) => {
+          if (raw === null || raw === undefined || raw === "") {
+            return "NA_character_";
+          }
+          if (isCdiscNullFlavor(raw)) {
+            return `"${escapeRString(String(raw).trim().toUpperCase())}"`;
+          }
+          return `"${escapeRString(parseMultiSelectValue(String(raw), optionCode))}"`;
+        })
         .join(", ");
+      if (rawValues.some((raw) => isCdiscNullFlavor(raw))) {
+        return `c(${encoded})`;
+      }
       return `factor(c(${encoded}), levels = cl_cl_ny_levels, labels = cl_cl_ny_labels)`;
     }
     const encoded = rawValues
@@ -392,9 +401,29 @@ function getRLiveColumnCode(
         if (raw === null || raw === undefined || raw === "") {
           return "NA_character_";
         }
+        if (isCdiscNullFlavor(raw)) {
+          return `"${escapeRString(String(raw).trim().toUpperCase())}"`;
+        }
         if (raw === true || raw === "true" || raw === "Y") return `"Y"`;
         if (raw === false || raw === "false" || raw === "N") return `"N"`;
         return `"${escapeRString(String(raw))}"`;
+      })
+      .join(", ");
+    return `c(${encoded})`;
+  }
+
+  if (rawValues.some((raw) => isCdiscNullFlavor(raw))) {
+    const encoded = rawValues
+      .map((raw) => {
+        if (raw === null || raw === undefined || raw === "") {
+          return "NA_character_";
+        }
+        if (isCdiscNullFlavor(raw)) {
+          return `"${escapeRString(String(raw).trim().toUpperCase())}"`;
+        }
+        return `"${escapeRString(
+          typeof raw === "object" ? JSON.stringify(raw) : String(raw)
+        )}"`;
       })
       .join(", ");
     return `c(${encoded})`;
@@ -532,9 +561,13 @@ function renderRDataStepForForm(
 # DESCRIPTION:  CDASH Tibble Scaffolding with Variable Labels & Factor Levels
 #------------------------------------------------------------------------------\n`;
 
-  const useLiveSimulation = hasSimulationRecords(study);
-  const liveRows = useLiveSimulation
-    ? extractCapturedFormRows(form, study)
+  const hasSim = hasSimulationRecords(study);
+  const liveRows = hasSim ? extractCapturedFormRows(form, study) : [];
+  const useCapturedRows = hasSim && liveRows.length > 0;
+  const useStrictEmpty =
+    hasSim && liveRows.length === 0 && Boolean(options?.strictCapturedOnly);
+  const discoveredSubjects = hasSim
+    ? discoverSimulationSubjects(study, study.simulationState)
     : [];
 
   const visitNames =
@@ -545,53 +578,67 @@ function renderRDataStepForForm(
   code += `${tibbleName} <- tibble::tibble(\n`;
   code += `  # Standard Clinical Trial Identifiers\n`;
 
-  if (useLiveSimulation) {
-    if (!includeSample || liveRows.length === 0) {
-      code += `  STUDYID   = character(0),\n`;
-      code += `  DOMAIN    = character(0),\n`;
-      code += `  USUBJID   = character(0),\n`;
-      code += `  VISIT     = character(0),\n`;
-      code += `  VISITNUM  = integer(0),\n`;
-      code += `  DTC_INIT  = as.Date(character(0)),\n`;
-    } else {
-      const n = liveRows.length;
-      const usubjids = liveRows
-        .map((r) => `"${escapeRString(r.subjectId)}"`)
-        .join(", ");
-      const visitsVec = liveRows
-        .map((r) => `"${escapeRString(r.visitName)}"`)
-        .join(", ");
-      const visitNums = liveRows.map((r) => r.visitNum).join(", ");
-      const dtcs = liveRows
-        .map((r) => `"${escapeRString(r.dtcInit)}"`)
-        .join(", ");
-      code += `  STUDYID   = rep("${escapeRString(study.protocolNumber)}", ${n}),\n`;
-      code += `  DOMAIN    = rep("${domain.toUpperCase()}", ${n}),\n`;
-      code += `  USUBJID   = c(${usubjids}),\n`;
-      code += `  VISIT     = c(${visitsVec}),\n`;
-      code += `  VISITNUM  = as.integer(c(${visitNums})),\n`;
-      code += `  DTC_INIT  = as.Date(c(${dtcs})),\n`;
-    }
+  if (!includeSample || useStrictEmpty) {
+    code += `  STUDYID   = character(0),\n`;
+    code += `  DOMAIN    = character(0),\n`;
+    code += `  USUBJID   = character(0),\n`;
+    code += `  VISIT     = character(0),\n`;
+    code += `  VISITNUM  = integer(0),\n`;
+    code += `  DTC_INIT  = as.Date(character(0)),\n`;
+  } else if (useCapturedRows) {
+    const n = liveRows.length;
+    const usubjids = liveRows
+      .map((r) => `"${escapeRString(r.subjectId)}"`)
+      .join(", ");
+    const visitsVec = liveRows
+      .map((r) => `"${escapeRString(r.visitName)}"`)
+      .join(", ");
+    const visitNums = liveRows.map((r) => r.visitNum).join(", ");
+    const dtcs = liveRows
+      .map((r) => `"${escapeRString(r.dtcInit)}"`)
+      .join(", ");
+    code += `  STUDYID   = rep("${escapeRString(study.protocolNumber)}", ${n}),\n`;
+    code += `  DOMAIN    = rep("${domain.toUpperCase()}", ${n}),\n`;
+    code += `  USUBJID   = c(${usubjids}),\n`;
+    code += `  VISIT     = c(${visitsVec}),\n`;
+    code += `  VISITNUM  = as.integer(c(${visitNums})),\n`;
+    code += `  DTC_INIT  = as.Date(c(${dtcs})),\n`;
   } else {
+    const fallbackSubjids =
+      discoveredSubjects.length > 0
+        ? [1, 2, 3]
+            .map(
+              (i) =>
+                `"${escapeRString(
+                  discoveredSubjects[(i - 1) % discoveredSubjects.length]!
+                )}"`
+            )
+            .join(", ")
+        : `"101-1001", "101-1002", "101-1003"`;
+    const paddedVisits = [1, 2, 3].map(
+      (i) => visitNames[(i - 1) % visitNames.length]!
+    );
+    const paddedNums = [1, 2, 3].map((i) => ((i - 1) % visitNames.length) + 1);
     code += `  STUDYID   = rep("${escapeRString(study.protocolNumber)}", 3),\n`;
     code += `  DOMAIN    = rep("${domain.toUpperCase()}", 3),\n`;
-    code += `  USUBJID   = c("101-1001", "101-1002", "101-1003"),\n`;
-    code += `  VISIT     = c(${visitNames.slice(0, 3).join(", ")}),\n`;
-    code += `  VISITNUM  = c(1, 2, 3),\n`;
+    code += `  USUBJID   = c(${fallbackSubjids}),\n`;
+    code += `  VISIT     = c(${paddedVisits.join(", ")}),\n`;
+    code += `  VISITNUM  = c(${paddedNums.join(", ")}),\n`;
     code += `  DTC_INIT  = as.Date(c("2026-03-01", "2026-03-02", "2026-03-03")),\n`;
   }
 
   if (expandedFields.length > 0) {
     code += `\n  # Form Specific CDASH Fields\n`;
     expandedFields.forEach((item, fIdx) => {
-      const colCode = !includeSample
-        ? "character(0)"
-        : useLiveSimulation
-          ? getRLiveColumnCode(item, liveRows, context)
-          : item.field.dataType === "multi_select" ||
-              item.field.dataType === "checkbox"
-            ? getRSubVarSampleCode(item.optionCode, 3)
-            : getRSampleColumnCode(item.field, context, 3);
+      const colCode =
+        !includeSample || useStrictEmpty
+          ? "character(0)"
+          : useCapturedRows
+            ? getRLiveColumnCode(item, liveRows, context)
+            : item.field.dataType === "multi_select" ||
+                item.field.dataType === "checkbox"
+              ? getRSubVarSampleCode(item.optionCode, 3)
+              : getRSampleColumnCode(item.field, context, 3);
       const isLast = fIdx === expandedFields.length - 1;
       code += `  ${item.varName.padEnd(10)} = ${colCode}${isLast ? "" : ",\n"}`;
     });

@@ -358,7 +358,7 @@ exec "$@"
     expect(rcBuild).toContain("run: bash scripts/vercel-shaped-build.sh");
     expect(rcBuild).toContain("127.0.0.1:59999");
     expect(rcBuild).toContain("npm run analyze:bundle -- --strict");
-    for (const name of ["rc-build", "rc-browser"]) {
+    for (const name of ["rc-build", "rc-browser", "rc-browser-report"]) {
       expect(job(name), name).toMatch(
         /permissions:\s*\n\s*contents: read\s*\n/
       );
@@ -367,7 +367,14 @@ exec "$@"
       );
     }
     expect(job("rc-browser")).toContain("playwright test --project=chromium");
+    expect(job("rc-browser-report")).toContain("report-playwright-flaky.js");
+    expect(job("rc-browser-report")).toContain(
+      "generate-accessibility-report.js"
+    );
     expect(job("train")).toContain("needs.rc-browser.result == 'success'");
+    expect(job("train")).toContain(
+      "needs.rc-browser-report.result == 'success'"
+    );
     const secrets = [...train.matchAll(/secrets\.(\w+)/g)].map((m) => m[1]);
     expect(new Set(secrets)).toEqual(new Set(["VERCEL_DEPLOY_HOOK_MAIN"]));
 

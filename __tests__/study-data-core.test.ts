@@ -659,16 +659,36 @@ describe("study-data-core.yml (#2603)", () => {
 
   // #3090: lib/clinical-standards holds the profile, USDM schema and CT both
   // exports build on, so a change there must run CORE on the PR and on main.
-  it("runs on every module the validated exports are built from", () => {
-    for (const paths of [pushPaths(), scopePaths()]) {
+  it("runs on every module the validated exports are built from (0 omitted transitive imports)", async () => {
+    const { buildStudyDataCoreInputs, matchesCiGlob } =
+      await import("../scripts/generate-ci-inputs");
+    const derived = buildStudyDataCoreInputs(process.cwd());
+    const push = pushPaths();
+    const scope = scopePaths();
+    const scopeRegex = new RegExp(
+      /grep -qE '(\^\(.*\))'/.exec(workflow)?.[1] ?? "(?!)"
+    );
+
+    for (const paths of [push, scope]) {
       for (const dir of [
         "lib/study-data",
         "lib/crf",
         "lib/clinical-standards",
+        "lib/randomization",
+        "lib/utils",
       ]) {
         expect(paths).toContain(`${dir}/**`);
       }
     }
+
+    const omittedFromPush = derived.transitiveModules.filter(
+      (mod) => !push.some((glob) => matchesCiGlob(mod, glob))
+    );
+    const omittedFromScope = derived.transitiveModules.filter(
+      (mod) => !scopeRegex.test(mod)
+    );
+    expect(omittedFromPush).toEqual([]);
+    expect(omittedFromScope).toEqual([]);
   });
 
   // The ruleset requires this check (ADR 0039, amendment 2026-11-02). A
@@ -732,11 +752,15 @@ describe("study-data-core.yml (#2603)", () => {
     expect(workflow).toContain("name: study-data-core-reports");
   });
 
-  it("freezes every Python package it installs", () => {
+  it("freezes every Python package it installs and syncs scripts/requirements.txt for Dependabot", () => {
     const constraints = read("scripts/study-data-core-constraints.txt")
+      .split("\n")
+      .filter((line) => line.trim() !== "" && !line.startsWith("#"));
+    const requirements = read("scripts/requirements.txt")
       .split("\n")
       .filter((line) => line.trim() !== "" && !line.startsWith("#"));
     expect(constraints.length).toBeGreaterThan(0);
     for (const line of constraints) expect(line).toMatch(/^[\w.-]+==[\w.]+$/);
+    expect(requirements).toEqual(constraints);
   });
 });

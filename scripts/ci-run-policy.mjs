@@ -150,70 +150,60 @@ const STRYKER_INPUTS = [
 ];
 
 /**
- * Files whose change requires running the live npm vulnerability audit on a PR.
- * Unrelated PRs still run license and secret-history checks; full lockfile
- * vulnerability auditing always runs on push to `main` and daily in
- * `scheduled-security-audit.yml`.
+ * Reads `config/ci-inputs.generated.json` outside `--merge-gate` (`merge-gate`
+ * uses a single-file sparse checkout of `scripts/ci-run-policy.mjs` and reads
+ * only `MERGE_GATE_JOBS`).
  */
-export const SECURITY_AUDIT_INPUTS = Object.freeze([
-  "package.json",
-  "package-lock.json",
-  "SECURITY.md",
-  "config/security-audit-ignore.json",
-  "config/security-audit-ignore.schema.json",
-  "config/license-policy.json",
-  "config/license-policy.schema.json",
-  "infra/docker/postgres/Dockerfile",
-  "scripts/security-audit.ts",
-  "scripts/overrides-audit.ts",
-  "scripts/license-audit.ts",
-  "scripts/deps-fix.ts",
-  "scripts/triage-security-issue.ts",
-  "scripts/ci-run-policy.mjs",
-  "scripts/study-data-core-constraints.txt",
-  ".github/dependabot.yml",
-  ".github/workflows/ci.yml",
-  ".github/workflows/scheduled-security-audit.yml",
-  ".github/workflows/overrides-audit.yml",
-  ".github/workflows/study-data-core.yml",
-  ".github/workflows/neon-backup.yml",
-]);
+function loadCiInputsManifest() {
+  if (process.argv.includes("--merge-gate")) {
+    return null;
+  }
+  const manifestUrl = new URL(
+    "../config/ci-inputs.generated.json",
+    import.meta.url
+  );
+  if (!fs.existsSync(manifestUrl)) {
+    throw new Error(
+      "Missing config/ci-inputs.generated.json; regenerate with `npm run doctor:fix`."
+    );
+  }
+  return JSON.parse(fs.readFileSync(manifestUrl, "utf8"));
+}
+
+const CI_INPUTS_MANIFEST = loadCiInputsManifest();
+
+/**
+ * Files whose change requires running the live npm vulnerability audit on a PR.
+ * Derived in `config/ci-inputs.generated.json` from static policy files and the
+ * transitive import graph of the audit scripts; empty under `--merge-gate`.
+ */
+export const SECURITY_AUDIT_INPUTS = Object.freeze(
+  CI_INPUTS_MANIFEST ? [...CI_INPUTS_MANIFEST.securityAudit.inputs] : []
+);
 
 /**
  * Arcade games by the display name their device specs' `describe` titles
- * carry ("Laser Loon on a tablet"), with the paths that belong to each
- * (#2517). `device-gate` greps the iPad and phone projects for the names a
- * PR touches, so a new `*-phone.spec.ts` is picked up by naming its game the
- * same way.
+ * carry ("Laser Loon on a tablet"), with the generated path regex for each
+ * (#2517).
  */
-export const ARCADE_DEVICE_GAMES = Object.freeze([
-  ["Retro Labyrinth", /retro-?labyrinth|RetroLabyrinth|^lib\/dungeon\//i],
-  ["Working With Duck", /working-?with-?duck/i],
-  ["Quasi-Perfect Puzzler", /quasi-?perfect|quasi-puzzler/i],
-  ["Protocol Drift", /protocol-?drift/i],
-  ["Meme Vault", /meme-vault|^lib\/meme-/i],
-  ["Study Director", /study-?director/i],
-  ["Laser Loon", /laser-?loon/i],
-  ["Clinical Trial Chaos", /clinical-?(trial-)?chaos/i],
-  ["Patty's Drive-Thru", /patty-?drive-?thru/i],
-  ["Trial & Error", /trial-and-error/i],
-  ["For Better or Bulk", /for-?better-?or-?bulk/i],
-  ["Monkey C Mayhem", /garmin-?watch|^lib\/garmin[-/]/i],
-]);
+export const ARCADE_DEVICE_GAMES = Object.freeze(
+  CI_INPUTS_MANIFEST
+    ? CI_INPUTS_MANIFEST.arcadeDevice.games.map((game) =>
+        Object.freeze([game.name, new RegExp(game.pattern, game.flags)])
+      )
+    : []
+);
 
-/** `describe` titles of the shared device kit specs. */
-const ARCADE_KIT_TITLES = Object.freeze([
-  "Tablet arcade kit",
-  "Mobile arcade kit",
-]);
-
-/**
- * Paths shared by every game's cabinet: a change here runs the kit specs.
- * This policy file is one of them, so a change to the selection runs the
- * step it feeds at least once before it merges.
- */
-const ARCADE_SHARED_PATHS =
-  /^(components\/arcade\/|lib\/arcade\/|lib\/haptics\.ts$|app\/arcade\/(layout\.tsx|arcade\.css)$|playwright\.config\.ts$|scripts\/ci-run-policy\.mjs$|__tests__\/e2e\/(mobile-harness\.ts|tablet-kit\.spec\.ts|phone-kit\.spec\.ts)$)/;
+const ARCADE_SUITE_RULES = Object.freeze(
+  CI_INPUTS_MANIFEST
+    ? CI_INPUTS_MANIFEST.arcadeDevice.suiteRules.map((rule) =>
+        Object.freeze({
+          grepTitles: Object.freeze([...rule.grepTitles]),
+          regex: new RegExp(rule.pattern, rule.flags),
+        })
+      )
+    : []
+);
 
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -234,8 +224,8 @@ const UNIT_TEST_PATH = /^__tests__\/(?!e2e\/)/;
 const DOCS_PATH = /^docs\//;
 
 /**
- * The Playwright `--grep` pattern for the arcade device specs a change set
- * touches. Empty when it touches no arcade code; `.` (everything) when the
+ * The Playwright `--grep` pattern for the device specs a change set touches.
+ * Empty when it touches no device-covered code; `.` (everything) when the
  * change set is unknown, so the filter fails safe.
  *
  * @param {string[] | null | undefined} files
@@ -247,11 +237,16 @@ export function arcadeDeviceGrep(files) {
     (file) => !UNIT_TEST_PATH.test(file) && !DOCS_PATH.test(file)
   );
   const titles = [];
-  if (relevant.some((file) => ARCADE_SHARED_PATHS.test(file))) {
-    titles.push(...ARCADE_KIT_TITLES);
+  const addTitle = (title) => {
+    if (!titles.includes(title)) titles.push(title);
+  };
+  for (const rule of ARCADE_SUITE_RULES) {
+    if (relevant.some((file) => rule.regex.test(file))) {
+      for (const title of rule.grepTitles) addTitle(title);
+    }
   }
   for (const [name, paths] of ARCADE_DEVICE_GAMES) {
-    if (relevant.some((file) => paths.test(file))) titles.push(name);
+    if (relevant.some((file) => paths.test(file))) addTitle(name);
   }
   return titles.map(escapeRegExp).join("|");
 }

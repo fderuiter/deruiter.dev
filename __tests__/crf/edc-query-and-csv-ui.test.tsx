@@ -426,7 +426,7 @@ describe("LiveEdcSimulator role-based query lifecycle & CSV/ODM UI controls", ()
       { mimeType: "text/x-r" }
     );
     const sasLangBtn = Array.from(container.querySelectorAll("button")).find(
-      (b) => b.textContent?.trim() === "SAS (CARDS;)"
+      (b) => b.textContent?.trim() === "SAS (CARDS4;)"
     );
     await act(async () => {
       sasLangBtn?.click();
@@ -519,6 +519,56 @@ describe("LiveEdcSimulator role-based query lifecycle & CSV/ODM UI controls", ()
       await new Promise((r) => setTimeout(r, 10));
     });
 
+    // Upload stages into EdcImportReviewModal before mutating state
+    expect(liveSimState?.availableSubjects ?? []).not.toContain("009-999");
+    const roleSelect = container.querySelector(
+      "#edc-import-reviewer-role"
+    ) as HTMLSelectElement;
+    expect(roleSelect).not.toBeNull();
+    await act(async () => {
+      const roleSetter = Object.getOwnPropertyDescriptor(
+        HTMLSelectElement.prototype,
+        "value"
+      )?.set;
+      roleSetter?.call(roleSelect, "Principal Investigator");
+      roleSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const unlockCheckbox = container.querySelector(
+      "#edc-import-confirm-unlock"
+    ) as HTMLInputElement | null;
+    if (unlockCheckbox) {
+      await act(async () => {
+        unlockCheckbox.click();
+      });
+    }
+    const justificationInput = container.querySelector(
+      "#edc-import-justification"
+    ) as HTMLTextAreaElement;
+    expect(justificationInput).not.toBeNull();
+    await act(async () => {
+      const textSetter = Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value"
+      )?.set;
+      textSetter?.call(
+        justificationInput,
+        "Approved external ODM ClinicalData transfer"
+      );
+      justificationInput.dispatchEvent(new Event("input", { bubbles: true }));
+      justificationInput.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const commitImportBtn = Array.from(
+      container.querySelectorAll("button")
+    ).find(
+      (b) =>
+        b.textContent?.includes("Commit Staged Import") ||
+        b.textContent?.includes("Revoke Lock & Commit Import")
+    );
+    expect(commitImportBtn?.disabled).toBe(false);
+    await act(async () => {
+      commitImportBtn?.click();
+    });
+
     expect(liveSimState?.availableSubjects).toContain("009-999");
 
     // Now render ExportImportModal and verify RFC 4180 CSV export and import controls
@@ -594,6 +644,35 @@ describe("LiveEdcSimulator role-based query lifecycle & CSV/ODM UI controls", ()
     await act(async () => {
       modalCsvInput.dispatchEvent(new Event("change", { bubbles: true }));
       await new Promise((r) => setTimeout(r, 10));
+    });
+
+    expect(modalUpdatedSim).toBeUndefined();
+    const modalJustification = container.querySelector(
+      "#edc-import-justification"
+    ) as HTMLTextAreaElement;
+    expect(modalJustification).not.toBeNull();
+    await act(async () => {
+      const textSetter = Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value"
+      )?.set;
+      textSetter?.call(
+        modalJustification,
+        "Staged discrepancy query CSV reconciliation"
+      );
+      modalJustification.dispatchEvent(new Event("input", { bubbles: true }));
+      modalJustification.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const modalCommitBtn = Array.from(
+      container.querySelectorAll("button")
+    ).find(
+      (b) =>
+        b.textContent?.includes("Commit Staged Import") ||
+        b.textContent?.includes("Revoke Lock & Commit Import")
+    );
+    expect(modalCommitBtn?.disabled).toBe(false);
+    await act(async () => {
+      modalCommitBtn?.click();
     });
 
     expect(modalUpdatedSim?.queries?.[0]).toMatchObject({

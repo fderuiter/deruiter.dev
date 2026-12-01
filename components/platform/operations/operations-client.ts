@@ -9,6 +9,7 @@ import type {
   OperationsDashboard,
   OperationsScope,
 } from "@/lib/clinical-platform";
+import { createPlatformWorkerClient } from "../worker-rpc-client";
 import type { OperationsRequest, OperationsResponse } from "./protocol";
 
 /** Asynchronous handle to the dashboard engine. */
@@ -19,77 +20,37 @@ interface OperationsClient {
   dispose(): void;
 }
 
-interface Waiter {
-  resolve(value: OperationsDashboard): void;
-  reject(error: Error): void;
-}
-
-function createWorker(): Worker | null {
-  if (typeof Worker === "undefined") return null;
-  try {
-    return new Worker(new URL("./operations.worker.ts", import.meta.url));
-  } catch {
-    return null;
-  }
-}
-
 /** Creates the client. Nothing loads until the first request. */
 export function createOperationsClient(): OperationsClient {
-  let worker: Worker | null = null;
   let inThread: Promise<{
     handle(request: OperationsRequest): Promise<OperationsDashboard>;
   }> | null = null;
-  let nextId = 1;
-  const pending = new Map<number, Waiter>();
-
-  const rejectAll = (error: Error) => {
-    for (const waiter of pending.values()) waiter.reject(error);
-    pending.clear();
-  };
-
-  const ensureWorker = (): Worker | null => {
-    if (worker) return worker;
-    worker = createWorker();
-    if (!worker) return null;
-    worker.onmessage = (message: MessageEvent<OperationsResponse>) => {
-      const waiter = pending.get(message.data.id);
-      if (!waiter) return;
-      pending.delete(message.data.id);
-      if (message.data.ok) waiter.resolve(message.data.result);
-      else waiter.reject(new Error(message.data.error));
-    };
-    worker.onerror = (event) => {
-      event.preventDefault();
-      rejectAll(new Error(event.message || "The dashboard worker failed."));
-      worker?.terminate();
-      worker = null;
-    };
-    return worker;
-  };
+  const rpc = createPlatformWorkerClient<
+    OperationsRequest,
+    OperationsResponse,
+    OperationsDashboard
+  >({
+    createWorker: () =>
+      new Worker(new URL("./operations.worker.ts", import.meta.url)),
+    runInThread(request) {
+      inThread ??= import("./operations-session").then((module) =>
+        module.createOperationsSession()
+      );
+      return inThread.then((session) => session.handle(request));
+    },
+    readValue: (response) => response.result,
+    workerErrorMessage: "The dashboard worker failed.",
+    closedErrorMessage: "The dashboard was closed.",
+  });
 
   return {
     dashboard(scope) {
-      const request: OperationsRequest = {
-        id: nextId++,
+      return rpc.request((id) => ({
+        id,
         type: "dashboard",
         scope,
-      };
-      const target = ensureWorker();
-      if (!target) {
-        inThread ??= import("./operations-session").then((module) =>
-          module.createOperationsSession()
-        );
-        return inThread.then((session) => session.handle(request));
-      }
-      return new Promise<OperationsDashboard>((resolve, reject) => {
-        pending.set(request.id, { resolve, reject });
-        target.postMessage(request);
-      });
+      }));
     },
-    dispose() {
-      worker?.terminate();
-      worker = null;
-      rejectAll(new Error("The dashboard was closed."));
-    },
+    dispose: rpc.dispose,
   };
 }

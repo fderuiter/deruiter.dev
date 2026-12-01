@@ -14,6 +14,11 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import axe from "axe-core";
 import { OperationsDashboard } from "@/components/platform/operations/OperationsDashboard";
+import { createOperationsClient } from "@/components/platform/operations/operations-client";
+import type {
+  OperationsRequest,
+  OperationsResponse,
+} from "@/components/platform/operations/protocol";
 import {
   OperationsView,
   operationsHash,
@@ -72,6 +77,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
 });
 
@@ -444,5 +450,81 @@ describe("OperationsDashboard (#2630)", () => {
     expect(screen.getByRole("tab", { selected: true }).textContent).toBe(
       "Data management"
     );
+  });
+});
+
+describe("createOperationsClient (#2630)", () => {
+  class FakeWorker {
+    static last: FakeWorker | null = null;
+    onmessage: ((message: MessageEvent<OperationsResponse>) => void) | null =
+      null;
+    onerror: ((event: ErrorEvent) => void) | null = null;
+    posted: OperationsRequest[] = [];
+    terminated = false;
+    constructor(readonly url: URL) {
+      FakeWorker.last = this;
+    }
+    postMessage(message: OperationsRequest) {
+      this.posted.push(message);
+    }
+    terminate() {
+      this.terminated = true;
+    }
+  }
+
+  it("asks the worker, never the main thread, where Workers exist", async () => {
+    vi.stubGlobal("Worker", FakeWorker);
+    const client = createOperationsClient();
+    const scope: OperationsScope = { study: "DEMO-302" };
+    const answer = client.dashboard(scope);
+    const worker = FakeWorker.last!;
+    expect(String(worker.url)).toMatch(/operations\.worker\.ts/);
+    expect(worker.posted).toEqual([{ id: 1, type: "dashboard", scope }]);
+    const result = at(scope);
+    worker.onmessage!({
+      data: { id: 1, ok: true, result },
+    } as MessageEvent<OperationsResponse>);
+    await expect(answer).resolves.toBe(result);
+    client.dispose();
+    expect(worker.terminated).toBe(true);
+  });
+
+  it("runs on the main thread only where Workers are missing", async () => {
+    vi.stubGlobal("Worker", undefined);
+    const client = createOperationsClient();
+    const scope: OperationsScope = { study: "DEV-401" };
+    await expect(client.dashboard(scope)).resolves.toEqual(at(scope));
+    client.dispose();
+  });
+
+  it("rejects what the worker could not answer, and every request when closed", async () => {
+    vi.stubGlobal("Worker", FakeWorker);
+    const client = createOperationsClient();
+    const answer = client.dashboard({});
+    FakeWorker.last!.onmessage!({
+      data: { id: 1, ok: false, error: "no warehouse" },
+    } as MessageEvent<OperationsResponse>);
+    await expect(answer).rejects.toThrow("no warehouse");
+    const pending = client.dashboard({});
+    client.dispose();
+    await expect(pending).rejects.toThrow("The dashboard was closed.");
+  });
+
+  it("rejects every request when the worker fails, and starts a new one next time", async () => {
+    vi.stubGlobal("Worker", FakeWorker);
+    const client = createOperationsClient();
+    const answer = client.dashboard({});
+    const first = FakeWorker.last!;
+    const event = new ErrorEvent("error", {
+      message: "",
+      cancelable: true,
+    });
+    first.onerror!(event);
+    expect(event.defaultPrevented).toBe(true);
+    await expect(answer).rejects.toThrow("The dashboard worker failed.");
+    expect(first.terminated).toBe(true);
+    void client.dashboard({}).catch(() => {});
+    expect(FakeWorker.last).not.toBe(first);
+    client.dispose();
   });
 });

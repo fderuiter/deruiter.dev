@@ -18,14 +18,6 @@ export const ANNOUNCE_DISCOVERY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 /** A pending subscriber is re-sent a confirmation at most this often. */
 export const CONFIRMATION_RESEND_INTERVAL_MS = 60 * 60 * 1000;
 
-/** Outcome of following a confirmation or unsubscribe link. */
-export type NewsletterTokenOutcome =
-  | "confirmed"
-  | "already_confirmed"
-  | "unsubscribed"
-  | "already_unsubscribed"
-  | "invalid";
-
 /** Counts reported by one dispatch phase run. */
 export interface NewsletterDispatchCounts extends Record<string, number> {
   openDispatches: number;
@@ -50,36 +42,6 @@ export type NewsletterDispatchErrorCode = z.infer<
 export type NewsletterDispatchResult = ServiceResult<
   NewsletterDispatchCounts,
   NewsletterDispatchErrorCode
->;
-
-export interface NullQueueDeliveriesAuditOptions {
-  page?: number;
-  pageSize?: number;
-}
-
-export interface NullQueueDeliveriesAudit {
-  totalNullQueue: number;
-  page: number;
-  pageSize: number;
-  intentionalSkips: Array<{
-    deliveryId: string;
-    dispatchId: string;
-    subscriberId: string;
-    suppressionReason?: string;
-  }>;
-  orphanedClaims: Array<{
-    deliveryId: string;
-    dispatchId: string;
-    subscriberId: string;
-  }>;
-}
-
-export const AuditNullQueueErrorCode = z.enum(["AUDIT_FAILED"]);
-export type AuditNullQueueErrorCode = z.infer<typeof AuditNullQueueErrorCode>;
-
-export type NullQueueAuditResult = ServiceResult<
-  NullQueueDeliveriesAudit,
-  AuditNullQueueErrorCode
 >;
 
 export function generateNewsletterToken(): string {

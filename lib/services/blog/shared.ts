@@ -30,43 +30,12 @@ export interface PersistedBlogPostRecord {
   updated_at: Date;
 }
 
-export interface BlogPostReactionSubmissionInput {
-  blogPostSlug: string;
-  reactionType: string;
-}
-
 export interface BufferedBlogReactionEvent {
   id: string;
   blogPostSlug: string;
   reactionType: string;
   connectionHash: string;
   createdAt: string;
-}
-
-export interface CreateBlogDraftInput {
-  title: string;
-  slug: string;
-  dek: string;
-  body: string;
-  pillar: ContentPillar;
-  tags: string;
-  hero_image_url: string | null;
-}
-
-export interface UpdateBlogDraftInput {
-  title?: string;
-  slug?: string;
-  dek?: string;
-  body?: string;
-  pillar?: ContentPillar;
-  tags?: string[];
-  heroImageUrl?: string | null;
-  published?: boolean;
-}
-
-export interface BlogDraftPagination {
-  page: number;
-  pageSize: number;
 }
 
 export const BlogPostDateErrorCode = z.enum(["INVALID_DATE_CONTRACT"]);

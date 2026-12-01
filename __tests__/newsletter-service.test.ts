@@ -434,7 +434,6 @@ vi.mock("@/lib/db", () => {
 
 import { resolveBaseUrl } from "@/lib/domain";
 import {
-  AuditNullQueueDeliveriesHandler,
   ConfirmSubscriberHandler,
   DispatchNewsletterAnnouncementsHandler,
   EnqueueEmailHandler,
@@ -1049,82 +1048,6 @@ describe("Newsletter Vertical Slices (#841)", () => {
 
         expect(db.queue[0].status).toBe("FAILED");
         expect(db.queue[0].lastError).toBe("Recipient unsubscribed");
-      });
-    });
-
-    describe("AuditNullQueueDeliveriesHandler (#3801 Step 3)", () => {
-      it("distinguishes intentional skips from orphaned claims without mutating database", async () => {
-        publishPost("p1");
-        const dsp = db.dispatches[0] ?? { id: "dsp_1" };
-
-        const subSkipped = confirmed("suppressed@example.com", new Date(0));
-        const subOrphan = confirmed("orphan@example.com", new Date(0));
-        const subLinked = confirmed("linked@example.com", new Date(0));
-
-        db.suppressed.add("suppressed@example.com");
-
-        db.deliveries.push({
-          id: "dlv_skip",
-          dispatchId: dsp.id,
-          subscriberId: subSkipped.id,
-          queueId: null,
-        });
-
-        db.deliveries.push({
-          id: "dlv_orphan",
-          dispatchId: dsp.id,
-          subscriberId: subOrphan.id,
-          queueId: null,
-        });
-
-        db.deliveries.push({
-          id: "dlv_linked",
-          dispatchId: dsp.id,
-          subscriberId: subLinked.id,
-          queueId: "q_1",
-        });
-
-        const audit = await new AuditNullQueueDeliveriesHandler().execute();
-
-        expect(audit.success).toBe(true);
-        if (audit.success) {
-          expect(audit.data.totalNullQueue).toBe(2);
-          expect(audit.data.page).toBe(1);
-          expect(audit.data.pageSize).toBe(100);
-          expect(audit.data.intentionalSkips).toHaveLength(1);
-          expect(audit.data.intentionalSkips[0]).toEqual({
-            deliveryId: "dlv_skip",
-            dispatchId: dsp.id,
-            subscriberId: subSkipped.id,
-            suppressionReason: "BOUNCE",
-          });
-          expect(audit.data.orphanedClaims).toHaveLength(1);
-          expect(audit.data.orphanedClaims[0]).toEqual({
-            deliveryId: "dlv_orphan",
-            dispatchId: dsp.id,
-            subscriberId: subOrphan.id,
-          });
-        }
-
-        const pagedAudit = await new AuditNullQueueDeliveriesHandler().execute({
-          page: 2,
-          pageSize: 1,
-        });
-        expect(pagedAudit.success).toBe(true);
-        if (pagedAudit.success) {
-          expect(pagedAudit.data.totalNullQueue).toBe(2);
-          expect(pagedAudit.data.page).toBe(2);
-          expect(pagedAudit.data.pageSize).toBe(1);
-          expect(
-            pagedAudit.data.intentionalSkips.length +
-              pagedAudit.data.orphanedClaims.length
-          ).toBe(1);
-        }
-
-        expect(db.deliveries).toHaveLength(3);
-        expect(
-          db.deliveries.find((d) => d.id === "dlv_orphan")?.queueId
-        ).toBeNull();
       });
     });
   });

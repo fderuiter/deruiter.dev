@@ -12,10 +12,6 @@ export type RequestOrHeaders =
   | null
   | undefined;
 
-export interface PrivacyHashResult {
-  hash: string;
-}
-
 /**
  * Safely extracts header value from request objects, Headers, or plain header maps.
  */

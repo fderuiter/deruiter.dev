@@ -53,11 +53,6 @@ export type TelemetryRetentionResult = ServiceResult<
   TelemetryMaintenanceErrorCode
 >;
 
-export interface TelemetryEventInput {
-  projectSlug: string;
-  eventType: string;
-}
-
 /** A telemetry event as it is held in, and read back from, the Redis buffer. */
 export interface BufferedTelemetryEvent {
   id: string;

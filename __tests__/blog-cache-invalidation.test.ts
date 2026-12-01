@@ -15,7 +15,7 @@ import {
   parseBlogPostDates,
   toValidBlogPosts,
   compareBlogPostsNewestFirst,
-  type CreateBlogDraftInput,
+  type CreateDraftBlogPostInput,
 } from "@/lib/services";
 
 const BlogPostService = {
@@ -23,7 +23,7 @@ const BlogPostService = {
     const res = await new EvictBlogCacheHandler().execute({ slug });
     return res.success ? res.data.evicted : false;
   },
-  async createDraftBlogPost(input: CreateBlogDraftInput) {
+  async createDraftBlogPost(input: CreateDraftBlogPostInput) {
     return new CreateDraftBlogPostHandler().execute(input);
   },
   async getBlogPostBySlug(slug: string) {

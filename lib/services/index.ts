@@ -6,12 +6,8 @@
 // Shared Service Envelope & Browser-Safe Interactive Slices
 export * from "./client";
 
-// Privacy Helpers (Runtime-Agnostic Re-export) & Vertical Slices
+// Privacy Helpers (Runtime-Agnostic Re-export)
 export * from "@/lib/privacy";
-export * from "./privacy/extract-client-ip/spec";
-export * from "./privacy/extract-client-ip/handler";
-export * from "./privacy/hash-connection/spec";
-export * from "./privacy/hash-connection/handler";
 
 // Telemetry Vertical Slices
 export * from "./telemetry/shared";
@@ -65,8 +61,6 @@ export * from "./newsletter/queue-post-announcement/spec";
 export * from "./newsletter/queue-post-announcement/handler";
 export * from "./newsletter/dispatch-due/spec";
 export * from "./newsletter/dispatch-due/handler";
-export * from "./newsletter/audit-null-queue-deliveries/spec";
-export * from "./newsletter/audit-null-queue-deliveries/handler";
 
 // Case Study Vertical Slices
 export * from "./case-study/shared";
@@ -88,8 +82,6 @@ export * from "./case-study/submit-case-study-reaction/spec";
 export * from "./case-study/submit-case-study-reaction/handler";
 export * from "./case-study/flush-case-study-reactions/spec";
 export * from "./case-study/flush-case-study-reactions/handler";
-export * from "./case-study/get-case-study-feedback/spec";
-export * from "./case-study/get-case-study-feedback/handler";
 export * from "./case-study/submit-case-study-feedback/spec";
 export * from "./case-study/submit-case-study-feedback/handler";
 
@@ -126,8 +118,6 @@ export * from "./blog/flush-blog-reactions/handler";
 
 // Project Image & Media Asset Vertical Slices
 export * from "./project-image/shared";
-export * from "./project-image/validate-project-image/spec";
-export * from "./project-image/validate-project-image/handler";
 export * from "./project-image/get-media-asset/spec";
 export * from "./project-image/get-media-asset/handler";
 export * from "./project-image/upload-project-image/spec";

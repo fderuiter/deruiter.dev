@@ -12,27 +12,6 @@ import type { ServiceResult } from "@/lib/services/service-result";
 
 export type { CaseStudyData };
 
-export interface CaseStudySubmissionInput {
-  title: string;
-  slug: string;
-  primary_language: string;
-  editorial_content: string;
-  architectural_narrative: string;
-  tags: string;
-  github_url?: string | null;
-}
-
-export interface FeedbackSubmissionInput {
-  caseStudySlug: string;
-  takeaways: string[];
-  comments: string;
-}
-
-export interface ReactionSubmissionInput {
-  caseStudySlug: string;
-  reactionType: string;
-}
-
 export interface BufferedReactionEvent {
   id: string;
   caseStudySlug: string;

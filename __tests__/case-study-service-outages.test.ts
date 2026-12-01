@@ -138,12 +138,6 @@ async function load(mode: EnvMode = "default", allowFallback = false) {
         connectionHash,
       });
     },
-    async getFeedback(slug: string, connectionHash: string) {
-      return new service.GetCaseStudyFeedbackHandler().execute({
-        slug,
-        connectionHash,
-      });
-    },
     async submitFeedback(
       input: {
         caseStudySlug: string;
@@ -1063,46 +1057,6 @@ describe("submitReaction with Redis up but degraded", () => {
 });
 
 describe("feedback with Neon up/down", () => {
-  it("returns stored feedback and whether this visitor submitted", async () => {
-    const { CaseStudyService } = await load();
-    m.prisma.caseStudyFeedback.findMany.mockResolvedValueOnce([
-      {
-        id: "f1",
-        takeaways: '["a"]',
-        comments: "c",
-        createdAt: "t",
-        connectionHash: "me",
-      },
-      {
-        id: "f2",
-        takeaways: "",
-        comments: "d",
-        createdAt: "t",
-        connectionHash: "other",
-      },
-    ]);
-
-    const result = await CaseStudyService.getFeedback("s", "me");
-
-    expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.hasSubmitted).toBe(true);
-      expect(result.data.feedback.map((f) => f.takeaways)).toEqual([["a"], []]);
-    }
-  });
-
-  it("an empty feedback list is a normal result", async () => {
-    const { CaseStudyService } = await load();
-    m.prisma.caseStudyFeedback.findMany.mockResolvedValueOnce([]);
-
-    const result = await CaseStudyService.getFeedback("s", "me");
-
-    expect(result).toMatchObject({
-      success: true,
-      data: { hasSubmitted: false, totalFeedback: 0 },
-    });
-  });
-
   it("rate-limits a second submission within the hour", async () => {
     const { CaseStudyService } = await load();
     m.prisma.caseStudyFeedback.findFirst.mockResolvedValueOnce({ id: "x" });
@@ -1208,23 +1162,13 @@ describe("feedback with Neon up/down", () => {
     const { CaseStudyService } = await load("production-runtime");
     const err = neonDown();
     m.prisma.caseStudyFeedback.findFirst.mockRejectedValue(err);
-    m.prisma.caseStudyFeedback.findMany.mockRejectedValue(err);
 
     const first = await CaseStudyService.submitFeedback(
       { caseStudySlug: "mem", takeaways: ["t"], comments: "c" },
       "me"
     );
-    const read = await CaseStudyService.getFeedback("mem", "me");
 
     expect(first).toMatchObject({
-      success: false,
-      error: {
-        code: "STORAGE_UNAVAILABLE",
-        recoverable: true,
-        details: err,
-      },
-    });
-    expect(read).toMatchObject({
       success: false,
       error: {
         code: "STORAGE_UNAVAILABLE",

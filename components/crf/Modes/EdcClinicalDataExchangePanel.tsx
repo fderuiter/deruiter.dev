@@ -8,6 +8,7 @@ import {
   StudyProtocol,
 } from "@/lib/crf/types";
 import {
+  countSimulationRepeatMetrics,
   detectClinicalCsvKind,
   exportSimulationAuditsCsv,
   exportSimulationQueriesCsv,
@@ -53,6 +54,10 @@ export const EdcClinicalDataExchangePanel: React.FC<
   const auditLog = currentSimSnapshot.auditLog ?? [];
   const signatures = currentSimSnapshot.signatures ?? [];
   const queries = currentSimSnapshot.queries ?? [];
+  const repeatMetrics = React.useMemo(
+    () => countSimulationRepeatMetrics(study, currentSimSnapshot),
+    [study, currentSimSnapshot]
+  );
 
   const handleExportClinicalData = () => {
     setExchangeError(null);
@@ -259,6 +264,28 @@ export const EdcClinicalDataExchangePanel: React.FC<
             </div>
             <div className="font-bold studio-fg-amber">
               {queries.length} queries
+            </div>
+          </div>
+          <div className="p-2 rounded-lg studio-surface-subtle border studio-border-default min-w-0">
+            <div className="text-[10px] studio-fg-muted truncate">
+              FormRepeatKey
+            </div>
+            <div
+              data-testid="exchange-form-repeat-count"
+              className="font-bold studio-fg-cyan"
+            >
+              {repeatMetrics.formRepeatRowCount} log rows
+            </div>
+          </div>
+          <div className="p-2 rounded-lg studio-surface-subtle border studio-border-default min-w-0">
+            <div className="text-[10px] studio-fg-muted truncate">
+              ItemGroupRepeatKey
+            </div>
+            <div
+              data-testid="exchange-itemgroup-repeat-count"
+              className="font-bold studio-fg-cyan"
+            >
+              {repeatMetrics.itemGroupRepeatRowCount} group rows
             </div>
           </div>
         </div>

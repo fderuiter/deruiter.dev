@@ -270,4 +270,28 @@ describe("NeuroRecon hash-derived startup state (#1451)", () => {
     act(() => root?.unmount());
     host.remove();
   });
+
+  it("opens #scenario=topological_handle (Case 04) directly without Case 01 diagnostics or synthetic switch commands", async () => {
+    const { SCENARIO_LIST } = await import("@/lib/neuro");
+    expect(SCENARIO_LIST).toContain("topological_handle");
+
+    setHash("scenario=topological_handle");
+    const { container } = render(<NeuroReconClient />);
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("heading", {
+          level: 2,
+          name: /Case 04: Cortical Bridge Topological Handle/i,
+        })
+      ).not.toBeNull()
+    );
+
+    const terminalText = container.textContent ?? "";
+    expect(terminalText).toContain(
+      "Case 04: Cortical Bridge Topological Handle"
+    );
+    expect(terminalText).not.toContain("Case 01: Dura Over-Inclusion");
+    expect(terminalText).not.toContain("switch-scenario");
+  });
 });

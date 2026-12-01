@@ -34,6 +34,13 @@ import {
   type FieldConditionalState,
   type FormConditionalState,
 } from "./conditional-logic";
+import {
+  DEFAULT_REPEAT_KEY,
+  buildSimulationCellKey,
+  normalizeRepeatKey,
+  sortRepeatKeys,
+  splitSimulationCellKeyRepeat,
+} from "./repeat-keys";
 
 /**
  * Identifies which synthetic record a value belongs to. Keeping subject and
@@ -57,7 +64,60 @@ export const DEFAULT_TEST_SCOPE: FormTestScope = {
  * legible to the same tooling.
  */
 export function buildScopedKey(scope: FormTestScope, fieldId: string): string {
-  return `${scope.subjectId}_${scope.visitId}_${fieldId}`;
+  return buildSimulationCellKey(scope.subjectId, scope.visitId, fieldId);
+}
+
+/**
+ * Builds the storage key for one repeating_table column cell at a given
+ * `ItemGroupRepeatKey` row index within a test scope. Row `"1"` shares the
+ * single-instance key format, while rows `"2"` and above carry the encoded
+ * repeat tuple.
+ */
+export function buildScopedTableCellKey(
+  scope: FormTestScope,
+  columnFieldId: string,
+  rowRepeatKey: string = DEFAULT_REPEAT_KEY
+): string {
+  return buildSimulationCellKey(
+    scope.subjectId,
+    scope.visitId,
+    columnFieldId,
+    DEFAULT_REPEAT_KEY,
+    rowRepeatKey
+  );
+}
+
+/**
+ * Lists the active `ItemGroupRepeatKey` row identifiers populated or allocated
+ * for a `repeating_table` field inside one test scope. Always returns at least
+ * `["1"]` so an empty table still renders an initial entry row.
+ */
+export function listScopedTableRowKeys(
+  values: ConditionalFieldValues,
+  scope: FormTestScope,
+  tableField: CRFField,
+  explicitRowKeys?: readonly string[]
+): string[] {
+  const cols = tableField.repeatingColumns || [];
+  const colIds = new Set(cols.map((c) => c.id));
+  const rowKeys = new Set<string>(
+    (explicitRowKeys || []).map((rk) => normalizeRepeatKey(rk))
+  );
+  rowKeys.add(DEFAULT_REPEAT_KEY);
+
+  const legacyPrefix = `${scope.subjectId}_${scope.visitId}_`;
+
+  for (const [rawKey, rawVal] of Object.entries(values)) {
+    if (rawVal === undefined) continue;
+    const split = splitSimulationCellKeyRepeat(rawKey);
+    if (!split.legacyCompositeKey.startsWith(legacyPrefix)) continue;
+    const tail = split.legacyCompositeKey.slice(legacyPrefix.length);
+    if (colIds.has(tail)) {
+      rowKeys.add(split.itemGroupRepeatKey);
+    }
+  }
+
+  return sortRepeatKeys(rowKeys);
 }
 
 /** Returns every field on a form, flattened across its sections. */
@@ -182,6 +242,24 @@ export function fillSampleValues(
   const next: ConditionalFieldValues = { ...currentValues };
 
   flattenFormFields(form).forEach((field, index) => {
+    if (
+      field.dataType === "repeating_table" &&
+      field.repeatingColumns &&
+      field.repeatingColumns.length > 0
+    ) {
+      ["1", "2"].forEach((rowKey, rowIdx) => {
+        field.repeatingColumns?.forEach((col, colIdx) => {
+          const colSample = buildSampleValue(
+            col,
+            index + rowIdx + colIdx,
+            codelists
+          );
+          if (colSample === null) return;
+          next[buildScopedTableCellKey(scope, col.id, rowKey)] = colSample;
+        });
+      });
+      return;
+    }
     const sample = buildSampleValue(field, index, codelists);
     if (sample === null) return;
     next[buildScopedKey(scope, field.id)] = sample;
@@ -202,8 +280,26 @@ export function resetScopeValues(
   scope: FormTestScope = DEFAULT_TEST_SCOPE
 ): ConditionalFieldValues {
   const next: ConditionalFieldValues = { ...currentValues };
+  const tableColumnIds = new Set<string>();
   for (const field of flattenFormFields(form)) {
     delete next[buildScopedKey(scope, field.id)];
+    for (const col of field.repeatingColumns || []) {
+      tableColumnIds.add(col.id);
+      delete next[buildScopedKey(scope, col.id)];
+    }
+  }
+  if (tableColumnIds.size > 0) {
+    const legacyPrefix = `${scope.subjectId}_${scope.visitId}_`;
+    for (const rawKey of Object.keys(next)) {
+      const split = splitSimulationCellKeyRepeat(rawKey);
+      if (
+        split.hasExplicitRepeatToken &&
+        split.legacyCompositeKey.startsWith(legacyPrefix) &&
+        tableColumnIds.has(split.legacyCompositeKey.slice(legacyPrefix.length))
+      ) {
+        delete next[rawKey];
+      }
+    }
   }
   return next;
 }
@@ -219,6 +315,32 @@ export function projectScopedValues(
 ): ConditionalFieldValues {
   const projected: ConditionalFieldValues = {};
   for (const field of flattenFormFields(form)) {
+    if (
+      field.dataType === "repeating_table" &&
+      field.repeatingColumns &&
+      field.repeatingColumns.length > 0
+    ) {
+      const rowKeys = listScopedTableRowKeys(values, scope, field);
+      let populatedCells = 0;
+      for (const col of field.repeatingColumns) {
+        const row1Val = values[buildScopedTableCellKey(scope, col.id, "1")];
+        projected[col.id] = row1Val;
+        projected[col.variableName] = row1Val;
+        for (const rk of rowKeys) {
+          const cellVal = values[buildScopedTableCellKey(scope, col.id, rk)];
+          if (cellVal !== undefined && cellVal !== null && cellVal !== "") {
+            populatedCells += 1;
+          }
+        }
+      }
+      const tableSummary =
+        populatedCells > 0
+          ? `${populatedCells} cell(s)`
+          : values[buildScopedKey(scope, field.id)];
+      projected[field.id] = tableSummary;
+      projected[field.variableName] = tableSummary;
+      continue;
+    }
     const value = values[buildScopedKey(scope, field.id)];
     projected[field.id] = value;
     projected[field.variableName] = value;
@@ -384,4 +506,50 @@ export function getScopedValue(
   fieldId: string
 ): string | number | boolean | null | undefined {
   return values[buildScopedKey(scope, fieldId)];
+}
+
+/**
+ * Sets one `repeating_table` column cell within a scope at a given row key,
+ * returning a new value map.
+ */
+export function setScopedTableValue(
+  values: ConditionalFieldValues,
+  scope: FormTestScope,
+  columnFieldId: string,
+  rowRepeatKey: string,
+  value: string | number | boolean | null
+): ConditionalFieldValues {
+  return {
+    ...values,
+    [buildScopedTableCellKey(scope, columnFieldId, rowRepeatKey)]: value,
+  };
+}
+
+/**
+ * Reads one `repeating_table` column cell within a scope at a given row key.
+ */
+export function getScopedTableValue(
+  values: ConditionalFieldValues,
+  scope: FormTestScope,
+  columnFieldId: string,
+  rowRepeatKey: string
+): string | number | boolean | null | undefined {
+  return values[buildScopedTableCellKey(scope, columnFieldId, rowRepeatKey)];
+}
+
+/**
+ * Removes all column cell values for one `ItemGroupRepeatKey` row of a
+ * `repeating_table` field within a scope.
+ */
+export function removeScopedTableRow(
+  values: ConditionalFieldValues,
+  scope: FormTestScope,
+  tableField: CRFField,
+  rowRepeatKey: string
+): ConditionalFieldValues {
+  const next: ConditionalFieldValues = { ...values };
+  for (const col of tableField.repeatingColumns || []) {
+    delete next[buildScopedTableCellKey(scope, col.id, rowRepeatKey)];
+  }
+  return next;
 }

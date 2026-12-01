@@ -18,6 +18,7 @@ import {
   EdcSimulationState,
   EdcUserRole,
   ElectronicSignature,
+  RepeatKeyInput,
   StudyProtocol,
   SubjectFormStatus,
 } from "../types";
@@ -33,6 +34,18 @@ import {
 } from "./edc-query-lifecycle";
 import { evaluateFormula, evaluateRule } from "./expression-evaluator";
 import { isCdiscNullFlavor, validatePrecisionDate } from "./precision-date";
+import {
+  DEFAULT_REPEAT_KEY,
+  allocateNextRepeatKey,
+  buildRepeatScopeKey,
+  buildSimulationCellKey,
+  buildStudyFieldDirectory,
+  collectFormFieldIds,
+  isCellRepeatInstanceRetired,
+  listActiveRepeatKeys,
+  normalizeRepeatKey,
+  splitSimulationCellKeyRepeat,
+} from "./repeat-keys";
 import { discoverSimulationSubjects } from "./simulation-records";
 
 /**
@@ -113,11 +126,14 @@ export function stampEdcSimulationAction(
   switch (action.type) {
     case "ENROLL_SUBJECT":
     case "REPLACE_SIMULATION_STATE":
+    case "SELECT_REPEAT_INSTANCE":
       return action;
     case "SEED_SIMULATION":
     case "UPDATE_FIELD_VALUE":
     case "TOGGLE_SDV":
     case "SAVE_FORM":
+    case "ADD_REPEAT_INSTANCE":
+    case "RETIRE_REPEAT_INSTANCE":
     case "LOCK_FORM":
     case "UNLOCK_FORM":
       return {
@@ -288,29 +304,114 @@ export function getEdcRolePermissions(
 }
 
 /**
- * Builds the lookup map of field IDs, variable names, and cross-visit keys for a subject and visit.
+ * Collects all top-level fields and nested `repeatingColumns` defined on `form`.
+ */
+function flattenAllFormFields(form: CRFForm): CRFField[] {
+  const result: CRFField[] = [];
+  for (const section of form.sections || []) {
+    for (const field of section.fields || []) {
+      result.push(field);
+      if (Array.isArray(field.repeatingColumns)) {
+        for (const col of field.repeatingColumns) {
+          if (col) result.push(col);
+        }
+      }
+    }
+  }
+  return result;
+}
+
+/**
+ * Builds the lookup map of field IDs, variable names, and cross-visit keys for a subject, visit,
+ * and optional `(formRepeatKey, itemGroupRepeatKey)` instance.
  */
 export function buildSubjectFieldValues(
   form: CRFForm | undefined,
   subjectId: string,
   visitId: string,
-  formValues: Record<string, string | number | boolean | null>
+  formValues: Record<string, string | number | boolean | null>,
+  formRepeatKey?: RepeatKeyInput,
+  itemGroupRepeatKey?: RepeatKeyInput
 ): Record<string, string | number | boolean | null | undefined> {
   const vals: Record<string, string | number | boolean | null | undefined> = {};
   if (!form) return vals;
 
-  for (const section of form.sections || []) {
-    for (const field of section.fields || []) {
-      const key = `${subjectId}_${visitId}_${field.id}`;
-      vals[field.id] = formValues[key];
-      vals[field.variableName] = formValues[key];
+  const frk = normalizeRepeatKey(formRepeatKey);
+  const igrk = normalizeRepeatKey(itemGroupRepeatKey);
+
+  const subjectPrefix = `${subjectId}_`;
+  for (const [rawKey, val] of Object.entries(formValues)) {
+    const split = splitSimulationCellKeyRepeat(rawKey);
+    if (!split.legacyCompositeKey.startsWith(subjectPrefix)) continue;
+    const suffix = split.legacyCompositeKey.slice(subjectPrefix.length);
+    if (
+      split.formRepeatKey === DEFAULT_REPEAT_KEY &&
+      split.itemGroupRepeatKey === DEFAULT_REPEAT_KEY
+    ) {
+      vals[suffix] = val;
     }
   }
 
-  const subjectPrefix = `${subjectId}_`;
-  for (const [key, val] of Object.entries(formValues)) {
-    if (key.startsWith(subjectPrefix)) {
-      vals[key.slice(subjectPrefix.length)] = val;
+  if (frk !== DEFAULT_REPEAT_KEY || igrk !== DEFAULT_REPEAT_KEY) {
+    for (const [rawKey, val] of Object.entries(formValues)) {
+      const split = splitSimulationCellKeyRepeat(rawKey);
+      if (!split.legacyCompositeKey.startsWith(subjectPrefix)) continue;
+      if (split.formRepeatKey !== frk) continue;
+      const suffix = split.legacyCompositeKey.slice(subjectPrefix.length);
+      if (split.itemGroupRepeatKey === DEFAULT_REPEAT_KEY) {
+        vals[suffix] = val;
+      }
+    }
+    if (igrk !== DEFAULT_REPEAT_KEY) {
+      for (const [rawKey, val] of Object.entries(formValues)) {
+        const split = splitSimulationCellKeyRepeat(rawKey);
+        if (!split.legacyCompositeKey.startsWith(subjectPrefix)) continue;
+        if (split.formRepeatKey === frk && split.itemGroupRepeatKey === igrk) {
+          vals[split.legacyCompositeKey.slice(subjectPrefix.length)] = val;
+        }
+      }
+    }
+  }
+
+  for (const section of form.sections || []) {
+    for (const field of section.fields || []) {
+      const exactKey = buildSimulationCellKey(
+        subjectId,
+        visitId,
+        field.id,
+        frk,
+        igrk
+      );
+      const fallbackKey = buildSimulationCellKey(
+        subjectId,
+        visitId,
+        field.id,
+        frk,
+        DEFAULT_REPEAT_KEY
+      );
+      const resolved =
+        formValues[exactKey] !== undefined
+          ? formValues[exactKey]
+          : !section.isRepeating && igrk !== DEFAULT_REPEAT_KEY
+            ? formValues[fallbackKey]
+            : undefined;
+      vals[field.id] = resolved;
+      vals[field.variableName] = resolved;
+
+      if (Array.isArray(field.repeatingColumns)) {
+        for (const col of field.repeatingColumns) {
+          if (!col) continue;
+          const colKey = buildSimulationCellKey(
+            subjectId,
+            visitId,
+            col.id,
+            frk,
+            igrk
+          );
+          vals[col.id] = formValues[colKey];
+          vals[col.variableName] = formValues[colKey];
+        }
+      }
     }
   }
 
@@ -318,41 +419,99 @@ export function buildSubjectFieldValues(
 }
 
 /**
- * Evaluates all `calculated` fields on `form` for `(subjectId, visitId)` and returns
- * an updated `formValues` map containing deterministic derived values (such as rounded `BMI`).
+ * Evaluates all `calculated` fields on `form` for `(subjectId, visitId)` across active repeat instances
+ * and returns an updated `formValues` map containing deterministic derived values (such as rounded `BMI`).
  */
 export function evaluateDerivedFormValues(
   form: CRFForm | undefined,
   subjectId: string,
   visitId: string,
-  formValues: Record<string, string | number | boolean | null>
+  formValues: Record<string, string | number | boolean | null>,
+  formRepeatKey?: RepeatKeyInput,
+  itemGroupRepeatKey?: RepeatKeyInput
 ): Record<string, string | number | boolean | null> {
   if (!form) return { ...formValues };
 
-  const fields = (form.sections || []).flatMap((s) => s.fields || []);
-  const calculatedFields = fields.filter(
-    (f) => f.dataType === "calculated" && Boolean(f.calculationFormula)
-  );
-  if (calculatedFields.length === 0) {
+  const allFields = flattenAllFormFields(form);
+  const calculatedTargets: Array<{
+    field: CRFField;
+    isRepeatingItemGroup: boolean;
+  }> = [];
+  for (const section of form.sections || []) {
+    for (const field of section.fields || []) {
+      if (
+        field.dataType === "calculated" &&
+        Boolean(field.calculationFormula)
+      ) {
+        calculatedTargets.push({
+          field,
+          isRepeatingItemGroup: Boolean(section.isRepeating),
+        });
+      }
+      for (const col of field.repeatingColumns || []) {
+        if (col?.dataType === "calculated" && Boolean(col.calculationFormula)) {
+          calculatedTargets.push({
+            field: col,
+            isRepeatingItemGroup: true,
+          });
+        }
+      }
+    }
+  }
+
+  if (calculatedTargets.length === 0) {
     return { ...formValues };
   }
 
+  const formFieldIds = collectFormFieldIds(form);
+  const subjectVisitPrefix = `${subjectId}_${visitId}_`;
+  const targetFrk = normalizeRepeatKey(formRepeatKey);
+  const targetIgrk = normalizeRepeatKey(itemGroupRepeatKey);
+
+  const repeatTuples = new Map<string, { frk: string; igrk: string }>();
+  repeatTuples.set(`${targetFrk}::${targetIgrk}`, {
+    frk: targetFrk,
+    igrk: targetIgrk,
+  });
+
+  for (const rawKey of Object.keys(formValues)) {
+    const split = splitSimulationCellKeyRepeat(rawKey);
+    if (!split.legacyCompositeKey.startsWith(subjectVisitPrefix)) continue;
+    const fieldId = split.legacyCompositeKey.slice(subjectVisitPrefix.length);
+    if (!formFieldIds.has(fieldId)) continue;
+    repeatTuples.set(`${split.formRepeatKey}::${split.itemGroupRepeatKey}`, {
+      frk: split.formRepeatKey,
+      igrk: split.itemGroupRepeatKey,
+    });
+  }
+
   const nextFormValues = { ...formValues };
-  for (const field of calculatedFields) {
-    if (!field.calculationFormula) continue;
-    const subjectVals = buildSubjectFieldValues(
-      form,
-      subjectId,
-      visitId,
-      nextFormValues
-    );
-    const calculatedVal = evaluateFormula(
-      field.calculationFormula,
-      subjectVals,
-      fields
-    );
-    const key = `${subjectId}_${visitId}_${field.id}`;
-    nextFormValues[key] = calculatedVal;
+  for (const { frk, igrk } of repeatTuples.values()) {
+    for (const { field, isRepeatingItemGroup } of calculatedTargets) {
+      if (!field.calculationFormula) continue;
+      if (!isRepeatingItemGroup && igrk !== DEFAULT_REPEAT_KEY) continue;
+      const subjectVals = buildSubjectFieldValues(
+        form,
+        subjectId,
+        visitId,
+        nextFormValues,
+        frk,
+        igrk
+      );
+      const calculatedVal = evaluateFormula(
+        field.calculationFormula,
+        subjectVals,
+        allFields
+      );
+      const key = buildSimulationCellKey(
+        subjectId,
+        visitId,
+        field.id,
+        frk,
+        isRepeatingItemGroup ? igrk : DEFAULT_REPEAT_KEY
+      );
+      nextFormValues[key] = calculatedVal;
+    }
   }
 
   return nextFormValues;
@@ -383,6 +542,18 @@ export function seedEdcSimulationState(
       queries: [...(existingState.queries || [])],
       auditLog: [...(existingState.auditLog || [])],
       signatures: [...(existingState.signatures || [])],
+      ...(existingState.repeatInstances &&
+      Object.keys(existingState.repeatInstances).length > 0
+        ? { repeatInstances: cloneDeep(existingState.repeatInstances) }
+        : {}),
+      ...(existingState.activeRepeatKeys &&
+      Object.keys(existingState.activeRepeatKeys).length > 0
+        ? { activeRepeatKeys: { ...existingState.activeRepeatKeys } }
+        : {}),
+      ...(existingState.retiredRepeatKeys &&
+      Object.keys(existingState.retiredRepeatKeys).length > 0
+        ? { retiredRepeatKeys: cloneDeep(existingState.retiredRepeatKeys) }
+        : {}),
     };
   }
 
@@ -468,7 +639,11 @@ export function validateEdcFormSubmission(
   subjectId: string,
   visitId: string,
   formValues: Record<string, string | number | boolean | null>,
-  timestamp: string
+  timestamp: string,
+  repeatContext?: {
+    formRepeatKey?: RepeatKeyInput;
+    itemGroupRepeatKey?: RepeatKeyInput;
+  }
 ): EdcFormValidationResult {
   if (!form) {
     return {
@@ -480,18 +655,25 @@ export function validateEdcFormSubmission(
     };
   }
 
+  const frk = normalizeRepeatKey(repeatContext?.formRepeatKey);
+  const igrk = normalizeRepeatKey(repeatContext?.itemGroupRepeatKey);
+
   const effectiveValues = evaluateDerivedFormValues(
     form,
     subjectId,
     visitId,
-    formValues
+    formValues,
+    frk,
+    igrk
   );
-  const fields = (form.sections || []).flatMap((s) => s.fields || []);
+  const fields = flattenAllFormFields(form);
   const subjectVals = buildSubjectFieldValues(
     form,
     subjectId,
     visitId,
-    effectiveValues
+    effectiveValues,
+    frk,
+    igrk
   );
   const conditionalState = resolveFormConditionalState(
     fields,
@@ -505,14 +687,34 @@ export function validateEdcFormSubmission(
   const autoQueries: string[] = [];
   const queriesToRaise: EDCQuery[] = [];
 
-  for (const field of fields) {
+  const checkSingleField = (
+    field: CRFField,
+    cellIgrk: string,
+    overrideRequired?: boolean
+  ) => {
     const fieldState = conditionalState.fields[field.id];
-    if (fieldState && !fieldState.visible) continue;
+    if (fieldState && !fieldState.visible) return;
 
-    const key = `${subjectId}_${visitId}_${field.id}`;
+    const key = buildSimulationCellKey(
+      subjectId,
+      visitId,
+      field.id,
+      frk,
+      cellIgrk
+    );
     const val = effectiveValues[key];
     const hasNullFlavor = isCdiscNullFlavor(val);
     const isEmpty = val === null || val === undefined || val === "";
+    const repeatSuffix =
+      frk === DEFAULT_REPEAT_KEY && cellIgrk === DEFAULT_REPEAT_KEY
+        ? ""
+        : `|rk:${frk}:${cellIgrk}`;
+    const queryRepeatMeta = {
+      ...(frk !== DEFAULT_REPEAT_KEY ? { formRepeatKey: frk } : {}),
+      ...(cellIgrk !== DEFAULT_REPEAT_KEY
+        ? { itemGroupRepeatKey: cellIgrk }
+        : {}),
+    };
 
     // Enforce Hard Stop against disallowed CDISC null flavors when allowNullFlavor is not enabled
     if (hasNullFlavor && field.allowNullFlavor !== true) {
@@ -520,10 +722,11 @@ export function validateEdcFormSubmission(
       errors[field.id] =
         `Null flavor '${code}' is not permitted for '${field.variableName}' (Hard Stop).`;
       hardStops.push(field.variableName);
-      continue;
+      return;
     }
 
-    const isRuleRequired = fieldState?.required ?? field.required;
+    const isRuleRequired =
+      overrideRequired ?? fieldState?.required ?? field.required;
     const isHardStop =
       field.requirementTier === "hard_stop" ||
       (!field.requirementTier && isRuleRequired);
@@ -539,7 +742,7 @@ export function validateEdcFormSubmission(
         queriesToRaise.push({
           id: deterministicSimId(
             "qry_",
-            `auto_missing|${form.id}|${subjectId}|${visitId}|${field.id}|${timestamp}`
+            `auto_missing|${form.id}|${subjectId}|${visitId}|${field.id}${repeatSuffix}|${timestamp}`
           ),
           fieldId: field.id,
           fieldName: field.variableName,
@@ -547,6 +750,7 @@ export function validateEdcFormSubmission(
           formId: form.id,
           visitId,
           subjectId,
+          ...queryRepeatMeta,
           status: "Open",
           severity: "warning",
           message: `Auto-Query: Required clinical variable '${field.variableName}' (${field.label}) is missing upon form submission.`,
@@ -580,7 +784,7 @@ export function validateEdcFormSubmission(
           queriesToRaise.push({
             id: deterministicSimId(
               "qry_",
-              `auto_range|${form.id}|${subjectId}|${visitId}|${field.id}|${String(val)}|${timestamp}`
+              `auto_range|${form.id}|${subjectId}|${visitId}|${field.id}${repeatSuffix}|${String(val)}|${timestamp}`
             ),
             fieldId: field.id,
             fieldName: field.variableName,
@@ -588,6 +792,7 @@ export function validateEdcFormSubmission(
             formId: form.id,
             visitId,
             subjectId,
+            ...queryRepeatMeta,
             status: "Open",
             severity: "warning",
             message: `Range check: ${rangeMsg} Please confirm or correct.`,
@@ -619,6 +824,20 @@ export function validateEdcFormSubmission(
         hardStops.push(field.variableName);
       }
     }
+  };
+
+  for (const section of form.sections || []) {
+    const sectionIgrk = section.isRepeating ? igrk : DEFAULT_REPEAT_KEY;
+    for (const field of section.fields || []) {
+      if (field.dataType === "repeating_table") {
+        for (const col of field.repeatingColumns || []) {
+          if (!col) continue;
+          checkSingleField(col, igrk);
+        }
+        continue;
+      }
+      checkSingleField(field, sectionIgrk);
+    }
   }
 
   void study;
@@ -644,9 +863,6 @@ export function getSubjectFormStatus(
 ): SubjectFormStatus {
   const sigStatus = getFormSignatureStatus(state, subjectId, visitId, formId);
   const formDef = (study.forms || []).find((f) => f.id === formId);
-  const formFields = formDef
-    ? (formDef.sections || []).flatMap((s) => s.fields || [])
-    : [];
   const formValues = formDef
     ? evaluateDerivedFormValues(
         formDef,
@@ -658,31 +874,114 @@ export function getSubjectFormStatus(
   const sdvMap = state?.sdvMap || {};
 
   let hasValues = false;
+  let expectedSdvTotal = 0;
   let sdvCount = 0;
-  for (const f of formFields) {
-    const vKey = `${subjectId}_${visitId}_${f.id}`;
-    if (
-      f.dataType !== "calculated" &&
-      formValues[vKey] !== undefined &&
-      formValues[vKey] !== null &&
-      formValues[vKey] !== ""
-    ) {
-      hasValues = true;
-    }
-    if (sdvMap[vKey]?.verified) {
-      sdvCount++;
+
+  if (formDef) {
+    const activeFormKeys = listActiveRepeatKeys(study, state, {
+      scope: "form",
+      subjectId,
+      visitId,
+      formId,
+    });
+
+    for (const frk of activeFormKeys) {
+      for (const section of formDef.sections || []) {
+        const activeSecKeys = section.isRepeating
+          ? listActiveRepeatKeys(study, state, {
+              scope: "section",
+              subjectId,
+              visitId,
+              formId,
+              formRepeatKey: frk,
+              sectionId: section.id,
+            })
+          : [DEFAULT_REPEAT_KEY];
+
+        for (const f of section.fields || []) {
+          if (f.dataType === "repeating_table") {
+            const activeTableKeys = listActiveRepeatKeys(study, state, {
+              scope: "table",
+              subjectId,
+              visitId,
+              formId,
+              formRepeatKey: frk,
+              tableFieldId: f.id,
+            });
+            for (const tKey of activeTableKeys) {
+              for (const col of f.repeatingColumns || []) {
+                if (!col) continue;
+                expectedSdvTotal++;
+                const cKey = buildSimulationCellKey(
+                  subjectId,
+                  visitId,
+                  col.id,
+                  frk,
+                  tKey
+                );
+                if (
+                  col.dataType !== "calculated" &&
+                  formValues[cKey] !== undefined &&
+                  formValues[cKey] !== null &&
+                  formValues[cKey] !== ""
+                ) {
+                  hasValues = true;
+                }
+                if (sdvMap[cKey]?.verified) {
+                  sdvCount++;
+                }
+              }
+            }
+            continue;
+          }
+
+          for (const igrk of activeSecKeys) {
+            expectedSdvTotal++;
+            const vKey = buildSimulationCellKey(
+              subjectId,
+              visitId,
+              f.id,
+              frk,
+              igrk
+            );
+            if (
+              f.dataType !== "calculated" &&
+              formValues[vKey] !== undefined &&
+              formValues[vKey] !== null &&
+              formValues[vKey] !== ""
+            ) {
+              hasValues = true;
+            }
+            if (sdvMap[vKey]?.verified) {
+              sdvCount++;
+            }
+          }
+        }
+      }
     }
   }
 
-  const openQueriesCount = (state?.queries || []).filter(
-    (q) =>
-      q.subjectId === subjectId &&
-      q.visitId === visitId &&
-      q.formId === formId &&
-      q.status === "Open"
-  ).length;
+  const openQueriesCount = (state?.queries || []).filter((q) => {
+    if (
+      q.subjectId !== subjectId ||
+      q.visitId !== visitId ||
+      q.formId !== formId ||
+      q.status !== "Open"
+    ) {
+      return false;
+    }
+    const qFrk = normalizeRepeatKey(q.formRepeatKey);
+    const qIgrk = normalizeRepeatKey(q.itemGroupRepeatKey);
+    return !isCellRepeatInstanceRetired(state, {
+      subjectId,
+      visitId,
+      formId,
+      formRepeatKey: qFrk,
+      itemGroupRepeatKey: qIgrk,
+    });
+  }).length;
 
-  const isSdvVerified = formFields.length > 0 && sdvCount >= formFields.length;
+  const isSdvVerified = expectedSdvTotal > 0 && sdvCount >= expectedSdvTotal;
 
   return {
     subjectId,
@@ -701,16 +1000,26 @@ function collectTriggeredRuleQueries(
   visitId: string,
   formValues: Record<string, string | number | boolean | null>,
   existingQueries: EDCQuery[],
-  timestamp: string
+  timestamp: string,
+  formRepeatKey?: RepeatKeyInput,
+  itemGroupRepeatKey?: RepeatKeyInput
 ): EDCQuery[] {
-  const fields = (form.sections || []).flatMap((s) => s.fields || []);
+  const frk = normalizeRepeatKey(formRepeatKey);
+  const igrk = normalizeRepeatKey(itemGroupRepeatKey);
+  const fields = flattenAllFormFields(form);
   const subjectVals = buildSubjectFieldValues(
     form,
     subjectId,
     visitId,
-    formValues
+    formValues,
+    frk,
+    igrk
   );
   const nextQueries = [...existingQueries];
+  const repeatSuffix =
+    frk === DEFAULT_REPEAT_KEY && igrk === DEFAULT_REPEAT_KEY
+      ? ""
+      : `|rk:${frk}:${igrk}`;
 
   for (const rule of form.rules || []) {
     if (rule.actionType !== "raise_query") continue;
@@ -721,6 +1030,8 @@ function collectTriggeredRuleQueries(
       (q) =>
         q.subjectId === subjectId &&
         q.visitId === visitId &&
+        normalizeRepeatKey(q.formRepeatKey) === frk &&
+        normalizeRepeatKey(q.itemGroupRepeatKey) === igrk &&
         q.ruleId === rule.id &&
         q.status !== "Cancelled"
     );
@@ -730,7 +1041,7 @@ function collectTriggeredRuleQueries(
     nextQueries.push({
       id: deterministicSimId(
         "qry_",
-        `rule|${nextQueries.length}|${form.id}|${subjectId}|${visitId}|${rule.id}|${timestamp}`
+        `rule|${nextQueries.length}|${form.id}|${subjectId}|${visitId}|${rule.id}${repeatSuffix}|${timestamp}`
       ),
       fieldId: rule.targetFieldId,
       fieldName: targetField?.variableName || "FIELD",
@@ -738,6 +1049,8 @@ function collectTriggeredRuleQueries(
       formId: form.id,
       visitId,
       subjectId,
+      ...(frk !== DEFAULT_REPEAT_KEY ? { formRepeatKey: frk } : {}),
+      ...(igrk !== DEFAULT_REPEAT_KEY ? { itemGroupRepeatKey: igrk } : {}),
       status: "Open",
       severity: rule.querySeverity || "warning",
       message: rule.queryMessage || `Edit check ${rule.name} failed.`,
@@ -784,11 +1097,26 @@ export function reduceEdcSimulationState(
         return base;
       }
 
-      const form = (study.forms || []).find((f) => f.id === action.formId);
-      const field = form?.sections
-        ?.flatMap((s) => s.fields || [])
-        .find((f) => f.id === action.fieldId);
-      const key = `${action.subjectId}_${action.visitId}_${action.fieldId}`;
+      const fieldDirectory = buildStudyFieldDirectory(study);
+      const dirEntry = fieldDirectory.get(action.fieldId);
+      const form =
+        (study.forms || []).find((f) => f.id === action.formId) ||
+        dirEntry?.form;
+      const field =
+        dirEntry?.field ||
+        form?.sections
+          ?.flatMap((s) => s.fields || [])
+          .find((f) => f.id === action.fieldId);
+
+      const frk = normalizeRepeatKey(action.formRepeatKey);
+      const igrk = normalizeRepeatKey(action.itemGroupRepeatKey);
+      const key = buildSimulationCellKey(
+        action.subjectId,
+        action.visitId,
+        action.fieldId,
+        frk,
+        igrk
+      );
       const previousValue = base.formValues?.[key] ?? null;
 
       if (previousValue === action.value) {
@@ -803,7 +1131,9 @@ export function reduceEdcSimulationState(
         {
           ...(base.formValues || {}),
           [key]: action.value,
-        }
+        },
+        frk,
+        igrk
       );
 
       const nextQueries = form
@@ -813,7 +1143,9 @@ export function reduceEdcSimulationState(
             action.visitId,
             updatedValues,
             base.queries || [],
-            ts
+            ts,
+            frk,
+            igrk
           )
         : [...(base.queries || [])];
 
@@ -827,10 +1159,15 @@ export function reduceEdcSimulationState(
           ? "Transcription correction against source chart"
           : "Initial Entry");
 
+      const repeatSuffix =
+        frk === DEFAULT_REPEAT_KEY && igrk === DEFAULT_REPEAT_KEY
+          ? ""
+          : `|rk:${frk}:${igrk}`;
+
       const auditEntry: AuditTrailEntry = {
         id: deterministicSimId(
           "aud_",
-          `${stateSequenceKey(base)}|FIELD_UPDATE|${action.subjectId}|${action.visitId}|${action.formId}|${action.fieldId}|${String(action.value)}|${ts}`
+          `${stateSequenceKey(base)}|FIELD_UPDATE|${action.subjectId}|${action.visitId}|${action.formId}|${action.fieldId}${repeatSuffix}|${String(action.value)}|${ts}`
         ),
         timestamp: ts,
         actionType: "FIELD_UPDATE",
@@ -838,6 +1175,8 @@ export function reduceEdcSimulationState(
         formId: action.formId,
         fieldId: action.fieldId,
         fieldName: field?.variableName || action.fieldId,
+        ...(frk !== DEFAULT_REPEAT_KEY ? { formRepeatKey: frk } : {}),
+        ...(igrk !== DEFAULT_REPEAT_KEY ? { itemGroupRepeatKey: igrk } : {}),
         previousValue,
         newValue: action.value,
         changedBy: permissions.actorLabel,
@@ -873,21 +1212,39 @@ export function reduceEdcSimulationState(
         return base;
       }
 
-      const form = (study.forms || []).find((f) => f.id === action.formId);
-      const field = form?.sections
-        ?.flatMap((s) => s.fields || [])
-        .find((f) => f.id === action.fieldId);
+      const fieldDirectory = buildStudyFieldDirectory(study);
+      const dirEntry = fieldDirectory.get(action.fieldId);
+      const form =
+        (study.forms || []).find((f) => f.id === action.formId) ||
+        dirEntry?.form;
+      const field =
+        dirEntry?.field ||
+        form?.sections
+          ?.flatMap((s) => s.fields || [])
+          .find((f) => f.id === action.fieldId);
       const fieldLabel =
         action.fieldName?.trim() || field?.variableName || action.fieldId;
-      const key = `${action.subjectId}_${action.visitId}_${action.fieldId}`;
+      const frk = normalizeRepeatKey(action.formRepeatKey);
+      const igrk = normalizeRepeatKey(action.itemGroupRepeatKey);
+      const key = buildSimulationCellKey(
+        action.subjectId,
+        action.visitId,
+        action.fieldId,
+        frk,
+        igrk
+      );
       const isAlreadyVerified = Boolean(base.sdvMap?.[key]?.verified);
       const newVerified = !isAlreadyVerified;
       const ts = action.timestamp;
+      const repeatSuffix =
+        frk === DEFAULT_REPEAT_KEY && igrk === DEFAULT_REPEAT_KEY
+          ? ""
+          : `|rk:${frk}:${igrk}`;
 
       const auditEntry: AuditTrailEntry = {
         id: deterministicSimId(
           "aud_",
-          `${stateSequenceKey(base)}|TOGGLE_SDV|${action.subjectId}|${action.visitId}|${action.formId}|${action.fieldId}|${newVerified}|${ts}`
+          `${stateSequenceKey(base)}|TOGGLE_SDV|${action.subjectId}|${action.visitId}|${action.formId}|${action.fieldId}${repeatSuffix}|${newVerified}|${ts}`
         ),
         timestamp: ts,
         actionType: newVerified ? "SDV_VERIFY" : "SDV_REVOKE",
@@ -895,6 +1252,8 @@ export function reduceEdcSimulationState(
         formId: action.formId,
         fieldId: action.fieldId,
         fieldName: fieldLabel,
+        ...(frk !== DEFAULT_REPEAT_KEY ? { formRepeatKey: frk } : {}),
+        ...(igrk !== DEFAULT_REPEAT_KEY ? { itemGroupRepeatKey: igrk } : {}),
         previousValue: isAlreadyVerified ? "SDV Verified" : "Unverified",
         newValue: newVerified ? "SDV Verified" : "Unverified",
         changedBy: permissions.actorLabel,
@@ -918,24 +1277,277 @@ export function reduceEdcSimulationState(
       };
     }
 
+    case "ADD_REPEAT_INSTANCE": {
+      const sigStatus = getFormSignatureStatus(
+        base,
+        action.subjectId,
+        action.visitId,
+        action.formId
+      );
+      const permissions = getEdcRolePermissions(action.role, {
+        isLocked: sigStatus.isLocked,
+      });
+      if (!permissions.canEditActiveForm) {
+        return base;
+      }
+
+      const form = (study.forms || []).find((f) => f.id === action.formId);
+      const query = {
+        scope: action.scope,
+        subjectId: action.subjectId,
+        visitId: action.visitId,
+        formId: action.formId,
+        formRepeatKey: action.formRepeatKey,
+        sectionId: action.sectionId,
+        tableFieldId: action.tableFieldId,
+      };
+      const activeKeys = listActiveRepeatKeys(study, base, query);
+
+      if (action.scope === "section" && action.sectionId) {
+        const sec = form?.sections?.find((s) => s.id === action.sectionId);
+        if (
+          sec?.repeatMax !== undefined &&
+          sec.repeatMax > 0 &&
+          activeKeys.length >= sec.repeatMax
+        ) {
+          return base;
+        }
+      }
+
+      const scopeKey = buildRepeatScopeKey(query);
+      const retiredList = base.retiredRepeatKeys?.[scopeKey] || [];
+      const nextKey =
+        action.repeatKey !== undefined
+          ? normalizeRepeatKey(action.repeatKey)
+          : allocateNextRepeatKey([...activeKeys, ...retiredList]);
+
+      if (retiredList.includes(nextKey)) {
+        return base;
+      }
+
+      const updatedList = Array.from(new Set([...activeKeys, nextKey]));
+      const ts = action.timestamp;
+      const frk =
+        action.scope === "form"
+          ? nextKey
+          : normalizeRepeatKey(action.formRepeatKey);
+      const igrk = action.scope === "form" ? DEFAULT_REPEAT_KEY : nextKey;
+      const targetLabel =
+        action.scope === "form"
+          ? form?.domain || action.formId
+          : action.scope === "section"
+            ? form?.sections?.find((s) => s.id === action.sectionId)?.title ||
+              action.sectionId ||
+              action.formId
+            : form?.sections
+                ?.flatMap((s) => s.fields || [])
+                .find((f) => f.id === action.tableFieldId)?.variableName ||
+              action.tableFieldId ||
+              action.formId;
+
+      const auditEntry: AuditTrailEntry = {
+        id: deterministicSimId(
+          "aud_",
+          `${stateSequenceKey(base)}|INSTANCE_ADD|${scopeKey}|${nextKey}|${ts}`
+        ),
+        timestamp: ts,
+        actionType: "INSTANCE_ADD",
+        targetId: action.tableFieldId || action.sectionId || action.formId,
+        targetType:
+          action.scope === "form"
+            ? "form"
+            : action.scope === "section"
+              ? "section"
+              : "field",
+        subjectId: action.subjectId,
+        formId: action.formId,
+        fieldId: action.tableFieldId || action.sectionId || action.formId,
+        fieldName: targetLabel,
+        ...(frk !== DEFAULT_REPEAT_KEY ? { formRepeatKey: frk } : {}),
+        ...(igrk !== DEFAULT_REPEAT_KEY ? { itemGroupRepeatKey: igrk } : {}),
+        previousValue: null,
+        newValue: nextKey,
+        changedBy: permissions.actorLabel,
+        userRole: action.role,
+        reasonForChange: `Added ${action.scope} repeat instance #${nextKey}`,
+      };
+
+      const subjects = base.availableSubjects || [];
+      const availableSubjects = subjects.includes(action.subjectId)
+        ? [...subjects]
+        : [...subjects, action.subjectId];
+
+      return {
+        ...base,
+        availableSubjects,
+        repeatInstances: {
+          ...(base.repeatInstances || {}),
+          [scopeKey]: updatedList,
+        },
+        activeRepeatKeys: {
+          ...(base.activeRepeatKeys || {}),
+          [scopeKey]: nextKey,
+        },
+        auditLog: [auditEntry, ...(base.auditLog || [])],
+      };
+    }
+
+    case "SELECT_REPEAT_INSTANCE": {
+      const query = {
+        scope: action.scope,
+        subjectId: action.subjectId,
+        visitId: action.visitId,
+        formId: action.formId,
+        formRepeatKey: action.formRepeatKey,
+        sectionId: action.sectionId,
+        tableFieldId: action.tableFieldId,
+      };
+      const scopeKey = buildRepeatScopeKey(query);
+      const targetKey = normalizeRepeatKey(action.repeatKey);
+      if ((base.retiredRepeatKeys?.[scopeKey] || []).includes(targetKey)) {
+        return base;
+      }
+      if (base.activeRepeatKeys?.[scopeKey] === targetKey) {
+        return base;
+      }
+
+      return {
+        ...base,
+        activeRepeatKeys: {
+          ...(base.activeRepeatKeys || {}),
+          [scopeKey]: targetKey,
+        },
+      };
+    }
+
+    case "RETIRE_REPEAT_INSTANCE": {
+      const sigStatus = getFormSignatureStatus(
+        base,
+        action.subjectId,
+        action.visitId,
+        action.formId
+      );
+      const permissions = getEdcRolePermissions(action.role, {
+        isLocked: sigStatus.isLocked,
+      });
+      if (!permissions.canEditActiveForm) {
+        return base;
+      }
+
+      const query = {
+        scope: action.scope,
+        subjectId: action.subjectId,
+        visitId: action.visitId,
+        formId: action.formId,
+        formRepeatKey: action.formRepeatKey,
+        sectionId: action.sectionId,
+        tableFieldId: action.tableFieldId,
+      };
+      const scopeKey = buildRepeatScopeKey(query);
+      const targetKey = normalizeRepeatKey(action.repeatKey);
+      const prevRetired = base.retiredRepeatKeys?.[scopeKey] || [];
+      if (prevRetired.includes(targetKey)) {
+        return base;
+      }
+
+      const nextRetiredMap = {
+        ...(base.retiredRepeatKeys || {}),
+        [scopeKey]: [...prevRetired, targetKey],
+      };
+      const interimState: EdcSimulationState = {
+        ...base,
+        retiredRepeatKeys: nextRetiredMap,
+      };
+      const remainingActive = listActiveRepeatKeys(study, interimState, query);
+      const nextActiveKey = remainingActive[0] || DEFAULT_REPEAT_KEY;
+
+      const form = (study.forms || []).find((f) => f.id === action.formId);
+      const frk =
+        action.scope === "form"
+          ? targetKey
+          : normalizeRepeatKey(action.formRepeatKey);
+      const igrk = action.scope === "form" ? DEFAULT_REPEAT_KEY : targetKey;
+      const targetLabel =
+        action.scope === "form"
+          ? form?.domain || action.formId
+          : action.scope === "section"
+            ? form?.sections?.find((s) => s.id === action.sectionId)?.title ||
+              action.sectionId ||
+              action.formId
+            : form?.sections
+                ?.flatMap((s) => s.fields || [])
+                .find((f) => f.id === action.tableFieldId)?.variableName ||
+              action.tableFieldId ||
+              action.formId;
+      const ts = action.timestamp;
+
+      const auditEntry: AuditTrailEntry = {
+        id: deterministicSimId(
+          "aud_",
+          `${stateSequenceKey(base)}|INSTANCE_RETIRE|${scopeKey}|${targetKey}|${ts}`
+        ),
+        timestamp: ts,
+        actionType: "INSTANCE_RETIRE",
+        targetId: action.tableFieldId || action.sectionId || action.formId,
+        targetType:
+          action.scope === "form"
+            ? "form"
+            : action.scope === "section"
+              ? "section"
+              : "field",
+        subjectId: action.subjectId,
+        formId: action.formId,
+        fieldId: action.tableFieldId || action.sectionId || action.formId,
+        fieldName: targetLabel,
+        ...(frk !== DEFAULT_REPEAT_KEY ? { formRepeatKey: frk } : {}),
+        ...(igrk !== DEFAULT_REPEAT_KEY ? { itemGroupRepeatKey: igrk } : {}),
+        previousValue: targetKey,
+        newValue: "Retired",
+        changedBy: permissions.actorLabel,
+        userRole: action.role,
+        reasonForChange:
+          action.reasonForChange?.trim() ||
+          `Retired ${action.scope} repeat instance #${targetKey}`,
+      };
+
+      return {
+        ...base,
+        repeatInstances: {
+          ...(base.repeatInstances || {}),
+          [scopeKey]: remainingActive,
+        },
+        activeRepeatKeys: {
+          ...(base.activeRepeatKeys || {}),
+          [scopeKey]: nextActiveKey,
+        },
+        retiredRepeatKeys: nextRetiredMap,
+        auditLog: [auditEntry, ...(base.auditLog || [])],
+      };
+    }
+
     case "SAVE_FORM": {
       const form = (study.forms || []).find((f) => f.id === action.formId);
       if (!form) return base;
       const ts = action.timestamp;
+      const frk = normalizeRepeatKey(action.formRepeatKey);
+      const igrk = normalizeRepeatKey(action.itemGroupRepeatKey);
       const validation = validateEdcFormSubmission(
         study,
         form,
         action.subjectId,
         action.visitId,
         base.formValues || {},
-        ts
+        ts,
+        { formRepeatKey: frk, itemGroupRepeatKey: igrk }
       );
 
       const updatedFormValues = evaluateDerivedFormValues(
         form,
         action.subjectId,
         action.visitId,
-        base.formValues || {}
+        base.formValues || {},
+        frk,
+        igrk
       );
 
       let nextQueries = [...(base.queries || [])];
@@ -943,10 +1555,13 @@ export function reduceEdcSimulationState(
         const existingKeys = new Set(
           nextQueries
             .filter((q) => q.status !== "Cancelled")
-            .map((q) => `${q.subjectId}_${q.visitId}_${q.fieldId}_${q.ruleId}`)
+            .map(
+              (q) =>
+                `${q.subjectId}_${q.visitId}_${normalizeRepeatKey(q.formRepeatKey)}_${normalizeRepeatKey(q.itemGroupRepeatKey)}_${q.fieldId}_${q.ruleId}`
+            )
         );
         for (const q of validation.queriesToRaise) {
-          const dedupKey = `${q.subjectId}_${q.visitId}_${q.fieldId}_${q.ruleId}`;
+          const dedupKey = `${q.subjectId}_${q.visitId}_${normalizeRepeatKey(q.formRepeatKey)}_${normalizeRepeatKey(q.itemGroupRepeatKey)}_${q.fieldId}_${q.ruleId}`;
           if (!existingKeys.has(dedupKey)) {
             existingKeys.add(dedupKey);
             nextQueries.push(q);
@@ -960,7 +1575,9 @@ export function reduceEdcSimulationState(
         action.visitId,
         updatedFormValues,
         nextQueries,
-        ts
+        ts,
+        frk,
+        igrk
       );
 
       return {
@@ -1128,7 +1745,13 @@ export function reduceEdcSimulationState(
         return base;
       }
       const seqKey = stateSequenceKey(base);
-      const seedBase = `${seqKey}|RAISE_QUERY|${action.input.subjectId}|${action.input.visitId}|${action.input.formId}|${action.input.fieldId}|${action.input.message}|${action.input.timestamp}`;
+      const qFrk = normalizeRepeatKey(action.input.formRepeatKey);
+      const qIgrk = normalizeRepeatKey(action.input.itemGroupRepeatKey);
+      const qRepeatSuffix =
+        qFrk === DEFAULT_REPEAT_KEY && qIgrk === DEFAULT_REPEAT_KEY
+          ? ""
+          : `|rk:${qFrk}:${qIgrk}`;
+      const seedBase = `${seqKey}|RAISE_QUERY|${action.input.subjectId}|${action.input.visitId}|${action.input.formId}|${action.input.fieldId}${qRepeatSuffix}|${action.input.message}|${action.input.timestamp}`;
       return raiseSimulationQuery(
         base,
         {

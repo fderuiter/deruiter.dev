@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   HistogramStats,
   QAAnomalyAlert,
@@ -12,6 +12,7 @@ import {
   IconActivity,
   IconAlertTriangle,
   IconChartBar,
+  IconChevronDown,
   IconCpu,
   IconDownload,
   IconMapPin,
@@ -23,6 +24,8 @@ interface ROIAnalyticsPanelProps {
   roiStats?: ROIRegionStats | null;
   qaAlerts?: QAAnomalyAlert[];
   scanDurationMs?: number;
+  collapsible?: boolean;
+  forceExpanded?: boolean;
   onJumpToCoord?: (coord: VoxelCoord) => void;
   onExportCsv?: () => void;
 }
@@ -32,10 +35,14 @@ export const ROIAnalyticsPanel: React.FC<ROIAnalyticsPanelProps> = ({
   roiStats,
   qaAlerts = [],
   scanDurationMs,
+  collapsible = false,
+  forceExpanded = false,
   onJumpToCoord,
   onExportCsv,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [isExpanded, setIsExpanded] = useState(!collapsible);
+  const showDetails = !collapsible || forceExpanded || isExpanded;
 
   // Render 256-bin histogram canvas
   useEffect(() => {
@@ -84,17 +91,46 @@ export const ROIAnalyticsPanel: React.FC<ROIAnalyticsPanelProps> = ({
   }, [histogram]);
 
   return (
-    <div className="bg-zinc-950 border border-zinc-800/80 rounded-2xl p-4 flex flex-col gap-4 text-xs font-mono">
+    <div
+      data-testid="neuro-roi-analytics-panel"
+      className="bg-zinc-950 border border-zinc-800/80 rounded-2xl px-3.5 py-2.5 flex flex-col gap-3 text-xs font-mono"
+    >
       {/* Header Telemetry Badge */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-2.5">
+      <div
+        className={`flex flex-wrap items-center justify-between gap-2 ${
+          showDetails ? "border-b border-zinc-800/80 pb-2.5" : ""
+        }`}
+      >
         <div className="flex items-center gap-2">
-          <IconActivity className="w-4 h-4 text-brand-cyan" />
-          <span className="font-bold text-white uppercase tracking-wider">
-            Worker-Mesh & ROI Analytics Engine
-          </span>
+          {collapsible ? (
+            <button
+              type="button"
+              aria-expanded={showDetails}
+              aria-controls="neuro-roi-analytics-body"
+              onClick={() => setIsExpanded((prev) => !prev)}
+              className="min-h-[44px] px-2 -ml-2 rounded-xl hover:bg-zinc-900 flex items-center gap-2 text-left transition-colors"
+            >
+              <IconActivity className="w-4 h-4 text-brand-cyan shrink-0" />
+              <span className="font-bold text-white uppercase tracking-wider">
+                Worker-Mesh & ROI Analytics Engine
+              </span>
+              <IconChevronDown
+                className={`w-4 h-4 text-zinc-400 shrink-0 transition-transform ${
+                  showDetails ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+          ) : (
+            <>
+              <IconActivity className="w-4 h-4 text-brand-cyan" />
+              <span className="font-bold text-white uppercase tracking-wider">
+                Worker-Mesh & ROI Analytics Engine
+              </span>
+            </>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="flex items-center gap-1.5 bg-brand-cyan/10 border border-brand-cyan/30 text-brand-cyan px-2.5 py-1 rounded-lg text-[10px]">
+          <span className="hidden sm:flex items-center gap-1.5 bg-brand-cyan/10 border border-brand-cyan/30 text-brand-cyan px-2.5 py-1 rounded-lg text-[10px]">
             <IconCpu className="w-3 h-3 motion-safe:animate-pulse" />
             <span>OFFLOADED TO WEB WORKER · ZERO-COPY TRANSFERABLE</span>
           </span>
@@ -118,7 +154,12 @@ export const ROIAnalyticsPanel: React.FC<ROIAnalyticsPanelProps> = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <div
+        id="neuro-roi-analytics-body"
+        className={
+          showDetails ? "grid grid-cols-1 lg:grid-cols-3 gap-4" : "hidden"
+        }
+      >
         {/* Panel 1: 256-Bin Signal Intensity Histogram */}
         <div className="bg-zinc-900/60 border border-zinc-800/80 rounded-xl p-3 flex flex-col gap-2">
           <div className="flex items-center justify-between">

@@ -12,6 +12,10 @@ import {
 import { escapeXml } from "../../utils";
 import { consultationUrl } from "./export-annotations";
 import {
+  normalizeOdmDateTime,
+  serializeOdmAdminAndClinicalData,
+} from "./odm-clinical-data";
+import {
   discoverSimulationSubjects,
   parseSimulationFormValues,
 } from "./simulation-records";
@@ -50,80 +54,6 @@ function mapDataTypeToOdm(type: string): string {
       return "text";
     default:
       return "text";
-  }
-}
-
-/**
- * Normalizes a timestamp into a deterministic `xs:dateTime` value without
- * consulting the system wall clock.
- */
-function normalizeOdmDateTime(
-  value: string | undefined,
-  fallback = "1970-01-01T00:00:00Z"
-): string {
-  const trimmed = (value || "").trim();
-  if (
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(
-      trimmed
-    )
-  ) {
-    return trimmed;
-  }
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(trimmed)) {
-    return `${trimmed}Z`;
-  }
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$/.test(trimmed)) {
-    return trimmed.replace(
-      /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(Z|[+-]\d{2}:\d{2})$/,
-      "$1:00$2"
-    );
-  }
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(trimmed)) {
-    return `${trimmed}:00Z`;
-  }
-  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-    return `${trimmed}T00:00:00Z`;
-  }
-  return fallback;
-}
-
-function allocateXmlNcNameId(
-  prefix: string,
-  rawId: string | undefined,
-  usedIds: Set<string>
-): string {
-  const cleaned = (rawId || "")
-    .replace(/[^A-Za-z0-9._-]/g, "_")
-    .replace(/^[^A-Za-z_]+/, "");
-  const base = cleaned
-    ? cleaned.toUpperCase().startsWith(`${prefix}_`)
-      ? cleaned
-      : `${prefix}_${cleaned}`
-    : `${prefix}_1`;
-  let candidate = base;
-  let seq = 2;
-  while (usedIds.has(candidate)) {
-    candidate = `${base}_${seq++}`;
-  }
-  usedIds.add(candidate);
-  return candidate;
-}
-
-function mapRoleToOdmUserType(
-  role?: string
-): "Sponsor" | "Investigator" | "Lab" | "Other" {
-  switch (role) {
-    case "Principal Investigator":
-    case "Site Coordinator":
-      return "Investigator";
-    case "CRA Monitor":
-    case "Data Manager":
-    case "Biostatistician":
-    case "Medical Monitor":
-    case "Clinical Reviewer":
-      return "Sponsor";
-    default:
-      return "Other";
   }
 }
 
@@ -299,6 +229,15 @@ export function exportStudyToCdiscOdmXml(study: StudyProtocol): string {
         if (Array.isArray(field.unitOptions)) {
           field.unitOptions.forEach((u) => registerUnit(u));
         }
+        if (Array.isArray(field.repeatingColumns)) {
+          field.repeatingColumns.forEach((col) => {
+            if (!col || typeof col !== "object") return;
+            registerUnit(col.unit);
+            if (Array.isArray(col.unitOptions)) {
+              col.unitOptions.forEach((u) => registerUnit(u));
+            }
+          });
+        }
       });
     });
   });
@@ -340,12 +279,14 @@ export function exportStudyToCdiscOdmXml(study: StudyProtocol): string {
     methodOid?: string;
     conditionOid?: string;
     effectiveCodelistId?: string;
+    parentTableFieldId?: string;
   }
 
   interface PreparedSectionEntry {
     section: StudyProtocol["forms"][number]["sections"][number];
     igOid: string;
     fields: PreparedFieldEntry[];
+    parentTableFieldId?: string;
   }
 
   interface PreparedConditionEntry {
@@ -404,67 +345,110 @@ export function exportStudyToCdiscOdmXml(study: StudyProtocol): string {
         }
       });
 
+      const prepareFieldDef = (
+        field: CRFField,
+        fieldConditionOid: Map<string, string>,
+        parentTableFieldId?: string
+      ): PreparedFieldEntry => {
+        const baseItemOid = `IT.${form.id}.${field.variableName || field.id}`;
+        const itemOid = claimMdvOid(baseItemOid, field.id);
+
+        let effectiveCodelistId = field.codelistId;
+        if (
+          !effectiveCodelistId &&
+          Array.isArray(field.customOptions) &&
+          field.customOptions.length > 0
+        ) {
+          effectiveCodelistId = `CL_${form.id}_${field.variableName || field.id}`;
+          if (!customFieldCodelists.has(effectiveCodelistId)) {
+            customFieldCodelists.set(effectiveCodelistId, {
+              id: effectiveCodelistId,
+              name: `${field.label || field.variableName} (Field Codelist)`,
+              options: field.customOptions,
+              isStandard: false,
+            });
+          }
+        }
+
+        let methodOid: string | undefined;
+        const calcFormula = (field.calculationFormula || "").trim();
+        if (calcFormula) {
+          methodOid = claimMdvOid(`METH.${form.id}.${field.id}`);
+          methodEntries.push({
+            oid: methodOid,
+            name: `Calc_${field.variableName || field.id}`,
+            description: `Derived calculation for ${field.label || field.variableName || field.id}`,
+            formula: calcFormula,
+            targetItemOid: itemOid,
+          });
+        }
+
+        return {
+          field,
+          itemOid,
+          methodOid,
+          conditionOid: fieldConditionOid.get(field.id),
+          effectiveCodelistId,
+          ...(parentTableFieldId ? { parentTableFieldId } : {}),
+        };
+      };
+
       const sections = Array.isArray(form.sections) ? form.sections : [];
-      const preparedSections: PreparedSectionEntry[] = sections
+      const preparedSections: PreparedSectionEntry[] = [];
+      sections
         .filter((s): s is StudyProtocol["forms"][number]["sections"][number] =>
           Boolean(s && typeof s === "object")
         )
-        .map((sec) => {
+        .forEach((sec) => {
           const preferredIgOid = `IG.${form.domain || "CRF"}.${sec.id}`;
           const igOid = usedMdvOids.has(preferredIgOid)
             ? claimMdvOid(`IG.${form.domain || "CRF"}.${form.id}.${sec.id}`)
             : claimMdvOid(preferredIgOid);
 
           const rawFields = Array.isArray(sec.fields) ? sec.fields : [];
-          const preparedFields: PreparedFieldEntry[] = rawFields
-            .filter((fld): fld is CRFField =>
-              Boolean(fld && typeof fld === "object")
-            )
-            .map((field) => {
-              // Form-scoped ItemDef OID prevents cross-form metadata overwrite
-              const baseItemOid = `IT.${form.id}.${field.variableName || field.id}`;
-              const itemOid = claimMdvOid(baseItemOid, field.id);
+          const validFields = rawFields.filter((fld): fld is CRFField =>
+            Boolean(fld && typeof fld === "object")
+          );
+          const preparedFields: PreparedFieldEntry[] = validFields.map((fld) =>
+            prepareFieldDef(fld, fieldConditionOid)
+          );
 
-              let effectiveCodelistId = field.codelistId;
-              if (
-                !effectiveCodelistId &&
-                Array.isArray(field.customOptions) &&
-                field.customOptions.length > 0
-              ) {
-                effectiveCodelistId = `CL_${form.id}_${field.variableName || field.id}`;
-                if (!customFieldCodelists.has(effectiveCodelistId)) {
-                  customFieldCodelists.set(effectiveCodelistId, {
-                    id: effectiveCodelistId,
-                    name: `${field.label || field.variableName} (Field Codelist)`,
-                    options: field.customOptions,
-                    isStandard: false,
-                  });
-                }
-              }
+          preparedSections.push({
+            section: sec,
+            igOid,
+            fields: preparedFields,
+          });
 
-              let methodOid: string | undefined;
-              const calcFormula = (field.calculationFormula || "").trim();
-              if (calcFormula) {
-                methodOid = claimMdvOid(`METH.${form.id}.${field.id}`);
-                methodEntries.push({
-                  oid: methodOid,
-                  name: `Calc_${field.variableName || field.id}`,
-                  description: `Derived calculation for ${field.label || field.variableName || field.id}`,
-                  formula: calcFormula,
-                  targetItemOid: itemOid,
-                });
-              }
-
-              return {
-                field,
-                itemOid,
-                methodOid,
-                conditionOid: fieldConditionOid.get(field.id),
-                effectiveCodelistId,
-              };
-            });
-
-          return { section: sec, igOid, fields: preparedFields };
+          validFields.forEach((fld) => {
+            if (
+              fld.dataType === "repeating_table" &&
+              Array.isArray(fld.repeatingColumns) &&
+              fld.repeatingColumns.length > 0
+            ) {
+              const validCols = fld.repeatingColumns.filter(
+                (c): c is CRFField => Boolean(c && typeof c === "object")
+              );
+              if (validCols.length === 0) return;
+              const tableIgOid = claimMdvOid(
+                `IG.${form.domain || "CRF"}.TBL.${fld.id}`,
+                form.id
+              );
+              const preparedCols = validCols.map((col) =>
+                prepareFieldDef(col, fieldConditionOid, fld.id)
+              );
+              preparedSections.push({
+                section: {
+                  id: `tbl_${fld.id}`,
+                  title: fld.label || fld.variableName || fld.id,
+                  isRepeating: true,
+                  fields: validCols,
+                },
+                igOid: tableIgOid,
+                fields: preparedCols,
+                parentTableFieldId: fld.id,
+              });
+            }
+          });
         });
 
       // Also emit MethodDef entries for set_value rules with formulaExpression
@@ -633,9 +617,9 @@ export function exportStudyToCdiscOdmXml(study: StudyProtocol): string {
 
   xml += `\n`;
 
-  // ItemGroupDefs (Sections)
+  // ItemGroupDefs (Sections & Repeating Tables)
   formEntries.forEach(({ sections }) => {
-    sections.forEach(({ section: sec, igOid, fields }) => {
+    sections.forEach(({ section: sec, igOid, fields, parentTableFieldId }) => {
       xml += `      <ItemGroupDef OID="${escapeXml(igOid)}" Name="${escapeXml(sec.title || sec.id)}" Repeating="${sec.isRepeating ? "Yes" : "No"}">\n`;
       if (sec.description) {
         xml += `        <Description><TranslatedText xml:lang="en">${escapeXml(sec.description)}</TranslatedText></Description>\n`;
@@ -653,116 +637,128 @@ export function exportStudyToCdiscOdmXml(study: StudyProtocol): string {
         }
         xml += `        <ItemRef ${attrs}/>\n`;
       });
-      xml += `        <Alias Context="crfs:sectionId" Name="${escapeXml(sec.id)}"/>\n`;
+      if (parentTableFieldId) {
+        xml += `        <Alias Context="crfs:parentTableFieldId" Name="${escapeXml(parentTableFieldId)}"/>\n`;
+      } else {
+        xml += `        <Alias Context="crfs:sectionId" Name="${escapeXml(sec.id)}"/>\n`;
+        if (sec.repeatMax !== undefined) {
+          xml += `        <Alias Context="crfs:repeatMax" Name="${escapeXml(String(sec.repeatMax))}"/>\n`;
+        }
+      }
       xml += `      </ItemGroupDef>\n`;
     });
   });
 
   xml += `\n`;
 
-  // ItemDefs (Form-scoped Fields)
+  // ItemDefs (Form-scoped Fields & Table Columns)
   formEntries.forEach(({ form, sections }) => {
     sections.forEach(({ fields }) => {
-      fields.forEach(({ field, itemOid, effectiveCodelistId }) => {
-        const odmType = mapDataTypeToOdm(field.dataType);
-        const itemName = field.variableName || field.id;
-        const itemLabel = field.label || itemName;
-        const questionLabel = itemLabel;
+      fields.forEach(
+        ({ field, itemOid, effectiveCodelistId, parentTableFieldId }) => {
+          const odmType = mapDataTypeToOdm(field.dataType);
+          const itemName = field.variableName || field.id;
+          const itemLabel = field.label || itemName;
+          const questionLabel = itemLabel;
 
-        xml += `      <ItemDef OID="${escapeXml(itemOid)}" Name="${escapeXml(itemName)}" DataType="${escapeXml(odmType)}">\n`;
-        xml += `        <Description><TranslatedText xml:lang="en">${escapeXml(itemLabel)}</TranslatedText></Description>\n`;
-        xml += `        <Question><TranslatedText xml:lang="en">${escapeXml(questionLabel)}</TranslatedText></Question>\n`;
+          xml += `      <ItemDef OID="${escapeXml(itemOid)}" Name="${escapeXml(itemName)}" DataType="${escapeXml(odmType)}">\n`;
+          xml += `        <Description><TranslatedText xml:lang="en">${escapeXml(itemLabel)}</TranslatedText></Description>\n`;
+          xml += `        <Question><TranslatedText xml:lang="en">${escapeXml(questionLabel)}</TranslatedText></Question>\n`;
 
-        // MeasurementUnitRefs
-        const unitOidsForField: string[] = [];
-        const addFieldUnitOid = (u: string | undefined) => {
-          const trimmed = (u || "").trim();
-          if (!trimmed) return;
-          const muOid = unitToOid.get(trimmed);
-          if (muOid && !unitOidsForField.includes(muOid)) {
-            unitOidsForField.push(muOid);
+          // MeasurementUnitRefs
+          const unitOidsForField: string[] = [];
+          const addFieldUnitOid = (u: string | undefined) => {
+            const trimmed = (u || "").trim();
+            if (!trimmed) return;
+            const muOid = unitToOid.get(trimmed);
+            if (muOid && !unitOidsForField.includes(muOid)) {
+              unitOidsForField.push(muOid);
+            }
+          };
+          addFieldUnitOid(field.unit);
+          if (Array.isArray(field.unitOptions)) {
+            field.unitOptions.forEach((u) => addFieldUnitOid(u));
           }
-        };
-        addFieldUnitOid(field.unit);
-        if (Array.isArray(field.unitOptions)) {
-          field.unitOptions.forEach((u) => addFieldUnitOid(u));
-        }
-        unitOidsForField.forEach((muOid) => {
-          xml += `        <MeasurementUnitRef MeasurementUnitOID="${escapeXml(muOid)}"/>\n`;
-        });
+          unitOidsForField.forEach((muOid) => {
+            xml += `        <MeasurementUnitRef MeasurementUnitOID="${escapeXml(muOid)}"/>\n`;
+          });
 
-        const primaryUnitOid = field.unit
-          ? unitToOid.get(field.unit.trim())
-          : undefined;
+          const primaryUnitOid = field.unit
+            ? unitToOid.get(field.unit.trim())
+            : undefined;
 
-        // RangeChecks for numeric bounds
-        if (
-          typeof field.minValue === "number" &&
-          Number.isFinite(field.minValue)
-        ) {
-          xml += `        <RangeCheck Comparator="GE" SoftHard="Hard">\n`;
-          xml += `          <CheckValue>${escapeXml(String(field.minValue))}</CheckValue>\n`;
-          if (primaryUnitOid) {
-            xml += `          <MeasurementUnitRef MeasurementUnitOID="${escapeXml(primaryUnitOid)}"/>\n`;
+          // RangeChecks for numeric bounds
+          if (
+            typeof field.minValue === "number" &&
+            Number.isFinite(field.minValue)
+          ) {
+            xml += `        <RangeCheck Comparator="GE" SoftHard="Hard">\n`;
+            xml += `          <CheckValue>${escapeXml(String(field.minValue))}</CheckValue>\n`;
+            if (primaryUnitOid) {
+              xml += `          <MeasurementUnitRef MeasurementUnitOID="${escapeXml(primaryUnitOid)}"/>\n`;
+            }
+            xml += `          <ErrorMessage><TranslatedText xml:lang="en">${escapeXml(`${itemLabel} must be greater than or equal to ${field.minValue}`)}</TranslatedText></ErrorMessage>\n`;
+            xml += `        </RangeCheck>\n`;
           }
-          xml += `          <ErrorMessage><TranslatedText xml:lang="en">${escapeXml(`${itemLabel} must be greater than or equal to ${field.minValue}`)}</TranslatedText></ErrorMessage>\n`;
-          xml += `        </RangeCheck>\n`;
-        }
-        if (
-          typeof field.maxValue === "number" &&
-          Number.isFinite(field.maxValue)
-        ) {
-          xml += `        <RangeCheck Comparator="LE" SoftHard="Hard">\n`;
-          xml += `          <CheckValue>${escapeXml(String(field.maxValue))}</CheckValue>\n`;
-          if (primaryUnitOid) {
-            xml += `          <MeasurementUnitRef MeasurementUnitOID="${escapeXml(primaryUnitOid)}"/>\n`;
+          if (
+            typeof field.maxValue === "number" &&
+            Number.isFinite(field.maxValue)
+          ) {
+            xml += `        <RangeCheck Comparator="LE" SoftHard="Hard">\n`;
+            xml += `          <CheckValue>${escapeXml(String(field.maxValue))}</CheckValue>\n`;
+            if (primaryUnitOid) {
+              xml += `          <MeasurementUnitRef MeasurementUnitOID="${escapeXml(primaryUnitOid)}"/>\n`;
+            }
+            xml += `          <ErrorMessage><TranslatedText xml:lang="en">${escapeXml(`${itemLabel} must be less than or equal to ${field.maxValue}`)}</TranslatedText></ErrorMessage>\n`;
+            xml += `        </RangeCheck>\n`;
           }
-          xml += `          <ErrorMessage><TranslatedText xml:lang="en">${escapeXml(`${itemLabel} must be less than or equal to ${field.maxValue}`)}</TranslatedText></ErrorMessage>\n`;
-          xml += `        </RangeCheck>\n`;
-        }
 
-        if (effectiveCodelistId) {
-          xml += `        <CodeListRef CodeListOID="${escapeXml(effectiveCodelistId)}"/>\n`;
-        }
+          if (effectiveCodelistId) {
+            xml += `        <CodeListRef CodeListOID="${escapeXml(effectiveCodelistId)}"/>\n`;
+          }
 
-        if (field.cdashMetadata?.acrfAnnotation) {
-          xml += `        <Alias Context="SDTM" Name="${escapeXml(field.cdashMetadata.acrfAnnotation)}"/>\n`;
-        }
-        xml += `        <Alias Context="crfs:formId" Name="${escapeXml(form.id)}"/>\n`;
-        xml += `        <Alias Context="crfs:fieldId" Name="${escapeXml(field.id)}"/>\n`;
-        xml += `        <Alias Context="crfs:dataType" Name="${escapeXml(field.dataType)}"/>\n`;
+          if (field.cdashMetadata?.acrfAnnotation) {
+            xml += `        <Alias Context="SDTM" Name="${escapeXml(field.cdashMetadata.acrfAnnotation)}"/>\n`;
+          }
+          xml += `        <Alias Context="crfs:formId" Name="${escapeXml(form.id)}"/>\n`;
+          xml += `        <Alias Context="crfs:fieldId" Name="${escapeXml(field.id)}"/>\n`;
+          xml += `        <Alias Context="crfs:dataType" Name="${escapeXml(field.dataType)}"/>\n`;
+          if (parentTableFieldId) {
+            xml += `        <Alias Context="crfs:parentTableFieldId" Name="${escapeXml(parentTableFieldId)}"/>\n`;
+          }
 
-        const fieldMeta: Record<string, unknown> = {
-          columnSpan: field.columnSpan,
-        };
-        if (field.placeholder !== undefined) {
-          fieldMeta.placeholder = field.placeholder;
+          const fieldMeta: Record<string, unknown> = {
+            columnSpan: field.columnSpan,
+          };
+          if (field.placeholder !== undefined) {
+            fieldMeta.placeholder = field.placeholder;
+          }
+          if (field.description !== undefined) {
+            fieldMeta.description = field.description;
+          }
+          if (field.defaultValue !== undefined) {
+            fieldMeta.defaultValue = field.defaultValue;
+          }
+          if (field.unit !== undefined) fieldMeta.unit = field.unit;
+          if (field.unitOptions !== undefined) {
+            fieldMeta.unitOptions = field.unitOptions;
+          }
+          if (field.cdashMetadata !== undefined) {
+            fieldMeta.cdashMetadata = field.cdashMetadata;
+          }
+          if (field.sdvVerified !== undefined) {
+            fieldMeta.sdvVerified = field.sdvVerified;
+          }
+          if (field.repeatingColumns !== undefined) {
+            fieldMeta.repeatingColumns = field.repeatingColumns;
+          }
+          if (!field.codelistId && Array.isArray(field.customOptions)) {
+            fieldMeta.hasInlineCustomOptions = true;
+          }
+          xml += `        <Alias Context="crfs:fieldMeta" Name="${escapeXml(JSON.stringify(fieldMeta))}"/>\n`;
+          xml += `      </ItemDef>\n`;
         }
-        if (field.description !== undefined) {
-          fieldMeta.description = field.description;
-        }
-        if (field.defaultValue !== undefined) {
-          fieldMeta.defaultValue = field.defaultValue;
-        }
-        if (field.unit !== undefined) fieldMeta.unit = field.unit;
-        if (field.unitOptions !== undefined) {
-          fieldMeta.unitOptions = field.unitOptions;
-        }
-        if (field.cdashMetadata !== undefined) {
-          fieldMeta.cdashMetadata = field.cdashMetadata;
-        }
-        if (field.sdvVerified !== undefined) {
-          fieldMeta.sdvVerified = field.sdvVerified;
-        }
-        if (field.repeatingColumns !== undefined) {
-          fieldMeta.repeatingColumns = field.repeatingColumns;
-        }
-        if (!field.codelistId && Array.isArray(field.customOptions)) {
-          fieldMeta.hasInlineCustomOptions = true;
-        }
-        xml += `        <Alias Context="crfs:fieldMeta" Name="${escapeXml(JSON.stringify(fieldMeta))}"/>\n`;
-        xml += `      </ItemDef>\n`;
-      });
+      );
     });
   });
 
@@ -908,267 +904,48 @@ export function exportStudyToCdiscOdmXml(study: StudyProtocol): string {
   </Study>\n`;
 
   // Plain ODM 1.3.2 AdminData & ClinicalData from study.simulationState
-  if (hasClinicalPayload) {
-    const adminUsers = new Map<
-      string,
-      {
-        oid: string;
-        displayName: string;
-        role: string;
-        userType: "Sponsor" | "Investigator" | "Lab" | "Other";
-      }
-    >();
-    const ensureAdminUser = (name: string, role?: string): string => {
-      const displayName = (name || "Clinical User").trim() || "Clinical User";
-      const cleanRole = (role || "System").trim() || "System";
-      const key = `${displayName}|||${cleanRole}`;
-      const existing = adminUsers.get(key);
-      if (existing) return existing.oid;
-      const oid = `USR.${adminUsers.size + 1}`;
-      adminUsers.set(key, {
-        oid,
-        displayName,
-        role: cleanRole,
-        userType: mapRoleToOdmUserType(cleanRole),
-      });
-      return oid;
-    };
-
-    const sigDefs = new Map<string, string>();
-    const ensureSigDef = (meaning: string): string => {
-      const cleanMeaning =
-        (meaning || "Investigator Approval").trim() || "Investigator Approval";
-      const existing = sigDefs.get(cleanMeaning);
-      if (existing) return existing;
-      const oid = `SIGDEF.${sigDefs.size + 1}`;
-      sigDefs.set(cleanMeaning, oid);
-      return oid;
-    };
-
-    simAudits.forEach((entry) => {
-      if (!entry || typeof entry !== "object") return;
-      ensureAdminUser(entry.changedBy || "System", entry.userRole);
+  const hasRepeatState =
+    Boolean(
+      sim?.repeatInstances && Object.keys(sim.repeatInstances).length > 0
+    ) ||
+    Boolean(
+      sim?.activeRepeatKeys && Object.keys(sim.activeRepeatKeys).length > 0
+    ) ||
+    Boolean(
+      sim?.retiredRepeatKeys && Object.keys(sim.retiredRepeatKeys).length > 0
+    );
+  if (hasClinicalPayload || hasRepeatState) {
+    xml += serializeOdmAdminAndClinicalData({
+      studyOid,
+      metaOid,
+      creationDateTime,
+      usedXmlIds,
+      visitEntries,
+      formEntries: formEntries.map(({ form, formOid, sections }) => ({
+        form,
+        formOid,
+        itemGroups: sections.map(
+          ({ section: sec, igOid, fields, parentTableFieldId }) => ({
+            igOid,
+            ...(parentTableFieldId ? {} : { sectionId: sec.id }),
+            isRepeating: Boolean(sec.isRepeating),
+            isTableGroup: Boolean(parentTableFieldId),
+            parentTableFieldId,
+            fields: fields.map(({ field, itemOid }) => ({ field, itemOid })),
+          })
+        ),
+      })),
+      simSubjects,
+      parsedCells,
+      simAudits,
+      simSignatures,
+      simQueries,
+      simLockedForms,
+      simSdvMap,
+      simRepeatInstances: sim?.repeatInstances,
+      simActiveRepeatKeys: sim?.activeRepeatKeys,
+      simRetiredRepeatKeys: sim?.retiredRepeatKeys,
     });
-    simSignatures.forEach((sig) => {
-      if (!sig || typeof sig !== "object") return;
-      ensureAdminUser(sig.signedBy || "Investigator", sig.userRole);
-      ensureSigDef(sig.meaning);
-    });
-    simQueries.forEach((q) => {
-      if (!q || typeof q !== "object") return;
-      if (q.raisedBy) ensureAdminUser(q.raisedBy, "System");
-      if (q.respondedBy) ensureAdminUser(q.respondedBy, "Site Coordinator");
-      if (q.resolvedBy) ensureAdminUser(q.resolvedBy, "CRA Monitor");
-    });
-
-    const locationOid = "LOC.SITE_001";
-    const effectiveDate = creationDateTime.slice(0, 10);
-
-    // 1. <AdminData> (sequence: User*, Location*, SignatureDef*)
-    xml += `  <AdminData StudyOID="${escapeXml(studyOid)}">\n`;
-    adminUsers.forEach((u) => {
-      xml += `    <User OID="${escapeXml(u.oid)}" UserType="${u.userType}">\n`;
-      xml += `      <DisplayName>${escapeXml(u.displayName)}</DisplayName>\n`;
-      xml += `      <FullName>${escapeXml(u.displayName)}</FullName>\n`;
-      xml += `      <Organization>${escapeXml(u.role)}</Organization>\n`;
-      xml += `    </User>\n`;
-    });
-    xml += `    <Location OID="${locationOid}" Name="Simulated Clinical Site 001" LocationType="Site">\n`;
-    xml += `      <MetaDataVersionRef StudyOID="${escapeXml(studyOid)}" MetaDataVersionOID="${escapeXml(metaOid)}" EffectiveDate="${escapeXml(effectiveDate)}"/>\n`;
-    xml += `    </Location>\n`;
-    sigDefs.forEach((oid, meaning) => {
-      xml += `    <SignatureDef OID="${escapeXml(oid)}" Methodology="Electronic">\n`;
-      xml += `      <Meaning>${escapeXml(meaning)}</Meaning>\n`;
-      xml += `      <LegalReason>Simulated electronic signature reference in CRF Studio (not a validated system)</LegalReason>\n`;
-      xml += `    </SignatureDef>\n`;
-    });
-    xml += `  </AdminData>\n`;
-
-    // Index captured values by `${subjectId}:::${visitId}:::${fieldId}`
-    const cellValueMap = new Map<string, string | number | boolean | null>();
-    parsedCells.forEach((c) => {
-      cellValueMap.set(`${c.subjectId}:::${c.visitId}:::${c.fieldId}`, c.value);
-    });
-
-    // Count how many forms declare each field.id so shared field IDs prefer forms scheduled at the visit
-    const fieldIdFormCount = new Map<string, number>();
-    formEntries.forEach(({ sections }) => {
-      sections.forEach(({ fields }) => {
-        fields.forEach(({ field }) => {
-          fieldIdFormCount.set(
-            field.id,
-            (fieldIdFormCount.get(field.id) ?? 0) + 1
-          );
-        });
-      });
-    });
-
-    // 2. <ClinicalData> (sequence: SubjectData*, AuditRecords*, Signatures*, Annotations*)
-    xml += `  <ClinicalData StudyOID="${escapeXml(studyOid)}" MetaDataVersionOID="${escapeXml(metaOid)}">\n`;
-
-    simSubjects.forEach((subjectId) => {
-      xml += `    <SubjectData SubjectKey="${escapeXml(subjectId)}">\n`;
-      xml += `      <SiteRef LocationOID="${locationOid}"/>\n`;
-
-      visitEntries.forEach(({ visit, oid: visitOid }) => {
-        let studyEventXml = "";
-        const scheduledFormIds = new Set<string>(
-          Array.isArray(visit.assignedFormIds) ? visit.assignedFormIds : []
-        );
-        if (
-          visit.armFormAssignments &&
-          typeof visit.armFormAssignments === "object"
-        ) {
-          Object.values(visit.armFormAssignments).forEach((armForms) => {
-            if (Array.isArray(armForms)) {
-              armForms.forEach((fId) => scheduledFormIds.add(fId));
-            }
-          });
-        }
-
-        formEntries.forEach(({ form, formOid, sections }) => {
-          let formDataXml = "";
-
-          sections.forEach(({ igOid, fields }) => {
-            let itemGroupXml = "";
-
-            fields.forEach(({ field, itemOid }) => {
-              if (
-                (fieldIdFormCount.get(field.id) ?? 0) > 1 &&
-                scheduledFormIds.size > 0 &&
-                !scheduledFormIds.has(form.id)
-              ) {
-                return;
-              }
-              const mapKey = `${subjectId}:::${visit.id}:::${field.id}`;
-              if (!cellValueMap.has(mapKey)) return;
-              const val = cellValueMap.get(mapKey);
-
-              if (val === null || val === "") {
-                itemGroupXml += `            <ItemData ItemOID="${escapeXml(itemOid)}" IsNull="Yes"/>\n`;
-              } else {
-                const strVal =
-                  typeof val === "object" ? JSON.stringify(val) : String(val);
-                itemGroupXml += `            <ItemData ItemOID="${escapeXml(itemOid)}" Value="${escapeXml(strVal)}"/>\n`;
-              }
-            });
-
-            if (itemGroupXml) {
-              formDataXml += `          <ItemGroupData ItemGroupOID="${escapeXml(igOid)}">\n${itemGroupXml}          </ItemGroupData>\n`;
-            }
-          });
-
-          if (formDataXml) {
-            studyEventXml += `        <FormData FormOID="${escapeXml(formOid)}">\n${formDataXml}        </FormData>\n`;
-          }
-        });
-
-        if (studyEventXml) {
-          xml += `      <StudyEventData StudyEventOID="${escapeXml(visitOid)}">\n${studyEventXml}      </StudyEventData>\n`;
-        }
-      });
-
-      xml += `    </SubjectData>\n`;
-    });
-
-    if (simAudits.length > 0) {
-      xml += `    <AuditRecords>\n`;
-      simAudits.forEach((entry) => {
-        if (!entry || typeof entry !== "object") return;
-        const audXmlId = allocateXmlNcNameId("AUD", entry.id, usedXmlIds);
-        const userOid = ensureAdminUser(
-          entry.changedBy || "System",
-          entry.userRole
-        );
-        const isoTs = normalizeOdmDateTime(entry.timestamp, creationDateTime);
-        const sourcePayload = `urn:crf-studio:audit:${JSON.stringify({
-          id: entry.id,
-          subjectId: entry.subjectId,
-          formId: entry.formId,
-          fieldId: entry.fieldId,
-          fieldName: entry.fieldName,
-          previousValue:
-            entry.previousValue === undefined ? null : entry.previousValue,
-          newValue: entry.newValue === undefined ? null : entry.newValue,
-          actionType: entry.actionType,
-          targetId: entry.targetId,
-          targetType: entry.targetType,
-        })}`;
-        xml += `      <AuditRecord ID="${escapeXml(audXmlId)}" EditPoint="DataManagement">\n`;
-        xml += `        <UserRef UserOID="${escapeXml(userOid)}"/>\n`;
-        xml += `        <LocationRef LocationOID="${locationOid}"/>\n`;
-        xml += `        <DateTimeStamp>${escapeXml(isoTs)}</DateTimeStamp>\n`;
-        xml += `        <ReasonForChange>${escapeXml(entry.reasonForChange || "Recorded in EDC simulation")}</ReasonForChange>\n`;
-        xml += `        <SourceID>${escapeXml(sourcePayload)}</SourceID>\n`;
-        xml += `      </AuditRecord>\n`;
-      });
-      xml += `    </AuditRecords>\n`;
-    }
-
-    if (simSignatures.length > 0) {
-      xml += `    <Signatures>\n`;
-      simSignatures.forEach((sig) => {
-        if (!sig || typeof sig !== "object") return;
-        const sigXmlId = allocateXmlNcNameId("SIG", sig.id, usedXmlIds);
-        const userOid = ensureAdminUser(
-          sig.signedBy || "Investigator",
-          sig.userRole
-        );
-        const sigDefOid = ensureSigDef(sig.meaning);
-        const isoTs = normalizeOdmDateTime(sig.timestamp, creationDateTime);
-        const manifestPayload = `urn:crf-studio:simulated-signature:${JSON.stringify(
-          {
-            id: sig.id,
-            subjectId: sig.subjectId,
-            visitId: sig.visitId,
-            formId: sig.formId,
-            digest: sig.digest,
-            note: "Simulated signature reference token (not a validated system)",
-          }
-        )}`;
-        xml += `      <Signature ID="${escapeXml(sigXmlId)}">\n`;
-        xml += `        <UserRef UserOID="${escapeXml(userOid)}"/>\n`;
-        xml += `        <LocationRef LocationOID="${locationOid}"/>\n`;
-        xml += `        <SignatureRef SignatureOID="${escapeXml(sigDefOid)}"/>\n`;
-        xml += `        <DateTimeStamp>${escapeXml(isoTs)}</DateTimeStamp>\n`;
-        xml += `        <CryptoBindingManifest>${escapeXml(manifestPayload)}</CryptoBindingManifest>\n`;
-        xml += `      </Signature>\n`;
-      });
-      xml += `    </Signatures>\n`;
-    }
-
-    const hasExtraState =
-      simQueries.length > 0 ||
-      Object.keys(simLockedForms).length > 0 ||
-      Object.keys(simSdvMap).length > 0;
-    if (hasExtraState) {
-      xml += `    <Annotations>\n`;
-      let seqNum = 1;
-      simQueries.forEach((q) => {
-        if (!q || typeof q !== "object") return;
-        const annId = allocateXmlNcNameId("ANN", q.id, usedXmlIds);
-        const commentPayload = `urn:crf-studio:query:${JSON.stringify(q)}`;
-        xml += `      <Annotation SeqNum="${seqNum++}" ID="${escapeXml(annId)}">\n`;
-        xml += `        <Comment SponsorOrSite="Sponsor">${escapeXml(commentPayload)}</Comment>\n`;
-        xml += `      </Annotation>\n`;
-      });
-      if (
-        Object.keys(simLockedForms).length > 0 ||
-        Object.keys(simSdvMap).length > 0
-      ) {
-        const stateAnnId = allocateXmlNcNameId("ANN", "STATE_1", usedXmlIds);
-        const statePayload = `urn:crf-studio:state:${JSON.stringify({
-          lockedForms: simLockedForms,
-          sdvMap: simSdvMap,
-        })}`;
-        xml += `      <Annotation SeqNum="${seqNum++}" ID="${escapeXml(stateAnnId)}">\n`;
-        xml += `        <Comment SponsorOrSite="Site">${escapeXml(statePayload)}</Comment>\n`;
-        xml += `      </Annotation>\n`;
-      }
-      xml += `    </Annotations>\n`;
-    }
-
-    xml += `  </ClinicalData>\n`;
   }
 
   xml += `</ODM>`;

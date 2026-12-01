@@ -59,7 +59,9 @@ Do not funnel everything into a monolithic 5,000-line `index.ts`. A module may e
 - `lib/<pkg>/types.ts` (public types)
 - `lib/<pkg>/presets.ts` (catalog / presets)
 
-Subfolder internals remain private regardless of how many root entry points exist.
+Subfolder internals remain private regardless of how many root entry points exist. [`typedoc.json`](../typedoc.json) mirrors this contract with `"entryPointStrategy": "resolve"`, compiling each package's `lib/<pkg>/index.ts` barrel (plus root `lib/*.ts` modules, `hooks/`, and `types/`) with `readme: "none"` and `treatWarningsAsErrors: true` so private `internal/`, `core/`, and `presets/` subfolders are never expanded into public API reference pages.
+
+`lib/dx/` is a **Node-only** deep module (`node:fs`, `node:child_process`) intended exclusively for CLI scripts, scaffolding, and invariant gates (`scripts/` and Node-environment tests). ESLint (`no-restricted-imports` in `eslint.config.mjs`) forbids importing `@/lib/dx` from `app/`, `components/`, or `hooks/`.
 
 `lib/clinical-platform/` ([ADR 0066](../adr/0066-clinical-data-platform-architecture.md)) follows the same shape with one private folder per stage under `internal/` (the ADR lists them), reached only through `index.ts`, `types.ts` and `presets.ts`. It consumes `lib/study-data/` through that module's public entry point, never its internals.
 

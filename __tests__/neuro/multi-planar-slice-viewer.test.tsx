@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MultiPlanarSliceViewer } from "@/components/neuro/MultiPlanarSliceViewer";
 import { generateSyntheticVolume } from "@/lib/neuro/volume-generator";
-import type { ToolMode } from "@/lib/neuro";
+import type { SlicePlane, ToolMode } from "@/lib/neuro";
 
 const volume = generateSyntheticVolume("dura_inclusion");
 
-function setup(toolMode: ToolMode = "inspect") {
+function setup(toolMode: ToolMode = "inspect", targetPlane?: SlicePlane) {
   const props = {
     onCrosshairChange: vi.fn(),
     onAddControlPoint: vi.fn(),
@@ -17,6 +17,7 @@ function setup(toolMode: ToolMode = "inspect") {
     <MultiPlanarSliceViewer
       volume={volume}
       crosshair={{ x: 10, y: 20, z: 30 }}
+      targetPlane={targetPlane}
       toolMode={toolMode}
       brushRadius={1}
       showPialContour
@@ -149,24 +150,106 @@ describe("MultiPlanarSliceViewer", () => {
     expect(onCrosshairChange).toHaveBeenCalledWith({ x: 10, y: 21, z: 30 });
   });
 
-  it("shows one plane at a time in the focused layout", () => {
-    setup();
+  it("shows one plane at a time in the focused layout with compass badges and a 44px slider", () => {
+    const { onCrosshairChange } = setup();
     fireEvent.click(screen.getByRole("button", { name: "Focused" }));
 
     expect(screen.getAllByRole("img")).toHaveLength(1);
     expect(canvas(/^Focused 2D Coronal MRI Slice View at Y=20\./)).toBeTruthy();
     expect(screen.getByText("SLICE: Y = 20")).toBeTruthy();
-    expect(screen.queryByRole("slider")).toBeNull();
+    expect(screen.getByText("S")).toBeTruthy();
+    expect(screen.getByText("I")).toBeTruthy();
+    expect(screen.getByText("R")).toBeTruthy();
+    expect(screen.getByText("L")).toBeTruthy();
+
+    const coronalSlider = screen.getByRole("slider", {
+      name: "Coronal slice",
+    });
+    expect(coronalSlider.className).toContain("h-11");
+    expect(coronalSlider.getAttribute("aria-valuetext")).toBe(
+      "Coronal slice Y = 20"
+    );
+    fireEvent.change(coronalSlider, { target: { value: "42" } });
+    expect(onCrosshairChange).toHaveBeenCalledWith({ x: 10, y: 42, z: 30 });
 
     fireEvent.click(screen.getByRole("button", { name: "axial" }));
     expect(canvas(/^Focused 2D Axial MRI Slice View at Z=30\./)).toBeTruthy();
     expect(screen.getByText("SLICE: Z = 30")).toBeTruthy();
+    expect(
+      screen
+        .getByRole("slider", { name: "Axial slice" })
+        .getAttribute("aria-valuetext")
+    ).toBe("Axial slice Z = 30");
 
     fireEvent.click(screen.getByRole("button", { name: "sagittal" }));
     expect(screen.getByText("SLICE: X = 10")).toBeTruthy();
+    expect(
+      screen
+        .getByRole("slider", { name: "Sagittal slice" })
+        .getAttribute("aria-valuetext")
+    ).toBe("Sagittal slice X = 10");
 
     fireEvent.click(screen.getByRole("button", { name: "3-Planar" }));
     expect(screen.getAllByRole("img")).toHaveLength(3);
+  });
+
+  it("syncs Focused mode activePlane to targetPlane (Case 03 sagittal, Case 04 axial)", () => {
+    const { rerender } = setup("inspect", "sagittal");
+    fireEvent.click(screen.getByRole("button", { name: "Focused" }));
+    expect(
+      canvas(/^Focused 2D Sagittal MRI Slice View at X=10\./)
+    ).toBeTruthy();
+
+    rerender(
+      <MultiPlanarSliceViewer
+        volume={volume}
+        crosshair={{ x: 10, y: 20, z: 30 }}
+        targetPlane="axial"
+        toolMode="inspect"
+        brushRadius={1}
+        showPialContour
+        showWmContour
+        controlPoints={[]}
+        onCrosshairChange={vi.fn()}
+        onAddControlPoint={vi.fn()}
+        onApplyVoxelEdits={vi.fn()}
+      />
+    );
+    expect(canvas(/^Focused 2D Axial MRI Slice View at Z=30\./)).toBeTruthy();
+  });
+
+  it("steps slices with Arrow, PageUp, PageDown, Home, and End keys on SliceCanvas", () => {
+    const { onCrosshairChange } = setup("inspect", "axial");
+    fireEvent.click(screen.getByRole("button", { name: "Focused" }));
+    const axialCanvas = canvas(/^Focused 2D Axial/);
+
+    fireEvent.keyDown(axialCanvas, { key: "ArrowUp" });
+    expect(onCrosshairChange).toHaveBeenLastCalledWith({ x: 10, y: 20, z: 31 });
+
+    fireEvent.keyDown(axialCanvas, { key: "ArrowDown" });
+    expect(onCrosshairChange).toHaveBeenLastCalledWith({ x: 10, y: 20, z: 29 });
+
+    fireEvent.keyDown(axialCanvas, { key: "ArrowRight" });
+    expect(onCrosshairChange).toHaveBeenLastCalledWith({ x: 10, y: 20, z: 31 });
+
+    fireEvent.keyDown(axialCanvas, { key: "ArrowLeft" });
+    expect(onCrosshairChange).toHaveBeenLastCalledWith({ x: 10, y: 20, z: 29 });
+
+    fireEvent.keyDown(axialCanvas, { key: "PageUp" });
+    expect(onCrosshairChange).toHaveBeenLastCalledWith({ x: 10, y: 20, z: 40 });
+
+    fireEvent.keyDown(axialCanvas, { key: "PageDown" });
+    expect(onCrosshairChange).toHaveBeenLastCalledWith({ x: 10, y: 20, z: 20 });
+
+    fireEvent.keyDown(axialCanvas, { key: "Home" });
+    expect(onCrosshairChange).toHaveBeenLastCalledWith({ x: 10, y: 20, z: 0 });
+
+    fireEvent.keyDown(axialCanvas, { key: "End" });
+    expect(onCrosshairChange).toHaveBeenLastCalledWith({ x: 10, y: 20, z: 95 });
+
+    onCrosshairChange.mockClear();
+    fireEvent.keyDown(axialCanvas, { key: "ArrowUp", ctrlKey: true });
+    expect(onCrosshairChange).not.toHaveBeenCalled();
   });
 
   // The focused canvas used to stay blank until the crosshair moved (#2602).

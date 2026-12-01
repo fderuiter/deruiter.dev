@@ -7,9 +7,13 @@ import {
   CodelistOption,
   ClinicalDataType,
 } from "@/lib/crf/types";
-import { validateCdashVariableName } from "@/lib/crf";
+import {
+  createDefaultRepeatingColumns,
+  validateCdashVariableName,
+} from "@/lib/crf";
 import { generateId } from "@/lib/utils";
 import { AstRuleEditor } from "./AstRuleEditor";
+import { RepeatingColumnsEditor } from "./RepeatingColumnsEditor";
 import {
   IconPlus,
   IconTrash,
@@ -51,6 +55,7 @@ const DATA_TYPES: { type: ClinicalDataType; label: string }[] = [
   { type: "multi_select", label: "Multi-Select Choices" },
   { type: "checkbox", label: "Single Checkbox" },
   { type: "calculated", label: "Calculated Field (AST Formula)" },
+  { type: "repeating_table", label: "Repeating Table (Inline Grid)" },
   { type: "vas_scale", label: "Visual Analog Scale (VAS 0-100mm)" },
   { type: "signature", label: "21 CFR Part 11 Electronic Signature" },
 ];
@@ -485,9 +490,25 @@ export const FieldPropertiesTab: React.FC<FieldPropertiesTabProps> = ({
           </label>
           <select
             value={field.dataType}
-            onChange={(e) =>
-              onUpdateField({ dataType: e.target.value as ClinicalDataType })
-            }
+            onChange={(e) => {
+              const nextType = e.target.value as ClinicalDataType;
+              if (
+                nextType === "repeating_table" &&
+                (!field.repeatingColumns || field.repeatingColumns.length === 0)
+              ) {
+                const usedVars = allFieldsInForm.flatMap((f) => [
+                  f.variableName,
+                  ...(f.repeatingColumns || []).map((c) => c.variableName),
+                ]);
+                onUpdateField({
+                  dataType: nextType,
+                  columnSpan: 12,
+                  repeatingColumns: createDefaultRepeatingColumns(usedVars),
+                });
+              } else {
+                onUpdateField({ dataType: nextType });
+              }
+            }}
             className="w-full px-2.5 py-1.5 studio-surface-subtle border studio-border-default rounded-lg studio-fg-primary font-sans studio-focus-input focus:outline-none"
           >
             {DATA_TYPES.map((dt) => (
@@ -602,6 +623,17 @@ export const FieldPropertiesTab: React.FC<FieldPropertiesTabProps> = ({
           </label>
         </div>
       </div>
+
+      {field.dataType === "repeating_table" && (
+        <RepeatingColumnsEditor
+          columns={field.repeatingColumns || []}
+          allFieldsInForm={allFieldsInForm}
+          codelists={codelists}
+          onChangeColumns={(repeatingColumns) =>
+            onUpdateField({ repeatingColumns })
+          }
+        />
+      )}
 
       {/* Precision Date Controls */}
       {(field.dataType === "precision_date" ||

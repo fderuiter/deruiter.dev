@@ -109,6 +109,7 @@ describe("CI Workflow Dual Caching and Isolation Suite", () => {
         "package.json",
         "proxy.ts",
         "tsconfig.json",
+        "typedoc.json",
         ...liveManifest.build.buildScripts,
       ]) {
         expect(liveManifest.build.nextjsHashFiles).toContain(requiredGlob);

@@ -276,6 +276,7 @@ export interface CRFSection {
   description?: string;
   collapsible?: boolean;
   isRepeating?: boolean;
+  repeatMax?: number;
   fields: CRFField[];
 }
 
@@ -800,6 +801,16 @@ export interface ScenarioDependencySnapshot {
   fingerprints: Record<string, string>;
 }
 
+/**
+ * Repeat key value accepted by simulation actions and addressing helpers.
+ */
+export type RepeatKeyInput = string | number | null | undefined;
+
+/**
+ * Hierarchy level of a repeating clinical collection scope.
+ */
+export type EdcRepeatScope = "form" | "section" | "table";
+
 export interface EDCQuery {
   id: string;
   fieldId: string;
@@ -808,6 +819,8 @@ export interface EDCQuery {
   formId: string;
   visitId: string;
   subjectId: string;
+  formRepeatKey?: string;
+  itemGroupRepeatKey?: string;
   status: "Open" | "Answered" | "Closed" | "Cancelled";
   severity: "info" | "warning" | "error";
   message: string;
@@ -828,6 +841,8 @@ export interface RaiseEdcQueryInput {
   formId: string;
   fieldId: string;
   fieldName?: string;
+  formRepeatKey?: RepeatKeyInput;
+  itemGroupRepeatKey?: RepeatKeyInput;
   ruleId?: string;
   severity?: EDCQuery["severity"];
   message: string;
@@ -888,6 +903,8 @@ export interface AuditTrailEntry {
   formId?: string;
   fieldId?: string;
   fieldName?: string;
+  formRepeatKey?: string;
+  itemGroupRepeatKey?: string;
   previousValue?:
     | string
     | number
@@ -951,6 +968,12 @@ export interface EdcSimulationState {
   >;
   queries?: EDCQuery[];
   availableSubjects?: string[];
+  /** Explicit repeat instance keys per scope (`form::...`, `section::...`, `table::...`). */
+  repeatInstances?: Record<string, string[]>;
+  /** Currently selected repeat key per scope. */
+  activeRepeatKeys?: Record<string, string>;
+  /** Retired repeat keys per scope excluded from active entry while preserving audit history. */
+  retiredRepeatKeys?: Record<string, string[]>;
 }
 
 /**
@@ -1020,6 +1043,8 @@ export type EdcSimulationAction =
       fieldId: string;
       value: string | number | boolean | null;
       role: EdcUserRole;
+      formRepeatKey?: RepeatKeyInput;
+      itemGroupRepeatKey?: RepeatKeyInput;
       reasonForChange?: string;
       timestamp: string;
     }
@@ -1030,6 +1055,8 @@ export type EdcSimulationAction =
       formId: string;
       fieldId: string;
       fieldName?: string;
+      formRepeatKey?: RepeatKeyInput;
+      itemGroupRepeatKey?: RepeatKeyInput;
       role: EdcUserRole;
       timestamp: string;
     }
@@ -1038,7 +1065,47 @@ export type EdcSimulationAction =
       subjectId: string;
       visitId: string;
       formId: string;
+      formRepeatKey?: RepeatKeyInput;
+      itemGroupRepeatKey?: RepeatKeyInput;
       role: EdcUserRole;
+      timestamp: string;
+    }
+  | {
+      type: "ADD_REPEAT_INSTANCE";
+      scope: EdcRepeatScope;
+      subjectId: string;
+      visitId: string;
+      formId: string;
+      formRepeatKey?: RepeatKeyInput;
+      sectionId?: string;
+      tableFieldId?: string;
+      repeatKey?: RepeatKeyInput;
+      role: EdcUserRole;
+      timestamp: string;
+    }
+  | {
+      type: "SELECT_REPEAT_INSTANCE";
+      scope: EdcRepeatScope;
+      subjectId: string;
+      visitId: string;
+      formId: string;
+      formRepeatKey?: RepeatKeyInput;
+      sectionId?: string;
+      tableFieldId?: string;
+      repeatKey: RepeatKeyInput;
+    }
+  | {
+      type: "RETIRE_REPEAT_INSTANCE";
+      scope: EdcRepeatScope;
+      subjectId: string;
+      visitId: string;
+      formId: string;
+      formRepeatKey?: RepeatKeyInput;
+      sectionId?: string;
+      tableFieldId?: string;
+      repeatKey: RepeatKeyInput;
+      role: EdcUserRole;
+      reasonForChange?: string;
       timestamp: string;
     }
   | {
@@ -1108,6 +1175,8 @@ export type EdcSimulationActionInput =
       fieldId: string;
       value: string | number | boolean | null;
       role: EdcUserRole;
+      formRepeatKey?: RepeatKeyInput;
+      itemGroupRepeatKey?: RepeatKeyInput;
       reasonForChange?: string;
       timestamp?: string;
     }
@@ -1118,6 +1187,8 @@ export type EdcSimulationActionInput =
       formId: string;
       fieldId: string;
       fieldName?: string;
+      formRepeatKey?: RepeatKeyInput;
+      itemGroupRepeatKey?: RepeatKeyInput;
       role: EdcUserRole;
       timestamp?: string;
     }
@@ -1126,7 +1197,47 @@ export type EdcSimulationActionInput =
       subjectId: string;
       visitId: string;
       formId: string;
+      formRepeatKey?: RepeatKeyInput;
+      itemGroupRepeatKey?: RepeatKeyInput;
       role: EdcUserRole;
+      timestamp?: string;
+    }
+  | {
+      type: "ADD_REPEAT_INSTANCE";
+      scope: EdcRepeatScope;
+      subjectId: string;
+      visitId: string;
+      formId: string;
+      formRepeatKey?: RepeatKeyInput;
+      sectionId?: string;
+      tableFieldId?: string;
+      repeatKey?: RepeatKeyInput;
+      role: EdcUserRole;
+      timestamp?: string;
+    }
+  | {
+      type: "SELECT_REPEAT_INSTANCE";
+      scope: EdcRepeatScope;
+      subjectId: string;
+      visitId: string;
+      formId: string;
+      formRepeatKey?: RepeatKeyInput;
+      sectionId?: string;
+      tableFieldId?: string;
+      repeatKey: RepeatKeyInput;
+    }
+  | {
+      type: "RETIRE_REPEAT_INSTANCE";
+      scope: EdcRepeatScope;
+      subjectId: string;
+      visitId: string;
+      formId: string;
+      formRepeatKey?: RepeatKeyInput;
+      sectionId?: string;
+      tableFieldId?: string;
+      repeatKey: RepeatKeyInput;
+      role: EdcUserRole;
+      reasonForChange?: string;
       timestamp?: string;
     }
   | {

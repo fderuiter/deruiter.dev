@@ -9,58 +9,41 @@ import path from "node:path";
 const API_REFERENCE_RELATIVE_PATH = path.join("docs", "reference", "api");
 
 const typedocArguments = [
+  "--no-install",
   "typedoc",
-  "--entryPoints",
-  "hooks",
-  "--entryPoints",
-  "types",
-  "--entryPoints",
-  "lib",
-  "--exclude",
-  "**/env.d.ts",
-  "--entryPointStrategy",
-  "expand",
-  "--plugin",
-  "typedoc-plugin-markdown",
-  "--hideGenerator",
+  "--options",
+  "typedoc.json",
   "--disableSources",
-  "--intentionallyNotExported",
-  "TypeMap",
-  "--intentionallyNotExported",
-  "GlobalOmitConfig",
-  "--intentionallyNotExported",
-  "TypeMapCb",
-  "--skipErrorChecking",
-  // A type that is used but not exported is a design choice in a deep module,
-  // not a broken comment, so it is not reported.
-  "--validation.notExported",
-  "false",
 ];
 
 export interface CompileDocumentationOptions {
   /**
-   * Fail on any TypeDoc warning, such as a `{@link}` to a symbol that is not
-   * documented. `check-docs-drift` compiles strictly so a broken doc comment
-   * fails pre-commit and CI; a local `npm run compile-docs` does not.
+   * Fail on any TypeDoc or validation warning, such as a `{@link}` to an
+   * undocumented symbol. Defaults to `true` so local `npm run compile-docs`,
+   * standalone `npx --no-install typedoc`, and `check-docs-drift` enforce
+   * identical strictness.
    */
   strict?: boolean;
 }
 
-/** Compiles TypeDoc into the requested destination. */
+/** Compiles TypeDoc into the requested destination using `typedoc.json`. */
 export function compileDocumentation(
   workspaceRoot: string,
   outputDirectory: string,
-  { strict = false }: CompileDocumentationOptions = {}
+  { strict = true }: CompileDocumentationOptions = {}
 ): void {
   const npxCommand = process.platform === "win32" ? "npx.cmd" : "npx";
+  const strictFlags = strict
+    ? ["--treatWarningsAsErrors", "--treatValidationWarningsAsErrors"]
+    : [
+        "--treatWarningsAsErrors",
+        "false",
+        "--treatValidationWarningsAsErrors",
+        "false",
+      ];
   execFileSync(
     npxCommand,
-    [
-      ...typedocArguments,
-      ...(strict ? ["--treatWarningsAsErrors"] : []),
-      "--out",
-      outputDirectory,
-    ],
+    [...typedocArguments, ...strictFlags, "--out", outputDirectory],
     {
       cwd: workspaceRoot,
       stdio: "inherit",
@@ -72,7 +55,8 @@ export function compileDocumentation(
 if (require.main === module) {
   compileDocumentation(
     process.cwd(),
-    path.join(process.cwd(), API_REFERENCE_RELATIVE_PATH)
+    path.join(process.cwd(), API_REFERENCE_RELATIVE_PATH),
+    { strict: true }
   );
   console.log(
     `Compiled the API reference into ${API_REFERENCE_RELATIVE_PATH}.`

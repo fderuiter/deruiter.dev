@@ -13,6 +13,12 @@ import {
   parseSimulationFormValues,
 } from "./simulation-records";
 import { generateEngineId } from "./precision-date";
+import {
+  DEFAULT_REPEAT_KEY,
+  buildSimulationCellKey,
+  buildStudyFieldDirectory,
+  normalizeRepeatKey,
+} from "./repeat-keys";
 
 const CSV_FORMULA_TRIGGER_RE = /^[=+\-@\t\r]/;
 const CSV_QUOTE_ESCAPED_TRIGGER_RE = /^'+[=+\-@\t\r]/;
@@ -145,7 +151,7 @@ export function parseRfc4180Csv(csvText: string): string[][] {
   );
 }
 
-const SUBJECTS_CSV_HEADERS = [
+const LEGACY_SUBJECTS_CSV_HEADERS = [
   "STUDYID",
   "SUBJECT_ID",
   "VISIT_ID",
@@ -164,7 +170,13 @@ const SUBJECTS_CSV_HEADERS = [
   "FORM_LOCKED_TIMESTAMP",
 ] as const;
 
-const QUERIES_CSV_HEADERS = [
+const SUBJECTS_CSV_HEADERS = [
+  ...LEGACY_SUBJECTS_CSV_HEADERS,
+  "FORM_REPEAT_KEY",
+  "ITEM_GROUP_REPEAT_KEY",
+] as const;
+
+const LEGACY_QUERIES_CSV_HEADERS = [
   "QUERY_ID",
   "SUBJECT_ID",
   "VISIT_ID",
@@ -185,7 +197,13 @@ const QUERIES_CSV_HEADERS = [
   "RESOLUTION_REASON",
 ] as const;
 
-const AUDITS_CSV_HEADERS = [
+const QUERIES_CSV_HEADERS = [
+  ...LEGACY_QUERIES_CSV_HEADERS,
+  "FORM_REPEAT_KEY",
+  "ITEM_GROUP_REPEAT_KEY",
+] as const;
+
+const LEGACY_AUDITS_CSV_HEADERS = [
   "AUDIT_ID",
   "TIMESTAMP",
   "SUBJECT_ID",
@@ -200,6 +218,12 @@ const AUDITS_CSV_HEADERS = [
   "USER_ROLE",
   "REASON_FOR_CHANGE",
   "ACTION_TYPE",
+] as const;
+
+const AUDITS_CSV_HEADERS = [
+  ...LEGACY_AUDITS_CSV_HEADERS,
+  "FORM_REPEAT_KEY",
+  "ITEM_GROUP_REPEAT_KEY",
 ] as const;
 
 function getPrimitiveTypeTag(
@@ -280,17 +304,25 @@ export function exportSimulationSubjectsCsv(
       : undefined;
 
   const visitMap = new Map((study.visits || []).map((v) => [v.id, v]));
-  const fieldLookup = new Map<string, { form: CRFForm; field: CRFField }>();
-  for (const form of study.forms || []) {
-    for (const sec of form.sections || []) {
-      for (const field of sec.fields || []) {
-        fieldLookup.set(field.id, { form, field });
-      }
-    }
-  }
+  const fieldLookup = buildStudyFieldDirectory(study);
 
   const subjects = discoverSimulationSubjects(study, sim);
   const cells = parseSimulationFormValues(study, sim);
+  const hasExplicitRepeatMaps =
+    Boolean(
+      sim?.repeatInstances && Object.keys(sim.repeatInstances).length > 0
+    ) ||
+    Boolean(
+      sim?.retiredRepeatKeys && Object.keys(sim.retiredRepeatKeys).length > 0
+    );
+  const includeRepeatColumns =
+    hasExplicitRepeatMaps ||
+    cells.some(
+      (c) =>
+        normalizeRepeatKey(c.formRepeatKey) !== DEFAULT_REPEAT_KEY ||
+        normalizeRepeatKey(c.itemGroupRepeatKey) !== DEFAULT_REPEAT_KEY ||
+        Boolean(c.parentTableFieldId)
+    );
   const subjectsWithRows = new Set<string>();
   const rows: unknown[][] = [];
 
@@ -309,7 +341,7 @@ export function exportSimulationSubjectsCsv(
       : "";
     const lock = lockKey ? sim?.lockedForms?.[lockKey] : undefined;
 
-    rows.push([
+    const baseRow: unknown[] = [
       study.protocolNumber || "",
       cell.subjectId,
       cell.visitId,
@@ -326,14 +358,21 @@ export function exportSimulationSubjectsCsv(
       lock?.locked ? "true" : "",
       lock?.lockedBy || "",
       lock?.timestamp || "",
-    ]);
+    ];
+    if (includeRepeatColumns) {
+      baseRow.push(
+        normalizeRepeatKey(cell.formRepeatKey),
+        normalizeRepeatKey(cell.itemGroupRepeatKey)
+      );
+    }
+    rows.push(baseRow);
   }
 
   // Emit enrollment rows for subjects with no captured field rows yet so `availableSubjects` round-trips cleanly.
   if (!selectedFormId) {
     for (const subjectId of subjects) {
       if (!subjectsWithRows.has(subjectId)) {
-        rows.push([
+        const emptyRow: unknown[] = [
           study.protocolNumber || "",
           subjectId,
           "",
@@ -350,12 +389,19 @@ export function exportSimulationSubjectsCsv(
           "",
           "",
           "",
-        ]);
+        ];
+        if (includeRepeatColumns) {
+          emptyRow.push("", "");
+        }
+        rows.push(emptyRow);
       }
     }
   }
 
-  return formatRfc4180Csv(SUBJECTS_CSV_HEADERS, rows);
+  return formatRfc4180Csv(
+    includeRepeatColumns ? SUBJECTS_CSV_HEADERS : LEGACY_SUBJECTS_CSV_HEADERS,
+    rows
+  );
 }
 
 /**
@@ -365,7 +411,8 @@ export function exportSimulationQueriesCsv(
   study: StudyProtocol,
   options?: ExportClinicalCsvOptions
 ): string {
-  const queries = study.simulationState?.queries || [];
+  const sim = study.simulationState;
+  const queries = sim?.queries || [];
   const selectedFormId =
     options?.selectedFormId && options.selectedFormId !== "all"
       ? options.selectedFormId
@@ -375,28 +422,50 @@ export function exportSimulationQueriesCsv(
     ? queries.filter((q) => q.formId === selectedFormId)
     : queries;
 
-  const rows = filtered.map((q) => [
-    q.id,
-    q.subjectId,
-    q.visitId,
-    q.formId,
-    q.fieldId,
-    q.fieldName,
-    q.ruleId || "",
-    q.severity,
-    q.status,
-    q.message,
-    q.raisedBy,
-    q.raisedAt,
-    q.response || "",
-    q.respondedBy || "",
-    q.respondedAt || "",
-    q.resolvedBy || "",
-    q.resolvedAt || "",
-    q.resolutionReason || "",
-  ]);
+  const includeRepeatColumns =
+    Boolean(
+      sim?.repeatInstances && Object.keys(sim.repeatInstances).length > 0
+    ) ||
+    filtered.some(
+      (q) =>
+        normalizeRepeatKey(q.formRepeatKey) !== DEFAULT_REPEAT_KEY ||
+        normalizeRepeatKey(q.itemGroupRepeatKey) !== DEFAULT_REPEAT_KEY
+    );
 
-  return formatRfc4180Csv(QUERIES_CSV_HEADERS, rows);
+  const rows = filtered.map((q) => {
+    const baseRow: unknown[] = [
+      q.id,
+      q.subjectId,
+      q.visitId,
+      q.formId,
+      q.fieldId,
+      q.fieldName,
+      q.ruleId || "",
+      q.severity,
+      q.status,
+      q.message,
+      q.raisedBy,
+      q.raisedAt,
+      q.response || "",
+      q.respondedBy || "",
+      q.respondedAt || "",
+      q.resolvedBy || "",
+      q.resolvedAt || "",
+      q.resolutionReason || "",
+    ];
+    if (includeRepeatColumns) {
+      baseRow.push(
+        normalizeRepeatKey(q.formRepeatKey),
+        normalizeRepeatKey(q.itemGroupRepeatKey)
+      );
+    }
+    return baseRow;
+  });
+
+  return formatRfc4180Csv(
+    includeRepeatColumns ? QUERIES_CSV_HEADERS : LEGACY_QUERIES_CSV_HEADERS,
+    rows
+  );
 }
 
 /**
@@ -406,7 +475,8 @@ export function exportSimulationAuditsCsv(
   study: StudyProtocol,
   options?: ExportClinicalCsvOptions
 ): string {
-  const audits = study.simulationState?.auditLog || [];
+  const sim = study.simulationState;
+  const audits = sim?.auditLog || [];
   const selectedFormId =
     options?.selectedFormId && options.selectedFormId !== "all"
       ? options.selectedFormId
@@ -416,26 +486,48 @@ export function exportSimulationAuditsCsv(
     ? audits.filter((a) => a.formId === selectedFormId)
     : audits;
 
-  const rows = filtered.map((a) => [
-    a.id,
-    a.timestamp,
-    a.subjectId || "",
-    a.formId || "",
-    a.fieldId || "",
-    a.fieldName || "",
-    a.previousValue === null || a.previousValue === undefined
-      ? ""
-      : a.previousValue,
-    getPrimitiveTypeTag(a.previousValue),
-    a.newValue === null || a.newValue === undefined ? "" : a.newValue,
-    getPrimitiveTypeTag(a.newValue),
-    a.changedBy,
-    a.userRole || "",
-    a.reasonForChange || "",
-    a.actionType || "",
-  ]);
+  const includeRepeatColumns =
+    Boolean(
+      sim?.repeatInstances && Object.keys(sim.repeatInstances).length > 0
+    ) ||
+    filtered.some(
+      (a) =>
+        normalizeRepeatKey(a.formRepeatKey) !== DEFAULT_REPEAT_KEY ||
+        normalizeRepeatKey(a.itemGroupRepeatKey) !== DEFAULT_REPEAT_KEY
+    );
 
-  return formatRfc4180Csv(AUDITS_CSV_HEADERS, rows);
+  const rows = filtered.map((a) => {
+    const baseRow: unknown[] = [
+      a.id,
+      a.timestamp,
+      a.subjectId || "",
+      a.formId || "",
+      a.fieldId || "",
+      a.fieldName || "",
+      a.previousValue === null || a.previousValue === undefined
+        ? ""
+        : a.previousValue,
+      getPrimitiveTypeTag(a.previousValue),
+      a.newValue === null || a.newValue === undefined ? "" : a.newValue,
+      getPrimitiveTypeTag(a.newValue),
+      a.changedBy,
+      a.userRole || "",
+      a.reasonForChange || "",
+      a.actionType || "",
+    ];
+    if (includeRepeatColumns) {
+      baseRow.push(
+        normalizeRepeatKey(a.formRepeatKey),
+        normalizeRepeatKey(a.itemGroupRepeatKey)
+      );
+    }
+    return baseRow;
+  });
+
+  return formatRfc4180Csv(
+    includeRepeatColumns ? AUDITS_CSV_HEADERS : LEGACY_AUDITS_CSV_HEADERS,
+    rows
+  );
 }
 
 function buildHeaderIndex(headerRow: string[]): Map<string, number> {
@@ -518,21 +610,21 @@ export function importSimulationSubjectsCsv(
     );
   }
 
+  const fieldDirectory = buildStudyFieldDirectory(study);
   const fieldById = new Map<string, { form: CRFForm; field: CRFField }>();
   const fieldByVar = new Map<string, { form: CRFForm; field: CRFField }>();
-  for (const form of study.forms || []) {
-    for (const sec of form.sections || []) {
-      for (const field of sec.fields || []) {
-        fieldById.set(field.id, { form, field });
-        if (
-          field.variableName &&
-          !fieldByVar.has(field.variableName.toUpperCase())
-        ) {
-          fieldByVar.set(field.variableName.toUpperCase(), { form, field });
-        }
-      }
+  fieldDirectory.forEach((entry, fieldId) => {
+    fieldById.set(fieldId, { form: entry.form, field: entry.field });
+    if (
+      entry.field.variableName &&
+      !fieldByVar.has(entry.field.variableName.toUpperCase())
+    ) {
+      fieldByVar.set(entry.field.variableName.toUpperCase(), {
+        form: entry.form,
+        field: entry.field,
+      });
     }
-  }
+  });
 
   const visitByKey = new Map<string, string>();
   for (const visit of study.visits || []) {
@@ -604,7 +696,19 @@ export function importSimulationSubjectsCsv(
 
     const rawVal = readCol(row, headerIndex, "VALUE");
     const rawType = readCol(row, headerIndex, "VALUE_TYPE", "VALUETYPE").trim();
-    const cellKey = `${subjectId}_${visitId}_${fieldId}`;
+    const formRepeatKey = normalizeRepeatKey(
+      readCol(row, headerIndex, "FORM_REPEAT_KEY", "FORMREPEATKEY")
+    );
+    const itemGroupRepeatKey = normalizeRepeatKey(
+      readCol(row, headerIndex, "ITEM_GROUP_REPEAT_KEY", "ITEMGROUPREPEATKEY")
+    );
+    const cellKey = buildSimulationCellKey(
+      subjectId,
+      visitId,
+      fieldId,
+      formRepeatKey,
+      itemGroupRepeatKey
+    );
     formValues[cellKey] = coerceTypedCell(
       rawVal,
       rawType || undefined,
@@ -757,6 +861,13 @@ export function importSimulationQueriesCsv(
       ? rawResolutionReason
       : "";
 
+    const formRepeatKey = normalizeRepeatKey(
+      readCol(row, headerIndex, "FORM_REPEAT_KEY", "FORMREPEATKEY")
+    );
+    const itemGroupRepeatKey = normalizeRepeatKey(
+      readCol(row, headerIndex, "ITEM_GROUP_REPEAT_KEY", "ITEMGROUPREPEATKEY")
+    );
+
     importedQueries.push({
       id,
       subjectId: subjectId || "001-101",
@@ -764,6 +875,10 @@ export function importSimulationQueriesCsv(
       formId,
       fieldId,
       fieldName,
+      ...(formRepeatKey !== DEFAULT_REPEAT_KEY ? { formRepeatKey } : {}),
+      ...(itemGroupRepeatKey !== DEFAULT_REPEAT_KEY
+        ? { itemGroupRepeatKey }
+        : {}),
       ...(ruleId ? { ruleId } : {}),
       severity,
       status,
@@ -891,6 +1006,12 @@ export function importSimulationAuditsCsv(
       "ACTION_TYPE",
       "ACTIONTYPE"
     ).trim();
+    const formRepeatKey = normalizeRepeatKey(
+      readCol(row, headerIndex, "FORM_REPEAT_KEY", "FORMREPEATKEY")
+    );
+    const itemGroupRepeatKey = normalizeRepeatKey(
+      readCol(row, headerIndex, "ITEM_GROUP_REPEAT_KEY", "ITEMGROUPREPEATKEY")
+    );
 
     importedAudits.push({
       id,
@@ -900,6 +1021,10 @@ export function importSimulationAuditsCsv(
       ...(formId ? { formId } : {}),
       ...(fieldId ? { fieldId } : {}),
       ...(fieldName ? { fieldName } : {}),
+      ...(formRepeatKey !== DEFAULT_REPEAT_KEY ? { formRepeatKey } : {}),
+      ...(itemGroupRepeatKey !== DEFAULT_REPEAT_KEY
+        ? { itemGroupRepeatKey }
+        : {}),
       previousValue: coerceAuditValue(prevRaw, prevType || undefined),
       newValue: coerceAuditValue(newRaw, newType || undefined),
       ...(userRole ? { userRole } : {}),

@@ -16,6 +16,26 @@ import {
 
 const rawBufferCache = new Map<string, RawGeometryBuffer[]>();
 
+function getBufferCacheKey(
+  modelUrl: string,
+  mode: SurfaceMode = "pial",
+  hemiFilter: HemisphereFilter = "both"
+): string {
+  return `${modelUrl}_${mode}_${hemiFilter}`;
+}
+
+/**
+ * Report whether raw geometry buffers for the requested model, surface mode,
+ * and hemisphere filter are already resident in the module buffer cache.
+ */
+export function hasCachedExternalBrainBuffers(
+  modelUrl: string,
+  mode: SurfaceMode = "pial",
+  hemiFilter: HemisphereFilter = "both"
+): boolean {
+  return rawBufferCache.has(getBufferCacheKey(modelUrl, mode, hemiFilter));
+}
+
 /**
  * Deep clone raw geometry buffers to ensure caller isolation.
  */
@@ -40,7 +60,7 @@ export async function loadExternalBrainBuffers(
   mode: SurfaceMode = "pial",
   hemiFilter: HemisphereFilter = "both"
 ): Promise<RawGeometryBuffer[]> {
-  const cacheKey = `${modelUrl}_${mode}_${hemiFilter}`;
+  const cacheKey = getBufferCacheKey(modelUrl, mode, hemiFilter);
   if (rawBufferCache.has(cacheKey)) {
     const cached = rawBufferCache.get(cacheKey)!;
     return cloneRawBuffers(cached);

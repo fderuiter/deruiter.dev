@@ -39,6 +39,7 @@ import {
   checkTechnicalGuideSchemaParity,
   checkLlmsManifestsDrift,
   checkDocumentationIndexParity,
+  checkJsonSchemaIdsAndPolicies,
 } from "../lib/dx/doctor";
 
 export interface DetailCheckResult {
@@ -49,6 +50,10 @@ export interface DetailCheckResult {
 interface OpenApiCheckResult {
   missingRoutes: string[];
   securityMismatches?: string[];
+  contractErrors?: string[];
+  specErrors?: string[];
+  schemaIdErrors?: string[];
+  policyValidationErrors?: string[];
   hasDrift: boolean;
 }
 
@@ -229,7 +234,20 @@ function defaultDependencies(workspaceRoot: string): DriftCheckDependencies {
           }),
         getGitStatus: () => getDocumentationGitStatus(workspaceRoot),
       }),
-    checkOpenApi: () => generateOpenApi(workspaceRoot),
+    checkOpenApi: () => {
+      const openApi = generateOpenApi(workspaceRoot);
+      const { schemaIdErrors, policyValidationErrors } =
+        checkJsonSchemaIdsAndPolicies(workspaceRoot);
+      return {
+        ...openApi,
+        schemaIdErrors,
+        policyValidationErrors,
+        hasDrift:
+          openApi.hasDrift ||
+          schemaIdErrors.length > 0 ||
+          policyValidationErrors.length > 0,
+      };
+    },
     checkOnboarding: () => checkOnboardingDocsDrift(workspaceRoot),
     checkTopology: () => checkDirectoryTopology(workspaceRoot),
     checkMarkdownLinks: () => checkMarkdownLinkIntegrity(workspaceRoot),
@@ -376,11 +394,15 @@ export function checkDrift(
   }
 
   console.log(
-    "Checking OpenAPI contract synchronization and route coverage..."
+    "Checking OpenAPI 3.1 contract synchronization, route metadata, $id schemas, and Ajv policies..."
   );
   const {
     missingRoutes,
     securityMismatches = [],
+    contractErrors = [],
+    specErrors = [],
+    schemaIdErrors = [],
+    policyValidationErrors = [],
     hasDrift: openApiDrift,
   } = dependencies.checkOpenApi();
   if (missingRoutes.length > 0) {
@@ -391,6 +413,14 @@ export function checkDrift(
       missingRoutes.map((route) => `  - ${route}`).join("\n") +
       "\n";
   }
+  if (contractErrors.length > 0) {
+    docsDrift = true;
+    categories.push("openapi");
+    driftSummary +=
+      `• Route OpenAPI contract metadata errors detected (${contractErrors.length}):\n` +
+      contractErrors.map((err) => `  - ${err}`).join("\n") +
+      "\n";
+  }
   if (securityMismatches.length > 0) {
     docsDrift = true;
     categories.push("openapi");
@@ -399,10 +429,38 @@ export function checkDrift(
       securityMismatches.map((mismatch) => `  - ${mismatch}`).join("\n") +
       "\n";
   }
+  if (specErrors.length > 0) {
+    docsDrift = true;
+    categories.push("openapi");
+    driftSummary +=
+      `• OpenAPI 3.1.0 structural or $ref errors detected (${specErrors.length}):\n` +
+      specErrors.map((err) => `  - ${err}`).join("\n") +
+      "\n";
+  }
+  if (schemaIdErrors.length > 0) {
+    docsDrift = true;
+    categories.push("openapi");
+    driftSummary +=
+      `• JSON Schema $id force-static route parity errors detected (${schemaIdErrors.length}):\n` +
+      schemaIdErrors.map((err) => `  - ${err}`).join("\n") +
+      "\n";
+  }
+  if (policyValidationErrors.length > 0) {
+    docsDrift = true;
+    categories.push("openapi");
+    driftSummary +=
+      `• Config policy JSON Schema validation errors detected (${policyValidationErrors.length}):\n` +
+      policyValidationErrors.map((err) => `  - ${err}`).join("\n") +
+      "\n";
+  }
   if (
     openApiDrift &&
     missingRoutes.length === 0 &&
-    securityMismatches.length === 0
+    contractErrors.length === 0 &&
+    securityMismatches.length === 0 &&
+    specErrors.length === 0 &&
+    schemaIdErrors.length === 0 &&
+    policyValidationErrors.length === 0
   ) {
     docsDrift = true;
     categories.push("openapi");

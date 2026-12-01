@@ -71,6 +71,7 @@ const BASE_NEXTJS_BUILD_GLOBS = [
   "package.json",
   "proxy.ts",
   "tsconfig.json",
+  "typedoc.json",
 ] as const;
 
 /** Engine or component path tokens per arcade game slug beyond slug/route defaults. */
@@ -1180,6 +1181,7 @@ const TRACKED_BUILD_ROOT_FILES = new Set([
   "package.json",
   "proxy.ts",
   "tsconfig.json",
+  "typedoc.json",
 ]);
 
 /**

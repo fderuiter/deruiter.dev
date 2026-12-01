@@ -52,6 +52,8 @@ import {
 } from "@/lib/proof";
 import {
   evaluateFormula,
+  buildSimulationCellKey,
+  splitSimulationCellKeyRepeat,
   parseAndEvaluateFormula,
   explainCalculationDerivation,
   lintFormula,
@@ -4056,5 +4058,39 @@ describe("Editorial widget degraded write states & Clerk subroute scoping regres
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it("escapes ::rk: delimiters inside CRF fieldId/subjectId/visitId so crafted IDs never collide with real repeat keys (#4212)", () => {
+    const craftedDefault = buildSimulationCellKey(
+      "SUBJ-001",
+      "v1",
+      "fld_x::rk:2:3::target",
+      1,
+      1
+    );
+    const realRepeat = buildSimulationCellKey(
+      "SUBJ-001",
+      "v1_fld_x",
+      "target",
+      2,
+      3
+    );
+    expect(craftedDefault).not.toBe(realRepeat);
+
+    const parsedCrafted = splitSimulationCellKeyRepeat(craftedDefault);
+    expect(parsedCrafted).toEqual({
+      legacyCompositeKey: "SUBJ-001_v1_fld_x::rk:2:3::target",
+      formRepeatKey: "1",
+      itemGroupRepeatKey: "1",
+      hasExplicitRepeatToken: false,
+    });
+
+    const parsedReal = splitSimulationCellKeyRepeat(realRepeat);
+    expect(parsedReal).toEqual({
+      legacyCompositeKey: "SUBJ-001_v1_fld_x_target",
+      formRepeatKey: "2",
+      itemGroupRepeatKey: "3",
+      hasExplicitRepeatToken: true,
+    });
   });
 });

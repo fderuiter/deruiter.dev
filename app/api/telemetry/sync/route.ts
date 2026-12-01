@@ -1,39 +1,31 @@
 import { NextResponse } from "next/server";
 import { validateRouteInitialization } from "@/lib/security";
-import { SyncParamsSchema } from "@/lib/schemas";
+import {
+  ErrorResponseSchema,
+  SyncParamsSchema,
+  TelemetrySyncResponseSchema,
+  ValidationErrorSchema,
+} from "@/lib/schemas";
 import { RunMaintenancePipelineHandler } from "@/lib/services";
 import {
   createApiHandler,
+  isOpenApiContractInspection,
+  openApiRef,
   serviceFailureResponse,
-  zodIssueDetails,
 } from "@/lib/route-wrapper";
 import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
 
-validateRouteInitialization();
+if (!isOpenApiContractInspection()) {
+  validateRouteInitialization();
+}
 
 export const GET = createApiHandler(
-  async (req) => {
+  async (_req, { data }) => {
     try {
-      const url = new URL(req.url);
-      const batchParam = url.searchParams.get("batch");
-      const parsedQuery = SyncParamsSchema.safeParse({
-        batch: batchParam !== null ? batchParam : undefined,
-      });
-
-      if (!parsedQuery.success) {
-        return NextResponse.json(
-          {
-            error: "Validation failed",
-            details: zodIssueDetails(parsedQuery.error),
-          },
-          { status: 400 }
-        );
-      }
-
       const pipelineResult = await new RunMaintenancePipelineHandler().execute({
-        batchSize: parsedQuery.data.batch,
+        batchSize: data.batch,
       });
       if (!pipelineResult.success) {
         return serviceFailureResponse(pipelineResult);
@@ -70,5 +62,35 @@ export const GET = createApiHandler(
       );
     }
   },
-  { auth: "cron_secret" }
+  {
+    schema: SyncParamsSchema,
+    type: "query",
+    auth: "cron_secret",
+    openApi: {
+      summary: "Flush buffered telemetry and reaction events to PostgreSQL",
+      description:
+        "Synchronizes buffered Redis telemetry and reaction events into PostgreSQL and returns phase counters.",
+      responses: {
+        200: {
+          description: "Buffered telemetry events synchronized",
+          schema: openApiRef(
+            "TelemetrySyncResponse",
+            TelemetrySyncResponseSchema
+          ),
+        },
+        400: {
+          description: "Invalid batch query parameter",
+          schema: openApiRef("ValidationError", ValidationErrorSchema),
+        },
+        401: {
+          description: "Missing or invalid cron bearer secret",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        500: {
+          description: "Failed to synchronize buffered events",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+      },
+    },
+  }
 );

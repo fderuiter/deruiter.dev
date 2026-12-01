@@ -258,7 +258,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ github.workspace }}/.next/cache
-          key: nextjs-${{ hashFiles('package-lock.json') }}-${{ hashFiles('app/**', 'assets/**', 'components/**', 'hooks/**', 'lib/**', 'prisma/**', 'public/**', 'types/**', '*.config.*', 'instrumentation*.ts', 'openapi.json', 'package.json', 'proxy.ts', 'tsconfig.json', 'scripts/build-provenance.js', 'scripts/build-standalone-engine.ts', 'scripts/build.js', 'scripts/check-migration-integrity.js', 'scripts/check-migrations.js', 'scripts/compile-docs.ts', 'scripts/generate-llms-txt.ts', 'scripts/generate-openapi.ts', 'scripts/generate-theme.ts', 'scripts/vercel-preview-preflight.js', 'scripts/vercel-production-preflight.js', 'scripts/vercel-shaped-build.sh', 'scripts/verify-terms.ts') }}
+          key: nextjs-${{ hashFiles('package-lock.json') }}-${{ hashFiles('app/**', 'assets/**', 'components/**', 'hooks/**', 'lib/**', 'prisma/**', 'public/**', 'types/**', '*.config.*', 'instrumentation*.ts', 'openapi.json', 'package.json', 'proxy.ts', 'tsconfig.json', 'typedoc.json', 'scripts/build-provenance.js', 'scripts/build-standalone-engine.ts', 'scripts/build.js', 'scripts/check-migration-integrity.js', 'scripts/check-migrations.js', 'scripts/compile-docs.ts', 'scripts/generate-llms-txt.ts', 'scripts/generate-openapi.ts', 'scripts/generate-theme.ts', 'scripts/vercel-preview-preflight.js', 'scripts/vercel-production-preflight.js', 'scripts/vercel-shaped-build.sh', 'scripts/verify-terms.ts') }}
           restore-keys: |
             nextjs-${{ hashFiles('package-lock.json') }}-
 

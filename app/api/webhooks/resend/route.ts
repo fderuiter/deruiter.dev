@@ -1,6 +1,15 @@
 import { NextResponse } from "next/server";
-import { ResendWebhookEventSchema } from "@/lib/schemas";
-import { createApiHandler, serviceFailureResponse } from "@/lib/route-wrapper";
+import { z } from "zod";
+import {
+  ErrorResponseSchema,
+  ResendWebhookEventSchema,
+  ResendWebhookResponseSchema,
+} from "@/lib/schemas";
+import {
+  createApiHandler,
+  openApiRef,
+  serviceFailureResponse,
+} from "@/lib/route-wrapper";
 import {
   HandleResendWebhookHandler,
   verifySvixSignature,
@@ -95,5 +104,62 @@ export const POST = createApiHandler(
       );
     }
   },
-  { auth: "public" }
+  {
+    auth: "public",
+    openApi: {
+      summary: "Process a signed Resend email lifecycle webhook",
+      description:
+        "Verifies Svix cryptographic headers and updates outbound email delivery and bounce/complaint suppression state.",
+      headers: {
+        "svix-id": {
+          description: "Unique Svix webhook message identifier",
+          required: true,
+          schema: z.string().min(1),
+        },
+        "svix-timestamp": {
+          description: "Unix epoch timestamp of webhook dispatch",
+          required: true,
+          schema: z.string().min(1),
+        },
+        "svix-signature": {
+          description: "Svix HMAC cryptographic signature list",
+          required: true,
+          schema: z.string().min(1),
+        },
+      },
+      requestBody: {
+        required: true,
+        schema: openApiRef("ResendWebhookEvent", ResendWebhookEventSchema),
+      },
+      responses: {
+        200: {
+          description: "Resend webhook event processed",
+          schema: openApiRef(
+            "ResendWebhookResponse",
+            ResendWebhookResponseSchema
+          ),
+        },
+        400: {
+          description: "Missing Svix headers or invalid JSON payload",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        401: {
+          description: "Invalid Svix webhook signature",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        422: {
+          description: "Payload failed Resend webhook schema validation",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        500: {
+          description: "Internal server error processing webhook",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        503: {
+          description: "Durable suppression storage temporarily unavailable",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+      },
+    },
+  }
 );

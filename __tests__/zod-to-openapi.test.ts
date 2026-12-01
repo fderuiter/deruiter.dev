@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from "vitest";
 import { z } from "zod";
-import { zodToOpenApi } from "@/lib/zod-to-openapi";
+import { extractZodQueryParameters, zodToOpenApi } from "@/lib/zod-to-openapi";
 import {
   CaseStudySummarySchema,
   CaseStudySubmissionSchema,
@@ -21,7 +21,7 @@ import {
 } from "@/lib/schemas";
 
 describe("zodToOpenApi Converter Engine", () => {
-  it("converts primitive Zod types into OpenAPI 3.0 schema definitions", () => {
+  it("converts primitive Zod types into OpenAPI 3.1 Draft 2020-12 schema definitions", () => {
     const stringSchema = z.string().min(3).max(50);
     const result = zodToOpenApi(stringSchema);
     expect(result).toEqual({
@@ -31,21 +31,43 @@ describe("zodToOpenApi Converter Engine", () => {
     });
   });
 
-  it("handles optional and nullable fields gracefully", () => {
+  it("emits native JSON Schema Draft 2020-12 null unions, const, and numeric exclusiveMinimum", () => {
     const objectSchema = z.object({
       optionalField: z.string().optional(),
       nullableField: z.string().nullable(),
+      literalTrue: z.literal(true),
+      nullOnly: z.null(),
+      positiveInt: z.number().int().positive(),
     });
     const result = zodToOpenApi(objectSchema);
     expect(result).toMatchObject({
       type: "object",
       properties: {
         optionalField: { type: "string" },
-        nullableField: { type: "string", nullable: true },
+        nullableField: { type: ["string", "null"] },
+        literalTrue: { type: "boolean", const: true },
+        nullOnly: { type: "null" },
+        positiveInt: { type: "integer", exclusiveMinimum: 0 },
       },
     });
+    expect(JSON.stringify(result)).not.toContain('"nullable"');
     expect((result.required as string[]) || []).not.toContain("optionalField");
     expect((result.required as string[]) || []).toContain("nullableField");
+  });
+
+  it("extracts scalar OpenAPI query parameters with defaults from Zod object schemas", () => {
+    expect(extractZodQueryParameters(SyncParamsSchema)).toEqual([
+      {
+        name: "batch",
+        required: false,
+        schema: {
+          type: "integer",
+          exclusiveMinimum: 0,
+          maximum: 500,
+          default: 50,
+        },
+      },
+    ]);
   });
 
   it("unwraps Zod transforms, pipes, and superRefines without error", () => {

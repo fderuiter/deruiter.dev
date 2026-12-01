@@ -6,8 +6,14 @@ import {
   type ProjectImageErrorCode,
 } from "@/lib/services";
 import { applySecurityHeaders } from "@/lib/security-headers";
-import { createApiHandler } from "@/lib/route-wrapper";
+import { createApiHandler, openApiRef } from "@/lib/route-wrapper";
 import { logger } from "@/lib/logger";
+import {
+  ErrorResponseSchema,
+  ProjectImageDeleteResponseSchema,
+  ProjectImageUploadResponseSchema,
+  ProjectSlugParamSchema,
+} from "@/lib/schemas";
 
 interface FormFileBlob {
   arrayBuffer(): Promise<ArrayBuffer>;
@@ -150,7 +156,70 @@ export const POST = createApiHandler(
       return applySecurityHeaders(res, req);
     }
   },
-  { auth: "clerk_admin" }
+  {
+    auth: "clerk_admin",
+    openApi: {
+      summary: "Upload or replace a project hero image",
+      description:
+        "Validates, sanitizes, and stores a multipart hero image asset (up to 5 MB) for the specified case study slug.",
+      pathParams: {
+        slug: {
+          description: "Target project / case study slug",
+          schema: ProjectSlugParamSchema.shape.slug,
+        },
+      },
+      requestBody: {
+        required: true,
+        description:
+          "Multipart form payload containing the image binary in either the 'file' or 'image' field.",
+        content: {
+          "multipart/form-data": {
+            schema: {
+              jsonSchema: {
+                type: "object",
+                properties: {
+                  file: {
+                    type: "string",
+                    contentMediaType: "application/octet-stream",
+                    description: "Project hero image file upload",
+                  },
+                  image: {
+                    type: "string",
+                    contentMediaType: "application/octet-stream",
+                    description:
+                      "Alternate form field alias for the project hero image file upload",
+                  },
+                },
+                anyOf: [{ required: ["file"] }, { required: ["image"] }],
+              },
+            },
+          },
+        },
+      },
+      responses: {
+        200: {
+          description: "Project hero image stored and linked",
+          schema: openApiRef(
+            "ProjectImageUploadResponse",
+            ProjectImageUploadResponseSchema
+          ),
+        },
+        400: {
+          description:
+            "Missing file, unsupported MIME/magic bytes, oversized file, or unknown case study slug",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        403: {
+          description: "Administrator access required",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        500: {
+          description: "Failed to process and store project image",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+      },
+    },
+  }
 );
 
 export const DELETE = createApiHandler(
@@ -205,5 +274,43 @@ export const DELETE = createApiHandler(
       return applySecurityHeaders(res, req);
     }
   },
-  { auth: "clerk_admin" }
+  {
+    auth: "clerk_admin",
+    openApi: {
+      summary: "Clear a project hero image",
+      description:
+        "Clears the hero_image_url reference on the specified case study and removes the stored media asset when applicable.",
+      pathParams: {
+        slug: {
+          description: "Target project / case study slug",
+          schema: ProjectSlugParamSchema.shape.slug,
+        },
+      },
+      responses: {
+        200: {
+          description: "Project hero image cleared",
+          schema: openApiRef(
+            "ProjectImageDeleteResponse",
+            ProjectImageDeleteResponseSchema
+          ),
+        },
+        400: {
+          description: "Missing project slug parameter",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        403: {
+          description: "Administrator access required",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        404: {
+          description: "Case study not found",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        500: {
+          description: "Failed to clear project image",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+      },
+    },
+  }
 );

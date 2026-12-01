@@ -79,14 +79,15 @@ export function voxelToPixel(
   return { x: point.y, y: height - 1 - point.z };
 }
 
-/** The crosshair after one wheel step on a plane: down goes back a slice. */
+/** The crosshair after stepping slices on a plane: positive deltaY steps back. */
 export function scrollCrosshair(
   crosshair: VoxelCoord,
   plane: SlicePlane,
   deltaY: number,
-  dimensions: VolumeDimensions = DEFAULT_DIMENSIONS
+  dimensions: VolumeDimensions = DEFAULT_DIMENSIONS,
+  stepCount = 1
 ): VoxelCoord {
-  const step = deltaY > 0 ? -1 : 1;
+  const step = (deltaY > 0 ? -1 : 1) * Math.max(1, Math.trunc(stepCount));
   const axis = plane === "axial" ? "z" : plane === "coronal" ? "y" : "x";
   const maxIndex =
     axis === "x"
@@ -98,6 +99,43 @@ export function scrollCrosshair(
     ...crosshair,
     [axis]: clamp(crosshair[axis] + step, 0, Math.max(0, maxIndex)),
   };
+}
+
+/**
+ * Map slice canvas navigation keys (`ArrowUp`, `ArrowDown`, `ArrowLeft`,
+ * `ArrowRight`, `PageUp`, `PageDown`, `Home`, `End`) to the next crosshair
+ * coordinate via `scrollCrosshair`, or `null` when the key is unrelated.
+ */
+export function keyToSliceCrosshair(
+  crosshair: VoxelCoord,
+  plane: SlicePlane,
+  key: string,
+  dimensions: VolumeDimensions = DEFAULT_DIMENSIONS
+): VoxelCoord | null {
+  const maxSpan = Math.max(
+    dimensions.width,
+    dimensions.height,
+    dimensions.depth,
+    1
+  );
+  switch (key) {
+    case "ArrowUp":
+    case "ArrowRight":
+      return scrollCrosshair(crosshair, plane, -1, dimensions, 1);
+    case "ArrowDown":
+    case "ArrowLeft":
+      return scrollCrosshair(crosshair, plane, 1, dimensions, 1);
+    case "PageUp":
+      return scrollCrosshair(crosshair, plane, -1, dimensions, 10);
+    case "PageDown":
+      return scrollCrosshair(crosshair, plane, 1, dimensions, 10);
+    case "Home":
+      return scrollCrosshair(crosshair, plane, 1, dimensions, maxSpan);
+    case "End":
+      return scrollCrosshair(crosshair, plane, -1, dimensions, maxSpan);
+    default:
+      return null;
+  }
 }
 
 /** The mask edits a spherical paint or erase brush makes at a voxel. */

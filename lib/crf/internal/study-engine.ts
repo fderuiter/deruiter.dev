@@ -3694,15 +3694,24 @@ export class StudyProtocolEngine {
   }
 
   /**
-   * Evaluates derived `calculated` field formulas on `form` for `(subjectId, visitId)`.
+   * Evaluates derived `calculated` field formulas on `form` for `(subjectId, visitId)` and optional repeat keys.
    */
   static evaluateDerivedFormValues(
     form: CRFForm | undefined,
     subjectId: string,
     visitId: string,
-    formValues: Record<string, string | number | boolean | null>
+    formValues: Record<string, string | number | boolean | null>,
+    formRepeatKey?: string | number | null,
+    itemGroupRepeatKey?: string | number | null
   ): Record<string, string | number | boolean | null> {
-    return evaluateDerivedFormValues(form, subjectId, visitId, formValues);
+    return evaluateDerivedFormValues(
+      form,
+      subjectId,
+      visitId,
+      formValues,
+      formRepeatKey,
+      itemGroupRepeatKey
+    );
   }
 
   /**
@@ -3714,7 +3723,11 @@ export class StudyProtocolEngine {
     subjectId: string,
     visitId: string,
     formValues: Record<string, string | number | boolean | null>,
-    timestamp: string
+    timestamp: string,
+    repeatContext?: {
+      formRepeatKey?: string | number | null;
+      itemGroupRepeatKey?: string | number | null;
+    }
   ): EdcFormValidationResult {
     return validateEdcFormSubmission(
       study,
@@ -3722,7 +3735,8 @@ export class StudyProtocolEngine {
       subjectId,
       visitId,
       formValues,
-      timestamp
+      timestamp,
+      repeatContext
     );
   }
 

@@ -1,5 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { ReactionSubmissionSchema } from "@/lib/schemas";
+import { z } from "zod";
+import {
+  ErrorResponseSchema,
+  ReactionGetResponseSchema,
+  ReactionPostResponseSchema,
+  ReactionSubmissionSchema,
+  ValidationErrorSchema,
+} from "@/lib/schemas";
 import {
   GetCaseStudyReactionsHandler,
   SubmitCaseStudyReactionHandler,
@@ -7,6 +14,7 @@ import {
 } from "@/lib/services";
 import {
   createApiHandler,
+  openApiRef,
   serviceFailureResponse,
   zodIssueDetails,
 } from "@/lib/route-wrapper";
@@ -39,7 +47,41 @@ export const GET = createApiHandler(
       ...result.data,
     });
   },
-  { auth: "public" }
+  {
+    auth: "public",
+    openApi: {
+      summary: "Retrieve reaction counts for a case study",
+      description:
+        "Returns aggregate reaction counts and caller-specific active reactions for a case study slug.",
+      queryParams: {
+        slug: {
+          description: "Case study slug (primary query parameter)",
+          required: false,
+          schema: z.string().min(1),
+        },
+        caseStudySlug: {
+          description:
+            "Alternate query parameter alias for the case study slug",
+          required: false,
+          schema: z.string().min(1),
+        },
+      },
+      responses: {
+        200: {
+          description: "Case study reaction counts and caller reactions",
+          schema: openApiRef("ReactionGetResponse", ReactionGetResponseSchema),
+        },
+        400: {
+          description: "Missing or invalid case study slug query parameter",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        500: {
+          description: "Internal server error",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+      },
+    },
+  }
 );
 
 export const POST = createApiHandler(
@@ -87,6 +129,39 @@ export const POST = createApiHandler(
         error: "Validation failed",
         details: zodIssueDetails(err),
       };
+    },
+    openApi: {
+      summary: "Submit a reaction to a case study",
+      description:
+        "Records a rate-limited visitor reaction on a published case study.",
+      requestBody: {
+        schemaRef: "ReactionSubmission",
+      },
+      responses: {
+        200: {
+          description: "Updated case study reaction counts",
+          schema: openApiRef(
+            "ReactionPostResponse",
+            ReactionPostResponseSchema
+          ),
+        },
+        400: {
+          description: "Invalid JSON or reaction payload",
+          schema: openApiRef("ValidationError", ValidationErrorSchema),
+        },
+        429: {
+          description: "Rate limited or duplicate reaction within window",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        500: {
+          description: "Internal server error",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        503: {
+          description: "Reaction storage temporarily unavailable",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+      },
     },
   }
 );

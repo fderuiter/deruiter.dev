@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
-import { QStashRetryPayloadSchema } from "@/lib/schemas";
+import { z } from "zod";
+import {
+  ErrorResponseSchema,
+  QStashRetryPayloadSchema,
+  QStashRetryResponseSchema,
+} from "@/lib/schemas";
 import {
   isQStashReceivingConfigured,
   scheduleEmailRetry,
@@ -8,7 +13,7 @@ import {
 import { ProcessRetryQueueHandler } from "@/lib/services";
 import { getEnv } from "@/lib/env";
 import { logger } from "@/lib/logger";
-import { createApiHandler } from "@/lib/route-wrapper";
+import { createApiHandler, openApiRef } from "@/lib/route-wrapper";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 10;
@@ -120,5 +125,50 @@ export const POST = createApiHandler(
       );
     }
   },
-  { auth: "public" }
+  {
+    auth: "public",
+    openApi: {
+      summary: "Process a signed Upstash QStash outbound email retry delivery",
+      description:
+        "Verifies the Upstash-Signature header against QStash signing keys and executes a targeted OutboundEmailQueue retry.",
+      headers: {
+        "Upstash-Signature": {
+          description: "Signed Upstash QStash JWT signature header",
+          required: true,
+          schema: z.string().min(1),
+        },
+      },
+      requestBody: {
+        required: true,
+        schema: openApiRef("QStashRetryPayload", QStashRetryPayloadSchema),
+      },
+      responses: {
+        200: {
+          description: "Queued email retry processed",
+          schema: openApiRef("QStashRetryResponse", QStashRetryResponseSchema),
+        },
+        202: {
+          description: "Delivery acknowledged and ignored outside production",
+          schema: openApiRef("QStashRetryResponse", QStashRetryResponseSchema),
+        },
+        400: {
+          description: "Invalid JSON payload",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        401: {
+          description: "Invalid Upstash QStash signature",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        422: {
+          description: "Payload failed QStash retry schema validation",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        503: {
+          description:
+            "QStash verification unconfigured or retry processing failed",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+      },
+    },
+  }
 );

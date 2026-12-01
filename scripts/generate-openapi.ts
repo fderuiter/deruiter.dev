@@ -1,50 +1,69 @@
 import * as fs from "fs";
 import * as path from "path";
-import { zodToOpenApi } from "../lib/zod-to-openapi";
+import type { z } from "zod";
+import { extractZodQueryParameters, zodToOpenApi } from "../lib/zod-to-openapi";
 import {
-  MaintenanceSummarySchema,
-  CaseStudySummarySchema,
-  CaseStudySubmissionSchema,
-  CaseStudyPostResponseSchema,
-  BlogDraftCreateSchema,
-  BlogDraftUpdateSchema,
-  BlogDraftSchema,
-  BlogDraftCollectionSchema,
-  BlogDraftCreateResponseSchema,
-  BlogDraftReadResponseSchema,
-  BlogDraftUpdateResponseSchema,
-  ErrorResponseSchema,
-  TelemetryEventSchema,
-  TelemetryPostResponseSchema,
-  TelemetrySyncResponseSchema,
-  RateLimitParamsSchema,
-  FallbackMemorySchema,
-  SyncParamsSchema,
-  ValidationErrorSchema,
-  FeedbackSubmissionSchema,
-  FeedbackItemSchema,
-  FeedbackGetResponseSchema,
-  FeedbackPostResponseSchema,
-  ReactionSubmissionSchema,
-  ReactionCountsSchema,
-  ReactionGetResponseSchema,
-  ReactionPostResponseSchema,
-  ContactSubmissionSchema,
-  ContactPostResponseSchema,
-  NewsletterSubmissionSchema,
-  NewsletterResponseSchema,
-  ResendWebhookEventSchema,
-  ResendWebhookResponseSchema,
-  VersionResponseSchema,
-  QStashRetryPayloadSchema,
-  QStashRetryResponseSchema,
-} from "../lib/schemas";
+  isOpenApiContractInspection,
+  setOpenApiContractInspection,
+  type ApiAuthRequirement,
+  type OpenApiMediaTypeContract,
+  type OpenApiOperationContract,
+  type OpenApiSchemaSource,
+} from "../lib/route-wrapper";
 
-// Helper to recursively find API route files
+const REPO_ROOT = path.resolve(__dirname, "..");
+
+const HTTP_METHODS = [
+  "GET",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+  "HEAD",
+  "OPTIONS",
+] as const;
+
+const RESERVED_OPENAPI_HEADERS = new Set([
+  "accept",
+  "content-type",
+  "authorization",
+]);
+
+const EAGER_VITE_ROUTE_MODULES: Record<string, Record<string, unknown>> | null =
+  "glob" in import.meta && typeof import.meta.glob === "function"
+    ? import.meta.glob<Record<string, unknown>>("../app/**/route.{ts,js}", {
+        eager: true,
+      })
+    : null;
+
+interface AnnotatedRouteHandler {
+  auth?: ApiAuthRequirement;
+  openApi?: OpenApiOperationContract;
+  inputSchema?: z.ZodType;
+  inputType?: "body" | "query";
+}
+
+export interface OpenApiDocument {
+  openapi: "3.1.0";
+  jsonSchemaDialect: string;
+  info: {
+    title: string;
+    description: string;
+    version: string;
+  };
+  paths: Record<string, Record<string, Record<string, unknown>>>;
+  components: {
+    securitySchemes: Record<string, Record<string, unknown>>;
+    schemas: Record<string, Record<string, unknown>>;
+  };
+}
+
 function findRouteFiles(dir: string): string[] {
   if (!fs.existsSync(dir)) return [];
   const results: string[] = [];
-  const list = fs.readdirSync(dir, { withFileTypes: true });
+  const list = fs
+    .readdirSync(dir, { withFileTypes: true })
+    .sort((a, b) => a.name.localeCompare(b.name));
   for (const entry of list) {
     const fullPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
@@ -56,1682 +75,397 @@ function findRouteFiles(dir: string): string[] {
   return results;
 }
 
-export function getExpectedApiRoutes(workspaceRoot: string): string[] {
-  const apiDir = path.join(workspaceRoot, "app", "api");
-  const routeFiles = findRouteFiles(apiDir);
-  return routeFiles.map((file) => {
-    const rel = path
-      .relative(apiDir, path.dirname(file))
-      .replace(/\\/g, "/")
-      .replace(/\[([^\]/]+)\]/g, "{$1}");
-    return rel === "" ? "/api" : `/api/${rel}`;
-  });
+export function routeFileToOpenApiPath(appDir: string, file: string): string {
+  const rel = path
+    .relative(appDir, path.dirname(file))
+    .replace(/\\/g, "/")
+    .replace(/\[([^\]/]+)\]/g, "{$1}");
+  return rel === "" ? "/" : `/${rel}`;
 }
 
-// Construct OpenAPI 3.0.0 specification using canonical Zod schemas
-export const openApiSpec = {
-  openapi: "3.0.0",
-  info: {
-    title: "Portfolio Service API",
-    description:
-      "Declarative Zod Validated & Programmatically Generated API Spec",
-    version: "1.0.0",
-  },
-  paths: {
-    "/api/case-studies": {
-      get: {
-        summary: "Retrieve published case studies",
-        description:
-          "Fetches a list of published case studies including title, slug, primary language, and tags.",
-        responses: {
-          200: {
-            description: "Successful retrieval of case studies",
-            content: {
-              "application/json": {
-                schema: {
-                  type: "array",
-                  items: {
-                    $ref: "#/components/schemas/CaseStudySummary",
-                  },
-                },
-              },
-            },
-          },
-          500: {
-            description: "Internal server error",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ErrorResponse",
-                },
-              },
-            },
-          },
-        },
-      },
-      post: {
-        summary: "Submit draft technical post-mortem case study",
-        description:
-          "Submits a new technical case study or prototype post-mortem as an unpublished draft record.",
-        security: [{ ClerkAuth: [] }],
-        requestBody: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: {
-                $ref: "#/components/schemas/CaseStudySubmission",
-              },
-            },
-          },
-        },
-        responses: {
-          201: {
-            description:
-              "Case study submitted successfully in unpublished draft state",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/CaseStudyPostResponse",
-                },
-              },
-            },
-          },
-          400: {
-            description:
-              "Missing or malformed payload fields or duplicate slug",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ValidationError",
-                },
-              },
-            },
-          },
-          403: {
-            description: "Administrator access required",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ErrorResponse",
-                },
-              },
-            },
-          },
-          500: {
-            description: "Internal server error",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ErrorResponse",
-                },
-              },
-            },
-          },
-          503: {
-            description: "Primary persistence is temporarily unavailable",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ErrorResponse",
-                },
-              },
-            },
-          },
-        },
-      },
-    },
-    "/api/case-studies/feedback": {
-      post: {
-        summary: "Submit structured learning feedback",
-        description:
-          "Validates and persists structured learning takeaways and free-form constructive text. A request with an Idempotency-Key that this visitor already used returns the row that key created, with 201, instead of adding a second row.",
-        parameters: [
-          {
-            name: "Idempotency-Key",
-            in: "header",
-            required: false,
-            description:
-              "Identifies one submission across retries. The offline queue sends `<entry id>:<revision>`. 1 to 128 letters, digits, `.`, `_`, `:` or `-`; anything else is rejected with 400.",
-            schema: {
-              type: "string",
-              pattern: "^[A-Za-z0-9._:-]{1,128}$",
-            },
-          },
-        ],
-        requestBody: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: {
-                $ref: "#/components/schemas/FeedbackSubmission",
-              },
-            },
-          },
-        },
-        responses: {
-          201: {
-            description: "Feedback submitted successfully",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/FeedbackPostResponse",
-                },
-              },
-            },
-          },
-          400: {
-            description:
-              "Validation error on payload, or a malformed Idempotency-Key header",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ValidationError",
-                },
-              },
-            },
-          },
-          429: {
-            description: "Rate limit or duplicate submission limit reached",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ErrorResponse",
-                },
-              },
-            },
-          },
-          500: {
-            description: "Internal server error",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ErrorResponse",
-                },
-              },
-            },
-          },
-          503: {
-            description:
-              "Feedback storage is temporarily unavailable; offline queue retains item for retry",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ErrorResponse",
-                },
-              },
-            },
-          },
-        },
-      },
-    },
-    "/api/case-studies/reactions": {
-      get: {
-        summary: "Retrieve case study reaction counts",
-        description:
-          "Fetches aggregate quick reaction counts for a case study slug.",
-        parameters: [
-          {
-            name: "slug",
-            in: "query",
-            required: false,
-            description:
-              "Case study slug identifier (interchangeable with caseStudySlug)",
-            schema: { type: "string" },
-          },
-          {
-            name: "caseStudySlug",
-            in: "query",
-            required: false,
-            description:
-              "Case study slug identifier (interchangeable with slug)",
-            schema: { type: "string" },
-          },
-        ],
-        responses: {
-          200: {
-            description: "Successful retrieval of reaction counts",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ReactionGetResponse",
-                },
-              },
-            },
-          },
-          400: {
-            description: "Missing required query parameter",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ErrorResponse",
-                },
-              },
-            },
-          },
-          500: {
-            description: "Internal server error",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ErrorResponse",
-                },
-              },
-            },
-          },
-        },
-      },
-      post: {
-        summary: "Submit quick reaction badge",
-        description:
-          "Increments quick reaction badge count for a case study slug.",
-        requestBody: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: {
-                $ref: "#/components/schemas/ReactionSubmission",
-              },
-            },
-          },
-        },
-        responses: {
-          200: {
-            description: "Reaction registered successfully",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ReactionPostResponse",
-                },
-              },
-            },
-          },
-          400: {
-            description: "Validation error on payload",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ValidationError",
-                },
-              },
-            },
-          },
-          500: {
-            description: "Internal server error",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ErrorResponse",
-                },
-              },
-            },
-          },
-          503: {
-            description:
-              "Reaction storage is temporarily unavailable; offline queue retains item for retry",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ErrorResponse",
-                },
-              },
-            },
-          },
-        },
-      },
-    },
-    "/api/blog/reactions": {
-      get: {
-        summary: "Retrieve blog post reaction counts",
-        description:
-          "Fetches aggregate quick reaction counts for a blog post slug.",
-        parameters: [
-          {
-            name: "slug",
-            in: "query",
-            required: false,
-            description:
-              "Blog post slug identifier (interchangeable with blogPostSlug)",
-            schema: { type: "string" },
-          },
-          {
-            name: "blogPostSlug",
-            in: "query",
-            required: false,
-            description:
-              "Blog post slug identifier (interchangeable with slug)",
-            schema: { type: "string" },
-          },
-        ],
-        responses: {
-          200: {
-            description: "Successful retrieval of reaction counts",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/BlogPostReactionGetResponse",
-                },
-              },
-            },
-          },
-          400: {
-            description: "Missing required query parameter",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ErrorResponse",
-                },
-              },
-            },
-          },
-          500: {
-            description: "Internal server error",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ErrorResponse",
-                },
-              },
-            },
-          },
-        },
-      },
-      post: {
-        summary: "Submit blog post reaction badge",
-        description:
-          "Increments quick reaction badge count for a published blog post slug.",
-        requestBody: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: {
-                $ref: "#/components/schemas/BlogPostReactionSubmission",
-              },
-            },
-          },
-        },
-        responses: {
-          200: {
-            description: "Reaction registered successfully",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ReactionPostResponse",
-                },
-              },
-            },
-          },
-          400: {
-            description: "Validation error on payload",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ValidationError",
-                },
-              },
-            },
-          },
-          404: {
-            description: "Blog post not found or unpublished",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ErrorResponse",
-                },
-              },
-            },
-          },
-          429: {
-            description: "Rate limit exceeded",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ErrorResponse",
-                },
-              },
-            },
-          },
-          500: {
-            description: "Internal server error",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ErrorResponse",
-                },
-              },
-            },
-          },
-          503: {
-            description:
-              "Reaction storage is temporarily unavailable; offline queue retains item for retry",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ErrorResponse",
-                },
-              },
-            },
-          },
-        },
-      },
-    },
-    "/api/telemetry": {
-      get: {
-        summary: "Retrieve compiled telemetry metrics",
-        description:
-          "Perform dynamic grouping aggregates on TelemetryEvents to sum view & click metrics.",
-        responses: {
-          200: {
-            description: "Successful retrieval of aggregated statistics",
-            content: {
-              "application/json": {
-                schema: {
-                  type: "object",
-                  additionalProperties: {
-                    type: "object",
-                    properties: {
-                      views: { type: "integer" },
-                      clicks: { type: "integer" },
-                    },
-                    required: ["views", "clicks"],
-                  },
-                },
-              },
-            },
-          },
-          500: {
-            description: "Internal server error",
-          },
-        },
-      },
-      post: {
-        summary: "Ingest telemetry event",
-        description:
-          "Buffers telemetry transaction events for asynchronous synchronization to the primary datastore. The Redis buffer is the only store in front of the sync job, so a failed enqueue drops the event: such a request is answered with 202 and durable=false rather than being reported as stored.",
-        requestBody: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: {
-                $ref: "#/components/schemas/TelemetryEvent",
-              },
-            },
-          },
-        },
-        responses: {
-          201: {
-            description: "Event buffered durably",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/TelemetryPostResponse",
-                },
-              },
-            },
-          },
-          202: {
-            description:
-              "Event accepted but not durably buffered; the buffer write failed and the event was dropped. Clients must not retry.",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/TelemetryPostResponse",
-                },
-              },
-            },
-          },
-          400: {
-            description: "Validation failure detailing verification mismatch",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ValidationError",
-                },
-              },
-            },
-          },
-          429: {
-            description: "Rate limited",
-          },
-          500: {
-            description: "Internal server error",
-          },
-        },
-      },
-    },
-    "/api/cron/maintenance": {
-      get: {
-        summary: "Run the unified daily maintenance pipeline",
-        description:
-          "Authenticated Vercel Hobby cron route that drains telemetry and reaction buffers, processes a bounded email retry batch, and rolls raw telemetry older than 30 days into daily aggregates before pruning it. Returns isolated per-phase outcomes; the route declares an eight-second maxDuration and gives the pipeline a seven-second deadline.",
-        security: [{ CronSecretAuth: [] }],
-        parameters: [
-          {
-            name: "Authorization",
-            in: "header",
-            required: true,
-            description: "Bearer authorization secret token",
-            schema: { type: "string" },
-          },
-          {
-            name: "batch",
-            in: "query",
-            required: false,
-            description: "Maximum telemetry and reaction items to drain",
-            schema: { $ref: "#/components/schemas/SyncParams" },
-          },
-        ],
-        responses: {
-          200: {
-            description:
-              "Complete execution summary with isolated phase counts and durations",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/MaintenanceSummary" },
-              },
-            },
-          },
-          400: { description: "Invalid batch parameters" },
-          401: { description: "Unauthorized" },
-          500: {
-            description:
-              "Partial run: at least one phase failed, timed out or was skipped. The body is the same summary, naming each phase's outcome and error.",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/MaintenanceSummary" },
-              },
-            },
-          },
-        },
-      },
-    },
-    "/api/telemetry/sync": {
-      get: {
-        summary: "Cron synchronization of buffered events",
-        description:
-          "Backward-compatible alias for the unified daily maintenance pass. Pulls buffered telemetry events from the secondary Redis cache and flushes them to the primary datastore in batches, then drains the case-study reaction write-buffer into Postgres.",
-        security: [{ CronSecretAuth: [] }],
-        parameters: [
-          {
-            name: "Authorization",
-            in: "header",
-            required: true,
-            description: "Bearer authorization secret token",
-            schema: {
-              type: "string",
-            },
-          },
-          {
-            name: "batch",
-            in: "query",
-            required: false,
-            description: "Batch parameters for loading buffered items",
-            schema: {
-              $ref: "#/components/schemas/SyncParams",
-            },
-          },
-        ],
-        responses: {
-          200: {
-            description: "Successful batch sync",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/TelemetrySyncResponse",
-                },
-              },
-            },
-          },
-          400: {
-            description: "Invalid batch parameters",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ValidationError",
-                },
-              },
-            },
-          },
-          401: {
-            description: "Unauthorized",
-          },
-          500: {
-            description: "Internal server error",
-          },
-        },
-      },
-    },
-    "/api/contact": {
-      post: {
-        summary: "Submit visitor contact and collaboration inquiry",
-        description:
-          "Validates and processes inbound contact form submissions, evaluates spam protection gates, and dispatches notification emails.",
-        requestBody: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: {
-                $ref: "#/components/schemas/ContactSubmission",
-              },
-            },
-          },
-        },
-        responses: {
-          201: {
-            description: "Contact inquiry dispatched successfully",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ContactPostResponse",
-                },
-              },
-            },
-          },
-          400: {
-            description:
-              "Validation or tone policy violation on submission payload",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ValidationError",
-                },
-              },
-            },
-          },
-          429: {
-            description: "Too many contact submission attempts",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ErrorResponse",
-                },
-              },
-            },
-          },
-          500: {
-            description: "Internal server error delivering message",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ErrorResponse",
-                },
-              },
-            },
-          },
-        },
-      },
-    },
-    "/api/newsletter": {
-      post: {
-        summary:
-          "Subscribe email address to the systems engineering dispatch newsletter",
-        description:
-          "Validates the email address and the spam and duration gates, records the address as a PENDING subscriber, and emails a double opt-in confirmation link. The response is the same whether or not the address was already subscribed. Only confirmed addresses ever receive a dispatch.",
-        requestBody: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: {
-                $ref: "#/components/schemas/NewsletterSubmission",
-              },
-            },
-          },
-        },
-        responses: {
-          201: {
-            description:
-              "Signup recorded; the visitor is asked to confirm by email",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/NewsletterResponse",
-                },
-              },
-            },
-          },
-          400: {
-            description: "Invalid request payload or malformed email address",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ValidationError",
-                },
-              },
-            },
-          },
-          429: {
-            description: "Too many subscription attempts",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ErrorResponse",
-                },
-              },
-            },
-          },
-          500: {
-            description: "Internal server error registering subscription",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ErrorResponse",
-                },
-              },
-            },
-          },
-          503: {
-            description:
-              "Subscription storage or confirmation delivery temporarily unavailable",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ErrorResponse",
-                },
-              },
-            },
-          },
-        },
-      },
-    },
-    "/api/newsletter/confirm": {
-      get: {
-        summary: "Confirm a newsletter subscription (double opt-in)",
-        description:
-          "Follows the link in the confirmation email. Moves a PENDING subscriber to CONFIRMED, clears the single-use token, and sends the welcome email. Returns an uncached, unindexed HTML page.",
-        parameters: [
-          {
-            name: "token",
-            in: "query",
-            required: true,
-            description: "Opaque token from the email link",
-            schema: { type: "string", minLength: 16, maxLength: 128 },
-          },
-        ],
-        responses: {
-          200: {
-            description: "Subscription confirmed (HTML page)",
-            content: { "text/html": { schema: { type: "string" } } },
-          },
-          400: {
-            description: "Missing or malformed token",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ValidationError" },
-              },
-            },
-          },
-          404: {
-            description: "Unknown or already-used token (HTML page)",
-            content: { "text/html": { schema: { type: "string" } } },
-          },
-          503: {
-            description:
-              "Confirmation storage temporarily unavailable (branded HTML page; token preserved)",
-            content: { "text/html": { schema: { type: "string" } } },
-          },
-        },
-      },
-    },
-    "/api/newsletter/unsubscribe": {
-      get: {
-        summary: "One-click newsletter unsubscribe",
-        description:
-          "Follows the unsubscribe link carried by every dispatch. Unsubscribes in a single request with no sign-in and no confirmation step, and cancels any dispatch still queued for the address. Returns an uncached, unindexed HTML page.",
-        parameters: [
-          {
-            name: "token",
-            in: "query",
-            required: true,
-            description: "Opaque token from the email link",
-            schema: { type: "string", minLength: 16, maxLength: 128 },
-          },
-        ],
-        responses: {
-          200: {
-            description: "Unsubscribed (HTML page)",
-            content: { "text/html": { schema: { type: "string" } } },
-          },
-          400: {
-            description: "Missing or malformed token",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ValidationError" },
-              },
-            },
-          },
-          404: {
-            description: "Unknown token (HTML page)",
-            content: { "text/html": { schema: { type: "string" } } },
-          },
-          503: {
-            description:
-              "Unsubscribe storage temporarily unavailable (branded HTML page)",
-            content: { "text/html": { schema: { type: "string" } } },
-          },
-        },
-      },
-      post: {
-        summary: "RFC 8058 one-click unsubscribe",
-        description:
-          "Target of the List-Unsubscribe header. Mail clients POST `List-Unsubscribe=One-Click` to the URL from the header, token included.",
-        parameters: [
-          {
-            name: "token",
-            in: "query",
-            required: true,
-            description: "Opaque token from the email link",
-            schema: { type: "string", minLength: 16, maxLength: 128 },
-          },
-        ],
-        responses: {
-          200: {
-            description: "Unsubscribed",
-            content: {
-              "application/json": {
-                schema: {
-                  type: "object",
-                  properties: { success: { type: "boolean" } },
-                },
-              },
-            },
-          },
-          400: {
-            description: "Missing or malformed token",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ValidationError" },
-              },
-            },
-          },
-          404: {
-            description: "Unknown token",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-          },
-          503: {
-            description: "Unsubscribe storage temporarily unavailable",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-          },
-        },
-      },
-    },
-    "/api/webhooks/resend": {
-      post: {
-        summary: "Ingest Resend deliverability webhook events",
-        description:
-          "Cryptographically verifies Svix webhook signatures and processes email lifecycle events (bounces, complaints, delivery status) to maintain suppression lists.",
-        requestBody: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: {
-                $ref: "#/components/schemas/ResendWebhookEvent",
-              },
-            },
-          },
-        },
-        responses: {
-          200: {
-            description: "Webhook event processed successfully",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ResendWebhookResponse",
-                },
-              },
-            },
-          },
-          400: {
-            description:
-              "Missing required Svix headers or invalid JSON payload",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ErrorResponse",
-                },
-              },
-            },
-          },
-          401: {
-            description: "Invalid Svix signature",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ErrorResponse",
-                },
-              },
-            },
-          },
-          422: {
-            description: "Payload does not match Resend webhook schema",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ErrorResponse",
-                },
-              },
-            },
-          },
-          500: {
-            description: "Internal server error processing webhook",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ErrorResponse",
-                },
-              },
-            },
-          },
-          503: {
-            description:
-              "Suppression storage temporarily unavailable; Resend/Svix will redeliver",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/ErrorResponse",
-                },
-              },
-            },
-          },
-        },
-      },
-    },
-    "/api/webhooks/qstash/retry": {
-      post: {
-        summary: "Run a targeted outbound email retry from a QStash delivery",
-        description:
-          "Verifies the Upstash-Signature header against the current and next QStash signing keys, then retries one OutboundEmailQueue row and schedules the next sub-daily attempt if it is still retrying. Optional: without QStash configuration the daily maintenance cron is the only retry path.",
-        requestBody: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: { $ref: "#/components/schemas/QStashRetryPayload" },
-            },
-          },
-        },
-        responses: {
-          200: {
-            description: "Retry executed",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/QStashRetryResponse" },
-              },
-            },
-          },
-          202: {
-            description:
-              "Ignored: delivery reached a non-production deployment",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/QStashRetryResponse" },
-              },
-            },
-          },
-          400: {
-            description: "Invalid JSON payload",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-          },
-          401: {
-            description: "Missing or invalid QStash signature",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-          },
-          422: {
-            description: "Payload does not match the retry schema",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-          },
-          500: {
-            description: "Retry failed; QStash will redeliver",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-          },
-          503: {
-            description:
-              "QStash signing keys are not configured or email retry storage is temporarily unavailable; QStash will redeliver",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-          },
-        },
-      },
-    },
-    "/api/admin/blog": {
-      get: {
-        summary: "List unpublished blog drafts",
-        description:
-          "Returns persisted unpublished BlogPost rows for authorized administrators only. Public fallback content is never used for this inventory.",
-        security: [{ ClerkAuth: [] }],
-        parameters: [
-          {
-            name: "page",
-            in: "query",
-            required: false,
-            schema: { type: "integer", minimum: 1, maximum: 10000, default: 1 },
-          },
-          {
-            name: "pageSize",
-            in: "query",
-            required: false,
-            schema: { type: "integer", minimum: 1, maximum: 100, default: 20 },
-          },
-        ],
-        responses: {
-          200: {
-            description: "Authenticated draft collection",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/BlogDraftCollection" },
-              },
-            },
-          },
-          400: {
-            description: "Invalid bounded pagination request",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ValidationError" },
-              },
-            },
-          },
-          403: {
-            description: "Administrator access required",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-          },
-          500: {
-            description: "Unable to load drafts from persistence",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-          },
-          503: {
-            description: "Database storage is temporarily unavailable",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-          },
-        },
-      },
-      post: {
-        summary: "Create an unpublished sanitized blog draft",
-        description:
-          "Creates a persisted BlogPost in server-owned unpublished state for an authorized administrator. Publication, identity, and timestamp fields are rejected.",
-        security: [{ ClerkAuth: [] }],
-        requestBody: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: { $ref: "#/components/schemas/BlogDraftCreate" },
-            },
-          },
-        },
-        responses: {
-          201: {
-            description: "Sanitized unpublished draft created",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/BlogDraftCreateResponse",
-                },
-              },
-            },
-          },
-          400: {
-            description:
-              "Invalid body, taxonomy, field bounds, or mass-assignment attempt",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ValidationError" },
-              },
-            },
-          },
-          403: {
-            description: "Administrator access required",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-          },
-          409: {
-            description: "A draft with the slug already exists",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ValidationError" },
-              },
-            },
-          },
-          500: {
-            description: "Unable to create draft",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-          },
-          503: {
-            description: "Database storage is temporarily unavailable",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-          },
-        },
-      },
-    },
-    "/api/admin/blog/{id}": {
-      get: {
-        summary: "Read an unpublished blog draft",
-        description:
-          "Returns one persisted unpublished BlogPost row for an authorized administrator. Published records and public fallback content are not available through this endpoint.",
-        security: [{ ClerkAuth: [] }],
-        parameters: [
-          {
-            name: "id",
-            in: "path",
-            required: true,
-            schema: { type: "string", minLength: 1, maxLength: 191 },
-          },
-        ],
-        responses: {
-          200: {
-            description: "Authenticated unpublished draft",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/BlogDraftReadResponse" },
-              },
-            },
-          },
-          400: {
-            description: "Invalid draft identifier",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ValidationError" },
-              },
-            },
-          },
-          403: {
-            description: "Administrator access required",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-          },
-          404: {
-            description: "Unpublished draft not found",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-          },
-          500: {
-            description: "Unable to load draft",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-          },
-          503: {
-            description: "Database storage is temporarily unavailable",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-          },
-        },
-      },
-      patch: {
-        summary: "Edit an unpublished sanitized blog draft",
-        description:
-          "Partially updates a persisted BlogPost only while it remains unpublished. Publication, identity, and timestamp fields are rejected, changed HTML is sanitized, and old and new slug caches are invalidated only after persistence succeeds.",
-        security: [{ ClerkAuth: [] }],
-        parameters: [
-          {
-            name: "id",
-            in: "path",
-            required: true,
-            schema: { type: "string", minLength: 1, maxLength: 191 },
-          },
-        ],
-        requestBody: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: { $ref: "#/components/schemas/BlogDraftUpdate" },
-            },
-          },
-        },
-        responses: {
-          200: {
-            description: "Sanitized unpublished draft updated",
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/BlogDraftUpdateResponse",
-                },
-              },
-            },
-          },
-          400: {
-            description:
-              "Invalid body, empty edit, taxonomy, field bounds, or mass-assignment attempt",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ValidationError" },
-              },
-            },
-          },
-          403: {
-            description: "Administrator access required",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-          },
-          404: {
-            description:
-              "Unpublished draft not found or no longer editable after concurrent publication",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-          },
-          409: {
-            description: "A draft with the requested slug already exists",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ValidationError" },
-              },
-            },
-          },
-          500: {
-            description: "Unable to update draft",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-          },
-          503: {
-            description: "Database storage is temporarily unavailable",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-          },
-        },
-      },
-      delete: {
-        summary: "Delete a blog post or draft",
-        description:
-          "Deletes a persisted BlogPost or draft record by ID and evicts associated caches.",
-        security: [{ ClerkAuth: [] }],
-        parameters: [
-          {
-            name: "id",
-            in: "path",
-            required: true,
-            schema: { type: "string", minLength: 1, maxLength: 191 },
-          },
-        ],
-        responses: {
-          200: {
-            description: "Blog post or draft deleted successfully",
-            content: {
-              "application/json": {
-                schema: {
-                  type: "object",
-                  properties: {
-                    success: { type: "boolean" },
-                    data: {
-                      type: "object",
-                      properties: {
-                        id: { type: "string" },
-                      },
-                    },
-                  },
-                },
-              },
-            },
-          },
-          400: {
-            description: "Invalid draft identifier",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ValidationError" },
-              },
-            },
-          },
-          403: {
-            description: "Administrator access required",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-          },
-          404: {
-            description: "Blog draft not found",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-          },
-          500: {
-            description: "Unable to delete blog post",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-          },
-          503: {
-            description: "Database storage is temporarily unavailable",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-          },
-        },
-      },
-    },
-    "/api/admin/projects/{slug}/image": {
-      post: {
-        summary: "Upload and link project hero image",
-        description:
-          "Stores a validated media asset and updates the target case study hero image URL for authorized administrators.",
-        security: [{ ClerkAuth: [] }],
-        parameters: [
-          {
-            name: "slug",
-            in: "path",
-            required: true,
-            schema: { type: "string", minLength: 1, maxLength: 100 },
-          },
-        ],
-        requestBody: {
-          required: true,
-          content: {
-            "multipart/form-data": {
-              schema: {
-                type: "object",
-                properties: {
-                  file: {
-                    type: "string",
-                    format: "binary",
-                    description:
-                      "Image file buffer (PNG, JPEG, WebP, GIF, SVG, AVIF; max 5MB)",
-                  },
-                },
-                required: ["file"],
-              },
-            },
-          },
-        },
-        responses: {
-          200: {
-            description: "Image asset uploaded and persisted successfully",
-            content: {
-              "application/json": {
-                schema: {
-                  type: "object",
-                  properties: {
-                    success: { type: "boolean" },
-                    data: {
-                      type: "object",
-                      properties: {
-                        slug: { type: "string" },
-                        hero_image_url: { type: "string" },
-                        key: { type: "string" },
-                      },
-                    },
-                  },
-                },
-              },
-            },
-          },
-          400: {
-            description: "Validation or payload error",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-          },
-          401: {
-            description: "Authentication required",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-          },
-          403: {
-            description: "Administrator access required",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-          },
-        },
-      },
-      delete: {
-        summary: "Clear project hero image",
-        description:
-          "Clears the hero image URL associated with a project for authorized administrators.",
-        security: [{ ClerkAuth: [] }],
-        parameters: [
-          {
-            name: "slug",
-            in: "path",
-            required: true,
-            schema: { type: "string", minLength: 1, maxLength: 100 },
-          },
-        ],
-        responses: {
-          200: {
-            description: "Hero image cleared successfully",
-            content: {
-              "application/json": {
-                schema: {
-                  type: "object",
-                  properties: {
-                    success: { type: "boolean" },
-                    data: {
-                      type: "object",
-                      properties: {
-                        slug: { type: "string" },
-                        hero_image_url: { type: "null" },
-                      },
-                    },
-                  },
-                },
-              },
-            },
-          },
-          401: {
-            description: "Authentication required",
-          },
-          403: {
-            description: "Administrator access required",
-          },
-        },
-      },
-    },
-    "/api/version": {
-      get: {
-        summary: "Report the deployed commit",
-        description:
-          "Returns the commit SHA, branch, Vercel environment and build time of the serving deployment, so the release train can tell what is live without a Vercel token. Public build metadata only; never cached.",
-        responses: {
-          200: {
-            description: "Build metadata of the serving deployment",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/VersionResponse" },
-              },
-            },
-          },
-        },
-      },
-    },
-    "/api/media/{key}": {
-      get: {
-        summary: "Retrieve media asset by key",
-        description:
-          "Serves stored media asset binary with strict Content-Type and security headers.",
-        parameters: [
-          {
-            name: "key",
-            in: "path",
-            required: true,
-            schema: { type: "string" },
-          },
-        ],
-        responses: {
-          200: {
-            description: "Media asset content stream",
-            content: {
-              "image/png": { schema: { type: "string", format: "binary" } },
-              "image/jpeg": { schema: { type: "string", format: "binary" } },
-              "image/webp": { schema: { type: "string", format: "binary" } },
-              "image/gif": { schema: { type: "string", format: "binary" } },
-              "image/svg+xml": { schema: { type: "string", format: "binary" } },
-              "image/avif": { schema: { type: "string", format: "binary" } },
-            },
-          },
-          404: {
-            description: "Media asset not found",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-          },
-        },
-      },
-    },
-  },
-  components: {
-    securitySchemes: {
-      ClerkAuth: {
-        type: "http",
-        scheme: "bearer",
-        bearerFormat: "JWT",
-        description: "Clerk session token or administrative JWT",
-      },
-      CronSecretAuth: {
-        type: "http",
-        scheme: "bearer",
-        bearerFormat: "Secret",
-        description: "Cron secret bearer authorization header",
-      },
-    },
-    schemas: {
-      MaintenanceSummary: zodToOpenApi(MaintenanceSummarySchema),
-      CaseStudySummary: zodToOpenApi(CaseStudySummarySchema),
-      CaseStudySubmission: zodToOpenApi(CaseStudySubmissionSchema),
-      CaseStudyPostResponse: zodToOpenApi(CaseStudyPostResponseSchema),
-      BlogDraftCreate: zodToOpenApi(BlogDraftCreateSchema),
-      BlogDraftUpdate: zodToOpenApi(BlogDraftUpdateSchema),
-      BlogDraft: zodToOpenApi(BlogDraftSchema),
-      BlogDraftCollection: zodToOpenApi(BlogDraftCollectionSchema),
-      BlogDraftCreateResponse: zodToOpenApi(BlogDraftCreateResponseSchema),
-      BlogDraftReadResponse: zodToOpenApi(BlogDraftReadResponseSchema),
-      BlogDraftUpdateResponse: zodToOpenApi(BlogDraftUpdateResponseSchema),
-      ErrorResponse: zodToOpenApi(ErrorResponseSchema),
-      TelemetryEvent: zodToOpenApi(TelemetryEventSchema),
-      TelemetryPostResponse: zodToOpenApi(TelemetryPostResponseSchema),
-      TelemetrySyncResponse: zodToOpenApi(TelemetrySyncResponseSchema),
-      RateLimitParams: zodToOpenApi(RateLimitParamsSchema),
-      FallbackMemory: zodToOpenApi(FallbackMemorySchema),
-      SyncParams: zodToOpenApi(SyncParamsSchema),
-      ValidationError: zodToOpenApi(ValidationErrorSchema),
-      FeedbackSubmission: zodToOpenApi(FeedbackSubmissionSchema),
-      FeedbackItem: zodToOpenApi(FeedbackItemSchema),
-      FeedbackGetResponse: zodToOpenApi(FeedbackGetResponseSchema),
-      FeedbackPostResponse: zodToOpenApi(FeedbackPostResponseSchema),
-      ReactionSubmission: zodToOpenApi(ReactionSubmissionSchema),
-      ReactionCounts: zodToOpenApi(ReactionCountsSchema),
-      ReactionGetResponse: zodToOpenApi(ReactionGetResponseSchema),
-      ReactionPostResponse: zodToOpenApi(ReactionPostResponseSchema),
-      ContactSubmission: zodToOpenApi(ContactSubmissionSchema),
-      ContactPostResponse: zodToOpenApi(ContactPostResponseSchema),
-      NewsletterSubmission: zodToOpenApi(NewsletterSubmissionSchema),
-      NewsletterResponse: zodToOpenApi(NewsletterResponseSchema),
-      ResendWebhookEvent: zodToOpenApi(ResendWebhookEventSchema),
-      ResendWebhookResponse: zodToOpenApi(ResendWebhookResponseSchema),
-      VersionResponse: zodToOpenApi(VersionResponseSchema),
-      QStashRetryPayload: zodToOpenApi(QStashRetryPayloadSchema),
-      QStashRetryResponse: zodToOpenApi(QStashRetryResponseSchema),
-    },
-  },
-};
+export function getExpectedRoutes(workspaceRoot: string): string[] {
+  const appDir = path.join(workspaceRoot, "app");
+  return findRouteFiles(appDir)
+    .map((file) => routeFileToOpenApiPath(appDir, file))
+    .sort((a, b) => a.localeCompare(b));
+}
 
-function getRouteFileAuthMetadata(
+export function getExpectedApiRoutes(workspaceRoot: string): string[] {
+  const apiDir = path.join(workspaceRoot, "app", "api");
+  const appDir = path.join(workspaceRoot, "app");
+  return findRouteFiles(apiDir)
+    .map((file) => routeFileToOpenApiPath(appDir, file))
+    .sort((a, b) => a.localeCompare(b));
+}
+
+function loadRouteModule(
+  workspaceRoot: string,
   file: string
-): Record<string, "clerk_admin" | "cron_secret" | "public"> {
-  const result: Record<string, "clerk_admin" | "cron_secret" | "public"> = {};
-  let routeModule: Record<
-    string,
-    { auth?: "clerk_admin" | "cron_secret" | "public" }
-  > | null = null;
-
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    routeModule = require(file);
-  } catch {
-    routeModule = null;
+): Record<string, unknown> | null {
+  if (EAGER_VITE_ROUTE_MODULES && path.resolve(workspaceRoot) === REPO_ROOT) {
+    const relFromScripts = `../${path
+      .relative(REPO_ROOT, file)
+      .replace(/\\/g, "/")}`;
+    const hit = EAGER_VITE_ROUTE_MODULES[relFromScripts];
+    if (hit) return hit;
   }
 
-  const content = fs.readFileSync(file, "utf8");
-  const methods = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
+  const prevInspection = isOpenApiContractInspection();
+  setOpenApiContractInspection(true);
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require(file) as Record<string, unknown>;
+  } catch {
+    return null;
+  } finally {
+    setOpenApiContractInspection(prevInspection);
+  }
+}
 
-  for (const method of methods) {
+function isZodSchema(value: unknown): value is z.ZodType {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "safeParse" in value &&
+    typeof (value as { safeParse?: unknown }).safeParse === "function"
+  );
+}
+
+function resolveSchemaSource(
+  source: OpenApiSchemaSource,
+  componentSchemas: Map<string, Record<string, unknown>>
+): Record<string, unknown> {
+  if (isZodSchema(source)) {
+    return zodToOpenApi(source);
+  }
+  if ("ref" in source) {
+    if (!componentSchemas.has(source.ref)) {
+      componentSchemas.set(source.ref, zodToOpenApi(source.schema));
+    }
+    return { $ref: `#/components/schemas/${source.ref}` };
+  }
+  if ("arrayOfRef" in source) {
+    if (!componentSchemas.has(source.arrayOfRef)) {
+      componentSchemas.set(source.arrayOfRef, zodToOpenApi(source.schema));
+    }
+    return {
+      type: "array",
+      items: { $ref: `#/components/schemas/${source.arrayOfRef}` },
+    };
+  }
+  return { ...source.jsonSchema };
+}
+
+function resolveMediaContent(
+  content: Readonly<Record<string, OpenApiMediaTypeContract>>,
+  componentSchemas: Map<string, Record<string, unknown>>
+): Record<string, { schema: Record<string, unknown> }> {
+  const resolved: Record<string, { schema: Record<string, unknown> }> = {};
+  for (const [mediaType, media] of Object.entries(content)) {
+    resolved[mediaType] = {
+      schema: resolveSchemaSource(media.schema, componentSchemas),
+    };
+  }
+  return resolved;
+}
+
+function securityForAuth(
+  auth: ApiAuthRequirement | undefined
+): Array<Record<string, string[]>> | undefined {
+  if (auth === "clerk_admin") return [{ ClerkAuth: [] }];
+  if (auth === "cron_secret") return [{ CronSecretAuth: [] }];
+  return undefined;
+}
+
+function buildOperationObject(
+  routePath: string,
+  method: string,
+  handler: AnnotatedRouteHandler,
+  componentSchemas: Map<string, Record<string, unknown>>,
+  contractErrors: string[]
+): Record<string, unknown> | null {
+  const contract = handler.openApi;
+  if (!contract) {
+    contractErrors.push(
+      `Route ${routePath} [${method}] is missing co-located openApi contract metadata`
+    );
+    return null;
+  }
+
+  const parameters: Array<Record<string, unknown>> = [];
+
+  for (const match of routePath.matchAll(/\{([^}]+)\}/g)) {
+    const paramName = match[1];
+    const configured = contract.pathParams?.[paramName];
+    parameters.push({
+      name: paramName,
+      in: "path",
+      required: true,
+      ...(configured?.description
+        ? { description: configured.description }
+        : {}),
+      schema: configured
+        ? resolveSchemaSource(configured.schema, componentSchemas)
+        : { type: "string", minLength: 1 },
+    });
+  }
+
+  const queryParamByName = new Map<string, Record<string, unknown>>();
+  if (
+    handler.inputSchema &&
+    (handler.inputType === "query" || method === "GET")
+  ) {
+    for (const extracted of extractZodQueryParameters(handler.inputSchema)) {
+      queryParamByName.set(extracted.name, {
+        name: extracted.name,
+        in: "query",
+        required: extracted.required,
+        ...(extracted.description
+          ? { description: extracted.description }
+          : {}),
+        schema: extracted.schema,
+      });
+    }
+  }
+
+  if (contract.queryParams) {
+    for (const [paramName, param] of Object.entries(contract.queryParams)) {
+      queryParamByName.set(paramName, {
+        name: paramName,
+        in: "query",
+        required: param.required ?? false,
+        ...(param.description ? { description: param.description } : {}),
+        schema: resolveSchemaSource(param.schema, componentSchemas),
+      });
+    }
+  }
+  parameters.push(...queryParamByName.values());
+
+  if (contract.headers) {
+    for (const [headerName, header] of Object.entries(contract.headers)) {
+      if (RESERVED_OPENAPI_HEADERS.has(headerName.toLowerCase())) {
+        contractErrors.push(
+          `Route ${routePath} [${method}] declares reserved OpenAPI header parameter '${headerName}'`
+        );
+        continue;
+      }
+      parameters.push({
+        name: headerName,
+        in: "header",
+        required: header.required ?? false,
+        ...(header.description ? { description: header.description } : {}),
+        schema: resolveSchemaSource(header.schema, componentSchemas),
+      });
+    }
+  }
+
+  let requestBody: Record<string, unknown> | undefined;
+  const bodyContract = contract.requestBody;
+  if (bodyContract?.content) {
+    requestBody = {
+      required: bodyContract.required ?? true,
+      ...(bodyContract.description
+        ? { description: bodyContract.description }
+        : {}),
+      content: resolveMediaContent(bodyContract.content, componentSchemas),
+    };
+  } else if (bodyContract?.schema) {
+    requestBody = {
+      required: bodyContract.required ?? true,
+      ...(bodyContract.description
+        ? { description: bodyContract.description }
+        : {}),
+      content: {
+        "application/json": {
+          schema: resolveSchemaSource(bodyContract.schema, componentSchemas),
+        },
+      },
+    };
+  } else if (bodyContract?.schemaRef && handler.inputSchema) {
+    if (!componentSchemas.has(bodyContract.schemaRef)) {
+      componentSchemas.set(
+        bodyContract.schemaRef,
+        zodToOpenApi(handler.inputSchema)
+      );
+    }
+    requestBody = {
+      required: bodyContract.required ?? true,
+      ...(bodyContract.description
+        ? { description: bodyContract.description }
+        : {}),
+      content: {
+        "application/json": {
+          schema: {
+            $ref: `#/components/schemas/${bodyContract.schemaRef}`,
+          },
+        },
+      },
+    };
+  } else if (
+    handler.inputSchema &&
+    handler.inputType !== "query" &&
+    method !== "GET"
+  ) {
+    requestBody = {
+      required: bodyContract?.required ?? true,
+      ...(bodyContract?.description
+        ? { description: bodyContract.description }
+        : {}),
+      content: {
+        "application/json": {
+          schema: zodToOpenApi(handler.inputSchema),
+        },
+      },
+    };
+  }
+
+  const responses: Record<string, Record<string, unknown>> = {};
+  const sortedResponses = Object.entries(contract.responses).sort(([a], [b]) =>
+    a.localeCompare(b, undefined, { numeric: true })
+  );
+  for (const [statusCode, resp] of sortedResponses) {
+    if (resp.content) {
+      responses[statusCode] = {
+        description: resp.description,
+        content: resolveMediaContent(resp.content, componentSchemas),
+      };
+    } else if (resp.schema) {
+      responses[statusCode] = {
+        description: resp.description,
+        content: {
+          "application/json": {
+            schema: resolveSchemaSource(resp.schema, componentSchemas),
+          },
+        },
+      };
+    } else {
+      responses[statusCode] = {
+        description: resp.description,
+      };
+    }
+  }
+
+  const security = securityForAuth(handler.auth);
+
+  return {
+    summary: contract.summary,
+    ...(contract.description ? { description: contract.description } : {}),
+    ...(contract.tags && contract.tags.length > 0
+      ? { tags: [...contract.tags] }
+      : {}),
+    ...(contract.operationId ? { operationId: contract.operationId } : {}),
+    ...(security ? { security } : {}),
+    ...(parameters.length > 0 ? { parameters } : {}),
+    ...(requestBody ? { requestBody } : {}),
+    responses,
+  };
+}
+
+export function buildOpenApiSpec(workspaceRoot: string = REPO_ROOT): {
+  spec: OpenApiDocument;
+  contractErrors: string[];
+} {
+  const appDir = path.join(workspaceRoot, "app");
+  const routeFiles = findRouteFiles(appDir);
+  const componentSchemas = new Map<string, Record<string, unknown>>();
+  const contractErrors: string[] = [];
+  const entries: Array<[string, Record<string, Record<string, unknown>>]> = [];
+
+  for (const file of routeFiles) {
+    const routePath = routeFileToOpenApiPath(appDir, file);
+    const routeModule = loadRouteModule(workspaceRoot, file);
+    if (!routeModule) {
+      contractErrors.push(
+        `Failed to load route module ${path.relative(workspaceRoot, file)}`
+      );
+      continue;
+    }
+
+    const pathItem: Record<string, Record<string, unknown>> = {};
+    for (const method of HTTP_METHODS) {
+      const exported = routeModule[method];
+      if (typeof exported !== "function") continue;
+      const operation = buildOperationObject(
+        routePath,
+        method,
+        exported as unknown as AnnotatedRouteHandler,
+        componentSchemas,
+        contractErrors
+      );
+      if (operation) {
+        pathItem[method.toLowerCase()] = operation;
+      }
+    }
+
+    if (Object.keys(pathItem).length > 0) {
+      entries.push([routePath, pathItem]);
+    } else {
+      contractErrors.push(
+        `Route ${routePath} exports no documented HTTP method handlers`
+      );
+    }
+  }
+
+  entries.sort(([a], [b]) => a.localeCompare(b));
+  const paths: Record<string, Record<string, Record<string, unknown>>> = {};
+  for (const [routePath, pathItem] of entries) {
+    paths[routePath] = pathItem;
+  }
+
+  const schemas: Record<string, Record<string, unknown>> = {};
+  for (const [name, schema] of [...componentSchemas.entries()].sort(
+    ([a], [b]) => a.localeCompare(b)
+  )) {
+    schemas[name] = schema;
+  }
+
+  return {
+    spec: {
+      openapi: "3.1.0",
+      jsonSchemaDialect: "https://json-schema.org/draft/2020-12/schema",
+      info: {
+        title: "Portfolio Service API",
+        description:
+          "Declarative Zod Validated & Programmatically Generated API Spec",
+        version: "1.0.0",
+      },
+      paths,
+      components: {
+        securitySchemes: {
+          ClerkAuth: {
+            type: "http",
+            scheme: "bearer",
+            bearerFormat: "JWT",
+            description: "Clerk session token or administrative JWT",
+          },
+          CronSecretAuth: {
+            type: "http",
+            scheme: "bearer",
+            bearerFormat: "Secret",
+            description: "Cron secret bearer authorization header",
+          },
+        },
+        schemas,
+      },
+    },
+    contractErrors,
+  };
+}
+
+export const openApiSpec: OpenApiDocument = buildOpenApiSpec(REPO_ROOT).spec;
+
+function getRouteFileAuthMetadata(
+  workspaceRoot: string,
+  file: string
+): Record<string, ApiAuthRequirement> {
+  const result: Record<string, ApiAuthRequirement> = {};
+  const routeModule = loadRouteModule(workspaceRoot, file);
+  const content = fs.readFileSync(file, "utf8");
+
+  for (const method of HTTP_METHODS) {
     const handler = routeModule ? routeModule[method] : null;
     if (handler && typeof handler === "function") {
-      const fn = handler as unknown as {
-        auth?: "clerk_admin" | "cron_secret" | "public";
-      };
+      const fn = handler as unknown as { auth?: ApiAuthRequirement };
       result[method.toLowerCase()] = fn.auth || "public";
       continue;
     }
@@ -1745,7 +479,7 @@ function getRouteFileAuthMetadata(
       const authMatch =
         /auth\s*:\s*["'](clerk_admin|cron_secret|public)["']/.exec(block);
       result[method.toLowerCase()] = authMatch
-        ? (authMatch[1] as "clerk_admin" | "cron_secret" | "public")
+        ? (authMatch[1] as ApiAuthRequirement)
         : "public";
     }
   }
@@ -1759,8 +493,8 @@ export function checkRouteSecurityDrift(
   spec: any
 ): string[] {
   const mismatches: string[] = [];
-  const apiDir = path.join(workspaceRoot, "app", "api");
-  const routeFiles = findRouteFiles(apiDir);
+  const appDir = path.join(workspaceRoot, "app");
+  const routeFiles = findRouteFiles(appDir);
 
   const schemes = spec.components?.securitySchemes;
   if (!schemes?.ClerkAuth) {
@@ -1775,24 +509,12 @@ export function checkRouteSecurityDrift(
   }
 
   for (const file of routeFiles) {
-    const rel = path
-      .relative(apiDir, path.dirname(file))
-      .replace(/\\/g, "/")
-      .replace(/\[([^\]/]+)\]/g, "{$1}");
-    const routePath = rel === "" ? "/api" : `/api/${rel}`;
-
-    const methodAuthMap = getRouteFileAuthMetadata(file);
+    const routePath = routeFileToOpenApiPath(appDir, file);
+    const methodAuthMap = getRouteFileAuthMetadata(workspaceRoot, file);
 
     for (const [method, auth] of Object.entries(methodAuthMap)) {
-      let expectedSecurity: Array<Record<string, string[]>> | undefined =
-        undefined;
-      if (auth === "clerk_admin") {
-        expectedSecurity = [{ ClerkAuth: [] }];
-      } else if (auth === "cron_secret") {
-        expectedSecurity = [{ CronSecretAuth: [] }];
-      }
-
-      const pathItem = spec.paths[routePath];
+      const expectedSecurity = securityForAuth(auth);
+      const pathItem = spec.paths?.[routePath];
       if (!pathItem) {
         mismatches.push(
           `Route ${routePath} is defined on disk but missing from openapi.json paths`
@@ -1822,53 +544,188 @@ export function checkRouteSecurityDrift(
   return mismatches;
 }
 
-export function generateOpenApi(
-  workspaceRoot: string = path.resolve(__dirname, "..")
-): {
+/**
+ * Validates OpenAPI 3.1.0 structural invariants on a parsed specification:
+ * - Declares `"openapi": "3.1.0"`
+ * - Contains zero OpenAPI 3.0 `nullable` properties
+ * - Contains zero reserved `in: "header"` parameters (`Accept`, `Content-Type`, `Authorization`)
+ * - Resolves 100% of JSON Pointer `$ref` links
+ * - Leaves 0 orphaned schemas in `components.schemas`
+ */
+export function validateOpenApi31Spec(spec: Record<string, unknown>): string[] {
+  const errors: string[] = [];
+  if (spec.openapi !== "3.1.0") {
+    errors.push(
+      `Expected openapi version '3.1.0', received '${String(spec.openapi)}'`
+    );
+  }
+
+  const referencedSchemas = new Set<string>();
+
+  function resolvePointer(pointer: string): unknown {
+    if (!pointer.startsWith("#/")) return undefined;
+    const segments = pointer
+      .slice(2)
+      .split("/")
+      .map((s) => s.replace(/~1/g, "/").replace(/~0/g, "~"));
+    let current: unknown = spec;
+    for (const seg of segments) {
+      if (
+        current === null ||
+        typeof current !== "object" ||
+        !(seg in current)
+      ) {
+        return undefined;
+      }
+      current = (current as Record<string, unknown>)[seg];
+    }
+    return current;
+  }
+
+  function visit(node: unknown, trail: string): void {
+    if (node === null || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      node.forEach((item, index) => visit(item, `${trail}[${index}]`));
+      return;
+    }
+
+    const record = node as Record<string, unknown>;
+    if ("nullable" in record) {
+      errors.push(
+        `OpenAPI 3.0 'nullable' keyword found at ${trail} (use Draft 2020-12 'null' types instead)`
+      );
+    }
+
+    if (
+      record.in === "header" &&
+      typeof record.name === "string" &&
+      RESERVED_OPENAPI_HEADERS.has(record.name.toLowerCase())
+    ) {
+      errors.push(
+        `Reserved OpenAPI header parameter '${record.name}' declared at ${trail}`
+      );
+    }
+
+    if (typeof record.$ref === "string") {
+      const ref = record.$ref;
+      if (ref.startsWith("#/")) {
+        if (resolvePointer(ref) === undefined) {
+          errors.push(`Broken $ref pointer '${ref}' at ${trail}`);
+        }
+        const match = /^#\/components\/schemas\/([^/]+)$/.exec(ref);
+        if (match) {
+          referencedSchemas.add(
+            match[1].replace(/~1/g, "/").replace(/~0/g, "~")
+          );
+        }
+      }
+    }
+
+    for (const [key, value] of Object.entries(record)) {
+      visit(value, `${trail}.${key}`);
+    }
+  }
+
+  visit(spec, "$");
+
+  const components = spec.components as
+    { schemas?: Record<string, unknown> } | undefined;
+  const declaredSchemas = Object.keys(components?.schemas ?? {});
+  for (const schemaName of declaredSchemas) {
+    if (!referencedSchemas.has(schemaName)) {
+      errors.push(
+        `Orphaned schema '#/components/schemas/${schemaName}' is never referenced`
+      );
+    }
+  }
+
+  return errors;
+}
+
+export function generateOpenApi(workspaceRoot: string = REPO_ROOT): {
   generatedJson: string;
   missingRoutes: string[];
   securityMismatches: string[];
+  contractErrors: string[];
+  specErrors: string[];
   hasDrift: boolean;
 } {
   const specFilePath = path.join(workspaceRoot, "openapi.json");
-  const expectedRoutes = getExpectedApiRoutes(workspaceRoot);
-  const documentedRoutes = Object.keys(openApiSpec.paths);
+  const { spec, contractErrors } =
+    path.resolve(workspaceRoot) === REPO_ROOT
+      ? buildOpenApiSpec(REPO_ROOT)
+      : buildOpenApiSpec(workspaceRoot);
 
+  const expectedRoutes = getExpectedRoutes(workspaceRoot);
+  const documentedRoutes = Object.keys(spec.paths);
   const missingRoutes = expectedRoutes.filter(
     (r) => !documentedRoutes.includes(r)
   );
 
-  const securityMismatches = checkRouteSecurityDrift(
-    workspaceRoot,
-    openApiSpec
+  const securityMismatches = checkRouteSecurityDrift(workspaceRoot, spec);
+  const specErrors = validateOpenApi31Spec(
+    spec as unknown as Record<string, unknown>
   );
-  const generatedJson = JSON.stringify(openApiSpec, null, 2);
+  const generatedJson = JSON.stringify(spec, null, 2);
 
   let existingJson = "";
+  let diskSpecErrors: string[] = [];
   if (fs.existsSync(specFilePath)) {
     existingJson = fs.readFileSync(specFilePath, "utf8");
+    try {
+      diskSpecErrors = validateOpenApi31Spec(
+        JSON.parse(existingJson) as Record<string, unknown>
+      );
+    } catch {
+      diskSpecErrors = ["openapi.json on disk is not valid JSON"];
+    }
   }
 
+  const combinedSpecErrors = Array.from(
+    new Set([...specErrors, ...diskSpecErrors])
+  );
+
   const hasDrift =
-    existingJson !== generatedJson || securityMismatches.length > 0;
+    existingJson !== generatedJson ||
+    missingRoutes.length > 0 ||
+    securityMismatches.length > 0 ||
+    contractErrors.length > 0 ||
+    combinedSpecErrors.length > 0;
 
   return {
     generatedJson,
     missingRoutes,
     securityMismatches,
+    contractErrors,
+    specErrors: combinedSpecErrors,
     hasDrift,
   };
 }
 
 function main() {
-  const root = path.resolve(__dirname, "..");
-  const { generatedJson, missingRoutes, securityMismatches, hasDrift } =
-    generateOpenApi(root);
+  const root = REPO_ROOT;
+  const {
+    generatedJson,
+    missingRoutes,
+    securityMismatches,
+    contractErrors,
+    specErrors,
+  } = generateOpenApi(root);
   const specFilePath = path.join(root, "openapi.json");
+
+  if (contractErrors.length > 0) {
+    console.error(
+      "❌ [OPENAPI ERROR] Route contract metadata errors detected:"
+    );
+    for (const err of contractErrors) {
+      console.error(`  • ${err}`);
+    }
+    process.exit(1);
+  }
 
   if (missingRoutes.length > 0) {
     console.error(
-      `❌ [OPENAPI ERROR] The following app/api routes are not documented in OpenAPI spec:`
+      "❌ [OPENAPI ERROR] The following app routes are not documented in OpenAPI spec:"
     );
     for (const r of missingRoutes) {
       console.error(`  • ${r}`);
@@ -1878,7 +735,7 @@ function main() {
 
   if (securityMismatches.length > 0) {
     console.error(
-      `❌ [OPENAPI ERROR] Security scheme or route operation security mismatches detected:`
+      "❌ [OPENAPI ERROR] Security scheme or route operation security mismatches detected:"
     );
     for (const m of securityMismatches) {
       console.error(`  • ${m}`);
@@ -1886,10 +743,29 @@ function main() {
     process.exit(1);
   }
 
+  // Validate freshly generated spec before writing
+  const generatedSpecErrors = validateOpenApi31Spec(
+    JSON.parse(generatedJson) as Record<string, unknown>
+  );
+  if (generatedSpecErrors.length > 0) {
+    console.error(
+      "❌ [OPENAPI ERROR] Generated OpenAPI 3.1.0 specification failed validation:"
+    );
+    for (const err of generatedSpecErrors) {
+      console.error(`  • ${err}`);
+    }
+    process.exit(1);
+  }
+
+  const existingJson = fs.existsSync(specFilePath)
+    ? fs.readFileSync(specFilePath, "utf8")
+    : "";
+  const isOutOfSync = existingJson !== generatedJson || specErrors.length > 0;
+
   const isCI =
     process.env.CI === "true" || process.env.GITHUB_ACTIONS === "true";
 
-  if (hasDrift) {
+  if (isOutOfSync) {
     if (isCI) {
       console.error(
         "❌ ERROR: The API schemas or security contracts have been modified, but openapi.json is not updated!"
@@ -1904,7 +780,7 @@ function main() {
     }
   } else {
     console.log(
-      "✅ openapi.json is fully up-to-date with current schemas and all API routes are covered."
+      "✅ openapi.json is fully up-to-date with current schemas and all 24 HTTP routes are covered."
     );
   }
 }

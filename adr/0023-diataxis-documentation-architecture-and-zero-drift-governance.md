@@ -67,3 +67,10 @@ and `npm run check-docs-drift` in CI) now enforces documentation index parity as
   Diátaxis quadrants are excluded.
 - Any unindexed documentation guide or filesystem failure encountered while checking index parity
   fails `check-drift` with exit code 1 and actionable remediation instructions.
+
+## Amendment 2026-11-30: Shared `typedoc.json` configuration and deep-module barrel resolution
+
+Passing TypeDoc CLI flags inline in `package.json` and `scripts/check-drift.ts` risked drift between `npm run compile-docs`, `npx typedoc`, and CI drift checks, and directory expansion risked surfacing private deep-module internals (#4206).
+
+- TypeDoc options live in root [`typedoc.json`](../typedoc.json) (`entryPointStrategy: "resolve"`, `readme: "none"`, `treatWarningsAsErrors: true`, `plugin: ["typedoc-plugin-markdown"]`), shared by `npx typedoc`, `npm run compile-docs`, and `scripts/check-drift.ts`.
+- Public deep-module packages under `lib/` are documented strictly through their `lib/<pkg>/index.ts` barrel entry points alongside root `lib/*.ts` modules, `hooks/`, and `types/`, keeping `internal/`, `core/`, and `presets/` subfolders private. DX Doctor (`typedoc-barrel-coverage`) verifies that every `lib/` package has an `index.ts` barrel listed in `typedoc.json`.

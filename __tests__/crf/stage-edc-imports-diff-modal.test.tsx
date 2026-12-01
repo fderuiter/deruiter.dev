@@ -6,6 +6,7 @@ import { createRoot, Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ONCOLOGY_RECIST_PRESET } from "@/lib/crf/presets";
 import {
+  MAX_EDC_IMPORT_FILE_SIZE_BYTES,
   StudyProtocolEngine,
   commitStagedEdcImport,
   detectClinicalCsvKind,
@@ -14,6 +15,7 @@ import {
   exportStudyToCdiscOdmXml,
   exportStudyToR,
   exportStudyToSas,
+  formatEdcImportSizeLimitError,
   importSimulationSnapshotCsv,
   importSimulationSubjectsCsv,
   parseEdcImportPayload,
@@ -799,6 +801,190 @@ describe("Staged EDC Clinical Imports, Snapshot CSV, Statistical Fallbacks & Acc
       '[data-testid="clinical-csv-preview"]'
     );
     expect(preview?.textContent).toContain("SNAPSHOT_RECORD_TYPE");
+    expect(checkRegulatoryWording(stripNoPhiNotices(container))).toEqual([]);
+    expect(findClinicalClaims(container.textContent || "")).toEqual([]);
+  });
+
+  it("rejects clinical import files and payloads over MAX_EDC_IMPORT_FILE_SIZE_BYTES (5 MB) before parsing or opening the review modal", async () => {
+    expect(MAX_EDC_IMPORT_FILE_SIZE_BYTES).toBe(5 * 1024 * 1024);
+    expect(formatEdcImportSizeLimitError("  ", 6 * 1024 * 1024)).toContain(
+      "Import file (6 MB) exceeds the 5 MB clinical staging limit."
+    );
+    expect(
+      formatEdcImportSizeLimitError("large-odm.xml", 6 * 1024 * 1024)
+    ).toContain(
+      'Import file "large-odm.xml" (6 MB) exceeds the 5 MB clinical staging limit.'
+    );
+
+    const baseStudy = ONCOLOGY_RECIST_PRESET;
+    const validCsv = exportSimulationSnapshotCsv(baseStudy);
+
+    // Exact 5 MB fileSizeBytes boundary succeeds
+    expect(() =>
+      parseEdcImportPayload(
+        validCsv,
+        "exact-limit.csv",
+        baseStudy,
+        "snapshot",
+        MAX_EDC_IMPORT_FILE_SIZE_BYTES
+      )
+    ).not.toThrow();
+
+    // 5 MB + 1 byte fileSizeBytes throws immediately
+    expect(() =>
+      parseEdcImportPayload(
+        validCsv,
+        "over-limit.xml",
+        baseStudy,
+        undefined,
+        MAX_EDC_IMPORT_FILE_SIZE_BYTES + 1
+      )
+    ).toThrow(/exceeds the 5 MB clinical staging limit/);
+
+    // Multi-byte UTF-8 payload whose code-unit length < 5M but UTF-8 byte length > 5 MB throws
+    const multiByteOverLimit = "€".repeat(
+      Math.floor(MAX_EDC_IMPORT_FILE_SIZE_BYTES / 3) + 4
+    );
+    expect(multiByteOverLimit.length).toBeLessThan(
+      MAX_EDC_IMPORT_FILE_SIZE_BYTES
+    );
+    expect(() =>
+      parseEdcImportPayload(multiByteOverLimit, "multibyte.xml", baseStudy)
+    ).toThrow(/exceeds the 5 MB clinical staging limit/);
+
+    // 1. LiveEdcSimulator / EdcClinicalDataExchangePanel rejects > 5 MB file before reading file.text()
+    const onUpdateSim = vi.fn();
+    await act(async () => {
+      root = createRoot(container);
+      root.render(
+        <LiveEdcSimulator
+          study={baseStudy}
+          onUpdateSimulationState={onUpdateSim}
+        />
+      );
+    });
+
+    const edcFileInput = container.querySelector(
+      'input[aria-label="Import ODM-XML or RFC 4180 CSV file"]'
+    ) as HTMLInputElement;
+    const oversizedOdmFile = new File(["<ODM/>"], "oversized-study.xml", {
+      type: "application/xml",
+    });
+    Object.defineProperty(oversizedOdmFile, "size", {
+      value: MAX_EDC_IMPORT_FILE_SIZE_BYTES + 1,
+    });
+    const edcTextSpy = vi.fn().mockResolvedValue("<ODM/>");
+    Object.defineProperty(oversizedOdmFile, "text", { value: edcTextSpy });
+    Object.defineProperty(edcFileInput, "files", {
+      value: [oversizedOdmFile],
+      configurable: true,
+    });
+
+    await act(async () => {
+      edcFileInput.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+    expect(edcTextSpy).not.toHaveBeenCalled();
+    expect(onUpdateSim).not.toHaveBeenCalled();
+    expect(container.querySelector("dialog")).toBeNull();
+    const edcAlert = container.querySelector('[role="alert"]');
+    expect(edcAlert?.textContent).toContain('"oversized-study.xml"');
+    expect(edcAlert?.textContent).toContain(
+      "exceeds the 5 MB clinical staging limit"
+    );
+    expect(checkRegulatoryWording(stripNoPhiNotices(container))).toEqual([]);
+    expect(findClinicalClaims(container.textContent || "")).toEqual([]);
+
+    // 2. ExportImportModal rejects > 5 MB clinical CSV upload, dropzone ODM upload, and pasted payload
+    const onImportStudy = vi.fn();
+    await act(async () => {
+      root.render(
+        <ExportImportModal study={baseStudy} onImportStudy={onImportStudy} />
+      );
+    });
+
+    // 2a. Clinical CSV upload input
+    const csvUploadInput = container.querySelector(
+      'input[aria-label="Import Clinical Data CSV file"]'
+    ) as HTMLInputElement;
+    const oversizedCsvFile = new File(
+      ["SUBJECT_ID"],
+      "oversized-subjects.csv",
+      {
+        type: "text/csv",
+      }
+    );
+    Object.defineProperty(oversizedCsvFile, "size", {
+      value: MAX_EDC_IMPORT_FILE_SIZE_BYTES + 1,
+    });
+    const csvTextSpy = vi.fn().mockResolvedValue("SUBJECT_ID");
+    Object.defineProperty(oversizedCsvFile, "text", { value: csvTextSpy });
+    Object.defineProperty(csvUploadInput, "files", {
+      value: [oversizedCsvFile],
+      configurable: true,
+    });
+
+    await act(async () => {
+      csvUploadInput.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+    expect(csvTextSpy).not.toHaveBeenCalled();
+    expect(container.querySelector("dialog")).toBeNull();
+    expect(container.textContent).toContain('"oversized-subjects.csv"');
+    expect(container.textContent).toContain(
+      "exceeds the 5 MB clinical staging limit"
+    );
+
+    // 2b. ImportDropzone inside ExportImportModal rejects > 5 MB ODM file before reading text
+    const dropzone = Array.from(
+      container.querySelectorAll('[role="button"]')
+    ).find((el) =>
+      el.getAttribute("aria-label")?.includes("Upload study protocol dropzone")
+    ) as HTMLDivElement;
+    expect(dropzone).toBeDefined();
+    expect(dropzone.getAttribute("aria-label")).toContain("up to 5MB");
+
+    const dropOdmFile = new File(["<ODM/>"], "oversized-drop.xml", {
+      type: "application/xml",
+    });
+    Object.defineProperty(dropOdmFile, "size", {
+      value: MAX_EDC_IMPORT_FILE_SIZE_BYTES + 1,
+    });
+    const dropTextSpy = vi.fn().mockResolvedValue("<ODM/>");
+    Object.defineProperty(dropOdmFile, "text", { value: dropTextSpy });
+
+    const dropEvent = new Event("drop", { bubbles: true });
+    Object.defineProperty(dropEvent, "dataTransfer", {
+      value: {
+        files: [dropOdmFile],
+        clearData: vi.fn(),
+      },
+    });
+
+    await act(async () => {
+      dropzone.dispatchEvent(dropEvent);
+    });
+
+    expect(dropTextSpy).not.toHaveBeenCalled();
+    expect(onImportStudy).not.toHaveBeenCalled();
+    expect(container.querySelector("dialog")).toBeNull();
+    expect(container.textContent).toContain('"oversized-drop.xml"');
+
+    // 2c. Pasted text over 5 MB in ExportImportModal textarea is rejected before parsing
+    const pasteBox = container.querySelector(
+      "#export-raw-study-import-textarea"
+    ) as HTMLTextAreaElement;
+    await act(async () => {
+      setNativeValue(pasteBox, "X".repeat(MAX_EDC_IMPORT_FILE_SIZE_BYTES + 8));
+    });
+    const importBtn = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.textContent?.includes("Import Protocol into Studio")
+    );
+    await act(async () => {
+      importBtn?.click();
+    });
+    expect(onImportStudy).not.toHaveBeenCalled();
+    expect(container.textContent).toContain('"pasted-import"');
     expect(checkRegulatoryWording(stripNoPhiNotices(container))).toEqual([]);
     expect(findClinicalClaims(container.textContent || "")).toEqual([]);
   });

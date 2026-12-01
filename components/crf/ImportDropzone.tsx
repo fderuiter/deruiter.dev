@@ -11,7 +11,13 @@ import {
   IconLoader2,
   IconX,
 } from "@tabler/icons-react";
-import { detectAndParseStudyFile, ParsedStudyFileResult } from "@/lib/crf";
+import {
+  MAX_EDC_IMPORT_FILE_SIZE_BYTES,
+  MAX_FILE_SIZE_BYTES,
+  detectAndParseStudyFile,
+  formatEdcImportSizeLimitError,
+  ParsedStudyFileResult,
+} from "@/lib/crf";
 import { clamp, formatBytes } from "@/lib/utils";
 import { NoPhiNotice } from "./NoPhiNotice";
 
@@ -19,12 +25,14 @@ import { TooltipButton } from "@/components/ui/Tooltip";
 interface ImportDropzoneProps {
   onFileParsed: (result: ParsedStudyFileResult, rawText: string) => void;
   onError: (errorMsg: string | null) => void;
+  maxFileSizeBytes?: number;
   className?: string;
 }
 
 export const ImportDropzone: React.FC<ImportDropzoneProps> = ({
   onFileParsed,
   onError,
+  maxFileSizeBytes = MAX_FILE_SIZE_BYTES,
   className = "",
 }) => {
   const [isDragging, setIsDragging] = useState(false);
@@ -38,12 +46,20 @@ export const ImportDropzone: React.FC<ImportDropzoneProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const limitLabel = formatBytes(maxFileSizeBytes).replace(/\s+/g, "");
+
   const processFile = async (file: File) => {
     onError(null);
 
-    if (file.size > 50 * 1024 * 1024) {
+    if (file.size > maxFileSizeBytes) {
       onError(
-        `File size (${formatBytes(file.size)}) exceeds maximum supported limit of 50MB.`
+        maxFileSizeBytes === MAX_EDC_IMPORT_FILE_SIZE_BYTES
+          ? formatEdcImportSizeLimitError(
+              file.name,
+              file.size,
+              maxFileSizeBytes
+            )
+          : `File size (${formatBytes(file.size)}) exceeds maximum supported limit of ${limitLabel}.`
       );
       return;
     }
@@ -154,10 +170,10 @@ export const ImportDropzone: React.FC<ImportDropzoneProps> = ({
         tabIndex={0}
         aria-label={
           isReading
-            ? `Upload study protocol dropzone: Reading and parsing study protocol... Supports CDISC ODM-XML (.xml), USDM / Universal CRF (.json), HL7 FHIR R4 JSON (.json), and Study Specs (.csv) up to 50MB ${progressPercent}% uploaded and parsed`
+            ? `Upload study protocol dropzone: Reading and parsing study protocol... Supports CDISC ODM-XML (.xml), USDM / Universal CRF (.json), HL7 FHIR R4 JSON (.json), and Study Specs (.csv) up to ${limitLabel} ${progressPercent}% uploaded and parsed`
             : activeFile
-              ? `Upload study protocol dropzone: ${activeFile.name} Supports CDISC ODM-XML (.xml), USDM / Universal CRF (.json), HL7 FHIR R4 JSON (.json), and Study Specs (.csv) up to 50MB`
-              : "Upload study protocol dropzone: Drag & drop study file here, or click to browse Supports CDISC ODM-XML (.xml), USDM / Universal CRF (.json), HL7 FHIR R4 JSON (.json), and Study Specs (.csv) up to 50MB CDISC ODM-XML (.xml) USDM JSON (.json) HL7 FHIR R4 (.json) CSV Spec (.csv)"
+              ? `Upload study protocol dropzone: ${activeFile.name} Supports CDISC ODM-XML (.xml), USDM / Universal CRF (.json), HL7 FHIR R4 JSON (.json), and Study Specs (.csv) up to ${limitLabel}`
+              : `Upload study protocol dropzone: Drag & drop study file here, or click to browse Supports CDISC ODM-XML (.xml), USDM / Universal CRF (.json), HL7 FHIR R4 JSON (.json), and Study Specs (.csv) up to ${limitLabel} CDISC ODM-XML (.xml) USDM JSON (.json) HL7 FHIR R4 (.json) CSV Spec (.csv)`
         }
         onDragOver={handleDragOver}
         onDragEnter={handleDragEnter}
@@ -198,7 +214,8 @@ export const ImportDropzone: React.FC<ImportDropzoneProps> = ({
             </p>
             <p className="text-xs studio-fg-muted font-sans">
               Supports CDISC ODM-XML (.xml), USDM / Universal CRF (.json), HL7
-              FHIR R4 JSON (.json), and Study Specs (.csv) up to 50MB{" "}
+              FHIR R4 JSON (.json), and Study Specs (.csv) up to{" "}
+              {limitLabel}{" "}
             </p>
           </div>
 

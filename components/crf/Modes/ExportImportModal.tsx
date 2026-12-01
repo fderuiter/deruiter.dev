@@ -36,6 +36,7 @@ import {
 } from "@tabler/icons-react";
 
 import {
+  MAX_EDC_IMPORT_FILE_SIZE_BYTES,
   exportUniversalCrfJson,
   exportSimulationSnapshotCsv,
   exportSimulationSubjectsCsv,
@@ -43,6 +44,7 @@ import {
   exportSimulationAuditsCsv,
   detectClinicalCsvKind,
   discoverSimulationSubjects,
+  formatEdcImportSizeLimitError,
   parseEdcImportPayload,
   type ParsedStudyFileResult,
 } from "@/lib/crf";
@@ -377,9 +379,10 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
       ) {
         const staged = parseEdcImportPayload(
           rawText,
-          "study-import.xml",
+          parsedResult.fileName || "study-import.xml",
           study,
-          clinicalCsvKind
+          clinicalCsvKind,
+          parsedResult.fileSize
         );
         setStagedImportPayload(staged);
         return;
@@ -528,13 +531,18 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
     if (!file) return;
     setClinicalCsvError(null);
     setClinicalCsvStatus(null);
+    if (file.size > MAX_EDC_IMPORT_FILE_SIZE_BYTES) {
+      setClinicalCsvError(formatEdcImportSizeLimitError(file.name, file.size));
+      return;
+    }
     try {
       const text = await file.text();
       const parsed = parseEdcImportPayload(
         text,
         file.name,
         study,
-        clinicalCsvKind
+        clinicalCsvKind,
+        file.size
       );
       setStagedImportPayload(parsed);
     } catch (err: unknown) {
@@ -548,6 +556,20 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
     setImportError(null);
     setPreflightViolations([]);
     setPendingStudy(null);
+    const pastedByteLength =
+      importJsonText.length > MAX_EDC_IMPORT_FILE_SIZE_BYTES
+        ? importJsonText.length
+        : importJsonText.length >
+              Math.floor(MAX_EDC_IMPORT_FILE_SIZE_BYTES / 3) &&
+            typeof TextEncoder !== "undefined"
+          ? new TextEncoder().encode(importJsonText).byteLength
+          : importJsonText.length;
+    if (pastedByteLength > MAX_EDC_IMPORT_FILE_SIZE_BYTES) {
+      setImportError(
+        formatEdcImportSizeLimitError("pasted-import", pastedByteLength)
+      );
+      return;
+    }
     try {
       const detectedClinicalCsv = detectClinicalCsvKind(importJsonText);
       if (detectedClinicalCsv) {
@@ -1293,6 +1315,7 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
         </div>
 
         <ImportDropzone
+          maxFileSizeBytes={MAX_EDC_IMPORT_FILE_SIZE_BYTES}
           onFileParsed={handleStudyParsed}
           onError={(err) => setImportError(err)}
         />
@@ -1316,7 +1339,10 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
         </div>
 
         {importError && (
-          <div className="p-2.5 rounded-lg studio-accent-red border text-xs font-mono">
+          <div
+            role="alert"
+            className="p-2.5 rounded-lg studio-accent-red border text-xs font-mono"
+          >
             {importError}
           </div>
         )}

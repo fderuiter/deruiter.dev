@@ -8,7 +8,7 @@
  * authorized commit.
  */
 
-import { cloneDeep } from "../../utils";
+import { cloneDeep, formatBytes } from "../../utils";
 import type {
   AuditTrailEntry,
   ClinicalDataCsvKind,
@@ -46,6 +46,39 @@ import { generateEngineId } from "./precision-date";
 import { parseSimulationFormValues } from "./simulation-records";
 
 /**
+ * Maximum upload or pasted payload size staged on the main thread for
+ * clinical EDC import review, in bytes (5 MB).
+ */
+export const MAX_EDC_IMPORT_FILE_SIZE_BYTES = 5 * 1024 * 1024;
+
+/**
+ * Formats a clear user-facing error message when an uploaded or pasted
+ * clinical import exceeds {@link MAX_EDC_IMPORT_FILE_SIZE_BYTES}.
+ */
+export function formatEdcImportSizeLimitError(
+  fileName: string,
+  actualBytes: number,
+  maxBytes: number = MAX_EDC_IMPORT_FILE_SIZE_BYTES
+): string {
+  const trimmedName = fileName.trim();
+  const nameSegment = trimmedName ? `"${trimmedName}" ` : "";
+  return `Import file ${nameSegment}(${formatBytes(actualBytes)}) exceeds the ${formatBytes(maxBytes)} clinical staging limit. Split or filter the ODM-XML or CSV payload before importing.`;
+}
+
+function measureEdcImportPayloadBytes(rawText: string): number {
+  if (rawText.length > MAX_EDC_IMPORT_FILE_SIZE_BYTES) {
+    return rawText.length;
+  }
+  if (
+    rawText.length > Math.floor(MAX_EDC_IMPORT_FILE_SIZE_BYTES / 3) &&
+    typeof TextEncoder !== "undefined"
+  ) {
+    return new TextEncoder().encode(rawText).byteLength;
+  }
+  return rawText.length;
+}
+
+/**
  * Returns true when `query` targets a visit or form that is not scheduled in
  * the active Schedule of Activities (`getScheduledFormsForVisit`).
  */
@@ -67,8 +100,21 @@ export function parseEdcImportPayload(
   rawText: string,
   fileName: string,
   study: StudyProtocol,
-  fallbackCsvKind?: ClinicalDataCsvKind
+  fallbackCsvKind?: ClinicalDataCsvKind,
+  fileSizeBytes?: number
 ): EdcParsedImportPayload {
+  if (
+    typeof fileSizeBytes === "number" &&
+    fileSizeBytes > MAX_EDC_IMPORT_FILE_SIZE_BYTES
+  ) {
+    throw new Error(formatEdcImportSizeLimitError(fileName, fileSizeBytes));
+  }
+
+  const measuredBytes = measureEdcImportPayloadBytes(rawText);
+  if (measuredBytes > MAX_EDC_IMPORT_FILE_SIZE_BYTES) {
+    throw new Error(formatEdcImportSizeLimitError(fileName, measuredBytes));
+  }
+
   const trimmed = rawText.trim();
   if (!trimmed) {
     throw new Error("Selected import file is empty.");

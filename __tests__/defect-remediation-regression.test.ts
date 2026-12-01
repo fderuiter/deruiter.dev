@@ -4062,6 +4062,7 @@ describe("CRF EDC staged clinical import, Snapshot CSV & statistical export regr
   it("clears omitted locks on Snapshot CSV restore, gates locked overwrites behind PI unlock confirmation, and emits SAS CARDS4 + R character null flavors", async () => {
     const { ONCOLOGY_RECIST_PRESET } = await import("@/lib/crf/presets");
     const {
+      MAX_EDC_IMPORT_FILE_SIZE_BYTES,
       commitStagedEdcImport,
       exportSimulationSnapshotCsv,
       exportStudyToR,
@@ -4074,6 +4075,15 @@ describe("CRF EDC staged clinical import, Snapshot CSV & statistical export regr
     } = await import("@/lib/crf");
 
     const study = ONCOLOGY_RECIST_PRESET;
+    expect(() =>
+      parseEdcImportPayload(
+        "<ODM/>",
+        "oversized.xml",
+        study,
+        undefined,
+        MAX_EDC_IMPORT_FILE_SIZE_BYTES + 1
+      )
+    ).toThrow(/exceeds the 5 MB clinical staging limit/);
     const visitId = study.visits[0]!.id;
     const dmForm = study.forms.find((f) => f.domain === "DM")!;
     const brthyrField = dmForm.sections

@@ -11,6 +11,7 @@ import {
   StudyProtocol,
 } from "@/lib/crf/types";
 import {
+  MAX_EDC_IMPORT_FILE_SIZE_BYTES,
   exportSimulationAuditsCsv,
   exportSimulationQueriesCsv,
   exportSimulationSnapshotCsv,
@@ -18,6 +19,7 @@ import {
   exportStudyToCdiscOdmXml,
   exportStudyToR,
   exportStudyToSas,
+  formatEdcImportSizeLimitError,
   parseEdcImportPayload,
 } from "@/lib/crf";
 import { downloadFile } from "@/lib/download";
@@ -124,13 +126,21 @@ export const EdcClinicalDataExchangePanel: React.FC<
     setExchangeError(null);
     setExchangeStatus(null);
 
+    if (file.size > MAX_EDC_IMPORT_FILE_SIZE_BYTES) {
+      const errorMessage = formatEdcImportSizeLimitError(file.name, file.size);
+      setExchangeError(errorMessage);
+      announce(errorMessage, "assertive");
+      return;
+    }
+
     try {
       const text = await file.text();
       const parsed = parseEdcImportPayload(
         text,
         file.name,
         study,
-        csvDatasetKind
+        csvDatasetKind,
+        file.size
       );
       setStagedPayload(parsed);
       announce(

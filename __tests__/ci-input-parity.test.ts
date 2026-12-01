@@ -315,6 +315,37 @@ describe("ci-input-parity DX Doctor check and auto-remediation", () => {
     expect(afterStudyWf).toBe(beforeStudyWf);
   });
 
+  it("discovers companion config/*.schema.json policy schemas (such as config/security-audit-ignore.schema.json from #4205) and syncs via doctor:fix", () => {
+    const tmp = createFixtureWorkspace(repoRoot);
+    tempDirs.push(tmp);
+    expect(checkCiInputParity(tmp, false).status).toBe("pass");
+
+    const schemaRel = "config/security-audit-ignore.schema.json";
+    const schemaAbs = path.join(tmp, schemaRel);
+    fs.mkdirSync(path.dirname(schemaAbs), { recursive: true });
+    fs.writeFileSync(
+      schemaAbs,
+      '{\n  "$schema": "https://json-schema.org/draft/2020-12/schema"\n}\n',
+      "utf8"
+    );
+
+    const failing = checkCiInputParity(tmp, false);
+    expect(failing.status).toBe("fail");
+    expect(failing.fixable).toBe(true);
+    expect(failing.details?.join("\n")).toContain(
+      CI_INPUTS_MANIFEST_RELATIVE_PATH
+    );
+
+    const fixed = checkCiInputParity(tmp, true);
+    expect(fixed.status).toBe("fixed");
+    expect(checkCiInputParity(tmp, false).status).toBe("pass");
+
+    const updatedManifest = JSON.parse(
+      fs.readFileSync(path.join(tmp, CI_INPUTS_MANIFEST_RELATIVE_PATH), "utf8")
+    ) as { securityAudit: { inputs: string[] } };
+    expect(updatedManifest.securityAudit.inputs).toContain(schemaRel);
+  });
+
   it("preserves single-file sparse-checkout execution for scripts/ci-run-policy.mjs --merge-gate", () => {
     const sparseDir = fs.mkdtempSync(path.join(os.tmpdir(), "sparse-merge-"));
     tempDirs.push(sparseDir);

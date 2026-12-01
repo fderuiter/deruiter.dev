@@ -437,8 +437,25 @@ export function buildStudyDataCoreInputs(workspaceRoot: string) {
 function buildSecurityAuditInputsWithContext(ctx: WorkspaceScanContext) {
   const entrypoints = [...SECURITY_AUDIT_ENTRYPOINTS].sort();
   const transitiveModules = ctx.walkImports(entrypoints);
+  const companionSchemas: string[] = [];
+  for (const input of STATIC_SECURITY_AUDIT_INPUTS) {
+    if (
+      input.startsWith("config/") &&
+      input.endsWith(".json") &&
+      !input.endsWith(".schema.json")
+    ) {
+      const schemaRel = input.replace(/\.json$/, ".schema.json");
+      if (ctx.fileExists(path.join(ctx.workspaceRoot, schemaRel))) {
+        companionSchemas.push(schemaRel);
+      }
+    }
+  }
   const inputs = Array.from(
-    new Set([...STATIC_SECURITY_AUDIT_INPUTS, ...transitiveModules])
+    new Set([
+      ...STATIC_SECURITY_AUDIT_INPUTS,
+      ...companionSchemas,
+      ...transitiveModules,
+    ])
   ).sort();
 
   return {

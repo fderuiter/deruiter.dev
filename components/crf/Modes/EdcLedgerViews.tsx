@@ -8,8 +8,17 @@ import {
   EdcSimulationState,
   StudyProtocol,
 } from "@/lib/crf/types";
-import { getScheduledFormsForVisit, getSubjectFormStatus } from "@/lib/crf";
-import { IconCheck, IconPlus } from "@tabler/icons-react";
+import {
+  getScheduledFormsForVisit,
+  getSubjectFormStatus,
+  isUnscheduledEdcQuery,
+} from "@/lib/crf";
+import {
+  IconAlertTriangle,
+  IconArrowUpRight,
+  IconCheck,
+  IconPlus,
+} from "@tabler/icons-react";
 import { TooltipButton } from "@/components/ui/Tooltip";
 
 interface EdcLedgerViewsProps {
@@ -27,6 +36,7 @@ interface EdcLedgerViewsProps {
     visitId: string,
     formId: string
   ) => void;
+  onOpenQueryForm: (query: EDCQuery) => void;
   onOpenManualQueryModal: () => void;
   onSelectQueryToAnswer: (query: EDCQuery) => void;
   onCancelQuery: (queryId: string) => void;
@@ -45,6 +55,7 @@ export const EdcLedgerViews: React.FC<EdcLedgerViewsProps> = ({
   queryResolutionNotes,
   onChangeQueryResolutionNote,
   onSelectSubjectVisitForm,
+  onOpenQueryForm,
   onOpenManualQueryModal,
   onSelectQueryToAnswer,
   onCancelQuery,
@@ -52,6 +63,9 @@ export const EdcLedgerViews: React.FC<EdcLedgerViewsProps> = ({
   onCloseQuery,
 }) => {
   if (subView === "subject_matrix") {
+    const unscheduledQueries = queries.filter((query) =>
+      isUnscheduledEdcQuery(study, query)
+    );
     return (
       <div className="p-5 rounded-2xl studio-surface-subtle border studio-border-default space-y-4">
         <div className="flex items-center justify-between">
@@ -181,6 +195,62 @@ export const EdcLedgerViews: React.FC<EdcLedgerViewsProps> = ({
             </tbody>
           </table>
         </div>
+        {unscheduledQueries.length > 0 && (
+          <div
+            data-testid="edc-unscheduled-queries-bar"
+            className="p-3.5 rounded-xl studio-surface-card border studio-border-strong space-y-2.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-mono text-xs font-bold studio-fg-amber">
+                <IconAlertTriangle className="w-4 h-4 shrink-0" />
+                <span>
+                  Unscheduled Discrepancy Queries ({unscheduledQueries.length})
+                </span>
+              </div>
+              <span className="text-[11px] font-sans studio-fg-muted">
+                Queries raised outside the Visit Schedule Matrix
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {unscheduledQueries.map((uq) => {
+                const uqVisit = study.visits.find((v) => v.id === uq.visitId);
+                const uqForm = study.forms.find((f) => f.id === uq.formId);
+                return (
+                  <button
+                    key={uq.id}
+                    type="button"
+                    onClick={() => onOpenQueryForm(uq)}
+                    className="inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 rounded-lg studio-surface-subtle border studio-border-strong studio-hover-border text-left font-mono text-[11px] transition-all"
+                  >
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase border ${
+                        uq.status === "Open"
+                          ? "studio-accent-red-strong"
+                          : uq.status === "Answered"
+                            ? "studio-accent-amber-strong"
+                            : "studio-surface-muted studio-fg-muted studio-border-default"
+                      }`}
+                    >
+                      {uq.status}
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase studio-accent-amber-strong border">
+                      Unscheduled
+                    </span>
+                    <span className="font-bold studio-fg-cyan">
+                      {uq.subjectId}
+                    </span>
+                    <span className="studio-fg-secondary">
+                      {uqVisit ? uqVisit.name : uq.visitId} ·{" "}
+                      {uqForm ? `[${uqForm.domain}] ${uqForm.name}` : uq.formId}{" "}
+                      · {uq.fieldName}
+                    </span>
+                    <IconArrowUpRight className="w-3.5 h-3.5 studio-fg-cyan shrink-0" />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -228,154 +298,200 @@ export const EdcLedgerViews: React.FC<EdcLedgerViewsProps> = ({
           </div>
         ) : (
           <div className="space-y-3">
-            {queries.map((q) => (
-              <div
-                key={q.id}
-                data-testid={`edc-query-card-${q.id}`}
-                className="p-4 rounded-xl studio-surface-card border studio-border-default space-y-2.5 font-mono text-xs"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2 min-w-0">
-                    <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${
-                        q.status === "Open"
-                          ? "studio-accent-red-strong"
-                          : q.status === "Answered"
-                            ? "studio-accent-amber-strong"
-                            : q.status === "Closed"
-                              ? "studio-accent-emerald-strong"
-                              : "studio-surface-muted studio-fg-muted studio-border-default"
-                      }`}
-                    >
-                      {q.status}
-                    </span>
-                    <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${
-                        q.severity === "error"
-                          ? "studio-accent-red-strong"
-                          : "studio-accent-amber-strong"
-                      }`}
-                    >
-                      {q.severity}
-                    </span>
-                    <span className="font-bold studio-fg-primary">
-                      Subject {q.subjectId}
-                    </span>
-                    <span className="studio-fg-muted">
-                      • Variable: {q.fieldName}
-                    </span>
-                    {q.formRepeatKey && q.formRepeatKey !== "1" && (
-                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold studio-accent-cyan border">
-                        Form #{q.formRepeatKey}
+            {queries.map((q) => {
+              const queryVisit = study.visits.find((v) => v.id === q.visitId);
+              const queryForm = study.forms.find((f) => f.id === q.formId);
+              const isUnscheduled = isUnscheduledEdcQuery(study, q);
+              return (
+                <div
+                  key={q.id}
+                  data-testid={`edc-query-card-${q.id}`}
+                  className="p-4 rounded-xl studio-surface-card border studio-border-default space-y-2.5 font-mono text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${
+                          q.status === "Open"
+                            ? "studio-accent-red-strong"
+                            : q.status === "Answered"
+                              ? "studio-accent-amber-strong"
+                              : q.status === "Closed"
+                                ? "studio-accent-emerald-strong"
+                                : "studio-surface-muted studio-fg-muted studio-border-default"
+                        }`}
+                      >
+                        {q.status}
                       </span>
-                    )}
-                    {q.itemGroupRepeatKey && q.itemGroupRepeatKey !== "1" && (
-                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold studio-accent-cyan border">
-                        Row #{q.itemGroupRepeatKey}
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${
+                          q.severity === "error"
+                            ? "studio-accent-red-strong"
+                            : "studio-accent-amber-strong"
+                        }`}
+                      >
+                        {q.severity}
                       </span>
-                    )}
-                    <span className="text-[10px] studio-fg-muted">
-                      (
-                      {q.ruleId
-                        ? `Rule ${q.ruleId}`
-                        : `Raised by ${q.raisedBy}`}
-                      )
-                    </span>
-                  </div>
-                  <span className="text-[10px] studio-fg-muted">
-                    {q.raisedAt.slice(0, 19)}
-                  </span>
-                </div>
-
-                <p className="studio-fg-secondary font-sans text-xs">
-                  {q.message}
-                </p>
-
-                {q.response && (
-                  <div className="p-2.5 rounded-lg studio-surface-subtle border studio-border-default text-[11px] studio-fg-muted font-sans space-y-0.5">
-                    <div>
+                      {isUnscheduled && (
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase border studio-accent-amber-strong">
+                          Unscheduled Override
+                        </span>
+                      )}
                       <span className="font-bold studio-fg-primary">
-                        Site Response:
-                      </span>{" "}
-                      {q.response}
+                        Subject {q.subjectId}
+                      </span>
+                      <span className="px-2 py-0.5 rounded studio-surface-subtle border studio-border-default text-[10px] studio-fg-secondary">
+                        Visit: {queryVisit ? queryVisit.name : q.visitId}
+                      </span>
+                      <span className="px-2 py-0.5 rounded studio-surface-subtle border studio-border-default text-[10px] studio-fg-secondary">
+                        Form:{" "}
+                        {queryForm
+                          ? `[${queryForm.domain}] ${queryForm.name}`
+                          : q.formId}
+                      </span>
+                      <span className="studio-fg-muted">
+                        • Variable: {q.fieldName}
+                      </span>
+                      {q.formRepeatKey && q.formRepeatKey !== "1" && (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold studio-accent-cyan border">
+                          Form #{q.formRepeatKey}
+                        </span>
+                      )}
+                      {q.itemGroupRepeatKey && q.itemGroupRepeatKey !== "1" && (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold studio-accent-cyan border">
+                          Row #{q.itemGroupRepeatKey}
+                        </span>
+                      )}
+                      <span className="text-[10px] studio-fg-muted">
+                        (
+                        {q.ruleId
+                          ? `Rule ${q.ruleId}`
+                          : `Raised by ${q.raisedBy}`}
+                        )
+                      </span>
                     </div>
-                    {q.respondedBy && (
-                      <div className="text-[10px] font-mono studio-fg-muted">
-                        Responded by {q.respondedBy}
-                        {q.respondedAt
-                          ? ` · ${q.respondedAt.slice(0, 19)}`
-                          : ""}
-                      </div>
-                    )}
+                    <span className="text-[10px] studio-fg-muted">
+                      {q.raisedAt.slice(0, 19)}
+                    </span>
                   </div>
-                )}
 
-                {(q.status === "Closed" || q.status === "Cancelled") &&
-                  (q.resolvedBy || q.resolutionReason) && (
+                  <p className="studio-fg-secondary font-sans text-xs">
+                    {q.message}
+                  </p>
+
+                  {q.response && (
                     <div className="p-2.5 rounded-lg studio-surface-subtle border studio-border-default text-[11px] studio-fg-muted font-sans space-y-0.5">
                       <div>
                         <span className="font-bold studio-fg-primary">
-                          {q.status} Resolution:
+                          Site Response:
                         </span>{" "}
-                        {q.resolutionReason || "Completed"}
+                        {q.response}
                       </div>
-                      {q.resolvedBy && (
+                      {q.respondedBy && (
                         <div className="text-[10px] font-mono studio-fg-muted">
-                          {q.status} by {q.resolvedBy}
-                          {q.resolvedAt
-                            ? ` · ${q.resolvedAt.slice(0, 19)}`
+                          Responded by {q.respondedBy}
+                          {q.respondedAt
+                            ? ` · ${q.respondedAt.slice(0, 19)}`
                             : ""}
                         </div>
                       )}
                     </div>
                   )}
 
-                <div className="pt-2 border-t studio-border-default flex flex-wrap items-center justify-between gap-2">
-                  {rolePermissions.canManageQueries ? (
-                    <input
-                      type="text"
-                      aria-label={`Resolution note for query ${q.id}`}
-                      value={queryResolutionNotes[q.id] || ""}
-                      onChange={(e) =>
-                        onChangeQueryResolutionNote(q.id, e.target.value)
-                      }
-                      placeholder="Optional resolution / transition note..."
-                      className="flex-1 min-w-[180px] px-2.5 py-1 rounded-lg studio-surface-subtle border studio-border-default text-xs font-sans studio-fg-primary focus:outline-none studio-focus-input"
-                    />
-                  ) : (
-                    <span className="text-[11px] font-sans studio-fg-muted">
-                      {q.status === "Answered"
-                        ? "Awaiting CRA Monitor / Data Manager review"
-                        : ""}
-                    </span>
-                  )}
+                  {(q.status === "Closed" || q.status === "Cancelled") &&
+                    (q.resolvedBy || q.resolutionReason) && (
+                      <div className="p-2.5 rounded-lg studio-surface-subtle border studio-border-default text-[11px] studio-fg-muted font-sans space-y-0.5">
+                        <div>
+                          <span className="font-bold studio-fg-primary">
+                            {q.status} Resolution:
+                          </span>{" "}
+                          {q.resolutionReason || "Completed"}
+                        </div>
+                        {q.resolvedBy && (
+                          <div className="text-[10px] font-mono studio-fg-muted">
+                            {q.status} by {q.resolvedBy}
+                            {q.resolvedAt
+                              ? ` · ${q.resolvedAt.slice(0, 19)}`
+                              : ""}
+                          </div>
+                        )}
+                      </div>
+                    )}
 
-                  <div className="flex flex-wrap items-center justify-end gap-2 ml-auto">
-                    {q.status === "Open" &&
-                      rolePermissions.canRespondToQueries && (
-                        <button
-                          type="button"
-                          onClick={() => onSelectQueryToAnswer(q)}
-                          className="px-3 py-1.5 rounded-lg studio-btn-cyan font-bold text-xs"
-                        >
-                          Respond to Query
-                        </button>
-                      )}
+                  <div className="pt-2 border-t studio-border-default flex flex-wrap items-center justify-between gap-2">
+                    {rolePermissions.canManageQueries ? (
+                      <input
+                        type="text"
+                        aria-label={`Resolution note for query ${q.id}`}
+                        value={queryResolutionNotes[q.id] || ""}
+                        onChange={(e) =>
+                          onChangeQueryResolutionNote(q.id, e.target.value)
+                        }
+                        placeholder="Optional resolution / transition note..."
+                        className="flex-1 min-w-[180px] px-2.5 py-1 rounded-lg studio-surface-subtle border studio-border-default text-xs font-sans studio-fg-primary focus:outline-none studio-focus-input"
+                      />
+                    ) : (
+                      <span className="text-[11px] font-sans studio-fg-muted">
+                        {q.status === "Answered"
+                          ? "Awaiting CRA Monitor / Data Manager review"
+                          : ""}
+                      </span>
+                    )}
 
-                    {q.status === "Open" &&
-                      rolePermissions.canManageQueries && (
-                        <button
-                          type="button"
-                          onClick={() => onCancelQuery(q.id)}
-                          className="px-3 py-1.5 rounded-lg studio-surface-muted border studio-border-strong studio-fg-secondary studio-hover-fg-primary text-xs font-bold"
-                        >
-                          Cancel Query
-                        </button>
-                      )}
+                    <div className="flex flex-wrap items-center justify-end gap-2 ml-auto">
+                      <button
+                        type="button"
+                        onClick={() => onOpenQueryForm(q)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg studio-surface-subtle border studio-border-strong studio-fg-cyan studio-hover-border text-xs font-bold"
+                      >
+                        <span>Open Form</span>
+                        <IconArrowUpRight className="w-3.5 h-3.5" />
+                      </button>
+                      {q.status === "Open" &&
+                        rolePermissions.canRespondToQueries && (
+                          <button
+                            type="button"
+                            onClick={() => onSelectQueryToAnswer(q)}
+                            className="px-3 py-1.5 rounded-lg studio-btn-cyan font-bold text-xs"
+                          >
+                            Respond to Query
+                          </button>
+                        )}
 
-                    {q.status === "Answered" &&
-                      rolePermissions.canManageQueries && (
-                        <>
+                      {q.status === "Open" &&
+                        rolePermissions.canManageQueries && (
+                          <button
+                            type="button"
+                            onClick={() => onCancelQuery(q.id)}
+                            className="px-3 py-1.5 rounded-lg studio-surface-muted border studio-border-strong studio-fg-secondary studio-hover-fg-primary text-xs font-bold"
+                          >
+                            Cancel Query
+                          </button>
+                        )}
+
+                      {q.status === "Answered" &&
+                        rolePermissions.canManageQueries && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => onReopenQuery(q.id)}
+                              className="px-3 py-1.5 rounded-lg studio-surface-muted border studio-border-strong studio-fg-primary studio-hover-border text-xs font-bold"
+                            >
+                              Reopen Query
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onCloseQuery(q.id)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg studio-btn-cyan font-bold text-xs"
+                            >
+                              <IconCheck className="w-3.5 h-3.5" />
+                              <span>Close Query</span>
+                            </button>
+                          </>
+                        )}
+
+                      {(q.status === "Closed" || q.status === "Cancelled") &&
+                        rolePermissions.canManageQueries && (
                           <button
                             type="button"
                             onClick={() => onReopenQuery(q.id)}
@@ -383,31 +499,12 @@ export const EdcLedgerViews: React.FC<EdcLedgerViewsProps> = ({
                           >
                             Reopen Query
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => onCloseQuery(q.id)}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg studio-btn-cyan font-bold text-xs"
-                          >
-                            <IconCheck className="w-3.5 h-3.5" />
-                            <span>Close Query</span>
-                          </button>
-                        </>
-                      )}
-
-                    {(q.status === "Closed" || q.status === "Cancelled") &&
-                      rolePermissions.canManageQueries && (
-                        <button
-                          type="button"
-                          onClick={() => onReopenQuery(q.id)}
-                          className="px-3 py-1.5 rounded-lg studio-surface-muted border studio-border-strong studio-fg-primary studio-hover-border text-xs font-bold"
-                        >
-                          Reopen Query
-                        </button>
-                      )}
+                        )}
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

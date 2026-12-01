@@ -413,4 +413,29 @@ describe("ModalContainer on the native dialog element", () => {
     );
     expect(document.activeElement).toBe(screen.getByLabelText("Field"));
   });
+
+  it("ignores stale queued close events from StrictMode effect cleanup after showModal() reopens", () => {
+    stub("close", function (this: HTMLDialogElement) {
+      if (!this.hasAttribute("open")) return;
+      this.removeAttribute("open");
+      setTimeout(() => {
+        this.dispatchEvent(new Event("close"));
+      }, 0);
+    });
+    const onClose = vi.fn();
+    render(
+      <React.StrictMode>
+        <ModalContainer isOpen onClose={onClose} ariaLabel="StrictAsync">
+          <button type="button">Inside</button>
+        </ModalContainer>
+      </React.StrictMode>
+    );
+    act(() => {
+      vi.advanceTimersByTime(10);
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("dialog", { name: "StrictAsync" }).hasAttribute("open")
+    ).toBe(true);
+  });
 });

@@ -13,7 +13,9 @@ const report = require("../scripts/generate-accessibility-report.js") as {
     resultsDir: string;
     summaryPath: string;
     statusPath: string;
+    stepSummaryPath?: string;
   }) => string;
+  runCli: (argv?: string[], env?: Record<string, string>) => number;
 };
 
 /** Reads a code span back the way CommonMark does (section 6.1). */
@@ -196,5 +198,42 @@ describe("accessibility report generator", () => {
     const empty = run({});
     expect(empty.statusFile).toBe("❌ Fail");
     expect(empty.markdown).toContain("No accessibility results found");
+  });
+
+  it("appends summary markdown to stepSummaryPath when requested", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "a11y-step-summary-"));
+    dirs.push(dir);
+    const resultsDir = path.join(dir, "results");
+    fs.mkdirSync(resultsDir);
+    fs.writeFileSync(
+      path.join(resultsDir, "ok.json"),
+      JSON.stringify({
+        project: "chromium",
+        state: "home",
+        url: "/",
+        violationsCount: 0,
+      })
+    );
+    const summaryPath = path.join(dir, "summary.md");
+    const statusPath = path.join(dir, "status.txt");
+    const stepSummaryPath = path.join(dir, "job-summary.md");
+    fs.writeFileSync(stepSummaryPath, "# Header\n");
+    vi.spyOn(console, "log").mockImplementation(() => {});
+
+    const status = report.main({
+      resultsDir,
+      summaryPath,
+      statusPath,
+      stepSummaryPath,
+    });
+    expect(status).toBe("✅ Pass");
+    const jobSummary = fs.readFileSync(stepSummaryPath, "utf8");
+    expect(jobSummary).toContain("# Header");
+    expect(jobSummary).toContain(
+      "### ♿ Automated Accessibility Scan Report (Playwright-Axe)"
+    );
+    expect(jobSummary).toContain(
+      "Zero critical or serious WCAG accessibility violations detected"
+    );
   });
 });

@@ -15,6 +15,7 @@ import {
   isNonCodePath,
   MERGE_GATE_JOBS,
   readLiveDraft,
+  SECURITY_AUDIT_INPUTS,
 } from "../scripts/ci-run-policy.mjs";
 import { validateBranchName } from "../lib/dx/git-guard";
 
@@ -289,11 +290,12 @@ describe("CI run policy (#1773)", () => {
       expect(pattern.test("Laser Loon on a tablet")).toBe(false);
     });
 
-    it("runs the kit blocks when the phone kit or its harness changes (#2365)", () => {
+    it("runs the kit blocks when a kit spec or shared e2e harness changes (#2365)", () => {
       for (const file of [
         "__tests__/e2e/phone-kit.spec.ts",
+        "__tests__/e2e/tablet-kit.spec.ts",
         "__tests__/e2e/mobile-harness.ts",
-        "playwright.config.ts",
+        "__tests__/e2e/helpers/settle.ts",
       ]) {
         expect(arcadeDeviceGrep([file])).toBe(
           "Tablet arcade kit|Mobile arcade kit"
@@ -310,10 +312,85 @@ describe("CI run policy (#1773)", () => {
       }
     });
 
-    it("runs the kit blocks when this selection logic itself changes", () => {
-      expect(arcadeDeviceGrep(["scripts/ci-run-policy.mjs"])).toBe(
-        "Tablet arcade kit|Mobile arcade kit"
+    it("runs all shared device suites when Playwright matrix config or selection policy changes", () => {
+      for (const file of [
+        "playwright.config.ts",
+        "scripts/ci-run-policy.mjs",
+        "config/ci-inputs.generated.json",
+      ]) {
+        expect(arcadeDeviceGrep([file])).toBe(
+          "Tablet arcade kit|Mobile arcade kit|standby card shows Launch Cabinet|site chrome touch targets on a phone"
+        );
+      }
+    });
+
+    it("selects standby card fit, site chrome phone targets, arcade hub, and pipeline-simulator routes (0 skipped device specs)", () => {
+      expect(
+        arcadeDeviceGrep(["app/clinical/pipeline-simulator/page.tsx"])
+      ).toBe("Protocol Drift");
+      expect(arcadeDeviceGrep(["app/arcade/page.tsx"])).toBe(
+        "Tablet arcade kit|Mobile arcade kit|standby card shows Launch Cabinet"
       );
+      for (const file of [
+        "__tests__/e2e/arcade-standby-phone.spec.ts",
+        "__tests__/e2e/arcade-standby-tablet.spec.ts",
+        "__tests__/e2e/helpers/standby-fit.ts",
+      ]) {
+        const pattern = grep([file]);
+        expect(
+          pattern.test(
+            "Laser Loon's standby card shows Launch Cabinet on a phone (#2890)"
+          )
+        ).toBe(true);
+        expect(
+          pattern.test(
+            "Protocol Drift's standby card shows Launch Cabinet on a tablet (#2890)"
+          )
+        ).toBe(true);
+      }
+      for (const file of [
+        "__tests__/e2e/site-chrome-touch-targets-phone.spec.ts",
+        "components/Footer.tsx",
+        "components/FooterStatusTicker.tsx",
+        "components/Navbar.tsx",
+        "components/ui/Breadcrumbs.tsx",
+        "app/platform/operations/page.tsx",
+      ]) {
+        expect(
+          grep([file]).test("site chrome touch targets on a phone (#2894)")
+        ).toBe(true);
+      }
+
+      const manifest = JSON.parse(
+        fs.readFileSync(
+          path.resolve(process.cwd(), "config/ci-inputs.generated.json"),
+          "utf-8"
+        )
+      ) as {
+        arcadeDevice: {
+          specFiles: string[];
+          discoveredTitles: string[];
+          unmappedSpecTitles: string[];
+          games: Array<{ route: string }>;
+        };
+      };
+      expect(manifest.arcadeDevice.unmappedSpecTitles).toEqual([]);
+      for (const specFile of manifest.arcadeDevice.specFiles) {
+        expect(arcadeDeviceGrep([specFile]), specFile).not.toBe("");
+      }
+      const candidateInputs = [
+        ...manifest.arcadeDevice.specFiles,
+        ...manifest.arcadeDevice.games.map((g) => `app${g.route}/page.tsx`),
+        "components/Footer.tsx",
+        "components/arcade/PlayCabinet.tsx",
+      ];
+      for (const entry of manifest.arcadeDevice.discoveredTitles) {
+        const title = entry.split(" :: ")[1];
+        const selected = candidateInputs.some((inputFile) =>
+          grep([inputFile]).test(title)
+        );
+        expect(selected, entry).toBe(true);
+      }
     });
 
     it("ignores unit tests, which cannot change what a device spec sees", () => {
@@ -529,7 +606,11 @@ describe("CI run policy (#1773)", () => {
       "scripts/deps-fix.ts",
       "scripts/triage-security-issue.ts",
       "scripts/ci-run-policy.mjs",
+      "scripts/requirements.txt",
       "scripts/study-data-core-constraints.txt",
+      "lib/dx/utils.ts",
+      "lib/oss-credits/index.ts",
+      "lib/oss-credits/internal/build.ts",
       ".github/dependabot.yml",
       ".github/workflows/ci.yml",
       ".github/workflows/scheduled-security-audit.yml",
@@ -566,6 +647,16 @@ describe("CI run policy (#1773)", () => {
           eventName: "push",
         }).runSecurityAudit
       ).toBe(true);
+    });
+
+    it("includes 100% of transitive modules imported by the audit scripts (0 omitted imports)", async () => {
+      const { buildSecurityAuditInputs } =
+        await import("../scripts/generate-ci-inputs");
+      const derived = buildSecurityAuditInputs(process.cwd());
+      const missing = derived.transitiveModules.filter(
+        (mod) => !SECURITY_AUDIT_INPUTS.includes(mod)
+      );
+      expect(missing).toEqual([]);
     });
   });
 });

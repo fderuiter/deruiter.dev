@@ -151,8 +151,9 @@ describe("CRF Studio - Automated SAS Statistical Exporter", () => {
       expect(dataStep).toContain("ATTRIB");
       expect(dataStep).toContain("STUDYID");
       expect(dataStep).toContain("USUBJID");
-      expect(dataStep).toContain("INFILE DATALINES");
-      expect(dataStep).toContain("CARDS;");
+      expect(dataStep).toContain("INFILE DATALINES4");
+      expect(dataStep).toContain("CARDS4;");
+      expect(dataStep).toContain(";;;;");
       expect(dataStep).toContain("PROC CONTENTS DATA=raw_dm");
       expect(dataStep).toContain("PROC FREQ DATA=raw_dm");
     });
@@ -305,7 +306,7 @@ describe("CRF Studio - Automated SAS Statistical Exporter", () => {
       expect(sasCode).toContain("FORMAT=$NYF.");
 
       // Check synthetic mock data has Y or N
-      expect(sasCode).toContain("CARDS;");
+      expect(sasCode).toContain("CARDS4;");
       expect(sasCode).not.toContain("TEST_MH_HYPERTEN_1");
     });
   });

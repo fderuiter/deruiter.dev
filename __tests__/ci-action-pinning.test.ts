@@ -12,6 +12,7 @@ interface WorkflowStep {
 }
 
 interface WorkflowJob {
+  needs?: string | string[];
   permissions?: Record<string, string>;
   steps?: WorkflowStep[];
 }
@@ -178,11 +179,15 @@ describe("GitHub Actions SHA Pinning & Dependabot Verification", () => {
     });
     expect(doc.jobs?.["rc-build"]?.permissions).toEqual({ contents: "read" });
     expect(doc.jobs?.["rc-browser"]?.permissions).toEqual({ contents: "read" });
+    expect(doc.jobs?.["rc-browser-report"]?.permissions).toEqual({
+      contents: "read",
+    });
     expect(doc.jobs?.["rc-failed"]?.permissions).toEqual({ issues: "write" });
     expect(doc.jobs?.train?.permissions).toEqual({
       contents: "write",
       issues: "write",
     });
+    expect(doc.jobs?.train?.needs).toContain("rc-browser-report");
     expect(doc.jobs?.probe?.permissions).toEqual({ contents: "read" });
     expect(doc.jobs?.publish?.permissions).toEqual({ contents: "write" });
     expect(doc.jobs?.["hold-after-probe"]?.permissions).toEqual({

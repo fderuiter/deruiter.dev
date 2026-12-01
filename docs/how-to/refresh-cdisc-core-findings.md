@@ -31,8 +31,11 @@ Two checks tell you the file no longer matches the code:
 - The `Study Data CDISC CORE` workflow (`.github/workflows/study-data-core.yml`)
   runs CORE over every view and every preset export, regenerates the file
   and fails when it differs from the committed one. It runs on pull
-  requests that touch `lib/study-data/**`, `lib/crf/**`,
-  `lib/clinical-standards/**` or its own scripts,
+  requests that touch any transitive import of `scripts/study-data-core.ts`
+  (`lib/study-data/**`, `lib/crf/**`, `lib/clinical-standards/**`,
+  `lib/randomization/**`, `lib/utils/**`, shared `lib/*.ts` helpers,
+  `scripts/requirements.txt`, or `scripts/study-data-core*`, kept in sync by
+  `npm run doctor:fix` and `ci-input-parity`),
   on `main`, and weekly. On `main` it catches two PRs that each matched
   the file on their own branch but not once both were merged (#3189): the
   failed run's summary names the refresh, which a fix PR commits.

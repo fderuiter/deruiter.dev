@@ -3550,6 +3550,7 @@ describe("GitHub Actions workflow security and determinism hardening", () => {
       "gate",
       "rc-build",
       "rc-browser",
+      "rc-browser-report",
       "rc-failed",
       "train",
       "probe",

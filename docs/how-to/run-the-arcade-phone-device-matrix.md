@@ -18,9 +18,11 @@ emulation cannot.
 | Phone iPhone 15 landscape | 852x393 | 3 |
 | Phone Pixel 7 landscape | 915x412 | 3 |
 
-The phone projects run only `__tests__/e2e/phone-kit.spec.ts` and each game's
-`*-phone.spec.ts`, so the rest of the suite does not multiply by seven. The
-WebKit `Mobile Safari` project stays for the device-gate specs.
+The phone projects run `__tests__/e2e/phone-kit.spec.ts` and every
+`*-phone.spec.ts` file (each game's phone spec,
+`arcade-standby-phone.spec.ts`, and `site-chrome-touch-targets-phone.spec.ts`),
+so the rest of the suite does not multiply by seven. The WebKit `Mobile Safari`
+project stays for the device-gate specs.
 
 ## Run it locally
 
@@ -49,14 +51,17 @@ another `@playwright/test` version, launch with
   match the phone projects.
 - Start the top-level `describe` with the game's display name and "on a
   phone", for example `Retro Labyrinth on a phone (#2003)`. The pull request
-  `device-gate` job selects device specs by the game names in
-  `ARCADE_DEVICE_GAMES` (`scripts/ci-run-policy.mjs`), so a spec named this
-  way runs whenever a pull request touches its game.
-- Start a shared kit spec's `describe` with `Mobile arcade kit`, or add its
-  title to `ARCADE_KIT_TITLES`.
+  `device-gate` job selects device specs from `config/ci-inputs.generated.json`
+  (read by `scripts/ci-run-policy.mjs`), so a spec named after its
+  `ARCADE_REGISTRY` entry runs whenever a pull request touches its game.
+- Start a shared kit spec's `describe` with `Mobile arcade kit`, or register a
+  shared suite rule in `scripts/generate-ci-inputs.ts` and run
+  `npm run doctor:fix` (`ci-input-parity` in `npm run verify` fails on any
+  unmapped `*-phone.spec.ts` or `*-tablet.spec.ts` title).
 - A game whose phone and tablet specs are the same can register them once in
   `__tests__/e2e/helpers/` and call the helper from both files, as Retro
-  Labyrinth does.
+  Labyrinth and `standby-fit.ts` do; `scripts/generate-ci-inputs.ts` walks
+  their helper imports automatically.
 
 ## The shared assertions
 

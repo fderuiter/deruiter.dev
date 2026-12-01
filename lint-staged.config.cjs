@@ -23,7 +23,7 @@ module.exports = {
         !GENERATED_ARTIFACTS.has(
           file
             .replaceAll("\\", "/")
-            .replace(/^(?:.*\/)?(app|public|lib)\//u, "$1/")
+            .replace(/^(?:.*\/)?(app|public|lib|config|scripts)\//u, "$1/")
         )
     );
     const codeFiles = authoredFiles.filter((file) => CODE_FILE.test(file));

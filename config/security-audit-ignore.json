@@ -8,5 +8,15 @@
     "reason": "Rechecked 2026-11-30: GHSA-g3hv-75wg-m249 still affects minimatch >=7.0.0 <11.0.1, so minimatch 3 used by ESLint and the Next plugins is outside the advisory range. npm audit --package-lock-only reports only typedoc's minimatch 10.2.6, propagated through typedoc and typedoc-plugin-markdown. typedoc 0.28.20 remains the latest stable release (no newer beta), declares minimatch ^10.2.5, and calls Minimatch.matchOne, which minimatch 11 removed; minimatch 11.0.9 is current. This copy runs only during documentation generation on repository-controlled globs, with no site-user input or production runtime exposure. Retain the supported TypeDoc toolchain and the existing fixed minimatch/glob overrides; do not force incompatible APIs or downgrade documentation tooling. Recheck TypeDoc before the strict gate's 14-day warning window begins on 2026-12-16; remove this advisory-and-package-scoped moderate exception when a supported fixed parent is available. Renewal is limited to 30 days.",
     "owner": "fderuiter",
     "followUp": "https://github.com/fderuiter/deruiter.dev/issues/3667"
+  },
+  {
+    "advisory": "GHSA-c859-jr93-m5j4",
+    "package": "minimatch",
+    "severity": "moderate",
+    "createdAt": "2026-12-07",
+    "expiresAt": "2026-12-30",
+    "reason": "Added 2026-12-07: GHSA-c859-jr93-m5j4 affects minimatch >=7.4.0 <=11.0.7. The root minimatch copy is now 11.0.10 (fixed) and the minimatch 3.1.5 copies used by ESLint and its plugins are outside the range, so npm audit --package-lock-only reports only typedoc's minimatch 10.2.6, propagated through typedoc and typedoc-plugin-markdown. This is the same copy and the same constraint as the GHSA-g3hv-75wg-m249 exception: typedoc 0.28.20 is the latest stable release, declares minimatch ^10.2.5 and calls Minimatch.matchOne, which minimatch 11 removed. It runs only during documentation generation on repository-controlled globs, with no site-user input or production runtime exposure. Expires with the GHSA-g3hv-75wg-m249 exception so both are rechecked together before the 2026-12-16 warning window; remove it when a supported fixed TypeDoc is available.",
+    "owner": "fderuiter",
+    "followUp": "https://github.com/fderuiter/deruiter.dev/issues/3667"
   }
 ]

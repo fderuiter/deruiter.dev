@@ -153,7 +153,7 @@
     "@axe-core/playwright": "^4.14.1",
     "@duckdb/node-api": "1.5.6-r.2",
     "@next/env": "16.4.6",
-    "@playwright/test": "^1.65.1",
+    "@playwright/test": "^1.65.2",
     "@react-three/test-renderer": "^9.1.1",
     "@stryker-mutator/api": "^10.1.1",
     "@stryker-mutator/core": "^10.1.1",

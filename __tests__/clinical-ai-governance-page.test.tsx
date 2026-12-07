@@ -19,6 +19,8 @@ import {
   COU_GUIDANCE_STATUS_CHECKED_ON,
   COU_TEMPLATE,
   COU_WORKFLOW_PRESETS,
+  REVIEW_RULES,
+  REVIEW_RULES_CHECKED_ON,
   DEFAULT_AI_VENDOR_CRITERIA,
   DEFAULT_AI_VENDOR_SCENARIO,
   FICTIONAL_AI_VENDORS,
@@ -125,6 +127,55 @@ describe("clinical AI governance workspace (/clinical/ai-governance)", () => {
         .getByRole("link", { name: "Context-of-use template" })
         .getAttribute("href")
     ).toBe("#context-of-use-template");
+
+    const text = section.textContent ?? "";
+    expect(findClinicalClaims(text)).toEqual([]);
+    expect(text).not.toMatch(/\b(validated|compliant)\b/i);
+  });
+
+  it("defines three risk tiers with a synthetic example, review and evidence, plus dated sources (#3550)", () => {
+    render(pageElement);
+
+    const section = screen
+      .getByRole("heading", { level: 2, name: "Risk tiers and review rules" })
+      .closest("section")!;
+
+    expect(REVIEW_RULES.tiers.map((tier) => tier.id)).toEqual([
+      "low",
+      "moderate",
+      "high",
+    ]);
+    for (const tier of REVIEW_RULES.tiers) {
+      const card = within(section).getByTestId(`review-tier-${tier.id}`);
+      expect(card.textContent).toContain("Synthetic example");
+      expect(card.textContent).toContain("DEMO-301");
+      expect(card.textContent).toContain(tier.reviewBeforeUse);
+      expect(tier.evidence.length).toBeGreaterThanOrEqual(2);
+      for (const item of tier.evidence) {
+        expect(card.textContent).toContain(item);
+      }
+    }
+
+    for (const heading of [
+      "Acceptance criteria",
+      "Human review",
+      "Drift monitoring",
+    ]) {
+      expect(
+        within(section).getByRole("heading", { level: 3, name: heading })
+      ).toBeTruthy();
+    }
+
+    expect(REVIEW_RULES.sources.map((source) => source.published)).toEqual([
+      "September 2024",
+      "July 2025",
+    ]);
+    for (const source of REVIEW_RULES.sources) {
+      expect(source.checkedOn).toBe(REVIEW_RULES_CHECKED_ON);
+      expect(section.textContent).toContain(
+        `Published ${source.published}. Checked on ${source.checkedOn}.`
+      );
+    }
 
     const text = section.textContent ?? "";
     expect(findClinicalClaims(text)).toEqual([]);

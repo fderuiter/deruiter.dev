@@ -70,6 +70,14 @@ export const AI_GOVERNANCE_PAGE_COPY: AiGovernancePageCopy = {
       href: "https://www.fda.gov/regulatory-information/search-fda-guidance-documents/considerations-use-artificial-intelligence-support-regulatory-decision-making-drug-and-biological",
     },
     {
+      id: "ema-reflection-paper",
+      title: "EMA reflection paper on AI",
+      status: "Reflection paper (September 2024)",
+      summary:
+        "European Medicines Agency reflection paper on using artificial intelligence across the medicinal product lifecycle, which asks for oversight and evidence in proportion to the risk an AI-assisted step carries.",
+      href: "https://www.ema.europa.eu/en/use-artificial-intelligence-ai-medicinal-product-lifecycle-scientific-guideline",
+    },
+    {
       id: "eu-gmp-annex-22",
       title: "EU GMP Annex 22",
       status: "2025 consultation draft",
@@ -83,7 +91,7 @@ export const AI_GOVERNANCE_PAGE_COPY: AiGovernancePageCopy = {
       status: "Industry guide (July 2025)",
       summary:
         "Industry good practice guide applying risk-based computerised system lifecycle controls, supplier evaluation and versioned configuration management to AI-enabled tools.",
-      href: "https://ispe.org/publications/guidance-documents/gamp-good-practice-guide-artificial-intelligence",
+      href: "https://ispe.org/publications/guidance-documents/gamp-guide-artificial-intelligence",
     },
   ],
   sections: [
@@ -230,6 +238,150 @@ export const COU_TEMPLATE: CouTemplate = {
   ],
   lifecycle:
     "After sign-off, a change to the model, prompt, input data or intended use reopens the template at step 2. Set the re-check interval and the drift measures in step 4, so the plan says when the assessment runs again.",
+};
+
+// ---------------------------------------------------------------------------
+// Risk tiers, acceptance criteria, human review and drift rules
+// ---------------------------------------------------------------------------
+
+/** One of the three review tiers an AI-assisted step is placed in. */
+export interface ReviewTier {
+  readonly id: "low" | "moderate" | "high";
+  readonly label: string;
+  /** When a step belongs in this tier. */
+  readonly when: string;
+  /** A synthetic DEMO-301 step that sits in this tier. */
+  readonly exampleStep: string;
+  /** Review required before the output is used. */
+  readonly reviewBeforeUse: string;
+  /** Evidence a reader should ask for. */
+  readonly evidence: readonly string[];
+}
+
+/** A dated external source the governance rules cite. */
+export interface GovernanceRuleSource {
+  readonly title: string;
+  readonly published: string;
+  readonly checkedOn: string;
+  readonly href: string;
+}
+
+/** A titled list of rules on `/clinical/ai-governance`. */
+export interface GovernanceRuleList {
+  readonly id: string;
+  readonly heading: string;
+  readonly rules: readonly string[];
+}
+
+/** The risk-tier and review-rule copy for `/clinical/ai-governance`. */
+export interface ReviewRulesCopy {
+  readonly heading: string;
+  readonly intro: string;
+  readonly tiers: readonly ReviewTier[];
+  readonly ruleLists: readonly GovernanceRuleList[];
+  readonly sources: readonly GovernanceRuleSource[];
+}
+
+/** Date the sources in {@link REVIEW_RULES} were last checked. */
+export const REVIEW_RULES_CHECKED_ON = "2026-12-07";
+
+/**
+ * Three review tiers with example steps, review and evidence, plus the
+ * acceptance, human-review and drift rules that apply across them. Examples
+ * are synthetic and use DEMO-301.
+ */
+export const REVIEW_RULES: ReviewRulesCopy = {
+  heading: "Risk tiers and review rules",
+  intro:
+    "Place each AI-assisted step in one tier from its model risk in step 3 of the template. The tier sets the review before use and the evidence to ask for. Proportionate oversight follows the EMA reflection paper: the more an output can affect a patient or a regulatory decision, the more review and evidence it needs.",
+  tiers: [
+    {
+      id: "low",
+      label: "Low",
+      when: "A person checks every output before it goes anywhere, and a wrong output costs a few minutes of rework.",
+      exampleStep:
+        "Suggesting plain-language help text for a DEMO-301 CRF field, which the form designer edits before release.",
+      reviewBeforeUse:
+        "The author reviews each suggestion as part of normal work. No separate sign-off.",
+      evidence: [
+        "Model and prompt version in the change record",
+        "Who accepted or edited each suggestion",
+      ],
+    },
+    {
+      id: "moderate",
+      label: "Moderate",
+      when: "The output shapes study data or a specification, and a deterministic check or second reviewer would catch most errors.",
+      exampleStep:
+        "Proposing the SDTM origin for DEMO-301 variables, which the Define-XML build and CDISC CORE rules then check.",
+      reviewBeforeUse:
+        "A named reviewer accepts or rejects each proposal, and the deterministic checks pass before the change merges.",
+      evidence: [
+        "Acceptance test against a reference set, with the pass threshold",
+        "Deterministic check results for the same change",
+        "Review log entries for every accepted proposal",
+      ],
+    },
+    {
+      id: "high",
+      label: "High",
+      when: "The output feeds a safety, efficacy or regulatory decision directly, or no independent check would catch an error.",
+      exampleStep:
+        "Flagging DEMO-301 adverse events as serious without a second reader.",
+      reviewBeforeUse:
+        "Two reviewers from different functions sign off before use, or the step stays manual. Automation without review is not used at this tier.",
+      evidence: [
+        "Credibility plan written and approved before testing",
+        "Independent test data, kept apart from any tuning data",
+        "Error analysis with the failures read case by case",
+        "Drift monitoring results since the last assessment",
+      ],
+    },
+  ],
+  ruleLists: [
+    {
+      id: "acceptance-criteria",
+      heading: "Acceptance criteria",
+      rules: [
+        "Name the reference the output is compared against, such as a double-programmed dataset or a reviewed term list.",
+        "Set the pass threshold before the test runs, and record who set it.",
+        "Say what happens on a failure: fix and retest, restrict the context of use, or stop using the step.",
+      ],
+    },
+    {
+      id: "human-review",
+      heading: "Human review",
+      rules: [
+        "The tier says who signs off. At the high tier that is two reviewers from different functions.",
+        "Each review logs the reviewer's role, the decision, the reason, the time and the value before the change.",
+        "A reviewer overrides the output whenever it conflicts with source data, a deterministic check or the protocol, and the log says which.",
+      ],
+    },
+    {
+      id: "drift-monitoring",
+      heading: "Drift monitoring",
+      rules: [
+        "Re-measure the acceptance test on fresh data at the interval set in the credibility plan, and at least once a year.",
+        "Track the reviewer override rate. A rising rate is a reason to re-assess before the interval is up.",
+        "A new model or prompt version, a new data source or a new intended use reopens the template at step 2.",
+      ],
+    },
+  ],
+  sources: [
+    {
+      title:
+        "EMA reflection paper on the use of artificial intelligence in the medicinal product lifecycle",
+      published: "September 2024",
+      checkedOn: "2026-12-07",
+      href: "https://www.ema.europa.eu/en/use-artificial-intelligence-ai-medicinal-product-lifecycle-scientific-guideline",
+    },
+    {
+      title: "ISPE GAMP Guide: Artificial Intelligence",
+      published: "July 2025",
+      checkedOn: "2026-12-07",
+      href: "https://ispe.org/publications/guidance-documents/gamp-guide-artificial-intelligence",
+    },
+  ],
 };
 
 // ---------------------------------------------------------------------------

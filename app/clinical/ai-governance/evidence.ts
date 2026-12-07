@@ -6,14 +6,19 @@
  * `recorded-findings.json` or running archive compression on the client.
  */
 
-import type {
-  AiFailureModeCard,
-  AiGovernanceWorkspaceEvidence,
-  GovernanceDigestEntry,
-  GovernanceScenarioEvidence,
-  GovernanceStandardPin,
+import { createHash } from "node:crypto";
+import {
+  assessCoreFreshness,
+  buildWorkedExample,
+  type AiFailureModeCard,
+  type AiGovernanceWorkspaceEvidence,
+  type GovernanceDigestEntry,
+  type GovernanceScenarioEvidence,
+  type GovernanceStandardPin,
+  type WorkedExample,
 } from "@/lib/clinical-ai-governance";
 import {
+  CDISC_CORE_PIN,
   CLINICAL_STANDARDS_PROFILE,
   controlledTerminologyCitation,
   standardCitation,
@@ -33,9 +38,12 @@ import {
   DEMO_301_STUDY,
   MESSY_DATA_SCENARIOS,
   PACKAGE_FIXED_TIMESTAMP,
+  SDTM_DEFINE_PATH,
+  SDTM_PACKAGE_DIR,
   buildStudyDataPackage,
   coreViewReport,
   loadRecordedCoreFindings,
+  loadRecordedSdtmSuggestions,
   recordedCoreView,
   runPipeline,
   type ConformanceRule,
@@ -595,4 +603,105 @@ export function loadAiGovernanceEvidence(): Promise<AiGovernanceWorkspaceEvidenc
     })();
   }
   return cachedEvidencePromise;
+}
+
+/** The recorded suggestion the worked example follows. */
+const WORKED_EXAMPLE_RAW_COLUMN = "AE.AEREL";
+
+/**
+ * Commit whose `recorded-findings.json` the worked example links to. The
+ * link is a GitHub permalink, so it stays put when the file is refreshed;
+ * update it with the refresh (docs/how-to/refresh-cdisc-core-findings.md).
+ */
+const CORE_REPORT_PERMALINK_COMMIT = "b3f78e63e02d5eb097e4a97db51acc1387e04df7";
+
+const CORE_REPORT_HREF = `https://github.com/fderuiter/deruiter.dev/blob/${CORE_REPORT_PERMALINK_COMMIT}/lib/study-data/internal/core/recorded-findings.json`;
+
+const sha256Hex = (bytes: Uint8Array | string) =>
+  createHash("sha256").update(bytes).digest("hex");
+
+/**
+ * The fingerprint CORE's input carries, computed the way
+ * `viewInputSha256` in scripts/study-data-core.ts computes it: the SDTM
+ * Dataset-JSON files and Define-XML, sorted by path.
+ */
+function coreInputSha256(
+  files: readonly { readonly path: string; readonly bytes: Uint8Array }[]
+): string {
+  const lines = files
+    .filter((file) => file.path.startsWith(`${SDTM_PACKAGE_DIR}/`))
+    .filter(
+      (file) => file.path.endsWith(".json") || file.path === SDTM_DEFINE_PATH
+    )
+    .sort((a, b) => a.path.localeCompare(b.path))
+    .map((file) => `${sha256Hex(file.bytes)}  ${file.path}`);
+  return sha256Hex(`${lines.join("\n")}\n`);
+}
+
+let cachedWorkedExample: Promise<WorkedExample> | null = null;
+
+/**
+ * Builds the worked example for `/clinical/ai-governance` (#3552) from the
+ * recorded DEMO-301 suggestion, the pipeline's own Define-XML origin and a
+ * freshness check of the recorded CORE result against the current build.
+ */
+export function loadWorkedExample(): Promise<WorkedExample> {
+  if (!cachedWorkedExample) {
+    cachedWorkedExample = (async () => {
+      const suggestions = loadRecordedSdtmSuggestions(DEMO_301_STUDY.studyId);
+      const suggestion = suggestions?.suggestions.find(
+        (item) => item.rawColumn === WORKED_EXAMPLE_RAW_COLUMN
+      );
+      if (!suggestions || !suggestion) {
+        throw new Error(
+          `Expected a recorded suggestion for ${WORKED_EXAMPLE_RAW_COLUMN}.`
+        );
+      }
+      const run = runPipeline(DEMO_301_STUDY, {
+        seed: DEFAULT_SEED,
+        nSubjects: DEFAULT_SUBJECT_COUNT,
+      });
+      const pipelineOrigin =
+        run.datasets
+          .find(
+            (dataset) =>
+              dataset.layer === "sdtm" && dataset.name === suggestion.domain
+          )
+          ?.variables.find(
+            (variable) => variable.name === suggestion.suggestedVariable
+          )?.origin ?? null;
+      const pkg = await buildStudyDataPackage(run, {
+        generatedAt: PACKAGE_FIXED_TIMESTAMP,
+      });
+      const recorded = await loadRecordedCoreFindings();
+      const report = coreViewReport(recorded, "default");
+      const freshness = assessCoreFreshness(
+        {
+          inputSha256: recorded.views.default?.inputSha256,
+          coreTag: recorded.lock?.tag,
+          coreCommit: recorded.lock?.commit,
+          ctValidated: recorded.lock?.ct?.validated,
+        },
+        {
+          inputSha256: coreInputSha256(pkg.files),
+          coreTag: CDISC_CORE_PIN.tag,
+          coreCommit: CDISC_CORE_PIN.commit,
+          ctValidated: CLINICAL_STANDARDS_PROFILE.CT.packageDate,
+        }
+      );
+      return buildWorkedExample({
+        studyId: DEMO_301_STUDY.studyId,
+        seed: DEFAULT_SEED,
+        subjectCount: DEFAULT_SUBJECT_COUNT,
+        suggestion,
+        pipelineOrigin,
+        freshness,
+        coreRuleCount: report.ruleCount,
+        coreIssuesReported: outcomeCount(report.outcomes, "ISSUE REPORTED"),
+        coreReportHref: CORE_REPORT_HREF,
+        coreTag: CDISC_CORE_PIN.tag,
+      });
+    })();
+  }
+  return cachedWorkedExample;
 }

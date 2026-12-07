@@ -385,6 +385,132 @@ export const REVIEW_RULES: ReviewRulesCopy = {
 };
 
 // ---------------------------------------------------------------------------
+// AI vendor-evaluation rubric (seven GAMP AI themes, yes / no / unknown)
+// ---------------------------------------------------------------------------
+
+/** An answer to one rubric question. */
+export type RubricAnswer = "yes" | "no" | "unknown";
+
+/** A review tier from {@link REVIEW_RULES}. */
+export type RubricTier = ReviewTier["id"];
+
+/** One question of the AI vendor-evaluation rubric. */
+export interface RubricQuestion {
+  readonly id: string;
+  /** The GAMP AI theme the question covers. */
+  readonly theme: string;
+  readonly question: string;
+  /** Evidence to request from the vendor when the answer is not yes. */
+  readonly evidence: string;
+}
+
+/** The rubric's seven questions, one per GAMP AI theme. */
+export const RUBRIC_QUESTIONS: readonly RubricQuestion[] = [
+  {
+    id: "intended-use",
+    theme: "Intended use",
+    question:
+      "Does the vendor state what the AI feature is for, and what it must not be used for?",
+    evidence: "Intended-use statement with the uses it excludes",
+  },
+  {
+    id: "risk-based-effort",
+    theme: "Risk-based effort",
+    question:
+      "Does the vendor scale its testing to the risk of each feature, and show how?",
+    evidence: "Risk assessment that links each feature to its test depth",
+  },
+  {
+    id: "responsibilities",
+    theme: "Supplier and user responsibilities",
+    question:
+      "Is it written down which checks the vendor runs and which ones the sponsor must run?",
+    evidence: "Responsibility matrix for supplier and user activities",
+  },
+  {
+    id: "data-provenance",
+    theme: "Data provenance",
+    question:
+      "Can the vendor say what data trained and tested the model, and keep the two apart?",
+    evidence: "Training and test data description with the separation method",
+  },
+  {
+    id: "audit-trail",
+    theme: "Audit trail",
+    question:
+      "Does every output record the model version, the input and who accepted it?",
+    evidence: "Sample audit trail export for one accepted output",
+  },
+  {
+    id: "human-oversight",
+    theme: "Human oversight",
+    question:
+      "Can a person review, override and reject every output before it is used?",
+    evidence: "Description of the review and override workflow",
+  },
+  {
+    id: "monitoring",
+    theme: "Ongoing monitoring",
+    question:
+      "Does the vendor monitor performance after release and tell customers about changes?",
+    evidence: "Monitoring plan and change notification procedure",
+  },
+];
+
+/** Result of scoring a set of rubric answers. */
+export interface RubricResult {
+  /** Tier from the "no" answers alone. */
+  readonly baseTier: RubricTier;
+  /** Tier after each unknown answer raises it one step. */
+  readonly tier: RubricTier;
+  /** Number of unknown answers. */
+  readonly unknownCount: number;
+  /** Evidence to request for every question not answered yes. */
+  readonly evidenceToRequest: readonly string[];
+  /** Evidence still missing because a question was answered unknown. */
+  readonly missingEvidence: readonly string[];
+}
+
+const RUBRIC_TIERS: readonly RubricTier[] = ["low", "moderate", "high"];
+
+/**
+ * Scores the AI vendor-evaluation rubric.
+ *
+ * The base tier comes from the "no" answers: none is low, one or two is
+ * moderate, and three or more, or a "no" on human oversight, is high. Each
+ * "unknown" then raises the tier one step and never lowers it; at the high
+ * tier it stays high and its evidence is listed as missing. Questions left
+ * unanswered count as unknown.
+ *
+ * @param answers - Answers keyed by {@link RubricQuestion.id}.
+ * @returns The base and final tier, and the evidence to request.
+ */
+export function scoreVendorRubric(
+  answers: Readonly<Record<string, RubricAnswer | undefined>>
+): RubricResult {
+  const answerOf = (question: RubricQuestion): RubricAnswer =>
+    answers[question.id] ?? "unknown";
+  const noes = RUBRIC_QUESTIONS.filter((q) => answerOf(q) === "no");
+  const unknowns = RUBRIC_QUESTIONS.filter((q) => answerOf(q) === "unknown");
+  const oversightNo = noes.some((q) => q.id === "human-oversight");
+  const baseIndex =
+    noes.length === 0 ? 0 : noes.length <= 2 && !oversightNo ? 1 : 2;
+  const tierIndex = Math.min(
+    RUBRIC_TIERS.length - 1,
+    baseIndex + unknowns.length
+  );
+  return {
+    baseTier: RUBRIC_TIERS[baseIndex]!,
+    tier: RUBRIC_TIERS[tierIndex]!,
+    unknownCount: unknowns.length,
+    evidenceToRequest: RUBRIC_QUESTIONS.filter(
+      (q) => answerOf(q) !== "yes"
+    ).map((q) => q.evidence),
+    missingEvidence: unknowns.map((q) => q.evidence),
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Section 1: Failure modes and deterministic mitigations
 // ---------------------------------------------------------------------------
 

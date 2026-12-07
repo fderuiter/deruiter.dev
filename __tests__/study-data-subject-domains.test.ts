@@ -2,7 +2,14 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { DEMO_301_STUDY, runPipeline, type Dataset } from "@/lib/study-data";
+import { STUDY_PRESETS, exportStudyToUsdmObject } from "@/lib/crf";
+import {
+  DEMO_301_STUDY,
+  prepareStudyHandoff,
+  runPipeline,
+  type Dataset,
+} from "@/lib/study-data";
+import { TAVR_SAVR_USDM } from "@/lib/study-workspace";
 
 const run = runPipeline(DEMO_301_STUDY, { seed: 301, nSubjects: 90 });
 const source = run.datasets.filter((dataset) => dataset.layer === "collected");
@@ -38,6 +45,59 @@ describe("SDTM subject tabulation", () => {
             .digest("hex"),
         },
       ])
+    );
+    expect(actual).toEqual(expected);
+  });
+
+  it("matches the golden file for the domains DEMO-301 never collects", () => {
+    // QS, CE, TR, PC, DI, DU and DE come only from the CRF Studio presets
+    // and the TAVR study, so the seed-301 golden file can't pin them.
+    const expected = JSON.parse(
+      readFileSync(
+        resolve(
+          process.cwd(),
+          "__tests__/fixtures/study-data/subject-domains/presets-seed-2595.json"
+        ),
+        "utf8"
+      )
+    );
+    const preset = (id: string) =>
+      exportStudyToUsdmObject(
+        STUDY_PRESETS.find((candidate) => candidate.id === id)!.study
+      );
+    const studies = {
+      oncology_recist: preset("oncology_recist"),
+      device_cardiovascular_implant: preset("device_cardiovascular_implant"),
+      pk_escalation: preset("pk_escalation"),
+      tavr_savr: TAVR_SAVR_USDM,
+    };
+    const domains = ["QS", "CE", "TR", "PC", "DI", "DU", "DE"];
+    const actual = Object.fromEntries(
+      Object.entries(studies).map(([id, usdm]) => {
+        const presetRun = runPipeline(prepareStudyHandoff(usdm).definition, {
+          seed: 2595,
+          nSubjects: 18,
+        });
+        return [
+          id,
+          Object.fromEntries(
+            presetRun.datasets
+              .filter(
+                (dataset) =>
+                  dataset.layer === "sdtm" && domains.includes(dataset.name)
+              )
+              .map((dataset) => [
+                dataset.name,
+                {
+                  rows: dataset.rowCount,
+                  sha256: createHash("sha256")
+                    .update(JSON.stringify(dataset))
+                    .digest("hex"),
+                },
+              ])
+          ),
+        ];
+      })
     );
     expect(actual).toEqual(expected);
   });

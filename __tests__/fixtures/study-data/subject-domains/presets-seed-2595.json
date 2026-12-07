@@ -1,0 +1,50 @@
+{
+  "oncology_recist": {
+    "TR": {
+      "rows": 105,
+      "sha256": "4323e185c759d0d5fe00093553b23c32e8af0a9b53d70ac6c3280a484f87eabd"
+    }
+  },
+  "device_cardiovascular_implant": {
+    "DI": {
+      "rows": 12,
+      "sha256": "3268da8591f245831a7df845aae79bc47cdf415928f99dd9b8ffd9cf094dd765"
+    },
+    "DU": {
+      "rows": 32,
+      "sha256": "677594a95a31e1fa32a39231240e01c6263a74d8d42a5befde56f62fa181a17c"
+    },
+    "DE": {
+      "rows": 4,
+      "sha256": "ec959506be200477993ec97105fcec30c7c6d0dda39183bf39263572d10aa6e7"
+    }
+  },
+  "pk_escalation": {
+    "PC": {
+      "rows": 119,
+      "sha256": "fbe06316660137c014f64dc434c8888a089b452dd34a55dc9a8f87a07b28d209"
+    }
+  },
+  "tavr_savr": {
+    "CE": {
+      "rows": 1,
+      "sha256": "6c5629943fd861234e757652f829c85d8d49ad36c048743baa2d739e6660d370"
+    },
+    "QS": {
+      "rows": 68,
+      "sha256": "def4ab37a79917071d9972f66d3d895ea81a4327eed36b404383008b10b6649e"
+    },
+    "DI": {
+      "rows": 12,
+      "sha256": "6c977a507c37f0b590fe9397ae804ed8e03bd17834da670f0cd2a612eb4520cc"
+    },
+    "DU": {
+      "rows": 34,
+      "sha256": "9b2fe6ebecce40c3cbb57c269caf8d9793644b10f216907ea8c53ebacbc4546e"
+    },
+    "DE": {
+      "rows": 3,
+      "sha256": "bac8943444110a0cb4a9aec21034d294fa970c55b3308f8caea6a9b5b3fcce5b"
+    }
+  }
+}

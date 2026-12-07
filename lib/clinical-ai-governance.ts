@@ -115,6 +115,124 @@ export const AI_GOVERNANCE_PAGE_COPY: AiGovernancePageCopy = {
 };
 
 // ---------------------------------------------------------------------------
+// Context-of-use template (FDA AI draft guidance, seven steps)
+// ---------------------------------------------------------------------------
+
+/** One step of the fill-in context-of-use template. */
+export interface CouTemplateStep {
+  /** 1-based position in the draft guidance's order. */
+  readonly step: number;
+  readonly title: string;
+  /** What the reviewer settles at this step, in one sentence. */
+  readonly purpose: string;
+  /** Fields a reviewer fills in before the step counts as done. */
+  readonly reviewerFields: readonly string[];
+}
+
+/** The context-of-use template rendered on `/clinical/ai-governance`. */
+export interface CouTemplate {
+  readonly heading: string;
+  readonly intro: string;
+  /** Guidance status with the date it was last checked. */
+  readonly status: string;
+  readonly steps: readonly CouTemplateStep[];
+  /** How the template applies once the step is in use and changes. */
+  readonly lifecycle: string;
+}
+
+/** Date the FDA guidance status in {@link COU_TEMPLATE} was last checked. */
+export const COU_GUIDANCE_STATUS_CHECKED_ON = "2026-12-07";
+
+/**
+ * Fill-in template for one AI-assisted step, in the order of the seven-step
+ * credibility framework in the January 2025 FDA draft guidance (docket
+ * FDA-2024-D-4689). Each step lists the fields a reviewer fills in.
+ */
+export const COU_TEMPLATE: CouTemplate = {
+  heading: "Context-of-use template",
+  intro:
+    "Fill this in once for each AI-assisted step before anyone relies on its output. The steps follow the order of the FDA draft guidance, and each step lists what a reviewer writes down. Examples elsewhere on this page use the synthetic DEMO-301 study.",
+  status: `Draft guidance, January 2025, docket FDA-2024-D-4689. Status checked on ${COU_GUIDANCE_STATUS_CHECKED_ON}.`,
+  steps: [
+    {
+      step: 1,
+      title: "Define the question of interest",
+      purpose: "Say what decision or task the output feeds.",
+      reviewerFields: [
+        "The decision or task the output informs",
+        "Who acts on the output, by function",
+        "What happens today without the AI-assisted step",
+      ],
+    },
+    {
+      step: 2,
+      title: "Define the context of use",
+      purpose: "Bound what the model does and what else answers the question.",
+      reviewerFields: [
+        "What the model produces, and in what form",
+        "Inputs it reads, and the data it must not see",
+        "Other evidence used alongside the output, such as a deterministic check",
+      ],
+    },
+    {
+      step: 3,
+      title: "Assess the model risk",
+      purpose:
+        "Rate model influence and decision consequence, then read off the risk tier.",
+      reviewerFields: [
+        "Model influence: low, medium or high, with the reason",
+        "Consequence if the output is wrong: low, medium or high, with the reason",
+        "Resulting risk tier",
+      ],
+    },
+    {
+      step: 4,
+      title: "Plan the credibility assessment",
+      purpose: "Write down, before testing, what evidence will count.",
+      reviewerFields: [
+        "Reference the output is compared against",
+        "Acceptance threshold and how it was chosen",
+        "Test data, and how it is kept apart from any tuning data",
+      ],
+    },
+    {
+      step: 5,
+      title: "Run the plan",
+      purpose: "Carry out the plan as written and keep the raw results.",
+      reviewerFields: [
+        "Model, prompt and configuration versions tested",
+        "Date run and where the raw results are stored",
+        "Named human reviewer who ran or witnessed the test",
+      ],
+    },
+    {
+      step: 6,
+      title: "Document results and deviations",
+      purpose:
+        "Record what happened, including where the plan was not followed.",
+      reviewerFields: [
+        "Results against each acceptance threshold",
+        "Deviations from the plan and why they happened",
+        "Open issues and who owns each one",
+      ],
+    },
+    {
+      step: 7,
+      title: "Decide whether the model is adequate for the context of use",
+      purpose:
+        "Accept, restrict or reject the step for this context of use, with reasons.",
+      reviewerFields: [
+        "Decision: adequate, adequate with restrictions, or not adequate",
+        "Restrictions or extra human review required",
+        "Named reviewer and sign-off date",
+      ],
+    },
+  ],
+  lifecycle:
+    "After sign-off, a change to the model, prompt, input data or intended use reopens the template at step 2. Set the re-check interval and the drift measures in step 4, so the plan says when the assessment runs again.",
+};
+
+// ---------------------------------------------------------------------------
 // Section 1: Failure modes and deterministic mitigations
 // ---------------------------------------------------------------------------
 

@@ -210,6 +210,8 @@ describe("race outcome and announcements (#2019)", () => {
     expect(outcome.finished).toBe(false);
     expect(outcome.timeMs).toBe(0);
     expect(outcome.lapSplits).toEqual([]);
+    expect(outcome.kudosMissed).toBe(0);
+    expect(outcome.gearTaken).toBe(false);
     expect(outcome.medalsFound).toBe(0);
   });
 

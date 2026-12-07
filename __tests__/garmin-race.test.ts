@@ -70,6 +70,13 @@ describe("dailySeed", () => {
     }
   });
 
+  it("pins the FNV-1a hash of the local day", () => {
+    // Fixed values, so a change to the hash, its modulus or the Saturday
+    // guard changes every Daily course and fails here first.
+    expect(dailySeed(MORNING)).toBe(316_964_831);
+    expect(dailySeed(new Date(2026, 0, 5, 12))).toBe(116_413_359);
+  });
+
   it("names the local calendar day", () => {
     expect(localDay(MORNING)).toBe("2026-10-14");
     expect(localDay(new Date(2026, 0, 5))).toBe("2026-01-05");
@@ -149,6 +156,19 @@ describe("fixedSteps", () => {
     });
   });
 
+  it("keeps the carry of a frame that runs exactly the cap", () => {
+    const capped = fixedSteps(0, MAX_STEPS_PER_FRAME * FIXED_STEP_MS + 5);
+    expect(capped.steps).toBe(MAX_STEPS_PER_FRAME);
+    expect(capped.carryMs).toBeCloseTo(5, 9);
+  });
+
+  it("snaps float residue in the carry to zero", () => {
+    expect(fixedSteps(0, 3 * FIXED_STEP_MS + 1e-9)).toEqual({
+      steps: 3,
+      carryMs: 0,
+    });
+  });
+
   it("treats NaN, infinite and negative input as no time", () => {
     expect(fixedSteps(0, Number.NaN)).toEqual({ steps: 0, carryMs: 0 });
     expect(fixedSteps(Number.NaN, Number.NaN)).toEqual({
@@ -210,6 +230,9 @@ describe("judgeRace", () => {
       reason: "gear taken",
     });
     expect(judgeRace("nogear", cleanOutcome()).result).toBe("time");
+    expect(judgeRace("any", cleanOutcome({ gearTaken: true })).result).toBe(
+      "time"
+    );
   });
 
   it("disqualifies Negative Split on a lap that is not faster", () => {

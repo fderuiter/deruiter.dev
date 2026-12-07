@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import { PageLayout } from "@/components/PageLayout";
 import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
-import { AI_GOVERNANCE_PAGE_COPY } from "@/lib/clinical-ai-governance";
+import {
+  AI_GOVERNANCE_PAGE_COPY,
+  COU_TEMPLATE,
+} from "@/lib/clinical-ai-governance";
 import { getBreadcrumbTrailSchema } from "@/lib/navigation";
 import { getBreadcrumbSchema } from "@/lib/seo";
 import { buildRouteMetadata, ROUTE_METADATA_CONFIGS } from "@/lib/seo-metadata";
@@ -24,6 +27,7 @@ const LINK =
  */
 export default async function ClinicalAiGovernancePage() {
   const copy = AI_GOVERNANCE_PAGE_COPY;
+  const template = COU_TEMPLATE;
   const evidence = await loadAiGovernanceEvidence();
 
   return (
@@ -56,6 +60,14 @@ export default async function ClinicalAiGovernancePage() {
 
         <nav aria-label="On this page" className="mt-8">
           <ul className="flex min-w-0 flex-wrap gap-x-6 gap-y-2 text-sm">
+            <li className="min-w-0">
+              <a
+                href="#context-of-use-template"
+                className={`${LINK} inline-flex min-h-11 items-center text-amber-300`}
+              >
+                {template.heading}
+              </a>
+            </li>
             {copy.sections.map((section) => (
               <li key={section.id} className="min-w-0">
                 <a
@@ -98,6 +110,58 @@ export default async function ClinicalAiGovernancePage() {
             </li>
           ))}
         </ul>
+      </section>
+
+      <section
+        aria-labelledby="context-of-use-template"
+        className="section-isolate min-w-0 border-t border-white/[0.08] py-10 sm:py-14"
+      >
+        <h2
+          id="context-of-use-template"
+          className="scroll-mt-24 text-2xl font-semibold tracking-[-0.02em] sm:text-3xl"
+        >
+          {template.heading}
+        </h2>
+        <p className="mt-3 max-w-3xl break-words text-slate-300">
+          {template.intro}
+        </p>
+        <p
+          data-testid="cou-template-status"
+          className="mt-4 max-w-3xl break-words font-mono text-xs text-amber-400"
+        >
+          {template.status}
+        </p>
+        <ol className="mt-6 grid min-w-0 gap-4 md:grid-cols-2">
+          {template.steps.map((step) => (
+            <li
+              key={step.step}
+              className="min-w-0 border border-white/[0.08] bg-[#13151a] p-5"
+            >
+              <h3 className="break-words text-lg font-semibold tracking-[-0.02em]">
+                <span className="font-mono text-sm text-amber-400">
+                  Step {step.step}
+                </span>{" "}
+                {step.title}
+              </h3>
+              <p className="mt-2 break-words text-sm leading-relaxed text-slate-300">
+                {step.purpose}
+              </p>
+              <p className="mt-4 font-mono text-xs uppercase tracking-[0.14em] text-slate-400">
+                Reviewer fills in
+              </p>
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-300">
+                {step.reviewerFields.map((field) => (
+                  <li key={field} className="break-words">
+                    {field}
+                  </li>
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ol>
+        <p className="mt-6 max-w-3xl break-words border-l-2 border-slate-500 pl-4 text-sm leading-relaxed text-slate-300">
+          {template.lifecycle}
+        </p>
       </section>
 
       <AiGovernanceWorkspace evidence={evidence} />

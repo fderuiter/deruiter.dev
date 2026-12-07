@@ -16,6 +16,8 @@ import ClinicalAiGovernancePage, {
 } from "@/app/clinical/ai-governance/page";
 import {
   AI_GOVERNANCE_PAGE_COPY,
+  COU_GUIDANCE_STATUS_CHECKED_ON,
+  COU_TEMPLATE,
   COU_WORKFLOW_PRESETS,
   DEFAULT_AI_VENDOR_CRITERIA,
   DEFAULT_AI_VENDOR_SCENARIO,
@@ -85,6 +87,48 @@ describe("clinical AI governance workspace (/clinical/ai-governance)", () => {
     expect(bodyText).not.toContain("#3550");
     expect(bodyText).not.toContain("#3551");
     expect(bodyText).not.toContain("#3552");
+  });
+
+  it("renders the seven-step context-of-use template in the draft guidance's order with reviewer fields (#3549)", () => {
+    render(pageElement);
+
+    const section = screen
+      .getByRole("heading", { level: 2, name: "Context-of-use template" })
+      .closest("section")!;
+    const steps = within(section)
+      .getAllByRole("heading", { level: 3 })
+      .map((heading) => heading.textContent);
+    expect(steps).toEqual([
+      "Step 1 Define the question of interest",
+      "Step 2 Define the context of use",
+      "Step 3 Assess the model risk",
+      "Step 4 Plan the credibility assessment",
+      "Step 5 Run the plan",
+      "Step 6 Document results and deviations",
+      "Step 7 Decide whether the model is adequate for the context of use",
+    ]);
+    for (const step of COU_TEMPLATE.steps) {
+      expect(step.reviewerFields.length).toBeGreaterThanOrEqual(2);
+    }
+    const lists = within(section).getAllByRole("list");
+    expect(lists.length).toBeGreaterThanOrEqual(7);
+
+    expect(COU_GUIDANCE_STATUS_CHECKED_ON).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(screen.getByTestId("cou-template-status").textContent).toBe(
+      `Draft guidance, January 2025, docket FDA-2024-D-4689. Status checked on ${COU_GUIDANCE_STATUS_CHECKED_ON}.`
+    );
+    expect(section.textContent).toContain("reopens the template at step 2");
+
+    const onThisPage = screen.getByRole("navigation", { name: "On this page" });
+    expect(
+      within(onThisPage)
+        .getByRole("link", { name: "Context-of-use template" })
+        .getAttribute("href")
+    ).toBe("#context-of-use-template");
+
+    const text = section.textContent ?? "";
+    expect(findClinicalClaims(text)).toEqual([]);
+    expect(text).not.toMatch(/\b(validated|compliant)\b/i);
   });
 
   it("Section 1 filters clinical AI failure modes and displays deterministic CRF and pipeline checks", () => {

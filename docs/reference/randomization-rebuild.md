@@ -217,48 +217,58 @@ those ceilings on synthetic plans and writes
 node --import tsx --expose-gc scripts/randomization-limits.ts
 ```
 
-The figures below come from one run on 2026-12-08: Node v22.23.5, Linux, a
+The figures below come from runs on 2026-12-08: Node v22.23.5, Linux, a
 4-core 2.3 GHz Xeon and 16 GB of memory. They describe that machine, run
 single-threaded in Node, and are not a browser budget. A browser worker is
-usually slower, and a tab has less memory to spare.
+usually slower, and a tab has less memory to spare. Minimization figures are
+from after the open-intersection index (see below); the PDF figures are from
+the first run, since the PDF step did not change.
 
 ### At the 100,000-row ceiling
 
 | Step | Block: 4 arms, 256 sites, 4,096 intersections | Minimization: 4 arms, 256 sites, 16 intersections |
 | --- | --- | --- |
-| Generate | 1.6 s | 493 s |
-| Build artifact and content digest | 3.1 s | 1.7 s |
-| CSV export | 0.9 s, 12.3 MB | 0.8 s, 6.0 MB |
-| Allocation JSON export | 1.3 s, 73.2 MB | 1.3 s, 42.5 MB |
-| Workbook (xlsx) export | 6.0 s, 5.5 MB | 3.9 s, 3.6 MB |
+| Generate | 1.5 s | 1.2 s (493 s before the index) |
+| Build artifact and content digest | 2.7 s | 1.5 s |
+| CSV export | 0.8 s, 12.3 MB | 0.3 s, 6.0 MB |
+| Allocation JSON export | 0.9 s, 73.2 MB | 0.5 s, 42.5 MB |
+| Workbook (xlsx) export | 4.5 s, 5.5 MB | 3.0 s, 3.6 MB |
 | PDF report export | 62 s, 351 MB, peak RSS 3.8 GB | 44 s, 177 MB, peak RSS 4.9 GB |
 | Verify the JSON download at the 8 MiB import limit | Refused: fits about 10,900 rows | Refused: fits about 18,800 rows |
-| Verify the same file with the limit raised to fit | 5.0 s, verified | 424 s, verified (regeneration dominates) |
+| Verify the same file with the limit raised to fit | 4.1 s, verified | 2.6 s, verified (424 s before the index) |
 
 ### Minimization cost per subject
 
-Minimization looks at every open intersection at every site for each subject,
-so its cost grows with sites times intersections, not with rows alone:
+Each subject narrows its site's list of open intersections factor by factor,
+so the cost grows with intersections. The lists are built once per site and
+filtered again only when a cap closes an intersection.
 
-| Sites | Intersections | ms per subject | 100,000 rows, extrapolated |
-| --- | --- | --- | --- |
-| 2 | 2 | 0.02 | 2 s |
-| 2 | 16 | 0.07 | 8 s |
-| 2 | 256 | 1.9 | 3 min |
-| 2 | 4,096 | 40 | 67 min |
-| 256 | 2 | 0.4 | 40 s |
-| 256 | 16 | 3.8 | 6 min |
-| 256 | 256 | 139 | 3.9 h |
-| 256 | 4,096 | 3,240 | 90 h |
+Before the index, each subject asked the capacity ledger about every
+intersection at every site, so cost grew with sites times intersections:
+3,240 ms per subject at 256 sites and 4,096 intersections, about 90 hours for
+100,000 rows. The index keeps the exact rows: a test pins row digests recorded
+from the earlier engine (`__tests__/randomization-open-intersections.test.ts`),
+and 303 random plans with closing caps gave identical rows in both engines.
+
+| Sites | Intersections | ms per subject (2,000 subjects) | 100,000 rows, extrapolated | Before the index |
+| --- | --- | --- | --- | --- |
+| 2 | 2 | 0.01 | 1 s | 0.02 ms |
+| 2 | 16 | 0.02 | 2 s | 0.07 ms |
+| 2 | 256 | 0.04 | 4 s | 1.9 ms |
+| 2 | 4,096 | 0.33 | 33 s | 40 ms |
+| 256 | 2 | 0.02 | 2 s | 0.4 ms |
+| 256 | 16 | 0.03 | 3 s | 3.8 ms |
+| 256 | 256 | 0.05 | 5 s | 139 ms |
+| 256 | 4,096 | 0.31 | 31 s | 3,240 ms |
 
 ### Monte Carlo QA and cancellation
 
 - 200 repetitions of a 50,000-row minimization plan (2 sites, one binary
-  factor), so 10,000,000 aggregate rows: 89 s in all. The slowest single
-  repetition took 1.8 s.
+  factor), so 10,000,000 aggregate rows: 37 s in all (89 s before the index).
+  The slowest single repetition took 0.3 s.
 - QA runs one repetition per step and yields between steps, in the worker
   and in the fallback alike, so a cancel stops it within one repetition
-  (1.8 s at most in this run). Cancelling after one repetition counted the
+  (0.3 s at most in this run). Cancelling after one repetition counted the
   other 199 as canceled.
 - In a worker, cancel terminates the worker at once
   (`__tests__/randomization-cancel-contract.test.ts`). The main-thread
@@ -275,11 +285,10 @@ so its cost grows with sites times intersections, not with rows alone:
 - **PDF report:** at 100,000 rows the PDF takes about a minute and needs
   several GB of memory, more than a browser tab can count on. In Node, about
   1.5 GB stayed in the heap after the PDF steps and was not released.
-- **Minimization at scale:** generation takes over an hour once sites times
-  intersections reaches about 8,000, and days at the site and intersection
-  ceilings. Allocations are correct, but the 100,000-row ceiling is only
-  practical for small designs. Verification regenerates the schedule, so it
-  costs the same.
+- **Minimization at scale (fixed):** before the open-intersection index,
+  generation took over an hour once sites times intersections reached about
+  8,000, and days at the ceilings. At 256 sites and 4,096 intersections,
+  100,000 rows now extrapolate to about 31 s from a 2,000-subject run.
 - **Browser figures:** long tasks, render cost and messaging were not measured
   in a browser here. The page benchmark (`npm run bench:pages`) covers the
   Study Studio route.

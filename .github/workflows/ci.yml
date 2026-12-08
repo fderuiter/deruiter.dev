@@ -956,6 +956,7 @@ jobs:
       - name: Run Device-Dependent Specs (Tablet Safari, Mobile Safari, Mobile Chrome)
         run: |
           npx --no-install playwright test __tests__/e2e/visual.spec.ts __tests__/e2e/touch-controls.spec.ts \
+            __tests__/e2e/randomization-cross-engine.spec.ts \
             --project="Tablet Safari" --project="Mobile Safari" --project="Mobile Chrome" \
             --shard=${{ matrix.shard }}/4 --pass-with-no-tests
         env:

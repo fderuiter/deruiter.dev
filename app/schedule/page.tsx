@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useSyncExternalStore } from "react";
 import Image from "next/image";
 import {
   IconCalendar,
@@ -117,24 +117,31 @@ const COMMON_TIMEZONES = [
   { label: "UTC (Coordinated Universal Time)", value: "UTC" },
 ];
 
+const emptySubscribe = () => () => {};
+
+function getBrowserTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || DEFAULT_TIMEZONE;
+  } catch {
+    return DEFAULT_TIMEZONE;
+  }
+}
+
+function getServerTimeZone(): string {
+  return DEFAULT_TIMEZONE;
+}
+
 export default function SchedulePage() {
   const [selectedSubtopics, setSelectedSubtopics] = useState<
     Record<string, boolean>
   >({});
-  const [selectedTimeZone, setSelectedTimeZone] =
-    useState<string>(DEFAULT_TIMEZONE);
-
-  useEffect(() => {
-    try {
-      const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      if (detected && detected !== DEFAULT_TIMEZONE) {
-        // eslint-disable-next-line react-hooks/set-state-in-effect -- Sync browser timezone after hydration to keep SSR and initial client markup identical.
-        setSelectedTimeZone(detected);
-      }
-    } catch {
-      // Keep default timezone when Intl resolution is unavailable
-    }
-  }, []);
+  const detectedTimeZone = useSyncExternalStore(
+    emptySubscribe,
+    getBrowserTimeZone,
+    getServerTimeZone
+  );
+  const [customTimeZone, setCustomTimeZone] = useState<string | null>(null);
+  const selectedTimeZone = customTimeZone ?? detectedTimeZone;
 
   const { copy, copied } = useClipboard({
     successMessage: "Agenda summary copied to clipboard.",
@@ -299,7 +306,7 @@ export default function SchedulePage() {
             <select
               aria-label="Select Timezone"
               value={selectedTimeZone}
-              onChange={(e) => setSelectedTimeZone(e.target.value)}
+              onChange={(e) => setCustomTimeZone(e.target.value)}
               className="min-w-0 max-w-full truncate bg-transparent text-white font-bold focus:outline-none cursor-pointer text-xs"
             >
               {COMMON_TIMEZONES.map((tz) => (

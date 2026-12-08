@@ -324,7 +324,7 @@ them.
 | `NEXT_PUBLIC_SENTRY_DSN` | Optional | Production | The only DSN. Server, edge and browser all read it. Unset means events are dropped. |
 | `SENTRY_ORG` | Optional | Production | Source-map upload only. |
 | `SENTRY_PROJECT` | Optional | Production | Source-map upload only. |
-| `SENTRY_AUTH_TOKEN` | Optional | Production | Source-map upload only, which is off while source maps are disabled ([Build Memory](#build-memory)). Read by the Sentry build plugin, not by `lib/env.ts`. |
+| `SENTRY_AUTH_TOKEN` | Optional | Production | Source-map upload only ([Build Memory](#build-memory)). Read by the Sentry build plugin, not by `lib/env.ts`. |
 
 ### Vercel Blob, cron and GitHub
 
@@ -470,9 +470,12 @@ Three settings now keep the build inside the machine:
   or underscores, so Vercel, CI and a laptop compile under the same limit. The build log prints
   the value as `Node heap cap for this build`.
 - `next.config.ts` keeps `experimental.webpackMemoryOptimizations` on.
-- Sentry source maps are off (`sourcemaps.disable` in `next.config.ts`).
-  Generating them took the compile past the cap. Errors still reach Sentry,
-  but their stack traces show minified frames.
+- Sentry source maps were off from 2026-10-28, because generating them took
+  the compile past the cap. They came back in #3130 once the Vercel-shaped
+  build below showed the headroom. The plugin uploads them and then deletes
+  them (`sourcemaps.deleteSourcemapsAfterUpload` in `next.config.ts`), and
+  `scripts/build.js` fails the build if any `.map` file is left under
+  `.next/static/`, where it would be served publicly.
 
 On Vercel the build skips the TypeDoc reference (`npm run compile-docs`). The
 site never serves it, CI's drift check verifies it on the same commit, and it

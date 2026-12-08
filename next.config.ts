@@ -255,12 +255,14 @@ export default withSentryConfig(withSerwist(nextConfig), {
   org: process.env.SENTRY_ORG || "dummy-org",
   project: process.env.SENTRY_PROJECT || "dummy-project",
   widenClientFileUpload: true,
-  // Generating source maps for Sentry pushed the webpack compile past its
-  // heap cap on Vercel's 8 GB build machine (2026-10-28): with maps the
-  // compile ran out of heap at 3584 MB, without them it finished with room
-  // to spare. Errors still reach Sentry; their stack traces show minified
-  // frames until maps come back with build headroom to pay for them.
+  // Source maps were off from 2026-10-28 (#3017), when generating them took
+  // the webpack compile past its heap cap on Vercel's 8 GB build machine.
+  // They came back once the Vercel-shaped build gate (#3132) showed the
+  // headroom to pay for them (#3130). The plugin uploads them to Sentry,
+  // where stack traces get readable frames, then deletes every map so none
+  // is served from /_next/static. Deletion runs even when no auth token is
+  // set, so CI and preview builds don't serve maps either.
   sourcemaps: {
-    disable: true,
+    deleteSourcemapsAfterUpload: true,
   },
 });

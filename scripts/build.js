@@ -73,6 +73,7 @@ function withBuildHeapCap(nodeOptions) {
   return [...kept, `--max-old-space-size=${BUILD_HEAP_MB}`].join(" ");
 }
 
+const { findPublicSourceMaps } = require("./public-source-map-guard");
 const {
   captureSourceState,
   cleanEphemeralSentryTunnel,
@@ -262,6 +263,17 @@ async function runBuildPipeline() {
   } finally {
     process.removeListener("exit", cleanupSentryTunnel);
     cleanupSentryTunnel();
+  }
+
+  // 4.4. Public source maps (#3130): the Sentry plugin deletes every map it
+  // generated, so none may be left where /_next/static would serve it.
+  const publicMaps = findPublicSourceMaps(buildCwd);
+  if (publicMaps.length > 0) {
+    console.error(
+      `Build left ${publicMaps.length} source map(s) under .next/static, which would be served publicly:`
+    );
+    for (const file of publicMaps.slice(0, 10)) console.error(`  ${file}`);
+    process.exit(1);
   }
 
   // 4.5. Standalone Engine Asset Target Compilation & Budget Validation Phase (Phase 2.5)

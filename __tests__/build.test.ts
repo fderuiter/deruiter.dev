@@ -527,4 +527,61 @@ describe("build.js script execution", () => {
       fs.rmSync(tempDir, { recursive: true, force: true });
     }
   });
+
+  describe("public source maps (#3130)", () => {
+    function writeStaticAssetsDuringNextBuild(files: string[]) {
+      const ran: string[] = [];
+      spawnSpy.mockImplementation((cmd: string, args: string[]) => {
+        ran.push([cmd, ...args].join(" "));
+        if (cmd === "npx" && args.includes("next") && args.includes("build")) {
+          for (const file of files) {
+            const target = path.join(tempCwd, ".next", "static", file);
+            fs.mkdirSync(path.dirname(target), { recursive: true });
+            fs.writeFileSync(target, "// chunk\n");
+          }
+        }
+        return { status: 0 } as any;
+      });
+      return ran;
+    }
+
+    beforeEach(() => {
+      process.env.VERCEL_ENV = "preview";
+      process.env.DATABASE_URL = "postgresql://db:5432";
+    });
+
+    it("fails the build when a source map is left where /_next/static would serve it", async () => {
+      const ran = writeStaticAssetsDuringNextBuild([
+        "chunks/app/page-abc.js",
+        "chunks/app/page-abc.js.map",
+      ]);
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        await expect(require("../scripts/build.js")).rejects.toThrow(
+          "Process exited with code 1"
+        );
+        expect(errorSpy).toHaveBeenCalledWith(
+          `  ${path.join(".next", "static", "chunks", "app", "page-abc.js.map")}`
+        );
+        expect(ran.some((cmd) => cmd.includes("build-standalone-engine"))).toBe(
+          false
+        );
+      } finally {
+        errorSpy.mockRestore();
+      }
+    });
+
+    it("finishes the build when the plugin deleted every map", async () => {
+      const ran = writeStaticAssetsDuringNextBuild([
+        "chunks/app/page-abc.js",
+        "css/app.css",
+      ]);
+      await expect(require("../scripts/build.js")).rejects.toThrow(
+        "Process exited with code 0"
+      );
+      expect(ran.some((cmd) => cmd.includes("build-standalone-engine"))).toBe(
+        true
+      );
+    });
+  });
 });

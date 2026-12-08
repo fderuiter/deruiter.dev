@@ -180,7 +180,7 @@ test("the enrollment what-if runs in the worker and stays contained on a phone",
       name: "With 5 sites in Germany from day 90",
     })
   ).toBeVisible({ timeout: 30_000 });
-  await expect(card).toContainText("the median moves from 2027-09-25 to");
+  await expect(card).toContainText("the median moves from 2027-10-29 to");
   await card.locator("summary", { hasText: "Weekly completion" }).click();
   await expect(
     card.getByRole("columnheader", { name: "With the what-if" })

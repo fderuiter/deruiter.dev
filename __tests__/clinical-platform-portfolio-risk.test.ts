@@ -44,7 +44,7 @@ describe("the risk heatmap (#2914)", () => {
       "DEMO-301": ["green", "green", "green"],
       "DEMO-302": ["red", "red", "amber"],
       "DEV-401": ["green", "green", "green"],
-      "DEV-402": ["red", "green", "green"],
+      "DEV-402": ["red", "green", "amber"],
     });
     expect(rows.map((r) => r.studyId)).toEqual(
       dashboard.swimlane.lanes.map((l) => l.studyId)
@@ -85,10 +85,10 @@ describe("the risk heatmap (#2914)", () => {
       expect(row.quality.rating, row.studyId).toBe(expected);
     }
     expect(rows.find((r) => r.studyId === "DEMO-203")!.quality.reason).toBe(
-      "The quality tolerance limit on subjects who end the study early is breached. Also raised: 6 red key risk indicators."
+      "The quality tolerance limit on subjects who end the study early is breached. Also raised: the quality tolerance limit on subjects with an important protocol deviation past the secondary limit and 4 red key risk indicators."
     );
     expect(rows.find((r) => r.studyId === "DEMO-302")!.quality.reason).toBe(
-      "Raised at the data cut: 1 red key risk indicator and 1 site flagged by central monitoring."
+      "Raised at the data cut: 1 site flagged by central monitoring."
     );
   });
 
@@ -96,11 +96,11 @@ describe("the risk heatmap (#2914)", () => {
     const late = rows.find((r) => r.studyId === "DEMO-302")!;
     expect(late.enrolling).toBe(true);
     expect(late.schedule.reason).toBe(
-      "Last patient in is 108 days overdue against its plan of 2026-06-14. The forecast median for the last subject in is 2027-09-25."
+      "Last patient in is 108 days overdue against its plan of 2026-06-14. The forecast median for the last subject in is 2027-10-29."
     );
     const open = rows.find((r) => r.studyId === "DEV-402")!;
     expect(open.schedule.reason).toBe(
-      "Enrollment complete is due 2026-12-13. Of the forecast runs, 0.2% enroll the last subject by then."
+      "Enrollment complete is due 2026-12-13. Of the forecast runs, 0% enroll the last subject by then."
     );
     const done = rows.find((r) => r.studyId === "DEMO-101")!;
     expect(done.enrolling).toBe(false);

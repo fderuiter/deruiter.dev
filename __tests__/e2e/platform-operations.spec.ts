@@ -200,13 +200,14 @@ test("the risk tab flags the planted site and drills into it (#2631)", async ({
   const csm = page.locator('section[aria-labelledby="risk-csm"]');
   await expect(
     csm.getByRole("listitem").filter({ hasText: "DEMO-302-BR-118 · " })
-  ).toHaveCount(7);
-  // The planted site's central monitoring flag and its red adverse event
-  // rate (#3218), under the header row. DEMO-302-US-101 has 6 scheduled
-  // visits, too few for the KRI profile, so it is no longer flagged (#3221).
+  ).toHaveCount(6);
+  // The planted site's central monitoring flag, under the header row. Its
+  // adverse event rate (#3218) is no longer red on this seed (#2958).
+  // DEMO-302-US-101 has 6 scheduled visits, too few for the KRI profile, so
+  // it is no longer flagged (#3221).
   await expect(
     page.getByRole("table", { name: /risk signal log/ }).getByRole("row")
-  ).toHaveCount(3);
+  ).toHaveCount(2);
 
   // A site row drills into that site and stays on the Risk tab.
   await expect(async () => {

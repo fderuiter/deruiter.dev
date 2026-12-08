@@ -6,7 +6,7 @@
  */
 import type { SubjectStatus } from "../../types";
 import type { StudyBlueprint } from "./blueprint";
-import { isoDate } from "./calendar";
+import { isSiteClosed, isoDate, nearestOpenDay } from "./calendar";
 import {
   OUT_OF_WINDOW_DEVIATION,
   MISSED_ASSESSMENT_DEVIATION,
@@ -33,6 +33,71 @@ const CEC_EVENT_TYPES: readonly string[] = [
   "Device embolisation",
   "Rehospitalisation for heart failure",
 ];
+
+/**
+ * The day an ordinary site actually sees a subject for a scheduled visit
+ * (#2958). Sites are closed at weekends and on the portfolio's holidays, so
+ * a visit that would fall on one moves to the nearest open day on the same
+ * side of its window: inside the window when the draw was inside it, and
+ * still outside it when the draw was an out-of-window visit. It never moves
+ * before the subject's previous visit or past the data cut. Visits fixed to
+ * an exact day are open already, because enrollment is placed so they are
+ * (`openEnrollmentDay`). Should a window still hold no open day, the visit
+ * goes to the nearest open day after the previous visit, which is always
+ * one.
+ *
+ * The site with the planted data-integrity signal is not passed through
+ * this: its visits stay on their planned day, whatever the weekday.
+ */
+function openVisitDay(
+  drawn: number,
+  target: number,
+  jitter: number,
+  windowDays: number,
+  lastDoneDay: number,
+  asOfDay: number
+): number {
+  const [low, high] =
+    Math.abs(jitter) <= windowDays
+      ? [target - windowDays, target + windowDays]
+      : jitter < 0
+        ? [drawn - 7, target - windowDays - 1]
+        : [target + windowDays + 1, drawn + 7];
+  return (
+    nearestOpenDay(
+      drawn,
+      Math.max(low, lastDoneDay),
+      Math.min(high, asOfDay)
+    ) ??
+    nearestOpenDay(drawn, lastDoneDay, asOfDay) ??
+    drawn
+  );
+}
+
+/**
+ * The day an ordinary site enrolls a subject drawn for `drawn` (#2958): the
+ * nearest day, inside `[earliest, latest]`, on which the site is open for
+ * enrollment and for every visit the schedule fixes to an exact day after it
+ * (a window of zero days, such as a Phase I unit's Day 2 and Day 3). A
+ * Phase I subject is therefore dosed early in the week, so the next two
+ * days' assessments are weekdays too. Falls back to the nearest open day,
+ * then to `drawn`, should no day in the range fit.
+ */
+function openEnrollmentDay(
+  drawn: number,
+  earliest: number,
+  latest: number,
+  fixedOffsets: readonly number[]
+): number {
+  const fits = (day: number) =>
+    fixedOffsets.every((offset) => !isSiteClosed(day + offset));
+  for (let distance = 0; distance <= latest - earliest; distance += 1) {
+    for (const day of [drawn - distance, drawn + distance]) {
+      if (day >= earliest && day <= latest && fits(day)) return day;
+    }
+  }
+  return nearestOpenDay(drawn, earliest, latest) ?? drawn;
+}
 
 /** One screening attempt before outcomes are drawn. */
 interface Candidate {
@@ -95,6 +160,10 @@ export function simulateStudy(
   const screening = study.plannedVisits[0];
   const anchorIndex = study.plannedVisits.findIndex((v) => v.day === 0);
   const lastPlanned = study.plannedVisits[study.plannedVisits.length - 1];
+  // Enrollment and the visits the schedule fixes to an exact day after it.
+  const fixedOffsets = study.plannedVisits
+    .filter((visit) => visit.day >= 0 && visit.windowDays === 0)
+    .map((visit) => visit.day);
   const siteSeq = sites.map(() => 0);
   const blockQueue = sites.map((): string[] => []);
   const isDevice = study.productType === "device";
@@ -113,11 +182,27 @@ export function simulateStudy(
     const site = sites[candidate.siteIndex];
     siteSeq[candidate.siteIndex] += 1;
     const subjectId = `${study.id}-${site.siteNumber}-${String(siteSeq[candidate.siteIndex]).padStart(3, "0")}`;
-    const screenDay = candidate.day;
+    // Ordinary sites screen and enroll on open days only (#2958).
+    const ordinary = !site.integrity;
+    const screenDay = ordinary
+      ? (nearestOpenDay(
+          candidate.day,
+          site.activationDay ?? candidate.day,
+          asOfDay
+        ) ?? candidate.day)
+      : candidate.day;
     const failed = rng.chance(study.screenFailRate);
-    const enrollDay = failed
-      ? null
-      : screenDay + rng.int(3, Math.max(3, -screening.day));
+    const enrollGap = Math.max(3, -screening.day);
+    const drawnEnrollDay = failed ? null : screenDay + rng.int(3, enrollGap);
+    const enrollDay =
+      drawnEnrollDay === null || !ordinary
+        ? drawnEnrollDay
+        : openEnrollmentDay(
+            drawnEnrollDay,
+            screenDay + 1,
+            screenDay + enrollGap + 7,
+            fixedOffsets
+          );
     if (!failed) accepted += 1;
     out.recordVisit(site, subjectId, screening.id, screenDay, 0);
 
@@ -167,7 +252,17 @@ export function simulateStudy(
         }
         // Never before the previous visit, never after the data cut.
         const notBefore = Math.max(target + jitter, lastDoneDay);
-        const day = Math.min(notBefore, asOfDay);
+        const drawn = Math.min(notBefore, asOfDay);
+        const day = ordinary
+          ? openVisitDay(
+              drawn,
+              target,
+              jitter,
+              planned.windowDays,
+              lastDoneDay,
+              asOfDay
+            )
+          : drawn;
         out.recordVisit(site, subjectId, planned.id, day, day - target);
         lastDoneDay = day;
         if (planned.dispensesProduct && !isDevice) {

@@ -61,6 +61,57 @@ export function createLedger(capacities: ResolvedCapacities): CapacityLedger {
     : new IntersectionLedger(capacities);
 }
 
+/** The intersections a site can still take, kept current as rows are taken. */
+export interface OpenIntersections {
+  /** Intersections with room left at this site, in the order given. */
+  open(siteId: string): readonly StratumIntersection[];
+  /** Call after every `ledger.take`, with the same site and intersection. */
+  taken(siteId: string, intersection: StratumIntersection): void;
+}
+
+/**
+ * Tracks which intersections still have room, so an engine does not ask the
+ * ledger about every intersection at every site for every row.
+ *
+ * Room only shrinks, and an intersection closes only when one of the
+ * counters it reads reaches zero. Every counter a take changes is one the
+ * taken intersection reads, so when the taken intersection still has room
+ * nothing closed and the lists stay as they are. When it closes, the lists
+ * that share its scope are filtered again. Order is kept, so callers see
+ * exactly what filtering `intersections` by `ledger.left(...) > 0` gives.
+ */
+export function trackOpenIntersections(
+  ledger: CapacityLedger,
+  capScope: "study-wide" | "per-site",
+  intersections: readonly StratumIntersection[]
+): OpenIntersections {
+  const perSite = capScope === "per-site";
+  const lists = new Map<string, StratumIntersection[]>();
+  const scope = (siteId: string) => (perSite ? siteId : "");
+  return {
+    open(siteId) {
+      const key = scope(siteId);
+      let list = lists.get(key);
+      if (!list) {
+        list = intersections.filter((i) => ledger.left(siteId, i) > 0);
+        lists.set(key, list);
+      }
+      return list;
+    },
+    taken(siteId, intersection) {
+      if (ledger.left(siteId, intersection) > 0) return;
+      const key = scope(siteId);
+      const list = lists.get(key);
+      if (list) {
+        lists.set(
+          key,
+          list.filter((i) => ledger.left(siteId, i) > 0)
+        );
+      }
+    },
+  };
+}
+
 /**
  * Maps an actual profile to its own site and intersection, never to another
  * one. Returns the unmapped outcome when the site or a factor level is not

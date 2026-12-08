@@ -17,8 +17,12 @@ import {
   isoWeekday,
   monthEnd,
 } from "./dates";
+import { SITE_HOLIDAYS } from "../portfolio/calendar";
 import { buildScd2Versions, versionOn } from "./scd2";
 import type { SilverTables } from "./silver";
+
+/** The portfolio's public holidays, as `MM-DD` (#2958). */
+const PUBLIC_HOLIDAYS = new Set(SITE_HOLIDAYS);
 
 /** Gold rows per table name (without the `gold.` prefix). */
 export type GoldTables = Readonly<Record<string, readonly WarehouseRow[]>>;
@@ -930,6 +934,7 @@ function calendar(days: readonly string[]): WarehouseRow[] {
       year_month: iso.slice(0, 7),
       year_quarter: `${iso.slice(0, 4)}-Q${quarter}`,
       is_month_end: monthEnd(iso) === iso,
+      is_public_holiday: PUBLIC_HOLIDAYS.has(iso.slice(5)),
     });
   }
   return rows;

@@ -707,7 +707,7 @@ export function buildWorkedExample(input: WorkedExampleInput): WorkedExample {
     evidence: [
       {
         id: "core-report",
-        label: `CDISC CORE ${input.coreTag} result for ${input.studyId} (SDTMIG 3.4)`,
+        label: `CDISC CORE ${input.coreTag} result for ${input.studyId} (${standardCitation("SDTMIG")})`,
         detail: `${coreLabel}. ${coreResult}.`,
         href: input.coreReportHref,
         unpublishedNote: input.coreReportHref

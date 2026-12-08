@@ -35,6 +35,7 @@ import {
 import { resolveMarginalCaps, type MarginalCapResolution } from "./marginal";
 import {
   createLedger,
+  trackOpenIntersections,
   mapProfileToIntersection,
   type CapacityLedger,
   type ResolvedCapacities,
@@ -626,12 +627,15 @@ function emitMarginalRows(
     { block: DrawnBlock; next: number; siteId: string; stratumKey: string }
   >();
   let emitted = 0;
+  const tracker = trackOpenIntersections(
+    ledger,
+    capacities.capScope,
+    plan.intersections
+  );
 
   function turn(site: BlockRandomizationRequest["sites"][number]): boolean {
     if (emitted >= capacities.terminationBound) return false;
-    const options = plan.intersections.filter(
-      (i) => ledger.left(site.id, i) > 0
-    );
+    const options = tracker.open(site.id);
     if (options.length === 0) return false;
     const intersection =
       options[Math.floor(stream.nextFloat() * options.length)];
@@ -649,6 +653,7 @@ function emitMarginalRows(
     emit(site, intersection, queue.block, queue.next);
     queue.next += 1;
     ledger.take(site.id, intersection, 1);
+    tracker.taken(site.id, intersection);
     emitted += 1;
     return true;
   }

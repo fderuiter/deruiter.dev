@@ -1,6 +1,7 @@
 // @vitest-environment node
 import fs from "node:fs";
 import path from "node:path";
+import { fromAny } from "@total-typescript/shoehorn";
 import { describe, expect, it, vi } from "vitest";
 import {
   advisories,
@@ -14,7 +15,6 @@ import {
   renderSummary,
   versionsOf,
   withoutPin,
-  type AuditShape,
   type PinResult,
 } from "../scripts/overrides-audit";
 
@@ -247,28 +247,32 @@ describe("failing closed on npm audit errors", () => {
 
   it("throws from advisories() when given an error payload or invalid vulnerabilities", () => {
     expect(() =>
-      advisories({
-        message: "registry unreachable",
-        error: { summary: "", detail: "" },
-      } as unknown as AuditShape)
+      advisories(
+        fromAny({
+          message: "registry unreachable",
+          error: { summary: "", detail: "" },
+        })
+      )
     ).toThrow(/registry unreachable/);
 
     expect(() =>
-      advisories({
-        error: { summary: "audit failed" },
-        vulnerabilities: {},
-      } as unknown as AuditShape)
+      advisories(
+        fromAny({
+          error: { summary: "audit failed" },
+          vulnerabilities: {},
+        })
+      )
     ).toThrow(/audit failed/);
 
-    expect(() => advisories({} as unknown as AuditShape)).toThrow(
+    expect(() => advisories(fromAny({}))).toThrow(
       /missing valid vulnerabilities object/
     );
-    expect(() =>
-      advisories({ vulnerabilities: null } as unknown as AuditShape)
-    ).toThrow(/missing valid vulnerabilities object/);
-    expect(() =>
-      advisories({ vulnerabilities: [] } as unknown as AuditShape)
-    ).toThrow(/missing valid vulnerabilities object/);
+    expect(() => advisories(fromAny({ vulnerabilities: null }))).toThrow(
+      /missing valid vulnerabilities object/
+    );
+    expect(() => advisories(fromAny({ vulnerabilities: [] }))).toThrow(
+      /missing valid vulnerabilities object/
+    );
   });
 });
 

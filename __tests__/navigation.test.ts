@@ -65,7 +65,8 @@ describe("navigation structure (#1842, #2952)", () => {
     expect(journey.items.map((i) => i.title)).toEqual(
       pages.map((s) => s.title)
     );
-    expect(journey.items.map((i) => i.step)).toEqual([1, 2, 3, 4]);
+    expect(journey.items.map((i) => i.step)).toEqual([1, 2, 3, 4, 5]);
+    expect(journey.items[0]?.href).toBe("/study-studio");
     expect(tools.label).toBe("Platform tools");
     expect(tools.items.every((i) => i.href.startsWith("/platform/"))).toBe(
       true

@@ -5,7 +5,8 @@ import {
 
 /**
  * The clinical data journey (#2689): the order in which the site's clinical
- * work tells one story, from collecting a study's data to governing a
+ * work tells one story, from designing a study's protocol (#3085) and
+ * collecting its data to governing a
  * portfolio of studies, and what kind of evidence each step rests on. Pages
  * render their place in the journey from this map, so a step that is not
  * built yet stays a planned item with its issue and never becomes a link.
@@ -26,7 +27,8 @@ export const JOURNEY_EVIDENCE_LABELS: Readonly<
 };
 
 /** Identifier of a step on the main path. */
-export type JourneyStepId = "collect" | "consequences" | "tabulate" | "govern";
+export type JourneyStepId =
+  "design" | "collect" | "consequences" | "tabulate" | "govern";
 
 /** One step on the main path, each a page a visitor can open now. */
 export interface ClinicalJourneyStep {
@@ -74,6 +76,15 @@ export interface RelatedGame {
 
 /** The main path, in order. */
 export const CLINICAL_JOURNEY: readonly ClinicalJourneyStep[] = [
+  {
+    id: "design",
+    stage: "Design the protocol",
+    title: "Clinical Study Studio",
+    href: "/study-studio",
+    purpose:
+      "Open a study defined in USDM and work on its design, schedule and randomization, the facts every later step reads.",
+    evidence: ["synthetic"],
+  },
   {
     id: "collect",
     stage: "Collect",

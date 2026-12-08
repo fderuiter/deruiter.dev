@@ -2,14 +2,16 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
 /**
- * The clinical data journey end to end (#2689): from the homepage into CRF
- * Studio, then step by step with the keyboard through Protocol Drift, the
+ * The clinical data journey end to end (#2689): from the homepage into
+ * Clinical Study Studio (#3085), then step by step with the keyboard through
+ * CRF Studio, Protocol Drift, the
  * Study Data Pipeline (with a download), the Clinical Data Platform and the
  * case study, and back again. Each step must stay contained and accessible
  * at a phone width and on the desktop.
  */
 
 const STEPS = [
+  { path: "/study-studio", next: "Case report form designer (CRF Studio)" },
   { path: "/crf", next: "Trial Data Pipeline Simulator" },
   { path: "/clinical/pipeline-simulator", next: "Study Data Pipeline" },
   { path: "/study-data", next: "Clinical Data Platform" },
@@ -50,7 +52,7 @@ async function seriousNavViolations(page: Page) {
 }
 
 for (const width of [320, 1440]) {
-  test(`the clinical journey runs from form to portfolio by keyboard at ${width}px`, async ({
+  test(`the clinical journey runs from protocol to portfolio by keyboard at ${width}px`, async ({
     page,
   }) => {
     test.setTimeout(180_000);
@@ -59,11 +61,11 @@ for (const width of [320, 1440]) {
     await page.goto("/");
 
     const start = page.getByRole("link", {
-      name: "Start the journey at Case report form designer (CRF Studio)",
+      name: "Start the journey at Clinical Study Studio",
     });
     await expect(async () => {
       await start.click();
-      await expect(page).toHaveURL(/\/crf$/, { timeout: 5_000 });
+      await expect(page).toHaveURL(/\/study-studio$/, { timeout: 5_000 });
     }).toPass({ timeout: 15_000 });
 
     for (const step of STEPS) {
@@ -119,7 +121,7 @@ for (const width of [320, 1440]) {
         .click();
       await journeyNav(page)
         .getByRole("link", {
-          name: "3. Tabulate and analyse: Study Data Pipeline",
+          name: "4. Tabulate and analyse: Study Data Pipeline",
         })
         .click();
     } else {
@@ -139,7 +141,7 @@ test("a related case study points back to the demo for its step", async ({
 }) => {
   await page.goto("/case-studies/clinical-data-mapper");
   const nav = journeyNav(page);
-  await expect(nav).toContainText("related to step 3");
+  await expect(nav).toContainText("related to step 4");
   await nav
     .getByRole("link", { name: "Study Data Pipeline", exact: true })
     .click();

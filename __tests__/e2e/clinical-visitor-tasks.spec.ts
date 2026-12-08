@@ -7,8 +7,8 @@ import { expect, test } from "@playwright/test";
 const CLINICAL_HEADING = "Clinical data, end to end";
 const START_HERE = "Start here";
 // Step 1 of CLINICAL_JOURNEY in lib/clinical-journey.ts.
-const STEP_ONE_LINK = "Open step 1: Case report form designer (CRF Studio)";
-const STEP_ONE_PATH = "/crf";
+const STEP_ONE_LINK = "Open step 1: Clinical Study Studio";
+const STEP_ONE_PATH = "/study-studio";
 const LINEAGE_HEADING = "Lineage explorer";
 const TRACE_EXAMPLE = "Trace an example: the Week 12 mean, Placebo";
 const LINEAGE_LEVELS = [

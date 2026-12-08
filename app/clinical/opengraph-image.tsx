@@ -17,6 +17,6 @@ export default function Image() {
       "One synthetic study, from case report forms through SDTM and ADaM to a governed portfolio.",
     badge: "JOURNEY // SYNTHETIC",
     tags: ["CRF Studio", PIPELINE_SIMULATOR_NAME, "Study Data", "Platform"],
-    systemStatus: "FOUR STEPS, ONE STUDY",
+    systemStatus: "FIVE STEPS, ONE STUDY",
   });
 }

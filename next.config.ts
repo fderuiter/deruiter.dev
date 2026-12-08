@@ -250,19 +250,39 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default withSentryConfig(withSerwist(nextConfig), {
+const sentryConfig = withSentryConfig(withSerwist(nextConfig), {
   silent: true,
   org: process.env.SENTRY_ORG || "dummy-org",
   project: process.env.SENTRY_PROJECT || "dummy-project",
   widenClientFileUpload: true,
-  // Source maps were off from 2026-10-28 (#3017), when generating them took
-  // the webpack compile past its heap cap on Vercel's 8 GB build machine.
-  // They came back once the Vercel-shaped build gate (#3132) showed the
-  // headroom to pay for them (#3130). The plugin uploads them to Sentry,
-  // where stack traces get readable frames, then deletes every map so none
-  // is served from /_next/static. Deletion runs even when no auth token is
-  // set, so CI and preview builds don't serve maps either.
+  // Source maps were off from 2026-10-28 (#3017), when generating them for
+  // every bundle took the webpack compile past its heap cap on Vercel's 8 GB
+  // build machine. Browser maps are back (#3130): browser stack traces are
+  // the minified ones, and the plugin uploads the maps to Sentry and then
+  // deletes them, so none is served from /_next/static. Deletion runs even
+  // when no auth token is set, so CI and preview builds don't serve maps
+  // either. Server maps stay off below.
   sourcemaps: {
     deleteSourcemapsAfterUpload: true,
   },
 });
+
+const sentryWebpack = sentryConfig.webpack;
+
+/**
+ * The Sentry plugin turns on `devtool: "source-map"` for the server bundles
+ * too. Those maps are the larger share, and with them the compile ran out
+ * of heap at 3584 MB again in the Vercel-shaped build (#3130), so the
+ * server and edge compiles build without them.
+ */
+export default {
+  ...sentryConfig,
+  webpack: (
+    config: Parameters<NonNullable<NextConfig["webpack"]>>[0],
+    context: Parameters<NonNullable<NextConfig["webpack"]>>[1]
+  ) => {
+    const result = sentryWebpack ? sentryWebpack(config, context) : config;
+    if (context.isServer) result.devtool = false;
+    return result;
+  },
+} satisfies NextConfig;

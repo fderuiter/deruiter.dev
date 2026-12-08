@@ -470,12 +470,14 @@ Three settings now keep the build inside the machine:
   or underscores, so Vercel, CI and a laptop compile under the same limit. The build log prints
   the value as `Node heap cap for this build`.
 - `next.config.ts` keeps `experimental.webpackMemoryOptimizations` on.
-- Sentry source maps were off from 2026-10-28, because generating them took
-  the compile past the cap. They came back in #3130 once the Vercel-shaped
-  build below showed the headroom. The plugin uploads them and then deletes
-  them (`sourcemaps.deleteSourcemapsAfterUpload` in `next.config.ts`), and
-  `scripts/build.js` fails the build if any `.map` file is left under
-  `.next/static/`, where it would be served publicly.
+- Sentry builds source maps for the browser bundles only. Maps for every
+  bundle took the compile past the cap, on 2026-10-28 and again in the
+  Vercel-shaped build on 2026-12-08 (#3130), so `next.config.ts` turns
+  `devtool` off for the server and edge compiles. The plugin uploads the
+  browser maps and then deletes them
+  (`sourcemaps.deleteSourcemapsAfterUpload`), and `scripts/build.js` fails
+  the build if any `.map` file is left under `.next/static/`, where it would
+  be served publicly.
 
 On Vercel the build skips the TypeDoc reference (`npm run compile-docs`). The
 site never serves it, CI's drift check verifies it on the same commit, and it

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { fromAny, fromPartial } from "@total-typescript/shoehorn";
 import { bindWorkerHost } from "@/components/platform/worker-host";
 import { createWorkerRpcClient } from "@/components/platform/worker-rpc";
 import { createSqlDataClient } from "@/components/platform/sql/sql-data-client";
@@ -143,7 +144,7 @@ describe("createWorkerRpcClient", () => {
   it("detaches onmessage and onerror before calling terminate() on dispose and worker error", async () => {
     vi.stubGlobal("Worker", FakeWorker);
     const client = createWorkerRpcClient<TestRequest, string, TestResponse>({
-      createWorker: () => new FakeWorker() as unknown as Worker,
+      createWorker: () => fromAny<Worker, FakeWorker>(new FakeWorker()),
       loadSession: async () => async () => "fallback",
       workerErrorMessage: "worker failed",
       disposedErrorMessage: "client closed",
@@ -162,7 +163,7 @@ describe("createWorkerRpcClient", () => {
     const second = client.send((id) => ({ id, value: "b" }));
     const worker2 = FakeWorker.instances[1];
     const preventDefault = vi.fn();
-    worker2.onerror!({ message: "", preventDefault } as unknown as ErrorEvent);
+    worker2.onerror!(fromPartial<ErrorEvent>({ message: "", preventDefault }));
 
     await expect(second).rejects.toThrow("worker failed");
     expect(preventDefault).toHaveBeenCalledTimes(1);
@@ -175,7 +176,7 @@ describe("createWorkerRpcClient", () => {
   it("ignores stale messages and errors delivered from a released worker", async () => {
     vi.stubGlobal("Worker", FakeWorker);
     const client = createWorkerRpcClient<TestRequest, string, TestResponse>({
-      createWorker: () => new FakeWorker() as unknown as Worker,
+      createWorker: () => fromAny<Worker, FakeWorker>(new FakeWorker()),
       loadSession: async () => async () => "fallback",
       workerErrorMessage: "worker failed",
       disposedErrorMessage: "client closed",
@@ -198,10 +199,12 @@ describe("createWorkerRpcClient", () => {
     oldOnMessage({
       data: { id: freshId, ok: true, result: "stale-hijack" },
     } as MessageEvent<TestResponse>);
-    oldOnError({
-      message: "stale-crash",
-      preventDefault: vi.fn(),
-    } as unknown as ErrorEvent);
+    oldOnError(
+      fromPartial<ErrorEvent>({
+        message: "stale-crash",
+        preventDefault: vi.fn(),
+      })
+    );
 
     expect(newWorker.terminated).toBe(false);
 
@@ -215,7 +218,7 @@ describe("createWorkerRpcClient", () => {
   it("catches postMessage errors, removes the pending waiter, and stays usable", async () => {
     vi.stubGlobal("Worker", FakeWorker);
     const client = createWorkerRpcClient<TestRequest, string, TestResponse>({
-      createWorker: () => new FakeWorker() as unknown as Worker,
+      createWorker: () => fromAny<Worker, FakeWorker>(new FakeWorker()),
       loadSession: async () => async () => "fallback",
       workerErrorMessage: "worker failed",
       disposedErrorMessage: "client closed",

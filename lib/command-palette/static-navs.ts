@@ -1212,7 +1212,7 @@ export const STATIC_NAVS: readonly StaticNavEntry[] = [
     highlights: [
       "One versioned workspace with undo and redo",
       "Imported study first, nothing invented",
-      "Five work areas, built one at a time",
+      "Randomization with Monte Carlo QA and checked exports",
     ],
   },
 ];

@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, type KeyboardEvent } from "react";
+import { useStudioHashParams } from "@/hooks/useStudioHashParams";
 import type { StudyRepositoryClient } from "@/components/clinical/study-repository-client";
 import { RandomizationWorkspace } from "@/components/randomization/RandomizationWorkspace";
 import { StudyAnalysisPanel } from "./StudyAnalysisPanel";
@@ -40,6 +41,13 @@ const STUDY_STUDIO_TABS = [
 
 type StudyStudioTabId = (typeof STUDY_STUDIO_TABS)[number]["id"];
 
+/** The hash parameter that names the open work area, as `#view=randomization`. */
+const VIEW_PARAM = "view";
+
+function isTabId(value: string): value is StudyStudioTabId {
+  return STUDY_STUDIO_TABS.some((tab) => tab.id === value);
+}
+
 const MONO = "font-[family-name:var(--font-geist-mono)] tabular-nums";
 
 /**
@@ -52,7 +60,13 @@ export function StudyStudioWorkspace({
 }: {
   readonly repository?: StudyRepositoryClient;
 } = {}) {
-  const [activeTab, setActiveTab] = useState<StudyStudioTabId>("design");
+  // The open work area lives in the URL hash, so `#view=randomization`
+  // links straight to it and Back returns to the previous area (#4016).
+  const { getParam, setParam } = useStudioHashParams();
+  const requested = getParam(VIEW_PARAM);
+  const activeTab: StudyStudioTabId = isTabId(requested) ? requested : "design";
+  const setActiveTab = (id: StudyStudioTabId) =>
+    setParam(VIEW_PARAM, id === "design" ? null : id);
   const [metadataFocusTick, setMetadataFocusTick] = useState(0);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 

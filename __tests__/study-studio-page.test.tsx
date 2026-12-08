@@ -20,6 +20,7 @@ import { PUBLIC_ROUTE_REGISTRY } from "@/lib/public-routes";
 
 afterEach(() => {
   cleanup();
+  window.history.replaceState(null, "", "/study-studio");
   localStorage.removeItem(STUDY_WORKSPACE_DRAFT_KEY);
   localStorage.removeItem(STUDY_WORKSPACE_DRAFT_QUARANTINE_KEY);
 });
@@ -36,6 +37,30 @@ function selectStudioTab(name: RegExp) {
 
 /** The Clinical Study Studio interactive tabbed workspace (ADR 0074). */
 describe("Clinical Study Studio page", () => {
+  it("opens the work area the URL hash names, and records the one chosen (#4016)", async () => {
+    window.history.replaceState(null, "", "/study-studio#view=randomization");
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    await renderStudio();
+    expect(
+      screen
+        .getByRole("tab", { name: /Randomization/ })
+        .getAttribute("aria-selected")
+    ).toBe("true");
+    selectStudioTab(/Schedule/);
+    expect(window.location.hash).toBe("#view=schedule");
+    selectStudioTab(/Design/);
+    expect(window.location.hash).toBe("");
+  });
+
+  it("falls back to Design for a view it doesn't know", async () => {
+    window.history.replaceState(null, "", "/study-studio#view=nope");
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    await renderStudio();
+    expect(
+      screen.getByRole("tab", { name: /Design/ }).getAttribute("aria-selected")
+    ).toBe("true");
+  });
+
   it("renders the heading, accessible tablist in build order, and keyboard roving focus", async () => {
     await renderStudio();
     expect(

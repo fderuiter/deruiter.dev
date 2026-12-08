@@ -3,9 +3,10 @@ import { test, expect, devices, type Page } from "@playwright/test";
 /**
  * A count the operations glance shows once the worker has computed the
  * portfolio, such as "1,188" subjects enrolled. Before then every cell
- * holds a placeholder.
+ * holds a placeholder. The cell text runs into its label ("screened1,188"),
+ * so the match is bounded by digits and commas rather than word boundaries.
  */
-const COMPUTED_COUNT = /\b\d{1,3},\d{3}\b/;
+const COMPUTED_COUNT = /(?<![\d,])\d{1,3},\d{3}(?![\d,])/;
 
 test.describe("Headless Synthetic User Probes & Journey Monitoring", () => {
   test("Probe 1: Landing Page Pretext Layout & Dynamic Filter Flow", async ({

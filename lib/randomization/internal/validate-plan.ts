@@ -71,6 +71,40 @@ function validateUniqueIdentifiers(
   }
 }
 
+/**
+ * Codes reach subject IDs, exports and generated code, so each one must be a
+ * non-blank string that no sibling in the same list repeats.
+ */
+function validateUniqueCodes(
+  items: readonly unknown[],
+  collectionPath: string,
+  findings: ValidationFinding[]
+): void {
+  const seen = new Set<string>();
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i];
+    if (!isRecord(item)) continue;
+    const code = typeof item.code === "string" ? item.code.trim() : "";
+    if (code === "") {
+      findings.push({
+        code: "EMPTY_IDENTIFIER",
+        severity: "error",
+        fieldPath: `${collectionPath}[${i}].code`,
+        message: "Code must be a non-blank string.",
+      });
+    } else if (seen.has(code)) {
+      findings.push({
+        code: "DUPLICATE_IDENTIFIER",
+        severity: "error",
+        fieldPath: `${collectionPath}[${i}].code`,
+        message: `Duplicate code "${code}".`,
+      });
+    } else {
+      seen.add(code);
+    }
+  }
+}
+
 function validateProvenance(
   provenance: unknown,
   findings: ValidationFinding[]
@@ -446,6 +480,21 @@ export function validateRandomizationPlan(
     });
   } else {
     validateUniqueIdentifiers(arms, "arms", findings);
+    validateUniqueCodes(arms, "arms", findings);
+    for (let i = 0; i < arms.length; i += 1) {
+      const arm = arms[i];
+      if (
+        isRecord(arm) &&
+        (typeof arm.label !== "string" || arm.label.trim() === "")
+      ) {
+        findings.push({
+          code: "EMPTY_IDENTIFIER",
+          severity: "error",
+          fieldPath: `arms[${i}].label`,
+          message: "Arm label must be a non-blank string.",
+        });
+      }
+    }
     const ratiosResult = reduceAllocationRatios(
       arms.map((arm) => ({
         allocationRatio:
@@ -469,6 +518,7 @@ export function validateRandomizationPlan(
     });
   } else {
     validateUniqueIdentifiers(sites, "sites", findings);
+    validateUniqueCodes(sites, "sites", findings);
     for (let i = 0; i < sites.length; i += 1) {
       const site = sites[i];
       if (
@@ -508,6 +558,7 @@ export function validateRandomizationPlan(
   const factorLevelCounts: number[] = [];
   if (factors.length > 0) {
     validateUniqueIdentifiers(factors, "factors", findings);
+    validateUniqueCodes(factors, "factors", findings);
     for (let i = 0; i < factors.length; i += 1) {
       const factor = factors[i];
       const levels =
@@ -522,6 +573,7 @@ export function validateRandomizationPlan(
         });
       } else {
         validateUniqueIdentifiers(levels, `factors[${i}].levels`, findings);
+        validateUniqueCodes(levels, `factors[${i}].levels`, findings);
       }
       factorLevelCounts.push(levels.length);
     }

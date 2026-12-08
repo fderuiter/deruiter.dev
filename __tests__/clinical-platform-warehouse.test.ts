@@ -74,9 +74,18 @@ import {
  * sae-report-days series, one row each per site month (+5967). With those
  * rows left out the hash is the previous golden, 81bb95dd, so no other
  * value moved.
+ *
+ * #2958: ordinary sites see subjects on weekdays only, outside the
+ * portfolio's fictional holidays; the planted data-integrity site keeps its
+ * visits on their planned days. Moving a visit draws nothing, but the
+ * moved dates change which visits fall before the data cut, so the
+ * simulated studies' streams diverge after the first moved visit. DEMO-301
+ * keeps the Study Data Pipeline's dates. Every row count that moved is a
+ * simulated study's: visits 7727 to 7584, queries 3578 to 3440, deviations
+ * 332 to 317, CEC events 39 to 43, adverse events 2084 to 2038.
  */
 const GOLDEN_SHA256 =
-  "e8741e7d8d3dae1693169cc303c9fada2999a8a3d01c6d643a870434665c46ce";
+  "6f60a9b4906e3d75fb6e86ceac33f3f338110dcd40b3204cb71ee9352cc882dc";
 
 /** Rows per table for the default seed: the readable half of the golden. */
 const GOLDEN_ROW_COUNTS = {
@@ -84,22 +93,22 @@ const GOLDEN_ROW_COUNTS = {
   "silver.planned_visit": 56,
   "silver.site": 120,
   "silver.vendor": 7,
-  "silver.edc_subject": 1808,
-  "silver.edc_visit": 7727,
-  "silver.edc_query": 3578,
-  "silver.edc_adverse_event": 2084,
-  "silver.edc_vital_sign": 27836,
+  "silver.edc_subject": 1805,
+  "silver.edc_visit": 7584,
+  "silver.edc_query": 3440,
+  "silver.edc_adverse_event": 2038,
+  "silver.edc_vital_sign": 27360,
   "silver.ctms_milestone": 72,
   "silver.ctms_monitoring_plan": 8,
-  "silver.ctms_monitoring_visit": 1128,
-  "silver.ctms_deviation": 332,
+  "silver.ctms_monitoring_visit": 1130,
+  "silver.ctms_deviation": 317,
   "silver.ctms_site_staff": 129,
-  "silver.irt_randomization": 1098,
-  "silver.irt_kit": 3342,
+  "silver.irt_randomization": 1058,
+  "silver.irt_kit": 3302,
   "silver.etmf_document": 656,
   "silver.finance_line": 363,
   "silver.finance_plan_line": 504,
-  "silver.cec_adjudication": 39,
+  "silver.cec_adjudication": 43,
   "gold.dim_study": 8,
   "gold.dim_site": 265,
   "gold.dim_country": 12,
@@ -107,19 +116,19 @@ const GOLDEN_ROW_COUNTS = {
   "gold.dim_vendor": 8,
   "gold.dim_milestone": 9,
   "gold.dim_monitoring_plan": 8,
-  "gold.fct_enrollment": 3727,
-  "gold.fct_visit": 7727,
-  "gold.fct_query": 3578,
-  "gold.fct_deviation": 332,
-  "gold.fct_cec_adjudication": 39,
-  "gold.fct_adverse_event": 2084,
-  "gold.fct_vital_sign": 6959,
-  "gold.fct_monitoring_visit": 1128,
-  "gold.fct_planned_monitoring_visit": 1082,
+  "gold.fct_enrollment": 3691,
+  "gold.fct_visit": 7584,
+  "gold.fct_query": 3440,
+  "gold.fct_deviation": 317,
+  "gold.fct_cec_adjudication": 43,
+  "gold.fct_adverse_event": 2038,
+  "gold.fct_vital_sign": 6840,
+  "gold.fct_monitoring_visit": 1130,
+  "gold.fct_planned_monitoring_visit": 1084,
   "gold.fct_milestone": 72,
   "gold.fct_spend": 1089,
   "gold.fct_spend_forecast": 48,
-  "gold.fct_kri_snapshot": 13923,
+  "gold.fct_kri_snapshot": 13930,
 };
 
 const portfolio = generatePortfolio({ seed: DEFAULT_PORTFOLIO_SEED });

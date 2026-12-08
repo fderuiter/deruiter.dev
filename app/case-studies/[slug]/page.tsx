@@ -33,6 +33,7 @@ import { NextPrevNav } from "@/components/ui/NextPrevNav";
 import { PageLayout } from "@/components/PageLayout";
 import { resolveBaseUrl } from "@/lib/domain";
 import { CaseStudyFeedbackSection } from "@/components/CaseStudyFeedbackSection";
+import { CaseStudySections } from "@/components/case-study/CaseStudySections";
 
 import type { Metadata } from "next";
 import { getBreadcrumbTrailSchema } from "@/lib/navigation";
@@ -327,6 +328,10 @@ export default async function CaseStudyPage({ params }: PageProps) {
                 <AssetDistributionHub />
               </div>
             )}
+
+            {/* Seven-section template (ADR 0075). Studies without sourced
+                section content keep only the editorial and narrative fields. */}
+            {study.sections && <CaseStudySections sections={study.sections} />}
 
             {/* Technical Deep Dive Narrative */}
             <div className="mt-12 border-t border-zinc-900/50 pt-10">

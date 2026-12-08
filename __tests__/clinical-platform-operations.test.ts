@@ -307,21 +307,21 @@ describe("operations dashboard numbers (#2630)", () => {
     const portfolio = operationsDashboard(warehouse);
     expect(portfolio.dataCut).toBe("2026-09-30");
     const values = glanceValues(portfolio);
-    expect(values.subjects_screened).toBe(1808);
-    expect(values.subjects_enrolled).toBe(1228);
-    expect(values.enrollment_vs_plan).toBeCloseTo(0.788189987163, 11);
-    expect(values.screen_failure_rate).toBeCloseTo(0.313966480447, 11);
-    expect(values.open_query_count).toBe(36);
-    expect(values.sdv_completion).toBeCloseTo(0.854189433022, 11);
-    expect(values.important_deviation_rate).toBeCloseTo(13.925081433, 8);
+    expect(values.subjects_screened).toBe(1805);
+    expect(values.subjects_enrolled).toBe(1188);
+    expect(values.enrollment_vs_plan).toBeCloseTo(0.762516046213, 11);
+    expect(values.screen_failure_rate).toBeCloseTo(0.334453781513, 11);
+    expect(values.open_query_count).toBe(33);
+    expect(values.sdv_completion).toBeCloseTo(0.854499131735, 11);
+    expect(values.important_deviation_rate).toBeCloseTo(13.468013468, 8);
     expect(portfolio.glance.rows[0].cells.map((c) => c.text)).toEqual([
-      "1,808",
-      "1,228",
-      "78.8%",
-      "31.4%",
-      "36",
+      "1,805",
+      "1,188",
+      "76.3%",
+      "33.4%",
+      "33",
       "85.4%",
-      "13.9",
+      "13.5",
     ]);
   });
 
@@ -908,12 +908,18 @@ describe("operations risk tab (#2631)", () => {
         .csm.results.filter((r) => r.flagged && r.siteId === planted)
         .map((r) => r.testId);
     expect(flagged({ study: "DEMO-302" }).length).toBeGreaterThanOrEqual(2);
-    // One query reads as one, not "1 queries".
-    expect(
+    // Counts agree with their noun: none reads as "0 queries", and one as
+    // "1 deviation", not "1 deviations".
+    const detail = (siteId: string, testId: string) =>
       risk({ study: "DEMO-302" })!.csm.results.find(
-        (r) => r.siteId === planted && r.testId === "csm-query-under-reporting"
-      )!.detail
-    ).toMatch(/^1 query over 32 entered visits;/);
+        (r) => r.siteId === siteId && r.testId === testId
+      )!.detail;
+    expect(detail(planted, "csm-query-under-reporting")).toMatch(
+      /^0 queries over 32 entered visits;/
+    );
+    expect(detail("DEMO-302-BR-108", "csm-deviation-under-reporting")).toMatch(
+      /^1 deviation over 24 visits;/
+    );
     expect(flagged({ study: "DEMO-302", country: "BR" })).toEqual(
       flagged({ study: "DEMO-302" })
     );
@@ -930,7 +936,7 @@ describe("operations risk tab (#2631)", () => {
     const breach = tab.qtls.find((q) => q.id === "qtl-early-termination")!;
     expect(breach).toMatchObject({
       status: "breached",
-      value: "27.8%",
+      value: "26.7%",
       secondaryLimit: "18.0%",
       limit: "25.0%",
     });

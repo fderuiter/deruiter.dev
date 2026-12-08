@@ -200,7 +200,7 @@ describe("the cycle-time benchmarks (#2911)", () => {
       {
         studies: 8,
         median: 103.5,
-        quartiles: ["90.0", "103.5", "135.8"],
+        quartiles: ["91.0", "103.5", "136.5"],
         outlier: {
           studyId: "DEMO-302",
           value: 185,
@@ -214,14 +214,14 @@ describe("the cycle-time benchmarks (#2911)", () => {
       {
         // DEMO-302 and DEV-402 are still enrolling.
         studies: 6,
-        median: 321.5,
-        quartiles: ["182.3", "321.5", "453.3"],
+        median: 312.5,
+        quartiles: ["182.3", "312.5", "448.0"],
         outlier: {
           studyId: "DEMO-202",
-          value: 527,
-          text: "527",
-          fromMedian: 205.5,
-          fromMedianText: "205.5",
+          value: 526,
+          text: "526",
+          fromMedian: 213.5,
+          fromMedianText: "213.5",
           beyondFence: false,
         },
         beyondFences: [],
@@ -246,7 +246,7 @@ describe("the cycle-time benchmarks (#2911)", () => {
 
   it("call a study an outlier only beyond Tukey's fences", () => {
     // DEMO-302's first subject 637 days after its protocol: the upper fence
-    // is 135.75 + 1.5 × 45.75 = 204.4 days.
+    // is 136.5 + 1.5 × 45.5 = 204.75 days.
     const slow = portfolioDashboard(
       withActual("DEMO-302", "first-subject-in", 20260601)
     ).benchmarks[0];
@@ -255,7 +255,7 @@ describe("the cycle-time benchmarks (#2911)", () => {
       value: 637,
       beyondFence: true,
     });
-    expect(slow.upperQuartile).toBe(135.75);
+    expect(slow.upperQuartile).toBe(136.5);
     expect(slow.beyondFences).toEqual(["DEMO-302"]);
   });
 
@@ -340,10 +340,10 @@ describe("budget against forecast at completion (#2912)", () => {
     expect(reports).toHaveLength(4);
     expect(summary).toEqual({
       budgetAtCompletionText: "$67,121,250",
-      actualSpendText: "$46,506,401",
-      forecastAtCompletionText: "$69,977,656",
-      varianceAtCompletion: 2856406,
-      varianceAtCompletionText: "$2,856,406",
+      actualSpendText: "$46,561,854",
+      forecastAtCompletionText: "$70,038,654",
+      varianceAtCompletion: 2917404,
+      varianceAtCompletionText: "$2,917,404",
       shareText: "104.3%",
       studyOverruns: [
         {

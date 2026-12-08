@@ -10,7 +10,7 @@ The recruiter audience named below was retired by [ADR 0047](0047-peer-engineeri
 
 The portfolio's SEO strategy already promises a **Systems Dispatch Newsletter** ("periodic technical retrospectives on formal verification, AST compilers, CDISC clinical data systems, and browser physics" in `lib/services/email-service.ts`, `/api/newsletter`), but nothing indexes, permalinks, or archives that writing. There is no crawlable surface for it, and no RSS feed for the technical readers (recruiters, engineers) this site is built for.
 
-The only existing long-form content type is `CaseStudy`, and it is deliberately rigid: every row requires a `github_url` (or equivalent primary artifact per the **Platform-Agnostic Source Linking** pattern) and follows the mandatory 5-section **High-Assurance Systems Case Study Standard**. That structure is correct for "here is a specific system I built and proved works," but it cannot hold:
+The only existing long-form content type is `CaseStudy`, and it is deliberately rigid: every row requires a `github_url` (or equivalent primary artifact per the **Platform-Agnostic Source Linking** pattern) and follows the mandatory **High-Assurance Systems Case Study Standard** (five sections when this ADR was written; seven since [ADR 0075](0075-seven-section-case-study-template.md)). That structure is correct for "here is a specific system I built and proved works," but it cannot hold:
 
 - a retrospective that spans multiple projects ("why I keep reaching for AST-based validation instead of regex"),
 - a technique write-up aimed at long-tail search intent ("zero-CLS canvas text measurement with Pretext"),
@@ -26,13 +26,13 @@ The blog is the **permanent archive for the Systems Dispatch Newsletter** and th
 
 ### 2. Scope boundary: `BlogPost` vs. `CaseStudy`
 
-| Dimension      | `CaseStudy`                                                                  | `BlogPost`                                                                       |
-| -------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| Anchor         | Exactly one project; requires `github_url` or an equivalent primary artifact | None required: cross-project, retrospective, or narrative                        |
-| Structure      | Mandatory 5-section High-Assurance Systems Case Study Standard               | Free-form long-form prose, tagged to one content pillar                          |
-| Route          | `/case-studies/[slug]`                                                       | `/blog/[slug]`                                                                   |
-| Job to be done | Prove a specific system was built and works                                  | Explain a technique, retrospective, or position; capture long-tail search intent |
-| Interactivity  | Sandbox terminal, live telemetry, direct studio handoff                      | Cross-links to case studies/tools; no embedded sandbox                           |
+| Dimension      | `CaseStudy`                                                                   | `BlogPost`                                                                       |
+| -------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Anchor         | Exactly one project; requires `github_url` or an equivalent primary artifact  | None required: cross-project, retrospective, or narrative                        |
+| Structure      | Mandatory seven-section High-Assurance Systems Case Study Standard (ADR 0075) | Free-form long-form prose, tagged to one content pillar                          |
+| Route          | `/case-studies/[slug]`                                                        | `/blog/[slug]`                                                                   |
+| Job to be done | Prove a specific system was built and works                                   | Explain a technique, retrospective, or position; capture long-tail search intent |
+| Interactivity  | Sandbox terminal, live telemetry, direct studio handoff                       | Cross-links to case studies/tools; no embedded sandbox                           |
 
 A rule of thumb for future authors: **if the piece needs a `github_url` to make sense, it's a case study; if it would still make sense with zero code attached, it's a blog post.**
 

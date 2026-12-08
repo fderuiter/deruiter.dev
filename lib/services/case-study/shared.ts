@@ -169,6 +169,8 @@ export function mapCaseStudyRecordToData(
     interactive_url: fallback?.interactive_url,
     interactive_label: fallback?.interactive_label,
     benchmarks: fallback?.benchmarks,
+    // Template sections are static content with no database column (ADR 0075).
+    ...(fallback?.sections ? { sections: fallback.sections } : {}),
     published: record.published,
     simulated_telemetry: record.simulated_telemetry,
     tags: record.tags,

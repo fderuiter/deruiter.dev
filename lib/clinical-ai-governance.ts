@@ -385,6 +385,348 @@ export const REVIEW_RULES: ReviewRulesCopy = {
 };
 
 // ---------------------------------------------------------------------------
+// AI vendor-evaluation rubric (seven GAMP AI themes, yes / no / unknown)
+// ---------------------------------------------------------------------------
+
+/** An answer to one rubric question. */
+export type RubricAnswer = "yes" | "no" | "unknown";
+
+/** A review tier from {@link REVIEW_RULES}. */
+export type RubricTier = ReviewTier["id"];
+
+/** One question of the AI vendor-evaluation rubric. */
+export interface RubricQuestion {
+  readonly id: string;
+  /** The GAMP AI theme the question covers. */
+  readonly theme: string;
+  readonly question: string;
+  /** Evidence to request from the vendor when the answer is not yes. */
+  readonly evidence: string;
+}
+
+/** The rubric's seven questions, one per GAMP AI theme. */
+export const RUBRIC_QUESTIONS: readonly RubricQuestion[] = [
+  {
+    id: "intended-use",
+    theme: "Intended use",
+    question:
+      "Does the vendor state what the AI feature is for, and what it must not be used for?",
+    evidence: "Intended-use statement with the uses it excludes",
+  },
+  {
+    id: "risk-based-effort",
+    theme: "Risk-based effort",
+    question:
+      "Does the vendor scale its testing to the risk of each feature, and show how?",
+    evidence: "Risk assessment that links each feature to its test depth",
+  },
+  {
+    id: "responsibilities",
+    theme: "Supplier and user responsibilities",
+    question:
+      "Is it written down which checks the vendor runs and which ones the sponsor must run?",
+    evidence: "Responsibility matrix for supplier and user activities",
+  },
+  {
+    id: "data-provenance",
+    theme: "Data provenance",
+    question:
+      "Can the vendor say what data trained and tested the model, and keep the two apart?",
+    evidence: "Training and test data description with the separation method",
+  },
+  {
+    id: "audit-trail",
+    theme: "Audit trail",
+    question:
+      "Does every output record the model version, the input and who accepted it?",
+    evidence: "Sample audit trail export for one accepted output",
+  },
+  {
+    id: "human-oversight",
+    theme: "Human oversight",
+    question:
+      "Can a person review, override and reject every output before it is used?",
+    evidence: "Description of the review and override workflow",
+  },
+  {
+    id: "monitoring",
+    theme: "Ongoing monitoring",
+    question:
+      "Does the vendor monitor performance after release and tell customers about changes?",
+    evidence: "Monitoring plan and change notification procedure",
+  },
+];
+
+/** Result of scoring a set of rubric answers. */
+export interface RubricResult {
+  /** Tier from the "no" answers alone. */
+  readonly baseTier: RubricTier;
+  /** Tier after each unknown answer raises it one step. */
+  readonly tier: RubricTier;
+  /** Number of unknown answers. */
+  readonly unknownCount: number;
+  /** Evidence to request for every question not answered yes. */
+  readonly evidenceToRequest: readonly string[];
+  /** Evidence still missing because a question was answered unknown. */
+  readonly missingEvidence: readonly string[];
+}
+
+const RUBRIC_TIERS: readonly RubricTier[] = ["low", "moderate", "high"];
+
+/**
+ * Scores the AI vendor-evaluation rubric.
+ *
+ * The base tier comes from the "no" answers: none is low, one or two is
+ * moderate, and three or more, or a "no" on human oversight, is high. Each
+ * "unknown" then raises the tier one step and never lowers it; at the high
+ * tier it stays high and its evidence is listed as missing. Questions left
+ * unanswered count as unknown.
+ *
+ * @param answers - Answers keyed by {@link RubricQuestion.id}.
+ * @returns The base and final tier, and the evidence to request.
+ */
+export function scoreVendorRubric(
+  answers: Readonly<Record<string, RubricAnswer | undefined>>
+): RubricResult {
+  const answerOf = (question: RubricQuestion): RubricAnswer =>
+    answers[question.id] ?? "unknown";
+  const noes = RUBRIC_QUESTIONS.filter((q) => answerOf(q) === "no");
+  const unknowns = RUBRIC_QUESTIONS.filter((q) => answerOf(q) === "unknown");
+  const oversightNo = noes.some((q) => q.id === "human-oversight");
+  const baseIndex =
+    noes.length === 0 ? 0 : noes.length <= 2 && !oversightNo ? 1 : 2;
+  const tierIndex = Math.min(
+    RUBRIC_TIERS.length - 1,
+    baseIndex + unknowns.length
+  );
+  return {
+    baseTier: RUBRIC_TIERS[baseIndex]!,
+    tier: RUBRIC_TIERS[tierIndex]!,
+    unknownCount: unknowns.length,
+    evidenceToRequest: RUBRIC_QUESTIONS.filter(
+      (q) => answerOf(q) !== "yes"
+    ).map((q) => q.evidence),
+    missingEvidence: unknowns.map((q) => q.evidence),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Worked example: one recorded SDTM origin suggestion, start to finish
+// ---------------------------------------------------------------------------
+
+/** Freshness of a recorded CDISC CORE result. Never a pass on its own. */
+export type CoreFreshnessStatus = "fresh" | "stale" | "unknown";
+
+/** The identities a recorded CORE result is checked against. */
+export interface CoreFreshnessIdentities {
+  /** SHA-256 of the SDTM Dataset-JSON files and Define-XML CORE reads. */
+  readonly inputSha256?: string | null;
+  readonly coreTag?: string | null;
+  readonly coreCommit?: string | null;
+  /** Date of the CT release CORE validated against. */
+  readonly ctValidated?: string | null;
+}
+
+/** Result of comparing a recorded CORE result with the current build. */
+export interface CoreFreshnessCheck {
+  readonly status: CoreFreshnessStatus;
+  /** Identities whose recorded and current values differ. */
+  readonly differs: readonly string[];
+  /** Identities with no value on one side or the other. */
+  readonly missing: readonly string[];
+}
+
+const FRESHNESS_LABELS: Readonly<
+  Record<keyof CoreFreshnessIdentities, string>
+> = {
+  inputSha256: "input SHA-256",
+  coreTag: "CORE tag",
+  coreCommit: "CORE commit",
+  ctValidated: "CT release CORE checked against",
+};
+
+/**
+ * Compares a recorded CORE result with what the current build would hand
+ * CORE. Missing metadata on either side is `unknown`, any differing identity
+ * is `stale`, and only a full match is `fresh`. No status is a pass: a fresh
+ * result still has to be read.
+ *
+ * @param recorded - Identities stored with the recorded CORE result.
+ * @param current - The same identities for the current build and pins.
+ * @returns The status with the identities that differ or are missing.
+ */
+export function assessCoreFreshness(
+  recorded: CoreFreshnessIdentities,
+  current: CoreFreshnessIdentities
+): CoreFreshnessCheck {
+  const keys = Object.keys(
+    FRESHNESS_LABELS
+  ) as (keyof CoreFreshnessIdentities)[];
+  const missing = keys
+    .filter((key) => !recorded[key] || !current[key])
+    .map((key) => FRESHNESS_LABELS[key]);
+  const differs = keys
+    .filter(
+      (key) => recorded[key] && current[key] && recorded[key] !== current[key]
+    )
+    .map((key) => FRESHNESS_LABELS[key]);
+  return {
+    status:
+      missing.length > 0 ? "unknown" : differs.length > 0 ? "stale" : "fresh",
+    differs,
+    missing,
+  };
+}
+
+/** One evidence line of the worked example. */
+export interface WorkedExampleEvidence {
+  readonly id: string;
+  readonly label: string;
+  readonly detail: string;
+  /** A stable published artifact, or null when none is published. */
+  readonly href: string | null;
+  /** What the page says instead of a link when `href` is null. */
+  readonly unpublishedNote: string | null;
+}
+
+/** The worked example rendered on `/clinical/ai-governance`. */
+export interface WorkedExample {
+  readonly heading: string;
+  readonly intro: string;
+  readonly suggestionLine: string;
+  /** One entry per context-of-use template step, in order. */
+  readonly steps: readonly {
+    readonly step: number;
+    readonly title: string;
+    readonly entry: string;
+  }[];
+  readonly core: CoreFreshnessCheck & { readonly label: string };
+  readonly evidence: readonly WorkedExampleEvidence[];
+}
+
+/** Inputs the worked example is built from, computed at build time. */
+export interface WorkedExampleInput {
+  readonly studyId: string;
+  readonly seed: number;
+  readonly subjectCount: number;
+  readonly suggestion: {
+    readonly rawColumn: string;
+    readonly domain: string;
+    readonly suggestedVariable: string;
+    readonly suggestedOrigin: string;
+    readonly rationale: string;
+    readonly method: string;
+    readonly suggesterVersion: string;
+  };
+  /** Origin the deterministic pipeline gives the same variable. */
+  readonly pipelineOrigin: string | null;
+  readonly freshness: CoreFreshnessCheck;
+  /** Recorded CORE counts for the default view. */
+  readonly coreRuleCount: number;
+  readonly coreIssuesReported: number;
+  /** Stable link to the recorded CORE result, or null. */
+  readonly coreReportHref: string | null;
+  readonly coreTag: string;
+}
+
+/** Plain wording for a CORE freshness check. Never says pass. */
+export function coreFreshnessLabel(check: CoreFreshnessCheck): string {
+  if (check.status === "unknown") {
+    return `Unknown: missing ${check.missing.join(", ")}`;
+  }
+  if (check.status === "stale") {
+    return `Stale: ${check.differs.join(", ")} changed since CORE ran`;
+  }
+  return "Current: recorded from this build's input";
+}
+
+/**
+ * Builds the worked example: one recorded SDTM origin suggestion for the
+ * synthetic DEMO-301 study, taken through the seven context-of-use steps,
+ * with an evidence line for the CORE result and the Define-XML origin.
+ *
+ * @param input - The suggestion, pipeline origin and CORE freshness.
+ * @returns Copy and evidence lines for the page.
+ */
+export function buildWorkedExample(input: WorkedExampleInput): WorkedExample {
+  const { suggestion } = input;
+  const target = `${suggestion.domain}.${suggestion.suggestedVariable}`;
+  const matches = input.pipelineOrigin === suggestion.suggestedOrigin;
+  const coreLabel = coreFreshnessLabel(input.freshness);
+  const coreResult =
+    input.freshness.status === "fresh"
+      ? `${input.coreRuleCount} rules run, ${input.coreIssuesReported} reported issues to read`
+      : "Counts withheld until CORE runs again on the current input";
+  return {
+    heading: "Worked example",
+    intro: `One recorded suggestion for the synthetic ${input.studyId} study, taken through the template. There is no model call: the suggestion comes from a committed fixture, and the checks run when the page is built.`,
+    suggestionLine: `${suggestion.rawColumn} to ${target}, origin ${suggestion.suggestedOrigin}. Rationale on record: ${suggestion.rationale}`,
+    steps: [
+      {
+        step: 1,
+        title: "Question of interest",
+        entry: `Which SDTM variable and origin should the collected column ${suggestion.rawColumn} feed?`,
+      },
+      {
+        step: 2,
+        title: "Context of use",
+        entry: `The suggester proposes the target and origin only. The SDTM derivation and Define-XML stay deterministic, and a data manager accepts or rejects the proposal.`,
+      },
+      {
+        step: 3,
+        title: "Model risk",
+        entry: `Moderate tier. A wrong origin misdescribes ${target} in Define-XML, and CDISC CORE plus the reviewer would catch most errors.`,
+      },
+      {
+        step: 4,
+        title: "Credibility plan",
+        entry: `Pass if the suggested origin matches the pipeline's own origin for ${target}, and the recorded CORE result is current for this build.`,
+      },
+      {
+        step: 5,
+        title: "Run",
+        entry: `${suggestion.method}, version ${suggestion.suggesterVersion}, against seed ${input.seed} with ${input.subjectCount} synthetic subjects.`,
+      },
+      {
+        step: 6,
+        title: "Results and deviations",
+        entry: matches
+          ? `Origin matches the pipeline (${suggestion.suggestedOrigin}). CORE: ${coreLabel}.`
+          : `Origin differs: suggested ${suggestion.suggestedOrigin}, pipeline ${input.pipelineOrigin ?? "none"}. CORE: ${coreLabel}.`,
+      },
+      {
+        step: 7,
+        title: "Adequacy",
+        entry:
+          matches && input.freshness.status === "fresh"
+            ? "Adequate with review: the data manager still signs off each accepted suggestion."
+            : "Not decided: the plan's checks are not all met, so the suggestion waits for review.",
+      },
+    ],
+    core: { ...input.freshness, label: coreLabel },
+    evidence: [
+      {
+        id: "core-report",
+        label: `CDISC CORE ${input.coreTag} result for ${input.studyId} (${standardCitation("SDTMIG")})`,
+        detail: `${coreLabel}. ${coreResult}.`,
+        href: input.coreReportHref,
+        unpublishedNote: input.coreReportHref
+          ? null
+          : "No published CORE report for this run.",
+      },
+      {
+        id: "define-xml-origin",
+        label: `Define-XML origin for ${target}`,
+        detail: `The pipeline's Define-XML gives ${target} the origin ${input.pipelineOrigin ?? "none"}.`,
+        href: null,
+        unpublishedNote:
+          "No published Define-XML file: the site builds define.xml inside the study data package, but no stable copy is published to link to.",
+      },
+    ],
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Section 1: Failure modes and deterministic mitigations
 // ---------------------------------------------------------------------------
 

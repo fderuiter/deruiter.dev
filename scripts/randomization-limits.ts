@@ -417,16 +417,15 @@ const QA_SITES = 2;
 const QA_FACTORS = 1;
 
 /**
- * Minimization cost per subject as the number of stratum intersections
- * grows. Each subject scans every open intersection at every site, so the
- * cost grows with sites x intersections; the row limit alone does not bound
- * the work.
+ * Minimization cost per subject as sites and stratum intersections grow.
+ * Each subject narrows its site's list of open intersections factor by
+ * factor, so the cost grows with intersections; building each site's list
+ * once costs sites x intersections.
  */
 async function minimizationScaling(): Promise<void> {
   for (const siteCount of [2, LIMITS.maxSites]) {
     for (const factorCount of [1, 4, 8, FACTOR_COUNT]) {
-      // Fewer subjects where each one costs seconds.
-      const subjects = siteCount * 2 ** factorCount > 100_000 ? 10 : 200;
+      const subjects = 2_000;
       const request = minimizationPlan(subjects, siteCount, factorCount);
       await measure(
         "minimization scaling",

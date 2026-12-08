@@ -11,6 +11,7 @@ import {
   renderHook,
   act,
 } from "@testing-library/react";
+import { fromPartial } from "@total-typescript/shoehorn";
 import { useFontPreference } from "@/hooks/useFontPreference";
 import { SkipToContent } from "@/components/SkipToContent";
 import { Footer } from "@/components/Footer";
@@ -469,7 +470,7 @@ describe("Wave 2: Cognitive Accessibility & Dyslexia Typography (#738, #739, #74
           const isDyslexic =
             document.documentElement.getAttribute("data-font-mode") ===
             "opendyslexic";
-          return {
+          return fromPartial<CSSStyleDeclaration>({
             getPropertyValue: (prop: string) => {
               if (prop === "--layout-gap") return "16px";
               if (prop === "--font-atkinson") {
@@ -484,7 +485,7 @@ describe("Wave 2: Cognitive Accessibility & Dyslexia Typography (#738, #739, #74
               }
               return "";
             },
-          } as unknown as CSSStyleDeclaration;
+          });
         });
 
       try {

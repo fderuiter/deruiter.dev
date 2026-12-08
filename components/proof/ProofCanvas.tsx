@@ -16,17 +16,15 @@ import {
   IconTrash,
   IconX,
 } from "@tabler/icons-react";
-import {
-  TheoremDefinition,
-  Edge,
-  AlignmentGuide,
-  INFERENCE_RULES,
-  FallacyDiagnosis,
-  RuleMatch,
-} from "@/lib/proof";
+import { AlignmentGuide, INFERENCE_RULES, RuleMatch } from "@/lib/proof";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { TooltipButton } from "@/components/ui/Tooltip";
 import { ProofMobileStackCanvas } from "./ProofMobileStackCanvas";
+import { ProofAlignmentGuides } from "./ProofAlignmentGuides";
+import type {
+  ProofDragConnection,
+  SharedProofSurfaceProps,
+} from "./proofCanvasShared";
 
 const emptySubscribe = () => () => {};
 
@@ -52,24 +50,27 @@ const DynamicProofFlowCanvas = dynamic(
   }
 );
 
-interface ProofCanvasProps {
-  activeTheorem: TheoremDefinition;
-  edges: Edge[];
+type InternalCanvasSurfacePropKeys =
+  | "activePopoverNodeId"
+  | "onTogglePopover"
+  | "onClosePopover"
+  | "onRegisterPopoverToggle"
+  | "editingNodeId"
+  | "editingFormula"
+  | "editingError"
+  | "onBeginEdit"
+  | "onChangeEditingFormula"
+  | "onSubmitEdit"
+  | "onCancelEdit";
+
+interface ProofCanvasProps extends Omit<
+  SharedProofSurfaceProps,
+  InternalCanvasSurfacePropKeys
+> {
   nodeOffsets: Record<string, { x: number; y: number }>;
-  selectedNodeIds: string[];
-  inspectedNodeId: string;
   isSnappingEnabled: boolean;
   activeGuides: AlignmentGuide[];
-  dragConnection: {
-    sourceId: string;
-    sourceX: number;
-    sourceY: number;
-    currentX: number;
-    currentY: number;
-    hoveredTargetId: string | null;
-    isValid: boolean;
-    ruleBadge?: string;
-  } | null;
+  dragConnection: ProofDragConnection | null;
   isSimulating: boolean;
   simulationProgress: { step: number; total: number; log: string } | null;
   toggleSnapping: () => void;
@@ -79,7 +80,6 @@ interface ProofCanvasProps {
   handleNodePointerDown: (e: React.PointerEvent, id: string) => void;
   handleNodePointerMove: (e: React.PointerEvent, id: string) => void;
   handleNodePointerUp: (e: React.PointerEvent, id: string) => void;
-  handleNodeClick: (id: string, addToSelection?: boolean) => void;
   handleHandlePointerDown: (e: React.PointerEvent, id: string) => void;
   handleCanvasPointerMove: (e: React.PointerEvent) => void;
   handleCanvasPointerUp: (e: React.PointerEvent) => void;
@@ -92,16 +92,7 @@ interface ProofCanvasProps {
   canvasWrapperRef: RefObject<HTMLDivElement | null>;
   svgCanvasRef: RefObject<SVGSVGElement | null>;
   mobileActiveView: "canvas" | "ledger" | "systems" | "fallacy" | "terminal";
-  currentFallacy?: FallacyDiagnosis | null;
-  hasCommittedFallacyEdge?: boolean;
-  handleRollback?: () => void;
   onDismissFallacy?: () => void;
-  onInspectFallacy?: () => void;
-  onConnectNodes?: (
-    sourceId: string,
-    targetId: string,
-    ruleBadge?: string
-  ) => void;
   onRejectConnection?: (sourceId: string, targetId: string) => void;
   onCommitNodeMove?: (nodeId: string, x: number, y: number) => void;
   ruleMatches?: RuleMatch[];
@@ -109,15 +100,8 @@ interface ProofCanvasProps {
     role: "premise" | "conclusion",
     formula: string
   ) => { ok: boolean; error?: string; nodeId?: string };
-  onUpdateSandboxNode?: (
-    nodeId: string,
-    formula: string
-  ) => { ok: boolean; error?: string };
-  onDeleteSandboxNode?: (nodeId: string) => void;
   onClearSandbox?: () => void;
-  onLoadSandboxStarter?: () => void;
   onCheckCountermodel?: () => void;
-  onOpenImportExport?: () => void;
 }
 
 export const ProofCanvas: React.FC<ProofCanvasProps> = ({
@@ -345,6 +329,34 @@ export const ProofCanvas: React.FC<ProofCanvasProps> = ({
       return () => observer.disconnect();
     }
   }, [canvasWrapperRef]);
+
+  const sharedSurfaceProps: SharedProofSurfaceProps = {
+    activeTheorem,
+    edges,
+    selectedNodeIds,
+    inspectedNodeId,
+    currentFallacy,
+    hasCommittedFallacyEdge,
+    activePopoverNodeId,
+    onTogglePopover: handleTogglePopover,
+    onClosePopover: handleClosePopover,
+    onRegisterPopoverToggle: registerPopoverToggle,
+    editingNodeId,
+    editingFormula,
+    editingError,
+    onBeginEdit: beginNodeEdit,
+    onChangeEditingFormula: handleChangeEditingFormula,
+    onSubmitEdit: submitNodeEdit,
+    onCancelEdit: cancelNodeEdit,
+    onUpdateSandboxNode,
+    onDeleteSandboxNode,
+    onLoadSandboxStarter,
+    onOpenImportExport,
+    handleNodeClick,
+    onConnectNodes,
+    handleRollback,
+    onInspectFallacy,
+  };
 
   return (
     <div
@@ -625,67 +637,19 @@ export const ProofCanvas: React.FC<ProofCanvasProps> = ({
             <ProofCanvasSurfaceSkeleton />
           ) : isMobileStack ? (
             <ProofMobileStackCanvas
-              activeTheorem={activeTheorem}
-              edges={edges}
-              selectedNodeIds={selectedNodeIds}
-              inspectedNodeId={inspectedNodeId}
-              currentFallacy={currentFallacy}
-              hasCommittedFallacyEdge={hasCommittedFallacyEdge}
-              activePopoverNodeId={activePopoverNodeId}
-              onTogglePopover={handleTogglePopover}
-              onClosePopover={handleClosePopover}
-              onRegisterPopoverToggle={registerPopoverToggle}
-              editingNodeId={editingNodeId}
-              editingFormula={editingFormula}
-              editingError={editingError}
-              onBeginEdit={beginNodeEdit}
-              onChangeEditingFormula={handleChangeEditingFormula}
-              onSubmitEdit={submitNodeEdit}
-              onCancelEdit={cancelNodeEdit}
-              onUpdateSandboxNode={onUpdateSandboxNode}
-              onDeleteSandboxNode={onDeleteSandboxNode}
-              onLoadSandboxStarter={onLoadSandboxStarter}
-              onOpenImportExport={onOpenImportExport}
-              handleNodeClick={handleNodeClick}
-              onConnectNodes={onConnectNodes}
+              {...sharedSurfaceProps}
               handleAutoStep={handleAutoStep}
-              handleRollback={handleRollback}
-              onInspectFallacy={onInspectFallacy}
             />
           ) : (
             <DynamicProofFlowCanvas
-              activeTheorem={activeTheorem}
-              edges={edges}
+              {...sharedSurfaceProps}
               nodeOffsets={nodeOffsets}
-              selectedNodeIds={selectedNodeIds}
-              inspectedNodeId={inspectedNodeId}
               isSnappingEnabled={isSnappingEnabled}
               activeGuides={activeGuides}
               dragConnection={dragConnection}
               containerWidth={containerWidth}
-              currentFallacy={currentFallacy}
-              hasCommittedFallacyEdge={hasCommittedFallacyEdge}
-              activePopoverNodeId={activePopoverNodeId}
-              onTogglePopover={handleTogglePopover}
-              onClosePopover={handleClosePopover}
-              onRegisterPopoverToggle={registerPopoverToggle}
-              editingNodeId={editingNodeId}
-              editingFormula={editingFormula}
-              editingError={editingError}
-              onBeginEdit={beginNodeEdit}
-              onChangeEditingFormula={handleChangeEditingFormula}
-              onSubmitEdit={submitNodeEdit}
-              onCancelEdit={cancelNodeEdit}
-              onUpdateSandboxNode={onUpdateSandboxNode}
-              onDeleteSandboxNode={onDeleteSandboxNode}
-              onLoadSandboxStarter={onLoadSandboxStarter}
-              onOpenImportExport={onOpenImportExport}
-              handleNodeClick={handleNodeClick}
-              onConnectNodes={onConnectNodes}
               onRejectConnection={onRejectConnection}
               onCommitNodeMove={onCommitNodeMove}
-              handleRollback={handleRollback}
-              onInspectFallacy={onInspectFallacy}
             />
           )}
 
@@ -696,34 +660,10 @@ export const ProofCanvas: React.FC<ProofCanvasProps> = ({
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 w-full h-full z-20"
             >
-              {activeGuides.map((guide, idx) => {
-                if (guide.type === "vertical") {
-                  return (
-                    <line
-                      key={`guide-v-${idx}`}
-                      x1={guide.pos}
-                      y1={Math.max(0, guide.start)}
-                      x2={guide.pos}
-                      y2={Math.min(520, guide.end)}
-                      stroke="#06b6d4"
-                      strokeWidth="1.5"
-                      strokeDasharray="4 3"
-                    />
-                  );
-                }
-                return (
-                  <line
-                    key={`guide-h-${idx}`}
-                    x1={Math.max(0, guide.start)}
-                    y1={guide.pos}
-                    x2={Math.min(containerWidth || 760, guide.end)}
-                    y2={guide.pos}
-                    stroke="#10b981"
-                    strokeWidth="1.5"
-                    strokeDasharray="4 3"
-                  />
-                );
-              })}
+              <ProofAlignmentGuides
+                guides={activeGuides}
+                containerWidth={containerWidth}
+              />
 
               {dragConnection &&
                 (() => {

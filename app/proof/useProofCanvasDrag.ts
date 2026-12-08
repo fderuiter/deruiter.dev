@@ -10,6 +10,7 @@ import {
   type ProofNode,
   type TheoremDefinition,
 } from "@/lib/proof";
+import type { ProofDragConnection } from "@/components/proof/proofCanvasShared";
 
 /** Canvas node box, matching the size ProofCanvas draws. */
 const NODE_WIDTH = 160;
@@ -18,17 +19,6 @@ const NODE_HEIGHT = 70;
 const SNAP_SOUND_INTERVAL_MS = 350;
 
 type Offset = { x: number; y: number };
-
-interface DragConnection {
-  sourceId: string;
-  sourceX: number;
-  sourceY: number;
-  currentX: number;
-  currentY: number;
-  hoveredTargetId: string | null;
-  isValid: boolean;
-  ruleBadge?: string;
-}
 
 interface ProofCanvasDragOptions {
   theorem: TheoremDefinition;
@@ -64,9 +54,8 @@ export function useProofCanvasDrag({
   const [nodeOffsets, setNodeOffsets] = useState<Record<string, Offset>>({});
   const [draggingNodeId, setDraggingNodeId] = useState<string | null>(null);
   const [activeGuides, setActiveGuides] = useState<AlignmentGuide[]>([]);
-  const [dragConnection, setDragConnection] = useState<DragConnection | null>(
-    null
-  );
+  const [dragConnection, setDragConnection] =
+    useState<ProofDragConnection | null>(null);
 
   const canvasWrapperRef = useRef<HTMLDivElement>(null);
   const dragStartRef = useRef<{

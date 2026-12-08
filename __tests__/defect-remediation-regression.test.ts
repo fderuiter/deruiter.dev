@@ -3024,9 +3024,7 @@ describe("Email queue preservation when production transport is unconfigured (#3
     expect(updateSpy).not.toHaveBeenCalled();
 
     // Known eligible, so the inline send reaches the transport check (#3806).
-    vi.spyOn(prisma.suppressionList, "findUnique").mockResolvedValue(
-      null as never
-    );
+    vi.spyOn(prisma.suppressionList, "findMany").mockResolvedValue([] as never);
     const rawResult = await new SendRawEmailHandler().execute({
       to: "client@example.com",
       subject: "Direct send attempt",
@@ -3177,7 +3175,7 @@ describe("Unknown suppression eligibility never sends (#3806)", () => {
   });
 
   it("returns unknown, not eligible, when the suppression lookup throws", async () => {
-    vi.spyOn(prisma.suppressionList, "findUnique").mockRejectedValue(
+    vi.spyOn(prisma.suppressionList, "findMany").mockRejectedValue(
       new Error("Neon unreachable")
     );
     await expect(
@@ -3197,7 +3195,7 @@ describe("Unknown suppression eligibility never sends (#3806)", () => {
     vi.stubEnv("VERCEL_ENV", "production");
     vi.stubEnv("RESEND_API_KEY", "re_regression_key");
     resetResendClient();
-    vi.spyOn(prisma.suppressionList, "findUnique").mockRejectedValue(
+    vi.spyOn(prisma.suppressionList, "findMany").mockRejectedValue(
       new Error("Neon unreachable")
     );
     vi.spyOn(prisma.outboundEmailQueue, "create").mockRejectedValue(

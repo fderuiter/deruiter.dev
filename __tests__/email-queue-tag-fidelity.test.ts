@@ -6,7 +6,7 @@ const { mockCreate, mockQueryRaw, mockUpdate, mockSuppressionFind, mockSend } =
     mockCreate: vi.fn(),
     mockQueryRaw: vi.fn().mockResolvedValue([]),
     mockUpdate: vi.fn().mockResolvedValue({}),
-    mockSuppressionFind: vi.fn().mockResolvedValue(null),
+    mockSuppressionFind: vi.fn().mockResolvedValue([]),
     mockSend: vi
       .fn()
       .mockResolvedValue({ data: { id: "msg_live" }, error: null }),
@@ -22,7 +22,7 @@ vi.mock("@/lib/db", () => ({
       update: mockUpdate,
     },
     suppressionList: {
-      findUnique: mockSuppressionFind,
+      findMany: mockSuppressionFind,
       create: vi.fn(),
     },
   },
@@ -64,7 +64,7 @@ describe("Outbound email queue tag fidelity and honest queueing (#689)", () => {
     process.env.VITEST = "0";
     mockQueryRaw.mockResolvedValue([]);
     mockUpdate.mockResolvedValue({});
-    mockSuppressionFind.mockResolvedValue(null);
+    mockSuppressionFind.mockResolvedValue([]);
     mockCreate.mockResolvedValue({ id: "queue-1" });
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(console, "warn").mockImplementation(() => {});

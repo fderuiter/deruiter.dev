@@ -11,9 +11,7 @@ describe("API: /api/contact Route Handler", () => {
     vi.clearAllMocks();
     resetSubmissionAttemptRateLimit();
     // Recipients are known eligible; an unknown lookup defers mail (#3806).
-    vi.spyOn(prisma.suppressionList, "findUnique").mockResolvedValue(
-      null as never
-    );
+    vi.spyOn(prisma.suppressionList, "findMany").mockResolvedValue([] as never);
   });
 
   const createRequest = (

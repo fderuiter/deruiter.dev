@@ -4,28 +4,37 @@ import { CheckRecipientEligibilityHandler } from "@/lib/services";
 
 describe("CheckRecipientEligibilityHandler (Logic Test)", () => {
   it("reports eligible, suppressed, or unknown recipient status", async () => {
+    const eligibleFindMany = vi.fn().mockResolvedValue([]);
     const eligibleHandler = new CheckRecipientEligibilityHandler({
       prisma: {
-        suppressionList: { findUnique: vi.fn().mockResolvedValue(null) },
+        suppressionList: { findMany: eligibleFindMany },
       },
     });
     const eligible = await eligibleHandler.execute({
-      recipients: "ok@example.com",
+      recipients: ["ok@example.com", "second@example.com"],
     });
     expect(eligible.success).toBe(true);
     if (eligible.success) {
       expect(eligible.data.status).toBe("eligible");
     }
+    expect(eligibleFindMany).toHaveBeenCalledTimes(1);
+    expect(eligibleFindMany).toHaveBeenCalledWith({
+      where: { email: { in: ["ok@example.com", "second@example.com"] } },
+      select: { email: true, reason: true },
+    });
 
+    const suppressedFindMany = vi
+      .fn()
+      .mockResolvedValue([{ email: "bad@example.com", reason: "BOUNCE" }]);
     const suppressedHandler = new CheckRecipientEligibilityHandler({
       prisma: {
         suppressionList: {
-          findUnique: vi.fn().mockResolvedValue({ reason: "BOUNCE" }),
+          findMany: suppressedFindMany,
         },
       },
     });
     const suppressed = await suppressedHandler.execute({
-      recipients: ["bad@example.com"],
+      recipients: ["ok@example.com", "BAD@example.com "],
     });
     expect(suppressed.success).toBe(true);
     if (suppressed.success) {
@@ -34,13 +43,14 @@ describe("CheckRecipientEligibilityHandler (Logic Test)", () => {
         reason: "BOUNCE",
       });
     }
+    expect(suppressedFindMany).toHaveBeenCalledTimes(1);
   });
 
   it("returns INVALID_INPUT on empty recipient list and unknown on DB lookup error", async () => {
     const handler = new CheckRecipientEligibilityHandler({
       prisma: {
         suppressionList: {
-          findUnique: vi.fn().mockRejectedValue(new Error("DB offline")),
+          findMany: vi.fn().mockRejectedValue(new Error("DB offline")),
         },
       },
     });

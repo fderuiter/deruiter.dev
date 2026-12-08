@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { fromPartial } from "@total-typescript/shoehorn";
 
 (
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -394,7 +395,7 @@ describe("ExportDocumentModal Component", () => {
 
   it("opens print preview via Blob URL, severs window.opener, and avoids document.write", async () => {
     const mockDocumentWrite = vi.fn();
-    const mockPopup = {
+    const mockPopup = fromPartial<Window>({
       opener: window,
       closed: false,
       focus: vi.fn(),
@@ -404,10 +405,8 @@ describe("ExportDocumentModal Component", () => {
         write: mockDocumentWrite,
         close: vi.fn(),
       },
-    };
-    const openSpy = vi
-      .spyOn(window, "open")
-      .mockReturnValue(mockPopup as unknown as Window);
+    });
+    const openSpy = vi.spyOn(window, "open").mockReturnValue(mockPopup);
 
     await act(async () => {
       root = createRoot(container);

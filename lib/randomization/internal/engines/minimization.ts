@@ -43,6 +43,7 @@ import {
 import { resolveMarginalCaps } from "./marginal";
 import {
   createLedger,
+  trackOpenIntersections,
   mapProfileToIntersection,
   type CapacityLedger,
   type ResolvedCapacities,
@@ -387,9 +388,13 @@ export function generateMinimizationSchedule(
   const rows: AllocationRow[] = [];
   const decisions: MinimizationDecision[] = [];
   const target = req.minimizationSettings.virtualCohortSize;
+  const tracker = trackOpenIntersections(
+    ledger,
+    plan.capacities.capScope,
+    reachable
+  );
   while (rows.length < target) {
-    const open = (siteId: string) =>
-      reachable.filter((i) => ledger.left(siteId, i) > 0);
+    const open = (siteId: string) => tracker.open(siteId);
     const siteWeights = req.sites.map((s) =>
       s.recruitmentWeight > 0 && open(s.id).length > 0 ? s.recruitmentWeight : 0
     );
@@ -426,6 +431,7 @@ export function generateMinimizationSchedule(
     );
     counts.add(site.id, intersection, decision.armIndex);
     ledger.take(site.id, intersection, 1);
+    tracker.taken(site.id, intersection);
     const arm = req.arms[decision.armIndex];
     rows.push(
       Object.freeze({

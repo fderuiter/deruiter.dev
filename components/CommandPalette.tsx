@@ -531,11 +531,11 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     }
 
     const scoredMatches = scoreFuzzySearch(deferredQuery, allItems);
-    const secretItems: PaletteItem[] = [];
+    const easterEggItems: PaletteItem[] = [];
 
     if (q === "418" || q.includes("coffee") || q.includes("tea")) {
-      secretItems.push({
-        id: "secret-418",
+      easterEggItems.push({
+        id: "easter-egg-418",
         title: "HTTP 418: I'm a Teapot (RFC 2324)",
         subtitle: "Hyper Text Coffee Pot Control Protocol / RFC 7168",
         category: "navigation",
@@ -555,8 +555,8 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     }
 
     if (q.includes("duck") || q.includes("puppy") || q.includes("woof")) {
-      secretItems.push({
-        id: "secret-duck",
+      easterEggItems.push({
+        id: "easter-egg-duck",
         title: "🐾 Summon Duck the Golden Retriever puppy",
         subtitle: "Click to toss a treat and hear Duck bark happily!",
         category: "navigation",
@@ -576,8 +576,8 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     }
 
     if (q.includes("sudo") || q.includes("root")) {
-      secretItems.push({
-        id: "secret-sudo",
+      easterEggItems.push({
+        id: "easter-egg-sudo",
         title: "sudo su - (Permission Denied)",
         subtitle: "Incident reported to security team (and Duck 🐾)",
         category: "navigation",
@@ -602,8 +602,8 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       q.includes("retro") ||
       q.includes("matrix")
     ) {
-      secretItems.push({
-        id: "secret-chaos",
+      easterEggItems.push({
+        id: "easter-egg-chaos",
         title: "🎮 Launch Retro Chaos Mode",
         subtitle:
           "Activate full-screen CRT scanline overlay and unlock secrets",
@@ -624,8 +624,8 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     }
 
     if (q.includes("friday") || q.includes("push") || q.includes("deploy")) {
-      secretItems.push({
-        id: "secret-friday",
+      easterEggItems.push({
+        id: "easter-egg-friday",
         title: "🚨 Git Push --Force to Main (Friday 4:59 PM)",
         subtitle: "Simulate a high-stakes emergency production deployment",
         category: "navigation",
@@ -645,8 +645,8 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     }
 
     if (q === "ping") {
-      secretItems.push({
-        id: "secret-ping",
+      easterEggItems.push({
+        id: "easter-egg-ping",
         title:
           "ping 127.0.0.1 -> 64 bytes from localhost: icmp_seq=1 ttl=64 time=0.012 ms",
         subtitle: "Lake Minnetonka cluster is 100% online",
@@ -666,18 +666,23 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       });
     }
 
-    const secretMatchMap = new Map<string, FuzzySearchMatchRanges>();
-    if (secretItems.length > 0) {
-      for (const scoredSecret of scoreFuzzySearch(deferredQuery, secretItems)) {
-        secretMatchMap.set(scoredSecret.item.id, scoredSecret.matches);
+    const easterEggMatchMap = new Map<string, FuzzySearchMatchRanges>();
+    if (easterEggItems.length > 0) {
+      for (const scoredEasterEgg of scoreFuzzySearch(
+        deferredQuery,
+        easterEggItems
+      )) {
+        easterEggMatchMap.set(scoredEasterEgg.item.id, scoredEasterEgg.matches);
       }
     }
 
-    const secretEntries: RenderedPaletteEntry[] = secretItems.map((item) => ({
-      item,
-      matches: secretMatchMap.get(item.id) ?? EMPTY_MATCH_RANGES,
-      isRecent: false,
-    }));
+    const easterEggEntries: RenderedPaletteEntry[] = easterEggItems.map(
+      (item) => ({
+        item,
+        matches: easterEggMatchMap.get(item.id) ?? EMPTY_MATCH_RANGES,
+        isRecent: false,
+      })
+    );
 
     const baseEntries: RenderedPaletteEntry[] = scoredMatches.map((entry) => ({
       item: entry.item,
@@ -685,7 +690,7 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       isRecent: false,
     }));
 
-    return [...secretEntries, ...baseEntries];
+    return [...easterEggEntries, ...baseEntries];
   }, [allItems, deferredQuery, recentIds]);
 
   const fallbackItems = useMemo(() => {
@@ -748,10 +753,13 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   };
 
   const handleSelectItem = (item: PaletteItem) => {
-    if (!item.id.startsWith("secret-")) {
+    const canonicalId = allItems.find(
+      (candidate) => candidate.id === item.id
+    )?.id;
+    if (canonicalId) {
       const nextRecentIds = [
-        item.id,
-        ...recentIds.filter((id) => id !== item.id),
+        canonicalId,
+        ...recentIds.filter((id) => id !== canonicalId),
       ].slice(0, MAX_RECENT_ITEMS);
       setRecentIds(nextRecentIds);
       writeRecentItemIds(nextRecentIds);

@@ -516,4 +516,38 @@ describe("Command Palette Preview Tooltips & Master-Detail Navigation Suite", ()
     expect(mockPlaySubmit).toHaveBeenCalled();
     expect(mockCloseSearch).toHaveBeenCalled();
   });
+
+  it("does not persist ephemeral Easter egg items in recent localStorage history", async () => {
+    mockIsOpen = true;
+
+    await act(async () => {
+      root.render(<CommandPalette />);
+    });
+
+    const combobox = document.querySelector(
+      'input[role="combobox"]'
+    ) as HTMLInputElement;
+    const nativeSetter = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value"
+    )?.set;
+
+    await act(async () => {
+      nativeSetter?.call(combobox, "418");
+      combobox.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    const teapotOption = document.querySelector(
+      "#palette-option-easter-egg-418"
+    ) as HTMLDivElement;
+    expect(teapotOption).not.toBeNull();
+
+    await act(async () => {
+      teapotOption.click();
+    });
+
+    expect(
+      window.localStorage.getItem("command-palette:recent-ids:v1")
+    ).toBeNull();
+  });
 });

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { AiVendorRubric } from "@/components/clinical/AiVendorRubric";
 import { PageLayout } from "@/components/PageLayout";
 import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
 import {
@@ -269,6 +270,9 @@ export default async function ClinicalAiGovernancePage() {
             </li>
           ))}
         </ul>
+        <div className="mt-10">
+          <AiVendorRubric />
+        </div>
       </section>
 
       <AiGovernanceWorkspace evidence={evidence} />

@@ -14,6 +14,7 @@ export {
   findClinicalClaims,
 } from "./internal/policy";
 export { generatePortfolio } from "./internal/portfolio/generate";
+export { SITE_HOLIDAYS } from "./internal/portfolio/calendar";
 export { siteStaffFeed } from "./internal/portfolio/staff";
 export {
   WAREHOUSE_SCHEMA,

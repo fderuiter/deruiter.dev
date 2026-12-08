@@ -119,10 +119,10 @@ describe("OperationsView (#2630)", () => {
     const term = (name: string) =>
       within(glance).getByText(name).closest("div")!.querySelector("dd")!
         .textContent;
-    expect(term("Subjects screened")).toContain("1,808");
-    expect(term("Subjects enrolled")).toContain("1,228");
-    expect(term("Enrollment vs plan")).toContain("78.8%");
-    expect(term("Open queries")).toContain("36");
+    expect(term("Subjects screened")).toContain("1,805");
+    expect(term("Subjects enrolled")).toContain("1,188");
+    expect(term("Enrollment vs plan")).toContain("76.3%");
+    expect(term("Open queries")).toContain("33");
     expect(
       document.querySelector('time[datetime="2026-09-30"]')?.textContent
     ).toBe("2026-09-30");
@@ -325,7 +325,7 @@ describe("Risk tab (#2631)", () => {
     const screenFailure = risk.kris[0].cells.find(
       (c) => c.siteId === "DEMO-302-BR-118"
     )!;
-    expect(cells[0].textContent).toBe(`${screenFailure.text}◆ Amber`);
+    expect(cells[0].textContent).toBe(`${screenFailure.text}● Green`);
     for (const cell of within(table).getAllByRole("cell")) {
       expect(cell.textContent).toMatch(/(Red|Amber|Green|Too little data)$/);
     }
@@ -339,12 +339,13 @@ describe("Risk tab (#2631)", () => {
     const flagged = within(csm)
       .getAllByRole("listitem")
       .filter((li) => li.textContent?.includes("q = "));
-    // BR-118 is the planted data-integrity site: queries, adverse events
-    // (#2956), exact-day visits, entry hours (#2955), rounded and barely
-    // varying vital signs (#2957) and its KRI profile. US-101, a planted slow
-    // enroller, has too few scheduled visits for a profile (#3221).
+    // BR-118 is the planted data-integrity site: queries, exact-day visits,
+    // entry hours (#2955), rounded and barely varying vital signs (#2957) and
+    // its KRI profile. Its adverse events (#2956) have the study's lowest
+    // p-value but, over 32 visits, not one that survives the correction
+    // (#2958). US-101, a planted slow enroller, has too few scheduled visits
+    // for a profile (#3221).
     expect(flagged.map((li) => li.textContent?.split(" · ")[0])).toEqual([
-      "DEMO-302-BR-118",
       "DEMO-302-BR-118",
       "DEMO-302-BR-118",
       "DEMO-302-BR-118",
@@ -356,7 +357,7 @@ describe("Risk tab (#2631)", () => {
     const grid = within(csm).getByRole("table", {
       name: /Adjusted q-values of every central monitoring test/,
     });
-    expect(within(grid).getAllByText("(stands out)")).toHaveLength(7);
+    expect(within(grid).getAllByText("(stands out)")).toHaveLength(6);
   });
 
   it("shows a QTL breach and logs the signal it raises", () => {
@@ -371,14 +372,18 @@ describe("Risk tab (#2631)", () => {
       within(breach)
         .getAllByRole("cell")
         .map((td) => td.textContent)
-    ).toEqual(["27.8%", "18.0%", "25.0%", "▲ Breached"]);
+    ).toEqual(["26.7%", "18.0%", "25.0%", "▲ Breached"]);
     const log = screen.getByRole("table", {
-      name: "7 entries of the DEMO-203 risk signal log, in order",
+      name: "6 entries of the DEMO-203 risk signal log, in order",
     });
-    const first = within(log)
-      .getByRole("rowheader", { name: "DEMO-203-SIG-001" })
-      .closest("tr")!;
-    expect(first.textContent).toContain("past the tolerance limit of 25.0%");
+    // The secondary limit on important deviations is passed too (#2958), so
+    // the breach is one of two limits the log records.
+    const rows = within(log)
+      .getAllByRole("rowheader")
+      .map((th) => th.closest("tr")!.textContent ?? "");
+    expect(
+      rows.filter((text) => text.includes("past the tolerance limit of 25.0%"))
+    ).toHaveLength(1);
   });
 
   it("says when the study-level limits are not narrowed, and when nothing was raised", () => {

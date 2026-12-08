@@ -134,7 +134,7 @@ describe("PortfolioView (#2911)", () => {
       })
       .closest("li")!;
     expect(start.textContent).toContain("103.5");
-    expect(start.textContent).toContain("90.0 to 135.8");
+    expect(start.textContent).toContain("91.0 to 136.5");
     expect(start.textContent).toContain(
       "Furthest from the median: DEMO-302, at 185 days, 81.5 days slower than the median."
     );
@@ -198,9 +198,9 @@ describe("budget against forecast at completion (#2912)", () => {
     const figures = within(section()).getAllByRole("definition");
     expect(figures.map((f) => f.textContent)).toEqual([
       "$67,121,250",
-      "$46,506,401",
-      "$69,977,656",
-      "$2,856,406",
+      "$46,561,854",
+      "$70,038,654",
+      "$2,917,404",
     ]);
     expect(within(section()).getByText("Forecast overrun")).toBeTruthy();
     expect(section().textContent).toContain(
@@ -289,17 +289,17 @@ describe("the enrollment forecast and its what-if (#2913)", () => {
     const late = within(card("DEMO-302"));
     expect(late.getAllByRole("definition").map((d) => d.textContent)).toEqual([
       "Planned date passed",
-      "2027-09-25",
-      "2027-08-23 to 2027-11-01",
+      "2027-10-29",
+      "2027-09-23 to 2027-12-09",
     ]);
     expect(card("DEMO-302").textContent).toContain(
-      "350 of 600 subjects are enrolled. The planned last subject in, 2026-06-14, passed before the data cut, so no run can meet it"
+      "337 of 600 subjects are enrolled. The planned last subject in, 2026-06-14, passed before the data cut, so no run can meet it"
     );
     expect(
       within(card("DEV-402")).getAllByRole("definition")[0].textContent
-    ).toBe("0.2%");
+    ).toBe("0%");
     expect(card("DEV-402").textContent).toContain(
-      "279 of 350 subjects are enrolled. 4 of 2,000 simulated runs enroll the last subject by the planned 2026-12-13."
+      "252 of 350 subjects are enrolled. 0 of 2,000 simulated runs enroll the last subject by the planned 2026-12-13."
     );
     // Without a way to ask the worker, the baseline is shown alone.
     expect(
@@ -374,7 +374,7 @@ describe("the enrollment forecast and its what-if (#2913)", () => {
       })
     ).toBeTruthy();
     expect(card("DEMO-302").textContent).toContain(
-      `With 5 sites in Germany from day 90, the median moves from 2027-09-25 to ${expected.forecast.quantiles.p50},`
+      `With 5 sites in Germany from day 90, the median moves from 2027-10-29 to ${expected.forecast.quantiles.p50},`
     );
     expect(
       within(within(card("DEMO-302")).getByRole("table")).getByRole(
@@ -590,6 +590,7 @@ describe("the risk heatmap (#2914)", () => {
       "▲DEMO-302 budget, at risk",
       "▲DEV-402 schedule, at risk",
       "◆DEMO-302 quality, watch",
+      "◆DEV-402 quality, watch",
     ]);
     const quality = dashboard.risk.rows.find(
       (r) => r.studyId === "DEMO-302"
@@ -604,6 +605,7 @@ describe("the risk heatmap (#2914)", () => {
       "See the enrollment forecast",
       "See budget at completion",
       "See the enrollment forecast",
+      "See the risk assessment",
       "See the risk assessment",
     ]);
   });

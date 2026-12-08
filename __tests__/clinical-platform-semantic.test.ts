@@ -67,71 +67,76 @@ const total = (m: MetricDefinition, w: Warehouse = warehouse) =>
  * 2026-09-30). A change to the portfolio, the gold build or a definition
  * that moves a value fails here; update the value deliberately and say why.
  * Study grain metrics have one value per study that reached both milestones.
+ *
+ * #2958 moved every simulated study's visits off weekends and holidays at
+ * ordinary sites, which reshuffled each simulated study's draws after its
+ * first moved visit, so most values here moved by a few percent. Over seeds
+ * 1 to 20 the screen failure rate is unchanged (33.5% against 33.5%).
  */
 const GOLDEN_VALUES: Readonly<Record<string, number | Record<string, number>>> =
   {
-    subjects_screened: 1808,
-    subjects_enrolled: 1228,
-    enrollment_vs_plan: 0.788189987163,
-    screen_failure_rate: 0.313966480447,
-    screen_failures: 562,
-    early_termination_rate: 0.0830618892508,
+    subjects_screened: 1805,
+    subjects_enrolled: 1188,
+    enrollment_vs_plan: 0.762516046213,
+    screen_failure_rate: 0.334453781513,
+    screen_failures: 597,
+    early_termination_rate: 0.0858585858586,
     site_activation_cycle_time: 154,
-    // #2880: every site has activated by the data cut; two have not yet
+    // #2880: every site has activated by the data cut; one has not yet
     // enrolled a subject.
     sites_selected: 120,
     sites_contracted: 120,
     sites_irb_approved: 120,
     sites_initiated: 120,
     sites_activated: 120,
-    sites_with_first_subject_in: 118,
+    sites_with_first_subject_in: 119,
     selection_to_contract_days: 38,
     contract_to_irb_approval_days: 26,
     irb_approval_to_initiation_days: 20,
-    initiation_to_activation_days: 3.5,
-    activation_to_first_subject_in_days: 48,
+    initiation_to_activation_days: 3,
+    activation_to_first_subject_in_days: 47,
     data_entry_lag_median: 2,
     data_entry_lag_p90: 9,
-    data_entry_lag_mean: 3.4852393617,
-    missed_visit_rate: 0.0194124498512,
-    out_of_window_visit_rate: 0.0314108486208,
-    query_rate_per_100_visits: 47.2218556157,
-    open_query_count: 36,
-    query_aging_mean: 2.91666666667,
+    data_entry_lag_mean: 3.48682610458,
+    missed_visit_rate: 0.0181962025316,
+    out_of_window_visit_rate: 0.0307547676605,
+    query_rate_per_100_visits: 46.1993016385,
+    open_query_count: 33,
+    query_aging_mean: 2.42424242424,
     query_resolution_time_median: 5,
     // #3218: DEMO-301's adverse events stay in its Study Data Pipeline run,
     // so its entered visits count toward the rate with no events.
-    adverse_event_count: 2084,
-    adverse_event_rate_per_10_visits: 2.77127659574,
+    adverse_event_count: 2038,
+    adverse_event_rate_per_10_visits: 2.75368193487,
     adverse_event_report_time_median: 12,
-    serious_adverse_event_report_time_median: 11,
+    serious_adverse_event_report_time_median: 14,
     // The age bands (#2759) add up to the open queries: no unresolved query
     // on the seed is older than 30 days at the data cut.
-    open_queries_aged_0_7_days: 33,
-    open_queries_aged_8_30_days: 3,
+    open_queries_aged_0_7_days: 32,
+    open_queries_aged_8_30_days: 1,
     open_queries_aged_31_60_days: 0,
     open_queries_aged_over_60_days: 0,
-    sdv_completion: 0.854189433022,
+    sdv_completion: 0.854499131735,
     monitoring_reports_overdue: 2,
     monitoring_visits_overdue: 5,
     monitoring_report_cycle_time_median: 14,
-    important_deviation_rate: 13.9250814332,
-    non_important_deviation_rate: 13.1107491857,
-    subjects_with_important_deviation: 0.130293159609,
-    // Every deviation (#2759): the 171 important and 161 not important that
+    important_deviation_rate: 13.468013468,
+    non_important_deviation_rate: 13.2154882155,
+    subjects_with_important_deviation: 0.124579124579,
+    // Every deviation (#2759): the 160 important and 157 not important that
     // the two deviation rates count per 100 enrolled subjects.
-    protocol_deviation_count: 332,
-    // #2881: only DEV-402 sends events to a committee; 28 of its 39 had
+    protocol_deviation_count: 317,
+    // #2881: only DEV-402 sends events to a committee; 32 of its 43 had
     // been adjudicated by the data cut, and 11 still wait.
-    cec_events_reported: 39,
-    cec_events_adjudicated: 28,
+    cec_events_reported: 43,
+    cec_events_adjudicated: 32,
     cec_adjudication_backlog: 11,
-    cec_adjudication_time_median: 27.5,
+    cec_adjudication_time_median: 27,
     // Study start-up (#2911): every study has reached both milestones.
     protocol_final_to_fpi_days: {
-      "DEMO-101": 90,
-      "DEMO-201": 90,
-      "DEMO-202": 132,
+      "DEMO-101": 91,
+      "DEMO-201": 91,
+      "DEMO-202": 133,
       "DEMO-203": 147,
       "DEMO-301": 93,
       "DEMO-302": 185,
@@ -139,20 +144,20 @@ const GOLDEN_VALUES: Readonly<Record<string, number | Record<string, number>>> =
       "DEV-402": 86,
     },
     fpi_to_lpi_days: {
-      "DEMO-101": 128,
-      "DEMO-201": 457,
-      "DEMO-202": 527,
-      "DEMO-203": 442,
+      "DEMO-101": 127,
+      "DEMO-201": 456,
+      "DEMO-202": 526,
+      "DEMO-203": 424,
       "DEMO-301": 176,
       "DEV-401": 201,
     },
     lplv_to_dbl_days: { "DEMO-101": 75, "DEMO-301": 46, "DEV-401": 43 },
-    budget_burn_vs_plan: 1.03733677578,
-    cost_per_enrolled_subject: 37871.6620521,
+    budget_burn_vs_plan: 1.03857366866,
+    cost_per_enrolled_subject: 39193.479798,
     // #2912: forecast at completion. Only DEMO-302 is forecast to overrun:
     // its CRO, the over-budget vendor the generator plants, runs about 30%
     // over budget and is forecast to stay there for the quarters to come.
-    actual_spend: 46506401,
+    actual_spend: 46561854,
     budget_at_completion: {
       "DEMO-101": 1225000,
       "DEMO-201": 8900000,
@@ -171,7 +176,7 @@ const GOLDEN_VALUES: Readonly<Record<string, number | Record<string, number>>> =
       "DEMO-203": 8569157,
       "DEMO-301": 2122720,
       "DEMO-302": 34588681,
-      "DEV-401": 1912580,
+      "DEV-401": 1973578,
       "DEV-402": 9383684,
     },
     variance_at_completion: {
@@ -181,10 +186,10 @@ const GOLDEN_VALUES: Readonly<Record<string, number | Record<string, number>>> =
       "DEMO-203": -310843,
       "DEMO-301": -82280,
       "DEMO-302": 4628681,
-      "DEV-401": -191170,
+      "DEV-401": -130172,
       "DEV-402": -311316,
     },
-    forecast_vs_budget_at_completion: 1.04255591188,
+    forecast_vs_budget_at_completion: 1.04346468518,
   };
 
 describe("the metric registry", () => {

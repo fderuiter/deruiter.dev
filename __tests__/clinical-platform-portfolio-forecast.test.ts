@@ -60,8 +60,8 @@ describe("the dashboard's enrollment forecasts (#2913)", () => {
 
     expect(open.forecast.plannedLastSubjectIn > warehouse.asOf).toBe(true);
     expect(open.planPassed).toBe(false);
-    expect(open.probabilityText).toBe("0.2%");
-    expect(open.runsByPlan).toBe(4);
+    expect(open.probabilityText).toBe("0%");
+    expect(open.runsByPlan).toBe(0);
     expect(open.runsByPlan / open.forecast.runs).toBe(
       open.forecast.probabilityByPlan
     );

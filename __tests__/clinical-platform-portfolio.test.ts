@@ -4,6 +4,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_PORTFOLIO_SEED,
+  SITE_HOLIDAYS,
   STUDY_DATA_PRODUCT_ID,
   checkRegulatoryWording,
   generatePortfolio,
@@ -60,9 +61,20 @@ import { expectWithinTimingBudget } from "./helpers/timing-budget";
  * activate earlier. The site draws no longer consume the study's stream, so
  * DEMO-301's queries (220 to 239) and deviations (50 to 53) move with it.
  * No other study's records change.
+ *
+ * #2958: ordinary sites screen, enroll and see subjects on weekdays only,
+ * outside the fictional holidays in `SITE_HOLIDAYS`, and a scheduled visit
+ * moves to the nearest open day on the same side of its window. The
+ * planted data-integrity site keeps every visit on its planned day.
+ * Moving a day draws nothing, but the moved dates change which visits fall
+ * before the data cut, so each simulated study's stream diverges after its
+ * first moved visit. DEMO-101, DEMO-201 and DEMO-202 keep their counts with
+ * new dates; DEMO-203, DEMO-302 and DEV-402, still running at the cut, also
+ * change counts. DEMO-301's records, read from the Study Data Pipeline, do
+ * not change.
  */
 const GOLDEN_SHA256 =
-  "4636edbaeacd1060a8eebc1dbedf74b40e3bb9c4edecbf2aa58c014b3ff12851";
+  "cfd502dfe1afd7eff54a86a62a27707f784bc2fc3679f5f22a1bb53994e02719";
 
 /** The fictional controlled list screen failure reasons come from (#2879). */
 const SCREEN_FAILURE_REASONS: readonly string[] = [
@@ -114,14 +126,14 @@ const GOLDEN_SUMMARY = {
   "DEMO-203": {
     status: "follow-up",
     sites: 10,
-    screened: 145,
+    screened: 142,
     enrolled: 90,
-    visits: 636,
-    queries: 378,
-    deviations: 18,
-    kits: 435,
-    adverseEvents: 196,
-    vitalSigns: 2444,
+    visits: 641,
+    queries: 377,
+    deviations: 23,
+    kits: 441,
+    adverseEvents: 200,
+    vitalSigns: 2460,
   },
   "DEMO-301": {
     status: "closed",
@@ -139,13 +151,13 @@ const GOLDEN_SUMMARY = {
     status: "enrolling",
     sites: 36,
     screened: 514,
-    enrolled: 350,
-    visits: 2014,
-    queries: 994,
-    deviations: 93,
-    kits: 1119,
-    adverseEvents: 580,
-    vitalSigns: 7812,
+    enrolled: 337,
+    visits: 1934,
+    queries: 952,
+    deviations: 73,
+    kits: 1073,
+    adverseEvents: 556,
+    vitalSigns: 7556,
   },
   "DEV-401": {
     status: "closed",
@@ -163,13 +175,13 @@ const GOLDEN_SUMMARY = {
     status: "enrolling",
     sites: 32,
     screened: 460,
-    enrolled: 279,
-    visits: 1455,
-    queries: 717,
+    enrolled: 252,
+    visits: 1387,
+    queries: 622,
     deviations: 63,
     kits: 0,
-    adverseEvents: 381,
-    vitalSigns: 5632,
+    adverseEvents: 355,
+    vitalSigns: 5396,
   },
 };
 
@@ -819,6 +831,83 @@ describe("generatePortfolio: planted signals", () => {
       }
     }
   });
+});
+
+describe("generatePortfolio: site calendar (#2958)", () => {
+  /** Why an ordinary site could not have seen a subject on a date, if it could not. */
+  const closedBecause = (iso: string): string | null => {
+    const weekday = new Date(`${iso}T00:00:00Z`).getUTCDay();
+    if (weekday === 0 || weekday === 6) return "weekend";
+    return SITE_HOLIDAYS.includes(iso.slice(5)) ? "holiday" : null;
+  };
+
+  /**
+   * Every date a site saw a subject at an ordinary site of a simulated
+   * study, with the reason the site was closed. DEMO-301 is left out: its
+   * dates are the Study Data Pipeline's, which `/study-data` shows too.
+   */
+  const closedDays = (p: typeof portfolio) => {
+    const simulated = new Set(
+      p.studies.filter((s) => s.scheduleSource === "blueprint").map((s) => s.id)
+    );
+    const integrity = new Set(
+      p.signals.filter((s) => s.kind === "data-integrity").map((s) => s.siteId)
+    );
+    const ordinary = (studyId: string, siteId: string) =>
+      simulated.has(studyId) && !integrity.has(siteId);
+    const days = [
+      ...p.feeds.edc.visits
+        .filter((v) => v.visitDate !== null && ordinary(v.studyId, v.siteId))
+        .map((v) => [v.visitId, v.visitDate!] as const),
+      ...p.feeds.edc.subjects
+        .filter((s) => ordinary(s.studyId, s.siteId))
+        .flatMap((s) => [
+          [`${s.subjectId} screened`, s.screenedOn] as const,
+          ...(s.enrolledOn === null
+            ? []
+            : [[`${s.subjectId} enrolled`, s.enrolledOn] as const]),
+        ]),
+    ];
+    return days.flatMap(([what, iso]) => {
+      const reason = closedBecause(iso);
+      return reason === null ? [] : [`${what} on ${iso} (${reason})`];
+    });
+  };
+
+  it("lists five fictional holidays, none next to another", () => {
+    expect(SITE_HOLIDAYS).toHaveLength(5);
+    const days = SITE_HOLIDAYS.map((md) => Date.parse(`2026-${md}T00:00:00Z`));
+    for (let i = 1; i < days.length; i += 1) {
+      expect(days[i] - days[i - 1]).toBeGreaterThan(86_400_000);
+    }
+  });
+
+  it("sees no subject at an ordinary site on a weekend or a holiday", () => {
+    expect(closedDays(portfolio)).toEqual([]);
+  });
+
+  it("keeps every scheduled visit at the planted site on its planned day, weekends included", () => {
+    const site = portfolio.signals.find((s) => s.kind === "data-integrity")!;
+    const visits = portfolio.feeds.edc.visits.filter(
+      (v) => v.siteId === site.siteId && v.visitDate !== null
+    );
+    expect(visits.length).toBeGreaterThan(0);
+    expect(visits.every((v) => v.dayOffset === 0)).toBe(true);
+    // Two days in seven are a weekend, so a site that ignores the calendar
+    // sees subjects on some of them.
+    expect(
+      visits.filter((v) => closedBecause(v.visitDate!) === "weekend").length
+    ).toBeGreaterThan(0);
+  });
+
+  it("holds on other seeds too", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 0xffffffff }), (seed) => {
+        expect(closedDays(portfolioFor(seed))).toEqual([]);
+      }),
+      { numRuns: 4, seed: 2958 }
+    );
+  }, 60_000);
 });
 
 describe("generatePortfolio: properties over seeds", () => {

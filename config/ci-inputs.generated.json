@@ -4,6 +4,7 @@
     "entrypoint": "scripts/study-data-core.ts",
     "transitiveModules": [
       "lib/arcade/utils.ts",
+      "lib/client-env.ts",
       "lib/clinical-standards/bom.ts",
       "lib/clinical-standards/codelists.ts",
       "lib/clinical-standards/index.ts",
@@ -106,7 +107,6 @@
       "lib/crf/types.ts",
       "lib/domain.ts",
       "lib/download.ts",
-      "lib/env.ts",
       "lib/error-sanitization.ts",
       "lib/game-utils.ts",
       "lib/logger.ts",
@@ -217,11 +217,11 @@
     "workflowPaths": [
       ".github/workflows/study-data-core.yml",
       "lib/arcade/utils.ts",
+      "lib/client-env.ts",
       "lib/clinical-standards/**",
       "lib/crf/**",
       "lib/domain.ts",
       "lib/download.ts",
-      "lib/env.ts",
       "lib/error-sanitization.ts",
       "lib/game-utils.ts",
       "lib/logger.ts",
@@ -235,7 +235,7 @@
       "scripts/requirements.txt",
       "scripts/study-data-core*"
     ],
-    "scopePattern": "^(\\.github/workflows/study-data-core\\.yml$|lib/arcade/utils\\.ts$|lib/clinical-standards/|lib/crf/|lib/domain\\.ts$|lib/download\\.ts$|lib/env\\.ts$|lib/error-sanitization\\.ts$|lib/game-utils\\.ts$|lib/logger\\.ts$|lib/privacy\\.ts$|lib/randomization/|lib/safe-storage\\.ts$|lib/search-utils\\.ts$|lib/study-data/|lib/utils\\.ts$|lib/utils/|scripts/requirements\\.txt$|scripts/study-data-core)"
+    "scopePattern": "^(\\.github/workflows/study-data-core\\.yml$|lib/arcade/utils\\.ts$|lib/client-env\\.ts$|lib/clinical-standards/|lib/crf/|lib/domain\\.ts$|lib/download\\.ts$|lib/error-sanitization\\.ts$|lib/game-utils\\.ts$|lib/logger\\.ts$|lib/privacy\\.ts$|lib/randomization/|lib/safe-storage\\.ts$|lib/search-utils\\.ts$|lib/study-data/|lib/utils\\.ts$|lib/utils/|scripts/requirements\\.txt$|scripts/study-data-core)"
   },
   "securityAudit": {
     "entrypoints": [
@@ -350,6 +350,7 @@
       "lib/case-studies/template/stakeholders.ts",
       "lib/case-studies/template/standards.ts",
       "lib/case-studies/types.ts",
+      "lib/client-env.ts",
       "lib/clinical-journey.ts",
       "lib/clinical-standards/bom.ts",
       "lib/clinical-standards/codelists.ts",

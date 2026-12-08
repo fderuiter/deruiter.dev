@@ -201,7 +201,11 @@ export function checkRawEnvironmentAccess(root: string): {
           continue;
         scanDir(fullPath);
       } else if (entry.isFile() && /\.(ts|tsx|js|jsx)$/.test(entry.name)) {
-        if (relPath === "lib/env.ts" || relPath.startsWith("app/generated/"))
+        if (
+          relPath === "lib/env.ts" ||
+          relPath === "lib/client-env.ts" ||
+          relPath.startsWith("app/generated/")
+        )
           continue;
 
         const content = fs.readFileSync(fullPath, "utf-8");

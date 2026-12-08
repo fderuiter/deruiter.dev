@@ -15,7 +15,7 @@ an external repository or private document.
 
 - **`Implemented`**: Code and automated tests exist in this repository and
   passed verification on the recorded commit.
-- **`Deferred`**: Owned by a downstream leaf ticket (`#3999`â€“`#4016`) not yet
+- **`Deferred`**: Owned by a downstream leaf ticket (`#3999`–`#4016`) not yet
   implemented on `main`.
 - **`Unsupported`**: Capability explicitly disabled or unqualified because the
   required runtime or verification environment is not executed (for example,
@@ -52,19 +52,19 @@ No AGPL source code, runtime modules, or test fixtures from
 | `RND-WORKS-006` | Complex UI preset | `#4006` | `Implemented` | `__tests__/randomization-presets.test.ts`, `__tests__/randomization-workspace.test.tsx` | Pass (`vitest`, `#4006`, 2026-11-24) |
 | `RND-WORKS-007` | Preset replacement contract | `#4006` | `Implemented` | `__tests__/randomization-presets.test.ts`, `__tests__/randomization-workspace.test.tsx` | Pass (`vitest`, `#4006`, 2026-11-24) |
 | `RND-WORKS-008` | Exploration mode | `#4006` | `Implemented` | `__tests__/randomization-run-panel.test.tsx`, `__tests__/randomization-workspace.test.tsx` | Pass (`vitest`, `#4006`, 2026-11-24) |
-| `RND-WORKS-009` | Explicit artifact lifecycle | `#4003` | `Deferred` | Contract types in `lib/randomization/types.ts` (`#3998`); persistence pending `#4003` | Not yet executed |
+| `RND-WORKS-009` | Explicit artifact lifecycle | `#4003` | `Implemented` | `__tests__/study-workspace-randomization.test.ts` (a plan carries an explicit `state` field; a plan named Draft resolves like any other), `__tests__/randomization-workspace.test.tsx` (an exploration becomes a study plan only after the acknowledgment), `__tests__/randomization-simulation-panel.test.tsx` (QA runs on its own, separate from schedule artifacts) | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
 | `RND-WORKS-010` | Host study linkage | `#4015` | `Implemented` | `__tests__/study-data-randomization-integration.test.ts`, `__tests__/study-data-pipeline-session.test.ts`, `__tests__/study-data-allocation-plan-field.test.tsx` (the run manifest names the plan's study, version, design and workspace revision; /study-data allocates with a ready Study Studio plan) | Pass (`vitest`, `#4015`, 2026-11-30) |
-| `RND-DESIG-001` | Method choice | `#4006` | `Deferred` | Discriminated union in `lib/randomization/types.ts` (`#3998`); UI pending `#4006` | Not yet executed |
-| `RND-DESIG-002` | Treatment arm editor | `#4006` | `Deferred` | Pending `#4006` | Not yet executed |
-| `RND-DESIG-003` | Arm data validation | `#4006` | `Deferred` | Ratio and arm validation in `lib/randomization/index.ts` (`#3998`); UI pending `#4006` | Not yet executed |
-| `RND-DESIG-004` | Reduced allocation ratios | `#4006` | `Deferred` | `reduceAllocationRatios` in `lib/randomization/index.ts` (`#3998`); UI pending `#4006` | Not yet executed |
-| `RND-DESIG-005` | Sites editor | `#4006` | `Deferred` | Pending `#4006` | Not yet executed |
-| `RND-DESIG-006` | Site identity validation | `#4006` | `Deferred` | Site validation in `lib/randomization/index.ts` (`#3998`); UI pending `#4006` | Not yet executed |
-| `RND-DESIG-007` | Recruitment weights | `#4006` | `Deferred` | `SiteSpec.recruitmentWeight` contract in `lib/randomization/types.ts` (`#3998`); UI pending `#4006` | Not yet executed |
-| `RND-DESIG-008` | Persist recruitment weights | `#4006` | `Deferred` | Pending `#4003` / `#4006` / `#4015` | Not yet executed |
-| `RND-DESIG-009` | Factor editor | `#4006` | `Deferred` | Pending `#4006` | Not yet executed |
-| `RND-DESIG-010` | Factor reordering | `#4006` | `Deferred` | Ordered factor arrays in `lib/randomization/types.ts` (`#3998`); UI pending `#4006` | Not yet executed |
-| `RND-DESIG-011` | Factor and level validation | `#4006` | `Deferred` | Factor/level validation in `lib/randomization/index.ts` (`#3998`); UI pending `#4006` | Not yet executed |
+| `RND-DESIG-001` | Method choice | `#4006` | `Implemented` | `__tests__/randomization-workspace.test.tsx` (choosing Permuted blocks or Minimization shows only that method's controls), `__tests__/randomization-contracts.test.ts` and `__tests__/randomization-minimization.test.ts` (unknown methods and disallowed combinations are refused) | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
+| `RND-DESIG-002` | Treatment arm editor | `#4006` | `Implemented` | `__tests__/randomization-workspace.test.tsx` (add and remove arms, at least two kept, new arm IDs never reused) | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
+| `RND-DESIG-003` | Arm data validation | `#4006` | `Implemented` | `__tests__/randomization-contracts.test.ts` (duplicate arm IDs and codes, blank labels, zero, negative, NaN and fractional ratios are refused), `__tests__/randomization-workspace.test.tsx` (a zero ratio shows its field in Review) | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
+| `RND-DESIG-004` | Reduced allocation ratios | `#4006` | `Implemented` | `__tests__/randomization-contracts.test.ts`, `__tests__/randomization-blocks.test.ts` (2:2 reduces so sizes 2 and 4 are legal), `__tests__/randomization-workspace.test.tsx` (2:4 shows as 1:2) | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
+| `RND-DESIG-005` | Sites editor | `#4006` | `Implemented` | `__tests__/randomization-workspace.test.tsx` (add, move and remove sites; each weight stays with its site) | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
+| `RND-DESIG-006` | Site identity validation | `#4006` | `Implemented` | `__tests__/randomization-contracts.test.ts` and `__tests__/randomization-workspace.test.tsx` (empty and duplicate site IDs and codes are refused before a run; site order is kept and moving a site is an explicit edit) | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
+| `RND-DESIG-007` | Recruitment weights | `#4006` | `Implemented` | `__tests__/randomization-minimization.test.ts` (a zero-weight site is never sampled; all-zero weights are refused), `__tests__/randomization-code-parity.test.ts` (a 2.5-weight site regenerates the same rows), `__tests__/randomization-workspace.test.tsx` (a negative weight shows its field in Review) | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
+| `RND-DESIG-008` | Persist recruitment weights | `#4006` | `Implemented` | `__tests__/randomization-verification.test.ts` (an artifact missing a site weight is rejected), `__tests__/randomization-code-parity.test.ts` and the CI parity run (a 2.5-weight site regenerates the same rows in Python and R), `__tests__/randomization-export-data.test.ts` | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
+| `RND-DESIG-009` | Factor editor | `#4006` | `Implemented` | `__tests__/randomization-workspace.test.tsx` (stratum intersections recount after each factor and level change) | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
+| `RND-DESIG-010` | Factor reordering | `#4006` | `Implemented` | `__tests__/randomization-workspace.test.tsx` (the move buttons reorder factors with their levels and work by pointer or keyboard; the plan digest preserves array order, so reordering changes the digest that results and the QA report are checked against). There is no drag handle, so the buttons are the one reordering method | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
+| `RND-DESIG-011` | Factor and level validation | `#4006` | `Implemented` | `__tests__/randomization-contracts.test.ts` (duplicate factor IDs and codes, blank and duplicate level codes, and intersection products over the resource limit are refused), `__tests__/randomization-workspace.test.tsx` (the same findings show their fields in Review) | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
 | `RND-DESIG-012` | Custom seed | `#3999` | `Implemented` | `__tests__/randomization-primitives.test.ts` | Pass (`vitest`, `#3999`, 2026-11-19) |
 | `RND-DESIG-013` | Generated seed | `#3999` | `Implemented` | `__tests__/randomization-primitives.test.ts` | Pass (`vitest`, `#3999`, 2026-11-19) |
 | `RND-DESIG-014` | Subject ID mask editor | `#3999` | `Implemented` | `__tests__/randomization-primitives.test.ts` | Pass (`vitest`, `#3999`, 2026-11-19) |
@@ -149,21 +149,21 @@ No AGPL source code, runtime modules, or test fixtures from
 | `RND-RESUL-009` | Balance interpretation | `#4008` | `Implemented` | `__tests__/randomization-results.test.tsx` | Pass (`vitest`, `#4008`, 2026-11-24) |
 | `RND-RESUL-010` | Audit hash display | `#4008` | `Implemented` | `__tests__/randomization-results.test.tsx` | Pass (`vitest`, `#4008`, 2026-11-24) |
 | `RND-RESUL-011` | Row action placeholders | `#4008` | `Implemented` | `__tests__/randomization-results.test.tsx` | Pass (`vitest`, `#4008`, 2026-11-24) |
-| `RND-DISCL-001` | Persona choices | `#4005` | `Deferred` | Pending `#4005` | Not yet executed |
-| `RND-DISCL-002` | Organization segment choices | `#4005` | `Deferred` | Pending `#4005` | Not yet executed |
-| `RND-DISCL-003` | Treatment masking | `#4005` | `Deferred` | Pending `#4005` | Not yet executed |
-| `RND-DISCL-004` | Host authorization boundary | `#4005` | `Deferred` | Pending `#4005` | Not yet executed |
-| `RND-DISCL-005` | Inference-safe export policy | `#4005` | `Deferred` | Pending `#4005` | Not yet executed |
-| `RND-DISCL-006` | Simulation export restrictions | `#4005` | `Deferred` | Pending `#4005` | Not yet executed |
-| `RND-EXPOR-001` | CSV allocation export | `#4010` | `Deferred` | Pending `#4010` | Not yet executed |
-| `RND-EXPOR-002` | Excel allocation export | `#4011` | `Deferred` | Pending `#4011` | Not yet executed |
-| `RND-EXPOR-003` | PDF report | `#4011` | `Deferred` | Pending `#4011` | Not yet executed |
-| `RND-EXPOR-004` | Accessible PDF verification | `#4011` | `Deferred` | Pending `#4011` | Not yet executed |
-| `RND-EXPOR-005` | JSON result export | `#4010` | `Deferred` | Pending `#4010` | Not yet executed |
-| `RND-EXPOR-006` | CRO validation manifest | `#4010` | `Deferred` | Pending `#4010` | Not yet executed |
-| `RND-EXPOR-007` | Methodology narrative | `#4010` | `Deferred` | Pending `#4010` | Not yet executed |
-| `RND-EXPOR-008` | Filename safety | `#4010` | `Deferred` | Pending `#4010` | Not yet executed |
-| `RND-EXPOR-009` | Uniform artifact provenance | `#4010` | `Deferred` | Pending `#4010` | Not yet executed |
+| `RND-DISCL-001` | Persona choices | `#4005` | `Implemented` | `__tests__/randomization-disclosure.test.tsx` (three personas, Sponsor trial manager default) | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
+| `RND-DISCL-002` | Organization segment choices | `#4005` | `Implemented` | `__tests__/randomization-disclosure.test.tsx` (segment change recomputes masking, toggle and export actions) | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
+| `RND-DISCL-003` | Treatment masking | `#4005` | `Implemented` | `__tests__/randomization-disclosure.test.tsx` (one masked marker; Biostatistician bypass; Academic unmask; Sponsor and CRO masked) | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
+| `RND-DISCL-004` | Host authorization boundary | `#4005` | `Implemented` | `__tests__/randomization-disclosure.test.tsx` (no profile reports protected access; masked exports carry no seed, config, code or full JSON) | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
+| `RND-DISCL-005` | Inference-safe export policy | `#4005` | `Implemented` | `__tests__/randomization-disclosure.test.tsx`, `__tests__/randomization-export-data.test.ts` (masked exports leave reconstruction inputs out) | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
+| `RND-DISCL-006` | Simulation export restrictions | `#4005` | `Implemented` | `__tests__/randomization-disclosure.test.tsx` (one lifecycle rule for every export while in exploration) | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
+| `RND-EXPOR-001` | CSV allocation export | `#4010` | `Implemented` | `__tests__/randomization-export-data.test.ts` (documented columns, formula-leading characters, quoting) | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
+| `RND-EXPOR-002` | Excel allocation export | `#4011` | `Implemented` | `__tests__/randomization-export-documents.test.ts` (two sheets, text IDs, frozen and filtered header, audit sheet) | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
+| `RND-EXPOR-003` | PDF report | `#4011` | `Implemented` | `__tests__/randomization-export-documents.test.ts` (A4 report, footer on every page, empty and masked schedules) | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
+| `RND-EXPOR-004` | Accessible PDF verification | `#4011` | `Unsupported` | `__tests__/randomization-export-documents.test.ts` checks reading order only. No PDF accessibility checker or manual tag review has been run, so the report is not claimed accessible | Not applicable |
+| `RND-EXPOR-005` | JSON result export | `#4010` | `Implemented` | `__tests__/randomization-export-data.test.ts`, `__tests__/randomization-verification.test.ts` (artifact JSON reimports and regenerates the same rows) | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
+| `RND-EXPOR-006` | CRO validation manifest | `#4010` | `Implemented` | `__tests__/randomization-export-data.test.ts` (every export names the same digests, request and versions) | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
+| `RND-EXPOR-007` | Methodology narrative | `#4010` | `Implemented` | `__tests__/randomization-export-data.test.ts` (narrative describes the rules the plan uses and makes no validation claims) | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
+| `RND-EXPOR-008` | Filename safety | `#4010` | `Implemented` | `__tests__/randomization-export-data.test.ts` (bounded file names, no paths or control characters) | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
+| `RND-EXPOR-009` | Uniform artifact provenance | `#4010` | `Implemented` | `__tests__/randomization-export-data.test.ts` (shared provenance across exports) | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
 | `RND-CODE-001` | Four languages | `#4012` | `Implemented` | `__tests__/randomization-code-static.test.ts`, `__tests__/randomization-code-packages.test.ts` | Pass (`vitest`, `#4012`, 2026-11-29) |
 | `RND-CODE-002` | Static literal mode | `#4012` | `Implemented` | `__tests__/randomization-code-static.test.ts`, `__tests__/randomization-code-packages.test.ts` | Pass (`vitest`, `#4012`, 2026-11-29) |
 | `RND-CODE-003` | Dynamic block mode | `#4013` | `Implemented` | `__tests__/randomization-code-dynamic.test.ts`, `__tests__/randomization-code-parity.test.ts` | Pass (`vitest` with Python 3.13 and R 4.3.3, `#4013`, 2026-11-29); Python and R only |
@@ -181,20 +181,20 @@ No AGPL source code, runtime modules, or test fixtures from
 | `RND-VERIF-003` | Hash validation | `#4009` | `Implemented` | `__tests__/randomization-verification.test.ts`, `__tests__/randomization-verification-panel.test.tsx` | Pass (`vitest`, `#4009`, 2026-11-24) |
 | `RND-VERIF-004` | Complete field comparison | `#4009` | `Implemented` | `__tests__/randomization-verification.test.ts`, `__tests__/randomization-verification-panel.test.tsx` | Pass (`vitest`, `#4009`, 2026-11-24) |
 | `RND-VERIF-005` | Bounded safe imports | `#4009` | `Implemented` | `__tests__/randomization-verification.test.ts`, `__tests__/randomization-verification-panel.test.tsx` | Pass (`vitest`, `#4009`, 2026-11-24) |
-| `RND-PERSI-001` | Draft autosave | `#4003` | `Deferred` | Pending `#4003` | Not yet executed |
-| `RND-PERSI-002` | Versioned migration | `#4003` | `Deferred` | Pending `#4003` | Not yet executed |
-| `RND-PERSI-003` | Recovery export | `#4003` | `Deferred` | Pending `#4003` | Not yet executed |
-| `RND-PERSI-004` | Non-destructive save lifecycle | `#4003` | `Deferred` | Pending `#4003` | Not yet executed |
-| `RND-PERSI-005` | Host persistence adapter | `#4003` | `Deferred` | Pending `#4003` | Not yet executed |
-| `RND-EXPER-001` | Responsive presentation | `#4006` | `Deferred` | Pending `#4006` | Not yet executed |
-| `RND-EXPER-002` | Theme and density | `#4006` | `Deferred` | Pending `#4006` | Not yet executed |
-| `RND-EXPER-003` | Keyboard and announcements | `#4006` | `Deferred` | Pending `#4006` | Not yet executed |
+| `RND-PERSI-001` | Draft autosave | `#4003` | `Implemented` | `__tests__/study-workspace-randomization-storage.test.ts` (saves after 750 ms idle, flushes when hidden or unmounted) | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
+| `RND-PERSI-002` | Versioned migration | `#4003` | `Implemented` | `__tests__/study-workspace-randomization-storage.test.ts` (migrates bare and version 1 workspaces; isolates unsupported versions) | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
+| `RND-PERSI-003` | Recovery export | `#4003` | `Implemented` | `__tests__/study-workspace-randomization-storage.test.ts` (bad JSON quarantined with its original bytes; dismissal). The download button in `components/study-workspace/StudyDesignGrid.tsx` (`QuarantineNotice`) has no UI test | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
+| `RND-PERSI-004` | Non-destructive save lifecycle | `#4003` | `Implemented` | `__tests__/study-workspace-randomization-storage.test.ts` (keeps saving edits after a save; keeps the in-memory workspace when storage is full) | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
+| `RND-PERSI-005` | Host persistence adapter | `#4003` | `Implemented` | `__tests__/study-workspace-randomization-storage.test.ts`, `__tests__/study-workspace-repository.test.ts` (writer conflict reported, overwrite only when forced) | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
+| `RND-EXPER-001` | Responsive presentation | `#4006` | `Implemented` | `__tests__/e2e/randomization-workspace.spec.ts` (full journey at 375px and 1440px) | Pass (`playwright`, `#4016`, 2026-12-07) |
+| `RND-EXPER-002` | Theme and density | `#4006` | `Unsupported` | None. Study Studio uses the host's dark studio theme; there are no Light, System, Comfortable or Compact preferences | Not applicable |
+| `RND-EXPER-003` | Keyboard and announcements | `#4006` | `Implemented` | `__tests__/randomization-workspace.test.tsx` (no axe violations on any stage), `__tests__/randomization-run-panel.test.tsx` (no axe violations with results), `__tests__/e2e/randomization-workspace.spec.ts` (keyboard tab moves). Factors reorder with labelled buttons. A keyboard-only run of the whole journey is not scripted | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
 | `RND-EXPER-004` | Rendering scalability | `#4008` | `Implemented` | `__tests__/randomization-results.test.tsx` | Pass (`vitest`, `#4008`, 2026-11-24) |
 | `RND-PLATF-001` | Local design computation | `#4004` | `Implemented` | `__tests__/randomization-client.test.ts` (generation runs in the browser with no network call) | Pass (`vitest`, `#4004`, 2026-11-22) |
-| `RND-PLATF-002` | Host privacy policy | `#4005` | `Deferred` | Pending `#4005` | Not yet executed |
+| `RND-PLATF-002` | Host privacy policy | `#4005` | `Implemented` | `__tests__/randomization-privacy.test.ts` (no network call or URL change; error reports carry codes only), `__tests__/randomization-client.test.ts`, `__tests__/e2e/randomization-workspace.spec.ts` (no request carries the seed) | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
 | `RND-PLATF-003` | Offline assets | `#4016` | `Implemented` | Host service worker (`app/sw.ts`): `__tests__/serwist-offline.test.tsx` (offline document fallback, a missing old chunk fails instead of receiving HTML, a clinical studio draft survives an upgrade and offline reload), `__tests__/service-worker-precache-revision.test.ts`. Study Studio is cached at runtime after a successful visit, not precached; offline use is limited to what that visit cached | Pass (`vitest`, modelled service worker, `#4016`, 2026-12-08) |
 | `RND-PLATF-004` | Update notification | `#4016` | `Unsupported` | None. By decision on 2026-12-07 the host keeps silent updates: the service worker activates a new version (`skipWaiting`, `clientsClaim`) but never reloads an open page, so unsaved work and a running simulation are not discarded. There is no update-available notice or dismiss control | Not applicable |
-| `RND-PLATF-005` | Host shell ownership | `#4006` | `Deferred` | Pending `#4006` | Not yet executed |
+| `RND-PLATF-005` | Host shell ownership | `#4006` | `Implemented` | `__tests__/e2e/randomization-workspace.spec.ts` (runs as a view of `/study-studio`), `__tests__/serwist-offline.test.tsx` (only the host service worker) | Pass (`vitest`, `#4016` reconciliation, 2026-12-08) |
 | `RND-QUALI-001` | Traceable acceptance | `#3998` | `Implemented` | `__tests__/randomization-contracts.test.ts` (155-ID register assertion) | Pass (`vitest`, `#3998`, 2026-11-19) |
 | `RND-QUALI-002` | Meaningful golden vectors | `#4000` | `Implemented` | `__tests__/randomization-blocks.test.ts` (block vector), `__tests__/randomization-minimization.test.ts` (hand-calculated minimization cohort) | Pass (`vitest`, `#4000` and `#4002`, 2026-11-22) |
 | `RND-QUALI-003` | Cross-browser consistency | `#4016` | `Implemented` | `__tests__/e2e/randomization-cross-engine.spec.ts` (the default plan with a fixed seed must give one pinned content digest in the Chromium, Mobile Chrome, Mobile Safari and Tablet Safari projects; Firefox has no project and is not covered) | Pass (`playwright`, Chromium and Mobile Chrome locally, `#4016`, 2026-12-08); WebKit runs in the CI Device Coverage Gate |

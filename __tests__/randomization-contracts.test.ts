@@ -365,6 +365,62 @@ describe("randomization versioned contracts and compatibility policy", () => {
     );
   });
 
+  it("rejects blank and duplicate arm, site, factor and level codes and blank arm labels (RND-DESIG-003, RND-DESIG-006, RND-DESIG-011)", () => {
+    const broken = validateRandomizationPlan({
+      ...baseStudyFields,
+      method: "BLOCK",
+      algorithmId: MT19937_BLOCK_ALGORITHM_ID,
+      arms: [
+        { id: "arm-1", code: "A", label: "Active", allocationRatio: 1 },
+        { id: "arm-2", code: "A", label: " ", allocationRatio: 1 },
+      ],
+      sites: [
+        { id: "site-1", code: "S01", label: "One", recruitmentWeight: 1 },
+        { id: "site-2", code: "S01", label: "Two", recruitmentWeight: 1 },
+        { id: "site-3", code: "", label: "Three", recruitmentWeight: 1 },
+      ],
+      factors: [
+        {
+          id: "f-1",
+          code: "AGE",
+          label: "Age",
+          levels: [
+            { id: "l-1", code: "LT65", label: "Under 65" },
+            { id: "l-2", code: "LT65", label: "65 and over" },
+          ],
+        },
+        {
+          id: "f-2",
+          code: "AGE",
+          label: "Region",
+          levels: [{ id: "l-3", code: " ", label: "North" }],
+        },
+      ],
+      caps: {
+        strategy: "manual",
+        capScope: "study-wide",
+        intersectionCaps: [],
+      },
+      blockSettings: {
+        trackingScope: "global",
+        allowPartialFinalBlock: true,
+        defaultRule: { mode: "random-pool", sizes: [2] },
+      },
+    });
+    expect(broken.ok).toBe(false);
+    expect(broken.findings.map((f) => [f.code, f.fieldPath])).toEqual(
+      expect.arrayContaining([
+        ["DUPLICATE_IDENTIFIER", "arms[1].code"],
+        ["EMPTY_IDENTIFIER", "arms[1].label"],
+        ["DUPLICATE_IDENTIFIER", "sites[1].code"],
+        ["EMPTY_IDENTIFIER", "sites[2].code"],
+        ["DUPLICATE_IDENTIFIER", "factors[0].levels[1].code"],
+        ["DUPLICATE_IDENTIFIER", "factors[1].code"],
+        ["EMPTY_IDENTIFIER", "factors[1].levels[0].code"],
+      ])
+    );
+  });
+
   it("rejects non-object plans, missing provenance, invalid block sizes, and non-finite preflight metrics", () => {
     const nonObject = validateRandomizationPlan("not-an-object");
     expect(nonObject.ok).toBe(false);

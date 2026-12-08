@@ -152,6 +152,191 @@ describe("randomization work area", () => {
     ).toBeTruthy();
   });
 
+  it("adds and removes arms but always keeps two, with unique new IDs (RND-DESIG-002)", async () => {
+    await opened();
+    fireEvent.click(stageButton("Arms and method"));
+    const removeButtons = () =>
+      inArea()
+        .getAllByRole("button", { name: /^Remove / })
+        .filter(
+          (b) => !/site|factor|level/i.test(b.getAttribute("aria-label") ?? "")
+        );
+    expect(
+      removeButtons().every((b) => (b as HTMLButtonElement).disabled)
+    ).toBe(true);
+    fireEvent.click(inArea().getByRole("button", { name: "Add an arm" }));
+    fireEvent.click(inArea().getByRole("button", { name: "Add an arm" }));
+    expect(inArea().getByText("Reduced ratio 1:1:1:1")).toBeTruthy();
+    expect(inArea().getByLabelText("Arm 3 ratio")).toBeTruthy();
+    expect(inArea().getByLabelText("Arm 4 ratio")).toBeTruthy();
+    fireEvent.click(inArea().getByRole("button", { name: "Remove Arm 3" }));
+    expect(inArea().getByText("Reduced ratio 1:1:1")).toBeTruthy();
+    expect(inArea().queryByLabelText("Arm 3 ratio")).toBeNull();
+    // A new arm never reuses a remaining arm's identity.
+    fireEvent.click(inArea().getByRole("button", { name: "Add an arm" }));
+    expect(inArea().getAllByLabelText(/ ratio$/)).toHaveLength(4);
+    expect(inArea().getByLabelText("Arm 5 ratio")).toBeTruthy();
+    fireEvent.click(inArea().getByRole("button", { name: "Remove Arm 4" }));
+    fireEvent.click(inArea().getByRole("button", { name: "Remove Arm 5" }));
+    expect(inArea().getAllByLabelText(/ ratio$/)).toHaveLength(2);
+    expect(
+      removeButtons().every((b) => (b as HTMLButtonElement).disabled)
+    ).toBe(true);
+  });
+
+  it("keeps site weights with their sites as sites are added, moved and removed (RND-DESIG-005)", async () => {
+    await opened();
+    fireEvent.click(stageButton("Sites and factors"));
+    fireEvent.click(inArea().getByRole("button", { name: "Add a site" }));
+    expect(
+      (inArea().getByLabelText("Site 3 code") as HTMLInputElement).value
+    ).toBe("S3");
+    commit("Site 1 label", "First");
+    const weights = () =>
+      inArea()
+        .getAllByLabelText("Weight")
+        .map((input) => (input as HTMLInputElement).value);
+    fireEvent.change(inArea().getAllByLabelText("Weight")[0], {
+      target: { value: "3" },
+    });
+    fireEvent.blur(inArea().getAllByLabelText("Weight")[0]);
+    expect(weights()).toEqual(["3", "1", "1"]);
+    fireEvent.click(
+      inArea().getAllByRole("button", { name: /^Move site .+ down$/ })[0]
+    );
+    expect(
+      (inArea().getByLabelText("Site 2 label") as HTMLInputElement).value
+    ).toBe("First");
+    expect(weights()).toEqual(["1", "3", "1"]);
+    fireEvent.click(inArea().getByRole("button", { name: "Remove site S3" }));
+    expect(weights()).toEqual(["1", "3"]);
+    expect(inArea().queryByLabelText("Site 3 code")).toBeNull();
+  });
+
+  it("recounts stratum intersections after each factor and level change (RND-DESIG-009)", async () => {
+    await opened();
+    fireEvent.click(stageButton("Sites and factors"));
+    const count = () =>
+      Number(
+        inArea()
+          .getByText(/stratum intersections?$/)
+          .textContent?.split(" ")[0]
+      );
+    const before = count();
+    fireEvent.click(inArea().getByRole("button", { name: "Add a factor" }));
+    const withFactor = count();
+    fireEvent.click(inArea().getByRole("button", { name: /^Add a level to / }));
+    const withLevel = count();
+    expect(withLevel).toBeGreaterThan(withFactor);
+    expect(withFactor).toBeGreaterThanOrEqual(before);
+    fireEvent.click(inArea().getByRole("button", { name: /^Remove factor / }));
+    expect(count()).toBe(before);
+  });
+
+  it("offers the two methods and shows only the chosen method's controls (RND-DESIG-001)", async () => {
+    await opened();
+    fireEvent.click(stageButton("Arms and method"));
+    expect(
+      (
+        inArea().getByRole("radio", {
+          name: "Permuted blocks",
+        }) as HTMLInputElement
+      ).checked
+    ).toBe(true);
+    fireEvent.click(stageButton("Mechanics"));
+    expect(
+      inArea().getByLabelText("Block sizes, separated by commas")
+    ).toBeTruthy();
+    expect(inArea().queryByLabelText("Virtual cohort size")).toBeNull();
+    fireEvent.click(stageButton("Arms and method"));
+    fireEvent.click(inArea().getByRole("radio", { name: "Minimization" }));
+    fireEvent.click(stageButton("Mechanics"));
+    expect(inArea().getByLabelText("Virtual cohort size")).toBeTruthy();
+    expect(
+      inArea().queryByLabelText("Block sizes, separated by commas")
+    ).toBeNull();
+    fireEvent.click(stageButton("Review"));
+    expect(inArea().getByText("MINIMIZATION")).toBeTruthy();
+  });
+
+  it("reduces ratios by their divisor and rejects a zero ratio with its field (RND-DESIG-003, RND-DESIG-004)", async () => {
+    await opened();
+    fireEvent.click(stageButton("Arms and method"));
+    commit("Treatment ratio", "2");
+    commit("Control ratio", "4");
+    expect(inArea().getByText("Reduced ratio 1:2")).toBeTruthy();
+    commit("Treatment ratio", "0");
+    expect(inArea().getByText(/^Ratios need fixing/)).toBeTruthy();
+    fireEvent.click(stageButton("Review"));
+    expect(inArea().getByText("(arms[0].allocationRatio)")).toBeTruthy();
+  });
+
+  it("refuses a repeated or blank site code and a negative weight before a run (RND-DESIG-006, RND-DESIG-007)", async () => {
+    await opened();
+    fireEvent.click(stageButton("Sites and factors"));
+    commit("Site 2 code", "A");
+    fireEvent.click(inArea().getByRole("button", { name: "Add a site" }));
+    commit("Site 3 code", " ");
+    fireEvent.change(inArea().getAllByLabelText("Weight")[0], {
+      target: { value: "-1" },
+    });
+    fireEvent.blur(inArea().getAllByLabelText("Weight")[0]);
+    fireEvent.click(stageButton("Review"));
+    expect(inArea().getByText(/^Not ready/)).toBeTruthy();
+    expect(inArea().getByText("(sites[1].code)")).toBeTruthy();
+    expect(inArea().getByText("(sites[2].code)")).toBeTruthy();
+    expect(inArea().getByText("(sites[0].recruitmentWeight)")).toBeTruthy();
+  });
+
+  it("reorders factors with the move buttons and keeps their levels (RND-DESIG-010)", async () => {
+    await opened();
+    fireEvent.click(stageButton("Sites and factors"));
+    fireEvent.click(inArea().getByRole("button", { name: "Add a factor" }));
+    fireEvent.click(inArea().getByRole("button", { name: "Add a factor" }));
+    commit("Factor 1 name", "Age");
+    commit("Factor 2 name", "Region");
+    commit("Region level 1 label", "North");
+    const names = () =>
+      [1, 2].map(
+        (n) =>
+          (inArea().getByLabelText(`Factor ${n} name`) as HTMLInputElement)
+            .value
+      );
+    expect(
+      (
+        inArea().getByRole("button", {
+          name: "Move factor Age up",
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(true);
+    fireEvent.click(
+      inArea().getByRole("button", { name: "Move factor Region up" })
+    );
+    expect(names()).toEqual(["Region", "Age"]);
+    expect(
+      (inArea().getByLabelText("Region level 1 label") as HTMLInputElement)
+        .value
+    ).toBe("North");
+    fireEvent.click(
+      inArea().getByRole("button", { name: "Move factor Region down" })
+    );
+    expect(names()).toEqual(["Age", "Region"]);
+  });
+
+  it("refuses repeated factor codes and repeated or blank level codes (RND-DESIG-011)", async () => {
+    await opened();
+    fireEvent.click(stageButton("Sites and factors"));
+    fireEvent.click(inArea().getByRole("button", { name: "Add a factor" }));
+    fireEvent.click(inArea().getByRole("button", { name: "Add a factor" }));
+    commit("Factor 2 code", "F1");
+    commit("Factor 1 level 2 code", "L1");
+    commit("Factor 2 level 1 code", " ");
+    fireEvent.click(stageButton("Review"));
+    expect(inArea().getByText("(factors[1].code)")).toBeTruthy();
+    expect(inArea().getByText("(factors[0].levels[1].code)")).toBeTruthy();
+    expect(inArea().getByText("(factors[1].levels[0].code)")).toBeTruthy();
+  });
+
   it("has no axe violations on each stage", async () => {
     const { container } = await opened();
     for (const title of [

@@ -1,11 +1,12 @@
 /**
  * Case Studies Public Barrel & Fallback Registry
  *
- * Governed by ADR 0012, ADR 0016, and issue #3488.
+ * Governed by ADR 0012, ADR 0016, ADR 0075, and issue #3488.
  */
 
 export * from "./types";
 export { compileCaseStudy } from "./compiler";
+export { CASE_STUDY_TEMPLATE } from "./template";
 
 // Re-exported CLI sandbox command and playback definitions
 export {

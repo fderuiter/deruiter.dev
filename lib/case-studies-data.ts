@@ -22,4 +22,8 @@ export {
   type CaseStudyData,
   type CaseStudyPlayback,
   type CaseStudyPlaybackStep,
+  type CaseStudySectionContent,
+  type CaseStudySectionId,
+  type CaseStudySections,
+  type CaseStudyTemplateSection,
 } from "./case-studies";

@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted
+Accepted. Section 1 (the mandatory 5-section editorial structure) is superseded by
+[ADR 0075](0075-seven-section-case-study-template.md) on 2026-12-08.
 
 ## Context
 
@@ -17,7 +18,7 @@ The portfolio showcases complex engineering projects ranging from compiler runti
 
 We instituted the **High-Assurance Systems Case Study Editorial & Multi-Platform Linkage Standard**:
 
-1. **Mandatory 5-Section Editorial Structure**: Every case study adheres to a strict high-density engineering narrative:
+1. **Mandatory 5-Section Editorial Structure** (superseded by [ADR 0075](0075-seven-section-case-study-template.md)): Every case study adheres to a strict high-density engineering narrative:
    - **Section 1: Executive Summary & Problem Solved** (Core value proposition, operational friction, key quantitative metrics and performance benchmarks).
    - **Section 2: Deep Dive Architecture & Design Patterns** (Module boundaries, state machines, worker thread isolation, decoupled factories).
    - **Section 3: System Design & Runtime Data Flow** (Mermaid.js architectural topology diagram).

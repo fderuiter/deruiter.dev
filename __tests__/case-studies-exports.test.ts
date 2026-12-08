@@ -30,6 +30,7 @@ describe("lib/case-studies-data export contract snapshot (#3488)", () => {
     expect(Object.keys(caseStudiesBarrel).sort()).toEqual([
       "CARDIAC_RISK_COMMANDS_OBJ",
       "CARDIAC_RISK_PLAYBACK_OBJ",
+      "CASE_STUDY_TEMPLATE",
       "CRF_XL_COMMANDS_OBJ",
       "CRF_XL_PLAYBACK_OBJ",
       "DUCKDEPLOY_COMMANDS_OBJ",

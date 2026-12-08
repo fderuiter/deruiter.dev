@@ -975,6 +975,24 @@ export const STATIC_NAVS: readonly StaticNavEntry[] = [
     ],
   },
   {
+    id: "nav-platform-architecture",
+    title: "Platform architecture views",
+    subtitle: "Conceptual, logical and physical views of one platform.",
+    category: "navigation",
+    url: "/platform/architecture",
+    icon: { name: "IconCpu", className: "h-4 w-4 text-amber-400" },
+    badge: "Diagram",
+    status: "Interactive",
+    description:
+      "Switch the Clinical Data Platform between conceptual, logical and physical views drawn from one data source, with optional UML and BPMN tags.",
+    techStack: ["Next.js 16", "TypeScript", "Mermaid", "UML", "BPMN"],
+    highlights: [
+      "Three views, one node list",
+      "Only provisioned resources in the physical view",
+      "Text summary under every diagram",
+    ],
+  },
+  {
     id: "nav-platform-strategy",
     title: "Vendor scoring (Platform Strategy)",
     subtitle: "Fictional vendor scoring and five-year investment decisions.",

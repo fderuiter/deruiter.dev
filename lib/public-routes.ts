@@ -48,6 +48,11 @@ export const PUBLIC_ROUTE_REGISTRY = [
   { path: "/study-data", name: "Study Data Pipeline", category: "tool" },
   { path: "/study-studio", name: "Clinical Study Studio", category: "tool" },
   {
+    path: "/platform/architecture",
+    name: "Platform Architecture Views",
+    category: "tool",
+  },
+  {
     path: "/platform/strategy",
     name: "Platform Strategy Toolkit",
     category: "tool",

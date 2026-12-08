@@ -91,6 +91,7 @@ const EXPECTED_ROWS = [
   "nav-photos | Behind the Code · Visual Archive",
   "action-toggle-dyslexia | Toggle Dyslexia Mode (OpenDyslexic)",
   "case-study-designing-for-my-brother | Designing for My Brother: Accessible Typography",
+  "nav-platform-architecture | Platform architecture views",
   "nav-platform-strategy | Vendor scoring (Platform Strategy)",
   "nav-platform-operations | Clinical Operations Dashboards",
   "nav-platform-portfolio | Clinical Portfolio Dashboard",

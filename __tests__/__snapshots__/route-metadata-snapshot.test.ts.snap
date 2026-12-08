@@ -48,6 +48,12 @@ exports[`route metadata and sitemap baseline snapshots (#3493) > keeps app/sitem
     "changeFrequency": "weekly",
     "lastModified": 2026-08-14T00:00:00.000Z,
     "priority": 0.9,
+    "url": "http://localhost:3000/platform/architecture",
+  },
+  {
+    "changeFrequency": "weekly",
+    "lastModified": 2026-08-14T00:00:00.000Z,
+    "priority": 0.9,
     "url": "http://localhost:3000/platform/strategy",
   },
   {
@@ -869,6 +875,21 @@ exports[`route metadata and sitemap baseline snapshots (#3493) > keeps every ROU
     "locale": "en-US",
     "path": "/platform",
     "title": "Clinical Data Platform Architecture",
+  },
+  "platformArchitecture": {
+    "description": "The synthetic Clinical Data Platform as conceptual, logical and physical architecture views drawn from one data source, with optional UML and BPMN tags.",
+    "inLanguage": "en-US",
+    "isAccessibleForFree": true,
+    "keywords": [
+      "Clinical Data Platform",
+      "Architecture Views",
+      "Logical Architecture",
+      "UML",
+      "BPMN",
+    ],
+    "locale": "en-US",
+    "path": "/platform/architecture",
+    "title": "Clinical Platform Architecture Views",
   },
   "platformExplore": {
     "description": "Pick a governed clinical metric, group and filter it only the ways its semantic layer allows, and see its chart, data table, definition and generated SQL.",

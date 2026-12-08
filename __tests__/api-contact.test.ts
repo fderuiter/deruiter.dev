@@ -98,6 +98,14 @@ describe("API: /api/contact Route Handler", () => {
     expect(limitedRes.status).toBe(429);
     const data = await limitedRes.json();
     expect(data.error).toContain("Too many contact submission attempts");
+
+    // Rotating User-Agent from the same IP must remain rate limited
+    for (let i = 1; i <= 3; i++) {
+      const rotatedRes = await POST(
+        createRequest(validBody, { "user-agent": `rate-limit-probe-${i}` })
+      );
+      expect(rotatedRes.status).toBe(429);
+    }
   });
 
   it("should silently absorb honeypot submissions without dispatching email", async () => {

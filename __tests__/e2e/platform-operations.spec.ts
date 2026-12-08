@@ -200,7 +200,8 @@ test("the risk tab flags the planted site and drills into it (#2631)", async ({
   const csm = page.locator('section[aria-labelledby="risk-csm"]');
   await expect(
     csm.getByRole("listitem").filter({ hasText: "DEMO-302-BR-118 · " })
-  ).toHaveCount(6);
+  ).toHaveCount(7);
+  // Seven flags since its weekend and holiday visits joined them (#3429).
   // The planted site's central monitoring flag, under the header row. Its
   // adverse event rate (#3218) is no longer red on this seed (#2958).
   // DEMO-302-US-101 has 6 scheduled visits, too few for the KRI profile, so

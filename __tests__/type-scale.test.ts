@@ -34,7 +34,8 @@ const PAGE_TITLES: Array<[string, keyof typeof SCALE]> = [
   ["components/stack/StackOverviewView.tsx", "type-display"],
   ["app/blog/[slug]/page.tsx", "type-title"],
   ["app/case-studies/[slug]/page.tsx", "type-title"],
-  ["app/error.tsx", "type-heading"],
+  ["components/ErrorBoundaryCard.tsx", "type-heading"],
+  ["app/global-error.tsx", "type-heading"],
 ];
 
 describe("named type scale (#2311)", () => {

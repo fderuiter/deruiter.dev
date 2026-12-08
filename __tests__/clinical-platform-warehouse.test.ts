@@ -83,9 +83,13 @@ import {
  * keeps the Study Data Pipeline's dates. Every row count that moved is a
  * simulated study's: visits 7727 to 7584, queries 3578 to 3440, deviations
  * 332 to 317, CEC events 39 to 43, adverse events 2084 to 2038.
+ *
+ * #3429: `gold.dim_date` gained `is_public_holiday` (25 of 1,827 days).
+ * With that column left out the hash is the previous golden, 6f60a9b4, so
+ * no other value moved.
  */
 const GOLDEN_SHA256 =
-  "6f60a9b4906e3d75fb6e86ceac33f3f338110dcd40b3204cb71ee9352cc882dc";
+  "2b1a6d41d95d12eeca96c90cf8bb51bd6e853a4d518dcf13c57ec27c16f56757";
 
 /** Rows per table for the default seed: the readable half of the golden. */
 const GOLDEN_ROW_COUNTS = {

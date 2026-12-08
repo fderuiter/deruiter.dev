@@ -212,6 +212,19 @@ export const CSM_TESTS: readonly CsmTestDefinition[] = [
     reads: ["gold.fct_visit.day_offset", "gold.fct_visit.planned_visit_id"],
   },
   {
+    id: "csm-closed-day-visits",
+    name: "Visits on weekends and public holidays",
+    question:
+      "Does the site record more of its visits on weekends and public holidays, when sites are closed, than its peers do?",
+    method:
+      "Upper tail of a binomial count: the site's dated visits on a Saturday, Sunday or public holiday against the peers' pooled share of such visits, with half a visit added to the peers' count and one to their total so a share of zero still gives a rate to test against.",
+    reads: [
+      "gold.fct_visit.visit_date_key",
+      "gold.dim_date.iso_day_of_week",
+      "gold.dim_date.is_public_holiday",
+    ],
+  },
+  {
     id: "csm-entry-hour",
     name: "Unusual hours of data entry",
     question:

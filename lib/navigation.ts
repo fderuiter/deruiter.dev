@@ -204,6 +204,14 @@ const PLATFORM_TOOL_ITEMS: NavItem[] = [
     tone: "amber",
   },
   {
+    id: "platform-architecture",
+    title: "Architecture views",
+    subtitle: "Conceptual, logical and physical views of the platform",
+    href: "/platform/architecture",
+    icon: "cpu",
+    tone: "amber",
+  },
+  {
     id: "platform-strategy",
     title: "Vendor scoring (Platform Strategy)",
     subtitle: "Fictional vendor scoring and investment decisions",

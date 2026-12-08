@@ -275,10 +275,14 @@ export const PRODUCT_REGISTRATIONS: Readonly<
     "Conformed dimensions",
     OPERATIONS
   ),
-  "gold.dim_date": gold("Date dimension", "Conformed dimensions", {
-    owner: "Data Platform Lead",
-    steward: "Platform Data Steward",
-  }),
+  "gold.dim_date": {
+    ...gold("Date dimension", "Conformed dimensions", {
+      owner: "Data Platform Lead",
+      steward: "Platform Data Steward",
+    }),
+    // 1.1.0 (#3429): whether the day is a public holiday.
+    version: "1.1.0",
+  },
   "gold.dim_vendor": gold(
     "Vendor dimension",
     "Conformed dimensions",

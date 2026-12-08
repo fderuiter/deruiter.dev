@@ -1695,17 +1695,18 @@ EXEC sys.sp_addextendedproperty
 GO
 
 CREATE TABLE [gold].[dim_date] (
-  [date_key]        INT NOT NULL,
-  [calendar_date]   DATE NOT NULL,
-  [year_number]     INT NOT NULL,
-  [quarter_number]  INT NOT NULL,
-  [month_number]    INT NOT NULL,
-  [month_name]      NVARCHAR(9) NOT NULL,
-  [day_of_month]    INT NOT NULL,
-  [iso_day_of_week] INT NOT NULL,
-  [year_month]      NVARCHAR(7) NOT NULL,
-  [year_quarter]    NVARCHAR(7) NOT NULL,
-  [is_month_end]    BIT NOT NULL,
+  [date_key]          INT NOT NULL,
+  [calendar_date]     DATE NOT NULL,
+  [year_number]       INT NOT NULL,
+  [quarter_number]    INT NOT NULL,
+  [month_number]      INT NOT NULL,
+  [month_name]        NVARCHAR(9) NOT NULL,
+  [day_of_month]      INT NOT NULL,
+  [iso_day_of_week]   INT NOT NULL,
+  [year_month]        NVARCHAR(7) NOT NULL,
+  [year_quarter]      NVARCHAR(7) NOT NULL,
+  [is_month_end]      BIT NOT NULL,
+  [is_public_holiday] BIT NOT NULL,
   CONSTRAINT [pk_dim_date] PRIMARY KEY ([date_key]),
   CONSTRAINT [uq_dim_date_1] UNIQUE ([calendar_date])
 );
@@ -1768,6 +1769,11 @@ EXEC sys.sp_addextendedproperty
   @level0type = N'SCHEMA', @level0name = N'gold',
   @level1type = N'TABLE', @level1name = N'dim_date',
   @level2type = N'COLUMN', @level2name = N'is_month_end';
+EXEC sys.sp_addextendedproperty
+  @name = N'MS_Description', @value = N'Whether the day is one of the portfolio''s fictional public holidays, when ordinary sites are closed.',
+  @level0type = N'SCHEMA', @level0name = N'gold',
+  @level1type = N'TABLE', @level1name = N'dim_date',
+  @level2type = N'COLUMN', @level2name = N'is_public_holiday';
 GO
 
 CREATE TABLE [gold].[dim_vendor] (

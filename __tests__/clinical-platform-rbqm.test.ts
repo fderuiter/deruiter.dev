@@ -277,6 +277,9 @@ describe("central statistical monitoring (#2631)", () => {
     // Queries and visit dates are separate data: neither test reads the other's.
     expect(tests).toContain("csm-query-under-reporting");
     expect(tests).toContain("csm-exact-day-visits");
+    // It holds visits on weekends and public holidays, when its peers'
+    // clinics are closed (#3429).
+    expect(tests).toContain("csm-closed-day-visits");
     // It enters every visit at 17:00 UTC; its peers spread over the day.
     expect(tests).toContain("csm-entry-hour");
     // It reports a tenth of its peers' adverse events (#2956). On this seed
@@ -377,6 +380,19 @@ describe("central statistical monitoring (#2631)", () => {
     );
   });
 
+  it("flags only the planted site for visits on weekends and public holidays (#3429)", () => {
+    const closed = [...runs.values()]
+      .flatMap((run) => run.results)
+      .filter((r) => r.testId === "csm-closed-day-visits");
+    expect(closed.length).toBeGreaterThan(0);
+    expect(closed.filter((r) => r.flagged).map((r) => r.siteId)).toEqual([
+      integritySite,
+    ]);
+    const own = closed.find((r) => r.siteId === integritySite)!;
+    expect(own.statistic).toBeGreaterThan(0);
+    expect(own.detail).toMatch(/visits on a weekend or public holiday/);
+  });
+
   it("flags no site without a planted signal at the configured false discovery rate", () => {
     const flagged = [...runs.values()]
       .flatMap((run) => run.results)
@@ -399,6 +415,7 @@ describe("central statistical monitoring (#2631)", () => {
           "csm-query-under-reporting",
           "csm-ae-under-reporting",
           "csm-exact-day-visits",
+          "csm-closed-day-visits",
           "csm-entry-hour",
           "csm-vs-digit-preference",
           "csm-vs-low-variability",

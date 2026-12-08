@@ -208,8 +208,14 @@ export default function PlatformPage() {
           {SYNTHETIC_DATA_NOTICE}
         </p>
         <p className="mt-2 break-words text-sm leading-relaxed text-slate-300">
-          {REGULATORY_WORDING} No AWS resources are deployed for this
-          demonstration.
+          {REGULATORY_WORDING} No visitor request reaches AWS; the{" "}
+          <IntentLink
+            className="text-amber-300 underline underline-offset-2"
+            href="/platform/architecture"
+          >
+            physical view
+          </IntentLink>{" "}
+          shows what is provisioned.
         </p>
       </aside>
     </PageLayout>

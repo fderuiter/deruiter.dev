@@ -3,7 +3,7 @@ apiVersion: v3.2.0
 kind: DataContract
 id: "clinical-platform/gold.dim_date"
 name: "Date dimension"
-version: "1.0.0"
+version: "1.1.0"
 status: active
 domain: "Conformed dimensions"
 tags:
@@ -94,6 +94,12 @@ schema:
         logicalType: boolean
         physicalType: BOOLEAN
         description: "Whether the day is the last of its month."
+        required: true
+        classification: public
+      - name: is_public_holiday
+        logicalType: boolean
+        physicalType: BOOLEAN
+        description: "Whether the day is one of the portfolio's fictional public holidays, when ordinary sites are closed."
         required: true
         classification: public
     quality:

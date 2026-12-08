@@ -626,17 +626,18 @@ COMMENT ON COLUMN "gold"."dim_country"."country_name" IS 'English short name.';
 COMMENT ON COLUMN "gold"."dim_country"."region" IS 'Operational region.';
 
 CREATE TABLE "gold"."dim_date" (
-  "date_key"        INTEGER NOT NULL,
-  "calendar_date"   DATE NOT NULL,
-  "year_number"     INTEGER NOT NULL,
-  "quarter_number"  INTEGER NOT NULL,
-  "month_number"    INTEGER NOT NULL,
-  "month_name"      VARCHAR(9) NOT NULL,
-  "day_of_month"    INTEGER NOT NULL,
-  "iso_day_of_week" INTEGER NOT NULL,
-  "year_month"      VARCHAR(7) NOT NULL,
-  "year_quarter"    VARCHAR(7) NOT NULL,
-  "is_month_end"    BOOLEAN NOT NULL,
+  "date_key"          INTEGER NOT NULL,
+  "calendar_date"     DATE NOT NULL,
+  "year_number"       INTEGER NOT NULL,
+  "quarter_number"    INTEGER NOT NULL,
+  "month_number"      INTEGER NOT NULL,
+  "month_name"        VARCHAR(9) NOT NULL,
+  "day_of_month"      INTEGER NOT NULL,
+  "iso_day_of_week"   INTEGER NOT NULL,
+  "year_month"        VARCHAR(7) NOT NULL,
+  "year_quarter"      VARCHAR(7) NOT NULL,
+  "is_month_end"      BOOLEAN NOT NULL,
+  "is_public_holiday" BOOLEAN NOT NULL,
   CONSTRAINT "pk_dim_date" PRIMARY KEY ("date_key"),
   CONSTRAINT "uq_dim_date_1" UNIQUE ("calendar_date")
 );
@@ -652,6 +653,7 @@ COMMENT ON COLUMN "gold"."dim_date"."iso_day_of_week" IS 'ISO 8601 day of the we
 COMMENT ON COLUMN "gold"."dim_date"."year_month" IS 'Year and month, for example 2026-09.';
 COMMENT ON COLUMN "gold"."dim_date"."year_quarter" IS 'Year and quarter, for example 2026-Q3.';
 COMMENT ON COLUMN "gold"."dim_date"."is_month_end" IS 'Whether the day is the last of its month.';
+COMMENT ON COLUMN "gold"."dim_date"."is_public_holiday" IS 'Whether the day is one of the portfolio''s fictional public holidays, when ordinary sites are closed.';
 
 CREATE TABLE "gold"."dim_vendor" (
   "vendor_key"     INTEGER NOT NULL,

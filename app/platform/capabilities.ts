@@ -72,7 +72,14 @@ export const PLATFORM_CAPABILITIES: readonly PlatformCapability[] = [
     name: "Cloud architecture with IT & EA",
     summary:
       "An AWS reference design, deployment boundaries and cost decisions for an architecture review.",
-    evidence: [issue(2641, "Architecture plan"), issue(2642, "CDK plan")],
+    evidence: [
+      route("/platform/architecture", "Architecture views"),
+      {
+        label: "AWS decision",
+        href: "https://github.com/fderuiter/deruiter.dev/blob/main/adr/0070-always-free-aws-data-stores.md",
+        kind: "artifact",
+      },
+    ],
   },
   {
     id: "modernization",

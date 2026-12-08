@@ -122,6 +122,21 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     locale: "en-US",
     isAccessibleForFree: true,
   }),
+  platformArchitecture: paletteRouteConfig("/platform/architecture", {
+    title: "Clinical Platform Architecture Views",
+    description:
+      "The synthetic Clinical Data Platform as conceptual, logical and physical architecture views drawn from one data source, with optional UML and BPMN tags.",
+    keywords: [
+      "Clinical Data Platform",
+      "Architecture Views",
+      "Logical Architecture",
+      "UML",
+      "BPMN",
+    ],
+    inLanguage: "en-US",
+    locale: "en-US",
+    isAccessibleForFree: true,
+  }),
   platformStrategy: paletteRouteConfig("/platform/strategy", {
     title: "Clinical Platform Strategy Toolkit",
     description:

@@ -298,7 +298,8 @@ export function projectScenarioInputs(
 export function runScenario(
   scenario: TestScenario,
   form: CRFForm,
-  now?: Date
+  now?: Date,
+  precomputedFingerprint?: string
 ): { scenario: TestScenario; report: FormTestReport } {
   const report = runFormTest(
     form,
@@ -312,7 +313,7 @@ export function runScenario(
 
   const evidence: ScenarioRunEvidence = {
     ranAt: (now || new Date()).toISOString(),
-    formFingerprint: fingerprintForm(form),
+    formFingerprint: precomputedFingerprint ?? fingerprintForm(form),
     results,
     passed,
     failed: results.length - passed,
@@ -330,10 +331,14 @@ export function runScenario(
  */
 export function isEvidenceStale(
   scenario: TestScenario,
-  form: CRFForm
+  form: CRFForm,
+  precomputedFingerprint?: string
 ): boolean {
   if (!scenario.lastRun) return true;
-  return scenario.lastRun.formFingerprint !== fingerprintForm(form);
+  return (
+    scenario.lastRun.formFingerprint !==
+    (precomputedFingerprint ?? fingerprintForm(form))
+  );
 }
 
 /** A short sentence describing one expectation-versus-actual result. */
@@ -355,10 +360,11 @@ export type ScenarioStanding = "never_run" | "stale" | "passing" | "failing";
 
 export function getScenarioStanding(
   scenario: TestScenario,
-  form: CRFForm
+  form: CRFForm,
+  precomputedFingerprint?: string
 ): ScenarioStanding {
   if (!scenario.lastRun) return "never_run";
-  if (isEvidenceStale(scenario, form)) return "stale";
+  if (isEvidenceStale(scenario, form, precomputedFingerprint)) return "stale";
   return scenario.lastRun.failed === 0 ? "passing" : "failing";
 }
 
@@ -376,7 +382,9 @@ export function getScenariosForForm(
   study: StudyProtocol,
   formId: string
 ): TestScenario[] {
-  return listScenarios(study).filter((scenario) => scenario.formId === formId);
+  return (study.testScenarios || [])
+    .filter((scenario) => scenario.formId === formId)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
 /**
@@ -432,18 +440,34 @@ export function runScenariosForForm(
     );
   }
 
-  let nextStudy = study;
-  const summaries = getScenariosForForm(study, formId).map((scenario) => {
-    const { scenario: ran } = runScenario(scenario, form, now);
-    nextStudy = upsertScenario(nextStudy, ran);
+  const formScenarios = getScenariosForForm(study, formId);
+  if (formScenarios.length === 0) {
+    return { study, summaries: [] };
+  }
+
+  const formFingerprint = fingerprintForm(form);
+  const updatedScenarios: TestScenario[] = [];
+  const updatedIds = new Set<string>();
+  const summaries = formScenarios.map((scenario) => {
+    const { scenario: ran } = runScenario(scenario, form, now, formFingerprint);
+    updatedScenarios.push(ran);
+    updatedIds.add(ran.id);
     return {
       scenarioId: ran.id,
       name: ran.name,
-      standing: getScenarioStanding(ran, form),
+      standing: getScenarioStanding(ran, form, formFingerprint),
       passed: ran.lastRun?.passed ?? 0,
       failed: ran.lastRun?.failed ?? 0,
     };
   });
 
-  return { study: nextStudy, summaries };
+  const nextTestScenarios = (study.testScenarios || []).filter(
+    (candidate) => !updatedIds.has(candidate.id)
+  );
+  nextTestScenarios.push(...updatedScenarios);
+
+  return {
+    study: { ...study, testScenarios: nextTestScenarios },
+    summaries,
+  };
 }

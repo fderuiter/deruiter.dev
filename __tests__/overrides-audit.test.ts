@@ -8,11 +8,13 @@ import {
   documentedPins,
   listPins,
   main,
+  parseAuditReport,
   placements,
   removable,
   renderSummary,
   versionsOf,
   withoutPin,
+  type AuditShape,
   type PinResult,
 } from "../scripts/overrides-audit";
 
@@ -122,6 +124,151 @@ describe("comparing per installed copy", () => {
     expect(classifyPin([], [], placed, ["node_modules/qs@6.17.1"])).toBe(
       "no-new-advisory"
     );
+  });
+});
+
+describe("failing closed on npm audit errors", () => {
+  it("accepts exit 0 with empty vulnerabilities and exit 1 with populated vulnerabilities", () => {
+    const clean = parseAuditReport({
+      stdout: JSON.stringify({ vulnerabilities: {} }),
+      status: 0,
+    });
+    expect(advisories(clean)).toEqual([]);
+
+    const vulnerable = parseAuditReport({
+      stdout: JSON.stringify({
+        vulnerabilities: {
+          qs: {
+            via: [
+              {
+                name: "qs",
+                url: "https://github.com/advisories/GHSA-1234-5678-90ab",
+                severity: "high",
+              },
+            ],
+            nodes: ["node_modules/qs"],
+          },
+        },
+      }),
+      status: 1,
+    });
+    expect(advisories(vulnerable)).toEqual([
+      "GHSA-1234-5678-90ab high at node_modules/qs",
+    ]);
+  });
+
+  it("rejects registry error JSON with message or error.summary and no vulnerabilities", () => {
+    const withMessage = JSON.stringify({
+      message:
+        "request to https://registry.npmjs.org/-/npm/v1/security/audits/quick failed",
+      error: { summary: "", detail: "" },
+    });
+    expect(() => parseAuditReport({ stdout: withMessage, status: 1 })).toThrow(
+      /request to https:\/\/registry\.npmjs\.org/
+    );
+
+    const withSummary = JSON.stringify({
+      error: {
+        code: "EAUDITNOPJSON",
+        summary: "audit endpoint returned an error",
+        detail: "503 Service Unavailable",
+      },
+    });
+    expect(() => parseAuditReport({ stdout: withSummary, status: 1 })).toThrow(
+      /audit endpoint returned an error/
+    );
+  });
+
+  it("rejects invalid JSON and non-object JSON payloads", () => {
+    expect(() =>
+      parseAuditReport({
+        stdout: "",
+        stderr: "npm ERR! network error",
+        status: 1,
+      })
+    ).toThrow(/invalid JSON.*network error/i);
+
+    expect(() => parseAuditReport({ stdout: "{not-json", status: 1 })).toThrow(
+      /invalid JSON/i
+    );
+
+    for (const payload of ["null", "[]", '"ok"', "42"]) {
+      expect(() => parseAuditReport({ stdout: payload, status: 0 })).toThrow(
+        /non-object JSON payload/
+      );
+    }
+  });
+
+  it("rejects missing or non-object vulnerabilities", () => {
+    for (const payload of [
+      {},
+      { vulnerabilities: null },
+      { vulnerabilities: [] },
+      { vulnerabilities: "none" },
+    ]) {
+      expect(() =>
+        parseAuditReport({ stdout: JSON.stringify(payload), status: 0 })
+      ).toThrow(/missing valid vulnerabilities object/);
+    }
+  });
+
+  it("rejects signal-terminated runs, exit code 2, and exit code 1 with empty vulnerabilities", () => {
+    expect(() =>
+      parseAuditReport({
+        stdout: JSON.stringify({ vulnerabilities: {} }),
+        status: null,
+        signal: "SIGTERM",
+      })
+    ).toThrow(/SIGTERM/);
+
+    expect(() =>
+      parseAuditReport({
+        stdout: JSON.stringify({
+          vulnerabilities: { qs: { via: [], nodes: ["node_modules/qs"] } },
+        }),
+        status: 2,
+      })
+    ).toThrow(/status 2/);
+
+    expect(() =>
+      parseAuditReport({
+        stdout: JSON.stringify({ vulnerabilities: {} }),
+        status: 1,
+      })
+    ).toThrow(/exited 1 with empty vulnerabilities/);
+
+    expect(() =>
+      parseAuditReport({
+        stdout: JSON.stringify({ vulnerabilities: {} }),
+        status: null,
+      })
+    ).toThrow(/status null/);
+  });
+
+  it("throws from advisories() when given an error payload or invalid vulnerabilities", () => {
+    expect(() =>
+      advisories({
+        message: "registry unreachable",
+        error: { summary: "", detail: "" },
+      } as unknown as AuditShape)
+    ).toThrow(/registry unreachable/);
+
+    expect(() =>
+      advisories({
+        error: { summary: "audit failed" },
+        vulnerabilities: {},
+      } as unknown as AuditShape)
+    ).toThrow(/audit failed/);
+
+    expect(() => advisories({} as unknown as AuditShape)).toThrow(
+      /missing valid vulnerabilities object/
+    );
+    expect(() =>
+      advisories({ vulnerabilities: null } as unknown as AuditShape)
+    ).toThrow(/missing valid vulnerabilities object/);
+    expect(() =>
+      advisories({ vulnerabilities: [] } as unknown as AuditShape)
+    ).toThrow(/missing valid vulnerabilities object/);
   });
 });
 

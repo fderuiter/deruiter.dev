@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
 import React from "react";
 import {
   render,
@@ -15,6 +17,8 @@ import { Footer } from "@/components/Footer";
 import { Navbar } from "@/components/Navbar";
 import { FALLBACK_CASE_STUDIES } from "@/lib/case-studies-data";
 import { ROUTE_METADATA_CONFIGS } from "@/lib/seo-metadata";
+import { resolveThemeFonts } from "@/lib/layout-config";
+import { safeSetItem } from "@/lib/safe-storage";
 import {
   cssPropertyCache,
   fontConfigCache,
@@ -313,6 +317,191 @@ describe("Wave 2: Cognitive Accessibility & Dyslexia Typography (#738, #739, #74
       expect(playback.length).toBeGreaterThanOrEqual(3);
       expect(commands["typography inspect --target runtime"]).toBeDefined();
       expect(commands["typography test-dyslexia --enable"]).toBeDefined();
+    });
+  });
+
+  describe("Blocking inline <head> script StorageEnvelope unwrapping", () => {
+    function extractInlineFontScript(): string {
+      const layoutSource = fs.readFileSync(
+        path.join(process.cwd(), "app/layout.tsx"),
+        "utf8"
+      );
+      const match = layoutSource.match(
+        /dangerouslySetInnerHTML=\{\{\s*__html:\s*`([\s\S]*?portfolio-font-mode[\s\S]*?)`,\s*\}\}/
+      );
+      if (!match?.[1]) {
+        throw new Error(
+          "Could not locate inline portfolio-font-mode script in app/layout.tsx"
+        );
+      }
+      return match[1];
+    }
+
+    function runInlineHeadScript(): void {
+      const script = extractInlineFontScript();
+      const executor = new Function(script);
+      executor();
+    }
+
+    it("unwraps an active StorageEnvelope written via safeSetItem", () => {
+      safeSetItem("portfolio-font-mode", "opendyslexic");
+      document.documentElement.removeAttribute("data-font-mode");
+
+      runInlineHeadScript();
+
+      expect(document.documentElement.getAttribute("data-font-mode")).toBe(
+        "opendyslexic"
+      );
+    });
+
+    it("unwraps a StorageEnvelope with a future expiresAt timestamp", () => {
+      safeSetItem("portfolio-font-mode", "opendyslexic", {
+        expiresAt: Date.now() + 60_000,
+        isExpirable: true,
+      });
+      document.documentElement.removeAttribute("data-font-mode");
+
+      runInlineHeadScript();
+
+      expect(document.documentElement.getAttribute("data-font-mode")).toBe(
+        "opendyslexic"
+      );
+    });
+
+    it("unwraps a minimal envelope object { value: 'opendyslexic' }", () => {
+      localStorage.setItem(
+        "portfolio-font-mode",
+        JSON.stringify({ value: "opendyslexic" })
+      );
+
+      runInlineHeadScript();
+
+      expect(document.documentElement.getAttribute("data-font-mode")).toBe(
+        "opendyslexic"
+      );
+    });
+
+    it("preserves backwards compatibility for bare 'opendyslexic' and JSON string", () => {
+      localStorage.setItem("portfolio-font-mode", "opendyslexic");
+      runInlineHeadScript();
+      expect(document.documentElement.getAttribute("data-font-mode")).toBe(
+        "opendyslexic"
+      );
+
+      document.documentElement.removeAttribute("data-font-mode");
+      localStorage.setItem(
+        "portfolio-font-mode",
+        JSON.stringify("opendyslexic")
+      );
+      runInlineHeadScript();
+      expect(document.documentElement.getAttribute("data-font-mode")).toBe(
+        "opendyslexic"
+      );
+    });
+
+    it("rejects expired StorageEnvelopes and leaves data-font-mode unset", () => {
+      localStorage.setItem(
+        "portfolio-font-mode",
+        JSON.stringify({
+          value: "opendyslexic",
+          lastAccessedAt: Date.now() - 10_000,
+          expiresAt: Date.now() - 1_000,
+          isExpirable: true,
+        })
+      );
+
+      runInlineHeadScript();
+
+      expect(
+        document.documentElement.getAttribute("data-font-mode")
+      ).toBeNull();
+    });
+
+    it("leaves data-font-mode unset without throwing on corrupted JSON or default mode", () => {
+      localStorage.setItem("portfolio-font-mode", "{not-valid-json");
+      expect(() => runInlineHeadScript()).not.toThrow();
+      expect(
+        document.documentElement.getAttribute("data-font-mode")
+      ).toBeNull();
+
+      safeSetItem("portfolio-font-mode", "default");
+      runInlineHeadScript();
+      expect(
+        document.documentElement.getAttribute("data-font-mode")
+      ).toBeNull();
+    });
+
+    it("keeps openDyslexic configured with preload: false and avoids cookies()", () => {
+      const layoutSource = fs.readFileSync(
+        path.join(process.cwd(), "app/layout.tsx"),
+        "utf8"
+      );
+      expect(layoutSource).toMatch(/preload:\s*false/);
+      expect(layoutSource).not.toMatch(/\bcookies\s*\(/);
+    });
+  });
+
+  describe("Monospace token remapping and Pretext font resolution", () => {
+    it("overrides --font-mono in Dyslexia Mode and removes direct --font-geist-mono from .blog-prose", () => {
+      const globalsCss = fs.readFileSync(
+        path.join(process.cwd(), "app/globals.css"),
+        "utf8"
+      );
+      const dyslexiaBlock = globalsCss.match(
+        /\[data-font-mode="opendyslexic"\]\s*\{([\s\S]*?)\}/
+      );
+      expect(dyslexiaBlock?.[1]).toBeDefined();
+      expect(dyslexiaBlock?.[1]).toContain("--font-mono:");
+      expect(dyslexiaBlock?.[1]).toContain("var(--font-opendyslexic)");
+      expect(dyslexiaBlock?.[1]).toContain("ui-monospace");
+
+      const blogProseRules = globalsCss.slice(
+        globalsCss.indexOf(".blog-prose li::marker")
+      );
+      expect(blogProseRules).not.toContain("var(--font-geist-mono)");
+      expect(blogProseRules).toContain("font-family: var(--font-mono);");
+    });
+
+    it("picks up the overridden --font-mono in resolveThemeFonts after useFontPreference clears cssPropertyCache", () => {
+      const getComputedStyleSpy = vi
+        .spyOn(window, "getComputedStyle")
+        .mockImplementation(() => {
+          const isDyslexic =
+            document.documentElement.getAttribute("data-font-mode") ===
+            "opendyslexic";
+          return {
+            getPropertyValue: (prop: string) => {
+              if (prop === "--layout-gap") return "16px";
+              if (prop === "--font-atkinson") {
+                return isDyslexic
+                  ? '"OpenDyslexic", system-ui, sans-serif'
+                  : '"Atkinson Hyperlegible", system-ui, sans-serif';
+              }
+              if (prop === "--font-mono") {
+                return isDyslexic
+                  ? '"OpenDyslexic3", "OpenDyslexic", ui-monospace, monospace'
+                  : '"Geist Mono", ui-monospace, monospace';
+              }
+              return "";
+            },
+          } as unknown as CSSStyleDeclaration;
+        });
+
+      try {
+        const { result } = renderHook(() => useFontPreference());
+
+        const defaultFonts = resolveThemeFonts(16);
+        expect(defaultFonts.codeFont).toContain("Geist Mono");
+
+        act(() => {
+          result.current.setFontMode("opendyslexic");
+        });
+
+        const dyslexicFonts = resolveThemeFonts(16);
+        expect(dyslexicFonts.codeFont).toContain("OpenDyslexic");
+      } finally {
+        getComputedStyleSpy.mockRestore();
+      }
     });
   });
 });

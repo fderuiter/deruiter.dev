@@ -11,7 +11,7 @@ import { getBreadcrumbTrailSchema } from "@/lib/navigation";
 import { getBreadcrumbSchema } from "@/lib/seo";
 import { buildRouteMetadata, ROUTE_METADATA_CONFIGS } from "@/lib/seo-metadata";
 import { AiGovernanceWorkspace } from "./AiGovernanceWorkspace";
-import { loadAiGovernanceEvidence } from "./evidence";
+import { loadAiGovernanceEvidence, loadWorkedExample } from "./evidence";
 
 export const metadata: Metadata = buildRouteMetadata(
   ROUTE_METADATA_CONFIGS.clinicalAiGovernance
@@ -31,7 +31,10 @@ export default async function ClinicalAiGovernancePage() {
   const copy = AI_GOVERNANCE_PAGE_COPY;
   const template = COU_TEMPLATE;
   const rules = REVIEW_RULES;
-  const evidence = await loadAiGovernanceEvidence();
+  const [evidence, example] = await Promise.all([
+    loadAiGovernanceEvidence(),
+    loadWorkedExample(),
+  ]);
 
   return (
     <PageLayout className="overflow-x-hidden bg-[#0d0e11] text-[#f4f4f6]">
@@ -77,6 +80,14 @@ export default async function ClinicalAiGovernancePage() {
                 className={`${LINK} inline-flex min-h-11 items-center text-amber-300`}
               >
                 {rules.heading}
+              </a>
+            </li>
+            <li className="min-w-0">
+              <a
+                href="#worked-example"
+                className={`${LINK} inline-flex min-h-11 items-center text-amber-300`}
+              >
+                {example.heading}
               </a>
             </li>
             {copy.sections.map((section) => (
@@ -273,6 +284,67 @@ export default async function ClinicalAiGovernancePage() {
         <div className="mt-10">
           <AiVendorRubric />
         </div>
+      </section>
+
+      <section
+        aria-labelledby="worked-example"
+        className="section-isolate min-w-0 border-t border-white/[0.08] py-10 sm:py-14"
+      >
+        <h2
+          id="worked-example"
+          className="scroll-mt-24 text-2xl font-semibold tracking-[-0.02em] sm:text-3xl"
+        >
+          {example.heading}
+        </h2>
+        <p className="mt-3 max-w-3xl break-words text-slate-300">
+          {example.intro}
+        </p>
+        <p className="mt-4 max-w-3xl break-words font-mono text-sm text-amber-300">
+          {example.suggestionLine}
+        </p>
+        <ol className="mt-6 min-w-0 space-y-3">
+          {example.steps.map((step) => (
+            <li
+              key={step.step}
+              className="min-w-0 border-l-2 border-white/[0.08] pl-4 text-sm leading-relaxed text-slate-300"
+            >
+              <span className="font-mono text-xs text-amber-400">
+                Step {step.step}, {step.title}:
+              </span>{" "}
+              <span className="break-words">{step.entry}</span>
+            </li>
+          ))}
+        </ol>
+        <h3 className="mt-8 text-lg font-semibold tracking-[-0.02em]">
+          Evidence
+        </h3>
+        <ul className="mt-3 grid min-w-0 gap-4 md:grid-cols-2">
+          {example.evidence.map((line) => (
+            <li
+              key={line.id}
+              data-testid={`worked-evidence-${line.id}`}
+              className="min-w-0 border border-white/[0.08] bg-[#13151a] p-5 text-sm"
+            >
+              <p className="break-words font-semibold text-[#f4f4f6]">
+                {line.href ? (
+                  <a href={line.href} className={LINK}>
+                    {line.label}
+                  </a>
+                ) : (
+                  line.label
+                )}
+              </p>
+              <p className="mt-2 break-words leading-relaxed text-slate-300">
+                {line.detail}
+              </p>
+              {line.unpublishedNote ? (
+                <p className="mt-2 break-words font-mono text-xs text-slate-400">
+                  {line.unpublishedNote}
+                </p>
+              ) : null}
+            </li>
+          ))}
+        </ul>
       </section>
 
       <AiGovernanceWorkspace evidence={evidence} />

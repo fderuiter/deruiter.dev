@@ -511,6 +511,222 @@ export function scoreVendorRubric(
 }
 
 // ---------------------------------------------------------------------------
+// Worked example: one recorded SDTM origin suggestion, start to finish
+// ---------------------------------------------------------------------------
+
+/** Freshness of a recorded CDISC CORE result. Never a pass on its own. */
+export type CoreFreshnessStatus = "fresh" | "stale" | "unknown";
+
+/** The identities a recorded CORE result is checked against. */
+export interface CoreFreshnessIdentities {
+  /** SHA-256 of the SDTM Dataset-JSON files and Define-XML CORE reads. */
+  readonly inputSha256?: string | null;
+  readonly coreTag?: string | null;
+  readonly coreCommit?: string | null;
+  /** Date of the CT release CORE validated against. */
+  readonly ctValidated?: string | null;
+}
+
+/** Result of comparing a recorded CORE result with the current build. */
+export interface CoreFreshnessCheck {
+  readonly status: CoreFreshnessStatus;
+  /** Identities whose recorded and current values differ. */
+  readonly differs: readonly string[];
+  /** Identities with no value on one side or the other. */
+  readonly missing: readonly string[];
+}
+
+const FRESHNESS_LABELS: Readonly<
+  Record<keyof CoreFreshnessIdentities, string>
+> = {
+  inputSha256: "input SHA-256",
+  coreTag: "CORE tag",
+  coreCommit: "CORE commit",
+  ctValidated: "CT release CORE checked against",
+};
+
+/**
+ * Compares a recorded CORE result with what the current build would hand
+ * CORE. Missing metadata on either side is `unknown`, any differing identity
+ * is `stale`, and only a full match is `fresh`. No status is a pass: a fresh
+ * result still has to be read.
+ *
+ * @param recorded - Identities stored with the recorded CORE result.
+ * @param current - The same identities for the current build and pins.
+ * @returns The status with the identities that differ or are missing.
+ */
+export function assessCoreFreshness(
+  recorded: CoreFreshnessIdentities,
+  current: CoreFreshnessIdentities
+): CoreFreshnessCheck {
+  const keys = Object.keys(
+    FRESHNESS_LABELS
+  ) as (keyof CoreFreshnessIdentities)[];
+  const missing = keys
+    .filter((key) => !recorded[key] || !current[key])
+    .map((key) => FRESHNESS_LABELS[key]);
+  const differs = keys
+    .filter(
+      (key) => recorded[key] && current[key] && recorded[key] !== current[key]
+    )
+    .map((key) => FRESHNESS_LABELS[key]);
+  return {
+    status:
+      missing.length > 0 ? "unknown" : differs.length > 0 ? "stale" : "fresh",
+    differs,
+    missing,
+  };
+}
+
+/** One evidence line of the worked example. */
+export interface WorkedExampleEvidence {
+  readonly id: string;
+  readonly label: string;
+  readonly detail: string;
+  /** A stable published artifact, or null when none is published. */
+  readonly href: string | null;
+  /** What the page says instead of a link when `href` is null. */
+  readonly unpublishedNote: string | null;
+}
+
+/** The worked example rendered on `/clinical/ai-governance`. */
+export interface WorkedExample {
+  readonly heading: string;
+  readonly intro: string;
+  readonly suggestionLine: string;
+  /** One entry per context-of-use template step, in order. */
+  readonly steps: readonly {
+    readonly step: number;
+    readonly title: string;
+    readonly entry: string;
+  }[];
+  readonly core: CoreFreshnessCheck & { readonly label: string };
+  readonly evidence: readonly WorkedExampleEvidence[];
+}
+
+/** Inputs the worked example is built from, computed at build time. */
+export interface WorkedExampleInput {
+  readonly studyId: string;
+  readonly seed: number;
+  readonly subjectCount: number;
+  readonly suggestion: {
+    readonly rawColumn: string;
+    readonly domain: string;
+    readonly suggestedVariable: string;
+    readonly suggestedOrigin: string;
+    readonly rationale: string;
+    readonly method: string;
+    readonly suggesterVersion: string;
+  };
+  /** Origin the deterministic pipeline gives the same variable. */
+  readonly pipelineOrigin: string | null;
+  readonly freshness: CoreFreshnessCheck;
+  /** Recorded CORE counts for the default view. */
+  readonly coreRuleCount: number;
+  readonly coreIssuesReported: number;
+  /** Stable link to the recorded CORE result, or null. */
+  readonly coreReportHref: string | null;
+  readonly coreTag: string;
+}
+
+/** Plain wording for a CORE freshness check. Never says pass. */
+export function coreFreshnessLabel(check: CoreFreshnessCheck): string {
+  if (check.status === "unknown") {
+    return `Unknown: missing ${check.missing.join(", ")}`;
+  }
+  if (check.status === "stale") {
+    return `Stale: ${check.differs.join(", ")} changed since CORE ran`;
+  }
+  return "Current: recorded from this build's input";
+}
+
+/**
+ * Builds the worked example: one recorded SDTM origin suggestion for the
+ * synthetic DEMO-301 study, taken through the seven context-of-use steps,
+ * with an evidence line for the CORE result and the Define-XML origin.
+ *
+ * @param input - The suggestion, pipeline origin and CORE freshness.
+ * @returns Copy and evidence lines for the page.
+ */
+export function buildWorkedExample(input: WorkedExampleInput): WorkedExample {
+  const { suggestion } = input;
+  const target = `${suggestion.domain}.${suggestion.suggestedVariable}`;
+  const matches = input.pipelineOrigin === suggestion.suggestedOrigin;
+  const coreLabel = coreFreshnessLabel(input.freshness);
+  const coreResult =
+    input.freshness.status === "fresh"
+      ? `${input.coreRuleCount} rules run, ${input.coreIssuesReported} reported issues to read`
+      : "Counts withheld until CORE runs again on the current input";
+  return {
+    heading: "Worked example",
+    intro: `One recorded suggestion for the synthetic ${input.studyId} study, taken through the template. There is no model call: the suggestion comes from a committed fixture, and the checks run when the page is built.`,
+    suggestionLine: `${suggestion.rawColumn} to ${target}, origin ${suggestion.suggestedOrigin}. Rationale on record: ${suggestion.rationale}`,
+    steps: [
+      {
+        step: 1,
+        title: "Question of interest",
+        entry: `Which SDTM variable and origin should the collected column ${suggestion.rawColumn} feed?`,
+      },
+      {
+        step: 2,
+        title: "Context of use",
+        entry: `The suggester proposes the target and origin only. The SDTM derivation and Define-XML stay deterministic, and a data manager accepts or rejects the proposal.`,
+      },
+      {
+        step: 3,
+        title: "Model risk",
+        entry: `Moderate tier. A wrong origin misdescribes ${target} in Define-XML, and CDISC CORE plus the reviewer would catch most errors.`,
+      },
+      {
+        step: 4,
+        title: "Credibility plan",
+        entry: `Pass if the suggested origin matches the pipeline's own origin for ${target}, and the recorded CORE result is current for this build.`,
+      },
+      {
+        step: 5,
+        title: "Run",
+        entry: `${suggestion.method}, version ${suggestion.suggesterVersion}, against seed ${input.seed} with ${input.subjectCount} synthetic subjects.`,
+      },
+      {
+        step: 6,
+        title: "Results and deviations",
+        entry: matches
+          ? `Origin matches the pipeline (${suggestion.suggestedOrigin}). CORE: ${coreLabel}.`
+          : `Origin differs: suggested ${suggestion.suggestedOrigin}, pipeline ${input.pipelineOrigin ?? "none"}. CORE: ${coreLabel}.`,
+      },
+      {
+        step: 7,
+        title: "Adequacy",
+        entry:
+          matches && input.freshness.status === "fresh"
+            ? "Adequate with review: the data manager still signs off each accepted suggestion."
+            : "Not decided: the plan's checks are not all met, so the suggestion waits for review.",
+      },
+    ],
+    core: { ...input.freshness, label: coreLabel },
+    evidence: [
+      {
+        id: "core-report",
+        label: `CDISC CORE ${input.coreTag} result for ${input.studyId} (${standardCitation("SDTMIG")})`,
+        detail: `${coreLabel}. ${coreResult}.`,
+        href: input.coreReportHref,
+        unpublishedNote: input.coreReportHref
+          ? null
+          : "No published CORE report for this run.",
+      },
+      {
+        id: "define-xml-origin",
+        label: `Define-XML origin for ${target}`,
+        detail: `The pipeline's Define-XML gives ${target} the origin ${input.pipelineOrigin ?? "none"}.`,
+        href: null,
+        unpublishedNote:
+          "No published Define-XML file: the site builds define.xml inside the study data package, but no stable copy is published to link to.",
+      },
+    ],
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Section 1: Failure modes and deterministic mitigations
 // ---------------------------------------------------------------------------
 

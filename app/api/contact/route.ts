@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   ContactPostResponseSchema,
+  ContactRejectionResponseSchema,
   ContactSubmissionSchema,
   ErrorResponseSchema,
   ValidationErrorSchema,
@@ -54,32 +55,32 @@ export const POST = createApiHandler(
       }
 
       // 2. Invisible Honeypot Trap Check
-      // If a bot fills out the hidden field, silently absorb without dispatching live emails
+      // Reject explicitly with HTTP 422 instead of silently dropping behind a fake 201
       if (data._gotcha && data._gotcha.trim().length > 0) {
         return NextResponse.json(
           {
-            success: true,
-            message: "Your message has been received! I'll be in touch soon.",
-            simulated: true,
+            error:
+              "Your submission was flagged by our spam filter. Please clear any autofilled hidden fields and try again.",
+            reason: "honeypot_triggered" as const,
           },
-          { status: 201 }
+          { status: 422 }
         );
       }
 
-      // 3. Timestamp Elapsed Verification (Duration Gate)
-      if (data._clientTimestamp && typeof data._clientTimestamp === "number") {
-        const elapsed = Date.now() - data._clientTimestamp;
-        if (elapsed < MIN_SUBMISSION_DURATION_MS) {
-          // Submitted too fast for human input - treat as automated spam
-          return NextResponse.json(
-            {
-              success: true,
-              message: "Your message has been received! I'll be in touch soon.",
-              simulated: true,
-            },
-            { status: 201 }
-          );
-        }
+      // 3. Client-Measured Elapsed Duration Gate
+      // Compares client-measured elapsed time to avoid false positives from client/server clock skew
+      if (
+        typeof data._elapsedMs === "number" &&
+        data._elapsedMs < MIN_SUBMISSION_DURATION_MS
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              "That was submitted a bit too quickly. Please wait a couple of seconds and try again.",
+            reason: "submitted_too_fast" as const,
+          },
+          { status: 422 }
+        );
       }
 
       // 4. Dispatch Inbound Inquiry and Confirmation
@@ -158,6 +159,13 @@ export const POST = createApiHandler(
         400: {
           description: "Invalid JSON or moderated contact payload",
           schema: openApiRef("ValidationError", ValidationErrorSchema),
+        },
+        422: {
+          description: "Submission rejected by anti-spam check",
+          schema: openApiRef(
+            "ContactRejectionResponse",
+            ContactRejectionResponseSchema
+          ),
         },
         429: {
           description: "Too many contact submission attempts",

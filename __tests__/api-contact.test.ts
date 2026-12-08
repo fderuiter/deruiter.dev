@@ -84,7 +84,7 @@ describe("API: /api/contact Route Handler", () => {
       subject: "Consulting Project Inquiry",
       message:
         "Hello, I would like to hire you for a clinical EDC consulting project.",
-      _clientTimestamp: Date.now() - 5000,
+      _elapsedMs: 5000,
     };
 
     // 5 allowed attempts
@@ -100,7 +100,7 @@ describe("API: /api/contact Route Handler", () => {
     expect(data.error).toContain("Too many contact submission attempts");
   });
 
-  it("should silently absorb honeypot submissions without dispatching email", async () => {
+  it("should return 422 with reason code for honeypot submissions without dispatching email", async () => {
     const spy = vi.spyOn(SendContactInquiryHandler.prototype, "execute");
 
     const req = createRequest({
@@ -110,18 +110,19 @@ describe("API: /api/contact Route Handler", () => {
       subject: "Crypto Investment Opportunity",
       message: "Check out this amazing cryptocurrency opportunity right now.",
       _gotcha: "http://spam-link.com", // honeypot filled
-      _clientTimestamp: Date.now() - 10000,
+      _elapsedMs: 10000,
     });
 
     const res = await POST(req);
-    expect(res.status).toBe(201);
+    expect(res.status).toBe(422);
     const data = await res.json();
-    expect(data.success).toBe(true);
-    expect(data.simulated).toBe(true);
+    expect(data.reason).toBe("honeypot_triggered");
+    expect(typeof data.error).toBe("string");
+    expect(data.error.length).toBeGreaterThan(0);
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it("should silently absorb submissions that arrive under 2000ms duration threshold", async () => {
+  it("should return 422 with reason code for submissions under 2000ms elapsed duration", async () => {
     const spy = vi.spyOn(SendContactInquiryHandler.prototype, "execute");
 
     const req = createRequest({
@@ -130,15 +131,51 @@ describe("API: /api/contact Route Handler", () => {
       intent: "general",
       subject: "Instantaneous Submission",
       message: "This payload was submitted 200ms after page mount.",
-      _clientTimestamp: Date.now() - 200, // < 2000ms
+      _elapsedMs: 200, // < 2000ms
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(422);
+    const data = await res.json();
+    expect(data.reason).toBe("submitted_too_fast");
+    expect(typeof data.error).toBe("string");
+    expect(data.error.length).toBeGreaterThan(0);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("should succeed with 201 when client clock is 10 seconds ahead of server clock", async () => {
+    const spy = vi
+      .spyOn(SendContactInquiryHandler.prototype, "execute")
+      .mockResolvedValueOnce(
+        createSuccess({
+          adminDelivery: {
+            id: "msg_clock_skew_ok",
+            simulated: true,
+          },
+          confirmationResult: createSuccess({
+            id: "msg_confirm_clock_skew",
+          }),
+        })
+      );
+
+    // Client clock is 10 seconds ahead of server, but client measured 3500ms elapsed
+    const req = createRequest({
+      name: "Ada Lovelace",
+      email: "ada@example.com",
+      intent: "collaboration",
+      subject: "Clock Skew Resilient Inquiry",
+      message:
+        "Submitted after normal interaction from a machine whose clock is 10s ahead.",
+      _clientTimestamp: Date.now() + 10000,
+      _elapsedMs: 3500,
     });
 
     const res = await POST(req);
     expect(res.status).toBe(201);
     const data = await res.json();
     expect(data.success).toBe(true);
-    expect(data.simulated).toBe(true);
-    expect(spy).not.toHaveBeenCalled();
+    expect(data.messageId).toBe("msg_clock_skew_ok");
+    expect(spy).toHaveBeenCalled();
   });
 
   it("should process valid submission and return 201", async () => {
@@ -163,7 +200,7 @@ describe("API: /api/contact Route Handler", () => {
       subject: "Compiler & Proof Architecture",
       message:
         "Let us discuss the deductive logic AST engine and nanosecond verification.",
-      _clientTimestamp: Date.now() - 5000,
+      _elapsedMs: 5000,
     });
 
     const res = await POST(req);

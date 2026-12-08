@@ -481,7 +481,7 @@ export const ContactSubmissionSchema = z
       .min(10, "Message must be at least 10 characters.")
       .max(5000, "Message cannot exceed 5000 characters."),
     _gotcha: z.string().optional(),
-    _clientTimestamp: z.number().int().positive().optional(),
+    _elapsedMs: z.number().int().nonnegative().optional(),
   })
   .superRefine((data, ctx) => {
     if (data.name) {
@@ -521,16 +521,38 @@ export const ContactSubmissionSchema = z
 export type ContactSubmission = z.infer<typeof ContactSubmissionSchema>;
 
 /**
- * Schema for Contact submission API response
+ * Schema for Contact submission API response (HTTP 201)
  */
 export const ContactResponseSchema = z.object({
-  success: z.boolean(),
+  success: z.literal(true),
   message: z.string(),
   messageId: z.string().optional(),
   simulated: z.boolean().optional(),
 });
 
 export type ContactResponse = z.infer<typeof ContactResponseSchema>;
+
+/**
+ * Machine-readable anti-spam rejection reason codes for POST /api/contact
+ */
+export const CONTACT_SPAM_REJECTION_REASONS = [
+  "honeypot_triggered",
+  "submitted_too_fast",
+] as const;
+export type ContactSpamRejectionReason =
+  (typeof CONTACT_SPAM_REJECTION_REASONS)[number];
+
+/**
+ * Schema for Contact submission anti-spam rejection response (HTTP 422)
+ */
+export const ContactRejectionResponseSchema = z.object({
+  error: z.string(),
+  reason: z.enum(CONTACT_SPAM_REJECTION_REASONS),
+});
+
+export type ContactRejectionResponse = z.infer<
+  typeof ContactRejectionResponseSchema
+>;
 
 /**
  * Schema for Newsletter subscription POST payload validation

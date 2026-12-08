@@ -29,10 +29,10 @@ describe("clinical journey navigation", () => {
     const nav = screen.getByRole("navigation", {
       name: "Clinical data journey",
     });
-    expect(within(nav).getByText(/step 3 of 4/)).toBeTruthy();
+    expect(within(nav).getByText(/step 4 of 5/)).toBeTruthy();
     const current = nav.querySelector('[aria-current="step"]');
     expect(current?.textContent).toBe(
-      "3. Tabulate and analyse: Study Data Pipeline"
+      "4. Tabulate and analyse: Study Data Pipeline"
     );
     expect(
       within(nav)
@@ -64,10 +64,10 @@ describe("clinical journey navigation", () => {
   });
 
   it("starts with no previous step and ends with no next step", () => {
-    const { unmount } = render(<ClinicalJourneyNav path="/crf" />);
+    const { unmount } = render(<ClinicalJourneyNav path="/study-studio" />);
     expect(screen.queryByText(/Previous step/)).toBeNull();
     expect(
-      screen.getByText(/Next step: Trial Data Pipeline Simulator/)
+      screen.getByText(/Next step: Case report form designer \(CRF Studio\)/)
     ).toBeTruthy();
     unmount();
     render(<ClinicalJourneyNav path="/platform" />);
@@ -133,7 +133,7 @@ describe("clinical journey navigation", () => {
       <ClinicalJourneyNav path="/case-studies/clinical-data-mapper" />
     );
     expect(container.querySelector('[aria-current="step"]')).toBeNull();
-    expect(screen.getByText(/related to step 3/)).toBeTruthy();
+    expect(screen.getByText(/related to step 4/)).toBeTruthy();
     expect(screen.getByText(/real code, not the synthetic demo/)).toBeTruthy();
     expect(
       screen
@@ -171,7 +171,7 @@ describe("clinical journey navigation", () => {
     // The step names stay whole for assistive technology.
     const current = document.querySelector('[aria-current="step"]');
     expect(current?.textContent).toBe(
-      "1. Collect: Case report form designer (CRF Studio)"
+      "2. Collect: Case report form designer (CRF Studio)"
     );
     expect(
       screen.getByRole("link", {
@@ -192,21 +192,21 @@ describe("clinical journey navigation", () => {
 });
 
 describe("clinical journey highlight", () => {
-  it("links every step and starts at CRF Studio, at the given heading level", () => {
+  it("links every step and starts at Clinical Study Studio, at the given heading level", () => {
     const { container } = render(<ClinicalJourneyHighlight headingLevel={2} />);
     expect(
       screen.getByRole("heading", {
         level: 2,
-        name: "Follow one study from form to portfolio.",
+        name: "Follow one study from protocol to portfolio.",
       })
     ).toBeTruthy();
     expect(internalLinks(container)).toEqual([
       ...CLINICAL_JOURNEY.map((step) => step.href),
-      "/crf",
+      "/study-studio",
     ]);
     expect(
       screen.getByRole("link", {
-        name: "Start the journey at Case report form designer (CRF Studio)",
+        name: "Start the journey at Clinical Study Studio",
       })
     ).toBeTruthy();
   });

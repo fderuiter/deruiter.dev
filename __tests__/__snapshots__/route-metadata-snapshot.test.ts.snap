@@ -412,7 +412,7 @@ exports[`route metadata and sitemap baseline snapshots (#3493) > keeps every ROU
     "title": "Project Writeups and Case Studies",
   },
   "clinical": {
-    "description": "One synthetic study followed from case report forms through SDTM, ADaM and study tables to a governed portfolio, with the evidence behind each step.",
+    "description": "One synthetic study followed from protocol and case report forms through SDTM, ADaM and study tables to a governed portfolio, with the evidence for each step.",
     "inLanguage": "en-US",
     "isAccessibleForFree": true,
     "keywords": [

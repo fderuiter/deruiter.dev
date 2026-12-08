@@ -64,7 +64,7 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
   clinical: paletteRouteConfig("/clinical", {
     title: "Clinical Data, End to End: The Journey",
     description:
-      "One synthetic study followed from case report forms through SDTM, ADaM and study tables to a governed portfolio, with the evidence behind each step.",
+      "One synthetic study followed from protocol and case report forms through SDTM, ADaM and study tables to a governed portfolio, with the evidence for each step.",
     keywords: [
       "Clinical Data Management",
       "CDISC",

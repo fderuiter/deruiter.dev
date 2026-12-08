@@ -94,10 +94,11 @@ test.describe("Top bar and menus on a wide screen", () => {
     ).toBeVisible();
     const journey = panel.getByRole("group", { name: "The journey, in order" });
     await expect(journey.getByRole("link")).toHaveText([
-      /1\. Case report form designer \(CRF Studio\)/,
-      /2\. Trial Data Pipeline Simulator/,
-      /3\. Study Data Pipeline/,
-      /4\. Clinical Data Platform/,
+      /1\. Clinical Study Studio/,
+      /2\. Case report form designer \(CRF Studio\)/,
+      /3\. Trial Data Pipeline Simulator/,
+      /4\. Study Data Pipeline/,
+      /5\. Clinical Data Platform/,
     ]);
     await expect(
       panel.getByRole("link", { name: /The whole clinical journey/ })

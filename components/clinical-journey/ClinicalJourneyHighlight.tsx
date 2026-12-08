@@ -27,13 +27,13 @@ export function ClinicalJourneyHighlight({
         id="clinical-journey-title"
         className="text-base sm:text-lg font-bold text-white mb-1.5"
       >
-        Follow one study from form to portfolio.
+        Follow one study from protocol to portfolio.
       </Heading>
       <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed max-w-2xl">
-        Collect the data, see what a protocol change does to it, tabulate and
-        analyse it, then govern it across a portfolio. The study, its subjects
-        and the sponsor&apos;s vendors are fictional; the case studies of my own
-        projects are real code.
+        Design the protocol, collect the data, see what a protocol change does
+        to it, tabulate and analyse it, then govern it across a portfolio. The
+        study, its subjects and the sponsor&apos;s vendors are fictional; the
+        case studies of my own projects are real code.
       </p>
       <ol className="mt-4 grid min-w-0 gap-2 @lg:grid-cols-5">
         {CLINICAL_JOURNEY.map((step, index) => (

@@ -85,7 +85,7 @@ const blogDraftHeroImageUrl = z
 
 /** Runtime contract for a new, server-owned unpublished BlogPost draft. */
 export const BlogDraftCreateSchema = z
-  .object({
+  .strictObject({
     title: blogDraftTitle,
     slug: blogDraftSlug,
     dek: blogDraftDek,
@@ -94,7 +94,6 @@ export const BlogDraftCreateSchema = z
     tags: blogDraftTags,
     heroImageUrl: blogDraftHeroImageUrl,
   })
-  .strict()
   .transform((data) => ({
     ...data,
     tags: data.tags.join(", "),
@@ -102,18 +101,16 @@ export const BlogDraftCreateSchema = z
   }));
 
 /** Runtime contract for an existing BlogPost draft route parameter. */
-export const BlogDraftIdParamsSchema = z
-  .object({
-    id: z.string().trim().min(1).max(191),
-  })
-  .strict();
+export const BlogDraftIdParamsSchema = z.strictObject({
+  id: z.string().trim().min(1).max(191),
+});
 
 /**
  * Runtime contract for a partial, server-owned BlogPost draft edit. Publication,
  * identity, and timestamp fields are intentionally omitted and rejected by strict mode.
  */
 export const BlogDraftUpdateSchema = z
-  .object({
+  .strictObject({
     title: blogDraftTitle.optional(),
     slug: blogDraftSlug.optional(),
     dek: blogDraftDek.optional(),
@@ -123,18 +120,15 @@ export const BlogDraftUpdateSchema = z
     heroImageUrl: blogDraftHeroImageUrl,
     published: z.boolean().optional(),
   })
-  .strict()
   .refine((data) => Object.keys(data).length > 0, {
     message: "At least one editable draft field is required",
   });
 
 /** Runtime contract for bounded, deterministic admin draft collection pagination. */
-export const BlogDraftPaginationSchema = z
-  .object({
-    page: z.coerce.number().int().min(1).max(10_000).default(1),
-    pageSize: z.coerce.number().int().min(1).max(100).default(20),
-  })
-  .strict();
+export const BlogDraftPaginationSchema = z.strictObject({
+  page: z.coerce.number().int().min(1).max(10_000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});
 
 /**
  * Schema for telemetry POST payload validation

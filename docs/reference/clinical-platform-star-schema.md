@@ -75,6 +75,7 @@ erDiagram
     varchar year_month
     varchar year_quarter
     boolean is_month_end
+    boolean is_public_holiday
   }
   dim_vendor {
     int vendor_key PK
@@ -479,6 +480,7 @@ Conformed calendar dimension, whole years around every fact date.
 | `year_month` | string | no |  | public | Year and month, for example 2026-09. |
 | `year_quarter` | string | no |  | public | Year and quarter, for example 2026-Q3. |
 | `is_month_end` | boolean | no |  | public | Whether the day is the last of its month. |
+| `is_public_holiday` | boolean | no |  | public | Whether the day is one of the portfolio's fictional public holidays, when ordinary sites are closed. |
 
 ## `gold.dim_vendor`
 

@@ -26,6 +26,7 @@ import {
   invertMatrix,
   mean,
   poissonCdf,
+  regularizedBeta,
 } from "./stats";
 
 /** Entered visits a site needs before it is tested. */
@@ -44,6 +45,9 @@ const PROFILE_MEASURES = 4;
  * peer (#3221).
  */
 const MIN_PROFILE_SCHEDULED_VISITS = 10;
+
+/** ISO days of the week that sites are closed: Saturday and Sunday. */
+const WEEKEND_ISO_DAYS = new Set([6, 7]);
 
 /** Hours in a day, the entry-hour test's categories. */
 const HOURS = 24;
@@ -101,6 +105,10 @@ interface SiteData {
   readonly onDay: ReadonlyMap<string, number>;
   /** Entered visits by the UTC hour their data was entered, 0 to 23. */
   readonly entryHours: readonly number[];
+  /** Visits made with a known date (#3429). */
+  readonly dated: number;
+  /** Of those, the visits made on a weekend or public holiday (#3429). */
+  readonly closedDay: number;
   /** Whole-number vital sign readings by last digit, 0 to 9 (#2957). */
   readonly lastDigits: readonly number[];
   /** Within-subject spread of the readings, by vital sign (#2957). */
@@ -125,6 +133,8 @@ interface Tally {
   lags: number[];
   offsets: { plannedVisit: string; offset: number }[];
   entryHours: number[];
+  dated: number;
+  closedDay: number;
   lastDigits: number[];
   /** Readings by vital sign column, then by subject. */
   vitals: Map<string, Map<string, number[]>>;
@@ -165,6 +175,15 @@ function siteData(warehouse: Warehouse, studyKey: number): SiteData[] {
       String(s.site_id),
     ])
   );
+  const closedDays = new Set<unknown>(
+    warehouse.tables["gold.dim_date"]
+      .filter(
+        (d) =>
+          WEEKEND_ISO_DAYS.has(Number(d.iso_day_of_week)) ||
+          d.is_public_holiday === true
+      )
+      .map((d) => d.date_key)
+  );
   const tallies = new Map<string, Tally>();
   const of = (siteKey: unknown): Tally => {
     const siteId = siteIdOf.get(siteKey);
@@ -180,6 +199,8 @@ function siteData(warehouse: Warehouse, studyKey: number): SiteData[] {
         lags: [],
         offsets: [],
         entryHours: Array.from({ length: HOURS }, () => 0),
+        dated: 0,
+        closedDay: 0,
         lastDigits: Array.from({ length: DIGITS }, () => 0),
         vitals: new Map(),
       };
@@ -209,6 +230,11 @@ function siteData(warehouse: Warehouse, studyKey: number): SiteData[] {
     }
     const hour = num(visit, "entry_hour");
     if (hour !== null) tally.entryHours[hour] += 1;
+    const dateKey = num(visit, "visit_date_key");
+    if (dateKey !== null) {
+      tally.dated += 1;
+      if (closedDays.has(dateKey)) tally.closedDay += 1;
+    }
   }
   for (const query of warehouse.tables["gold.fct_query"]) {
     if (query.study_key === studyKey) of(query.site_key).queries += 1;
@@ -257,6 +283,8 @@ function siteData(warehouse: Warehouse, studyKey: number): SiteData[] {
         scheduled,
         onDay,
         entryHours: tally.entryHours,
+        dated: tally.dated,
+        closedDay: tally.closedDay,
         lastDigits: tally.lastDigits,
         vitalSpread: new Map(
           [...tally.vitals].map(([test, bySubject]) => [
@@ -340,6 +368,47 @@ function exactDayVisits(
     statistic: observed,
     pValue: clamp01(pValue),
     detail: `${observed} of ${n} scheduled visits on their exact planned day; the peers' rates predict ${fixed(expected)}.`,
+  };
+}
+
+/**
+ * Visits on weekends and public holidays against the peers' pooled share,
+ * upper tail of a binomial count (#3429). Ordinary sites are closed on those
+ * days, so their share is near zero; half a visit is added to the peers'
+ * count and one to their total (a Jeffreys-style correction) so a share of
+ * exactly zero still gives a rate, and a site is not flagged for a single
+ * such visit when its peers happen to have none.
+ */
+function closedDayVisits(
+  testId: string,
+  site: SiteData,
+  peers: readonly SiteData[]
+): Draft | CsmExclusion {
+  const n = site.dated;
+  const peerDated = sum(peers.map((p) => p.dated));
+  if (n === 0 || peerDated === 0) {
+    return {
+      siteId: site.siteId,
+      testId,
+      reason:
+        n === 0
+          ? "The site has no visits with a known date."
+          : "The site's peers have no visits with a known date, so there is no share to compare against.",
+    };
+  }
+  const peerClosed = sum(peers.map((p) => p.closedDay));
+  const rate = (peerClosed + 0.5) / (peerDated + 1);
+  const observed = site.closedDay;
+  // P(X >= k) for X ~ Binomial(n, rate) is I_rate(k, n - k + 1).
+  const pValue =
+    observed === 0 ? 1 : regularizedBeta(rate, observed, n - observed + 1);
+  return {
+    testId,
+    siteId: site.siteId,
+    n,
+    statistic: observed,
+    pValue: clamp01(pValue),
+    detail: `${observed} of ${n} visits on a weekend or public holiday; the peers' share of ${fixed((peerClosed / peerDated) * 100)}% predicts ${fixed(rate * n)}.`,
   };
 }
 
@@ -634,6 +703,7 @@ export function centralMonitoring(
         "entered visits"
       ),
       exactDayVisits("csm-exact-day-visits", site, peers),
+      closedDayVisits("csm-closed-day-visits", site, peers),
       entryHour("csm-entry-hour", site, peers),
       digitPreference("csm-vs-digit-preference", site),
       lowVariability("csm-vs-low-variability", site, peers),

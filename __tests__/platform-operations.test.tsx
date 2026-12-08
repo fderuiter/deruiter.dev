@@ -142,7 +142,7 @@ describe("OperationsView (#2630)", () => {
       within(table).getByRole("rowheader", { name: /gold\.fct_milestone/ })
     ).toBeTruthy();
     expect(rows[0].textContent).toContain("daily");
-    expect(rows[0].textContent).toContain("v1.0.0");
+    expect(rows[0].textContent).toContain("v1.1.0");
   });
 
   it("links each study, then each country, then each site, keeping the section", () => {
@@ -341,11 +341,12 @@ describe("Risk tab (#2631)", () => {
       .filter((li) => li.textContent?.includes("q = "));
     // BR-118 is the planted data-integrity site: queries, exact-day visits,
     // entry hours (#2955), rounded and barely varying vital signs (#2957) and
-    // its KRI profile. Its adverse events (#2956) have the study's lowest
-    // p-value but, over 32 visits, not one that survives the correction
-    // (#2958). US-101, a planted slow enroller, has too few scheduled visits
-    // for a profile (#3221).
+    // its KRI profile, and visits on weekends and public holidays (#3429).
+    // Its adverse events (#2956) have the study's lowest p-value but, over 32
+    // visits, not one that survives the correction (#2958). US-101, a planted
+    // slow enroller, has too few scheduled visits for a profile (#3221).
     expect(flagged.map((li) => li.textContent?.split(" · ")[0])).toEqual([
+      "DEMO-302-BR-118",
       "DEMO-302-BR-118",
       "DEMO-302-BR-118",
       "DEMO-302-BR-118",
@@ -357,7 +358,7 @@ describe("Risk tab (#2631)", () => {
     const grid = within(csm).getByRole("table", {
       name: /Adjusted q-values of every central monitoring test/,
     });
-    expect(within(grid).getAllByText("(stands out)")).toHaveLength(6);
+    expect(within(grid).getAllByText("(stands out)")).toHaveLength(7);
   });
 
   it("shows a QTL breach and logs the signal it raises", () => {

@@ -1239,6 +1239,11 @@ const DIMENSIONS: readonly TableDraft[] = [
         { length: 7 },
       ],
       ["is_month_end", "boolean", "Whether the day is the last of its month."],
+      [
+        "is_public_holiday",
+        "boolean",
+        "Whether the day is one of the portfolio's fictional public holidays, when ordinary sites are closed.",
+      ],
     ],
   },
   {

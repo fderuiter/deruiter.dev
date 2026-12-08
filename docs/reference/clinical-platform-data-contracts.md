@@ -60,7 +60,7 @@ would carry.
 | Study dimension | `gold.dim_study` | Conformed dimensions | Portfolio Management Lead | Portfolio Data Steward | internal | No | 1 day | 99.5% | 10 years | 1.0.0 |
 | Site dimension | `gold.dim_site` | Conformed dimensions | Clinical Operations Lead | Clinical Operations Data Steward | confidential | No | 1 day | 99.5% | 10 years | 1.1.0 |
 | Country dimension | `gold.dim_country` | Conformed dimensions | Clinical Operations Lead | Clinical Operations Data Steward | public | No | 1 day | 99.5% | 10 years | 1.0.0 |
-| Date dimension | `gold.dim_date` | Conformed dimensions | Data Platform Lead | Platform Data Steward | public | No | 1 day | 99.5% | 10 years | 1.0.0 |
+| Date dimension | `gold.dim_date` | Conformed dimensions | Data Platform Lead | Platform Data Steward | public | No | 1 day | 99.5% | 10 years | 1.1.0 |
 | Vendor dimension | `gold.dim_vendor` | Conformed dimensions | Clinical Outsourcing Lead | Vendor Data Steward | internal | No | 1 day | 99.5% | 10 years | 1.0.0 |
 | Milestone dimension | `gold.dim_milestone` | Conformed dimensions | Portfolio Management Lead | Portfolio Data Steward | public | No | 1 day | 99.5% | 10 years | 1.0.0 |
 | Monitoring plan dimension | `gold.dim_monitoring_plan` | Conformed dimensions | Clinical Monitoring Lead | Clinical Operations Data Steward | internal | No | 7 days | 99.5% | 10 years | 1.0.0 |

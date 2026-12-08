@@ -199,3 +199,87 @@ No AGPL source code, runtime modules, or test fixtures from
 | `RND-QUALI-002` | Meaningful golden vectors | `#4000` | `Implemented` | `__tests__/randomization-blocks.test.ts` (block vector), `__tests__/randomization-minimization.test.ts` (hand-calculated minimization cohort) | Pass (`vitest`, `#4000` and `#4002`, 2026-11-22) |
 | `RND-QUALI-003` | Cross-browser consistency | `#4016` | `Implemented` | `__tests__/e2e/randomization-cross-engine.spec.ts` (the default plan with a fixed seed must give one pinned content digest in the Chromium, Mobile Chrome, Mobile Safari and Tablet Safari projects; Firefox has no project and is not covered) | Pass (`playwright`, Chromium and Mobile Chrome locally, `#4016`, 2026-12-08); WebKit runs in the CI Device Coverage Gate |
 | `RND-QUALI-004` | Artifact and dependency provenance | `#3998` | `Implemented` | `__tests__/randomization-contracts.test.ts`, `__tests__/dependency-cruiser-boundaries.test.ts` | Pass (`vitest` + `depcruise`, `#3998`, 2026-11-19) |
+
+## Measured resource limits
+
+`RANDOMIZATION_RESOURCE_LIMITS` in `lib/randomization/types.ts` sets the
+preflight ceilings: 100,000 rows, 4,096 stratum intersections, 16 arms, 256
+sites, 16 factors, 64 levels per factor, 8 MiB imports, 200 Monte Carlo
+repetitions and 10,000,000 aggregate simulation rows. Preflight refuses a plan
+over any ceiling before it expands intersections or rows (under 2 ms in every
+run below).
+
+`scripts/randomization-limits.ts` runs the engines, verifier and exports at
+those ceilings on synthetic plans and writes
+`.benchmark-results/randomization/limits.json`. Reproduce it with:
+
+```sh
+node --import tsx --expose-gc scripts/randomization-limits.ts
+```
+
+The figures below come from one run on 2026-12-08: Node v22.23.5, Linux, a
+4-core 2.3 GHz Xeon and 16 GB of memory. They describe that machine, run
+single-threaded in Node, and are not a browser budget. A browser worker is
+usually slower, and a tab has less memory to spare.
+
+### At the 100,000-row ceiling
+
+| Step | Block: 4 arms, 256 sites, 4,096 intersections | Minimization: 4 arms, 256 sites, 16 intersections |
+| --- | --- | --- |
+| Generate | 1.6 s | 493 s |
+| Build artifact and content digest | 3.1 s | 1.7 s |
+| CSV export | 0.9 s, 12.3 MB | 0.8 s, 6.0 MB |
+| Allocation JSON export | 1.3 s, 73.2 MB | 1.3 s, 42.5 MB |
+| Workbook (xlsx) export | 6.0 s, 5.5 MB | 3.9 s, 3.6 MB |
+| PDF report export | 62 s, 351 MB, peak RSS 3.8 GB | 44 s, 177 MB, peak RSS 4.9 GB |
+| Verify the JSON download at the 8 MiB import limit | Refused: fits about 10,900 rows | Refused: fits about 18,800 rows |
+| Verify the same file with the limit raised to fit | 5.0 s, verified | 424 s, verified (regeneration dominates) |
+
+### Minimization cost per subject
+
+Minimization looks at every open intersection at every site for each subject,
+so its cost grows with sites times intersections, not with rows alone:
+
+| Sites | Intersections | ms per subject | 100,000 rows, extrapolated |
+| --- | --- | --- | --- |
+| 2 | 2 | 0.02 | 2 s |
+| 2 | 16 | 0.07 | 8 s |
+| 2 | 256 | 1.9 | 3 min |
+| 2 | 4,096 | 40 | 67 min |
+| 256 | 2 | 0.4 | 40 s |
+| 256 | 16 | 3.8 | 6 min |
+| 256 | 256 | 139 | 3.9 h |
+| 256 | 4,096 | 3,240 | 90 h |
+
+### Monte Carlo QA and cancellation
+
+- 200 repetitions of a 50,000-row minimization plan (2 sites, one binary
+  factor), so 10,000,000 aggregate rows: 89 s in all. The slowest single
+  repetition took 1.8 s.
+- QA runs one repetition per step and yields between steps, in the worker
+  and in the fallback alike, so a cancel stops it within one repetition
+  (1.8 s at most in this run). Cancelling after one repetition counted the
+  other 199 as canceled.
+- In a worker, cancel terminates the worker at once
+  (`__tests__/randomization-cancel-contract.test.ts`). The main-thread
+  fallback runs generation in three phases (validate, generate, hash) and
+  stops at the next phase boundary, so a cancel there waits for the running
+  phase. The fallback refuses plans over `MAIN_THREAD_ROW_BUDGET` (20,000
+  rows) to keep that wait short.
+
+### Gaps these measurements show
+
+- **Imports:** the allocation JSON that Study Studio exports is larger than
+  the 8 MiB import limit above about 10,900 rows (block) or 18,800 rows
+  (minimization), so those downloads can't be re-verified in the browser.
+- **PDF report:** at 100,000 rows the PDF takes about a minute and needs
+  several GB of memory, more than a browser tab can count on. In Node, about
+  1.5 GB stayed in the heap after the PDF steps and was not released.
+- **Minimization at scale:** generation takes over an hour once sites times
+  intersections reaches about 8,000, and days at the site and intersection
+  ceilings. Allocations are correct, but the 100,000-row ceiling is only
+  practical for small designs. Verification regenerates the schedule, so it
+  costs the same.
+- **Browser figures:** long tasks, render cost and messaging were not measured
+  in a browser here. The page benchmark (`npm run bench:pages`) covers the
+  Study Studio route.

@@ -5,6 +5,8 @@ import { readFileSync } from "fs";
 import { resolve } from "path";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { FormTestDock } from "@/components/crf/Modes/FormTestDock";
+import { CRFStudioContainer } from "@/components/crf/CRFStudioContainer";
+import * as crfLib from "@/lib/crf";
 import {
   DEFAULT_TEST_SCOPE,
   buildScopedKey,
@@ -95,6 +97,7 @@ describe("[#541] Form test dock", () => {
 
   afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
   });
 
   describe("Open and close", () => {
@@ -139,6 +142,57 @@ describe("[#541] Form test dock", () => {
       expect(document.activeElement).toBe(
         screen.getByRole("button", { name: /close form test dock/i })
       );
+    });
+
+    it("restores focus to the trigger element when the dock unmounts on close", () => {
+      vi.useFakeTimers();
+      const trigger = document.createElement("button");
+      trigger.textContent = "Open test dock";
+      document.body.appendChild(trigger);
+      trigger.focus();
+
+      try {
+        const { unmount } = renderDock();
+        vi.advanceTimersByTime(100);
+        expect(document.activeElement).toBe(
+          screen.getByRole("button", { name: /close form test dock/i })
+        );
+
+        unmount();
+        expect(document.activeElement).toBe(trigger);
+      } finally {
+        vi.useRealTimers();
+        trigger.remove();
+      }
+    });
+
+    it("skips runFormTest across form edits while closed and evaluates only when open", () => {
+      const spy = vi.spyOn(crfLib, "runFormTest");
+      const { rerender, props } = renderDock({ isOpen: false });
+
+      expect(spy).not.toHaveBeenCalled();
+
+      for (let i = 0; i < 5; i++) {
+        rerender(
+          <FormTestDock
+            {...props}
+            isOpen={false}
+            form={{ ...FORM, name: `Demographics v${i + 2}` }}
+          />
+        );
+      }
+
+      expect(spy).not.toHaveBeenCalled();
+
+      rerender(
+        <FormTestDock
+          {...props}
+          isOpen={true}
+          form={{ ...FORM, name: "Demographics Opened" }}
+        />
+      );
+
+      expect(spy).toHaveBeenCalledTimes(1);
     });
 
     it("marks itself as a keyboard boundary so studio shortcuts do not fire while typing", () => {
@@ -340,5 +394,43 @@ describe("[#541] Studio wiring", () => {
     expect(headerSource).toContain("checked: isTestDockOpen");
     expect(headerSource).toContain("run: onToggleTestDock");
     expect(containerSource).toContain("onToggleTestDock={");
+  });
+
+  it("mounts a single FormCanvas per viewport and avoids hidden runFormTest in CRFStudioContainer", () => {
+    const setViewportMatch = (isMobile: boolean) => {
+      Object.defineProperty(window, "matchMedia", {
+        configurable: true,
+        writable: true,
+        value: vi.fn((query: string) => ({
+          matches: query === "(max-width: 767px)" ? isMobile : false,
+          media: query,
+          onchange: null,
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          dispatchEvent: vi.fn(),
+        })),
+      });
+    };
+
+    const runFormTestSpy = vi.spyOn(crfLib, "runFormTest");
+
+    setViewportMatch(false);
+    const desktopView = render(<CRFStudioContainer />);
+    expect(
+      desktopView.container.querySelectorAll(".crf-canvas-area")
+    ).toHaveLength(1);
+    expect(runFormTestSpy).not.toHaveBeenCalled();
+    desktopView.unmount();
+
+    setViewportMatch(true);
+    const mobileView = render(<CRFStudioContainer />);
+    expect(
+      mobileView.container.querySelectorAll(".crf-canvas-area")
+    ).toHaveLength(1);
+    expect(runFormTestSpy).not.toHaveBeenCalled();
+    mobileView.unmount();
+    runFormTestSpy.mockRestore();
   });
 });

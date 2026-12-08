@@ -48,6 +48,7 @@ import { useStudioNavigation } from "./useStudioNavigation";
 import { useStudyEditor } from "./useStudyEditor";
 import { useStudyAutosave } from "@/hooks/useStudyAutosave";
 import { useFocusTrap, isAnyFocusTrapActive } from "@/hooks/useFocusTrap";
+import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
 import { useWorkspaceAction } from "@/hooks/useWorkspaceAction";
 import { StudioHeader } from "./StudioHeader";
 import { MODE_BY_KEY } from "./studio-stages";
@@ -581,6 +582,7 @@ export const CRFStudioContainer: React.FC<CRFStudioContainerProps> = ({
   );
 
   // Modals & Panels State
+  const isMobileViewport = useIsMobileViewport();
   const [isFormCatalogOpen, setIsFormCatalogOpen] = useState(false);
   const [isDiagnosticsOpen, setIsDiagnosticsOpen] = useState(false);
   const [isBrandingOpen, setIsBrandingOpen] = useState(false);
@@ -866,7 +868,11 @@ export const CRFStudioContainer: React.FC<CRFStudioContainerProps> = ({
   // Select Field on Mobile automatically slides in Inspector or updates tab
   const handleSelectField = (fieldId: string | null) => {
     setSelectedFieldId(fieldId);
-    if (fieldId && typeof window !== "undefined" && window.innerWidth < 768) {
+    if (
+      fieldId &&
+      (isMobileViewport ||
+        (typeof window !== "undefined" && window.innerWidth < 768))
+    ) {
       setMobileActiveView("inspector");
     }
   };
@@ -1133,7 +1139,7 @@ export const CRFStudioContainer: React.FC<CRFStudioContainerProps> = ({
         {activeMode === "designer" && activeForm && (
           <>
             {/* Desktop / Tablet Left Sidebar: Study Spine, Forms & Global Library */}
-            {isLeftSidebarOpen && (
+            {!isMobileViewport && isLeftSidebarOpen && (
               <aside
                 aria-label="Study navigator"
                 data-tour="navigator"
@@ -1172,140 +1178,146 @@ export const CRFStudioContainer: React.FC<CRFStudioContainerProps> = ({
             )}
 
             {/* Mobile Stack Views (Visible only on < md screens) */}
-            <div className="md:hidden flex-1 flex flex-col min-w-0">
-              {mobileActiveView === "forms" && (
-                <div className="flex-1 overflow-y-auto studio-surface-subtle">
-                  <StudySpine
-                    study={study}
-                    activeVisitId={activeVisitId}
-                    activeFormId={activeForm.id}
-                    activeTab={leftTab}
-                    onChangeTab={setLeftTab}
-                    onSelectVisit={(id) => setActiveVisitId(id)}
-                    onSelectForm={(id) => {
-                      setActiveFormId(id);
-                      setSelectedFieldId(null);
-                      setMobileActiveView("canvas");
-                    }}
-                    onAddVisit={editor.addVisit}
-                    onDeleteVisit={editor.deleteVisit}
-                    onAddForm={editor.addForm}
-                    onDuplicateForm={editor.duplicateForm}
-                    onDeleteForm={editor.deleteForm}
-                    onOpenFormCatalog={() => setIsFormCatalogOpen(true)}
-                    onAddField={(field) => {
-                      editor.addField(field, {
-                        sectionId: addFieldTargetSectionId ?? undefined,
-                      });
-                      setAddFieldTargetSectionId(null);
-                      setMobileActiveView("canvas");
-                    }}
-                    onAssignFormToVisit={editor.assignFormToVisit}
-                    onUnassignFormFromVisit={editor.unassignFormFromVisit}
-                    catalogEntries={catalogEntries}
-                    onAddCatalogEntry={handleAddCatalogEntry}
-                    onCommitFormVariant={editor.commitFormVariant}
-                  />
-                </div>
-              )}
+            {isMobileViewport && (
+              <div className="md:hidden flex-1 flex flex-col min-w-0">
+                {mobileActiveView === "forms" && (
+                  <div className="flex-1 overflow-y-auto studio-surface-subtle">
+                    <StudySpine
+                      study={study}
+                      activeVisitId={activeVisitId}
+                      activeFormId={activeForm.id}
+                      activeTab={leftTab}
+                      onChangeTab={setLeftTab}
+                      onSelectVisit={(id) => setActiveVisitId(id)}
+                      onSelectForm={(id) => {
+                        setActiveFormId(id);
+                        setSelectedFieldId(null);
+                        setMobileActiveView("canvas");
+                      }}
+                      onAddVisit={editor.addVisit}
+                      onDeleteVisit={editor.deleteVisit}
+                      onAddForm={editor.addForm}
+                      onDuplicateForm={editor.duplicateForm}
+                      onDeleteForm={editor.deleteForm}
+                      onOpenFormCatalog={() => setIsFormCatalogOpen(true)}
+                      onAddField={(field) => {
+                        editor.addField(field, {
+                          sectionId: addFieldTargetSectionId ?? undefined,
+                        });
+                        setAddFieldTargetSectionId(null);
+                        setMobileActiveView("canvas");
+                      }}
+                      onAssignFormToVisit={editor.assignFormToVisit}
+                      onUnassignFormFromVisit={editor.unassignFormFromVisit}
+                      catalogEntries={catalogEntries}
+                      onAddCatalogEntry={handleAddCatalogEntry}
+                      onCommitFormVariant={editor.commitFormVariant}
+                    />
+                  </div>
+                )}
 
-              {mobileActiveView === "canvas" && (
-                <div
-                  data-studio-canvas="true"
-                  className="flex-1 flex flex-col min-w-0"
-                >
-                  <FormCanvas
-                    form={activeForm}
-                    selectedFieldId={selectedFieldId}
-                    viewport={viewport}
-                    codelists={study.codelists}
-                    onChangeViewport={setViewport}
-                    onSelectField={handleSelectField}
-                    onUpdateFormMeta={editor.updateFormMeta}
-                    onAddSection={editor.addSection}
-                    onDeleteSection={editor.deleteSection}
-                    onUpdateSectionTitle={editor.updateSectionTitle}
-                    onDuplicateField={editor.duplicateField}
-                    onDeleteField={editor.deleteField}
-                    onUpdateField={editor.updateField}
-                    onCommitReviewTargetChange={editor.commitReviewTargetChange}
-                    onOpenPalette={(sectionId) => {
-                      setAddFieldTargetSectionId(sectionId ?? null);
-                      setIsMobileWidgetDrawerOpen(true);
-                    }}
-                    onSaveAsTemplate={editor.saveFormAsTemplate}
-                    onDuplicateForm={editor.duplicateForm}
-                    onOpenSlashPalette={handleOpenSlashPalette}
-                  />
-                </div>
-              )}
+                {mobileActiveView === "canvas" && (
+                  <div
+                    data-studio-canvas="true"
+                    className="flex-1 flex flex-col min-w-0"
+                  >
+                    <FormCanvas
+                      form={activeForm}
+                      selectedFieldId={selectedFieldId}
+                      viewport={viewport}
+                      codelists={study.codelists}
+                      onChangeViewport={setViewport}
+                      onSelectField={handleSelectField}
+                      onUpdateFormMeta={editor.updateFormMeta}
+                      onAddSection={editor.addSection}
+                      onDeleteSection={editor.deleteSection}
+                      onUpdateSectionTitle={editor.updateSectionTitle}
+                      onDuplicateField={editor.duplicateField}
+                      onDeleteField={editor.deleteField}
+                      onUpdateField={editor.updateField}
+                      onCommitReviewTargetChange={
+                        editor.commitReviewTargetChange
+                      }
+                      onOpenPalette={(sectionId) => {
+                        setAddFieldTargetSectionId(sectionId ?? null);
+                        setIsMobileWidgetDrawerOpen(true);
+                      }}
+                      onSaveAsTemplate={editor.saveFormAsTemplate}
+                      onDuplicateForm={editor.duplicateForm}
+                      onOpenSlashPalette={handleOpenSlashPalette}
+                    />
+                  </div>
+                )}
 
-              {mobileActiveView === "inspector" && (
-                <div className="flex-1 overflow-y-auto studio-surface-subtle">
-                  <InspectorPanel
-                    form={activeForm}
-                    selectedField={selectedField}
-                    codelists={study.codelists}
-                    {...reviewThreadProps}
-                    onClose={() => {
-                      setSelectedFieldId(null);
-                      setMobileActiveView("canvas");
-                    }}
-                    onUpdateField={editor.updateField}
-                    onUpdateFormMeta={editor.updateFormMeta}
-                    onUpdateRules={editor.updateRules}
-                    onSaveCodelist={editor.saveCodelist}
-                    onDuplicateField={editor.duplicateFieldById}
-                    onDuplicateForm={(fId) => editor.duplicateForm(fId)}
-                    onRenameEverywhere={
-                      selectedField
-                        ? (newVar) =>
-                            editor.renameFieldEverywhere(
-                              selectedField.id,
-                              newVar
-                            )
-                        : undefined
-                    }
-                  />
-                </div>
-              )}
-            </div>
+                {mobileActiveView === "inspector" && (
+                  <div className="flex-1 overflow-y-auto studio-surface-subtle">
+                    <InspectorPanel
+                      form={activeForm}
+                      selectedField={selectedField}
+                      codelists={study.codelists}
+                      {...reviewThreadProps}
+                      onClose={() => {
+                        setSelectedFieldId(null);
+                        setMobileActiveView("canvas");
+                      }}
+                      onUpdateField={editor.updateField}
+                      onUpdateFormMeta={editor.updateFormMeta}
+                      onUpdateRules={editor.updateRules}
+                      onSaveCodelist={editor.saveCodelist}
+                      onDuplicateField={editor.duplicateFieldById}
+                      onDuplicateForm={(fId) => editor.duplicateForm(fId)}
+                      onRenameEverywhere={
+                        selectedField
+                          ? (newVar) =>
+                              editor.renameFieldEverywhere(
+                                selectedField.id,
+                                newVar
+                              )
+                          : undefined
+                      }
+                    />
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Center Canvas for Desktop/Tablet (Visible on md+ screens) */}
-            <div
-              data-tour="canvas"
-              data-studio-canvas="true"
-              className="hidden md:flex flex-1 flex-col overflow-hidden"
-            >
-              <FormCanvas
-                form={activeForm}
-                selectedFieldId={selectedFieldId}
-                viewport={viewport}
-                codelists={study.codelists}
-                onChangeViewport={setViewport}
-                onSelectField={handleSelectField}
-                onUpdateFormMeta={editor.updateFormMeta}
-                onAddSection={editor.addSection}
-                onDeleteSection={editor.deleteSection}
-                onUpdateSectionTitle={editor.updateSectionTitle}
-                onDuplicateField={editor.duplicateField}
-                onDeleteField={editor.deleteField}
-                onUpdateField={editor.updateField}
-                onCommitReviewTargetChange={editor.commitReviewTargetChange}
-                onOpenPalette={(sectionId) => {
-                  setAddFieldTargetSectionId(sectionId ?? null);
-                  setIsLeftSidebarOpen(true);
-                  setLeftTab("palette");
-                }}
-                onSaveAsTemplate={editor.saveFormAsTemplate}
-                onDuplicateForm={editor.duplicateForm}
-                onOpenSlashPalette={handleOpenSlashPalette}
-                onSwitchMode={setActiveMode}
-              />
-            </div>
+            {!isMobileViewport && (
+              <div
+                data-tour="canvas"
+                data-studio-canvas="true"
+                className="hidden md:flex flex-1 flex-col overflow-hidden"
+              >
+                <FormCanvas
+                  form={activeForm}
+                  selectedFieldId={selectedFieldId}
+                  viewport={viewport}
+                  codelists={study.codelists}
+                  onChangeViewport={setViewport}
+                  onSelectField={handleSelectField}
+                  onUpdateFormMeta={editor.updateFormMeta}
+                  onAddSection={editor.addSection}
+                  onDeleteSection={editor.deleteSection}
+                  onUpdateSectionTitle={editor.updateSectionTitle}
+                  onDuplicateField={editor.duplicateField}
+                  onDeleteField={editor.deleteField}
+                  onUpdateField={editor.updateField}
+                  onCommitReviewTargetChange={editor.commitReviewTargetChange}
+                  onOpenPalette={(sectionId) => {
+                    setAddFieldTargetSectionId(sectionId ?? null);
+                    setIsLeftSidebarOpen(true);
+                    setLeftTab("palette");
+                  }}
+                  onSaveAsTemplate={editor.saveFormAsTemplate}
+                  onDuplicateForm={editor.duplicateForm}
+                  onOpenSlashPalette={handleOpenSlashPalette}
+                  onSwitchMode={setActiveMode}
+                />
+              </div>
+            )}
 
             {/* Desktop / Tablet Right Inspector Panel */}
-            {isRightInspectorOpen && (
+            {!isMobileViewport && isRightInspectorOpen && (
               <aside
                 aria-label="Field inspector"
                 data-tour="inspector"
@@ -1431,15 +1443,17 @@ export const CRFStudioContainer: React.FC<CRFStudioContainerProps> = ({
       </div>
 
       {/* In-Builder Form Test Dock (#541) */}
-      <FormTestDock
-        isOpen={isTestDockOpen}
-        form={activeForm || null}
-        values={testDockValues}
-        scope={DEFAULT_TEST_SCOPE}
-        codelists={study?.codelists}
-        onChangeValues={setTestDockValues}
-        onClose={() => setIsTestDockOpen(false)}
-      />
+      {isTestDockOpen && (
+        <FormTestDock
+          isOpen={isTestDockOpen}
+          form={activeForm || null}
+          values={testDockValues}
+          scope={DEFAULT_TEST_SCOPE}
+          codelists={study?.codelists}
+          onChangeValues={setTestDockValues}
+          onClose={() => setIsTestDockOpen(false)}
+        />
+      )}
 
       {/* Saved test impact of amendments (#679) */}
       {isTestDockOpen && (

@@ -140,9 +140,27 @@ function newField(variableName: string) {
   });
 }
 
+function mockMobileViewport(matches: boolean) {
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    writable: true,
+    value: vi.fn((query: string) => ({
+      matches: query === "(max-width: 767px)" ? matches : false,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  });
+}
+
 beforeEach(() => {
   window.localStorage.clear();
   window.history.replaceState(null, "", "/crf");
+  mockMobileViewport(false);
   resetStubs();
   render(<CRFStudioContainer />);
 });
@@ -207,14 +225,20 @@ describe("CRF Studio header", () => {
     press("StudioTerminal.onClose");
     expect(props("StudioTerminal").isOpen).toBe(false);
 
+    expect(screen.queryByTestId("stub-FormTestDock")).toBeNull();
     expect(screen.queryByTestId("stub-ScenarioImpactPanel")).toBeNull();
     press("StudioHeader.onToggleTestDock");
+    expect(screen.getByTestId("stub-FormTestDock")).toBeTruthy();
     expect(props("FormTestDock").isOpen).toBe(true);
     expect(screen.getByTestId("stub-ScenarioImpactPanel")).toBeTruthy();
     press("FormTestDock.onChangeValues", [{ AGE: 40 }]);
     expect(props("FormTestDock").values).toEqual({ AGE: 40 });
     press("FormTestDock.onClose");
-    expect(props("FormTestDock").isOpen).toBe(false);
+    expect(screen.queryByTestId("stub-FormTestDock")).toBeNull();
+    expect(screen.queryByTestId("stub-ScenarioImpactPanel")).toBeNull();
+    press("StudioHeader.onToggleTestDock");
+    expect(props("FormTestDock").values).toEqual({ AGE: 40 });
+    press("FormTestDock.onClose");
   });
 
   it("undoes and redoes an edit", () => {
@@ -364,19 +388,19 @@ describe("CRF Studio designer", () => {
   it("adds a palette field to the section the canvas asked for", () => {
     press("StudySpine.onSelectForm", ["form_vs_onc"]);
     const section = canvasForm().sections[0].id;
-    press("FormCanvas.onOpenPalette", [section], 1);
+    press("FormCanvas.onOpenPalette", [section]);
     expect(props("StudySpine").activeTab).toBe("palette");
 
     press("StudySpine.onAddField", [newField("NEWVAR")]);
     expect(canvasForm().sections[0].fields.at(-1)?.variableName).toBe("NEWVAR");
     expect(props("FormCanvas").selectedFieldId).toBe("f_new_NEWVAR");
 
-    press("FormCanvas.onOpenPalette", [], 1);
+    press("FormCanvas.onOpenPalette", []);
     expect(props("StudySpine").activeTab).toBe("palette");
   });
 
   it("switches the canvas viewport and mode", () => {
-    press("FormCanvas.onChangeViewport", ["mobile"], 1);
+    press("FormCanvas.onChangeViewport", ["mobile"]);
     expect(props("FormCanvas").viewport).toBe("mobile");
     press("FormCanvas.onSwitchMode", ["rules"]);
     expect(screen.getByTestId("stub-RuleGraphStudio")).toBeTruthy();
@@ -384,8 +408,8 @@ describe("CRF Studio designer", () => {
 
   it("opens the slash palette after the selected field and inserts there", () => {
     press("StudySpine.onSelectForm", ["form_vs_onc"]);
-    press("FormCanvas.onSelectField", ["f_height"], 1);
-    press("FormCanvas.onOpenSlashPalette", [], 1);
+    press("FormCanvas.onSelectField", ["f_height"]);
+    press("FormCanvas.onOpenSlashPalette", []);
     expect(props("SlashPaletteModal")).toMatchObject({
       isOpen: true,
       targetSectionTitle: canvasForm().sections[0].title,
@@ -402,22 +426,31 @@ describe("CRF Studio designer", () => {
   });
 
   it("shows the inspector on phones when a field is picked", () => {
+    cleanup();
+    mockMobileViewport(true);
     vi.spyOn(window, "innerWidth", "get").mockReturnValue(390);
+    resetStubs();
+    render(<CRFStudioContainer />);
+    const nav = screen.getByRole("navigation", {
+      name: "Mobile View Navigation",
+    });
+    fireEvent.click(nav.querySelectorAll("button")[0]);
     press("StudySpine.onSelectForm", ["form_vs_onc"]);
-    press("FormCanvas.onSelectField", ["f_pulse"], 1);
-    expect(screen.getAllByTestId("stub-InspectorPanel")).toHaveLength(2);
+    expect(screen.getAllByTestId("stub-FormCanvas")).toHaveLength(1);
+    press("FormCanvas.onSelectField", ["f_pulse"]);
+    expect(screen.getAllByTestId("stub-InspectorPanel")).toHaveLength(1);
     expect(screen.getByRole("button", { name: /PULSE/ })).toBeTruthy();
   });
 
   it("closes the inspector and clears the selection", () => {
-    press("FormCanvas.onSelectField", ["f_x"], 1);
+    press("FormCanvas.onSelectField", ["f_x"]);
     press("InspectorPanel.onClose");
     expect(props("FormCanvas").selectedFieldId).toBeNull();
   });
 
   it("duplicates and renames the inspected field", () => {
     press("StudySpine.onSelectForm", ["form_vs_onc"]);
-    press("FormCanvas.onSelectField", ["f_pulse"], 1);
+    press("FormCanvas.onSelectField", ["f_pulse"]);
     press("InspectorPanel.onRenameEverywhere", ["HR"]);
     expect(
       canvasForm().sections[0].fields.find((f) => f.id === "f_pulse")
@@ -440,22 +473,22 @@ describe("CRF Studio designer", () => {
     const dialog = () =>
       screen.queryByRole("dialog", { name: /Blast Radius Preview/ });
 
-    press("FormCanvas.onDeleteField", [section, "f_height"], 1);
+    press("FormCanvas.onDeleteField", [section, "f_height"]);
     expect(dialog()?.textContent).toContain("HEIGHT");
     fireEvent.click(
       screen.getByRole("button", { name: "Cancel (Keep Field)" })
     );
     expect(dialog()).toBeNull();
 
-    press("FormCanvas.onDeleteField", [section, "f_height"], 1);
+    press("FormCanvas.onDeleteField", [section, "f_height"]);
     fireEvent.click(screen.getByRole("button", { name: "Cancel deletion" }));
     expect(dialog()).toBeNull();
 
-    press("FormCanvas.onDeleteField", [section, "f_height"], 1);
+    press("FormCanvas.onDeleteField", [section, "f_height"]);
     fireEvent.click(dialog()!);
     expect(dialog()).toBeNull();
 
-    press("FormCanvas.onDeleteField", [section, "f_height"], 1);
+    press("FormCanvas.onDeleteField", [section, "f_height"]);
     fireEvent.click(
       screen.getByRole("button", { name: "Delete & Cascade Prune" })
     );
@@ -468,7 +501,7 @@ describe("CRF Studio designer", () => {
   it("names the section in a section deletion warning", () => {
     press("StudySpine.onSelectForm", ["form_recist_onc"]);
     const section = canvasForm().sections[1];
-    press("FormCanvas.onDeleteSection", [section.id], 1);
+    press("FormCanvas.onDeleteSection", [section.id]);
     expect(
       screen.getByRole("dialog", { name: /Blast Radius Preview/ }).textContent
     ).toContain(section.title);
@@ -476,28 +509,35 @@ describe("CRF Studio designer", () => {
 });
 
 describe("CRF Studio on phones", () => {
+  beforeEach(() => {
+    cleanup();
+    mockMobileViewport(true);
+    resetStubs();
+    render(<CRFStudioContainer />);
+  });
+
   it("moves between the forms, canvas and inspector views", () => {
     const nav = screen.getByRole("navigation", {
       name: "Mobile View Navigation",
     });
     fireEvent.click(nav.querySelectorAll("button")[0]);
-    expect(screen.getAllByTestId("stub-StudySpine")).toHaveLength(2);
+    expect(screen.getAllByTestId("stub-StudySpine")).toHaveLength(1);
 
-    press("StudySpine.onSelectForm", ["form_vs_onc"], 1);
-    expect(screen.getAllByTestId("stub-FormCanvas")).toHaveLength(2);
+    press("StudySpine.onSelectForm", ["form_vs_onc"]);
+    expect(screen.getAllByTestId("stub-FormCanvas")).toHaveLength(1);
     expect(canvasForm().id).toBe("form_vs_onc");
 
     fireEvent.click(nav.querySelectorAll("button")[0]);
-    press("StudySpine.onAddField", [newField("PHONEVAR")], 1);
-    expect(screen.getAllByTestId("stub-FormCanvas")).toHaveLength(2);
+    press("StudySpine.onAddField", [newField("PHONEVAR")]);
+    expect(screen.getAllByTestId("stub-FormCanvas")).toHaveLength(1);
 
     fireEvent.click(nav.querySelectorAll("button")[2]);
-    expect(screen.getAllByTestId("stub-InspectorPanel")).toHaveLength(2);
+    expect(screen.getAllByTestId("stub-InspectorPanel")).toHaveLength(1);
     press("InspectorPanel.onClose");
-    expect(screen.getAllByTestId("stub-FormCanvas")).toHaveLength(2);
+    expect(screen.getAllByTestId("stub-FormCanvas")).toHaveLength(1);
 
     fireEvent.click(nav.querySelectorAll("button")[1]);
-    expect(screen.getAllByTestId("stub-FormCanvas")).toHaveLength(2);
+    expect(screen.getAllByTestId("stub-FormCanvas")).toHaveLength(1);
   });
 
   it("adds a field from the slide-up palette", () => {
@@ -711,7 +751,7 @@ describe("CRF Studio omnibar", () => {
   const run = (action: unknown) => press("StudyOmnibar.onRunAction", [action]);
 
   it("opens without a stale slash target", () => {
-    press("FormCanvas.onOpenSlashPalette", [], 1);
+    press("FormCanvas.onOpenSlashPalette", []);
     press("StudyOmnibar.onOpen");
     expect(props("StudyOmnibar").isOpen).toBe(true);
     expect(props("SlashPaletteModal").isOpen).toBe(false);
@@ -783,13 +823,13 @@ describe("CRF Studio shortcuts", () => {
   });
 
   it("clears the selection on Escape", () => {
-    press("FormCanvas.onSelectField", ["f_x"], 1);
+    press("FormCanvas.onSelectField", ["f_x"]);
     key({ key: "Escape" });
     expect(props("FormCanvas").selectedFieldId).toBeNull();
   });
 
   it("runs the studio shortcuts when dispatched on canvas elements inside keyboard boundary", () => {
-    const canvas = screen.getAllByTestId("stub-FormCanvas")[1];
+    const canvas = screen.getByTestId("stub-FormCanvas");
     const canvasKey = (init: KeyboardEventInit) =>
       fireEvent.keyDown(canvas, init);
 
@@ -811,7 +851,7 @@ describe("CRF Studio shortcuts", () => {
   });
 
   it("suppresses studio shortcuts when typing inside form inputs", () => {
-    const canvas = screen.getAllByTestId("stub-FormCanvas")[1];
+    const canvas = screen.getByTestId("stub-FormCanvas");
     const input = document.createElement("input");
     canvas.appendChild(input);
 
@@ -836,7 +876,7 @@ describe("CRF Studio shortcuts", () => {
   });
 
   it("keeps digit hotkeys off when buttons have focus, but switches modes when canvas itself has focus", () => {
-    const canvas = screen.getAllByTestId("stub-FormCanvas")[1];
+    const canvas = screen.getByTestId("stub-FormCanvas");
     const button = document.createElement("button");
     canvas.appendChild(button);
     button.focus();
@@ -875,7 +915,7 @@ describe("CRF Studio shortcuts", () => {
   });
 
   it("suppresses studio hotkeys behind open dialogs", () => {
-    const canvas = screen.getAllByTestId("stub-FormCanvas")[1];
+    const canvas = screen.getByTestId("stub-FormCanvas");
     press("StudioHeader.onOpenWizard");
     expect(props("WorkflowWizardModal").isOpen).toBe(true);
 
@@ -888,7 +928,7 @@ describe("CRF Studio shortcuts", () => {
   });
 
   it("suppresses studio hotkeys when omnibar palette is open", () => {
-    const canvas = screen.getAllByTestId("stub-FormCanvas")[1];
+    const canvas = screen.getByTestId("stub-FormCanvas");
     press("StudioHeader.onOpenOmnibar");
     expect(props("StudyOmnibar").isOpen).toBe(true);
 

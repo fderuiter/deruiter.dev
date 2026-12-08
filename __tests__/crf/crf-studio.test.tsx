@@ -318,6 +318,21 @@ describe("CRFStudioContainer Component", () => {
     "traps focus in the mobile widget palette sheet and returns it to the FAB on close (#660)",
     { timeout: 20000 },
     async () => {
+      const originalMatchMedia = window.matchMedia;
+      Object.defineProperty(window, "matchMedia", {
+        configurable: true,
+        writable: true,
+        value: vi.fn((query: string) => ({
+          matches: query === "(max-width: 767px)",
+          media: query,
+          onchange: null,
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          dispatchEvent: vi.fn(),
+        })),
+      });
       vi.useFakeTimers();
       try {
         await act(async () => {
@@ -384,6 +399,11 @@ describe("CRFStudioContainer Component", () => {
         expect(document.activeElement).toBe(fabBtn);
       } finally {
         vi.useRealTimers();
+        Object.defineProperty(window, "matchMedia", {
+          configurable: true,
+          writable: true,
+          value: originalMatchMedia,
+        });
       }
     }
   );

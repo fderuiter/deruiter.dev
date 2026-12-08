@@ -208,6 +208,15 @@ export function ContactForm({
 
     const res = await apiClient.post("/api/contact", parsed.data);
 
+    if (res.timedOut) {
+      logger.error("Contact submission error: request timed out");
+      setStatus("error");
+      setErrorMessage(
+        "The request timed out before the server responded. Your message draft is still saved—please try sending again."
+      );
+      return;
+    }
+
     if (res.networkError) {
       logger.error("Contact submission error: network request failed");
       setStatus("error");

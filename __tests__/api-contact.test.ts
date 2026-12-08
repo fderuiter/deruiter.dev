@@ -121,24 +121,70 @@ describe("API: /api/contact Route Handler", () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it("should silently absorb submissions that arrive under 2000ms duration threshold", async () => {
-    const spy = vi.spyOn(SendContactInquiryHandler.prototype, "execute");
+  it("should dispatch real handler for fast autofill submissions arriving under 2000ms", async () => {
+    const spy = vi
+      .spyOn(SendContactInquiryHandler.prototype, "execute")
+      .mockResolvedValueOnce(
+        createSuccess({
+          adminDelivery: {
+            id: "msg_fast_autofill",
+            simulated: false,
+          },
+          confirmationResult: createSuccess({
+            id: "msg_fast_confirm",
+          }),
+        })
+      );
 
     const req = createRequest({
-      name: "Fast Bot",
-      email: "fastbot@spammer.com",
-      intent: "general",
-      subject: "Instantaneous Submission",
-      message: "This payload was submitted 200ms after page mount.",
-      _clientTimestamp: Date.now() - 200, // < 2000ms
+      name: "Fast Autofill User",
+      email: "fast@example.com",
+      intent: "consulting",
+      subject: "Quick Inquiry",
+      message: "Autofilled and submitted 200ms after page mount.",
+      _clientTimestamp: Date.now() - 200,
     });
 
     const res = await POST(req);
     expect(res.status).toBe(201);
     const data = await res.json();
     expect(data.success).toBe(true);
-    expect(data.simulated).toBe(true);
-    expect(spy).not.toHaveBeenCalled();
+    expect(data.messageId).toBe("msg_fast_autofill");
+    expect(data.simulated).toBe(false);
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it("should dispatch real handler when client clock is skewed into the future", async () => {
+    const spy = vi
+      .spyOn(SendContactInquiryHandler.prototype, "execute")
+      .mockResolvedValueOnce(
+        createSuccess({
+          adminDelivery: {
+            id: "msg_clock_skew",
+            simulated: false,
+          },
+          confirmationResult: createSuccess({
+            id: "msg_skew_confirm",
+          }),
+        })
+      );
+
+    const req = createRequest({
+      name: "Clock Skew User",
+      email: "skew@example.com",
+      intent: "general",
+      subject: "Skewed Clock Inquiry",
+      message: "Device clock is five minutes ahead of the server clock.",
+      _clientTimestamp: Date.now() + 5 * 60 * 1000,
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(201);
+    const data = await res.json();
+    expect(data.success).toBe(true);
+    expect(data.messageId).toBe("msg_clock_skew");
+    expect(data.simulated).toBe(false);
+    expect(spy).toHaveBeenCalledTimes(1);
   });
 
   it("should process valid submission and return 201", async () => {

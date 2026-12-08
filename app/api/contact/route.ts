@@ -19,12 +19,6 @@ import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
 
-/**
- * Minimum duration in milliseconds required between form mount and submission.
- * Human users take > 2000ms to complete fields; bots submit instantaneously.
- */
-const MIN_SUBMISSION_DURATION_MS = 2000;
-
 export const POST = createApiHandler(
   async (req: NextRequest, { data }) => {
     try {
@@ -66,23 +60,7 @@ export const POST = createApiHandler(
         );
       }
 
-      // 3. Timestamp Elapsed Verification (Duration Gate)
-      if (data._clientTimestamp && typeof data._clientTimestamp === "number") {
-        const elapsed = Date.now() - data._clientTimestamp;
-        if (elapsed < MIN_SUBMISSION_DURATION_MS) {
-          // Submitted too fast for human input - treat as automated spam
-          return NextResponse.json(
-            {
-              success: true,
-              message: "Your message has been received! I'll be in touch soon.",
-              simulated: true,
-            },
-            { status: 201 }
-          );
-        }
-      }
-
-      // 4. Dispatch Inbound Inquiry and Confirmation
+      // 3. Dispatch Inbound Inquiry and Confirmation
       const result = await new SendContactInquiryHandler().execute({
         submission: data,
         connectionHash,
@@ -146,7 +124,7 @@ export const POST = createApiHandler(
     openApi: {
       summary: "Submit visitor contact inquiry",
       description:
-        "Validates, moderates, rate-limits, and dispatches inbound contact inquiries with honeypot and timing anti-spam checks.",
+        "Validates, moderates, rate-limits, and dispatches inbound contact inquiries with honeypot anti-spam checks.",
       requestBody: {
         schemaRef: "ContactSubmission",
       },

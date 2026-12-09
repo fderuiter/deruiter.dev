@@ -33,6 +33,21 @@ vi.mock("@/lib/env", async (importOriginal) => {
   };
 });
 
+vi.mock("@/lib/client-env", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/client-env")>();
+  const prodClientEnv = {
+    ...actual.clientEnv,
+    NODE_ENV: "production" as const,
+  };
+  return {
+    ...actual,
+    clientEnv: prodClientEnv,
+    getClientEnv: () => prodClientEnv,
+    isProductionEnvironment: () => true,
+    isProductionBuild: () => true,
+  };
+});
+
 vi.mock("@/lib/db", () => ({
   prisma: {
     caseStudy: {

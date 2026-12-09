@@ -165,6 +165,31 @@ describe("NewsletterForm Component", () => {
     );
   });
 
+  it("shows distinct timeout copy, re-enables controls, and keeps entered email on timeout", async () => {
+    (global.fetch as FetchMock).mockRejectedValueOnce(
+      new DOMException("The operation timed out.", "TimeoutError")
+    );
+    render(<NewsletterForm />);
+
+    submitEmail("reader@example.com");
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("timed out");
+    expect(alert.textContent).toContain("try subscribing again");
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", { name: /Subscribe/i })
+          .hasAttribute("disabled")
+      ).toBe(false)
+    );
+    const emailInput = screen.getByLabelText(
+      /Email address/i
+    ) as HTMLInputElement;
+    expect(emailInput.disabled).toBe(false);
+    expect(emailInput.value).toBe("reader@example.com");
+  });
+
   it("assigns unique IDs across concurrent instances so each label focuses its own input", async () => {
     const computed = window.getComputedStyle;
     const spy = vi

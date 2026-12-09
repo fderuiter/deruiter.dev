@@ -428,8 +428,20 @@ jobs:
       - name: Install R for Randomization Code Parity
         timeout-minutes: 5
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends r-base-core
+          set -euo pipefail
+          apt_opts=(
+            -o Acquire::Retries=5
+            -o Acquire::http::Timeout=30
+            -o Dpkg::Use-Pty=0
+          )
+          if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then
+            tmp_sources="$(mktemp -d)"
+            trap 'rm -rf "$tmp_sources"' EXIT
+            cp /etc/apt/sources.list.d/ubuntu.sources "$tmp_sources/"
+            apt_opts+=(-o Dir::Etc::sourcelist=/dev/null -o "Dir::Etc::sourceparts=$tmp_sources")
+          fi
+          sudo DEBIAN_FRONTEND=noninteractive apt-get update "${apt_opts[@]}"
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --fix-missing "${apt_opts[@]}" r-base-core
           Rscript --version
 
       - name: Randomization Code Parity (Python and R)

@@ -9,8 +9,14 @@ import {
   generateOpenApi,
   getExpectedApiRoutes,
   getExpectedRoutes,
+  routeFileToOpenApiPath,
   validateOpenApi31Spec,
 } from "@/scripts/generate-openapi";
+import {
+  appRouteFileToOpenApiPath,
+  validateOpenApiDocumentIntegrity,
+} from "@/lib/dx/openapi-integrity";
+import { validateOpenApiDocumentIntegrity as doctorValidateOpenApiDocumentIntegrity } from "@/lib/dx/doctor";
 
 describe("OpenAPI Specification & Route Parity Test Suite", () => {
   const workspaceRoot = path.resolve(__dirname, "..");
@@ -234,5 +240,92 @@ describe("OpenAPI Specification & Route Parity Test Suite", () => {
         (msg) => msg.ruleId === "no-restricted-imports"
       )
     ).toBe(false);
+  });
+
+  describe("validateOpenApiDocumentIntegrity", () => {
+    it("shares the exact canonical functions across openapi-integrity, doctor, and generate-openapi", () => {
+      expect(validateOpenApi31Spec).toBe(validateOpenApiDocumentIntegrity);
+      expect(doctorValidateOpenApiDocumentIntegrity).toBe(
+        validateOpenApiDocumentIntegrity
+      );
+      expect(routeFileToOpenApiPath).toBe(appRouteFileToOpenApiPath);
+    });
+
+    it("normalizes app route files into OpenAPI path templates", () => {
+      const appDir = path.join(workspaceRoot, "app");
+      expect(
+        appRouteFileToOpenApiPath(appDir, path.join(appDir, "route.ts"))
+      ).toBe("/");
+      expect(
+        appRouteFileToOpenApiPath(
+          appDir,
+          path.join(appDir, "api", "admin", "blog", "[id]", "route.ts")
+        )
+      ).toBe("/api/admin/blog/{id}");
+    });
+
+    it("reports version mismatches, nullable keywords, reserved headers, broken $ref pointers, and orphaned schemas", () => {
+      const errors = validateOpenApiDocumentIntegrity({
+        openapi: "3.0.3",
+        paths: {
+          "/api/example": {
+            get: {
+              parameters: [
+                {
+                  name: "Authorization",
+                  in: "header",
+                  schema: { type: "string" },
+                },
+                {
+                  name: "Content-Type",
+                  in: "header",
+                  schema: { type: "string" },
+                },
+                {
+                  name: "Accept",
+                  in: "header",
+                  schema: { type: "string" },
+                },
+              ],
+              responses: {
+                200: {
+                  description: "OK",
+                  content: {
+                    "application/json": {
+                      schema: {
+                        type: "object",
+                        nullable: true,
+                        properties: {
+                          ok: { $ref: "#/components/schemas/UsedSchema" },
+                          broken: {
+                            $ref: "#/components/schemas/MissingSchema",
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        components: {
+          schemas: {
+            UsedSchema: { type: "string" },
+            OrphanedSchema: { type: "object" },
+          },
+        },
+      });
+
+      expect(errors).toEqual([
+        "openapi.json declares version '3.0.3'; expected '3.1.0'",
+        "Reserved OpenAPI header parameter 'Authorization' at $.paths./api/example.get.parameters[0]",
+        "Reserved OpenAPI header parameter 'Content-Type' at $.paths./api/example.get.parameters[1]",
+        "Reserved OpenAPI header parameter 'Accept' at $.paths./api/example.get.parameters[2]",
+        "OpenAPI 3.0 'nullable' keyword at $.paths./api/example.get.responses.200.content.application/json.schema; use Draft 2020-12 'null' types",
+        "Unresolved $ref pointer '#/components/schemas/MissingSchema' at $.paths./api/example.get.responses.200.content.application/json.schema.properties.broken",
+        "Orphaned component schema '#/components/schemas/OrphanedSchema' has zero $ref references",
+      ]);
+    });
   });
 });

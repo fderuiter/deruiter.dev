@@ -22,13 +22,33 @@ import {
 import { useTerminology } from "@/components/providers/TerminologyProvider";
 import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
-import { highlightCodeBlocks } from "@/lib/blog/syntax-highlighter";
+import {
+  decodeCodeEntities,
+  highlightCodeBlocks,
+} from "@/lib/blog/syntax-highlighter";
 
 const emptySubscribe = () => () => {};
 
 interface RichNarrativeProps {
   html: string;
   className?: string;
+}
+
+function extractDataTerm(attrs: string): string | null {
+  const attrRegex =
+    /([a-zA-Z_:][\w:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+
+  for (const match of attrs.matchAll(attrRegex)) {
+    if (match[1].toLowerCase() === "data-term") {
+      return match[2] ?? match[3] ?? match[4] ?? "";
+    }
+  }
+
+  return null;
+}
+
+function escapeHtmlText(str: string): string {
+  return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 /**
@@ -40,26 +60,16 @@ export function resolveTermSwap(html: string, simplified: boolean): string {
     return html || "";
   }
 
-  const unescapeAttr = (str: string): string => {
-    return str
-      .replace(/&quot;/g, '"')
-      .replace(/&#39;/g, "'")
-      .replace(/&apos;/g, "'")
-      .replace(/&lt;/g, "<")
-      .replace(/&gt;/g, ">")
-      .replace(/&amp;/g, "&");
-  };
+  const termTagRegex =
+    /<(span|abbr)\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/\1>/gi;
 
-  const termTagRegex = /<(span|abbr)\b([^>]*)>([\s\S]*?)<\/\1>/gi;
-
-  return html.replace(termTagRegex, (fullTag, tagName, attrs) => {
-    const termMatch = /data-term=["']([^"']*)["']/i.exec(attrs);
-    if (!termMatch || !termMatch[1]) {
+  return html.replace(termTagRegex, (fullTag, tagName, attrs: string) => {
+    const rawTerm = extractDataTerm(attrs);
+    if (!rawTerm) {
       return fullTag;
     }
 
-    const rawTerm = termMatch[1];
-    const visibleText = unescapeAttr(rawTerm);
+    const visibleText = escapeHtmlText(decodeCodeEntities(rawTerm));
     return `<${tagName}${attrs}>${visibleText}</${tagName}>`;
   });
 }

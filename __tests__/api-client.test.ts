@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { apiClient } from "@/lib/api-client";
+import { apiClient, DEFAULT_REQUEST_TIMEOUT_MS } from "@/lib/api-client";
 
 const fetchMock = vi.fn();
 const originalFetch = globalThis.fetch;
@@ -23,6 +23,7 @@ describe("apiClient", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     globalThis.fetch = originalFetch;
   });
 
@@ -97,7 +98,10 @@ describe("apiClient", () => {
       const init = lastInit();
       const headers = new Headers(init.headers);
       expect(init.method).toBe("POST");
-      expect(init.signal).toBe(controller.signal);
+      expect(init.signal).toBeInstanceOf(AbortSignal);
+      expect(init.signal?.aborted).toBe(false);
+      controller.abort();
+      expect(init.signal?.aborted).toBe(true);
       expect(headers.get("Content-Type")).toBe("application/vnd.custom+json");
       expect(headers.get("X-Trace")).toBe("t1");
     });
@@ -139,6 +143,7 @@ describe("apiClient", () => {
         status: 201,
         ok: true,
         networkError: false,
+        timedOut: false,
       });
       expect(res.headers.get("x-telemetry-offline")).toBe("expected");
     });
@@ -230,6 +235,7 @@ describe("apiClient", () => {
         status: 400,
         ok: false,
         networkError: false,
+        timedOut: false,
       });
     });
 
@@ -318,6 +324,7 @@ describe("apiClient", () => {
         status: 502,
         ok: false,
         networkError: false,
+        timedOut: false,
       });
     });
 
@@ -335,15 +342,80 @@ describe("apiClient", () => {
         status: 0,
         ok: false,
         networkError: true,
+        timedOut: false,
       });
     });
 
-    it("reports an aborted request as a network failure", async () => {
+    it("reports an aborted request as a network failure without marking timedOut", async () => {
       fetchMock.mockRejectedValue(new DOMException("aborted", "AbortError"));
 
       const res = await apiClient.get("/api/x");
 
-      expect(res).toMatchObject({ status: 0, networkError: true });
+      expect(res).toMatchObject({
+        status: 0,
+        ok: false,
+        networkError: true,
+        timedOut: false,
+      });
+    });
+
+    it("aborts a hanging fetch after the default timeout and sets timedOut: true", async () => {
+      const originalTimeout = AbortSignal.timeout.bind(AbortSignal);
+      const timeoutSpy = vi
+        .spyOn(AbortSignal, "timeout")
+        .mockImplementation(() => originalTimeout(25));
+      try {
+        fetchMock.mockImplementation(
+          (_url: string, init?: RequestInit) =>
+            new Promise<Response>((_resolve, reject) => {
+              init?.signal?.addEventListener("abort", () => {
+                reject(init.signal?.reason);
+              });
+            })
+        );
+
+        const res = await apiClient.post("/api/contact", { hello: "world" });
+
+        expect(timeoutSpy).toHaveBeenCalledWith(DEFAULT_REQUEST_TIMEOUT_MS);
+        expect(res).toEqual({
+          data: null,
+          error: null,
+          details: [],
+          body: null,
+          headers: expect.any(Headers),
+          status: 0,
+          ok: false,
+          networkError: true,
+          timedOut: true,
+        });
+      } finally {
+        timeoutSpy.mockRestore();
+      }
+    });
+
+    it("aborts immediately when caller signal aborts without marking timedOut", async () => {
+      const controller = new AbortController();
+      fetchMock.mockImplementation(
+        (_url: string, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => {
+              reject(
+                init.signal?.reason ?? new DOMException("aborted", "AbortError")
+              );
+            });
+          })
+      );
+
+      const pending = apiClient.get("/api/x", { signal: controller.signal });
+      controller.abort();
+      const res = await pending;
+
+      expect(res).toMatchObject({
+        ok: false,
+        networkError: true,
+        timedOut: false,
+        status: 0,
+      });
     });
   });
 });

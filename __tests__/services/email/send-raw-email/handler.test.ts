@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { fromPartial } from "@total-typescript/shoehorn";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   SendRawEmailHandler,
   createFailure,
@@ -9,6 +9,10 @@ import {
 } from "@/lib/services";
 
 describe("SendRawEmailHandler (Logic Test)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("simulates delivery in non-configured test mode when recipient is eligible", async () => {
     const handler = new SendRawEmailHandler({
       eligibilityHandler: {
@@ -270,5 +274,49 @@ describe("SendRawEmailHandler (Logic Test)", () => {
     if (!thrownRejected.success) {
       expect(thrownRejected.error.code).toBe("PROVIDER_REJECTED");
     }
+  });
+
+  it("times out a hanging Resend send and enqueues the message for retry", async () => {
+    vi.useFakeTimers();
+
+    const hangingSend = vi.fn(() => new Promise<never>(() => {}));
+    const enqueueExecute = vi
+      .fn()
+      .mockResolvedValue(createSuccess({ queueId: "q-timeout-1" }));
+
+    const client = fromPartial<ResendTransportPort>({
+      emails: { send: hangingSend },
+    });
+    const handler = new SendRawEmailHandler({
+      eligibilityHandler: {
+        execute: vi
+          .fn()
+          .mockResolvedValue(createSuccess({ status: "eligible" })),
+      },
+      enqueueHandler: { execute: enqueueExecute },
+      getApiKey: () => "re_test_live",
+      getClient: () => client,
+    });
+
+    const pending = handler.execute({
+      to: "reader@example.com",
+      subject: "Stalled send",
+      html: "<p>Stalled</p>",
+    });
+
+    await vi.advanceTimersByTimeAsync(8_000);
+    const result = await pending;
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.queued).toBe(true);
+      expect(result.data.queueId).toBe("q-timeout-1");
+    }
+    expect(enqueueExecute).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: "retry",
+        errorReason: expect.stringMatching(/timeout/i),
+      })
+    );
   });
 });

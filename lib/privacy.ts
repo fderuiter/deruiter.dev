@@ -104,13 +104,13 @@ export function extractClientIp(reqOrHeaders?: RequestOrHeaders): string {
 
 /**
  * Computes the anonymous SHA-256 connection hash for a request from client IP
- * and User-Agent without storing the raw address (#3205). Ignores any inbound
- * `x-connection-hash` header so clients cannot select their own rate-limit bucket.
+ * without storing the raw address (#3205). Ignores the User-Agent header and
+ * any inbound `x-connection-hash` header so clients cannot rotate or select
+ * their own rate-limit bucket.
  */
 export async function getConnectionHashFromRequest(
   reqOrHeaders?: RequestOrHeaders
 ): Promise<string> {
-  const userAgent = extractHeaderValue(reqOrHeaders, "user-agent") || "";
   const ip = extractClientIp(reqOrHeaders);
-  return generateClientConnectionHash(`${ip}:${userAgent}`);
+  return generateClientConnectionHash(ip);
 }

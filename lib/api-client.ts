@@ -42,7 +42,12 @@ export interface ApiClientResponse<T> {
   ok: boolean;
   /** `true` when `fetch` itself rejected (offline, DNS, CORS, abort). */
   networkError: boolean;
+  /** `true` when the request aborted because the client timeout elapsed. */
+  timedOut: boolean;
 }
+
+/** Default timeout applied to every {@link apiClient} request. */
+export const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 
 /** Statuses that by definition carry no body. */
 const EMPTY_BODY_STATUSES = new Set([204, 205, 304]);
@@ -103,6 +108,11 @@ async function request<T>(
     fetchBody = isFormData ? (body as FormData) : JSON.stringify(body);
   }
 
+  const timeoutSignal = AbortSignal.timeout(DEFAULT_REQUEST_TIMEOUT_MS);
+  const signal = init?.signal
+    ? AbortSignal.any([init.signal, timeoutSignal])
+    : timeoutSignal;
+
   let res: Response;
   try {
     res = await fetch(url, {
@@ -110,8 +120,16 @@ async function request<T>(
       method,
       headers,
       body: fetchBody,
+      signal,
     });
-  } catch {
+  } catch (err) {
+    const timedOut =
+      timeoutSignal.aborted ||
+      (err instanceof Error && err.name === "TimeoutError") ||
+      (typeof DOMException !== "undefined" &&
+        err instanceof DOMException &&
+        err.name === "TimeoutError");
+
     return {
       data: null,
       error: null,
@@ -121,6 +139,7 @@ async function request<T>(
       status: 0,
       ok: false,
       networkError: true,
+      timedOut,
     };
   }
 
@@ -142,6 +161,7 @@ async function request<T>(
       status: res.status,
       ok: true,
       networkError: false,
+      timedOut: false,
     };
   }
   return {
@@ -153,6 +173,7 @@ async function request<T>(
     status: res.status,
     ok: false,
     networkError: false,
+    timedOut: false,
   };
 }
 

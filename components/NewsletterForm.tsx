@@ -77,6 +77,14 @@ export function NewsletterForm({
 
     const res = await apiClient.post("/api/newsletter", parsed.data);
 
+    if (res.timedOut) {
+      setStatus("error");
+      setErrorMessage(
+        "The request timed out before the server responded. Your email is still entered—please try subscribing again."
+      );
+      return;
+    }
+
     if (res.networkError) {
       setStatus("error");
       setErrorMessage(

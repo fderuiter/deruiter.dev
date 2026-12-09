@@ -97,10 +97,19 @@ interface PaletteItem {
   url: string;
   icon: React.ReactNode;
   techStack?: string[];
+  tags?: string[];
   highlights?: string[];
   status?: string;
   description?: string;
   badge?: string;
+}
+
+function normalizePaletteUrl(url: string): string {
+  const trimmed = url.trim().toLowerCase();
+  if (trimmed.length > 1 && trimmed.endsWith("/")) {
+    return trimmed.replace(/\/+$/, "");
+  }
+  return trimmed;
 }
 
 interface RenderedPaletteEntry {
@@ -241,6 +250,8 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   const deferredQuery = useDeferredValue(debouncedQuery);
 
   const [activeIndex, setActiveIndex] = useState(0);
+  const [isNamingMacro, setIsNamingMacro] = useState(false);
+  const [macroNameDraft, setMacroNameDraft] = useState("");
   const [recentIds, setRecentIds] = useState<string[]>(() =>
     readRecentItemIds()
   );
@@ -255,7 +266,6 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     recordedStepsCount,
     savedMacros,
     startRecording,
-    stopRecording,
     saveMacro,
     executeMacro,
   } = useMacroEngine();
@@ -263,9 +273,48 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   const router = useRouter();
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const macroNameInputRef = useRef<HTMLInputElement | null>(null);
+  const wasNamingMacroRef = useRef(false);
   const optionRefs = useRef<Map<string, HTMLDivElement | null>>(new Map());
   const navSourceRef = useRef<"keyboard" | "pointer" | "reset">("reset");
   const searchId = useId();
+  const macroInputId = useId();
+
+  const handleCancelMacroNaming = useCallback(() => {
+    setIsNamingMacro(false);
+    announce("Cancelled saving macro.", "polite");
+  }, [announce]);
+
+  const handleSaveMacroSubmit = useCallback(
+    (e: React.FormEvent) => {
+      e.preventDefault();
+      const finalName =
+        macroNameDraft.trim() || recordingName || "Validate & Verify Workflow";
+      saveMacro(finalName);
+      setIsNamingMacro(false);
+      announce(
+        `Saved macro "${finalName}" with ${recordedStepsCount} steps.`,
+        "polite"
+      );
+      onClose();
+    },
+    [
+      macroNameDraft,
+      recordingName,
+      saveMacro,
+      announce,
+      recordedStepsCount,
+      onClose,
+    ]
+  );
+
+  const handleModalEscape = useCallback(() => {
+    if (isNamingMacro) {
+      handleCancelMacroNaming();
+    } else {
+      onClose();
+    }
+  }, [isNamingMacro, handleCancelMacroNaming, onClose]);
 
   useEffect(() => {
     const backdrop = backdropRef.current;
@@ -305,9 +354,20 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
 
   const trapRef = useFocusTrap<HTMLDivElement>(true, {
     initialFocusRef: inputRef,
-    onEscape: onClose,
+    onEscape: handleModalEscape,
     returnFocus: true,
   });
+
+  useEffect(() => {
+    if (isNamingMacro) {
+      wasNamingMacroRef.current = true;
+      macroNameInputRef.current?.focus();
+      macroNameInputRef.current?.select();
+    } else if (wasNamingMacroRef.current) {
+      wasNamingMacroRef.current = false;
+      inputRef.current?.focus();
+    }
+  }, [isNamingMacro]);
 
   // 1. Body scroll locking and focus trap management
   useEffect(() => {
@@ -367,6 +427,8 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       })
     );
 
+    const hasWorkspaceActions = workspaceActions.length > 0;
+
     const macroControlItems: PaletteItem[] = [];
     if (isRecording) {
       macroControlItems.push({
@@ -388,7 +450,7 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           "Safety Interlock: Max 20 steps",
         ],
       });
-    } else {
+    } else if (hasWorkspaceActions) {
       macroControlItems.push({
         id: "action-macro-start",
         title: "⏺ Start Macro Recording",
@@ -408,26 +470,28 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       });
     }
 
-    const savedMacroItems: PaletteItem[] = savedMacros.map((macro) => ({
-      id: `macro-${macro.id}`,
-      title: `▶ Macro: ${macro.name}`,
-      subtitle: `${macro.steps.length} step(s) · ${
-        macro.description || "Saved workspace macro"
-      }`,
-      category: "navigation",
-      url: `action:macro:execute:${macro.id}`,
-      icon: <IconPlayerPlay className="w-4 h-4 text-emerald-400" />,
-      badge: "Macro",
-      status: `${macro.steps.length} Steps`,
-      description: `Executes sequence: ${macro.steps
-        .map((s) => s.actionId)
-        .join(" → ")}`,
-      techStack: ["Saved Macro", "Sequential Async Execution"],
-      highlights: [
-        `${macro.steps.length} ordered action steps`,
-        "Safety interlock: Max 20 steps",
-      ],
-    }));
+    const savedMacroItems: PaletteItem[] = hasWorkspaceActions
+      ? savedMacros.map((macro) => ({
+          id: `macro-${macro.id}`,
+          title: `▶ Macro: ${macro.name}`,
+          subtitle: `${macro.steps.length} step(s) · ${
+            macro.description || "Saved workspace macro"
+          }`,
+          category: "navigation",
+          url: `action:macro:execute:${macro.id}`,
+          icon: <IconPlayerPlay className="w-4 h-4 text-emerald-400" />,
+          badge: "Macro",
+          status: `${macro.steps.length} Steps`,
+          description: `Executes sequence: ${macro.steps
+            .map((s) => s.actionId)
+            .join(" → ")}`,
+          techStack: ["Saved Macro", "Sequential Async Execution"],
+          highlights: [
+            `${macro.steps.length} ordered action steps`,
+            "Safety interlock: Max 20 steps",
+          ],
+        }))
+      : [];
 
     const staticNavs: PaletteItem[] = STATIC_NAVS.map((entry) =>
       toPaletteItem(entry, isDyslexic)
@@ -460,13 +524,22 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       };
     });
 
-    return [
+    const combined = [
       ...staticNavs,
       ...workspaceActionItems,
       ...macroControlItems,
       ...savedMacroItems,
       ...studyItems,
     ];
+    const seenUrls = new Set<string>();
+    return combined.filter((item) => {
+      const normalizedUrl = normalizePaletteUrl(item.url);
+      if (seenUrls.has(normalizedUrl)) {
+        return false;
+      }
+      seenUrls.add(normalizedUrl);
+      return true;
+    });
   }, [
     workspaceActions,
     isRecording,
@@ -768,6 +841,17 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     if (typeof playSubmit === "function") {
       playSubmit();
     }
+
+    if (item.url === "action:macro:stop-and-save") {
+      setMacroNameDraft(recordingName || "Validate & Verify Workflow");
+      setIsNamingMacro(true);
+      announce(
+        "Enter a name for this macro sequence. Press Enter to save or Escape to cancel.",
+        "polite"
+      );
+      return;
+    }
+
     onClose();
 
     // Handle special easter egg action commands
@@ -783,29 +867,6 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         const defaultName = `Macro ${savedMacros.length + 1}`;
         startRecording(defaultName);
         announce(`Started macro recording "${defaultName}".`, "polite");
-        return;
-      }
-      if (actionType === "macro:stop-and-save") {
-        let customName: string | null = "Validate & Verify Workflow";
-        if (
-          typeof window !== "undefined" &&
-          typeof window.prompt === "function"
-        ) {
-          customName = window.prompt(
-            "Enter a name for this macro sequence:",
-            recordingName || "Validate & Verify Workflow"
-          );
-        }
-        if (customName) {
-          saveMacro(customName.trim() || "Validate & Verify Workflow");
-          announce(
-            `Saved macro "${customName}" with ${recordedStepsCount} steps.`,
-            "polite"
-          );
-        } else {
-          stopRecording();
-          announce("Stopped macro recording.", "polite");
-        }
         return;
       }
       if (actionType.startsWith("macro:execute:")) {
@@ -899,357 +960,432 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         ref={trapRef}
         className="w-full max-w-3xl bg-[#13151a] border border-zinc-800/90 rounded-3xl overflow-hidden flex flex-col relative my-auto sm:my-0 max-h-[85vh]"
       >
-        {/* Input Header container */}
-        <div className="relative z-10 flex items-center border-b border-zinc-800/60 p-3 sm:p-4 gap-2 sm:gap-3">
-          <IconSearch className="w-5 h-5 text-zinc-500 flex-shrink-0" />
-          <input
-            ref={inputRef}
-            id={searchId}
-            type="text"
-            placeholder="Search cases, tools, games, sections..."
-            value={query}
-            onChange={(e) => {
-              navSourceRef.current = "reset";
-              setQuery(e.target.value);
-              setActiveIndex(0);
-            }}
-            onKeyDown={handleKeyDown}
-            role="combobox"
-            aria-expanded={true}
-            aria-autocomplete="list"
-            aria-controls="palette-results-list"
-            aria-activedescendant={
-              activeItem ? `palette-option-${activeItem.id}` : undefined
-            }
-            aria-haspopup="listbox"
-            aria-label="Spotlight command palette search"
-            className="w-full bg-transparent text-sm sm:text-base text-neutral-100 placeholder-zinc-500 focus:outline-none font-sans"
-          />
-          {isRecording && (
-            <span className="hidden sm:flex items-center gap-1.5 text-[10px] font-mono font-bold text-rose-400 bg-rose-500/10 border border-rose-500/20 px-2 py-1 rounded-lg flex-shrink-0 select-none">
-              <span className="w-2 h-2 rounded-full bg-rose-400 motion-safe:animate-ping" />
-              REC ({recordedStepsCount})
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="ESC, close command search"
-            className="min-h-10 min-w-10 flex items-center justify-center text-xs font-mono font-bold tracking-wider text-zinc-300 px-2.5 py-1 bg-zinc-950 border border-zinc-700 hover:border-accent/40 hover:text-accent rounded-xl cursor-pointer select-none transition"
-          >
-            ESC
-          </button>
-        </div>
-
-        {/* Master-Detail Split Grid */}
-        <div className="relative z-10 flex-1 grid grid-cols-1 md:grid-cols-12 min-h-0 divide-y md:divide-y-0 md:divide-x divide-zinc-800/60 overflow-hidden">
-          {/* Left: Results List section */}
-          <div className="col-span-12 md:col-span-7 flex flex-col min-h-0 max-h-[380px] overflow-hidden">
-            {filteredEntries.length > 0 ? (
-              <div
-                id="palette-results-list"
-                role="listbox"
-                aria-label="Search outcomes list"
-                className="flex-1 max-h-[380px] overflow-y-auto p-2.5 space-y-1 scrollbar-none"
-              >
-                {filteredEntries.map((entry, index) => {
-                  const { item, matches, isRecent } = entry;
-                  const isActive = index === activeIndex;
-                  return (
-                    <div
-                      key={item.id}
-                      ref={(node) => {
-                        if (node) {
-                          optionRefs.current.set(item.id, node);
-                        } else {
-                          optionRefs.current.delete(item.id);
-                        }
-                      }}
-                      id={`palette-option-${item.id}`}
-                      role="option"
-                      aria-selected={isActive}
-                      aria-describedby={
-                        isActive ? "palette-preview-pane" : undefined
-                      }
-                      onClick={() => handleSelectItem(item)}
-                      onMouseEnter={() => handleItemHover(index)}
-                      className={`flex items-center gap-3.5 px-3.5 py-3 rounded-xl cursor-pointer select-none transition-all duration-200 border ${
-                        isActive
-                          ? "bg-zinc-950 border-accent/25"
-                          : "bg-transparent border-transparent hover:bg-zinc-950/40"
-                      }`}
-                    >
-                      {/* Left icon wrapper */}
-                      <span
-                        className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors duration-300 flex-shrink-0 ${
-                          isActive
-                            ? "bg-accent/10 border-accent/30 text-accent"
-                            : "bg-zinc-950 border-zinc-900 text-zinc-400"
-                        }`}
-                      >
-                        {item.icon}
-                      </span>
-
-                      {/* Dynamic label strings */}
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-1.5 mb-0.5">
-                          <span
-                            className={`text-[10px] font-mono font-bold uppercase tracking-wider transition-colors ${
-                              isActive ? "text-accent" : "text-zinc-400"
-                            }`}
-                          >
-                            {getNavGroupForHref(item.url) && (
-                              <span data-testid="palette-group">
-                                {getNavGroupForHref(item.url)?.label}
-                                {" · "}
-                              </span>
-                            )}
-                            {item.badge ||
-                              (item.category === "case-study"
-                                ? "Case Study"
-                                : "Site Channel")}
-                          </span>
-                          {isRecent && (
-                            <span
-                              data-testid="palette-recent-badge"
-                              className="text-[9px] font-mono uppercase tracking-wider text-amber-300 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.2 rounded"
-                            >
-                              Recent
-                            </span>
-                          )}
-                          {item.status && (
-                            <span className="hidden sm:inline-block text-[9px] font-mono text-zinc-400 border border-zinc-800/80 px-1.5 py-0.2 rounded">
-                              {item.status}
-                            </span>
-                          )}
-                        </div>
-                        <div
-                          className={`text-sm font-semibold truncate transition-colors ${
-                            isActive ? "text-white" : "text-neutral-300"
-                          }`}
-                        >
-                          {renderHighlightedText(item.title, matches.title)}
-                        </div>
-                        <div className="text-xs text-zinc-400 truncate mt-0.5">
-                          {renderHighlightedText(
-                            item.subtitle,
-                            matches.subtitle
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Right Enter Shortcut icon */}
-                      {isActive && (
-                        <span className="text-xs font-mono text-zinc-400 flex items-center gap-1 motion-safe:animate-pulse flex-shrink-0 select-none">
-                          <span className="hidden sm:inline">Select</span>
-                          <IconCornerDownLeft className="w-3.5 h-3.5 text-accent" />
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
+        {isNamingMacro ? (
+          <>
+            <div className="relative z-10 flex items-center justify-between border-b border-zinc-800/60 p-3 sm:p-4 gap-2 sm:gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <IconCircleDot className="w-5 h-5 text-rose-400 flex-shrink-0" />
+                <h2 className="text-sm sm:text-base font-semibold text-neutral-100 truncate">
+                  Save Macro Recording
+                </h2>
               </div>
-            ) : (
-              <div className="flex-1 max-h-[380px] overflow-y-auto p-3 scrollbar-none py-6 text-center select-none">
-                <p className="text-sm text-zinc-400 italic">
-                  No outcomes match search query.
+              <button
+                type="button"
+                onClick={handleCancelMacroNaming}
+                aria-label="ESC, cancel saving macro"
+                className="min-h-10 min-w-10 flex items-center justify-center text-xs font-mono font-bold tracking-wider text-zinc-300 px-2.5 py-1 bg-zinc-950 border border-zinc-700 hover:border-accent/40 hover:text-accent rounded-xl cursor-pointer select-none transition"
+              >
+                ESC
+              </button>
+            </div>
+            <form
+              onSubmit={handleSaveMacroSubmit}
+              data-testid="macro-naming-form"
+              className="relative z-10 p-4 sm:p-6 space-y-4"
+            >
+              <div className="space-y-2">
+                <label
+                  htmlFor={macroInputId}
+                  className="block text-xs font-mono uppercase tracking-wider text-zinc-400"
+                >
+                  Macro name
+                </label>
+                <input
+                  ref={macroNameInputRef}
+                  id={macroInputId}
+                  type="text"
+                  value={macroNameDraft}
+                  onChange={(e) => setMacroNameDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      e.nativeEvent.stopPropagation();
+                      handleCancelMacroNaming();
+                    }
+                  }}
+                  placeholder="Validate & Verify Workflow"
+                  aria-label="Macro name"
+                  className="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-3.5 py-2.5 text-sm sm:text-base text-neutral-100 placeholder-zinc-500 focus:border-accent focus:outline-none font-sans"
+                />
+                <p className="text-xs font-mono text-zinc-400">
+                  {recordedStepsCount} step(s) recorded · Press Enter to save or
+                  Escape to cancel.
                 </p>
-                <p className="text-xs font-mono text-zinc-400 mt-1 uppercase tracking-widest">
-                  Try searching other tags
-                </p>
+              </div>
+              <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-zinc-800/60">
                 <button
                   type="button"
-                  onClick={handleClearQuery}
-                  className="mt-3 inline-flex items-center justify-center rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-mono font-semibold text-zinc-200 hover:border-accent/40 hover:text-accent transition cursor-pointer"
+                  onClick={handleCancelMacroNaming}
+                  className="min-h-10 px-4 py-2 rounded-xl text-xs font-mono font-semibold text-zinc-300 bg-zinc-950 border border-zinc-700 hover:border-zinc-500 hover:text-white cursor-pointer transition"
                 >
-                  Clear search
+                  Cancel
                 </button>
-                {fallbackItems.length > 0 && (
-                  <div className="mt-5 text-left border-t border-zinc-800/60 pt-4">
-                    <p className="text-[10px] font-mono uppercase tracking-widest text-zinc-400 mb-2 px-1">
-                      Closest matches
-                    </p>
-                    <div className="space-y-1.5">
-                      {fallbackItems.map((fallbackItem) => (
-                        <button
-                          key={fallbackItem.id}
-                          type="button"
-                          data-testid="palette-fallback-item"
-                          onClick={() => handleSelectItem(fallbackItem)}
-                          className="w-full flex items-center gap-3 px-3 py-2 rounded-xl border border-zinc-800/70 bg-zinc-950/60 hover:border-accent/35 hover:bg-zinc-900/80 transition text-left cursor-pointer"
+                <button
+                  type="submit"
+                  className="min-h-10 px-4 py-2 rounded-xl text-xs font-mono font-semibold text-zinc-950 bg-accent hover:bg-amber-400 cursor-pointer transition"
+                >
+                  Save Macro
+                </button>
+              </div>
+            </form>
+          </>
+        ) : (
+          <>
+            {/* Input Header container */}
+            <div className="relative z-10 flex items-center border-b border-zinc-800/60 p-3 sm:p-4 gap-2 sm:gap-3">
+              <IconSearch className="w-5 h-5 text-zinc-500 flex-shrink-0" />
+              <input
+                ref={inputRef}
+                id={searchId}
+                type="text"
+                placeholder="Search cases, tools, games, sections..."
+                value={query}
+                onChange={(e) => {
+                  navSourceRef.current = "reset";
+                  setQuery(e.target.value);
+                  setActiveIndex(0);
+                }}
+                onKeyDown={handleKeyDown}
+                role="combobox"
+                aria-expanded={true}
+                aria-autocomplete="list"
+                aria-controls="palette-results-list"
+                aria-activedescendant={
+                  activeItem ? `palette-option-${activeItem.id}` : undefined
+                }
+                aria-haspopup="listbox"
+                aria-label="Spotlight command palette search"
+                className="w-full bg-transparent text-sm sm:text-base text-neutral-100 placeholder-zinc-500 focus:outline-none font-sans"
+              />
+              {isRecording && (
+                <span className="hidden sm:flex items-center gap-1.5 text-[10px] font-mono font-bold text-rose-400 bg-rose-500/10 border border-rose-500/20 px-2 py-1 rounded-lg flex-shrink-0 select-none">
+                  <span className="w-2 h-2 rounded-full bg-rose-400 motion-safe:animate-ping" />
+                  REC ({recordedStepsCount})
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="ESC, close command search"
+                className="min-h-10 min-w-10 flex items-center justify-center text-xs font-mono font-bold tracking-wider text-zinc-300 px-2.5 py-1 bg-zinc-950 border border-zinc-700 hover:border-accent/40 hover:text-accent rounded-xl cursor-pointer select-none transition"
+              >
+                ESC
+              </button>
+            </div>
+
+            {/* Master-Detail Split Grid */}
+            <div className="relative z-10 flex-1 grid grid-cols-1 md:grid-cols-12 min-h-0 divide-y md:divide-y-0 md:divide-x divide-zinc-800/60 overflow-hidden">
+              {/* Left: Results List section */}
+              <div className="col-span-12 md:col-span-7 flex flex-col min-h-0 max-h-[380px] overflow-hidden">
+                {filteredEntries.length > 0 ? (
+                  <div
+                    id="palette-results-list"
+                    role="listbox"
+                    aria-label="Search outcomes list"
+                    className="flex-1 max-h-[380px] overflow-y-auto p-2.5 space-y-1 scrollbar-none"
+                  >
+                    {filteredEntries.map((entry, index) => {
+                      const { item, matches, isRecent } = entry;
+                      const isActive = index === activeIndex;
+                      return (
+                        <div
+                          key={item.id}
+                          ref={(node) => {
+                            if (node) {
+                              optionRefs.current.set(item.id, node);
+                            } else {
+                              optionRefs.current.delete(item.id);
+                            }
+                          }}
+                          id={`palette-option-${item.id}`}
+                          role="option"
+                          aria-selected={isActive}
+                          aria-describedby={
+                            isActive ? "palette-preview-pane" : undefined
+                          }
+                          onClick={() => handleSelectItem(item)}
+                          onMouseEnter={() => handleItemHover(index)}
+                          className={`flex items-center gap-3.5 px-3.5 py-3 rounded-xl cursor-pointer select-none transition-all duration-200 border ${
+                            isActive
+                              ? "bg-zinc-950 border-accent/25"
+                              : "bg-transparent border-transparent hover:bg-zinc-950/40"
+                          }`}
                         >
-                          <span className="w-7 h-7 rounded-lg border border-zinc-800 bg-zinc-950 flex items-center justify-center text-zinc-300 flex-shrink-0">
-                            {fallbackItem.icon}
+                          {/* Left icon wrapper */}
+                          <span
+                            className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors duration-300 flex-shrink-0 ${
+                              isActive
+                                ? "bg-accent/10 border-accent/30 text-accent"
+                                : "bg-zinc-950 border-zinc-900 text-zinc-400"
+                            }`}
+                          >
+                            {item.icon}
                           </span>
-                          <span className="flex-1 min-w-0">
-                            <span className="block text-xs font-semibold text-neutral-200 truncate">
-                              {fallbackItem.title}
+
+                          {/* Dynamic label strings */}
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-1.5 mb-0.5">
+                              <span
+                                className={`text-[10px] font-mono font-bold uppercase tracking-wider transition-colors ${
+                                  isActive ? "text-accent" : "text-zinc-400"
+                                }`}
+                              >
+                                {getNavGroupForHref(item.url) && (
+                                  <span data-testid="palette-group">
+                                    {getNavGroupForHref(item.url)?.label}
+                                    {" · "}
+                                  </span>
+                                )}
+                                {item.badge ||
+                                  (item.category === "case-study"
+                                    ? "Case Study"
+                                    : "Site Channel")}
+                              </span>
+                              {isRecent && (
+                                <span
+                                  data-testid="palette-recent-badge"
+                                  className="text-[9px] font-mono uppercase tracking-wider text-amber-300 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.2 rounded"
+                                >
+                                  Recent
+                                </span>
+                              )}
+                              {item.status && (
+                                <span className="hidden sm:inline-block text-[9px] font-mono text-zinc-400 border border-zinc-800/80 px-1.5 py-0.2 rounded">
+                                  {item.status}
+                                </span>
+                              )}
+                            </div>
+                            <div
+                              className={`text-sm font-semibold truncate transition-colors ${
+                                isActive ? "text-white" : "text-neutral-300"
+                              }`}
+                            >
+                              {renderHighlightedText(item.title, matches.title)}
+                            </div>
+                            <div className="text-xs text-zinc-400 truncate mt-0.5">
+                              {renderHighlightedText(
+                                item.subtitle,
+                                matches.subtitle
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Right Enter Shortcut icon */}
+                          {isActive && (
+                            <span className="text-xs font-mono text-zinc-400 flex items-center gap-1 motion-safe:animate-pulse flex-shrink-0 select-none">
+                              <span className="hidden sm:inline">Select</span>
+                              <IconCornerDownLeft className="w-3.5 h-3.5 text-accent" />
                             </span>
-                            <span className="block text-[11px] text-zinc-400 truncate">
-                              {fallbackItem.subtitle}
-                            </span>
-                          </span>
-                        </button>
-                      ))}
-                    </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="flex-1 max-h-[380px] overflow-y-auto p-3 scrollbar-none py-6 text-center select-none">
+                    <p className="text-sm text-zinc-400 italic">
+                      No outcomes match search query.
+                    </p>
+                    <p className="text-xs font-mono text-zinc-400 mt-1 uppercase tracking-widest">
+                      Try searching other tags
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleClearQuery}
+                      className="mt-3 inline-flex items-center justify-center rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-mono font-semibold text-zinc-200 hover:border-accent/40 hover:text-accent transition cursor-pointer"
+                    >
+                      Clear search
+                    </button>
+                    {fallbackItems.length > 0 && (
+                      <div className="mt-5 text-left border-t border-zinc-800/60 pt-4">
+                        <p className="text-[10px] font-mono uppercase tracking-widest text-zinc-400 mb-2 px-1">
+                          Closest matches
+                        </p>
+                        <div className="space-y-1.5">
+                          {fallbackItems.map((fallbackItem) => (
+                            <button
+                              key={fallbackItem.id}
+                              type="button"
+                              data-testid="palette-fallback-item"
+                              onClick={() => handleSelectItem(fallbackItem)}
+                              className="w-full flex items-center gap-3 px-3 py-2 rounded-xl border border-zinc-800/70 bg-zinc-950/60 hover:border-accent/35 hover:bg-zinc-900/80 transition text-left cursor-pointer"
+                            >
+                              <span className="w-7 h-7 rounded-lg border border-zinc-800 bg-zinc-950 flex items-center justify-center text-zinc-300 flex-shrink-0">
+                                {fallbackItem.icon}
+                              </span>
+                              <span className="flex-1 min-w-0">
+                                <span className="block text-xs font-semibold text-neutral-200 truncate">
+                                  {fallbackItem.title}
+                                </span>
+                                <span className="block text-[11px] text-zinc-400 truncate">
+                                  {fallbackItem.subtitle}
+                                </span>
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
-            )}
-          </div>
 
-          {/* Right: Contextual Preview Pane (Desktop >= 768px) */}
-          <div
-            id="palette-preview-pane"
-            aria-live="polite"
-            tabIndex={0}
-            aria-label="Selected result preview"
-            className="hidden md:flex md:col-span-5 flex-col justify-between p-4 bg-zinc-950/60 min-h-0 overflow-y-auto max-h-[380px] scrollbar-none"
-          >
-            {activeItem ? (
-              <motion.div
-                key={activeItem.id}
-                initial={false}
-                animate={{ y: 0 }}
-                transition={{ duration: 0.12, ease: "easeOut" }}
-                className="flex flex-col h-full justify-between gap-3"
+              {/* Right: Contextual Preview Pane (Desktop >= 768px) */}
+              <div
+                id="palette-preview-pane"
+                aria-live="polite"
+                tabIndex={0}
+                aria-label="Selected result preview"
+                className="hidden md:flex md:col-span-5 flex-col justify-between p-4 bg-zinc-950/60 min-h-0 overflow-y-auto max-h-[380px] scrollbar-none"
               >
-                {/* Top section: Badges, Title, Description */}
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-accent/10 text-accent border border-accent/20">
-                      {getNavGroupForHref(activeItem.url) && (
-                        <span data-testid="palette-preview-group">
-                          {getNavGroupForHref(activeItem.url)?.label}
-                          {" · "}
+                {activeItem ? (
+                  <motion.div
+                    key={activeItem.id}
+                    initial={false}
+                    animate={{ y: 0 }}
+                    transition={{ duration: 0.12, ease: "easeOut" }}
+                    className="flex flex-col h-full justify-between gap-3"
+                  >
+                    {/* Top section: Badges, Title, Description */}
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-accent/10 text-accent border border-accent/20">
+                          {getNavGroupForHref(activeItem.url) && (
+                            <span data-testid="palette-preview-group">
+                              {getNavGroupForHref(activeItem.url)?.label}
+                              {" · "}
+                            </span>
+                          )}
+                          {activeItem.badge ||
+                            (activeItem.category === "case-study"
+                              ? "Case Study"
+                              : "Navigation")}
                         </span>
-                      )}
-                      {activeItem.badge ||
-                        (activeItem.category === "case-study"
-                          ? "Case Study"
-                          : "Navigation")}
-                    </span>
-                    {activeItem.status && (
-                      <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-md flex items-center gap-1.5">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 motion-safe:animate-pulse" />
-                        {activeItem.status}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="mt-3 flex items-start gap-2.5">
-                    <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center text-accent flex-shrink-0 mt-0.5">
-                      {activeItem.icon}
-                    </div>
-                    <div className="min-w-0">
-                      <h2 className="text-sm font-bold text-white leading-tight">
-                        {activeItem.title}
-                      </h2>
-                      <p className="text-[11px] font-mono text-zinc-400 mt-0.5 truncate">
-                        {activeItem.url}
-                      </p>
-                    </div>
-                  </div>
-
-                  {activeItem.description && (
-                    <p className="text-xs text-zinc-300 leading-relaxed mt-2.5 border-t border-zinc-850 pt-2.5">
-                      {activeItem.description}
-                    </p>
-                  )}
-
-                  {/* Tech Stack Pills */}
-                  {activeItem.techStack && activeItem.techStack.length > 0 && (
-                    <div className="mt-3">
-                      <div className="text-[10px] font-mono text-zinc-400 uppercase tracking-wider mb-1.5">
-                        Tech Stack & Specs
-                      </div>
-                      <div className="flex flex-wrap gap-1">
-                        {activeItem.techStack.map((tech, idx) => (
-                          <span
-                            key={idx}
-                            className="text-[10px] font-mono text-zinc-300 bg-zinc-900 border border-zinc-800 px-1.5 py-0.5 rounded"
-                          >
-                            {tech}
+                        {activeItem.status && (
+                          <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-md flex items-center gap-1.5">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 motion-safe:animate-pulse" />
+                            {activeItem.status}
                           </span>
-                        ))}
+                        )}
                       </div>
-                    </div>
-                  )}
 
-                  {/* Capability Highlights */}
-                  {activeItem.highlights &&
-                    activeItem.highlights.length > 0 && (
-                      <div className="mt-3 border-t border-zinc-850 pt-2.5">
-                        <div className="text-[10px] font-mono text-zinc-400 uppercase tracking-wider mb-1.5">
-                          Key Highlights
+                      <div className="mt-3 flex items-start gap-2.5">
+                        <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center text-accent flex-shrink-0 mt-0.5">
+                          {activeItem.icon}
                         </div>
-                        <ul className="space-y-1">
-                          {activeItem.highlights.map((highlight, idx) => (
-                            <li
-                              key={idx}
-                              className="text-[11px] text-zinc-300 flex items-start gap-1.5 leading-snug"
-                            >
-                              <span className="text-accent text-xs leading-none">
-                                ▸
-                              </span>
-                              <span>{highlight}</span>
-                            </li>
-                          ))}
-                        </ul>
+                        <div className="min-w-0">
+                          <h2 className="text-sm font-bold text-white leading-tight">
+                            {activeItem.title}
+                          </h2>
+                          <p className="text-[11px] font-mono text-zinc-400 mt-0.5 truncate">
+                            {activeItem.url}
+                          </p>
+                        </div>
                       </div>
-                    )}
-                </div>
 
-                {/* Bottom Quick Navigation Hint */}
-                <div className="pt-2.5 border-t border-zinc-850 flex items-center justify-between text-[10px] font-mono text-zinc-400 select-none">
-                  <span className="flex items-center gap-1 text-accent/90">
-                    <span className="bg-zinc-900 border border-zinc-800 px-1 py-0.5 rounded text-[9px]">
-                      ↵ ENTER
-                    </span>
-                    <span>Launch</span>
-                  </span>
-                  <span className="truncate max-w-[140px] text-zinc-400">
-                    {activeItem.url}
-                  </span>
-                </div>
-              </motion.div>
-            ) : (
-              <div className="flex flex-col items-center justify-center h-full text-center text-zinc-400 p-4">
-                <IconTerminal className="w-8 h-8 text-zinc-600 mb-2" />
-                <p className="text-xs font-mono uppercase tracking-wider">
-                  Select a route or case
-                </p>
+                      {activeItem.description && (
+                        <p className="text-xs text-zinc-300 leading-relaxed mt-2.5 border-t border-zinc-850 pt-2.5">
+                          {activeItem.description}
+                        </p>
+                      )}
+
+                      {/* Tech Stack Pills */}
+                      {activeItem.techStack &&
+                        activeItem.techStack.length > 0 && (
+                          <div className="mt-3">
+                            <div className="text-[10px] font-mono text-zinc-400 uppercase tracking-wider mb-1.5">
+                              Tech Stack & Specs
+                            </div>
+                            <div className="flex flex-wrap gap-1">
+                              {activeItem.techStack.map((tech, idx) => (
+                                <span
+                                  key={idx}
+                                  className="text-[10px] font-mono text-zinc-300 bg-zinc-900 border border-zinc-800 px-1.5 py-0.5 rounded"
+                                >
+                                  {tech}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                      {/* Capability Highlights */}
+                      {activeItem.highlights &&
+                        activeItem.highlights.length > 0 && (
+                          <div className="mt-3 border-t border-zinc-850 pt-2.5">
+                            <div className="text-[10px] font-mono text-zinc-400 uppercase tracking-wider mb-1.5">
+                              Key Highlights
+                            </div>
+                            <ul className="space-y-1">
+                              {activeItem.highlights.map((highlight, idx) => (
+                                <li
+                                  key={idx}
+                                  className="text-[11px] text-zinc-300 flex items-start gap-1.5 leading-snug"
+                                >
+                                  <span className="text-accent text-xs leading-none">
+                                    ▸
+                                  </span>
+                                  <span>{highlight}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                    </div>
+
+                    {/* Bottom Quick Navigation Hint */}
+                    <div className="pt-2.5 border-t border-zinc-850 flex items-center justify-between text-[10px] font-mono text-zinc-400 select-none">
+                      <span className="flex items-center gap-1 text-accent/90">
+                        <span className="bg-zinc-900 border border-zinc-800 px-1 py-0.5 rounded text-[9px]">
+                          ↵ ENTER
+                        </span>
+                        <span>Launch</span>
+                      </span>
+                      <span className="truncate max-w-[140px] text-zinc-400">
+                        {activeItem.url}
+                      </span>
+                    </div>
+                  </motion.div>
+                ) : (
+                  <div className="flex flex-col items-center justify-center h-full text-center text-zinc-400 p-4">
+                    <IconTerminal className="w-8 h-8 text-zinc-600 mb-2" />
+                    <p className="text-xs font-mono uppercase tracking-wider">
+                      Select a route or case
+                    </p>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-        </div>
+            </div>
 
-        {/* Modal Bottom Footer bar */}
-        <div className="relative z-10 border-t border-zinc-800/60 p-3 bg-zinc-950/60 flex justify-between items-center text-xs font-mono text-zinc-400 select-none">
-          <div className="flex gap-4">
-            <span className="flex items-center gap-1">
-              <span className="bg-zinc-900 border border-zinc-800 px-1 rounded-md text-[10px]">
-                ↑↓
-              </span>{" "}
-              Move
-            </span>
-            <span className="flex items-center gap-1">
-              <span className="bg-zinc-900 border border-zinc-800 px-1 rounded-md text-[10px]">
-                ↵
-              </span>{" "}
-              Enter
-            </span>
-            <span className="hidden sm:inline-flex items-center gap-1">
-              <span className="bg-zinc-900 border border-zinc-800 px-1 rounded-md text-[10px]">
-                ESC
-              </span>{" "}
-              Close
-            </span>
-          </div>
-          <div>
-            <span>SEARCH RESULTS: {filteredEntries.length}</span>
-          </div>
-        </div>
+            {/* Modal Bottom Footer bar */}
+            <div className="relative z-10 border-t border-zinc-800/60 p-3 bg-zinc-950/60 flex justify-between items-center text-xs font-mono text-zinc-400 select-none">
+              <div className="flex gap-4">
+                <span className="flex items-center gap-1">
+                  <span className="bg-zinc-900 border border-zinc-800 px-1 rounded-md text-[10px]">
+                    ↑↓
+                  </span>{" "}
+                  Move
+                </span>
+                <span className="flex items-center gap-1">
+                  <span className="bg-zinc-900 border border-zinc-800 px-1 rounded-md text-[10px]">
+                    ↵
+                  </span>{" "}
+                  Enter
+                </span>
+                <span className="hidden sm:inline-flex items-center gap-1">
+                  <span className="bg-zinc-900 border border-zinc-800 px-1 rounded-md text-[10px]">
+                    ESC
+                  </span>{" "}
+                  Close
+                </span>
+              </div>
+              <div>
+                <span>SEARCH RESULTS: {filteredEntries.length}</span>
+              </div>
+            </div>
+          </>
+        )}
       </motion.div>
     </motion.div>
   );

@@ -273,10 +273,11 @@ export function checkRouteIndexing(
 
   for (const pageFile of pageFiles) {
     const relative = path.relative(appDir, pageFile);
-    // Ignore internal routes, group routes, mobile touch aliases, admin, or api
+    // Ignore internal routes, group routes, mobile touch aliases, admin, offline, or api
     if (
       relative.startsWith("api") ||
       relative.startsWith("admin") ||
+      relative.startsWith("offline") ||
       relative.startsWith("m/") ||
       relative.startsWith("m\\") ||
       relative.includes("[")

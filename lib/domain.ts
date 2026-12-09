@@ -1,4 +1,4 @@
-import { getEnv } from "./env";
+import { getClientEnv, isProductionEnvironment } from "./client-env";
 
 /**
  * Centralized helper resolving the canonical base URL of the application.
@@ -19,11 +19,10 @@ import { getEnv } from "./env";
 export function resolveBaseUrl(): string {
   let baseUrl = "";
 
-  const currentEnv = getEnv();
+  const currentEnv = getClientEnv();
   const envUrl = currentEnv.NEXT_PUBLIC_APP_URL;
   const isProd =
-    currentEnv.VERCEL_ENV === "production" ||
-    currentEnv.NODE_ENV === "production";
+    isProductionEnvironment() || currentEnv.NODE_ENV === "production";
 
   if (isProd) {
     // In production, guard against errant localhost values and prioritize the canonical domain

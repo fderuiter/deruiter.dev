@@ -254,9 +254,6 @@ export default async function CaseStudyPage({ params }: PageProps) {
               <span className="px-3 py-1 text-xs font-mono font-bold bg-accent/5 border border-accent/20 text-accent rounded-md">
                 {study.primary_language}
               </span>
-              <span className="text-xs font-mono text-muted">
-                Node ID: {study.id}
-              </span>
             </div>
             <TerminologyToggle />
           </div>

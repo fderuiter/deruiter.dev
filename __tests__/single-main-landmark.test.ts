@@ -13,6 +13,11 @@ import path from "path";
  * and `landmark-unique` -- for 58 of the 134 violation instances in a single
  * CI run.
  *
+ * `app/global-error.tsx` is a mutually-exclusive Next.js App Router root
+ * document shell (`<html>` + `<body>`) that replaces `app/layout.tsx` when the
+ * root layout itself throws, so it also renders `<main id="main-content" tabIndex={-1}>`
+ * to preserve a single top-level main landmark during global crash recovery.
+ *
  * `components/PageLayout.tsx` already documents the rule and will not accept
  * `as="main"`; these components bypassed it by writing the tag directly.
  */
@@ -45,18 +50,22 @@ describe("Single Main Landmark", () => {
     expect(sources.length).toBeGreaterThan(50);
   });
 
-  it("renders exactly one <main> element, in the root layout", () => {
+  it("renders <main> only in mutually-exclusive root document shells", () => {
     const relative = withMain
       .map((f) => path.relative(process.cwd(), f).replace(/\\/g, "/"))
       .sort();
-    expect(relative).toEqual(["app/layout.tsx"]);
+    expect(relative).toEqual(["app/global-error.tsx", "app/layout.tsx"]);
+
+    for (const file of withMain) {
+      const stripped = stripComments(fs.readFileSync(file, "utf-8"));
+      expect(stripped).toMatch(/<html(?=[\s>])/);
+    }
   });
 
-  it("keeps the root layout's main addressable by the skip link", () => {
-    const layout = fs.readFileSync(
-      path.resolve(process.cwd(), "app/layout.tsx"),
-      "utf-8"
-    );
-    expect(layout).toMatch(/id="main-content"/);
+  it("keeps each root shell's main addressable by the skip link", () => {
+    for (const rel of ["app/layout.tsx", "app/global-error.tsx"]) {
+      const source = fs.readFileSync(path.resolve(process.cwd(), rel), "utf-8");
+      expect(source).toMatch(/id="main-content"/);
+    }
   });
 });

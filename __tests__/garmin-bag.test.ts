@@ -15,9 +15,11 @@ import {
 } from "@/lib/garmin/bag";
 import { BODY_BATTERY_MAX } from "@/lib/garmin/body-battery";
 import {
+  GROUND_Y,
   createInitialState,
   setRules,
   startGame,
+  updateGameSimulation,
   type GameEngineState,
 } from "@/lib/garmin/engine";
 import {
@@ -40,7 +42,12 @@ import {
   normalizePlan,
   savePlan,
 } from "@/lib/garmin/plan-store";
-import { HIGH_MS } from "@/lib/garmin/powerups";
+import {
+  BASE_HEIGHT,
+  BUFF_HEIGHT,
+  HIGH_MS,
+  playerHeightFor,
+} from "@/lib/garmin/powerups";
 import { safeClear } from "@/lib/safe-storage";
 
 // The gear bag (#1995): capacity, the rules for using each item, the save,
@@ -203,9 +210,40 @@ describe("packed gear in a workout (#1995)", () => {
     expect(loadoutApplies("hut-1", false)).toBe(false);
   });
 
-  it("starts the workout at a power-up's tier", () => {
+  it("starts the workout at a power-up's tier and shifts playerY to keep feet on the ground", () => {
+    const base = workout();
+    const expectedDelta = BUFF_HEIGHT - BASE_HEIGHT;
     for (const item of ["protein", "heatmap", "cape"] as const) {
-      expect(startLoadout(workout(), [item]).power).toBe(GEAR_ITEM_TIER[item]);
+      const loaded = startLoadout(base, [item]);
+      expect(loaded.power).toBe(GEAR_ITEM_TIER[item]);
+      expect(loaded.playerY).toBe(base.playerY - expectedDelta);
+      expect(loaded.playerY + playerHeightFor(loaded.power)).toBe(GROUND_Y);
+    }
+    // Already-tall state produces a zero height delta.
+    const alreadyBuff = startLoadout(base, ["protein"]);
+    expect(startLoadout(alreadyBuff, ["cape"]).playerY).toBe(
+      alreadyBuff.playerY
+    );
+    // Non-power-up loadouts leave playerY unchanged.
+    expect(startLoadout(base, ["preworkout", "gel"]).playerY).toBe(
+      base.playerY
+    );
+  });
+
+  it("keeps packed power-ups grounded and preserves co-packed Pre-Workout across simulation ticks", () => {
+    for (const item of ["protein", "heatmap", "cape"] as const) {
+      const base = workout();
+      const startLives = base.lives ?? 3;
+      let state = startLoadout(base, [item, "preworkout"]);
+      for (let tick = 0; tick < 30; tick += 1) {
+        const stepped = updateGameSimulation(state, FRAME);
+        state = stepLoadout(state, stepped, FRAME);
+        expect(state.isGrounded).toBe(true);
+        expect(state.playerY + playerHeightFor(state.power)).toBe(GROUND_Y);
+        expect(state.lives).toBe(startLives);
+        expect(state.paceMeter).toBe(1);
+        expect(state.loadout?.preworkoutMs).toBeGreaterThan(0);
+      }
     }
   });
 

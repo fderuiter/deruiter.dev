@@ -36,7 +36,7 @@ import {
   type PlanNodeId,
   type PlanSave,
 } from "./plan";
-import { HIGH_MS, type PowerTier } from "./powerups";
+import { HIGH_MS, playerHeightFor, type PowerTier } from "./powerups";
 
 /** How long a Pre-Workout holds the pace meter full after the GPS locks, in ms. */
 export const PREWORKOUT_MS = 6000;
@@ -210,7 +210,14 @@ export function startLoadout(
     gel: items.includes("gel"),
     preworkoutMs: items.includes("preworkout") ? PREWORKOUT_MS : 0,
   };
-  return { ...state, ...(tier ? { power: tier } : {}), loadout };
+  if (!tier) return { ...state, loadout };
+  const grownBy = playerHeightFor(tier) - playerHeightFor(state.power);
+  return {
+    ...state,
+    power: tier,
+    playerY: state.playerY - grownBy,
+    loadout,
+  };
 }
 
 /**

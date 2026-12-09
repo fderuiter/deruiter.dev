@@ -48,7 +48,7 @@ import { NAMES, clearRunHash } from "../useForBetterOrBulkSession";
 import { useForBetterOrBulkCabinetSession } from "../ForBetterOrBulkSession";
 
 /** The crate kinds the side panel counts, in the order it lists them. */
-export const STOCK_LABELS: readonly { kind: SupplyKind; label: string }[] = [
+const STOCK_LABELS: readonly { kind: SupplyKind; label: string }[] = [
   { kind: "roses", label: "Roses" },
   { kind: "hotdogs-raw", label: "Hot dogs" },
   { kind: "wings-raw", label: "Wings" },
@@ -81,7 +81,7 @@ export function holdLine(
   return `Hold ${keys}: ${work}`;
 }
 
-export interface ForBetterOrBulkLayoutProps {
+interface ForBetterOrBulkLayoutProps {
   /** True on tablet/touch layouts, false on desktop. */
   readonly touch: boolean;
 }

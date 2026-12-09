@@ -16,7 +16,7 @@ import { useForBetterOrBulkSession } from "./useForBetterOrBulkSession";
  * The page's opening plan: the default cart with the helper on, so a
  * one-player day starts with the other person working too.
  */
-export const FBB_PAGE_SETUP: Setup = { ...DEFAULT_SETUP, assist: true };
+const FBB_PAGE_SETUP: Setup = { ...DEFAULT_SETUP, assist: true };
 
 export type ForBetterOrBulkSession = ReturnType<
   typeof useForBetterOrBulkSession
@@ -80,11 +80,6 @@ export function ForBetterOrBulkCabinetSession({
       {children}
     </ForBetterOrBulkSessionProvider>
   );
-}
-
-/** Reads the nearest For Better or Bulk session, or null outside one. */
-export function useOptionalForBetterOrBulkSession(): ForBetterOrBulkSessionValue | null {
-  return useContext(ForBetterOrBulkSessionContext);
 }
 
 /** Reads the active For Better or Bulk session; throws outside a provider. */

@@ -86,7 +86,7 @@ const TouchScroll: React.FC<{ label: string; children: React.ReactNode }> = ({
   </div>
 );
 
-export interface StudyDirectorLayoutProps {
+interface StudyDirectorLayoutProps {
   readonly touch: boolean;
 }
 

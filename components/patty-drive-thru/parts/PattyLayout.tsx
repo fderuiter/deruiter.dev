@@ -82,7 +82,7 @@ export function useWebglSupport(): boolean {
 
 export type ViewChoice = "auto" | "3d" | "flat";
 
-export interface PattyLayoutProps {
+interface PattyLayoutProps {
   readonly touch: boolean;
   readonly initialView?: ViewChoice;
 }

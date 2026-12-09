@@ -40,11 +40,9 @@ import {
   type NotebookStorageBackend,
   type NotebookStorageOptions,
 } from "./notebook-storage";
+import { ResultGrid } from "./ResultGrid";
 import { createSqlDataClient } from "./sql-data-client";
 import type { SqlEngine, SqlEngineStep, SqlRunFailure } from "./sql-engine";
-
-/** Rows the grid draws; exported files carry every row the result kept. */
-const GRID_ROWS = 500;
 
 /** Maximum execution log entries kept in browser storage. */
 const MAX_EXECUTION_LOG = 200;
@@ -222,57 +220,6 @@ function mergePermalinkIntoTabs(
     tabs: [...existingTabs, created],
     activeTabId: created.id,
   };
-}
-
-function ResultGrid({ result }: { result: WorkbenchResult }) {
-  const shown = result.rows.slice(0, GRID_ROWS);
-  if (result.columns.length === 0) return null;
-  return (
-    <div
-      role="region"
-      aria-label="Query result"
-      tabIndex={0}
-      className="max-h-[32rem] min-w-0 overflow-auto border border-white/[0.08] focus-visible:outline-2 focus-visible:outline-amber-400"
-    >
-      <table className="min-w-full border-collapse text-left text-xs">
-        <caption className="sr-only">
-          {`Query result: ${shown.length} of ${result.rowCount} rows shown`}
-        </caption>
-        <thead className="sticky top-0 bg-[#13151a]">
-          <tr>
-            {result.columns.map((column, at) => (
-              <th
-                key={`${column.name}-${at}`}
-                scope="col"
-                className={`border-b border-white/[0.08] px-3 py-2 align-bottom font-medium text-slate-200 ${column.numeric ? "text-right" : ""}`}
-              >
-                <span className="block whitespace-nowrap font-mono">
-                  {column.name}
-                </span>
-                <span className="block whitespace-nowrap font-mono text-[11px] font-normal text-slate-400">
-                  {column.type}
-                </span>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {shown.map((row, index) => (
-            <tr key={index} className="odd:bg-white/[0.02]">
-              {row.map((value, at) => (
-                <td
-                  key={at}
-                  className={`whitespace-nowrap border-b border-white/[0.04] px-3 py-1.5 font-mono ${result.columns[at]?.numeric ? "text-right tabular-nums" : ""} ${value === null ? "text-slate-500" : "text-slate-100"}`}
-                >
-                  {value ?? "NULL"}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
 }
 
 function SchemaBrowser({
@@ -1726,11 +1673,6 @@ export function SqlWorkbench({
           {activeOutcome?.kind === "rows" && (
             <div className="mt-3 space-y-2">
               <ResultGrid result={activeOutcome.result} />
-              {activeOutcome.result.rows.length > GRID_ROWS && (
-                <p className="text-xs text-slate-400">
-                  {`The grid shows the first ${number.format(GRID_ROWS)} rows; exported files hold all ${number.format(activeOutcome.result.rows.length)}.`}
-                </p>
-              )}
             </div>
           )}
           {activeOutcome?.kind === "plan" && (

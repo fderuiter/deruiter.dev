@@ -235,7 +235,7 @@ export function measureTextOffscreen({
   return result;
 }
 
-import { getEnv } from "./env";
+import { getClientEnv } from "./client-env";
 
 /**
  * Reports whether layout-drift validation is active for the current
@@ -249,7 +249,7 @@ import { getEnv } from "./env";
  * production must never pay that cost (#817).
  */
 export function isLayoutValidationEnabled(): boolean {
-  return getEnv().NODE_ENV !== "production";
+  return getClientEnv().NODE_ENV !== "production";
 }
 
 /**

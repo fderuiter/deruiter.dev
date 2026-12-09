@@ -11,7 +11,6 @@ import {
 import { useAudio } from "@/components/providers/AudioProvider";
 import { useAnnouncer } from "@/hooks/useAnnouncer";
 import { apiClient } from "@/lib/api-client";
-import { NewsletterSubscriptionSchema, toFieldErrors } from "@/lib/schemas";
 
 const NEWSLETTER_SUCCESS_MESSAGE = "Almost there: check your inbox to confirm.";
 
@@ -55,6 +54,20 @@ export function NewsletterForm({
     e.preventDefault();
     setErrorMessage(null);
     setEmailInvalid(false);
+    setStatus("submitting");
+
+    let schemasModule: typeof import("@/lib/schemas");
+    try {
+      schemasModule = await import("@/lib/schemas");
+    } catch {
+      setStatus("error");
+      setErrorMessage(
+        "Network connection error. Please verify your connection and try again."
+      );
+      return;
+    }
+
+    const { NewsletterSubscriptionSchema, toFieldErrors } = schemasModule;
 
     // Validate against the same contract /api/newsletter enforces.
     const parsed = NewsletterSubscriptionSchema.safeParse({
@@ -72,8 +85,6 @@ export function NewsletterForm({
       );
       return;
     }
-
-    setStatus("submitting");
 
     const res = await apiClient.post("/api/newsletter", parsed.data);
 

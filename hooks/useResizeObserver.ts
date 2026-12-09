@@ -1,5 +1,5 @@
 import { useRef, useLayoutEffect, useEffect } from "react";
-import { env } from "@/lib/env";
+import { getClientEnv } from "@/lib/client-env";
 
 const useIsomorphicLayoutEffect =
   typeof window !== "undefined" ? useLayoutEffect : useEffect;
@@ -83,7 +83,8 @@ export function useResizeObserver<T extends HTMLElement | SVGSVGElement>(
 
       // SSR/Browser-only safety checks
       if (typeof window !== "undefined") {
-        const isTestEnv = env.NODE_ENV === "test" || "vi" in globalThis;
+        const isTestEnv =
+          getClientEnv().NODE_ENV === "test" || "vi" in globalThis;
         if (isTestEnv) {
           // In test environments, queue the callback via queueMicrotask
           // to make sure it plays nicely with JSDOM and React's `act(...)` testing environment.
@@ -102,7 +103,8 @@ export function useResizeObserver<T extends HTMLElement | SVGSVGElement>(
       isMountedRef.current = false;
       // Requirement: Scheduled layout frame updates are completely cancelled and cleaned up when monitored elements unmount
       if (rAFIdRef.current !== null && typeof window !== "undefined") {
-        const isTestEnv = env.NODE_ENV === "test" || "vi" in globalThis;
+        const isTestEnv =
+          getClientEnv().NODE_ENV === "test" || "vi" in globalThis;
         if (!isTestEnv) {
           window.cancelAnimationFrame(rAFIdRef.current);
         }

@@ -61,7 +61,7 @@ describe("Email Scrub Regression Invariant", () => {
     const mailto = container?.querySelector('a[href*="mailto:"]');
     expect(mailto).toBeNull();
     expect(container?.textContent).not.toContain("fpderuiter@gmail.com");
-    expect(container?.textContent).toContain("Send a Message");
+    expect(container?.textContent).toContain("Send Message");
   });
 
   it("should not render mailto:fpderuiter@gmail.com in ContactPage", async () => {

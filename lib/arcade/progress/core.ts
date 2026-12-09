@@ -5,7 +5,6 @@
  * per-game mirror key written for them.
  */
 
-import { z } from "zod";
 import { safeGetRawItem, safeSetRawItem } from "@/lib/safe-storage";
 import { compareRunTags, parseRunTags, type RunTags } from "../run-tags";
 import { ARCADE_PROGRESS_CATALOG } from "./catalog";
@@ -82,32 +81,65 @@ export function parseScoreValue(
   return 0;
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 /** Finite numbers only; anything else in the map is dropped, not trusted. */
-const numberMap = z.record(z.string(), z.unknown()).transform((record) => {
+function parseNumberMap(value: unknown): Record<string, number> | null {
+  if (!isPlainRecord(value)) return null;
   const kept: Record<string, number> = {};
-  for (const [id, value] of Object.entries(record)) {
-    if (typeof value === "number" && Number.isFinite(value)) kept[id] = value;
+  for (const [id, entry] of Object.entries(value)) {
+    if (typeof entry === "number" && Number.isFinite(entry)) {
+      kept[id] = entry;
+    }
   }
   return kept;
-});
+}
 
 /** Well-formed run records only; a damaged one is dropped, not trusted. */
-const tagsMap = z.record(z.string(), z.unknown()).transform((record) => {
+function parseTagsMap(value: unknown): Record<string, RunTags> | undefined {
+  if (!isPlainRecord(value)) return undefined;
   const kept: Record<string, RunTags> = {};
-  for (const [id, value] of Object.entries(record)) {
-    const tags = parseRunTags(value);
+  for (const [id, entry] of Object.entries(value)) {
+    const tags = parseRunTags(entry);
     if (tags && id !== "__proto__") kept[id] = tags;
   }
   return kept;
-});
+}
 
-const arcadeProgressSchema = z.object({
-  highScores: numberMap,
-  bestTags: tagsMap.optional().catch(undefined),
-  unlockedTrophies: numberMap.catch({}),
-  updatedAt: z.number().catch(0),
-  migratedAt: z.number().optional().catch(undefined),
-});
+function parseArcadeProgress(
+  value: unknown
+): { success: true; data: ArcadeProgress } | { success: false; error: string } {
+  if (!isPlainRecord(value)) {
+    return { success: false, error: "Expected an arcade progress object" };
+  }
+  const highScores = parseNumberMap(value.highScores);
+  if (!highScores) {
+    return { success: false, error: "Expected highScores record" };
+  }
+  const bestTags = parseTagsMap(value.bestTags);
+  const unlockedTrophies = parseNumberMap(value.unlockedTrophies) ?? {};
+  const updatedAt =
+    typeof value.updatedAt === "number" && Number.isFinite(value.updatedAt)
+      ? value.updatedAt
+      : 0;
+  const migratedAt =
+    typeof value.migratedAt === "number" && Number.isFinite(value.migratedAt)
+      ? value.migratedAt
+      : undefined;
+
+  return {
+    success: true,
+    data: withoutUndefined({
+      highScores,
+      bestTags,
+      unlockedTrophies,
+      updatedAt,
+      migratedAt,
+    }),
+  };
+}
 
 /**
  * Keeps `migratedAt` out of a value that has none, and `bestTags` out of
@@ -227,12 +259,7 @@ export const arcadeCoreSlice = defineSlice<ArcadeProgress>({
   // Today's value carries no version, so it is v0 and stays v0.
   version: 0,
   schema: {
-    safeParse: (value) => {
-      const result = arcadeProgressSchema.safeParse(value);
-      return result.success
-        ? { success: true, data: withoutUndefined(result.data) }
-        : { success: false, error: result.error };
-    },
+    safeParse: parseArcadeProgress,
   },
   merge: mergeArcadeProgress,
   empty: () => ({ highScores: {}, unlockedTrophies: {}, updatedAt: 0 }),

@@ -1982,7 +1982,10 @@ function pairPartners(
         : null;
   if (partnerType === null) return [];
   return state.hand
-    .map((id) => cardById(scenario, state, id) as TlfCard)
+    .flatMap((id) => {
+      const candidate = cardById(scenario, state, id);
+      return candidate ? [candidate] : [];
+    })
     .filter(
       (c) =>
         c.id !== card.id && c.cardType === partnerType && c.topic === card.topic
@@ -4194,8 +4197,9 @@ export function deriveTableView(
 ): TableView {
   const selected = new Set(state.selected);
   const firewall = firewallUp(scenario, state);
-  const hand = state.hand.map((id): TableCardView => {
-    const card = cardById(scenario, state, id) as TlfCard;
+  const hand = state.hand.flatMap((id): TableCardView[] => {
+    const card = cardById(scenario, state, id);
+    if (!card) return [];
     const draft = draftFor(scenario, state, card);
     const inspection = state.inspections[id];
     const review =
@@ -4236,49 +4240,55 @@ export function deriveTableView(
       blinded && draft && state.structuralQc.includes(id)
         ? structuralQc(draft, shell)
         : null;
-    return {
-      // Face down, or under a firewall, the values are absent from the view
-      // itself, including the card's own authored face.
-      card: faceDown
-        ? { ...card, face: undefined, km: undefined }
-        : firewall && card.face
-          ? { ...card, face: firewalled(card.face, undefined) }
-          : card,
-      selected: selected.has(id),
-      inspectable: reviewable && !faceDown,
-      inspected: inspection !== undefined,
-      unverified: faceDown
-        ? reviewable && structural === null
-        : reviewable && inspection === undefined,
-      openRedlines,
-      face: faceDown
-        ? redactedFace(face)
-        : firewall
-          ? firewalled(face, draft)
-          : face,
-      stamps,
-      debuffed: disablingModifier(scenario, state, card) !== undefined,
-      stale,
-      staleAlert: staleAlertOf(scenario, state, card),
-      provenance: provenanceOf(state, card),
-      blank: isBlank(state, card),
-      compatiblePopulations: shell ? compatibleWith(shell) : [],
-      seals: state.seals[id] ?? [],
-      footnoteSlots: footnoteSlotsOf(scenario, state, card),
-      pairedWith: pairPartners(scenario, state, card).map((c) => c.id),
-      figure: figureStatus(scenario, state, card),
-      blinded,
-      faceDown,
-      structural,
-    };
+    return [
+      {
+        // Face down, or under a firewall, the values are absent from the view
+        // itself, including the card's own authored face.
+        card: faceDown
+          ? { ...card, face: undefined, km: undefined }
+          : firewall && card.face
+            ? { ...card, face: firewalled(card.face, undefined) }
+            : card,
+        selected: selected.has(id),
+        inspectable: reviewable && !faceDown,
+        inspected: inspection !== undefined,
+        unverified: faceDown
+          ? reviewable && structural === null
+          : reviewable && inspection === undefined,
+        openRedlines,
+        face: faceDown
+          ? redactedFace(face)
+          : firewall
+            ? firewalled(face, draft)
+            : face,
+        stamps,
+        debuffed: disablingModifier(scenario, state, card) !== undefined,
+        stale,
+        staleAlert: staleAlertOf(scenario, state, card),
+        provenance: provenanceOf(state, card),
+        blank: isBlank(state, card),
+        compatiblePopulations: shell ? compatibleWith(shell) : [],
+        seals: state.seals[id] ?? [],
+        footnoteSlots: footnoteSlotsOf(scenario, state, card),
+        pairedWith: pairPartners(scenario, state, card).map((c) => c.id),
+        figure: figureStatus(scenario, state, card),
+        blinded,
+        faceDown,
+        structural,
+      },
+    ];
   });
 
-  const selectedCards = state.selected.map((id) =>
+  const validSelected = state.selected.filter(
+    (id) => cardById(scenario, state, id) !== undefined
+  );
+  const selectedCards = validSelected.map((id) =>
     classifiable(scenario, state, id)
   );
-  const emptySelected = state.selected.filter((id) =>
-    isBlank(state, cardById(scenario, state, id) as TlfCard)
-  );
+  const emptySelected = validSelected.filter((id) => {
+    const card = cardById(scenario, state, id);
+    return card !== undefined && isBlank(state, card);
+  });
   const accepts = stageHands(scenario, state);
   const dmc = dmcDefenseOf(scenario);
   const ir = fdaIrOf(scenario);
@@ -4289,9 +4299,10 @@ export function deriveTableView(
     ? scoreCards(
         scenario,
         state,
-        classification.scoringCardIds.map(
-          (id) => cardById(scenario, state, id) as TlfCard
-        ),
+        classification.scoringCardIds.flatMap((id) => {
+          const card = cardById(scenario, state, id);
+          return card ? [card] : [];
+        }),
         classification.handType,
         true
       )
@@ -4479,11 +4490,12 @@ export function deriveTableView(
     staleSelected,
     playBlockedReason:
       staleSelected.length > 0
-        ? (staleAlertOf(
-            scenario,
-            state,
-            cardById(scenario, state, staleSelected[0]) as TlfCard
-          ) ?? STALE_ALERT)
+        ? (() => {
+            const firstStale = cardById(scenario, state, staleSelected[0]);
+            return firstStale
+              ? (staleAlertOf(scenario, state, firstStale) ?? STALE_ALERT)
+              : STALE_ALERT;
+          })()
         : emptySelected.length > 0
           ? EMPTY_SHELL_ALERT
           : null,

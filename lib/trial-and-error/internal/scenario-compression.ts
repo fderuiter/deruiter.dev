@@ -1,7 +1,10 @@
 import type {
+  CardFace,
   CustomScenarioSpec,
   Scenario,
+  StagedTable,
   StudyEvent,
+  TableShellSpec,
   TlfCard,
 } from "../types";
 import { CustomScenarioSpecSchema, ScenarioSchema } from "../types";
@@ -22,6 +25,31 @@ export function getAllCodexCards(): TlfCard[] {
   return Array.from(map.values());
 }
 
+const FALLBACK_KM_FACE: CardFace = {
+  kind: "FIGURE",
+  plot: {
+    type: "KM",
+    series: [
+      {
+        label: "Active",
+        points: [
+          [0, 1],
+          [6, 0.85],
+          [12, 0.7],
+        ],
+      },
+      {
+        label: "Placebo",
+        points: [
+          [0, 1],
+          [6, 0.75],
+          [12, 0.55],
+        ],
+      },
+    ],
+  },
+};
+
 /**
  * Compiles a CustomScenarioSpec into a fully playable Scenario object
  * that conforms to ScenarioSchema.
@@ -37,9 +65,44 @@ export function createCustomScenario(
     libraryMap.set(card.id, card);
   }
 
+  const allShells = new Map<string, TableShellSpec>();
+  const allDrafts = new Map<string, StagedTable>();
+  for (const scenario of Object.values(SCENARIOS)) {
+    for (const shell of scenario.shells) {
+      if (!allShells.has(shell.id)) allShells.set(shell.id, shell);
+    }
+    for (const draft of scenario.drawPile) {
+      if (!allDrafts.has(draft.id)) allDrafts.set(draft.id, draft);
+    }
+  }
+
+  const baseRulebook = DEMOGRAPHICS_SCENARIO.rulebook;
+  const customRulebook = {
+    ...baseRulebook,
+    percentPrecision: validatedSpec.rulebook.percentPrecision,
+    meanPrecision: validatedSpec.rulebook.meanPrecision,
+    roundingMode: validatedSpec.rulebook.roundingMode,
+    populationSuit:
+      validatedSpec.rulebook.populationSuit ?? baseRulebook.populationSuit,
+  };
+
+  const snapshot = DEMOGRAPHICS_SCENARIO.populationSnapshot;
+  const snapshotSubjectIds = new Set(snapshot.subjects.map((s) => s.id));
   const fallbackCard = DEMOGRAPHICS_SCENARIO.deck[0];
 
-  const matchedCards: TlfCard[] = validatedSpec.cardIds.map((cardId, idx) => {
+  const shellsMap = new Map<string, TableShellSpec>();
+  for (const shell of DEMOGRAPHICS_SCENARIO.shells) {
+    shellsMap.set(shell.id, {
+      ...shell,
+      requiredRulebookId: customRulebook.id,
+    });
+  }
+  const drawPileMap = new Map<string, StagedTable>();
+  for (const draft of DEMOGRAPHICS_SCENARIO.drawPile) {
+    drawPileMap.set(draft.id, draft);
+  }
+
+  const rawMatched: TlfCard[] = validatedSpec.cardIds.map((cardId, idx) => {
     const found = libraryMap.get(cardId);
     if (found) {
       return { ...found };
@@ -53,15 +116,64 @@ export function createCustomScenario(
     };
   });
 
-  const baseRulebook = DEMOGRAPHICS_SCENARIO.rulebook;
-  const customRulebook = {
-    ...baseRulebook,
-    percentPrecision: validatedSpec.rulebook.percentPrecision,
-    meanPrecision: validatedSpec.rulebook.meanPrecision,
-    roundingMode: validatedSpec.rulebook.roundingMode,
-    populationSuit:
-      validatedSpec.rulebook.populationSuit ?? baseRulebook.populationSuit,
-  };
+  const tableIdsInDeck = new Set(
+    rawMatched.filter((c) => c.cardType === "TABLE").map((c) => c.id)
+  );
+
+  const matchedCards: TlfCard[] = rawMatched.map((card) => {
+    if (card.draftId !== undefined) {
+      if (!drawPileMap.has(card.draftId)) {
+        const sourceDraft = allDrafts.get(card.draftId);
+        if (sourceDraft) {
+          if (!shellsMap.has(sourceDraft.shellId)) {
+            const sourceShell = allShells.get(sourceDraft.shellId);
+            if (sourceShell) {
+              shellsMap.set(sourceShell.id, {
+                ...sourceShell,
+                requiredRulebookId: customRulebook.id,
+              });
+            }
+          }
+          if (shellsMap.has(sourceDraft.shellId)) {
+            drawPileMap.set(sourceDraft.id, {
+              ...sourceDraft,
+              populationSnapshotId: snapshot.id,
+            });
+          }
+        }
+      }
+      if (!drawPileMap.has(card.draftId)) {
+        const { draftId: _missingDraft, ...rest } = card;
+        void _missingDraft;
+        return { ...rest, face: fallbackCard.face };
+      }
+    }
+    if (card.shellId !== undefined && !shellsMap.has(card.shellId)) {
+      const sourceShell = allShells.get(card.shellId);
+      if (sourceShell?.layout) {
+        shellsMap.set(sourceShell.id, {
+          ...sourceShell,
+          requiredRulebookId: customRulebook.id,
+        });
+      }
+    }
+    if (card.km !== undefined) {
+      const parentPresent = tableIdsInDeck.has(card.km.parent.cardId);
+      const subjectsPresent = card.km.records.every((r) =>
+        snapshotSubjectIds.has(r.subjectId)
+      );
+      if (parentPresent && subjectsPresent) {
+        return {
+          ...card,
+          km: { ...card.km, populationSnapshotId: snapshot.id },
+        };
+      }
+      const { km: _detachedKm, ...rest } = card;
+      void _detachedKm;
+      return { ...rest, face: FALLBACK_KM_FACE };
+    }
+    return card;
+  });
 
   const scenarioId =
     validatedSpec.id ?? `custom-scenario-${Date.now().toString(36)}`;
@@ -87,9 +199,9 @@ export function createCustomScenario(
     handType: "HIGH_TABLE",
     startingCpu: validatedSpec.startingCpu,
     rulebook: customRulebook,
-    populationSnapshot: DEMOGRAPHICS_SCENARIO.populationSnapshot,
-    shells: DEMOGRAPHICS_SCENARIO.shells,
-    drawPile: DEMOGRAPHICS_SCENARIO.drawPile,
+    populationSnapshot: snapshot,
+    shells: Array.from(shellsMap.values()),
+    drawPile: Array.from(drawPileMap.values()),
     table: {
       startingCpu: validatedSpec.startingCpu,
       handSize: 8,

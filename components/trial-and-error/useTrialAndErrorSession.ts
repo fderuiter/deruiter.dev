@@ -51,8 +51,9 @@ import {
   useChallengeHash,
 } from "@/components/trial-and-error/useChallenge";
 
-/** The run and every move since it started: what a save replays. */
+/** The active plan, run state, and every move since it started: what a save replays. */
 interface LoggedRun {
+  act: RunPlan;
   run: RunState;
   log: RunLog;
 }
@@ -91,7 +92,11 @@ function logRun(
   intent: TableIntent
 ): LoggedRun {
   if (intent.type === "LOAD_SAVED") {
-    return { run: intent.saved.run, log: intent.saved.log };
+    return {
+      act: intent.saved.act,
+      run: intent.saved.run,
+      log: intent.saved.log,
+    };
   }
   if (intent.type === "NEW_RUN") {
     const customScenarioObj = intent.customScenario
@@ -115,31 +120,40 @@ function logRun(
       { type: "RESTART_RUN", seed: intent.seed }
     );
     return {
+      act: effectiveAct,
       run,
       log: {
         actId: effectiveAct.id,
         seed: run.seed,
         ...loggedChoice(run),
         origin: intent.origin,
+        ...(intent.customScenario
+          ? { customScenario: intent.customScenario }
+          : {}),
         actions: [],
       },
     };
   }
 
-  const run = advanceRun(act, current.run, intent);
+  const run = advanceRun(current.act, current.run, intent);
   // A new run starts a new log; every other move joins the current one.
   if (intent.type === "RESTART_RUN") {
     return {
+      act: current.act,
       run,
       log: {
-        actId: act.id,
+        actId: current.act.id,
         seed: run.seed,
         ...loggedChoice(run),
+        ...(current.log.customScenario
+          ? { customScenario: current.log.customScenario }
+          : {}),
         actions: [],
       },
     };
   }
   return {
+    act: current.act,
     run,
     log: { ...current.log, actions: [...current.log.actions, intent] },
   };
@@ -318,13 +332,14 @@ export function useTrialAndErrorSession(options: TrialAndErrorSessionOptions) {
         : BIOSTAT_OPS_CAMPAIGN),
     [actProp, single]
   );
-  const [{ run, log }, dispatch] = useReducer(
+  const [{ act: activeAct, run, log }, dispatch] = useReducer(
     (current: LoggedRun, intent: TableIntent) => logRun(act, current, intent),
     act,
     (a: RunPlan): LoggedRun => {
       const start = seed === undefined ? initialSeed() : { seed };
       const run = createRunState(a, start.seed);
       return {
+        act: a,
         run,
         log: {
           actId: a.id,
@@ -347,7 +362,7 @@ export function useTrialAndErrorSession(options: TrialAndErrorSessionOptions) {
     resumeChoice !== "DONE" &&
     log.actions.length === 0;
 
-  const runView = deriveRunView(act, run);
+  const runView = deriveRunView(activeAct, run);
   // A won campaign that can still go on into post-marketing is not over
   // until the player chooses.
   const runOver =
@@ -356,7 +371,7 @@ export function useTrialAndErrorSession(options: TrialAndErrorSessionOptions) {
   const endlessRound = runView.endless?.round ?? null;
   // The act being played: its shop runs between its Blinds. In
   // post-marketing this is the round's study, past the planned acts (#2330).
-  const currentAct = currentRunAct(act, run);
+  const currentAct = currentRunAct(activeAct, run);
   // A campaign with post-marketing rounds is won once, whatever act shows.
   const wonLabel =
     runView.act.count > 1 || runView.endless
@@ -368,11 +383,11 @@ export function useTrialAndErrorSession(options: TrialAndErrorSessionOptions) {
   useEffect(() => {
     if (!persist || offerResume) return;
     if (runOver || log.actions.length === 0) {
-      clearRunSave(log.actId);
+      clearRunSave(act.id);
     } else {
-      writeRunSave(log);
+      writeRunSave(log, act.id);
     }
-  }, [persist, offerResume, runOver, log]);
+  }, [persist, offerResume, runOver, act.id, log]);
   // The Codex (#1529) records what this browser's runs have shown, and each
   // finished run's summary. Only a persisted campaign table keeps one; the
   // guided Blind and embedded tables never write it.
@@ -382,13 +397,21 @@ export function useTrialAndErrorSession(options: TrialAndErrorSessionOptions) {
   useEffect(() => {
     if (!codexEnabled || offerResume) return;
     updateCodex((current) =>
-      recordDiscoveries(current, act, run, {
+      recordDiscoveries(current, activeAct, run, {
         actId: log.actId,
         seed: log.seed,
         ...(logOrigin ? { origin: logOrigin } : {}),
       })
     );
-  }, [codexEnabled, offerResume, act, run, log.actId, log.seed, logOrigin]);
+  }, [
+    codexEnabled,
+    offerResume,
+    activeAct,
+    run,
+    log.actId,
+    log.seed,
+    logOrigin,
+  ]);
   // A run that continues into post-marketing records its campaign win then,
   // so the win and its unlocks survive the run being abandoned (#2331). The
   // run's own end replaces this entry in the history.
@@ -408,16 +431,16 @@ export function useTrialAndErrorSession(options: TrialAndErrorSessionOptions) {
     ) {
       return;
     }
-    const win = summarizeCampaignWin(act, log, utcDate(Date.now()));
+    const win = summarizeCampaignWin(activeAct, log, utcDate(Date.now()));
     if (win) updateCodex((current) => recordRun(current, win));
-  }, [codexEnabled, offerResume, continuedRun, act, log]);
+  }, [codexEnabled, offerResume, continuedRun, activeAct, log]);
   // A finished run is summarized once, from its log, into the history.
   const recordedRun = useRef<RunLog | null>(null);
   useEffect(() => {
     if (!codexEnabled || offerResume || !runOver) return;
     if (log.actions.length === 0 || recordedRun.current === log) return;
     recordedRun.current = log;
-    const entry = summarizeRun(act, log, utcDate(Date.now()));
+    const entry = summarizeRun(activeAct, log, utcDate(Date.now()));
     if (!entry) return;
     updateCodex((current) => recordRun(current, entry));
     // A Daily Protocol run is Trial & Error's Arcade Daily (#2113).
@@ -426,7 +449,7 @@ export function useTrialAndErrorSession(options: TrialAndErrorSessionOptions) {
         score: entry.bestHand?.score ?? 0,
       });
     }
-  }, [codexEnabled, offerResume, runOver, act, log]);
+  }, [codexEnabled, offerResume, runOver, activeAct, log]);
   const scenario = runView.blind;
   // The reducer state goes only to domain helpers and the tutorial; every
   // render decision reads the derived view (#996).

@@ -3,18 +3,26 @@ import { describe, it, expect } from "vitest";
 import * as fc from "fast-check";
 import {
   ACT_I,
+  ACT_II,
+  BIOSTAT_OPS_CAMPAIGN,
+  DEMOGRAPHICS_SCENARIO,
   DMC_MILESTONE_SCENARIO,
   RUN_SAVE_VERSION,
   RunSaveSchema,
   advanceRun,
+  createCustomScenario,
   createRunState,
+  createTableState,
   deriveRunView,
+  deriveTableView,
   parseRunSave,
   replayRun,
   serializeRun,
   type Act,
+  type CustomScenarioSpec,
   type RunAction,
   type RunLog,
+  type RunPlan,
   type RunState,
 } from "@/lib/trial-and-error";
 
@@ -221,5 +229,98 @@ describe("run saves", () => {
       ),
       { numRuns: 40 }
     );
+  });
+
+  it("migrates a v5 campaign save cleanly to v6 and replays identically", () => {
+    const start = createRunState(BIOSTAT_OPS_CAMPAIGN, "v5-migrate");
+    const firstCard = start.table.hand[0];
+    const actions: Exclude<RunAction, { type: "RESTART_RUN" }>[] = [
+      { type: "TOGGLE_SELECT", cardId: firstCard },
+      { type: "PLAY_HAND" },
+    ];
+    const v5Json = JSON.stringify({
+      version: 5,
+      actId: BIOSTAT_OPS_CAMPAIGN.id,
+      savedAt: NOW.toISOString(),
+      seed: "v5-migrate",
+      actions,
+    });
+    const restored = parseRunSave(v5Json, [BIOSTAT_OPS_CAMPAIGN]);
+    expect(restored).not.toBeNull();
+    expect(restored?.act).toBe(BIOSTAT_OPS_CAMPAIGN);
+    expect(restored?.log.customScenario).toBeUndefined();
+    expect(restored?.run).toEqual(
+      replayRun(BIOSTAT_OPS_CAMPAIGN, {
+        actId: BIOSTAT_OPS_CAMPAIGN.id,
+        seed: "v5-migrate",
+        actions,
+      })
+    );
+  });
+
+  it("round-trips a v6 custom scenario save with non-Act-I cards and reconstructs its RunPlan", () => {
+    const actIICards = ACT_II.blinds[0].deck.slice(0, 8).map((c) => c.id);
+    const customSpec: CustomScenarioSpec = {
+      title: "Phase II Custom Challenge",
+      summary: "Uses cards outside Act I Small Blind.",
+      quota: 900,
+      startingCpu: 14,
+      rulebook: {
+        percentPrecision: 2,
+        meanPrecision: 3,
+        roundingMode: "HALF_EVEN",
+        populationSuit: "ITT",
+      },
+      cardIds: actIICards,
+    };
+    const scenario = createCustomScenario({
+      ...customSpec,
+      id: "custom-phase-ii",
+    });
+    const customAct: RunPlan = {
+      id: scenario.id,
+      title: scenario.title,
+      blinds: [scenario],
+    };
+    const initial = createRunState(customAct, "custom-save-1");
+    const actions: Exclude<RunAction, { type: "RESTART_RUN" }>[] = [
+      { type: "TOGGLE_SELECT", cardId: initial.table.hand[0] },
+      { type: "PLAY_HAND" },
+    ];
+    const log: RunLog = {
+      actId: customAct.id,
+      seed: "custom-save-1",
+      actions,
+      customScenario: customSpec,
+    };
+    const expectedRun = replayRun(customAct, log);
+    const json = serializeRun(log, NOW);
+    const parsedDoc = RunSaveSchema.parse(JSON.parse(json));
+    expect(parsedDoc.version).toBe(6);
+    expect(parsedDoc.customScenario).toEqual(customSpec);
+
+    // parseRunSave reconstructs the custom RunPlan even when only BIOSTAT_OPS_CAMPAIGN is passed.
+    const restored = parseRunSave(json, [BIOSTAT_OPS_CAMPAIGN]);
+    expect(restored).not.toBeNull();
+    expect(restored?.act.id).toBe(customAct.id);
+    expect(restored?.act.title).toBe(customSpec.title);
+    expect(restored?.log).toEqual(log);
+    expect(restored?.run).toEqual(expectedRun);
+    const view = deriveRunView(restored!.act, restored!.run);
+    expect(view.blind.blind.quota).toBe(900);
+    expect(view.blind.startingCpu).toBe(14);
+    expect(view.table.handsPlayed).toBe(1);
+    expect(view.table.hand.length).toBeGreaterThan(0);
+  });
+
+  it("guards deriveTableView against missing card IDs without throwing", () => {
+    const state = createTableState(DEMOGRAPHICS_SCENARIO);
+    const corrupted = {
+      ...state,
+      hand: ["NON_EXISTENT_CARD_ID", ...state.hand],
+      selected: ["NON_EXISTENT_CARD_ID"],
+    };
+    const view = deriveTableView(DEMOGRAPHICS_SCENARIO, corrupted);
+    expect(view.hand.map((c) => c.card.id)).toEqual(state.hand);
   });
 });

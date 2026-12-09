@@ -252,15 +252,15 @@ describe("a run deals each Blind from its seed", () => {
 
 describe("saves and the deal (#2055)", () => {
   it("writes the current version, and records a written-order run's dealing", () => {
-    // v3 (#2082) added the run deck on top of v2's shuffle, and v4 (#2083)
-    // a shop per act, and v5 (#2413) first-Blind openers.
-    expect(RUN_SAVE_VERSION).toBe(5);
+    // v3 (#2082) added the run deck on top of v2's shuffle, v4 (#2083)
+    // a shop per act, v5 (#2413) first-Blind openers, and v6 custom scenarios.
+    expect(RUN_SAVE_VERSION).toBe(6);
     const json = serializeRun(
       { actId: BIG_ONLY.id, seed: "alpha", dealing: "AUTHORED", actions: [] },
       SAVED_AT
     );
     expect(RunSaveSchema.parse(JSON.parse(json))).toMatchObject({
-      version: 5,
+      version: 6,
       dealing: "AUTHORED",
     });
     const shuffled = serializeRun(

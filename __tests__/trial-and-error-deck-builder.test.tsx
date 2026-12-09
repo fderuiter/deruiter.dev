@@ -1,7 +1,15 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import {
+  cleanup,
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+} from "@testing-library/react";
+import {
+  ACT_II,
+  BIOSTAT_OPS_CAMPAIGN,
   CustomScenarioSpecSchema,
   type CustomScenarioSpec,
   createCustomScenario,
@@ -15,6 +23,16 @@ import {
   SCENARIOS,
 } from "@/lib/trial-and-error";
 import { DeckBuilder } from "@/components/trial-and-error/DeckBuilder";
+import { CardTable } from "@/components/trial-and-error/CardTable";
+import { resetMockStorage } from "./helpers/storage-mock";
+
+const announce = vi.fn();
+vi.mock("@/hooks/useAnnouncer", () => ({
+  useAnnouncer: () => ({ announce }),
+}));
+vi.mock("@/components/FieldManualButton", () => ({
+  FieldManualButton: () => <button type="button">Manual</button>,
+}));
 
 describe("Custom Scenario & Deck Builder Engine", () => {
   const sampleCards = getAllCodexCards();
@@ -175,6 +193,10 @@ describe("Custom scenario payload edge cases", () => {
 });
 
 describe("DeckBuilder Component Modal UI", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
   it("renders modal, filters cards, and handles user interactions", async () => {
     const onStartCustomRun = vi.fn();
     const onClose = vi.fn();
@@ -203,5 +225,129 @@ describe("DeckBuilder Component Modal UI", () => {
       expect(spec.title).toBe("My Custom Deck");
       expect(spec.quota).toBe(600);
     });
+  });
+});
+
+describe("CardTable custom scenario integration", () => {
+  beforeEach(() => {
+    announce.mockClear();
+    resetMockStorage();
+    window.history.replaceState(null, "", window.location.pathname);
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: (query: string) => ({
+        matches: query.includes("reduce"),
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }),
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    window.history.replaceState(null, "", window.location.pathname);
+  });
+
+  it("launches a custom challenge link with non-Act-I cards, plays a hand, and resumes after reload", async () => {
+    const actIICards = ACT_II.blinds[0].deck.slice(0, 8).map((c) => c.id);
+    const customSpec: CustomScenarioSpec = {
+      title: "Phase II Custom Link",
+      summary: "Shared custom deck with Act II cards.",
+      quota: 900,
+      startingCpu: 15,
+      rulebook: {
+        percentPrecision: 2,
+        meanPrecision: 3,
+        roundingMode: "HALF_EVEN",
+        populationSuit: "ITT",
+      },
+      cardIds: actIICards,
+    };
+
+    window.location.hash = challengeHash(
+      "7K3M-Q9PX",
+      { kind: "SEEDED" },
+      {},
+      customSpec
+    );
+
+    const first = render(<CardTable act={BIOSTAT_OPS_CAMPAIGN} persist />);
+
+    // The challenge link opens NewRun; starting it launches the custom RunPlan.
+    const startButton = await screen.findByRole("button", {
+      name: /Start run/i,
+    });
+    fireEvent.click(startButton);
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { name: /Phase II Custom Link/ })
+      ).toBeDefined();
+    });
+
+    const dealtCards = Array.from(
+      document.querySelectorAll<HTMLButtonElement>("[data-card-id]")
+    );
+    expect(dealtCards.length).toBeGreaterThan(0);
+    expect(
+      dealtCards.every((el) =>
+        actIICards.includes(el.getAttribute("data-card-id") ?? "")
+      )
+    ).toBe(true);
+
+    // Play a hand on the custom table so a v6 save is written under BIOSTAT_OPS_CAMPAIGN.id.
+    fireEvent.click(dealtCards[0]);
+    fireEvent.click(screen.getByRole("button", { name: /Play Hand/ }));
+
+    const scoreAfterPlay = screen.getByTestId("round-score").textContent;
+    const cpuAfterPlay = screen.getByTestId("cpu-pips").textContent;
+    const handAfterPlay = Array.from(
+      document.querySelectorAll("[data-card-id]"),
+      (el) => el.getAttribute("data-card-id")
+    );
+    first.unmount();
+
+    // Reload without the hash: ResumePrompt offers and restores the custom run.
+    window.history.replaceState(null, "", window.location.pathname);
+    render(<CardTable act={BIOSTAT_OPS_CAMPAIGN} persist />);
+
+    const prompt = screen.getByTestId("resume-run");
+    expect(prompt.textContent).toContain("Phase II Custom Link");
+    fireEvent.click(screen.getByRole("button", { name: "Resume run" }));
+
+    expect(screen.queryByTestId("resume-run")).toBeNull();
+    expect(
+      screen.getByRole("heading", { name: /Phase II Custom Link/ })
+    ).toBeDefined();
+    expect(screen.getByTestId("round-score").textContent).toBe(scoreAfterPlay);
+    expect(screen.getByTestId("cpu-pips").textContent).toBe(cpuAfterPlay);
+    expect(
+      Array.from(document.querySelectorAll("[data-card-id]"), (el) =>
+        el.getAttribute("data-card-id")
+      )
+    ).toEqual(handAfterPlay);
+  });
+
+  it("launches a custom deck from the DeckBuilder dialog inside CardTable", async () => {
+    render(<CardTable act={BIOSTAT_OPS_CAMPAIGN} persist />);
+
+    fireEvent.click(screen.getByTestId("deck-builder-button"));
+
+    const titleInput = screen.getByLabelText(/Scenario Title/i);
+    fireEvent.change(titleInput, { target: { value: "Deck Builder Trial" } });
+
+    const startBtn = screen.getByRole("button", { name: /Start Custom Run/i });
+    fireEvent.click(startBtn);
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { name: /Deck Builder Trial/ })
+      ).toBeDefined();
+    });
+    expect(document.querySelectorAll("[data-card-id]").length).toBeGreaterThan(
+      0
+    );
   });
 });

@@ -7,7 +7,6 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import { IntentLink } from "@/components/ui/IntentLink";
-import { motion, AnimatePresence } from "framer-motion";
 import { usePrefersReducedMotion } from "@/hooks/useMediaQuery";
 import {
   STATUS_TICKER_ITEMS,
@@ -64,7 +63,8 @@ export const FooterStatusTicker: React.FC = () => {
   // Hydration-safe: the first ticker line renders without an entry animation
   // on the server and on the client, so its style attributes match (#2893).
   const shouldReduceMotion = usePrefersReducedMotion();
-  const [tickerIndex, setTickerIndex] = useState(0);
+  const [tickerStep, setTickerStep] = useState(0);
+  const tickerIndex = tickerStep % STATUS_TICKER_ITEMS.length;
   const [isPaused, setIsPaused] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
@@ -92,7 +92,7 @@ export const FooterStatusTicker: React.FC = () => {
   useInterval(
     () => {
       if (tickerLineRef.current?.closest("[data-ticker-paused]")) return;
-      setTickerIndex((prev) => (prev + 1) % STATUS_TICKER_ITEMS.length);
+      setTickerStep((prev) => prev + 1);
     },
     isSuspended ? null : 4500
   );
@@ -182,18 +182,16 @@ export const FooterStatusTicker: React.FC = () => {
             ref={tickerLineRef}
             className="h-5 overflow-hidden relative flex-1 sm:w-80"
           >
-            <AnimatePresence mode="wait">
-              <motion.span
-                key={tickerIndex}
-                initial={shouldReduceMotion ? false : { y: 12, opacity: 0 }}
-                animate={{ y: 0, opacity: 1 }}
-                exit={shouldReduceMotion ? undefined : { y: -12, opacity: 0 }}
-                transition={{ duration: shouldReduceMotion ? 0 : 0.25 }}
-                className="text-zinc-300 truncate block"
-              >
-                {STATUS_TICKER_ITEMS[tickerIndex]}
-              </motion.span>
-            </AnimatePresence>
+            <span
+              key={tickerStep}
+              className={`text-zinc-300 truncate block${
+                tickerStep > 0 && !shouldReduceMotion
+                  ? " motion-safe:animate-ticker-enter"
+                  : ""
+              }`}
+            >
+              {STATUS_TICKER_ITEMS[tickerIndex]}
+            </span>
           </div>
         </div>
 
@@ -212,38 +210,39 @@ export const FooterStatusTicker: React.FC = () => {
 
           {/* Duck Mascot Button with Speech Bubble and Physics Treats */}
           <div className="relative">
-            <AnimatePresence>
-              {duckBubble && (
-                <motion.div
-                  initial={{ opacity: 0, scale: 0.8, y: 10 }}
-                  animate={{ opacity: 1, scale: 1, y: -8 }}
-                  exit={{ opacity: 0, scale: 0.8, y: 10 }}
-                  className="absolute bottom-full right-0 mb-2 w-56 sm:w-64 p-2.5 rounded-xl bg-amber-950/90 border border-amber-500/40 text-amber-200 text-xs shadow-xl z-20 pointer-events-none"
-                >
-                  <p className="leading-snug font-sans">{duckBubble}</p>
-                  <div className="absolute top-full right-4 -mt-1 border-4 border-transparent border-t-amber-950/90" />
-                </motion.div>
-              )}
-            </AnimatePresence>
+            {duckBubble && (
+              <div
+                className={`absolute bottom-full right-0 mb-2 w-56 sm:w-64 p-2.5 rounded-xl bg-amber-950/90 border border-amber-500/40 text-amber-200 text-xs shadow-xl z-20 pointer-events-none -translate-y-2${
+                  shouldReduceMotion
+                    ? ""
+                    : " motion-safe:animate-duck-bubble-enter"
+                }`}
+              >
+                <p className="leading-snug font-sans">{duckBubble}</p>
+                <div className="absolute top-full right-4 -mt-1 border-4 border-transparent border-t-amber-950/90" />
+              </div>
+            )}
 
             {/* Bouncing Treats */}
-            {treats.map((treat) => (
-              <motion.span
-                key={treat.id}
-                initial={{ y: 0, opacity: 1, scale: 1, rotate: 0 }}
-                animate={{
-                  y: [0, -35, 15],
-                  x: treat.x,
-                  opacity: [1, 1, 0],
-                  scale: [1, 1.25, 0.75],
-                  rotate: [0, treat.x > 0 ? 60 : -60, treat.x > 0 ? 120 : -120],
-                }}
-                transition={{ duration: 0.9, ease: "easeOut" }}
-                className="absolute -top-3 left-2 text-sm pointer-events-none z-10 select-none"
-              >
-                🦴
-              </motion.span>
-            ))}
+            {!shouldReduceMotion &&
+              treats.map((treat) => {
+                const dir = treat.x > 0 ? 1 : -1;
+                return (
+                  <span
+                    key={treat.id}
+                    style={
+                      {
+                        "--treat-x": `${treat.x}px`,
+                        "--treat-rot-mid": `${dir * 60}deg`,
+                        "--treat-rot-end": `${dir * 120}deg`,
+                      } as React.CSSProperties
+                    }
+                    className="absolute -top-3 left-2 text-sm pointer-events-none z-10 select-none opacity-0 motion-safe:animate-treat-bounce"
+                  >
+                    🦴
+                  </span>
+                );
+              })}
 
             <TooltipButton
               onClick={handleDuckClick}

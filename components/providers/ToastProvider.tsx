@@ -9,7 +9,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { usePrefersReducedMotion } from "@/hooks/useMediaQuery";
 import {
   IconAlertTriangle,
   IconCircleCheck,
@@ -189,7 +189,7 @@ export function ToastProvider({
   maxVisible = DEFAULT_MAX_TOASTS,
 }: ToastProviderProps) {
   const { announce } = useAnnouncer();
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = usePrefersReducedMotion();
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastsRef = useRef<ToastItem[]>([]);
   const timersRef = useRef<Map<string, TimerEntry>>(new Map());
@@ -326,8 +326,6 @@ export function ToastProvider({
     [resumeTimers]
   );
 
-  const offset = reduceMotion ? 0 : 12;
-
   return (
     <ToastContext.Provider value={api}>
       {children}
@@ -342,56 +340,48 @@ export function ToastProvider({
         onBlur={handleBlur}
       >
         <ol className="flex w-full flex-col gap-2">
-          <AnimatePresence initial={false}>
-            {toasts.map((t) => {
-              const style = VARIANT_STYLES[t.variant];
-              const Icon = style.icon;
-              return (
-                <motion.li
-                  key={t.id}
-                  layout={!reduceMotion}
-                  initial={{ opacity: 0, y: offset }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: offset }}
-                  transition={{
-                    duration: reduceMotion ? 0 : 0.18,
-                    ease: "easeOut",
-                  }}
-                  data-testid="toast"
-                  data-variant={t.variant}
-                  className="pointer-events-auto relative flex w-full min-w-0 items-start gap-3 overflow-hidden rounded-lg border border-zinc-800 bg-[#13151a] py-3 pr-2 pl-4 text-[#f4f4f6] shadow-lg shadow-black/40"
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`absolute inset-y-0 left-0 w-0.5 ${ACCENT_BAR[t.variant]}`}
-                  />
-                  <Icon
-                    aria-hidden
-                    className={`mt-0.5 h-4 w-4 shrink-0 ${style.accent}`}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="sr-only">{style.label}:</p>
-                    <p className="text-sm leading-snug break-words">
-                      {t.message}
+          {toasts.map((t) => {
+            const style = VARIANT_STYLES[t.variant];
+            const Icon = style.icon;
+            return (
+              <li
+                key={t.id}
+                data-testid="toast"
+                data-variant={t.variant}
+                className={`pointer-events-auto relative flex w-full min-w-0 items-start gap-3 overflow-hidden rounded-lg border border-zinc-800 bg-[#13151a] py-3 pr-2 pl-4 text-[#f4f4f6] shadow-lg shadow-black/40${
+                  reduceMotion ? "" : " motion-safe:animate-toast-enter"
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`absolute inset-y-0 left-0 w-0.5 ${ACCENT_BAR[t.variant]}`}
+                />
+                <Icon
+                  aria-hidden
+                  className={`mt-0.5 h-4 w-4 shrink-0 ${style.accent}`}
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="sr-only">{style.label}:</p>
+                  <p className="text-sm leading-snug break-words">
+                    {t.message}
+                  </p>
+                  {t.description && (
+                    <p className="mt-1 text-xs leading-snug break-words text-zinc-400">
+                      {t.description}
                     </p>
-                    {t.description && (
-                      <p className="mt-1 text-xs leading-snug break-words text-zinc-400">
-                        {t.description}
-                      </p>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => dismiss(t.id)}
-                    aria-label="Dismiss notification"
-                    className="-my-1 shrink-0 rounded-md p-1.5 text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-zinc-200 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-amber-500 active:scale-[0.98]"
-                  >
-                    <IconX aria-hidden className="h-4 w-4" />
-                  </button>
-                </motion.li>
-              );
-            })}
-          </AnimatePresence>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => dismiss(t.id)}
+                  aria-label="Dismiss notification"
+                  className="-my-1 shrink-0 rounded-md p-1.5 text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-zinc-200 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-amber-500 active:scale-[0.98]"
+                >
+                  <IconX aria-hidden className="h-4 w-4" />
+                </button>
+              </li>
+            );
+          })}
         </ol>
       </div>
     </ToastContext.Provider>

@@ -217,6 +217,12 @@
 @theme {
   --animate-ping-settle: ping-settle 1s cubic-bezier(0, 0, 0.2, 1) 3 forwards;
   --animate-pulse-settle: pulse-settle 1.5s cubic-bezier(0.4, 0, 0.6, 1) 2;
+  --animate-tooltip-enter: tooltip-enter 0.15s ease-out both;
+  --animate-toast-enter: toast-enter 0.18s ease-out both;
+  --animate-nav-menu-enter: nav-menu-enter 0.15s ease-out both;
+  --animate-ticker-enter: ticker-enter 0.25s ease-out both;
+  --animate-duck-bubble-enter: duck-bubble-enter 0.2s ease-out both;
+  --animate-treat-bounce: treat-bounce 0.9s ease-out forwards;
 
   @keyframes ping-settle {
     75%,
@@ -229,6 +235,78 @@
   @keyframes pulse-settle {
     50% {
       opacity: 0.5;
+    }
+  }
+
+  @keyframes tooltip-enter {
+    from {
+      opacity: 0;
+      transform: translateY(5px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes toast-enter {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes nav-menu-enter {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  @keyframes ticker-enter {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes duck-bubble-enter {
+    from {
+      opacity: 0;
+      transform: translateY(18px) scale(0.8);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  @keyframes treat-bounce {
+    0% {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+    }
+    50% {
+      opacity: 1;
+      transform: translate3d(calc(var(--treat-x, 0px) * 0.5), -35px, 0)
+        scale(1.25) rotate(var(--treat-rot-mid, 60deg));
+    }
+    100% {
+      opacity: 0;
+      transform: translate3d(var(--treat-x, 0px), 15px, 0) scale(0.75)
+        rotate(var(--treat-rot-end, 120deg));
     }
   }
 }

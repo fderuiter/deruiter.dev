@@ -8,7 +8,6 @@ import React, {
 } from "react";
 import { IntentLink } from "@/components/ui/IntentLink";
 import { usePathname } from "next/navigation";
-import { AnimatePresence } from "framer-motion";
 import { cn } from "@/lib/utils";
 import { isModifiedClick, scrollToElement } from "@/lib/scroll";
 import { useAudio } from "@/components/providers/AudioProvider";
@@ -448,53 +447,51 @@ export const Navbar: React.FC = () => {
       </header>
 
       {/* Mobile Full-Screen Navigation Slide-out */}
-      <AnimatePresence>
-        {isOpen && (
-          <div
-            ref={mobileMenuTrapRef}
-            id="mobile-navigation"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Mobile navigation overlay"
-            onClick={(e) => {
-              if (e.target === e.currentTarget) {
-                setIsOpen(false);
-                if (typeof document !== "undefined") {
-                  document.body.style.overflow = "";
-                }
+      {isOpen && (
+        <div
+          ref={mobileMenuTrapRef}
+          id="mobile-navigation"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mobile navigation overlay"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setIsOpen(false);
+              if (typeof document !== "undefined") {
+                document.body.style.overflow = "";
               }
-            }}
-            className="fixed inset-0 z-40 bg-zinc-950/98 backdrop-blur-2xl flex flex-col justify-between pt-[max(6rem,env(safe-area-inset-top)+4.5rem)] pb-[max(2rem,env(safe-area-inset-bottom)+1.5rem)] px-[max(1.5rem,env(safe-area-inset-left)+1rem)] overflow-y-auto"
-          >
-            <div className="relative z-10 flex flex-col gap-6">
-              {/* Primary navigation: the same groups as the top bar */}
-              <MobileNavSections
-                pathname={pathname}
-                persona={persona}
-                onNavigate={handleNavClick}
-              />
+            }
+          }}
+          className="fixed inset-0 z-40 bg-zinc-950/98 backdrop-blur-2xl flex flex-col justify-between pt-[max(6rem,env(safe-area-inset-top)+4.5rem)] pb-[max(2rem,env(safe-area-inset-bottom)+1.5rem)] px-[max(1.5rem,env(safe-area-inset-left)+1rem)] overflow-y-auto"
+        >
+          <div className="relative z-10 flex flex-col gap-6">
+            {/* Primary navigation: the same groups as the top bar */}
+            <MobileNavSections
+              pathname={pathname}
+              persona={persona}
+              onNavigate={handleNavClick}
+            />
 
-              {/* Preferences: reading mode, sound and text, the same panel as
-                  the desktop menu */}
-              <div className="border-t border-zinc-900/80 pt-4">
-                <PreferencesPanel variant="drawer" />
-              </div>
-            </div>
-
-            <div className="relative z-10 pt-4 border-t border-zinc-900 flex items-center justify-between text-xs font-mono text-zinc-500">
-              <span>© 2026 FREDERICK DE RUITER</span>
-              <a
-                href="https://github.com/fderuiter/deruiter.dev"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-zinc-400 hover:text-accent flex items-center gap-1 min-h-11 px-2 py-2"
-              >
-                GitHub ↗
-              </a>
+            {/* Preferences: reading mode, sound and text, the same panel as
+                the desktop menu */}
+            <div className="border-t border-zinc-900/80 pt-4">
+              <PreferencesPanel variant="drawer" />
             </div>
           </div>
-        )}
-      </AnimatePresence>
+
+          <div className="relative z-10 pt-4 border-t border-zinc-900 flex items-center justify-between text-xs font-mono text-zinc-500">
+            <span>© 2026 FREDERICK DE RUITER</span>
+            <a
+              href="https://github.com/fderuiter/deruiter.dev"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-zinc-400 hover:text-accent flex items-center gap-1 min-h-11 px-2 py-2"
+            >
+              GitHub ↗
+            </a>
+          </div>
+        </div>
+      )}
     </>
   );
 };

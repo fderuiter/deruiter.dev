@@ -87,8 +87,7 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   # #1773: decides which gate groups this run executes. Plain Node, no
@@ -869,11 +868,11 @@ jobs:
             echo "::error::Accessibility audit gate failed: WCAG violations or unhandled accessibility issues detected."
             exit 1
           fi
-          if [ "${{ needs.heavy-gate.result }}" != "success" ]; then
+          if [ "${HEAVY_GATE_RESULT}" != "success" ]; then
             echo "::error::A Playwright shard did not succeed (result: ${HEAVY_GATE_RESULT})."
             exit 1
           fi
-          if [ "${{ needs.bench-gate.result }}" != "success" ]; then
+          if [ "${BENCH_GATE_RESULT}" != "success" ]; then
             echo "::error::Bench Gate did not succeed (result: ${BENCH_GATE_RESULT})."
             exit 1
           fi

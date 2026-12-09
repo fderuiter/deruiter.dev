@@ -448,6 +448,33 @@ describe("ContactForm Component", () => {
           .hasAttribute("disabled")
       ).toBe(false);
     });
+
+    it("shows distinct timeout copy, re-enables submit, and preserves draft on timeout", async () => {
+      (global.fetch as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+        new DOMException("The operation timed out.", "TimeoutError")
+      );
+      render(<ContactForm />);
+      fillValidForm();
+
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain("timed out");
+      expect(alert.textContent).toContain("draft is still saved");
+      expect(alert.textContent).not.toContain("fpderuiter@gmail.com");
+      expect(
+        screen
+          .getByRole("button", { name: /Send Message/i })
+          .hasAttribute("disabled")
+      ).toBe(false);
+      expect(
+        (screen.getByLabelText(/Your Name/i) as HTMLInputElement).value
+      ).toBe("  Ada Lovelace ");
+      expect(safeStorage.getItem(CONTACT_FORM_DRAFT_KEY)).toMatchObject({
+        name: "  Ada Lovelace ",
+        email: "ada@example.com",
+        subject: "Formal Verification Inquiry",
+        message: "I would like to discuss building proof engines.",
+      });
+    });
   });
 
   describe("persistent draft state", () => {

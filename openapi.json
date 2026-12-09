@@ -1079,7 +1079,7 @@
     "/api/contact": {
       "post": {
         "summary": "Submit visitor contact inquiry",
-        "description": "Validates, moderates, rate-limits, and dispatches inbound contact inquiries with honeypot and timing anti-spam checks.",
+        "description": "Validates, moderates, rate-limits, and dispatches inbound contact inquiries with honeypot anti-spam checks.",
         "requestBody": {
           "required": true,
           "content": {

@@ -130,51 +130,62 @@ describe("API: /api/contact Route Handler", () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it("should return 422 with reason code for submissions under 2000ms elapsed duration", async () => {
-    const spy = vi.spyOn(SendContactInquiryHandler.prototype, "execute");
-
-    const req = createRequest({
-      name: "Fast Bot",
-      email: "fastbot@spammer.com",
-      intent: "general",
-      subject: "Instantaneous Submission",
-      message: "This payload was submitted 200ms after page mount.",
-      _elapsedMs: 200, // < 2000ms
-    });
-
-    const res = await POST(req);
-    expect(res.status).toBe(422);
-    const data = await res.json();
-    expect(data.reason).toBe("submitted_too_fast");
-    expect(typeof data.error).toBe("string");
-    expect(data.error.length).toBeGreaterThan(0);
-    expect(spy).not.toHaveBeenCalled();
-  });
-
-  it("should succeed with 201 when client clock is 10 seconds ahead of server clock", async () => {
+  it("should dispatch real handler for fast autofill submissions arriving under 2000ms", async () => {
     const spy = vi
       .spyOn(SendContactInquiryHandler.prototype, "execute")
       .mockResolvedValueOnce(
         createSuccess({
           adminDelivery: {
-            id: "msg_clock_skew_ok",
-            simulated: true,
+            id: "msg_fast_autofill",
+            simulated: false,
           },
           confirmationResult: createSuccess({
-            id: "msg_confirm_clock_skew",
+            id: "msg_fast_confirm",
           }),
         })
       );
 
-    // Client clock is 10 seconds ahead of server, but client measured 3500ms elapsed
     const req = createRequest({
-      name: "Ada Lovelace",
-      email: "ada@example.com",
-      intent: "collaboration",
-      subject: "Clock Skew Resilient Inquiry",
-      message:
-        "Submitted after normal interaction from a machine whose clock is 10s ahead.",
-      _clientTimestamp: Date.now() + 10000,
+      name: "Fast Autofill User",
+      email: "fast@example.com",
+      intent: "consulting",
+      subject: "Quick Inquiry",
+      message: "Autofilled and submitted 200ms after page mount.",
+      _elapsedMs: 200,
+      _clientTimestamp: Date.now() - 200,
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(201);
+    const data = await res.json();
+    expect(data.success).toBe(true);
+    expect(data.messageId).toBe("msg_fast_autofill");
+    expect(data.simulated).toBe(false);
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it("should dispatch real handler when client clock is skewed into the future", async () => {
+    const spy = vi
+      .spyOn(SendContactInquiryHandler.prototype, "execute")
+      .mockResolvedValueOnce(
+        createSuccess({
+          adminDelivery: {
+            id: "msg_clock_skew",
+            simulated: false,
+          },
+          confirmationResult: createSuccess({
+            id: "msg_skew_confirm",
+          }),
+        })
+      );
+
+    const req = createRequest({
+      name: "Clock Skew User",
+      email: "skew@example.com",
+      intent: "general",
+      subject: "Skewed Clock Inquiry",
+      message: "Device clock is five minutes ahead of the server clock.",
+      _clientTimestamp: Date.now() + 5 * 60 * 1000,
       _elapsedMs: 3500,
     });
 
@@ -182,8 +193,9 @@ describe("API: /api/contact Route Handler", () => {
     expect(res.status).toBe(201);
     const data = await res.json();
     expect(data.success).toBe(true);
-    expect(data.messageId).toBe("msg_clock_skew_ok");
-    expect(spy).toHaveBeenCalled();
+    expect(data.messageId).toBe("msg_clock_skew");
+    expect(data.simulated).toBe(false);
+    expect(spy).toHaveBeenCalledTimes(1);
   });
 
   it("should process valid submission and return 201", async () => {

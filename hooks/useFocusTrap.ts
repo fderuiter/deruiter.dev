@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useCallback } from "react";
-import { env } from "@/lib/env";
+import { getClientEnv } from "@/lib/client-env";
 
 export interface UseFocusTrapOptions {
   /**
@@ -211,7 +211,7 @@ export function useFocusTrap<T extends HTMLElement = HTMLDivElement>(
           (typeof el.checkVisibility !== "function" ||
             el.checkVisibility({ visibilityProperty: true })) &&
           (el.offsetParent !== null ||
-            typeof env.VITEST !== "undefined" ||
+            typeof getClientEnv().VITEST !== "undefined" ||
             el.style.display !== "none")
       );
       const focusableElements = collapseRadioGroups(tabbable);

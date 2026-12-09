@@ -7,11 +7,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { createRoot, hydrateRoot, type Root } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { fireEvent } from "@testing-library/react";
 import SchedulePage from "@/app/schedule/page";
 import { CONTACT_FORM_DRAFT_KEY } from "@/components/ContactForm";
 import { safeStorage } from "@/lib/safe-storage";
+
+const GOOGLE_CALENDAR_URL = "https://calendar.app.google/YnR5oxos7ZTLyvUp8";
 
 describe("SchedulePage Component & Interactive Agenda Customizer", () => {
   let container: HTMLDivElement | null = null;
@@ -33,6 +36,7 @@ describe("SchedulePage Component & Interactive Agenda Customizer", () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     if (root) {
       await act(async () => {
         root?.unmount();
@@ -46,7 +50,7 @@ describe("SchedulePage Component & Interactive Agenda Customizer", () => {
     safeStorage.clear();
   });
 
-  it("renders the consultation header, topic categories, and timezone selector", async () => {
+  it("renders the consultation header, topic categories, focus guidance, and timezone selector without minute badges or Select All buttons", async () => {
     await act(async () => {
       root?.render(<SchedulePage />);
     });
@@ -54,23 +58,46 @@ describe("SchedulePage Component & Interactive Agenda Customizer", () => {
     expect(container?.textContent).toContain("Say Hi & Book a Chat");
     expect(container?.textContent).toContain("30 minutes on Google Meet");
     expect(container?.textContent).toContain("Interactive Agenda Customizer");
+    expect(container?.textContent).toContain(
+      "Pick up to 3 focus topics to guide our 30-minute chat."
+    );
     expect(container?.textContent).toContain("Code, Systems & Web Craft");
     expect(container?.textContent).toContain("Healthcare & Clinical Data");
     expect(container?.textContent).toContain("Saying Hi & Bouncing Ideas");
     expect(container?.textContent).toContain("Time Zone:");
+    expect(container?.textContent).toContain("0/3 selected");
+    expect(container?.textContent).not.toContain("Select All");
+    expect(container?.textContent).not.toContain("+10m");
+    expect(container?.textContent).not.toContain("+15m");
+    expect(container?.textContent).not.toContain("Est.");
   });
 
-  it("renders Google Calendar appointment booking button with context parameters and inline 2-step flow without overwriting clipboard on booking link click", async () => {
+  it("renders a clean Google Calendar booking link without query parameters and preserves the 2-step clipboard workflow", async () => {
     await act(async () => {
       root?.render(<SchedulePage />);
     });
 
+    const subtopicBtn = Array.from(
+      container?.querySelectorAll("button") || []
+    ).find((btn) =>
+      btn.textContent?.includes("Next.js & React 19 Architecture")
+    );
+    const timezoneSelect = container?.querySelector(
+      'select[aria-label="Select Timezone"]'
+    ) as HTMLSelectElement;
+
+    await act(async () => {
+      subtopicBtn?.click();
+      fireEvent.change(timezoneSelect, { target: { value: "Europe/London" } });
+    });
+
     const bookingBtn = container?.querySelector(
-      'a[href^="https://calendar.app.google/YnR5oxos7ZTLyvUp8"]'
+      `a[href^="${GOOGLE_CALENDAR_URL}"]`
     ) as HTMLAnchorElement | null;
     expect(bookingBtn).not.toBeNull();
     expect(bookingBtn?.textContent).toContain("Choose a time");
-    expect(bookingBtn?.getAttribute("href")).toContain("tz=");
+    expect(bookingBtn?.getAttribute("href")).toBe(GOOGLE_CALENDAR_URL);
+    expect(bookingBtn?.getAttribute("href")).not.toContain("?");
     expect(container?.textContent).toContain("Find a time that works");
     expect(container?.textContent).toContain("Copy the agenda");
     expect(container?.textContent).toContain("Google Meet");
@@ -87,14 +114,13 @@ describe("SchedulePage Component & Interactive Agenda Customizer", () => {
     expect(container?.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  it("renders correct contact links including contact form and linkedin", async () => {
+  it("omits the redundant /contact link above ContactForm while keeping the LinkedIn shortcut", async () => {
     await act(async () => {
       root?.render(<SchedulePage />);
     });
 
     const contactLink = container?.querySelector('a[href="/contact"]');
-    expect(contactLink).not.toBeNull();
-    expect(contactLink?.textContent).toContain("Send a Message");
+    expect(contactLink).toBeNull();
 
     const emailLink = container?.querySelector(
       'a[href="mailto:fpderuiter@gmail.com"]'
@@ -106,9 +132,14 @@ describe("SchedulePage Component & Interactive Agenda Customizer", () => {
     );
     expect(linkedinLink).not.toBeNull();
     expect(linkedinLink?.textContent).toContain("LinkedIn Profile");
+
+    const contactForm = container?.querySelector(
+      'form[aria-label="Direct contact inquiry form"]'
+    );
+    expect(contactForm).not.toBeNull();
   });
 
-  it("toggles subtopic items and updates real-time agenda summary and estimated duration", async () => {
+  it("toggles subtopic items, updates card badges and summary, and keeps session duration fixed at 30 minutes", async () => {
     await act(async () => {
       root?.render(<SchedulePage />);
     });
@@ -116,9 +147,10 @@ describe("SchedulePage Component & Interactive Agenda Customizer", () => {
     // Initially no subtopics selected -> default 30-min settings
     expect(container?.textContent).toContain("Default 30-min settings");
     expect(container?.textContent).toContain("30-Min General Chat");
-    expect(container?.textContent).toContain("Est. 30 Mins");
+    expect(container?.textContent).toContain("30-min Google Meet");
+    expect(container?.textContent).toContain("30-Minute Session");
 
-    // Click subtopic button
+    // Click first subtopic button
     const subtopicBtn = Array.from(
       container?.querySelectorAll("button") || []
     ).find((btn) =>
@@ -130,11 +162,13 @@ describe("SchedulePage Component & Interactive Agenda Customizer", () => {
       subtopicBtn?.click();
     });
 
-    expect(container?.textContent).toContain("1 item selected");
+    expect(container?.textContent).toContain("1 topic selected");
+    expect(container?.textContent).toContain("1/3 selected");
     expect(container?.textContent).toContain(
       "Chat Agenda: Code, Systems & Web Craft"
     );
-    expect(container?.textContent).toContain("Est. 10 Mins");
+    expect(container?.textContent).toContain("30-min Google Meet");
+    expect(container?.textContent).toContain("30-Minute Session");
 
     // Click second subtopic button in a different category
     const secondSubtopicBtn = Array.from(
@@ -146,72 +180,75 @@ describe("SchedulePage Component & Interactive Agenda Customizer", () => {
       secondSubtopicBtn?.click();
     });
 
-    expect(container?.textContent).toContain("2 items selected");
-    expect(container?.textContent).toContain("Est. 25 Mins");
+    expect(container?.textContent).toContain("2 topics selected");
+    expect(container?.textContent).toContain("30-min Google Meet");
+    expect(container?.textContent).toContain("30-Minute Session");
   });
 
-  it("unselecting all topics falls back to default 30-minute consultation settings", async () => {
+  it("shows a non-blocking focus helper note when more than 3 topics are selected and resets cleanly via Clear selection", async () => {
     await act(async () => {
       root?.render(<SchedulePage />);
     });
 
-    const subtopicBtn = Array.from(
+    const topicsToSelect = [
+      "Next.js & React 19 Architecture",
+      "Canvas Physics & UI Engineering",
+      "Open-Source Tooling & DX",
+      "GxP & eClinical Architecture",
+    ];
+
+    for (const title of topicsToSelect.slice(0, 3)) {
+      const btn = Array.from(container?.querySelectorAll("button") || []).find(
+        (b) => b.textContent?.includes(title)
+      );
+      expect(btn).toBeDefined();
+      await act(async () => {
+        btn?.click();
+      });
+    }
+
+    // 3 topics selected: no over-selection note yet
+    expect(container?.textContent).toContain("3 topics selected");
+    expect(container?.textContent).toContain("3/3 selected");
+    expect(container?.querySelector('[role="status"]')).toBeNull();
+
+    // 4th topic selected: show gentle non-blocking note, keep 30-Minute Session fixed
+    const fourthBtn = Array.from(
       container?.querySelectorAll("button") || []
-    ).find((btn) =>
-      btn.textContent?.includes("Next.js & React 19 Architecture")
-    );
-
-    // Toggle on
+    ).find((b) => b.textContent?.includes(topicsToSelect[3]));
+    expect(fourthBtn).toBeDefined();
     await act(async () => {
-      subtopicBtn?.click();
+      fourthBtn?.click();
     });
-    expect(container?.textContent).toContain("1 item selected");
 
-    // Toggle off
+    expect(container?.textContent).toContain("4 topics selected");
+    expect(container?.textContent).toContain("30-Minute Session");
+    const helperNote = container?.querySelector('[role="status"]');
+    expect(helperNote).not.toBeNull();
+    expect(helperNote?.textContent).toContain("1 to 3 focus topics");
+    expect(helperNote?.textContent).toContain("message form below");
+
+    // Clear selection resets all selections and hides the note
+    const clearBtn = Array.from(
+      container?.querySelectorAll("button") || []
+    ).find((b) => b.textContent?.includes("Clear selection"));
+    expect(clearBtn).toBeDefined();
+
     await act(async () => {
-      subtopicBtn?.click();
+      clearBtn?.click();
     });
 
     expect(container?.textContent).toContain("Default 30-min settings");
     expect(container?.textContent).toContain("30-Min General Chat");
-    expect(container?.textContent).toContain("Est. 30 Mins");
+    expect(container?.querySelector('[role="status"]')).toBeNull();
+    expect(
+      Array.from(container?.querySelectorAll("button") || []).find((b) =>
+        b.textContent?.includes("Clear selection")
+      )
+    ).toBeUndefined();
   });
 
-  it("toggles whole category via Select All / Deselect All", async () => {
-    await act(async () => {
-      root?.render(<SchedulePage />);
-    });
-
-    const categoryCard = Array.from(container?.querySelectorAll("h3") || [])
-      .find((h3) => h3.textContent?.includes("Healthcare & Clinical Data"))
-      ?.closest("div");
-
-    const selectAllBtn = Array.from(
-      categoryCard?.querySelectorAll("button") || []
-    ).find((btn) => btn.textContent?.includes("Select All"));
-    expect(selectAllBtn).toBeDefined();
-
-    await act(async () => {
-      selectAllBtn?.click();
-    });
-
-    expect(container?.textContent).toContain("3 items selected");
-    expect(container?.textContent).toContain("Est. 35 Mins");
-
-    // Toggle deselect all
-    const deselectBtn = Array.from(
-      categoryCard?.querySelectorAll("button") || []
-    ).find((btn) => btn.textContent?.includes("Deselect All"));
-    expect(deselectBtn).toBeDefined();
-
-    await act(async () => {
-      deselectBtn?.click();
-    });
-
-    expect(container?.textContent).toContain("Default 30-min settings");
-  });
-
-  it("pre-fills ContactForm with dynamic subject and message", async () => {
+  it("pre-fills ContactForm with dynamic subject and clean 30-minute bulleted agenda without minute totals", async () => {
     await act(async () => {
       root?.render(<SchedulePage />);
     });
@@ -239,7 +276,10 @@ describe("SchedulePage Component & Interactive Agenda Customizer", () => {
     });
 
     expect(subjectInput.value).toBe("Chat Agenda: Code, Systems & Web Craft");
-    expect(messageInput.value).toContain("Open-Source Tooling & DX (10m)");
+    expect(messageInput.value).toContain("30-Minute Chat Agenda");
+    expect(messageInput.value).toContain("• Open-Source Tooling & DX");
+    expect(messageInput.value).not.toContain("(10m)");
+    expect(messageInput.value).not.toContain("Estimated Duration");
   });
 
   it("isolates schedule drafts from /contact drafts and syncs subtopics and timezone until manually edited", async () => {
@@ -300,7 +340,7 @@ describe("SchedulePage Component & Interactive Agenda Customizer", () => {
     });
 
     expect(subjectInput.value).toBe("Chat Agenda: Code, Systems & Web Craft");
-    expect(messageInput.value).toContain("Open-Source Tooling & DX (10m)");
+    expect(messageInput.value).toContain("• Open-Source Tooling & DX");
     expect(messageInput.value).toContain("Timezone: Europe/London");
 
     await act(async () => {
@@ -319,7 +359,7 @@ describe("SchedulePage Component & Interactive Agenda Customizer", () => {
     });
 
     expect(subjectInput.value).toBe("Custom Consultation Subject");
-    expect(messageInput.value).toContain("GxP & eClinical Architecture (15m)");
+    expect(messageInput.value).toContain("• GxP & eClinical Architecture");
     expect(messageInput.value).toContain("Timezone: UTC");
 
     await act(async () => {
@@ -334,6 +374,74 @@ describe("SchedulePage Component & Interactive Agenda Customizer", () => {
 
     expect(subjectInput.value).toBe("Custom Consultation Subject");
     expect(messageInput.value).toBe("Custom consultation message notes.");
+  });
+
+  it("hydrates without mismatch across different server and browser timezones and syncs timezone after mount", async () => {
+    // Unmount the default createRoot before running an SSR + hydrateRoot check
+    if (root) {
+      await act(async () => {
+        root?.unmount();
+      });
+      root = null;
+    }
+
+    const originalDateTimeFormat = Intl.DateTimeFormat;
+    const mockTimeZone = (tz: string) =>
+      vi.spyOn(Intl, "DateTimeFormat").mockImplementation(function (
+        this: unknown,
+        ...args: ConstructorParameters<typeof Intl.DateTimeFormat>
+      ) {
+        const instance = new originalDateTimeFormat(...args);
+        const originalResolved = instance.resolvedOptions.bind(instance);
+        vi.spyOn(instance, "resolvedOptions").mockReturnValue({
+          ...originalResolved(),
+          timeZone: tz,
+        });
+        return instance;
+      } as unknown as typeof Intl.DateTimeFormat);
+
+    // Server renders in UTC
+    mockTimeZone("UTC");
+    const serverHtml = renderToString(<SchedulePage />);
+    expect(serverHtml).toContain("America/Chicago");
+    expect(serverHtml).not.toContain("Europe/Berlin");
+
+    // Client hydrates in Europe/Berlin
+    vi.restoreAllMocks();
+    mockTimeZone("Europe/Berlin");
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const hydrateContainer = document.createElement("div");
+    hydrateContainer.innerHTML = serverHtml;
+    document.body.appendChild(hydrateContainer);
+
+    let hydratedRoot: Root | null = null;
+    try {
+      await act(async () => {
+        hydratedRoot = hydrateRoot(hydrateContainer, <SchedulePage />);
+      });
+
+      // Zero React hydration errors
+      expect(errorSpy).not.toHaveBeenCalled();
+
+      // Post-mount effect synced select and unedited ContactForm message to Europe/Berlin
+      const timezoneSelect = hydrateContainer.querySelector(
+        'select[aria-label="Select Timezone"]'
+      ) as HTMLSelectElement;
+      const messageInput = hydrateContainer.querySelector(
+        'textarea[name="message"]'
+      ) as HTMLTextAreaElement;
+
+      expect(timezoneSelect.value).toBe("Europe/Berlin");
+      expect(messageInput.value).toContain("Timezone: Europe/Berlin");
+    } finally {
+      if (hydratedRoot) {
+        await act(async () => {
+          hydratedRoot?.unmount();
+        });
+      }
+      hydrateContainer.remove();
+    }
   });
 
   it("copies agenda context on Copy agenda button click without a modal", async () => {
@@ -357,7 +465,7 @@ describe("SchedulePage Component & Interactive Agenda Customizer", () => {
     expect(container?.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  it("copies customized agenda when copy button is clicked with selected topics and leaves booking link clean", async () => {
+  it("copies customized agenda without minute totals when copy button is clicked with selected topics and leaves booking link clean", async () => {
     await act(async () => {
       root?.render(<SchedulePage />);
     });
@@ -383,11 +491,14 @@ describe("SchedulePage Component & Interactive Agenda Customizer", () => {
     });
 
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
-      expect.stringContaining("Next.js & React 19 Architecture (10m)")
+      expect.stringContaining("• Next.js & React 19 Architecture")
+    );
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
+      expect.not.stringContaining("(10m)")
     );
 
     const bookingBtn = container?.querySelector(
-      'a[href^="https://calendar.app.google/YnR5oxos7ZTLyvUp8"]'
+      `a[href="${GOOGLE_CALENDAR_URL}"]`
     ) as HTMLAnchorElement | null;
     expect(bookingBtn).not.toBeNull();
 

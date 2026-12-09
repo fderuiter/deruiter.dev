@@ -1,4 +1,4 @@
-import { getEnv } from "./env";
+import { getClientEnv } from "./client-env";
 
 /**
  * Utility to sanitize errors for production environment console output.
@@ -33,7 +33,7 @@ export function sanitizeError(error: unknown): unknown {
   if (!error) return error;
 
   // Sanitization rules must only run in production environments
-  if (getEnv().NODE_ENV !== "production") {
+  if (getClientEnv().NODE_ENV !== "production") {
     return error;
   }
 

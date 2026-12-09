@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { env } from "@/lib/env";
+import { getClientEnv } from "@/lib/client-env";
 import { logger } from "@/lib/logger";
 
 declare global {
@@ -30,7 +30,7 @@ export function SerwistRegister(): null {
           await navigator.serviceWorker.register("/sw.js", { scope: "/" });
         }
       } catch (err) {
-        if (env.NODE_ENV !== "production") {
+        if (getClientEnv().NODE_ENV !== "production") {
           // logger.debug takes no error argument; log() routes err through
           // sanitizeError. Debug entries are never sent to Sentry.
           logger.log(

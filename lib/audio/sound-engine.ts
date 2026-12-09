@@ -15,6 +15,9 @@ import {
 
 export type WaveformType = OscillatorType;
 
+/** Logical audio channel governed by in-memory multipliers on SoundEngine. */
+export type SoundChannel = "sfx" | "music";
+
 export interface SoundEngineOptions {
   /** Initial volume level (0.0 to 1.0). If omitted, loads from storage or defaults to 0.3 */
   initialVolume?: number;
@@ -51,6 +54,8 @@ export interface ToneOptions {
   sustain?: number;
   /** Release time in seconds (linear ramp to 0) */
   release?: number;
+  /** Audio channel multiplier to apply (default: "sfx") */
+  channel?: SoundChannel;
 }
 
 export interface SequenceNote {
@@ -70,6 +75,8 @@ export interface SequenceNote {
   volume?: number;
   /** Stereo pan position (-1.0 to 1.0) */
   pan?: number;
+  /** Audio channel multiplier to apply (default: "sfx") */
+  channel?: SoundChannel;
 }
 
 export interface SequenceOptions {
@@ -77,6 +84,8 @@ export interface SequenceOptions {
   defaultType?: OscillatorType;
   /** Master volume multiplier for the sequence */
   volume?: number;
+  /** Default audio channel multiplier for notes in this sequence (default: "sfx") */
+  channel?: SoundChannel;
 }
 
 export interface SequenceHandle {
@@ -99,11 +108,17 @@ export interface NoiseOptions {
   filterQ?: number;
   /** Stereo pan position (-1.0 to 1.0) */
   pan?: number;
+  /** Audio channel multiplier to apply (default: "sfx") */
+  channel?: SoundChannel;
 }
 
 export class SoundEngine {
   private volume: number;
   private muted: boolean;
+  private channelVolumes: Record<SoundChannel, number> = {
+    sfx: 1,
+    music: 1,
+  };
   private storage: RawStorage | null;
   private reducedMotionOptIn = false;
   private audioCtx: AudioContext | null = null;
@@ -237,6 +252,21 @@ export class SoundEngine {
    */
   public getVolume(): number {
     return this.volume;
+  }
+
+  /**
+   * Returns the current in-memory volume multiplier (0.0 to 1.0) for a channel.
+   */
+  public getChannelVolume(channel: SoundChannel): number {
+    return this.channelVolumes[channel];
+  }
+
+  /**
+   * Sets the in-memory volume multiplier (0.0 to 1.0) for a channel without
+   * writing to site-wide storage.
+   */
+  public setChannelVolume(channel: SoundChannel, value: number): void {
+    this.channelVolumes[channel] = Number.isNaN(value) ? 1 : clamp(value, 0, 1);
   }
 
   /**
@@ -398,6 +428,7 @@ export class SoundEngine {
     let decay: number | undefined;
     let sustain: number | undefined;
     let release: number | undefined;
+    let channel: SoundChannel = "sfx";
 
     if (typeof firstArg === "object" && firstArg !== null) {
       frequency = firstArg.frequency;
@@ -412,6 +443,7 @@ export class SoundEngine {
       decay = firstArg.decay;
       sustain = firstArg.sustain;
       release = firstArg.release;
+      channel = firstArg.channel ?? channel;
     } else {
       frequency = firstArg;
       duration = durationArg ?? duration;
@@ -420,12 +452,15 @@ export class SoundEngine {
       pan = panArg;
     }
 
+    const channelVolume = this.getChannelVolume(channel);
+    if (channelVolume <= 0) return;
+
     const ctx = this.getAudioContext();
     if (!ctx) return;
 
     try {
       const masterVolume = this.getVolume();
-      const effectiveGain = volume * masterVolume;
+      const effectiveGain = volume * masterVolume * channelVolume;
       const now = ctx.currentTime;
       const startTime = now + delay;
 
@@ -556,6 +591,7 @@ export class SoundEngine {
           type: note.type ?? defaultType,
           volume: noteBaseVol * seqVolMultiplier,
           pan: note.pan,
+          channel: note.channel ?? options.channel,
         });
       };
 
@@ -581,6 +617,8 @@ export class SoundEngine {
    */
   public playNoise(options: NoiseOptions): void {
     if (!this.isSoundAllowed()) return;
+    const channelVolume = this.getChannelVolume(options.channel ?? "sfx");
+    if (channelVolume <= 0) return;
     const ctx = this.getAudioContext();
     if (!ctx) return;
 
@@ -610,7 +648,8 @@ export class SoundEngine {
 
       const masterVolume = this.getVolume();
       const gainNode = ctx.createGain();
-      const effectiveGain = (options.volume ?? 0.3) * masterVolume;
+      const effectiveGain =
+        (options.volume ?? 0.3) * masterVolume * channelVolume;
       const now = ctx.currentTime;
       const startTime = now + (options.delay ?? 0);
 

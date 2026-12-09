@@ -44,7 +44,14 @@ import {
   IconCircleDot,
   type TablerIcon,
 } from "@tabler/icons-react";
-import { filterFuzzySearch } from "@/lib/search-utils";
+import {
+  scoreFuzzySearch,
+  getClosestSearchItems,
+  type FuzzySearchMatchRanges,
+  type MatchRange,
+} from "@/lib/search-utils";
+import { safeGetRawItem, safeSetRawItem } from "@/lib/safe-storage";
+import { clamp } from "@/lib/utils";
 import { useSearch } from "@/components/providers/SearchProvider";
 import { useAudio } from "@/components/providers/AudioProvider";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
@@ -103,6 +110,87 @@ function normalizePaletteUrl(url: string): string {
     return trimmed.replace(/\/+$/, "");
   }
   return trimmed;
+}
+
+interface RenderedPaletteEntry {
+  item: PaletteItem;
+  matches: FuzzySearchMatchRanges;
+  isRecent: boolean;
+}
+
+const RECENT_ITEMS_STORAGE_KEY = "command-palette:recent-ids:v1";
+const MAX_RECENT_ITEMS = 5;
+const EMPTY_MATCH_RANGES: FuzzySearchMatchRanges = {
+  title: [],
+  subtitle: [],
+};
+
+function readRecentItemIds(): string[] {
+  try {
+    const raw = safeGetRawItem(RECENT_ITEMS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    const valid: string[] = [];
+    for (const entry of parsed) {
+      if (typeof entry === "string" && entry.length > 0 && !seen.has(entry)) {
+        seen.add(entry);
+        valid.push(entry);
+        if (valid.length >= MAX_RECENT_ITEMS) break;
+      }
+    }
+    return valid;
+  } catch {
+    return [];
+  }
+}
+
+function writeRecentItemIds(ids: string[]): void {
+  try {
+    safeSetRawItem(
+      RECENT_ITEMS_STORAGE_KEY,
+      JSON.stringify(ids.slice(0, MAX_RECENT_ITEMS)),
+      { retainInMemory: false }
+    );
+  } catch {
+    // Ignore storage quota or restricted browser errors.
+  }
+}
+
+function renderHighlightedText(
+  text: string,
+  ranges: MatchRange[]
+): React.ReactNode {
+  if (!text || ranges.length === 0) return text;
+
+  const nodes: React.ReactNode[] = [];
+  let cursor = 0;
+
+  for (const [rawStart, rawEnd] of ranges) {
+    const start = clamp(rawStart, cursor, text.length);
+    const end = clamp(rawEnd, start, text.length);
+    if (start >= end) continue;
+
+    if (start > cursor) {
+      nodes.push(text.slice(cursor, start));
+    }
+    nodes.push(
+      <mark
+        key={`${start}-${end}`}
+        className="bg-accent/20 text-accent rounded-[2px] font-semibold"
+      >
+        {text.slice(start, end)}
+      </mark>
+    );
+    cursor = end;
+  }
+
+  if (cursor < text.length) {
+    nodes.push(text.slice(cursor));
+  }
+
+  return nodes.length > 0 ? nodes : text;
 }
 
 const STATIC_NAV_ICONS: Record<StaticNavIconName, TablerIcon> = {
@@ -164,6 +252,9 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   const [activeIndex, setActiveIndex] = useState(0);
   const [isNamingMacro, setIsNamingMacro] = useState(false);
   const [macroNameDraft, setMacroNameDraft] = useState("");
+  const [recentIds, setRecentIds] = useState<string[]>(() =>
+    readRecentItemIds()
+  );
   const { playHover, playSubmit } = useAudio();
   const { isDyslexic, toggleDyslexiaMode } = useFontPreference();
   const { announce } = useAnnouncer();
@@ -184,7 +275,8 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const macroNameInputRef = useRef<HTMLInputElement | null>(null);
   const wasNamingMacroRef = useRef(false);
-  const shouldScrollActiveRef = useRef(false);
+  const optionRefs = useRef<Map<string, HTMLDivElement | null>>(new Map());
+  const navSourceRef = useRef<"keyboard" | "pointer" | "reset">("reset");
   const searchId = useId();
   const macroInputId = useId();
 
@@ -458,17 +550,65 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     isDyslexic,
   ]);
 
-  // 3. In-Memory Fuzzy filtering matching queries against titles, tags, and secret easter egg triggers
-  const filteredItems = useMemo(() => {
-    const baseMatches = filterFuzzySearch(deferredQuery, allItems);
+  // 3. In-Memory Fuzzy filtering matching queries against titles, tags, recents, and secret easter egg triggers
+  const filteredEntries = useMemo<RenderedPaletteEntry[]>(() => {
     const q = deferredQuery.trim().toLowerCase();
-    if (!q) return baseMatches;
+    if (!q) {
+      if (recentIds.length === 0) {
+        return allItems.map((item) => ({
+          item,
+          matches: EMPTY_MATCH_RANGES,
+          isRecent: false,
+        }));
+      }
 
-    const secretItems: PaletteItem[] = [];
+      const itemById = new Map<string, PaletteItem>();
+      for (const item of allItems) {
+        itemById.set(item.id, item);
+      }
+
+      const validRecentItems: PaletteItem[] = [];
+      const seenRecentIds = new Set<string>();
+      for (const id of recentIds) {
+        const matched = itemById.get(id);
+        if (matched && !seenRecentIds.has(id)) {
+          seenRecentIds.add(id);
+          validRecentItems.push(matched);
+        }
+      }
+
+      if (validRecentItems.length === 0) {
+        return allItems.map((item) => ({
+          item,
+          matches: EMPTY_MATCH_RANGES,
+          isRecent: false,
+        }));
+      }
+
+      const recentEntries: RenderedPaletteEntry[] = validRecentItems.map(
+        (item) => ({
+          item,
+          matches: EMPTY_MATCH_RANGES,
+          isRecent: true,
+        })
+      );
+      const remainingEntries: RenderedPaletteEntry[] = allItems
+        .filter((item) => !seenRecentIds.has(item.id))
+        .map((item) => ({
+          item,
+          matches: EMPTY_MATCH_RANGES,
+          isRecent: false,
+        }));
+
+      return [...recentEntries, ...remainingEntries];
+    }
+
+    const scoredMatches = scoreFuzzySearch(deferredQuery, allItems);
+    const easterEggItems: PaletteItem[] = [];
 
     if (q === "418" || q.includes("coffee") || q.includes("tea")) {
-      secretItems.push({
-        id: "secret-418",
+      easterEggItems.push({
+        id: "easter-egg-418",
         title: "HTTP 418: I'm a Teapot (RFC 2324)",
         subtitle: "Hyper Text Coffee Pot Control Protocol / RFC 7168",
         category: "navigation",
@@ -488,8 +628,8 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     }
 
     if (q.includes("duck") || q.includes("puppy") || q.includes("woof")) {
-      secretItems.push({
-        id: "secret-duck",
+      easterEggItems.push({
+        id: "easter-egg-duck",
         title: "🐾 Summon Duck the Golden Retriever puppy",
         subtitle: "Click to toss a treat and hear Duck bark happily!",
         category: "navigation",
@@ -509,8 +649,8 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     }
 
     if (q.includes("sudo") || q.includes("root")) {
-      secretItems.push({
-        id: "secret-sudo",
+      easterEggItems.push({
+        id: "easter-egg-sudo",
         title: "sudo su - (Permission Denied)",
         subtitle: "Incident reported to security team (and Duck 🐾)",
         category: "navigation",
@@ -535,8 +675,8 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       q.includes("retro") ||
       q.includes("matrix")
     ) {
-      secretItems.push({
-        id: "secret-chaos",
+      easterEggItems.push({
+        id: "easter-egg-chaos",
         title: "🎮 Launch Retro Chaos Mode",
         subtitle:
           "Activate full-screen CRT scanline overlay and unlock secrets",
@@ -557,8 +697,8 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     }
 
     if (q.includes("friday") || q.includes("push") || q.includes("deploy")) {
-      secretItems.push({
-        id: "secret-friday",
+      easterEggItems.push({
+        id: "easter-egg-friday",
         title: "🚨 Git Push --Force to Main (Friday 4:59 PM)",
         subtitle: "Simulate a high-stakes emergency production deployment",
         category: "navigation",
@@ -578,8 +718,8 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     }
 
     if (q === "ping") {
-      secretItems.push({
-        id: "secret-ping",
+      easterEggItems.push({
+        id: "easter-egg-ping",
         title:
           "ping 127.0.0.1 -> 64 bytes from localhost: icmp_seq=1 ttl=64 time=0.012 ms",
         subtitle: "Lake Minnetonka cluster is 100% online",
@@ -599,13 +739,44 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       });
     }
 
-    return [...secretItems, ...baseMatches];
-  }, [allItems, deferredQuery]);
+    const easterEggMatchMap = new Map<string, FuzzySearchMatchRanges>();
+    if (easterEggItems.length > 0) {
+      for (const scoredEasterEgg of scoreFuzzySearch(
+        deferredQuery,
+        easterEggItems
+      )) {
+        easterEggMatchMap.set(scoredEasterEgg.item.id, scoredEasterEgg.matches);
+      }
+    }
+
+    const easterEggEntries: RenderedPaletteEntry[] = easterEggItems.map(
+      (item) => ({
+        item,
+        matches: easterEggMatchMap.get(item.id) ?? EMPTY_MATCH_RANGES,
+        isRecent: false,
+      })
+    );
+
+    const baseEntries: RenderedPaletteEntry[] = scoredMatches.map((entry) => ({
+      item: entry.item,
+      matches: entry.matches,
+      isRecent: false,
+    }));
+
+    return [...easterEggEntries, ...baseEntries];
+  }, [allItems, deferredQuery, recentIds]);
+
+  const fallbackItems = useMemo(() => {
+    if (filteredEntries.length > 0 || !deferredQuery.trim()) {
+      return [];
+    }
+    return getClosestSearchItems(deferredQuery, allItems, 3);
+  }, [filteredEntries.length, deferredQuery, allItems]);
 
   const handleItemHover = useCallback(
     (index: number) => {
       if (index !== activeIndex) {
-        shouldScrollActiveRef.current = false;
+        navSourceRef.current = "pointer";
         setActiveIndex(index);
         throttledPlayHover();
       }
@@ -615,7 +786,7 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
 
   // 4. Keyboard Control Handlers (↑↓, Enter, Escape)
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (filteredItems.length === 0) {
+    if (filteredEntries.length === 0) {
       if (e.key === "Escape") {
         e.preventDefault();
         onClose();
@@ -625,14 +796,14 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
 
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      shouldScrollActiveRef.current = true;
-      setActiveIndex((prev) => (prev + 1) % filteredItems.length);
+      navSourceRef.current = "keyboard";
+      setActiveIndex((prev) => (prev + 1) % filteredEntries.length);
       throttledPlayHover();
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      shouldScrollActiveRef.current = true;
+      navSourceRef.current = "keyboard";
       setActiveIndex(
-        (prev) => (prev - 1 + filteredItems.length) % filteredItems.length
+        (prev) => (prev - 1 + filteredEntries.length) % filteredEntries.length
       );
       throttledPlayHover();
     } else if (e.key === "Escape") {
@@ -640,14 +811,33 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       onClose();
     } else if (e.key === "Enter") {
       e.preventDefault();
-      const selected = filteredItems[activeIndex];
+      const selected = filteredEntries[activeIndex]?.item;
       if (selected) {
         handleSelectItem(selected);
       }
     }
   };
 
+  const handleClearQuery = () => {
+    navSourceRef.current = "reset";
+    setQuery("");
+    setActiveIndex(0);
+    inputRef.current?.focus();
+  };
+
   const handleSelectItem = (item: PaletteItem) => {
+    const canonicalId = allItems.find(
+      (candidate) => candidate.id === item.id
+    )?.id;
+    if (canonicalId) {
+      const nextRecentIds = [
+        canonicalId,
+        ...recentIds.filter((id) => id !== canonicalId),
+      ].slice(0, MAX_RECENT_ITEMS);
+      setRecentIds(nextRecentIds);
+      writeRecentItemIds(nextRecentIds);
+    }
+
     if (typeof playSubmit === "function") {
       playSubmit();
     }
@@ -738,18 +928,18 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     }
   };
 
-  const activeItem = filteredItems[activeIndex] || filteredItems[0];
-  const activeItemId = activeItem?.id;
+  const activeEntry = filteredEntries[activeIndex] || filteredEntries[0];
+  const activeItem = activeEntry?.item;
 
   useEffect(() => {
-    if (!shouldScrollActiveRef.current) return;
-    shouldScrollActiveRef.current = false;
-    if (!activeItemId) return;
-    const activeEl = document.getElementById(`palette-option-${activeItemId}`);
-    if (activeEl && typeof activeEl.scrollIntoView === "function") {
-      activeEl.scrollIntoView({ block: "nearest" });
+    if (navSourceRef.current !== "keyboard") return;
+    navSourceRef.current = "reset";
+    if (!activeItem) return;
+    const activeOption = optionRefs.current.get(activeItem.id);
+    if (activeOption && typeof activeOption.scrollIntoView === "function") {
+      activeOption.scrollIntoView({ block: "nearest" });
     }
-  }, [activeIndex, activeItemId]);
+  }, [activeIndex, activeItem]);
 
   return (
     <motion.div
@@ -852,6 +1042,7 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                 placeholder="Search cases, tools, games, sections..."
                 value={query}
                 onChange={(e) => {
+                  navSourceRef.current = "reset";
                   setQuery(e.target.value);
                   setActiveIndex(0);
                 }}
@@ -887,18 +1078,26 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
             <div className="relative z-10 flex-1 grid grid-cols-1 md:grid-cols-12 min-h-0 divide-y md:divide-y-0 md:divide-x divide-zinc-800/60 overflow-hidden">
               {/* Left: Results List section */}
               <div className="col-span-12 md:col-span-7 flex flex-col min-h-0 max-h-[380px] overflow-hidden">
-                {filteredItems.length > 0 ? (
+                {filteredEntries.length > 0 ? (
                   <div
                     id="palette-results-list"
                     role="listbox"
                     aria-label="Search outcomes list"
                     className="flex-1 max-h-[380px] overflow-y-auto p-2.5 space-y-1 scrollbar-none"
                   >
-                    {filteredItems.map((item, index) => {
+                    {filteredEntries.map((entry, index) => {
+                      const { item, matches, isRecent } = entry;
                       const isActive = index === activeIndex;
                       return (
                         <div
                           key={item.id}
+                          ref={(node) => {
+                            if (node) {
+                              optionRefs.current.set(item.id, node);
+                            } else {
+                              optionRefs.current.delete(item.id);
+                            }
+                          }}
                           id={`palette-option-${item.id}`}
                           role="option"
                           aria-selected={isActive}
@@ -943,6 +1142,14 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                                     ? "Case Study"
                                     : "Site Channel")}
                               </span>
+                              {isRecent && (
+                                <span
+                                  data-testid="palette-recent-badge"
+                                  className="text-[9px] font-mono uppercase tracking-wider text-amber-300 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.2 rounded"
+                                >
+                                  Recent
+                                </span>
+                              )}
                               {item.status && (
                                 <span className="hidden sm:inline-block text-[9px] font-mono text-zinc-400 border border-zinc-800/80 px-1.5 py-0.2 rounded">
                                   {item.status}
@@ -954,10 +1161,13 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                                 isActive ? "text-white" : "text-neutral-300"
                               }`}
                             >
-                              {item.title}
+                              {renderHighlightedText(item.title, matches.title)}
                             </div>
                             <div className="text-xs text-zinc-400 truncate mt-0.5">
-                              {item.subtitle}
+                              {renderHighlightedText(
+                                item.subtitle,
+                                matches.subtitle
+                              )}
                             </div>
                           </div>
 
@@ -973,13 +1183,50 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                     })}
                   </div>
                 ) : (
-                  <div className="flex-1 max-h-[380px] overflow-y-auto p-2.5 space-y-1 scrollbar-none py-12 text-center select-none">
+                  <div className="flex-1 max-h-[380px] overflow-y-auto p-3 scrollbar-none py-6 text-center select-none">
                     <p className="text-sm text-zinc-400 italic">
                       No outcomes match search query.
                     </p>
                     <p className="text-xs font-mono text-zinc-400 mt-1 uppercase tracking-widest">
                       Try searching other tags
                     </p>
+                    <button
+                      type="button"
+                      onClick={handleClearQuery}
+                      className="mt-3 inline-flex items-center justify-center rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-mono font-semibold text-zinc-200 hover:border-accent/40 hover:text-accent transition cursor-pointer"
+                    >
+                      Clear search
+                    </button>
+                    {fallbackItems.length > 0 && (
+                      <div className="mt-5 text-left border-t border-zinc-800/60 pt-4">
+                        <p className="text-[10px] font-mono uppercase tracking-widest text-zinc-400 mb-2 px-1">
+                          Closest matches
+                        </p>
+                        <div className="space-y-1.5">
+                          {fallbackItems.map((fallbackItem) => (
+                            <button
+                              key={fallbackItem.id}
+                              type="button"
+                              data-testid="palette-fallback-item"
+                              onClick={() => handleSelectItem(fallbackItem)}
+                              className="w-full flex items-center gap-3 px-3 py-2 rounded-xl border border-zinc-800/70 bg-zinc-950/60 hover:border-accent/35 hover:bg-zinc-900/80 transition text-left cursor-pointer"
+                            >
+                              <span className="w-7 h-7 rounded-lg border border-zinc-800 bg-zinc-950 flex items-center justify-center text-zinc-300 flex-shrink-0">
+                                {fallbackItem.icon}
+                              </span>
+                              <span className="flex-1 min-w-0">
+                                <span className="block text-xs font-semibold text-neutral-200 truncate">
+                                  {fallbackItem.title}
+                                </span>
+                                <span className="block text-[11px] text-zinc-400 truncate">
+                                  {fallbackItem.subtitle}
+                                </span>
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -1134,7 +1381,7 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                 </span>
               </div>
               <div>
-                <span>SEARCH RESULTS: {filteredItems.length}</span>
+                <span>SEARCH RESULTS: {filteredEntries.length}</span>
               </div>
             </div>
           </>

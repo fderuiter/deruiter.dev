@@ -57,6 +57,7 @@ describe("Command Palette Preview Tooltips & Master-Detail Navigation Suite", ()
 
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.clear();
     mockIsOpen = false;
     container = document.createElement("div");
     document.body.appendChild(container);
@@ -306,5 +307,247 @@ describe("Command Palette Preview Tooltips & Master-Detail Navigation Suite", ()
 
     const emptyMsg = document.body.textContent;
     expect(emptyMsg).toContain("No outcomes match search query.");
+  });
+
+  it("scrolls the active option into view on ArrowDown/ArrowUp without scrolling on hover", async () => {
+    mockIsOpen = true;
+
+    const scrollSpy = vi.fn();
+    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scrollSpy;
+
+    try {
+      await act(async () => {
+        root.render(<CommandPalette />);
+      });
+
+      const combobox = document.querySelector(
+        'input[role="combobox"]'
+      ) as HTMLInputElement;
+      const options = document.querySelectorAll('div[role="option"]');
+      expect(options.length).toBeGreaterThan(2);
+
+      // Hovering should not trigger scrollIntoView
+      await act(async () => {
+        options[2].dispatchEvent(
+          new MouseEvent("mouseover", {
+            bubbles: true,
+            relatedTarget: document.body,
+          })
+        );
+      });
+      expect(scrollSpy).not.toHaveBeenCalled();
+
+      // ArrowDown should trigger scrollIntoView({ block: "nearest" })
+      await act(async () => {
+        combobox.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })
+        );
+      });
+      expect(scrollSpy).toHaveBeenCalledWith({ block: "nearest" });
+      expect(scrollSpy).toHaveBeenCalledTimes(1);
+
+      // ArrowUp should also trigger scrollIntoView({ block: "nearest" })
+      await act(async () => {
+        combobox.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true })
+        );
+      });
+      expect(scrollSpy).toHaveBeenCalledTimes(2);
+      expect(scrollSpy).toHaveBeenLastCalledWith({ block: "nearest" });
+    } finally {
+      HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+    }
+  });
+
+  it("highlights matched query ranges with mark spans and clears marks on empty query", async () => {
+    mockIsOpen = true;
+
+    await act(async () => {
+      root.render(<CommandPalette />);
+    });
+
+    // Empty query should render no <mark> elements
+    expect(
+      document.querySelectorAll("#palette-results-list mark")
+    ).toHaveLength(0);
+
+    const combobox = document.querySelector(
+      'input[role="combobox"]'
+    ) as HTMLInputElement;
+    const nativeSetter = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value"
+    )?.set;
+
+    // Fuzzy subsequence / prefix query
+    await act(async () => {
+      nativeSetter?.call(combobox, "arc");
+      combobox.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    const marks = document.querySelectorAll("#palette-results-list mark");
+    expect(marks.length).toBeGreaterThan(0);
+    expect(
+      Array.from(marks).some((m) => m.textContent?.toLowerCase() === "arc")
+    ).toBe(true);
+
+    // Clearing the query removes all <mark> highlights
+    await act(async () => {
+      nativeSetter?.call(combobox, "");
+      combobox.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(
+      document.querySelectorAll("#palette-results-list mark")
+    ).toHaveLength(0);
+  });
+
+  it("persists recent items in localStorage, surfaces them first on empty query, and prunes stale IDs", async () => {
+    // Seed with a stale ID and a valid ID
+    window.localStorage.setItem(
+      "command-palette:recent-ids:v1",
+      JSON.stringify(["stale-removed-id", "nav-blog"])
+    );
+
+    mockIsOpen = true;
+    await act(async () => {
+      root.render(<CommandPalette />);
+    });
+
+    // Stale ID is pruned; nav-blog is surfaced first with a Recent badge
+    let options = document.querySelectorAll('div[role="option"]');
+    expect(options[0].id).toBe("palette-option-nav-blog");
+    expect(
+      options[0].querySelector('[data-testid="palette-recent-badge"]')
+    ).not.toBeNull();
+
+    // Select Arcade option to push it to top of recents
+    const arcadeOption = document.querySelector(
+      "#palette-option-nav-arcade"
+    ) as HTMLDivElement;
+    expect(arcadeOption).not.toBeNull();
+
+    await act(async () => {
+      arcadeOption.click();
+    });
+
+    const stored = JSON.parse(
+      window.localStorage.getItem("command-palette:recent-ids:v1") || "[]"
+    );
+    expect(stored[0]).toBe("nav-arcade");
+    expect(stored).toContain("nav-blog");
+
+    // Remount palette to verify persistence on next open
+    await act(async () => {
+      root.unmount();
+    });
+    root = createRoot(container);
+    mockIsOpen = true;
+
+    await act(async () => {
+      root.render(<CommandPalette />);
+    });
+
+    options = document.querySelectorAll('div[role="option"]');
+    expect(options[0].id).toBe("palette-option-nav-arcade");
+    expect(options[1].id).toBe("palette-option-nav-blog");
+  });
+
+  it("offers a clear-query button and up to 3 closest-match recovery buttons on empty results", async () => {
+    mockIsOpen = true;
+
+    await act(async () => {
+      root.render(<CommandPalette />);
+    });
+
+    const combobox = document.querySelector(
+      'input[role="combobox"]'
+    ) as HTMLInputElement;
+    const nativeSetter = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value"
+    )?.set;
+
+    await act(async () => {
+      nativeSetter?.call(combobox, "arcdezz");
+      combobox.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    expect(document.body.textContent).toContain(
+      "No outcomes match search query."
+    );
+
+    const fallbackButtons = document.querySelectorAll(
+      '[data-testid="palette-fallback-item"]'
+    );
+    expect(fallbackButtons.length).toBeGreaterThan(0);
+    expect(fallbackButtons.length).toBeLessThanOrEqual(3);
+
+    // Clicking Clear search restores the full list
+    const clearButton = Array.from(document.querySelectorAll("button")).find(
+      (btn) => btn.textContent?.trim() === "Clear search"
+    );
+    expect(clearButton).toBeDefined();
+
+    await act(async () => {
+      clearButton?.click();
+    });
+
+    expect(combobox.value).toBe("");
+    expect(
+      document.querySelectorAll('div[role="option"]').length
+    ).toBeGreaterThan(0);
+
+    // Re-enter unmatched query and click a fallback suggestion to execute selection
+    await act(async () => {
+      nativeSetter?.call(combobox, "arcdezz");
+      combobox.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    const firstFallback = document.querySelector(
+      '[data-testid="palette-fallback-item"]'
+    ) as HTMLButtonElement;
+    expect(firstFallback).not.toBeNull();
+
+    await act(async () => {
+      firstFallback.click();
+    });
+
+    expect(mockPlaySubmit).toHaveBeenCalled();
+    expect(mockCloseSearch).toHaveBeenCalled();
+  });
+
+  it("does not persist ephemeral Easter egg items in recent localStorage history", async () => {
+    mockIsOpen = true;
+
+    await act(async () => {
+      root.render(<CommandPalette />);
+    });
+
+    const combobox = document.querySelector(
+      'input[role="combobox"]'
+    ) as HTMLInputElement;
+    const nativeSetter = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value"
+    )?.set;
+
+    await act(async () => {
+      nativeSetter?.call(combobox, "418");
+      combobox.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    const teapotOption = document.querySelector(
+      "#palette-option-easter-egg-418"
+    ) as HTMLDivElement;
+    expect(teapotOption).not.toBeNull();
+
+    await act(async () => {
+      teapotOption.click();
+    });
+
+    expect(
+      window.localStorage.getItem("command-palette:recent-ids:v1")
+    ).toBeNull();
   });
 });

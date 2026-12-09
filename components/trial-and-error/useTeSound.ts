@@ -12,6 +12,7 @@ import {
   type TeCue,
 } from "@/components/trial-and-error/teAudio";
 import { safeGetRawItem, safeSetRawItem } from "@/lib/safe-storage";
+import { useDeviceSettings } from "@/lib/arcade";
 
 /** Cabinet-level audio switches, persisted per viewer. */
 interface TeAudioSettings {
@@ -153,10 +154,25 @@ export function useTeMusic({
   ducked: boolean;
 }): void {
   const loop = useRef<TeMusicLoop | null>(null);
+  const { music: deviceMusicVolume } = useDeviceSettings();
+  const musicVolumeRef = useRef(deviceMusicVolume);
+  const musicActive = deviceMusicVolume > 0;
 
   useEffect(() => {
-    if (!enabled || siteMuted || typeof document === "undefined") return;
+    musicVolumeRef.current = deviceMusicVolume;
+    loop.current?.setMusicVolume(deviceMusicVolume);
+  }, [deviceMusicVolume]);
+
+  useEffect(() => {
+    if (
+      !enabled ||
+      siteMuted ||
+      !musicActive ||
+      typeof document === "undefined"
+    )
+      return;
     const music = (loop.current ??= new TeMusicLoop(getSoundEngine()));
+    music.setMusicVolume(musicVolumeRef.current);
     const sync = () => {
       if (document.visibilityState === "hidden") music.stop();
       else if (hasUserGesture()) music.start(boss);
@@ -170,7 +186,7 @@ export function useTeMusic({
       unregister();
       music.stop();
     };
-  }, [enabled, siteMuted, boss]);
+  }, [enabled, siteMuted, musicActive, boss]);
 
   useEffect(() => {
     loop.current?.duck(ducked);

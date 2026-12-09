@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect } from "react";
-import { getSoundEngine } from "@/lib/audio/sound-engine";
+import { getSoundEngine, type SoundChannel } from "@/lib/audio/sound-engine";
 import { getMatchMediaMatches } from "@/hooks/useMediaQuery";
 import { safeGetItem, safeSetRawItem } from "@/lib/safe-storage";
 
@@ -46,7 +46,12 @@ interface AudioContextType {
   setVolume: (v: number) => void;
   setMuted: (m: boolean) => void;
   setProfile: (p: AudioProfile) => void;
-  playNote: (frequency: number, duration: number, pan?: number) => void;
+  playNote: (
+    frequency: number,
+    duration: number,
+    pan?: number,
+    channel?: SoundChannel
+  ) => void;
   playKeystroke: (charCode: number) => void;
   playAutocomplete: () => void;
   playSuccess: () => void;
@@ -150,7 +155,12 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const playNote = (frequency: number, duration: number, pan?: number) => {
+  const playNote = (
+    frequency: number,
+    duration: number,
+    pan?: number,
+    channel?: SoundChannel
+  ) => {
     const engine = getSoundEngine();
     if (!engine.isSoundAllowed()) return;
 
@@ -194,6 +204,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       decay,
       sustain,
       release,
+      channel,
     });
   };
 

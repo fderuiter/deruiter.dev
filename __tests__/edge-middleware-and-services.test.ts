@@ -149,22 +149,24 @@ describe("Next.js 16 Proxy & Modular Domain Services Suite", () => {
       expect(ip).toBe("198.51.100.1");
     });
 
-    it("hashes the client in the handler and ignores a forged x-connection-hash header (#3205)", async () => {
+    it("hashes only the client IP in the handler and ignores forged x-connection-hash and User-Agent headers (#3205)", async () => {
       const client = {
         "x-forwarded-for": "198.51.100.7",
         "user-agent": "probe/1.0",
       };
-      const expected = await generateClientConnectionHash(
-        "198.51.100.7:probe/1.0"
-      );
+      const expected = await generateClientConnectionHash("198.51.100.7");
       const plain = new NextRequest("http://localhost/api/contact", {
         headers: client,
       });
       const forged = new NextRequest("http://localhost/api/contact", {
         headers: { ...client, "x-connection-hash": "attacker-chosen-bucket" },
       });
+      const rotatedUa = new NextRequest("http://localhost/api/contact", {
+        headers: { ...client, "user-agent": "probe/2.0-rotated" },
+      });
       expect(await getConnectionHashFromRequest(plain)).toBe(expected);
       expect(await getConnectionHashFromRequest(forged)).toBe(expected);
+      expect(await getConnectionHashFromRequest(rotatedUa)).toBe(expected);
       const other = new NextRequest("http://localhost/api/contact", {
         headers: { ...client, "x-forwarded-for": "198.51.100.8" },
       });

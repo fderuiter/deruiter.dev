@@ -20,6 +20,7 @@ export * from "./doctor";
 export * from "./env-guard";
 export * from "./generated-artifacts";
 export * from "./git-guard";
+export * from "./openapi-integrity";
 export * from "./page-bench";
 export * from "./preflight";
 export * from "./route-filter";

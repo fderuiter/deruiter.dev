@@ -56,18 +56,6 @@ export class SendContactInquiryHandler implements SendContactInquirySpec {
         env.CONTACT_NOTIFICATION_EMAIL ||
         "fpderuiter@gmail.com";
 
-      const adminResult = await this.sendRawHandler.execute({
-        to: adminEmail,
-        replyTo: `${submission.name} <${submission.email}>`,
-        subject: adminTemplate.subject,
-        html: adminTemplate.html,
-        text: adminTemplate.text,
-        tags: [
-          { name: "category", value: "contact-inquiry" },
-          { name: "intent", value: submission.intent },
-        ],
-      });
-
       const confirmationTemplate = renderContactConfirmationEmail({
         name: submission.name,
         intent: submission.intent,
@@ -75,14 +63,27 @@ export class SendContactInquiryHandler implements SendContactInquirySpec {
         message: submission.message,
       });
 
-      const confirmationResult = await this.sendRawHandler.execute({
-        to: submission.email,
-        replyTo: adminEmail,
-        subject: confirmationTemplate.subject,
-        html: confirmationTemplate.html,
-        text: confirmationTemplate.text,
-        tags: [{ name: "category", value: "contact-confirmation" }],
-      });
+      const [adminResult, confirmationResult] = await Promise.all([
+        this.sendRawHandler.execute({
+          to: adminEmail,
+          replyTo: `${submission.name} <${submission.email}>`,
+          subject: adminTemplate.subject,
+          html: adminTemplate.html,
+          text: adminTemplate.text,
+          tags: [
+            { name: "category", value: "contact-inquiry" },
+            { name: "intent", value: submission.intent },
+          ],
+        }),
+        this.sendRawHandler.execute({
+          to: submission.email,
+          replyTo: adminEmail,
+          subject: confirmationTemplate.subject,
+          html: confirmationTemplate.html,
+          text: confirmationTemplate.text,
+          tags: [{ name: "category", value: "contact-confirmation" }],
+        }),
+      ]);
 
       if (!adminResult.success) {
         return createFailure(

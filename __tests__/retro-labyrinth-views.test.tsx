@@ -44,8 +44,7 @@ describe("Retro Labyrinth views (#2859)", () => {
     });
   });
 
-  it("lays the phone view out on its own stage, only in a touch cabinet (#2917, #2968)", () => {
-    device.touch = true;
+  it("lays the phone view out on its own stage without reading the device (#2917)", () => {
     render(<PhoneView isMounted={false} />);
     expect(layoutProps.current.at(-1)).toEqual({
       isMounted: false,
@@ -58,12 +57,17 @@ describe("Retro Labyrinth views (#2859)", () => {
       },
     });
 
-    // A phone-sized window worked with a mouse keeps the desktop controls.
     device.touch = false;
     render(<PhoneView />);
     expect(layoutProps.current.at(-1)).toEqual({
       isMounted: true,
-      touchStage: undefined,
+      touchStage: {
+        mazeClassName: "",
+        maxDpr: 2,
+        orientationHint: false,
+        MazeOverlay: expect.any(Function),
+        Stage: expect.any(Function),
+      },
     });
   });
 

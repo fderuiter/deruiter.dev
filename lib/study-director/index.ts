@@ -70,3 +70,8 @@ export {
 export * from "./export";
 export * from "./scenario";
 export * from "./tutorial";
+export {
+  STUDY_DIRECTOR_ACTIONS,
+  STUDY_DIRECTOR_CONTROLS,
+  type StudyDirectorActionName,
+} from "./actions";

@@ -1,11 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import {
-  TouchButton,
-  TouchControlsGate,
-  useCabinetTouch,
-} from "@/components/arcade/mobile";
+import { TouchButton, TouchControlsGate } from "@/components/arcade/mobile";
 import {
   ActionCluster,
   DOCK_KEY_CLASS,
@@ -301,22 +297,15 @@ const PHONE_STAGE: LabyrinthStage = {
 
 /**
  * Retro Labyrinth's phone view (ADR 0062, #2917). The cabinet picks it for a
- * phone-sized screen, and on a touch cabinet it plays on the phone stage: a
- * one-row HUD over the d-pad column, the maze and the tool column (#2918).
- * A phone-sized window worked with a mouse is not a touch cabinet, so it
- * reads the cabinet's touch state and keeps the desktop controls there; the
- * three-view guard allow-lists it for that.
+ * phone-sized screen, and it lays out the phone stage: a one-row HUD over the
+ * d-pad column, the maze and the tool column (#2918). Touch docks sit inside
+ * `TouchControlsGate`, so keyboard and mouse players on a narrow window keep
+ * the stage without on-screen controls and the view reads no device.
  */
 export function PhoneView({
   isMounted = true,
 }: {
   readonly isMounted?: boolean;
 }) {
-  const touch = useCabinetTouch();
-  return (
-    <LabyrinthLayout
-      isMounted={isMounted}
-      touchStage={touch ? PHONE_STAGE : undefined}
-    />
-  );
+  return <LabyrinthLayout isMounted={isMounted} touchStage={PHONE_STAGE} />;
 }

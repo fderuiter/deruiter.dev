@@ -56,7 +56,7 @@ describe("DesktopOnlyGate", () => {
 
   it("points at the games the registry says play on a phone (#2368)", () => {
     render(
-      <DesktopOnlyGate gameId="retro-labyrinth">
+      <DesktopOnlyGate gameId="quasi-puzzler">
         <div />
       </DesktopOnlyGate>
     );
@@ -65,7 +65,14 @@ describe("DesktopOnlyGate", () => {
       .getAllByRole("link")
       .map((link) => link.getAttribute("href"));
     expect(hrefs).toEqual(phoneReadyGames().map((game) => game.route));
-    expect(hrefs).toEqual(["/arcade/trial-and-error", "/arcade/meme-vault"]);
+    expect(hrefs).toEqual([
+      "/arcade/trial-and-error",
+      "/arcade/study-director",
+      "/arcade/patty-drive-thru",
+      "/arcade/for-better-or-bulk",
+      "/arcade/retro-labyrinth",
+      "/arcade/meme-vault",
+    ]);
   });
 
   it("names the game from the registry", () => {

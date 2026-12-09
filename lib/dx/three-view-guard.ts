@@ -56,17 +56,14 @@ const ENGINE_PATHS: Readonly<Record<string, readonly string[]>> = {
  * that moves it onto its views. Remove a row when that work lands; a row
  * whose file is gone or clean is reported, so the list cannot go stale.
  */
-export const THREE_VIEW_ALLOWLIST: Readonly<Record<string, number>> = {
-  // The phone view reads the cabinet's touch state: a phone-sized window
-  // worked with a mouse keeps the desktop controls (#2917, #2968).
-  "components/retro-labyrinth/views/PhoneView.tsx": 2375,
-};
+export const THREE_VIEW_ALLOWLIST: Readonly<Record<string, number>> = {};
 
 /** One game's registry entry, as the guard reads it from source. */
 interface RegistryEntrySource {
   readonly slug: string;
   readonly views: Partial<Record<"desktop" | "tablet" | "phone", string>>;
   readonly epic?: number;
+  readonly daily: boolean;
 }
 
 function read(root: string, file: string): string {
@@ -116,10 +113,12 @@ function readRegistry(source: string): RegistryEntrySource[] {
         views = constant ? parseViews(constant[1]) : {};
       }
       const epic = /\bepic:\s*(\d+)/.exec(body);
+      const daily = /\bdaily:\s*true\b/.test(body);
       return {
         slug: match[1],
         views,
         epic: epic ? Number(epic[1]) : undefined,
+        daily,
       };
     }
   );
@@ -140,7 +139,10 @@ function importsAView(specifier: string): boolean {
  * @param root - The workspace root.
  * @returns The Doctor result, failing with one detail per violation.
  */
-export function checkArcadeThreeViews(root: string): DiagnosticCheckResult {
+export function checkArcadeThreeViews(
+  root: string,
+  allowlist: Readonly<Record<string, number>> = THREE_VIEW_ALLOWLIST
+): DiagnosticCheckResult {
   const base = {
     id: "arcade-three-view-guardrails",
     name: "Arcade Three-View Guardrails",
@@ -176,6 +178,11 @@ export function checkArcadeThreeViews(root: string): DiagnosticCheckResult {
         `${game.slug} gates its ${gated.join(" and ")} view with no epic; set \`epic\` to the issue that ships it.`
       );
     }
+    if (game.daily && game.views.phone === "gated") {
+      details.push(
+        `${game.slug} is an Arcade Daily game (daily: true) but gates its phone view; Tier 1 daily games must ship a dedicated phone view (ADR 0062).`
+      );
+    }
   }
 
   const viewFiles = filesUnder(root, "components", /\.tsx?$/).filter(
@@ -192,7 +199,7 @@ export function checkArcadeThreeViews(root: string): DiagnosticCheckResult {
   );
 
   const report = (file: string, problem: string) => {
-    if (file in THREE_VIEW_ALLOWLIST) {
+    if (file in allowlist) {
       allowed.add(file);
       return;
     }
@@ -240,7 +247,7 @@ export function checkArcadeThreeViews(root: string): DiagnosticCheckResult {
     }
   }
 
-  for (const [file, epic] of Object.entries(THREE_VIEW_ALLOWLIST)) {
+  for (const [file, epic] of Object.entries(allowlist)) {
     if (!allowed.has(file) && fs.existsSync(path.join(root, file))) {
       details.push(
         `${file} is allow-listed (#${epic}) but no longer breaks a rule; remove its THREE_VIEW_ALLOWLIST row.`

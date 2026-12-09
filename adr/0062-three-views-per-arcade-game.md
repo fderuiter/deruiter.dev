@@ -419,3 +419,26 @@ Part 11 drill that reads as a study tool. The Clinical menu lists it once in a
 Practice section, Clinical counts as the current group on
 `/arcade/clinical-chaos`, and the page links back to `/clinical` instead of the
 arcade ring. The route stays where it is.
+
+## Amendment 2026-12-09: two-tier mobile policy (Arcade Daily and flagship games require phone views)
+
+The 2026-11-10 amendment made phone support optional across the entire catalog,
+which left 3 of 4 Arcade Daily challenges and the ready `retro-labyrinth` pilot
+behind `DesktopOnlyGate`. To make the Arcade Daily loop and flagship showcase
+playable on phones without lowering touch playability standards, the catalog now
+follows a two-tier mobile policy:
+
+- **Tier 1 (phone required):** Every game with `daily: true` in
+  `ARCADE_REGISTRY` (`trial-and-error`, `for-better-or-bulk`, `study-director`,
+  and `patty-drive-thru`) plus flagship showcase pilots (`retro-labyrinth`).
+  Every Tier 1 game must ship a dedicated `PhoneView` using the shared mobile
+  kit (`PhoneStage`, `PhoneHud`, `BottomSheet`, `CoachMarks`, `TouchTip`, and
+  touch docks), meet the ADR 0062 phone bar (items 13 to 20), and set
+  `views.phone` to `"ready"` (`READY_EVERYWHERE`).
+- **Tier 2 (optional phone support):** Dense desktop-first games
+  (`working-with-duck`, `laser-loon`, `quasi-puzzler`, `garmin-watch`) and
+  clinical simulators (`clinical-chaos`, `protocol-drift`). These may keep
+  `views.phone` at `"gated"` behind `DesktopOnlyGate` until prioritized.
+
+`checkArcadeThreeViews` in `lib/dx/three-view-guard.ts` enforces the Tier 1
+invariant so no game can set `daily: true` while `views.phone` is `"gated"`.

@@ -55,12 +55,22 @@ describe("arcade registry (#2353)", () => {
 
   it("reports which games are still gated on phones", () => {
     expect(isPhoneGated("trial-and-error")).toBe(false);
+    expect(isPhoneGated("for-better-or-bulk")).toBe(false);
+    expect(isPhoneGated("study-director")).toBe(false);
+    expect(isPhoneGated("patty-drive-thru")).toBe(false);
+    expect(isPhoneGated("retro-labyrinth")).toBe(false);
     expect(isPhoneGated("meme-vault")).toBe(false);
-    expect(isPhoneGated("retro-labyrinth")).toBe(true);
+    expect(isPhoneGated("quasi-puzzler")).toBe(true);
     expect(isPhoneGated("no-such-game")).toBe(false);
     expect(() => getArcadeRegistryEntry("no-such-game")).toThrow(
       /Unknown arcade game/
     );
+  });
+
+  it("marks every Arcade Daily game as playable on phones (ADR 0062 Tier 1)", () => {
+    for (const game of ARCADE_DAILY_GAMES) {
+      expect(game.desktopOnly).toBe(false);
+    }
   });
 
   it("marks desktop and tablet ready for every game", () => {

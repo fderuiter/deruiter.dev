@@ -106,3 +106,4 @@ export type {
   PromptOptions,
 } from "./internal/views";
 export * from "./tutorial";
+export { FBB_ACTIONS, FBB_CONTROLS, type FbbActionName } from "./actions";

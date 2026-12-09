@@ -87,3 +87,4 @@ export {
   summarizeWeekDay,
 } from "./internal/week";
 export * from "./tutorial";
+export { PATTY_ACTIONS, PATTY_CONTROLS, type PattyActionName } from "./actions";

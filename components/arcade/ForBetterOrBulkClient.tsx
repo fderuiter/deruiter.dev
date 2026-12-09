@@ -1,18 +1,18 @@
 "use client";
 
 import React from "react";
-import dynamic from "next/dynamic";
 import { IntentLink } from "@/components/ui/IntentLink";
 import { IconArrowLeft, IconRings } from "@tabler/icons-react";
 import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
 import { PlayCabinet } from "@/components/arcade/PlayCabinet";
+import { defineGameViews } from "@/components/arcade/views";
 import { NextPrevNav } from "@/components/ui/NextPrevNav";
 import { getArcadeNeighbors } from "@/lib/arcade";
 import { requestFbbAutoPause } from "@/components/for-better-or-bulk/auto-pause";
+import { ForBetterOrBulkCabinetSession } from "@/components/for-better-or-bulk/ForBetterOrBulkSession";
 import {
-  DEFAULT_SETUP,
+  FBB_CONTROLS,
   FOR_BETTER_OR_BULK_TUTORIAL,
-  type Setup,
 } from "@/lib/for-better-or-bulk";
 
 const ForBetterOrBulkLoader = () =>
@@ -20,21 +20,25 @@ const ForBetterOrBulkLoader = () =>
     (mod) => mod.ForBetterOrBulkGame
   );
 
-const DynamicForBetterOrBulk = dynamic(ForBetterOrBulkLoader, {
-  ssr: false,
-  loading: () => (
-    <div className="flex min-h-[380px] items-center justify-center p-8 font-mono text-xs text-zinc-400">
-      Unloading the car…
-    </div>
-  ),
-});
-
 /**
- * The page's opening plan: the default cart with the helper on, so a
- * one-player day starts with the other person working too. Playtests found
- * that the day people finish and enjoy; the harder solo day is one untick away.
+ * The cabinet's three views (ADR 0062). One session holds the run above them
+ * so live view swaps preserve the wedding setup in progress.
  */
-const PAGE_SETUP: Setup = { ...DEFAULT_SETUP, assist: true };
+const FBB_VIEWS = defineGameViews({
+  session: ForBetterOrBulkCabinetSession,
+  desktop: () =>
+    import("@/components/for-better-or-bulk/views/DesktopView").then((mod) => ({
+      default: mod.DesktopView,
+    })),
+  tablet: () =>
+    import("@/components/for-better-or-bulk/views/TabletView").then((mod) => ({
+      default: mod.TabletView,
+    })),
+  phone: () =>
+    import("@/components/for-better-or-bulk/views/PhoneView").then((mod) => ({
+      default: mod.PhoneView,
+    })),
+});
 
 export const ForBetterOrBulkClient: React.FC = () => (
   <div className="min-h-dvh overflow-x-hidden bg-[#0d0e11] px-4 pb-24 text-zinc-100 sm:px-6 lg:px-8">
@@ -79,26 +83,16 @@ export const ForBetterOrBulkClient: React.FC = () => (
             <IconRings className="h-8 w-8 text-amber-400" aria-hidden="true" />
           }
           instructions="Pick two website features and fill the cart within budget, then set up the venue before the 4:00 ceremony. Arrange roses at the rose table, grill the hot dogs and wings before they burn, carry chairs to the lawn and hang the lanterns. Fred's brothers will text."
-          controls={[
-            { key: "WASD / arrows", action: "Move Fred / Abbi" },
-            { key: "E or Space / Enter", action: "Pick up or put down" },
-            { key: "F / Shift (hold)", action: "Arrange, pluck or simplify" },
-            { key: "Tab", action: "Swap people (one player)" },
-            { key: "Esc", action: "Pause" },
-          ]}
+          controls={[...FBB_CONTROLS]}
           importComponent={ForBetterOrBulkLoader}
           fullscreenKey={false}
           singleTitleScreen={false}
-          // The day, its dock and its panel are built to fit the touch
-          // cabinet's viewport, so the stage clips rather than scrolls
-          // (ADR 0061, #2123). The plan and the receipt scroll in the game.
+          mobileOrientation="landscape"
           mobileLayout="fit"
-          // A hidden tab or a backgrounded app pauses a day in progress.
           onAutoPause={requestFbbAutoPause}
           tutorial={FOR_BETTER_OR_BULK_TUTORIAL}
-        >
-          <DynamicForBetterOrBulk initialSetup={PAGE_SETUP} />
-        </PlayCabinet>
+          views={FBB_VIEWS}
+        />
       </div>
       <NextPrevNav
         {...getArcadeNeighbors("/arcade/for-better-or-bulk")}

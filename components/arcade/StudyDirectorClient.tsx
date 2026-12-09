@@ -1,15 +1,19 @@
 "use client";
 
 import React from "react";
-import dynamic from "next/dynamic";
 import { IntentLink } from "@/components/ui/IntentLink";
 import { IconArrowLeft, IconClipboardCheck } from "@tabler/icons-react";
 import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
 import { PlayCabinet } from "@/components/arcade/PlayCabinet";
+import { defineGameViews } from "@/components/arcade/views";
 import { requestStudyDirectorAutoPause } from "@/components/study-director-world/auto-pause";
+import { StudyDirectorCabinetSession } from "@/components/study-director/StudyDirectorSession";
 import { NextPrevNav } from "@/components/ui/NextPrevNav";
 import { getArcadeNeighbors } from "@/lib/arcade";
-import { STUDY_DIRECTOR_TUTORIAL } from "@/lib/study-director";
+import {
+  STUDY_DIRECTOR_CONTROLS,
+  STUDY_DIRECTOR_TUTORIAL,
+} from "@/lib/study-director";
 
 /** The game opens in the walkable office; the classic desk is one click away. */
 const StudyDirectorLoader = () =>
@@ -21,13 +25,24 @@ const StudyDirectorLoader = () =>
     return OfficeFirstStudyDirector;
   });
 
-const DynamicStudyDirector = dynamic(StudyDirectorLoader, {
-  ssr: false,
-  loading: () => (
-    <div className="flex min-h-[380px] items-center justify-center p-8 font-mono text-xs text-zinc-400">
-      Opening the study file…
-    </div>
-  ),
+/**
+ * The cabinet's three views (ADR 0062). One session holds the study above them
+ * so live view swaps preserve the run.
+ */
+const STUDY_DIRECTOR_VIEWS = defineGameViews({
+  session: StudyDirectorCabinetSession,
+  desktop: () =>
+    import("@/components/study-director/views/DesktopView").then((mod) => ({
+      default: mod.DesktopView,
+    })),
+  tablet: () =>
+    import("@/components/study-director/views/TabletView").then((mod) => ({
+      default: mod.TabletView,
+    })),
+  phone: () =>
+    import("@/components/study-director/views/PhoneView").then((mod) => ({
+      default: mod.PhoneView,
+    })),
 });
 
 export const StudyDirectorClient: React.FC = () => {
@@ -71,28 +86,15 @@ export const StudyDirectorClient: React.FC = () => {
               />
             }
             instructions="Walk the office, talk to your team, work the query queue at the EDC, and drive out to the sites behind the green dashboard. Every action costs minutes and energy, and skipped documentation comes back at inspection. Prefer the dashboard? The classic desk is one button away."
-            controls={[
-              { key: "W A S D or ↑ ← ↓ →", action: "Walk" },
-              { key: "E", action: "Use what you face, or talk" },
-              { key: "E at the EDC", action: "Work the query queue" },
-              { key: "F", action: "Ask yourself how you are" },
-              { key: "Classic desk: 1 - 5", action: "Choose an option" },
-              { key: "Classic desk: E", action: "End the day" },
-            ]}
+            controls={[...STUDY_DIRECTOR_CONTROLS]}
             importComponent={StudyDirectorLoader}
-            // F is the game's own key ("Ask yourself how you are"), so the
-            // cabinet must not also toggle fullscreen on it.
             fullscreenKey={false}
-            // The office and the desk are built to fit the touch cabinet's
-            // viewport, with their own scrolling columns (ADR 0061, #2076).
+            mobileOrientation="portrait"
             mobileLayout="fit"
-            // A hidden tab, a blur or a turned device stops a walk in progress.
             onAutoPause={requestStudyDirectorAutoPause}
-            // A practice morning that teaches the office by doing (#3457).
             tutorial={STUDY_DIRECTOR_TUTORIAL}
-          >
-            <DynamicStudyDirector />
-          </PlayCabinet>
+            views={STUDY_DIRECTOR_VIEWS}
+          />
         </div>
         <NextPrevNav
           {...getArcadeNeighbors("/arcade/study-director")}

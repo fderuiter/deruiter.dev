@@ -126,6 +126,7 @@ export const ARCADE_REGISTRY = [
     listing: "hub",
     views: READY_EVERYWHERE,
     epic: 2407,
+    phoneOrientation: "portrait",
     daily: true,
   },
   {
@@ -133,8 +134,9 @@ export const ARCADE_REGISTRY = [
     name: "Study Director",
     route: "/arcade/study-director",
     listing: "hub",
-    views: GATED_ON_PHONE,
+    views: READY_EVERYWHERE,
     epic: 2452,
+    phoneOrientation: "portrait",
     daily: true,
   },
   {
@@ -142,8 +144,9 @@ export const ARCADE_REGISTRY = [
     name: "Patty's Drive-Thru",
     route: "/arcade/patty-drive-thru",
     listing: "hub",
-    views: GATED_ON_PHONE,
+    views: READY_EVERYWHERE,
     epic: 2454,
+    phoneOrientation: "both",
     daily: true,
   },
   {
@@ -151,8 +154,9 @@ export const ARCADE_REGISTRY = [
     name: "For Better or Bulk",
     route: "/arcade/for-better-or-bulk",
     listing: "hub",
-    views: GATED_ON_PHONE,
+    views: READY_EVERYWHERE,
     epic: 2457,
+    phoneOrientation: "landscape",
     daily: true,
   },
   {
@@ -160,8 +164,9 @@ export const ARCADE_REGISTRY = [
     name: "Retro Labyrinth",
     route: "/arcade/retro-labyrinth",
     listing: "hub",
-    views: GATED_ON_PHONE,
+    views: READY_EVERYWHERE,
     epic: 2375,
+    phoneOrientation: "landscape",
     daily: false,
   },
   {

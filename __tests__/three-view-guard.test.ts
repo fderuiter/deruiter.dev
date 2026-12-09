@@ -180,13 +180,34 @@ describe("checkArcadeThreeViews (#2845)", () => {
     ]);
   });
 
+  it("fails an Arcade Daily game that gates its phone view (ADR 0062)", () => {
+    const root = fixture({
+      "lib/arcade/registry.ts": REGISTRY.replace(
+        "daily: false,",
+        "daily: true,"
+      ),
+    });
+    expect(details(root)).toEqual([
+      "demo is an Arcade Daily game (daily: true) but gates its phone view; Tier 1 daily games must ship a dedicated phone view (ADR 0062).",
+    ]);
+  });
+
+  it("keeps THREE_VIEW_ALLOWLIST empty with zero pending exceptions", () => {
+    expect(Object.keys(THREE_VIEW_ALLOWLIST)).toEqual([]);
+  });
+
   it("skips an allow-listed file, and reports the row once the file is clean", () => {
-    const [file, epic] = Object.entries(THREE_VIEW_ALLOWLIST)[0]!;
-    const dirty = fixture({ [file]: "const phone = usePhone();\n" });
-    expect(checkArcadeThreeViews(dirty).status).toBe("pass");
-    const clean = fixture({ [file]: "export const View = () => null;\n" });
-    expect(details(clean)).toEqual([
-      `${file} is allow-listed (#${epic}) but no longer breaks a rule; remove its THREE_VIEW_ALLOWLIST row.`,
+    const allowlist = { "components/demo/views/PhoneView.tsx": 9999 };
+    const dirty = fixture({
+      "components/demo/views/PhoneView.tsx": "const phone = usePhone();\n",
+    });
+    expect(checkArcadeThreeViews(dirty, allowlist).status).toBe("pass");
+    const clean = fixture({
+      "components/demo/views/PhoneView.tsx":
+        "export const View = () => null;\n",
+    });
+    expect(checkArcadeThreeViews(clean, allowlist).details ?? []).toEqual([
+      "components/demo/views/PhoneView.tsx is allow-listed (#9999) but no longer breaks a rule; remove its THREE_VIEW_ALLOWLIST row.",
     ]);
   });
 });

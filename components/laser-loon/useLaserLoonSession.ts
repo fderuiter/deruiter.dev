@@ -327,12 +327,16 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
   const nextShockwaveIdRef = useRef(1);
   const nextTextIdRef = useRef(1);
   const lastFireTimeRef = useRef(0);
-  const lastComboTimeRef = useRef(0);
+  const lastComboTimeRef = useRef(-COMBO_TIMEOUT_MS);
   const comboRef = useRef(0);
   const lastBossHpRef = useRef(0);
   const bossHitFlashUntilRef = useRef(0);
   const actKillsRef = useRef(0);
   const runKillsRef = useRef(0);
+  // Monotonic simulation clock (ms) for combat timers; pauses when halted or hit-stopped.
+  const simClockMsRef = useRef(0);
+  // Last 100ms HUD step emitted for activePowerUpTimeMs to avoid 60fps React re-renders.
+  const activePowerUpHudStepRef = useRef(0);
   // Unpaused play this act, for its par star (#1940).
   const actPlayMsRef = useRef(0);
   // Arcade Survival's game-time clock, and its last whole second shown.
@@ -755,18 +759,6 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
     [addScore, playComboSound, addFloatingText]
   );
 
-  // A combo lapses COMBO_TIMEOUT_MS after the last kill; clear the HUD pill
-  // then instead of leaving a stale multiplier on screen.
-  useEffect(() => {
-    if (combo <= 1) return;
-    const timer = setTimeout(() => {
-      comboRef.current = 0;
-      setCombo(0);
-      setMultiplier(1);
-    }, COMBO_TIMEOUT_MS);
-    return () => clearTimeout(timer);
-  }, [combo]);
-
   const recordCampaignKill = useCallback(
     (t: Target) => {
       tutorialSignal(TUTORIAL.kill);
@@ -908,8 +900,14 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
     setHitsLeft(LOON_MAX_HITS);
     hitsLeftRef.current = LOON_MAX_HITS;
     invulnerableUntilRef.current = 0;
+    lastComboTimeRef.current = -COMBO_TIMEOUT_MS;
+    comboRef.current = 0;
+    setCombo(0);
+    setMultiplier(1);
     activePowerUpRef.current = null;
+    activePowerUpHudStepRef.current = 0;
     setActivePowerUpType(null);
+    setActivePowerUpTimeMs(0);
     bossSpawnedRef.current = false;
     setBossActive(false);
     setIsPaused(false);
@@ -950,6 +948,7 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
     setCombo(0);
     setMaxCombo(0);
     comboRef.current = 0;
+    lastComboTimeRef.current = -COMBO_TIMEOUT_MS;
     setMultiplier(1);
     setRunStars({});
     survivalMsRef.current = 0;
@@ -964,7 +963,9 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
     ultimateMeterRef.current = 0;
     setUltimateMeter(0);
     activePowerUpRef.current = null;
+    activePowerUpHudStepRef.current = 0;
     setActivePowerUpType(null);
+    setActivePowerUpTimeMs(0);
 
     if (mode === "campaign") {
       setGameState("act-intro");
@@ -1005,12 +1006,16 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
     setCombo(0);
     setMaxCombo(0);
     comboRef.current = 0;
+    lastComboTimeRef.current = -COMBO_TIMEOUT_MS;
     setMultiplier(1);
+    invulnerableUntilRef.current = 0;
     setBossActive(false);
     ultimateMeterRef.current = 0;
     setUltimateMeter(0);
     activePowerUpRef.current = null;
+    activePowerUpHudStepRef.current = 0;
     setActivePowerUpType(null);
+    setActivePowerUpTimeMs(0);
     targetsRef.current = [];
     iceBlocksRef.current = [];
     powerUpsRef.current = [];
@@ -1057,24 +1062,6 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
       lastBossActiveRef.current = false;
     }
   }, [bossActive, bossName, announce]);
-
-  // Active Power-Up timer
-  useEffect(() => {
-    if (!activePowerUpType || isHalted) return;
-    const interval = setInterval(() => {
-      if (activePowerUpRef.current) {
-        const remaining = activePowerUpRef.current.expiresAt - Date.now();
-        if (remaining <= 0) {
-          activePowerUpRef.current = null;
-          setActivePowerUpType(null);
-          setActivePowerUpTimeMs(0);
-        } else {
-          setActivePowerUpTimeMs(remaining);
-        }
-      }
-    }, 100);
-    return () => clearInterval(interval);
-  }, [activePowerUpType, isHalted]);
 
   // Weapon fire trigger
   const fireWeapon = useCallback(() => {
@@ -1143,7 +1130,7 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
 
       hitResult.killedTargets.forEach((t) => {
         spawnExplosion(t.x, t.y, t.color, t.isBoss ? 50 : 24, false, t.isBoss);
-        const pts = awardComboKill(t, now);
+        const pts = awardComboKill(t, simClockMsRef.current);
         addFloatingText(t.x, t.y, `+${pts}`, t.color);
         recordCampaignKill(t);
       });
@@ -1200,6 +1187,37 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
       if (!ctx) return;
       // Hit stop holds the last frame for a beat after a boss falls.
       if (fx.isHitStopped()) return;
+      simClockMsRef.current += deltaMs;
+      const simNow = simClockMsRef.current;
+
+      // Advance active power-up expiry on simulation time, throttling HUD
+      // updates to 100ms steps while clearing immediately at zero.
+      if (activePowerUpRef.current) {
+        const remaining = activePowerUpRef.current.expiresAt - simNow;
+        if (remaining <= 0) {
+          activePowerUpRef.current = null;
+          activePowerUpHudStepRef.current = 0;
+          setActivePowerUpType(null);
+          setActivePowerUpTimeMs(0);
+        } else {
+          const step = Math.ceil(remaining / 100) * 100;
+          if (step !== activePowerUpHudStepRef.current) {
+            activePowerUpHudStepRef.current = step;
+            setActivePowerUpTimeMs(step);
+          }
+        }
+      }
+
+      // A combo lapses COMBO_TIMEOUT_MS of unpaused simulation time after the last kill.
+      if (
+        comboRef.current > 1 &&
+        simNow - lastComboTimeRef.current >= COMBO_TIMEOUT_MS
+      ) {
+        comboRef.current = 0;
+        setCombo(0);
+        setMultiplier(1);
+      }
+
       // The backdrop parallax and boss hit flash run on wall-clock time.
       const time = performance.now();
       const dt = deltaMs / 16.666;
@@ -1328,8 +1346,9 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
         const p = powerResult.collectedPowerUp;
         activePowerUpRef.current = {
           type: p.type,
-          expiresAt: Date.now() + p.durationMs,
+          expiresAt: simNow + p.durationMs,
         };
+        activePowerUpHudStepRef.current = Math.ceil(p.durationMs / 100) * 100;
         setActivePowerUpType(p.type);
         setActivePowerUpTimeMs(p.durationMs);
         playPowerUpSound();
@@ -1340,17 +1359,16 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
 
       // Enemy contact costs the loon a hit in campaign and survival play
       if (gameState === "playing" && mode !== "sandbox") {
-        const now = Date.now();
         const contact = resolveLoonCollision({
           targets: targetsRef.current,
           loonX: loon.x,
           loonY: loon.y,
           hitsLeft: hitsLeftRef.current,
           invulnerableUntil: invulnerableUntilRef.current,
-          now,
+          now: simNow,
           shielded:
             activePowerUpRef.current?.type === "pronto-pup" &&
-            activePowerUpRef.current.expiresAt > now,
+            activePowerUpRef.current.expiresAt > simNow,
         });
         targetsRef.current = contact.targets;
 
@@ -1450,10 +1468,9 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
       }
 
       // Mortar kills score and count like laser kills.
-      const iceNow = performance.now();
       iceResult.killedTargets.forEach((t) => {
         spawnExplosion(t.x, t.y, "#38bdf8", 28, true);
-        const pts = killHandlersRef.current.awardComboKill(t, iceNow);
+        const pts = killHandlersRef.current.awardComboKill(t, simNow);
         addFloatingText(t.x, t.y, `SHATTERED! +${pts}`, "#38bdf8");
         killHandlersRef.current.recordCampaignKill(t);
       });
@@ -1764,7 +1781,7 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
       ctx.translate(loon.x, loon.y);
 
       // Blink after a hit; hold a steady fade when motion is reduced
-      const blinkMsLeft = invulnerableUntilRef.current - Date.now();
+      const blinkMsLeft = invulnerableUntilRef.current - simNow;
       if (blinkMsLeft > 0) {
         ctx.globalAlpha = !screenShakeEnabled
           ? 0.5

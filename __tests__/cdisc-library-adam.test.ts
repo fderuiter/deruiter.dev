@@ -219,20 +219,38 @@ describe("CDISC Library sync workflow", () => {
     expect(workflow).toContain("if: github.ref == 'refs/heads/main'");
   });
 
-  it("gives the key to the one step that reads the Library, and to nothing else", () => {
+  it("isolates CDISC_LIBRARY_API_KEY to the sync step and the GitHub App key to token minting", () => {
+    expect(workflow).not.toContain("actions: write");
     const uses = workflow.match(/secrets\.[A-Z_]+/g) ?? [];
-    expect(uses).toEqual(["secrets.CDISC_LIBRARY_API_KEY"]);
-    const keyStep = workflow
-      .split(/\n\s+- name: /)
-      .filter((step) => step.includes("secrets."));
-    expect(keyStep).toHaveLength(1);
-    expect(keyStep[0]).toContain("scripts/cdisc-library-adam.ts sync");
+    expect(uses).toEqual([
+      "secrets.CDISC_LIBRARY_API_KEY",
+      "secrets.BOT_PR_APP_PRIVATE_KEY",
+    ]);
+    const steps = workflow.split(/\n\s+- name: /);
+    const keySteps = steps.filter((step) =>
+      step.includes("secrets.CDISC_LIBRARY_API_KEY")
+    );
+    expect(keySteps).toHaveLength(1);
+    expect(keySteps[0]).toContain("scripts/cdisc-library-adam.ts sync");
+    expect(keySteps[0]).not.toContain("BOT_PR_APP_PRIVATE_KEY");
     // GitHub's default run shell has no pipefail, so `sync | tee` would
     // report success when the sync fails.
-    expect(keyStep[0]).toContain("shell: bash");
+    expect(keySteps[0]).toContain("shell: bash");
+
+    const appSteps = steps.filter((step) =>
+      step.includes("secrets.BOT_PR_APP_PRIVATE_KEY")
+    );
+    expect(appSteps).toHaveLength(1);
+    expect(appSteps[0]).toMatch(
+      /uses:\s*actions\/create-github-app-token@[a-f0-9]{40}/
+    );
+    expect(appSteps[0]).not.toContain("CDISC_LIBRARY_API_KEY");
   });
 
-  it("records the metadata through the shared bot pull request script", () => {
+  it("records the metadata through the shared bot pull request script with a GitHub App token", () => {
+    expect(workflow).toContain(
+      "GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}"
+    );
     expect(workflow).toMatch(
       /scripts\/open-bot-pr\.sh chore\/cdisc-library-sync- [^]*adam-library-metadata\.json/
     );

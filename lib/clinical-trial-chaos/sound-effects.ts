@@ -4,7 +4,7 @@
  */
 import { useEffect } from "react";
 import { clamp } from "../game-utils";
-import { getSoundEngine } from "@/lib/audio/sound-engine";
+import { getSoundEngine, type SoundChannel } from "@/lib/audio/sound-engine";
 
 let bgmTimer: NodeJS.Timeout | number | null = null;
 let bgmStep = 0;
@@ -18,7 +18,8 @@ export function playSyntheticTone(
   frequency: number,
   durationSeconds: number,
   type: OscillatorType = "square",
-  gainLevel = 0.15
+  gainLevel = 0.15,
+  channel: SoundChannel = "sfx"
 ): void {
   const engine = getSoundEngine();
   if (!engine.isSoundAllowed()) return;
@@ -28,6 +29,7 @@ export function playSyntheticTone(
     duration: durationSeconds,
     type,
     volume: gainLevel,
+    channel,
   });
 }
 
@@ -111,26 +113,30 @@ const BGM_BASS = [130.81, 146.83, 164.81, 130.81]; // C3, D3, E3, C3
  */
 export function startProceduralBGM(initialTempoMs = 280): void {
   const engine = getSoundEngine();
-  if (!engine.isSoundAllowed()) return;
+  if (!engine.isSoundAllowed() || engine.getChannelVolume("music") <= 0) return;
   if (isBgmPlaying) return;
   isBgmPlaying = true;
   bgmTempoMs = initialTempoMs;
   bgmStep = 0;
 
   const tickBgm = () => {
-    if (!isBgmPlaying || !engine.isSoundAllowed()) {
+    if (
+      !isBgmPlaying ||
+      !engine.isSoundAllowed() ||
+      engine.getChannelVolume("music") <= 0
+    ) {
       stopProceduralBGM();
       return;
     }
 
     // Play melody note
     const noteFreq = BGM_MELODY[bgmStep % BGM_MELODY.length];
-    playSyntheticTone(noteFreq, 0.08, "triangle", 0.05);
+    playSyntheticTone(noteFreq, 0.08, "triangle", 0.05, "music");
 
     // Play bass note every 4 steps
     if (bgmStep % 4 === 0) {
       const bassFreq = BGM_BASS[Math.floor(bgmStep / 4) % BGM_BASS.length];
-      playSyntheticTone(bassFreq, 0.18, "square", 0.04);
+      playSyntheticTone(bassFreq, 0.18, "square", 0.04, "music");
     }
 
     bgmStep++;

@@ -12,10 +12,12 @@
 #
 # Does nothing when the files are unchanged, or when a branch already
 # records the same content. Closes older open pull requests from the same
-# prefix. A workflow's GITHUB_TOKEN cannot start other workflows from a pull
-# request it opens, so this dispatches CI on the branch; Merge Gate then
-# reports on its commit. Needs GH_TOKEN with contents, pull-requests, issues
-# and actions write. Used by standards-watch.yml and cdisc-library-sync.yml.
+# prefix. Expects GH_TOKEN to be a short-lived GitHub App installation token
+# with contents, pull-requests, and issues write (no actions permission) so
+# gh pr create triggers native pull_request checks for ci.yml and
+# study-data-core.yml. Falls back cleanly when run with github.token in a
+# fork without App credentials. Used by standards-watch.yml and
+# cdisc-library-sync.yml.
 
 set -euo pipefail
 
@@ -44,7 +46,11 @@ fi
 
 {
   echo
-  echo "Opened by the scheduled \`$GITHUB_WORKFLOW\` workflow (#2992). CI was dispatched on this branch, because GitHub does not run pull_request workflows for a pull request a workflow opens."
+  if [ "${BOT_PR_USING_APP_TOKEN:-false}" = "true" ]; then
+    echo "Opened by the \`$GITHUB_WORKFLOW\` workflow (#2992) with a GitHub App token so native \`pull_request\` checks run automatically."
+  else
+    echo "Opened by the \`$GITHUB_WORKFLOW\` workflow (#2992) using \`github.token\`. Close and reopen this pull request to start native \`pull_request\` checks."
+  fi
 } >> "$body"
 
 git config user.name "github-actions[bot]"
@@ -60,9 +66,7 @@ for old in $(gh pr list --state open --json number,headRefName \
     --comment "Superseded by $branch."
 done
 
-if gh pr create --base main --head "$branch" --title "$title" --body-file "$body"; then
-  gh workflow run ci.yml --ref "$branch"
-else
+if ! gh pr create --base main --head "$branch" --title "$title" --body-file "$body"; then
   echo "::warning::Could not open a pull request; recording the change on an issue instead."
   echo >> "$body"
   echo "The change is committed on branch \`$branch\`; open a pull request from it to record it." >> "$body"

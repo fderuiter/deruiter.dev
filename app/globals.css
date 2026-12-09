@@ -141,7 +141,9 @@
   --color-error: var(--error);
   --color-warning: var(--warning);
   --color-accent: var(--accent);
+}
 
+@theme {
   --font-sans: var(--font-atkinson), system-ui, -apple-system, sans-serif;
   --font-heading: var(--font-lexend), system-ui, -apple-system, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
@@ -239,6 +241,9 @@
   --font-heading:
     var(--font-opendyslexic), "OpenDyslexic3", "OpenDyslexic", system-ui,
     sans-serif;
+  --font-mono:
+    var(--font-opendyslexic), "OpenDyslexic3", "OpenDyslexic", ui-monospace,
+    monospace;
   line-height: 1.75;
   letter-spacing: 0.04em;
   word-spacing: 0.08em;
@@ -649,7 +654,7 @@ body {
 
 .blog-prose li::marker {
   color: #94a3b8;
-  font-family: var(--font-geist-mono);
+  font-family: var(--font-mono);
   font-size: 0.9em;
 }
 
@@ -690,14 +695,14 @@ body {
   border-radius: var(--radius-badge);
   background: #13151a;
   color: #e2e8f0;
-  font-family: var(--font-geist-mono);
+  font-family: var(--font-mono);
   font-size: 0.88em;
   padding: 0.12em 0.35em;
 }
 
 .blog-prose pre {
   color: #e2e8f0;
-  font-family: var(--font-geist-mono);
+  font-family: var(--font-mono);
   font-size: 0.875rem;
   line-height: 1.7;
   tab-size: 2;

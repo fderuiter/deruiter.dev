@@ -900,7 +900,8 @@ export function analyzeScenarioImpact(
 export function runScenarioWithDependencies(
   scenario: TestScenario,
   study: StudyProtocol,
-  now?: Date
+  now?: Date,
+  precomputedFingerprint?: string
 ): { scenario: TestScenario; report: FormTestReport } {
   const form = (study.forms || []).find(
     (candidate) => candidate.id === scenario.formId
@@ -910,7 +911,12 @@ export function runScenarioWithDependencies(
       `Cannot run scenario "${scenario.name}": form "${scenario.formId}" is not part of study "${study.id}".`
     );
   }
-  const { scenario: ran, report } = runScenario(scenario, form, now);
+  const { scenario: ran, report } = runScenario(
+    scenario,
+    form,
+    now,
+    precomputedFingerprint
+  );
   const dependencies = fingerprintScenarioDependencies(scenario, study);
   return {
     scenario: ran.lastRun
@@ -943,29 +949,56 @@ export function rerunScenarios(
   summaries: ScenarioRerunSummary[];
   skipped: Array<{ scenarioId: string; reason: string }>;
 } {
-  let nextStudy = study;
   const summaries: ScenarioRerunSummary[] = [];
   const skipped: Array<{ scenarioId: string; reason: string }> = [];
   const wanted = new Set(scenarioIds);
 
+  const scenariosById = new Map<string, TestScenario>();
+  for (const scenario of study.testScenarios || []) {
+    if (!scenariosById.has(scenario.id)) {
+      scenariosById.set(scenario.id, scenario);
+    }
+  }
+  const formsById = new Map<string, CRFForm>();
+  for (const form of study.forms || []) {
+    if (!formsById.has(form.id)) {
+      formsById.set(form.id, form);
+    }
+  }
+  const formFingerprints = new Map<string, string>();
+  const updatedScenarios: TestScenario[] = [];
+  const updatedIds = new Set<string>();
+
   for (const scenarioId of wanted) {
-    const scenario = (study.testScenarios || []).find(
-      (s) => s.id === scenarioId
-    );
+    const scenario = scenariosById.get(scenarioId);
     if (!scenario) {
       skipped.push({ scenarioId, reason: "No saved test with this id." });
       continue;
     }
-    if (!(study.forms || []).some((form) => form.id === scenario.formId)) {
+    const form = formsById.get(scenario.formId);
+    if (!form) {
       skipped.push({
         scenarioId,
         reason: `Form ${scenario.formId} no longer exists.`,
       });
       continue;
     }
-    const { scenario: ran } = runScenarioWithDependencies(scenario, study, now);
-    nextStudy = upsertScenario(nextStudy, ran);
-    const assessment = assessScenarioFreshness(ran, nextStudy);
+
+    let formFingerprint = formFingerprints.get(form.id);
+    if (formFingerprint === undefined) {
+      formFingerprint = fingerprintForm(form);
+      formFingerprints.set(form.id, formFingerprint);
+    }
+
+    const { scenario: ran } = runScenarioWithDependencies(
+      scenario,
+      study,
+      now,
+      formFingerprint
+    );
+    updatedScenarios.push(ran);
+    updatedIds.add(ran.id);
+    const assessment = assessScenarioFreshness(ran, study);
     summaries.push({
       scenarioId,
       name: ran.name,
@@ -975,7 +1008,20 @@ export function rerunScenarios(
     });
   }
 
-  return { study: nextStudy, summaries, skipped };
+  if (updatedScenarios.length === 0) {
+    return { study, summaries, skipped };
+  }
+
+  const nextTestScenarios = (study.testScenarios || []).filter(
+    (candidate) => !updatedIds.has(candidate.id)
+  );
+  nextTestScenarios.push(...updatedScenarios);
+
+  return {
+    study: { ...study, testScenarios: nextTestScenarios },
+    summaries,
+    skipped,
+  };
 }
 
 /**

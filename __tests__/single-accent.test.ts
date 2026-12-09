@@ -43,6 +43,8 @@ const CHROME = [
   "components/ui/TracingBeam.tsx",
   "components/SkipToContent.tsx",
   "components/UnifiedErrorLayout.tsx",
+  "components/ErrorBoundaryCard.tsx",
+  "app/global-error.tsx",
 ];
 
 const OFF_ACCENT =

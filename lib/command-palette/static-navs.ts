@@ -53,6 +53,8 @@ export interface StaticNavEntry {
   status?: string;
   description?: string;
   badge?: string;
+  /** Additional search keywords matched by the command palette filter. */
+  tags?: string[];
   /** Title, badge and status shown instead while dyslexia mode is on. */
   whenDyslexiaModeOn?: {
     title: string;
@@ -140,11 +142,13 @@ export const STATIC_NAVS: readonly StaticNavEntry[] = [
     badge: "Direct Inquiries",
     status: "Contact Form",
     description:
-      "Have a project, a role, or a question in mind? Send me a note or find a time to talk.",
+      "Have a project, a role, or a question in mind? Send me a note, subscribe to Project Notes newsletter updates, or find a time to talk.",
     techStack: ["Next.js 16", "Resend API", "Zod", "Rate Limiting", "Honeypot"],
+    tags: ["newsletter", "project notes", "email", "subscribe", "updates"],
     highlights: [
       "Messages delivered to my inbox",
       "Automated instant confirmation receipt",
+      "Project Notes newsletter & occasional project updates",
       "Spam protection",
     ],
   },
@@ -170,30 +174,6 @@ export const STATIC_NAVS: readonly StaticNavEntry[] = [
       "Zero-dependency custom physics engines",
       "Synthesized 8-bit & retro audio chips",
       "Virtual D-Pad touch controls on mobile",
-    ],
-  },
-  {
-    id: "nav-newsletter",
-    title: "Project Notes Newsletter",
-    subtitle:
-      "Have a project, a role, or a question in mind? Send me a note or find a time to talk.",
-    category: "navigation",
-    url: "/contact",
-    icon: { name: "IconDirections", className: "w-4 h-4 text-accent" },
-    badge: "Newsletter",
-    status: "Bi-Weekly",
-    description:
-      "Have a project, a role, or a question in mind? Send me a note or find a time to talk.",
-    techStack: [
-      "Resend API",
-      "Next.js 16",
-      "TypeScript",
-      "Transactional Email",
-    ],
-    highlights: [
-      "Formal verification & logic AST case studies",
-      "Clinical EDC & CDISC architectural breakdowns",
-      "Occasional project updates",
     ],
   },
   {
@@ -867,33 +847,6 @@ export const STATIC_NAVS: readonly StaticNavEntry[] = [
       "6 collectible site achievements",
       "Interactive meme quotes & sound triggers",
     ],
-  },
-  {
-    id: "nav-offline",
-    title: "Offline Fallback View",
-    subtitle:
-      "Check your connection, retry this page, or explore pages saved for offline use.",
-    category: "navigation",
-    url: "/offline",
-    icon: { name: "IconDirections", className: "w-4 h-4 text-accent" },
-    badge: "Offline Shell",
-    status: "Fallback View",
-    description:
-      "Check your connection, retry this page, or explore pages saved for offline use.",
-    techStack: ["Serwist", "Service Worker", "Cache-First", "React 19"],
-    highlights: [
-      "Precaching core application shell routes",
-      "Cache-first 3D asset caching with procedural fallback",
-      "Bypasses error-tracking telemetry endpoints",
-    ],
-  },
-  {
-    id: "nav-admin",
-    title: "Admin",
-    subtitle: "Navigate to Admin view",
-    category: "navigation",
-    url: "/admin",
-    icon: { name: "IconDirections", className: "w-4 h-4 text-accent" },
   },
   {
     id: "nav-photos",

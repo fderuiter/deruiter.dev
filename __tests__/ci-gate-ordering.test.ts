@@ -282,10 +282,16 @@ describe("CI Gate Ordering", () => {
     it("fails the summary when any shard or the bench did not succeed, or on any WCAG violation", () => {
       const report = jobBlock("heavy-gate-report");
       expect(report).toContain(
-        'if [ "${{ needs.heavy-gate.result }}" != "success" ]; then'
+        "HEAVY_GATE_RESULT: ${{ needs.heavy-gate.result }}"
       );
       expect(report).toContain(
-        'if [ "${{ needs.bench-gate.result }}" != "success" ]; then'
+        "BENCH_GATE_RESULT: ${{ needs.bench-gate.result }}"
+      );
+      expect(report).toContain(
+        'if [ "${HEAVY_GATE_RESULT}" != "success" ]; then'
+      );
+      expect(report).toContain(
+        'if [ "${BENCH_GATE_RESULT}" != "success" ]; then'
       );
       expect(report).toContain('if [ "$ACC_STATUS" != "✅ Pass" ]; then');
     });

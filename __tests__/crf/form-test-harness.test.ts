@@ -10,6 +10,9 @@ import {
   setScopedValue,
   getScopedValue,
   flattenFormFields,
+  buildFieldLookupMap,
+  resolveFieldValue,
+  describeField,
   DEFAULT_TEST_SCOPE,
   type FormTestScope,
   type ConditionalFieldValues,
@@ -523,6 +526,118 @@ describe("[#541] In-builder form test harness", () => {
       expect(report.rules).toHaveLength(0);
       expect(report.summary.fieldsVisible).toBe(0);
       expect(flattenFormFields(bare)).toHaveLength(0);
+    });
+  });
+
+  describe("Indexed field lookup parity", () => {
+    it("matches fieldsList.find in resolveFieldValue and describeField including duplicate id and variableName collisions", () => {
+      const fieldsList: CRFField[] = [
+        field({
+          id: "dup_id",
+          variableName: "FIRST_VAR",
+          nullFlavorValue: "UNK",
+        }),
+        field({
+          id: "dup_id",
+          variableName: "SECOND_VAR",
+          nullFlavorValue: "NA",
+        }),
+        field({
+          id: "f_shared_var_1",
+          variableName: "SHARED_VAR",
+          nullFlavorValue: "NI",
+        }),
+        field({
+          id: "f_shared_var_2",
+          variableName: "SHARED_VAR",
+          nullFlavorValue: "OTH",
+        }),
+        field({
+          id: "f_cross_1",
+          variableName: "CROSS_KEY",
+          nullFlavorValue: "MSK",
+        }),
+        field({
+          id: "CROSS_KEY",
+          variableName: "CROSS_LATER_VAR",
+          nullFlavorValue: "NAV",
+        }),
+      ];
+
+      const fieldLookup = buildFieldLookupMap(fieldsList);
+      const values: ConditionalFieldValues = {
+        FIRST_VAR: "val_first",
+        SECOND_VAR: "val_second",
+        f_shared_var_1: "val_shared_1",
+        f_shared_var_2: "val_shared_2",
+        v1_f_cross_1: "val_cross_scoped",
+        CROSS_LATER_VAR: "val_cross_later",
+      };
+
+      const candidateKeys = [
+        "dup_id",
+        "FIRST_VAR",
+        "SECOND_VAR",
+        "SHARED_VAR",
+        "f_shared_var_1",
+        "f_shared_var_2",
+        "CROSS_KEY",
+        "f_cross_1",
+        "CROSS_LATER_VAR",
+        "unknown_field",
+      ];
+
+      for (const key of candidateKeys) {
+        expect(describeField(key, fieldsList, fieldLookup)).toBe(
+          describeField(key, fieldsList)
+        );
+        expect(
+          resolveFieldValue(
+            key,
+            values,
+            fieldsList,
+            undefined,
+            undefined,
+            fieldLookup
+          )
+        ).toBe(resolveFieldValue(key, values, fieldsList));
+        expect(
+          resolveFieldValue(
+            key,
+            values,
+            fieldsList,
+            "v1",
+            undefined,
+            fieldLookup
+          )
+        ).toBe(resolveFieldValue(key, values, fieldsList, "v1"));
+        expect(
+          resolveFieldValue(
+            key,
+            {},
+            fieldsList,
+            undefined,
+            undefined,
+            fieldLookup
+          )
+        ).toBe(resolveFieldValue(key, {}, fieldsList));
+      }
+
+      // Explicitly assert first-match precedence on the cross-collision key:
+      // `f_cross_1` has variableName "CROSS_KEY" before the later field with id "CROSS_KEY".
+      expect(describeField("CROSS_KEY", fieldsList, fieldLookup)).toBe(
+        "CROSS_KEY"
+      );
+      expect(
+        resolveFieldValue(
+          "CROSS_KEY",
+          {},
+          fieldsList,
+          undefined,
+          undefined,
+          fieldLookup
+        )
+      ).toBe("MSK");
     });
   });
 });

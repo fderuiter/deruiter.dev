@@ -19,16 +19,11 @@ import {
   type OnNodeDrag,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { IconSparkles, IconUpload } from "@tabler/icons-react";
 import {
   canConnect,
   computeMagneticSnap,
-  evaluateProofStatus,
   getCompatibleTargets,
   type AlignmentGuide,
-  type Edge,
-  type FallacyDiagnosis,
-  type TheoremDefinition,
 } from "@/lib/proof";
 import {
   PROOF_NODE_CARD_HEIGHT,
@@ -37,62 +32,26 @@ import {
   type ProofFlowNode,
 } from "./ProofNodeCard";
 import { ProofRuleEdge, type ProofFlowEdge } from "./ProofRuleEdge";
+import {
+  deriveProofNodeViewState,
+  useProofCanvasDerivedState,
+  type ProofDragConnection,
+  type SharedProofSurfaceProps,
+} from "./proofCanvasShared";
+import { ProofAlignmentGuides } from "./ProofAlignmentGuides";
+import { ProofEmptySandboxCard } from "./ProofEmptySandboxCard";
 
 const nodeTypes = { proofNode: ProofNodeCard };
 const edgeTypes = { proofRule: ProofRuleEdge };
 
-interface ProofFlowCanvasProps {
-  activeTheorem: TheoremDefinition;
-  edges: Edge[];
+interface ProofFlowCanvasProps extends SharedProofSurfaceProps {
   nodeOffsets: Record<string, { x: number; y: number }>;
-  selectedNodeIds: string[];
-  inspectedNodeId: string;
   isSnappingEnabled: boolean;
   activeGuides: AlignmentGuide[];
-  dragConnection: {
-    sourceId: string;
-    sourceX: number;
-    sourceY: number;
-    currentX: number;
-    currentY: number;
-    hoveredTargetId: string | null;
-    isValid: boolean;
-    ruleBadge?: string;
-  } | null;
+  dragConnection: ProofDragConnection | null;
   containerWidth: number;
-  currentFallacy?: FallacyDiagnosis | null;
-  hasCommittedFallacyEdge?: boolean;
-  activePopoverNodeId: string | null;
-  onTogglePopover: (nodeId: string) => void;
-  onClosePopover: (nodeId: string, restoreFocus?: boolean) => void;
-  onRegisterPopoverToggle: (
-    nodeId: string,
-    element: HTMLButtonElement | null
-  ) => void;
-  editingNodeId: string | null;
-  editingFormula: string;
-  editingError: string | null;
-  onBeginEdit: (nodeId: string, currentLabel: string) => void;
-  onChangeEditingFormula: (value: string) => void;
-  onSubmitEdit: (e: React.FormEvent, nodeId: string) => void;
-  onCancelEdit: () => void;
-  onUpdateSandboxNode?: (
-    nodeId: string,
-    formula: string
-  ) => { ok: boolean; error?: string };
-  onDeleteSandboxNode?: (nodeId: string) => void;
-  onLoadSandboxStarter?: () => void;
-  onOpenImportExport?: () => void;
-  handleNodeClick: (id: string, addToSelection?: boolean) => void;
-  onConnectNodes?: (
-    sourceId: string,
-    targetId: string,
-    ruleBadge?: string
-  ) => void;
   onRejectConnection?: (sourceId: string, targetId: string) => void;
   onCommitNodeMove?: (nodeId: string, x: number, y: number) => void;
-  handleRollback?: () => void;
-  onInspectFallacy?: () => void;
 }
 
 function ProofFlowCanvasInner({
@@ -207,24 +166,8 @@ function ProofFlowCanvasInner({
     };
   }, [safeFitView, theoremLayoutSignature]);
 
-  const proofStatus = useMemo(
-    () => evaluateProofStatus(edges, activeTheorem),
-    [edges, activeTheorem]
-  );
-
-  const sandboxProvenSet = useMemo(
-    () =>
-      activeTheorem.isSandbox ? new Set(proofStatus.provenNodeIds ?? []) : null,
-    [activeTheorem.isSandbox, proofStatus.provenNodeIds]
-  );
-
-  const compatibleTargets = useMemo(
-    () =>
-      selectedNodeIds.length === 1
-        ? getCompatibleTargets(selectedNodeIds[0], activeTheorem, edges)
-        : [],
-    [selectedNodeIds, activeTheorem, edges]
-  );
+  const { proofStatus, sandboxProvenSet, compatibleTargets } =
+    useProofCanvasDerivedState(activeTheorem, edges, selectedNodeIds);
 
   const flowNodes = useMemo<ProofFlowNode[]>(() => {
     return activeTheorem.nodes.map((node) => {
@@ -233,15 +176,25 @@ function ProofFlowCanvasInner({
         x: node.x + extOffset.x,
         y: node.y + extOffset.y,
       };
-      const isSelected = selectedNodeIds.includes(node.id);
-      const isInspected = inspectedNodeId === node.id;
-      const isGivenPremise = node.type === "premise";
-      const isNodeProven = sandboxProvenSet
-        ? sandboxProvenSet.has(node.id)
-        : isGivenPremise ||
-          (node.id === activeTheorem.intermediateNodeId
-            ? proofStatus.isC_Proven
-            : proofStatus.isE_Proven);
+      const {
+        isSelected,
+        isInspected,
+        isGivenPremise,
+        isNodeProven,
+        compatibleBadgeLabel,
+        isFallacyTargetNode,
+        canEditSandboxNode,
+      } = deriveProofNodeViewState({
+        node,
+        activeTheorem,
+        selectedNodeIds,
+        inspectedNodeId,
+        proofStatus,
+        sandboxProvenSet,
+        compatibleTargets,
+        currentFallacy,
+        canUpdateSandboxNode: Boolean(onUpdateSandboxNode),
+      });
 
       const isDimmed = Boolean(
         dragConnection &&
@@ -250,14 +203,6 @@ function ProofFlowCanvasInner({
         !dragConnection.isValid
       );
       const isHoveredInDrag = dragConnection?.hoveredTargetId === node.id;
-      const compTarget = compatibleTargets.find((t) => t.targetId === node.id);
-      const fallacyTargetId = currentFallacy?.targetId;
-      const isFallacyTargetNode = Boolean(
-        currentFallacy &&
-        (fallacyTargetId
-          ? node.id === fallacyTargetId
-          : node.id === activeTheorem.targetNodeId)
-      );
 
       return {
         id: node.id,
@@ -276,7 +221,7 @@ function ProofFlowCanvasInner({
           isDimmed,
           isHoveredInDrag,
           dragIsValid: Boolean(dragConnection?.isValid),
-          compatibleBadgeLabel: compTarget?.badgeLabel ?? null,
+          compatibleBadgeLabel,
           isFallacyTargetNode,
           currentFallacy: currentFallacy ?? null,
           hasCommittedFallacyEdge,
@@ -285,10 +230,7 @@ function ProofFlowCanvasInner({
           isEditing: editingNodeId === node.id,
           editingFormula: editingNodeId === node.id ? editingFormula : "",
           editingError: editingNodeId === node.id ? editingError : null,
-          canEditSandboxNode: Boolean(
-            (node.type === "premise" || node.type === "conclusion") &&
-            onUpdateSandboxNode
-          ),
+          canEditSandboxNode,
           onNodeClick: handleNodeClick,
           onTogglePopover,
           onClosePopover,
@@ -309,9 +251,8 @@ function ProofFlowCanvasInner({
     flowPositions,
     selectedNodeIds,
     inspectedNodeId,
+    proofStatus,
     sandboxProvenSet,
-    proofStatus.isC_Proven,
-    proofStatus.isE_Proven,
     dragConnection,
     compatibleTargets,
     currentFallacy,
@@ -464,8 +405,6 @@ function ProofFlowCanvasInner({
     [edges, activeTheorem, onConnectNodes, onRejectConnection]
   );
 
-  const maxGuideX = containerWidth || 760;
-
   return (
     <div ref={wrapperRef} className="relative w-full h-full">
       <ReactFlow<ProofFlowNode, ProofFlowEdge>
@@ -515,73 +454,22 @@ function ProofFlowCanvasInner({
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 w-full h-full z-20"
         >
-          {flowGuides.map((guide, idx) => {
-            if (guide.type === "vertical") {
-              return (
-                <line
-                  key={`guide-v-${idx}`}
-                  x1={guide.pos}
-                  y1={Math.max(0, guide.start)}
-                  x2={guide.pos}
-                  y2={Math.min(520, guide.end)}
-                  stroke="#06b6d4"
-                  strokeWidth="1.5"
-                  strokeDasharray="4 3"
-                />
-              );
-            }
-            return (
-              <line
-                key={`guide-h-${idx}`}
-                x1={Math.max(0, guide.start)}
-                y1={guide.pos}
-                x2={Math.min(maxGuideX, guide.end)}
-                y2={guide.pos}
-                stroke="#10b981"
-                strokeWidth="1.5"
-                strokeDasharray="4 3"
-              />
-            );
-          })}
+          <ProofAlignmentGuides
+            guides={flowGuides}
+            containerWidth={containerWidth}
+          />
         </svg>
       )}
 
       {/* Empty Sandbox Helper Card */}
       {activeTheorem.isSandbox && activeTheorem.nodes.length === 0 && (
-        <div className="absolute inset-0 flex items-center justify-center p-4 pointer-events-none z-20">
-          <div className="pointer-events-auto max-w-md w-full rounded-2xl border border-slate-800 bg-slate-950/90 p-5 text-center shadow-2xl space-y-3">
-            <div className="text-sm font-bold text-white">
-              Open Sandbox Proof Canvas
-            </div>
-            <p className="text-xs text-slate-300 leading-relaxed">
-              Enter propositional formulas in the bar above to add premise and
-              goal cards, then select cards and fire tactics from the Rule
-              Palette to spawn derived steps dynamically.
-            </p>
-            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-              {onLoadSandboxStarter && (
-                <button
-                  type="button"
-                  onClick={onLoadSandboxStarter}
-                  className="px-3 py-1.5 pointer-coarse:min-h-11 rounded-lg border border-brand-cyan/50 bg-brand-cyan/15 hover:bg-brand-cyan/25 text-brand-cyan text-xs font-mono font-bold inline-flex items-center gap-1.5 transition cursor-pointer active:scale-[0.98]"
-                >
-                  <IconSparkles className="w-3.5 h-3.5" />
-                  <span>Load Starter Example</span>
-                </button>
-              )}
-              {onOpenImportExport && (
-                <button
-                  type="button"
-                  onClick={onOpenImportExport}
-                  className="px-3 py-1.5 pointer-coarse:min-h-11 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-200 text-xs font-mono font-bold inline-flex items-center gap-1.5 transition cursor-pointer active:scale-[0.98]"
-                >
-                  <IconUpload className="w-3.5 h-3.5 text-brand-cyan" />
-                  <span>Import .proof.json</span>
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
+        <ProofEmptySandboxCard
+          variant="flow"
+          title="Open Sandbox Proof Canvas"
+          description="Enter propositional formulas in the bar above to add premise and goal cards, then select cards and fire tactics from the Rule Palette to spawn derived steps dynamically."
+          onLoadSandboxStarter={onLoadSandboxStarter}
+          onOpenImportExport={onOpenImportExport}
+        />
       )}
     </div>
   );

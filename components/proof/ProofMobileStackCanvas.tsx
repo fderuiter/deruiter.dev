@@ -1,60 +1,19 @@
 "use client";
 
 import React, { useMemo } from "react";
-import {
-  IconArrowDown,
-  IconLink,
-  IconSparkles,
-  IconUpload,
-} from "@tabler/icons-react";
-import {
-  evaluateProofStatus,
-  getCompatibleTargets,
-  type Edge,
-  type FallacyDiagnosis,
-  type ProofNode,
-  type TheoremDefinition,
-} from "@/lib/proof";
+import { IconArrowDown, IconLink, IconSparkles } from "@tabler/icons-react";
+import type { ProofNode, TheoremDefinition } from "@/lib/proof";
 import { TooltipButton } from "@/components/ui/Tooltip";
 import { ProofNodeBody } from "./ProofNodeBody";
+import {
+  deriveProofNodeViewState,
+  useProofCanvasDerivedState,
+  type SharedProofSurfaceProps,
+} from "./proofCanvasShared";
+import { ProofEmptySandboxCard } from "./ProofEmptySandboxCard";
 
-interface ProofMobileStackCanvasProps {
-  activeTheorem: TheoremDefinition;
-  edges: Edge[];
-  selectedNodeIds: string[];
-  inspectedNodeId: string;
-  currentFallacy?: FallacyDiagnosis | null;
-  hasCommittedFallacyEdge?: boolean;
-  activePopoverNodeId: string | null;
-  onTogglePopover: (nodeId: string) => void;
-  onClosePopover: (nodeId: string, restoreFocus?: boolean) => void;
-  onRegisterPopoverToggle: (
-    nodeId: string,
-    element: HTMLButtonElement | null
-  ) => void;
-  editingNodeId: string | null;
-  editingFormula: string;
-  editingError: string | null;
-  onBeginEdit: (nodeId: string, currentLabel: string) => void;
-  onChangeEditingFormula: (value: string) => void;
-  onSubmitEdit: (e: React.FormEvent, nodeId: string) => void;
-  onCancelEdit: () => void;
-  onUpdateSandboxNode?: (
-    nodeId: string,
-    formula: string
-  ) => { ok: boolean; error?: string };
-  onDeleteSandboxNode?: (nodeId: string) => void;
-  onLoadSandboxStarter?: () => void;
-  onOpenImportExport?: () => void;
-  handleNodeClick: (id: string, addToSelection?: boolean) => void;
-  onConnectNodes?: (
-    sourceId: string,
-    targetId: string,
-    ruleBadge?: string
-  ) => void;
+interface ProofMobileStackCanvasProps extends SharedProofSurfaceProps {
   handleAutoStep: () => void;
-  handleRollback?: () => void;
-  onInspectFallacy?: () => void;
 }
 
 type StageGrouping = {
@@ -131,24 +90,8 @@ export function ProofMobileStackCanvas({
   handleRollback,
   onInspectFallacy,
 }: ProofMobileStackCanvasProps) {
-  const proofStatus = useMemo(
-    () => evaluateProofStatus(edges, activeTheorem),
-    [edges, activeTheorem]
-  );
-
-  const sandboxProvenSet = useMemo(
-    () =>
-      activeTheorem.isSandbox ? new Set(proofStatus.provenNodeIds ?? []) : null,
-    [activeTheorem.isSandbox, proofStatus.provenNodeIds]
-  );
-
-  const compatibleTargets = useMemo(
-    () =>
-      selectedNodeIds.length === 1
-        ? getCompatibleTargets(selectedNodeIds[0], activeTheorem, edges)
-        : [],
-    [selectedNodeIds, activeTheorem, edges]
-  );
+  const { proofStatus, sandboxProvenSet, compatibleTargets } =
+    useProofCanvasDerivedState(activeTheorem, edges, selectedNodeIds);
 
   const stages = useMemo(
     () => groupTopologicalStages(activeTheorem),
@@ -218,61 +161,38 @@ export function ProofMobileStackCanvas({
   if (activeTheorem.isSandbox && activeTheorem.nodes.length === 0) {
     return (
       <div className="w-full p-4" data-testid="proof-mobile-topological-stack">
-        <div className="w-full rounded-2xl border border-slate-800 bg-slate-950/90 p-5 text-center shadow-xl space-y-3">
-          <div className="text-sm font-bold text-white">
-            Open Sandbox Proof Stack
-          </div>
-          <p className="text-xs text-slate-300 leading-relaxed">
-            Enter propositional formulas above to add premise and conclusion
-            cards into the vertical topological stack.
-          </p>
-          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-            {onLoadSandboxStarter && (
-              <button
-                type="button"
-                onClick={onLoadSandboxStarter}
-                className="min-h-11 px-3 py-2 rounded-lg border border-brand-cyan/50 bg-brand-cyan/15 hover:bg-brand-cyan/25 text-brand-cyan text-xs font-mono font-bold inline-flex items-center gap-1.5 transition cursor-pointer"
-              >
-                <IconSparkles className="w-4 h-4" />
-                <span>Load Starter Example</span>
-              </button>
-            )}
-            {onOpenImportExport && (
-              <button
-                type="button"
-                onClick={onOpenImportExport}
-                className="min-h-11 px-3 py-2 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-200 text-xs font-mono font-bold inline-flex items-center gap-1.5 transition cursor-pointer"
-              >
-                <IconUpload className="w-4 h-4 text-brand-cyan" />
-                <span>Import .proof.json</span>
-              </button>
-            )}
-          </div>
-        </div>
+        <ProofEmptySandboxCard
+          variant="stack"
+          title="Open Sandbox Proof Stack"
+          description="Enter propositional formulas above to add premise and conclusion cards into the vertical topological stack."
+          onLoadSandboxStarter={onLoadSandboxStarter}
+          onOpenImportExport={onOpenImportExport}
+        />
       </div>
     );
   }
 
   const renderStageCard = (node: ProofNode) => {
-    const isSelected = selectedNodeIds.includes(node.id);
-    const isInspected = inspectedNodeId === node.id;
-    const isGivenPremise = node.type === "premise";
-    const isConclusion = node.type === "conclusion";
-    const isNodeProven = sandboxProvenSet
-      ? sandboxProvenSet.has(node.id)
-      : isGivenPremise ||
-        (node.id === activeTheorem.intermediateNodeId
-          ? proofStatus.isC_Proven
-          : proofStatus.isE_Proven);
-
-    const compTarget = compatibleTargets.find((t) => t.targetId === node.id);
-    const fallacyTargetId = currentFallacy?.targetId;
-    const isFallacyTargetNode = Boolean(
-      currentFallacy &&
-      (fallacyTargetId
-        ? node.id === fallacyTargetId
-        : node.id === activeTheorem.targetNodeId)
-    );
+    const {
+      isSelected,
+      isInspected,
+      isGivenPremise,
+      isConclusion,
+      isNodeProven,
+      compatibleTarget: compTarget,
+      isFallacyTargetNode,
+      canEditSandboxNode,
+    } = deriveProofNodeViewState({
+      node,
+      activeTheorem,
+      selectedNodeIds,
+      inspectedNodeId,
+      proofStatus,
+      sandboxProvenSet,
+      compatibleTargets,
+      currentFallacy,
+      canUpdateSandboxNode: Boolean(onUpdateSandboxNode),
+    });
     const isDrawerOpen = activePopoverNodeId === node.id;
 
     return (
@@ -309,10 +229,7 @@ export function ProofMobileStackCanvas({
           isEditing={editingNodeId === node.id}
           editingFormula={editingNodeId === node.id ? editingFormula : ""}
           editingError={editingNodeId === node.id ? editingError : null}
-          canEditSandboxNode={Boolean(
-            (node.type === "premise" || node.type === "conclusion") &&
-            onUpdateSandboxNode
-          )}
+          canEditSandboxNode={canEditSandboxNode}
           onNodeClick={handleNodeClick}
           onTogglePopover={onTogglePopover}
           onClosePopover={onClosePopover}

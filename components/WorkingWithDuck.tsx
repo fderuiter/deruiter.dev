@@ -23,6 +23,7 @@ import { useCanvasResolution } from "@/hooks/useCanvasResolution";
 import {
   applyCanvasScale,
   useActionInput,
+  useDeviceSettings,
   type ActionInput,
 } from "@/lib/arcade";
 import {
@@ -965,6 +966,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
   } = useDuckSession({ initialState, tutorial });
 
   const { playNote, muted, setMuted } = useAudio();
+  const { music: deviceMusicVolume } = useDeviceSettings();
 
   const [isScrapbookOpen, setIsScrapbookOpen] = useState(false);
   const [isWardrobeOpen, setIsWardrobeOpen] = useState(false);
@@ -1448,8 +1450,16 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
   }, [playSoundCue]);
 
   // Procedural Lo-Fi Background Music Loop
+  const deviceMusicEnabled = deviceMusicVolume > 0;
   useEffect(() => {
-    if (muted || isMusicMuted || uiState.status !== "running") return;
+    if (
+      muted ||
+      isMusicMuted ||
+      !deviceMusicEnabled ||
+      uiState.status !== "running"
+    ) {
+      return;
+    }
 
     const chords = [
       [261.63, 329.63, 392.0, 493.88], // Cmaj7
@@ -1459,20 +1469,27 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
     ];
 
     let chordIdx = 0;
+    const noteTimeouts = new Set<ReturnType<typeof setTimeout>>();
     const interval = setInterval(() => {
       try {
         const chord = chords[chordIdx];
         chord.forEach((freq, i) => {
-          setTimeout(() => {
-            playNote(freq, 0.35);
+          const timeoutId = setTimeout(() => {
+            noteTimeouts.delete(timeoutId);
+            playNote(freq, 0.35, undefined, "music");
           }, i * 40);
+          noteTimeouts.add(timeoutId);
         });
         chordIdx = (chordIdx + 1) % chords.length;
       } catch {}
     }, 2400);
 
-    return () => clearInterval(interval);
-  }, [muted, isMusicMuted, uiState.status, playNote]);
+    return () => {
+      clearInterval(interval);
+      noteTimeouts.forEach((timeoutId) => clearTimeout(timeoutId));
+      noteTimeouts.clear();
+    };
+  }, [muted, isMusicMuted, deviceMusicEnabled, uiState.status, playNote]);
 
   // Main 60 FPS Canvas Game Loop
   //

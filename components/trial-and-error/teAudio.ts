@@ -1,4 +1,5 @@
 import type { SoundEngine } from "@/lib/audio/sound-engine";
+import { clamp } from "@/lib/game-utils";
 import type { TimelineStep } from "@/lib/trial-and-error";
 
 /** Every named sound the cabinet can make. */
@@ -272,6 +273,8 @@ export class TeMusicLoop {
   private nextTime = 0;
   private beat = 0;
   private boss = false;
+  private ducked = false;
+  private musicVolume = 1;
   private output: GainNode | null = null;
   private filter: BiquadFilterNode | null = null;
 
@@ -283,14 +286,17 @@ export class TeMusicLoop {
 
   start(boss = false): void {
     this.boss = boss;
-    if (this.timer || !this.engine.isSoundAllowed()) return;
+    if (this.timer || !this.engine.isSoundAllowed() || this.musicVolume <= 0) {
+      return;
+    }
     const ctx = this.engine.getAudioContext();
     if (!ctx) return;
     this.filter = ctx.createBiquadFilter();
     this.filter.type = "lowpass";
     this.filter.frequency.value = boss ? 1800 : 900;
     this.output = ctx.createGain();
-    this.output.gain.value = 0.06 * this.engine.getVolume();
+    this.output.gain.value =
+      (this.ducked ? 0.02 : 0.06) * this.engine.getVolume() * this.musicVolume;
     this.filter.connect(this.output);
     this.output.connect(ctx.destination);
     this.nextTime = ctx.currentTime + 0.05;
@@ -298,11 +304,28 @@ export class TeMusicLoop {
     this.timer = setInterval(() => this.schedule(ctx), TICK_MS);
   }
 
-  /** Lowers the loop under score resolution; restores it afterwards. */
-  duck(on: boolean): void {
+  /** Scales the loop output gain live (0 to 1) with click-free ramping. */
+  setMusicVolume(v: number): void {
+    const clamped = Number.isNaN(v) ? 1 : clamp(v, 0, 1);
+    this.musicVolume = clamped;
+    if (clamped <= 0) {
+      this.stop();
+      return;
+    }
     const ctx = this.output?.context;
     if (!ctx || !this.output) return;
-    const target = (on ? 0.02 : 0.06) * this.engine.getVolume();
+    const target =
+      (this.ducked ? 0.02 : 0.06) * this.engine.getVolume() * this.musicVolume;
+    this.output.gain.setTargetAtTime(target, ctx.currentTime, 0.08);
+  }
+
+  /** Lowers the loop under score resolution; restores it afterwards. */
+  duck(on: boolean): void {
+    this.ducked = on;
+    const ctx = this.output?.context;
+    if (!ctx || !this.output) return;
+    const target =
+      (on ? 0.02 : 0.06) * this.engine.getVolume() * this.musicVolume;
     this.output.gain.setTargetAtTime(target, ctx.currentTime, 0.08);
   }
 
@@ -320,7 +343,11 @@ export class TeMusicLoop {
   }
 
   private schedule(ctx: AudioContext): void {
-    if (!this.engine.isSoundAllowed() || !this.filter) {
+    if (
+      !this.engine.isSoundAllowed() ||
+      this.musicVolume <= 0 ||
+      !this.filter
+    ) {
       this.stop();
       return;
     }

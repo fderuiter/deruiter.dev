@@ -409,11 +409,12 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
     try {
       const engine = getSoundEngine();
       if (!engine.isSoundAllowed()) return;
+      const masterVol = engine.getVolume() * engine.getChannelVolume("sfx");
+      if (masterVol <= 0) return;
       const ctx = engine.getAudioContext();
       if (!ctx) return;
 
       const now = ctx.currentTime;
-      const masterVol = engine.getVolume();
       const osc = engine.trackSource(ctx.createOscillator());
       const gain = ctx.createGain();
       const lfo = engine.trackSource(ctx.createOscillator());

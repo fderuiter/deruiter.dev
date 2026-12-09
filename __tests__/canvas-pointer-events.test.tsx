@@ -134,6 +134,12 @@ vi.mock("@/hooks/useTelemetry", () => ({
 import { LaserLoon } from "@/components/LaserLoon";
 import { WorkingWithDuck } from "@/components/WorkingWithDuck";
 import { ClinicalTrialChaos } from "@/components/ClinicalTrialChaos";
+import { CabinetSetupContext } from "@/components/arcade/CabinetSetupContext";
+import { getSavedSetupConfig } from "@/components/arcade/PreGameSetupWizard";
+import {
+  createInitialDuckGameState,
+  type WorkingWithDuckState,
+} from "@/lib/working-with-duck-engine";
 
 describe("Canvas Pointer Events Migration & Cancellation Suite", () => {
   let container: HTMLDivElement;
@@ -321,6 +327,384 @@ describe("Canvas Pointer Events Migration & Cancellation Suite", () => {
           })
         );
       });
+    });
+
+    it("deduplicates paired pointerdown and mousedown on Sprint 1 start in cabinet mode", async () => {
+      const now = 10_000;
+      const dateSpy = vi.spyOn(Date, "now").mockImplementation(() => now);
+      try {
+        await act(async () => {
+          root.render(
+            <CabinetSetupContext.Provider
+              value={{
+                config: getSavedSetupConfig("working-with-duck"),
+                runRevision: 0,
+                isSetupOpen: false,
+                skipTitleScreen: true,
+              }}
+            >
+              <WorkingWithDuck />
+            </CabinetSetupContext.Provider>
+          );
+        });
+
+        const canvas = container.querySelector("canvas");
+        expect(canvas).not.toBeNull();
+        if (!canvas) return;
+
+        const launchButton = () =>
+          Array.from(container.querySelectorAll("button")).find((b) =>
+            b.textContent?.startsWith("Launch Sprint")
+          );
+        const scoreText = () =>
+          container.querySelector('[data-testid="duck-hud-score-value"]')
+            ?.textContent;
+
+        expect(launchButton()?.disabled).toBe(false);
+        expect(scoreText()).toBe("0");
+
+        // Click over DESK_BOUNDS (x=80..250, y=150..310).
+        // With 768x420 rect -> 800x500 canvas, client (160, 190) maps to ~(167, 226).
+        await act(async () => {
+          canvas.dispatchEvent(
+            new PointerEvent("pointerdown", {
+              bubbles: true,
+              cancelable: true,
+              pointerId: 7,
+              pointerType: "mouse",
+              clientX: 160,
+              clientY: 190,
+            })
+          );
+          canvas.dispatchEvent(
+            new MouseEvent("mousedown", {
+              bubbles: true,
+              cancelable: true,
+              clientX: 160,
+              clientY: 190,
+            })
+          );
+        });
+
+        // Sprint 1 started, and the paired mousedown did not trigger an immediate desk code burst.
+        expect(launchButton()?.disabled).toBe(true);
+        expect(scoreText()).toBe("0");
+      } finally {
+        dateSpy.mockRestore();
+      }
+    });
+
+    it("refreshes pointer timestamp on pointermove past 100ms so paired mousemove is ignored", async () => {
+      let now = 10_000;
+      const dateSpy = vi.spyOn(Date, "now").mockImplementation(() => now);
+      const rafSpy = vi
+        .spyOn(window, "requestAnimationFrame")
+        .mockImplementation(() => 1);
+      try {
+        const base = createInitialDuckGameState(1);
+        const puddleState: WorkingWithDuckState = {
+          ...base,
+          status: "running",
+          totalScore: 0,
+          indoorPuddles: [
+            {
+              id: 1,
+              x: 400,
+              y: 250,
+              radius: 30,
+              mopProgress: 50,
+            },
+          ],
+        };
+
+        await act(async () => {
+          root.render(<WorkingWithDuck initialState={puddleState} />);
+        });
+
+        const canvas = container.querySelector("canvas");
+        expect(canvas).not.toBeNull();
+        if (!canvas) return;
+
+        const scoreValue = () =>
+          Number(
+            container.querySelector('[data-testid="duck-hud-score-value"]')
+              ?.textContent ?? "0"
+          );
+
+        // Start a pointer interaction away from the puddle.
+        await act(async () => {
+          canvas.dispatchEvent(
+            new PointerEvent("pointerdown", {
+              bubbles: true,
+              cancelable: true,
+              pointerId: 8,
+              pointerType: "mouse",
+              clientX: 10,
+              clientY: 10,
+            })
+          );
+        });
+
+        const scoreBeforeMove = scoreValue();
+
+        // Advance past the 100ms window from pointerdown, then fire paired pointermove + mousemove over the puddle.
+        // Client (384, 210) maps to game (400, 250).
+        // Each mop adds 35 progress (50 -> 85 on first call, 85 -> 120/+50 pts on second call).
+        now += 150;
+        await act(async () => {
+          canvas.dispatchEvent(
+            new PointerEvent("pointermove", {
+              bubbles: true,
+              cancelable: true,
+              pointerId: 8,
+              pointerType: "mouse",
+              clientX: 384,
+              clientY: 210,
+            })
+          );
+          canvas.dispatchEvent(
+            new MouseEvent("mousemove", {
+              bubbles: true,
+              cancelable: true,
+              clientX: 384,
+              clientY: 210,
+            })
+          );
+        });
+
+        // Only pointermove mopped (50 -> 85); paired mousemove was suppressed so score did not gain +50.
+        expect(scoreValue()).toBe(scoreBeforeMove);
+
+        // Past 100ms with no pointer event, an isolated mousemove fallback completes the mop (+50 pts).
+        now += 150;
+        await act(async () => {
+          canvas.dispatchEvent(
+            new MouseEvent("mousemove", {
+              bubbles: true,
+              cancelable: true,
+              clientX: 384,
+              clientY: 210,
+            })
+          );
+        });
+
+        expect(scoreValue()).toBe(scoreBeforeMove + 50);
+      } finally {
+        rafSpy.mockRestore();
+        dateSpy.mockRestore();
+      }
+    });
+
+    it("refreshes pointer timestamp on pointerup past 100ms so paired mouseup and trailing mouse events are ignored", async () => {
+      let now = 10_000;
+      const dateSpy = vi.spyOn(Date, "now").mockImplementation(() => now);
+      const rafSpy = vi
+        .spyOn(window, "requestAnimationFrame")
+        .mockImplementation(() => 1);
+      try {
+        const base = createInitialDuckGameState(1);
+        const runningState: WorkingWithDuckState = {
+          ...base,
+          status: "running",
+          totalScore: 0,
+        };
+
+        await act(async () => {
+          root.render(<WorkingWithDuck initialState={runningState} />);
+        });
+
+        const canvas = container.querySelector("canvas");
+        expect(canvas).not.toBeNull();
+        if (!canvas) return;
+
+        const scoreValue = () =>
+          Number(
+            container.querySelector('[data-testid="duck-hud-score-value"]')
+              ?.textContent ?? "0"
+          );
+
+        // Start a drag on Duck (at initial position ~400, 260 -> client ~(384, 218)).
+        await act(async () => {
+          canvas.dispatchEvent(
+            new PointerEvent("pointerdown", {
+              bubbles: true,
+              cancelable: true,
+              pointerId: 9,
+              pointerType: "mouse",
+              clientX: 384,
+              clientY: 218,
+            })
+          );
+        });
+
+        // Hold longer than 100ms, then release with paired pointerup + mouseup.
+        now += 200;
+        await act(async () => {
+          canvas.dispatchEvent(
+            new PointerEvent("pointerup", {
+              bubbles: true,
+              cancelable: true,
+              pointerId: 9,
+              pointerType: "mouse",
+              clientX: 384,
+              clientY: 218,
+            })
+          );
+          canvas.dispatchEvent(
+            new MouseEvent("mouseup", {
+              bubbles: true,
+              cancelable: true,
+              clientX: 384,
+              clientY: 218,
+            })
+          );
+        });
+
+        expect(mockReleasePointerCapture).toHaveBeenCalledWith(9);
+        const scoreAfterRelease = scoreValue();
+
+        // A mouse event 50ms after pointerup (250ms after pointerdown) is still suppressed
+        // because pointerup refreshed lastPointerTimeRef.
+        now += 50;
+        await act(async () => {
+          canvas.dispatchEvent(
+            new MouseEvent("mousedown", {
+              bubbles: true,
+              cancelable: true,
+              clientX: 160,
+              clientY: 190,
+            })
+          );
+        });
+
+        expect(scoreValue()).toBe(scoreAfterRelease);
+      } finally {
+        rafSpy.mockRestore();
+        dateSpy.mockRestore();
+      }
+    });
+
+    it("suppresses touch compatibility mouse events for 800ms and allows isolated MouseEvent fallback", async () => {
+      let now = 10_000;
+      const dateSpy = vi.spyOn(Date, "now").mockImplementation(() => now);
+      const rafSpy = vi
+        .spyOn(window, "requestAnimationFrame")
+        .mockImplementation(() => 1);
+      try {
+        const base = createInitialDuckGameState(1);
+        const runningState: WorkingWithDuckState = {
+          ...base,
+          status: "running",
+          totalScore: 0,
+        };
+
+        await act(async () => {
+          root.render(<WorkingWithDuck initialState={runningState} />);
+        });
+
+        const canvas = container.querySelector("canvas");
+        expect(canvas).not.toBeNull();
+        if (!canvas) return;
+
+        const scoreValue = () =>
+          Number(
+            container.querySelector('[data-testid="duck-hud-score-value"]')
+              ?.textContent ?? "0"
+          );
+
+        // Touch tap away from the desk.
+        await act(async () => {
+          canvas.dispatchEvent(
+            new PointerEvent("pointerdown", {
+              bubbles: true,
+              cancelable: true,
+              pointerId: 12,
+              pointerType: "touch",
+              clientX: 10,
+              clientY: 10,
+            })
+          );
+          canvas.dispatchEvent(
+            new PointerEvent("pointerup", {
+              bubbles: true,
+              cancelable: true,
+              pointerId: 12,
+              pointerType: "touch",
+              clientX: 10,
+              clientY: 10,
+            })
+          );
+        });
+
+        const scoreAfterTap = scoreValue();
+
+        // 300ms later (past 100ms, within 800ms touch compat window): mousedown on desk is ignored.
+        now += 300;
+        await act(async () => {
+          canvas.dispatchEvent(
+            new MouseEvent("mousedown", {
+              bubbles: true,
+              cancelable: true,
+              clientX: 160,
+              clientY: 190,
+            })
+          );
+        });
+        expect(scoreValue()).toBe(scoreAfterTap);
+
+        // Past 800ms: isolated MouseEvent fallback works normally.
+        now += 600;
+        await act(async () => {
+          canvas.dispatchEvent(
+            new MouseEvent("mousedown", {
+              bubbles: true,
+              cancelable: true,
+              clientX: 160,
+              clientY: 190,
+            })
+          );
+        });
+        expect(scoreValue()).toBeGreaterThan(scoreAfterTap);
+      } finally {
+        rafSpy.mockRestore();
+        dateSpy.mockRestore();
+      }
+    });
+
+    it("supports isolated MouseEvent fallback when no PointerEvents have fired", async () => {
+      const base = createInitialDuckGameState(1);
+      const runningState: WorkingWithDuckState = {
+        ...base,
+        status: "running",
+        totalScore: 0,
+      };
+
+      await act(async () => {
+        root.render(<WorkingWithDuck initialState={runningState} />);
+      });
+
+      const canvas = container.querySelector("canvas");
+      expect(canvas).not.toBeNull();
+      if (!canvas) return;
+
+      const scoreText = () =>
+        container.querySelector('[data-testid="duck-hud-score-value"]')
+          ?.textContent;
+
+      expect(scoreText()).toBe("0");
+
+      await act(async () => {
+        canvas.dispatchEvent(
+          new MouseEvent("mousedown", {
+            bubbles: true,
+            cancelable: true,
+            clientX: 160,
+            clientY: 190,
+          })
+        );
+      });
+
+      expect(Number(scoreText())).toBeGreaterThan(0);
     });
   });
 

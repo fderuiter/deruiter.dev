@@ -2022,9 +2022,20 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
     }
   }, [uiState, announce]);
 
-  // Canvas Mouse Interactions
-  const handleCanvasMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const { x, y } = toGameCoordinates(e.clientX, e.clientY);
+  const lastPointerTimeRef = useRef(0);
+  const lastTouchPointerTimeRef = useRef(0);
+
+  const isRecentPointerEvent = () => {
+    const now = Date.now();
+    return (
+      now - lastPointerTimeRef.current < 100 ||
+      now - lastTouchPointerTimeRef.current < 800
+    );
+  };
+
+  // Unguarded Canvas Interactions (shared by pointer, mouse fallback, and touch fallback)
+  const processCanvasDown = (clientX: number, clientY: number) => {
+    const { x, y } = toGameCoordinates(clientX, clientY);
 
     const state = gameStateRef.current;
 
@@ -2185,8 +2196,8 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
       signalTutorial(WORKING_WITH_DUCK_TUTORIAL_SIGNALS.toy);
   };
 
-  const handleCanvasMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const { x, y } = toGameCoordinates(e.clientX, e.clientY);
+  const processCanvasMove = (clientX: number, clientY: number) => {
+    const { x, y } = toGameCoordinates(clientX, clientY);
 
     const state = gameStateRef.current;
 
@@ -2246,7 +2257,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
     }
   };
 
-  const handleCanvasMouseUp = () => {
+  const processCanvasUp = () => {
     const state = gameStateRef.current;
 
     if (
@@ -2267,35 +2278,51 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
     }
   };
 
-  const lastPointerTimeRef = useRef(0);
+  // Canvas Mouse Interactions (fallback when PointerEvents did not already handle the event)
+  const handleCanvasMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (isRecentPointerEvent()) return;
+    processCanvasDown(e.clientX, e.clientY);
+  };
+
+  const handleCanvasMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (isRecentPointerEvent()) return;
+    processCanvasMove(e.clientX, e.clientY);
+  };
+
+  const handleCanvasMouseUp = () => {
+    if (isRecentPointerEvent()) return;
+    processCanvasUp();
+  };
 
   const handleCanvasPointerDown = (
     e: React.PointerEvent<HTMLCanvasElement>
   ) => {
-    lastPointerTimeRef.current = Date.now();
+    const now = Date.now();
+    lastPointerTimeRef.current = now;
+    if (e.pointerType === "touch") {
+      lastTouchPointerTimeRef.current = now;
+    }
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
       // Ignored for environments without pointer capture mock
     }
-    const fakeMouseEvent = {
-      clientX: e.clientX,
-      clientY: e.clientY,
-    } as React.MouseEvent<HTMLCanvasElement>;
-    handleCanvasMouseDown(fakeMouseEvent);
+    processCanvasDown(e.clientX, e.clientY);
   };
 
   const handleCanvasPointerMove = (
     e: React.PointerEvent<HTMLCanvasElement>
   ) => {
-    const fakeMouseEvent = {
-      clientX: e.clientX,
-      clientY: e.clientY,
-    } as React.MouseEvent<HTMLCanvasElement>;
-    handleCanvasMouseMove(fakeMouseEvent);
+    lastPointerTimeRef.current = Date.now();
+    processCanvasMove(e.clientX, e.clientY);
   };
 
   const handleCanvasPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const now = Date.now();
+    lastPointerTimeRef.current = now;
+    if (e.pointerType === "touch") {
+      lastTouchPointerTimeRef.current = now;
+    }
     if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
       try {
         e.currentTarget.releasePointerCapture(e.pointerId);
@@ -2303,12 +2330,13 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
         // Ignored
       }
     }
-    handleCanvasMouseUp();
+    processCanvasUp();
   };
 
   const handleCanvasPointerCancel = (
     e: React.PointerEvent<HTMLCanvasElement>
   ) => {
+    lastPointerTimeRef.current = Date.now();
     if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
       try {
         e.currentTarget.releasePointerCapture(e.pointerId);
@@ -2339,10 +2367,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
     if (Date.now() - lastPointerTimeRef.current < 100) return;
     if (e.touches.length > 0) {
       const touch = e.touches[0];
-      handleCanvasMouseDown({
-        clientX: touch.clientX,
-        clientY: touch.clientY,
-      } as unknown as React.MouseEvent<HTMLCanvasElement>);
+      processCanvasDown(touch.clientX, touch.clientY);
     }
   };
 
@@ -2350,16 +2375,13 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
     if (Date.now() - lastPointerTimeRef.current < 100) return;
     if (e.touches.length > 0) {
       const touch = e.touches[0];
-      handleCanvasMouseMove({
-        clientX: touch.clientX,
-        clientY: touch.clientY,
-      } as unknown as React.MouseEvent<HTMLCanvasElement>);
+      processCanvasMove(touch.clientX, touch.clientY);
     }
   };
 
   const handleTouchEnd = () => {
     if (Date.now() - lastPointerTimeRef.current < 100) return;
-    handleCanvasMouseUp();
+    processCanvasUp();
   };
 
   const handleTouchCancel = () => {

@@ -7,7 +7,6 @@ import React, {
   useState,
   useSyncExternalStore,
 } from "react";
-import { motion, AnimatePresence } from "framer-motion";
 import { clamp } from "@/lib/utils";
 
 const noopSubscribe = () => () => {};
@@ -152,21 +151,16 @@ export const Tooltip = ({
           {text}
         </div>
       ) : (
-        <AnimatePresence>
-          {show && (
-            <motion.div
-              id={tooltipId}
-              role="tooltip"
-              initial={{ opacity: 0, y: 5 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 5 }}
-              onMouseEnter={cancelHide}
-              className={`absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-50 ${TIP_CLASSES}`}
-            >
-              {text}
-            </motion.div>
-          )}
-        </AnimatePresence>
+        show && (
+          <div
+            id={tooltipId}
+            role="tooltip"
+            onMouseEnter={cancelHide}
+            className={`absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-50 motion-safe:animate-tooltip-enter ${TIP_CLASSES}`}
+          >
+            {text}
+          </div>
+        )
       )}
     </span>
   );

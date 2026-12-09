@@ -2,7 +2,6 @@
 
 import React, { useRef } from "react";
 import { IntentLink } from "@/components/ui/IntentLink";
-import { AnimatePresence, motion } from "framer-motion";
 import { IconChevronDown } from "@tabler/icons-react";
 import { cn } from "@/lib/utils";
 import { clamp } from "@/lib/game-utils";
@@ -178,64 +177,58 @@ export const DesktopNavMenu: React.FC<DesktopNavMenuProps> = ({
         />
       </button>
 
-      <AnimatePresence>
-        {isOpen && (
-          <motion.div
-            key={panelId}
-            ref={panelRef}
-            id={panelId}
-            role="group"
-            aria-label={`${group.label} menu`}
-            onKeyDown={onPanelKeyDown}
-            initial={{ opacity: 0, y: 8, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 6, scale: 0.98 }}
-            transition={{ duration: 0.15 }}
-            className="absolute left-0 z-50 mt-3 flex max-h-[calc(100dvh-6rem)] w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] flex-col gap-1 overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950 p-2.5 shadow-[0_20px_50px_rgba(0,0,0,0.9)] sm:w-80"
-          >
-            {group.sections.map((section) => {
-              const items = filterNavItems(section.items, persona);
-              if (items.length === 0) return null;
-              return (
-                <div
-                  key={section.id}
-                  role="group"
-                  aria-label={section.label}
-                  className="flex min-w-0 flex-col gap-1"
-                >
-                  {section.label ? (
-                    <span className="mb-1 mt-1 truncate border-b border-zinc-800/80 px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-widest text-zinc-400">
-                      {section.label}
-                    </span>
-                  ) : null}
-                  {items.map((item) => (
-                    <MenuLink
-                      key={item.id}
-                      item={item}
-                      pathname={pathname}
-                      onNavigate={onNavigate}
-                      onLinkHover={onLinkHover}
-                    />
-                  ))}
-                </div>
-              );
-            })}
-            {group.overviewLabel ? (
-              <IntentLink
-                href={group.href}
-                data-nav-menu-item=""
-                aria-current={pathname === group.href ? "page" : undefined}
-                onClick={(e) => onNavigate(e, group.href)}
-                onMouseEnter={onLinkHover}
-                className="mt-1 flex min-w-0 items-center justify-between gap-3 rounded-xl border-t border-zinc-800/80 px-3 py-2.5 font-mono text-xs font-bold text-accent transition-colors hover:bg-zinc-900/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      {isOpen && (
+        <div
+          key={panelId}
+          ref={panelRef}
+          id={panelId}
+          role="group"
+          aria-label={`${group.label} menu`}
+          onKeyDown={onPanelKeyDown}
+          className="absolute left-0 z-50 mt-3 flex max-h-[calc(100dvh-6rem)] w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] flex-col gap-1 overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950 p-2.5 shadow-[0_20px_50px_rgba(0,0,0,0.9)] motion-safe:animate-nav-menu-enter sm:w-80"
+        >
+          {group.sections.map((section) => {
+            const items = filterNavItems(section.items, persona);
+            if (items.length === 0) return null;
+            return (
+              <div
+                key={section.id}
+                role="group"
+                aria-label={section.label}
+                className="flex min-w-0 flex-col gap-1"
               >
-                <span className="truncate">{group.overviewLabel}</span>
-                <span aria-hidden="true">→</span>
-              </IntentLink>
-            ) : null}
-          </motion.div>
-        )}
-      </AnimatePresence>
+                {section.label ? (
+                  <span className="mb-1 mt-1 truncate border-b border-zinc-800/80 px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-widest text-zinc-400">
+                    {section.label}
+                  </span>
+                ) : null}
+                {items.map((item) => (
+                  <MenuLink
+                    key={item.id}
+                    item={item}
+                    pathname={pathname}
+                    onNavigate={onNavigate}
+                    onLinkHover={onLinkHover}
+                  />
+                ))}
+              </div>
+            );
+          })}
+          {group.overviewLabel ? (
+            <IntentLink
+              href={group.href}
+              data-nav-menu-item=""
+              aria-current={pathname === group.href ? "page" : undefined}
+              onClick={(e) => onNavigate(e, group.href)}
+              onMouseEnter={onLinkHover}
+              className="mt-1 flex min-w-0 items-center justify-between gap-3 rounded-xl border-t border-zinc-800/80 px-3 py-2.5 font-mono text-xs font-bold text-accent transition-colors hover:bg-zinc-900/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <span className="truncate">{group.overviewLabel}</span>
+              <span aria-hidden="true">→</span>
+            </IntentLink>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 };

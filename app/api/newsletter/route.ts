@@ -19,12 +19,6 @@ import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
 
-/**
- * Minimum duration in milliseconds required between form mount and submission.
- * Human users take > 2000ms to complete fields; bots submit instantaneously.
- */
-const MIN_SUBMISSION_DURATION_MS = 2000;
-
 export const POST = createApiHandler(
   async (req: NextRequest, { data }) => {
     try {
@@ -62,22 +56,7 @@ export const POST = createApiHandler(
         );
       }
 
-      // 3. Timestamp Elapsed Verification (Duration Gate)
-      if (data._clientTimestamp && typeof data._clientTimestamp === "number") {
-        const elapsed = Date.now() - data._clientTimestamp;
-        if (elapsed < MIN_SUBMISSION_DURATION_MS) {
-          return NextResponse.json(
-            {
-              success: true,
-              message: "Check your inbox to confirm your subscription.",
-              simulated: true,
-            },
-            { status: 201 }
-          );
-        }
-      }
-
-      // 4. Record the signup as PENDING and send the double opt-in link.
+      // 3. Record the signup as PENDING and send the double opt-in link.
       // The response is identical whether or not the address was already
       // subscribed, so the form cannot be used to probe the list.
       const result = await new SubscribeNewsletterHandler().execute({

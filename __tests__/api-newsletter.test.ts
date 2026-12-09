@@ -93,20 +93,50 @@ describe("API: /api/newsletter Route Handler", () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it("should silently absorb submissions that arrive under 2000ms duration threshold", async () => {
-    const spy = vi.spyOn(SubscribeNewsletterHandler.prototype, "execute");
+  it("should dispatch real handler for fast autofill submissions arriving under 2000ms", async () => {
+    const spy = vi
+      .spyOn(SubscribeNewsletterHandler.prototype, "execute")
+      .mockResolvedValueOnce(
+        createSuccess({
+          confirmationSent: true,
+          simulated: false,
+        })
+      );
 
     const req = createRequest({
-      email: "fastbot@spammer.com",
-      _clientTimestamp: Date.now() - 200, // < 2000ms
+      email: "fast.autofill@example.com",
+      _clientTimestamp: Date.now() - 200,
     });
 
     const res = await POST(req);
     expect(res.status).toBe(201);
     const data = await res.json();
     expect(data.success).toBe(true);
-    expect(data.simulated).toBe(true);
-    expect(spy).not.toHaveBeenCalled();
+    expect(data.simulated).toBe(false);
+    expect(spy).toHaveBeenCalledWith({ email: "fast.autofill@example.com" });
+  });
+
+  it("should dispatch real handler when client clock is skewed into the future", async () => {
+    const spy = vi
+      .spyOn(SubscribeNewsletterHandler.prototype, "execute")
+      .mockResolvedValueOnce(
+        createSuccess({
+          confirmationSent: true,
+          simulated: false,
+        })
+      );
+
+    const req = createRequest({
+      email: "clock.skew@example.com",
+      _clientTimestamp: Date.now() + 5 * 60 * 1000,
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(201);
+    const data = await res.json();
+    expect(data.success).toBe(true);
+    expect(data.simulated).toBe(false);
+    expect(spy).toHaveBeenCalledWith({ email: "clock.skew@example.com" });
   });
 
   it("should process valid subscription and return 201 with success message", async () => {

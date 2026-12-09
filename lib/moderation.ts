@@ -116,11 +116,60 @@ export function validateConstructiveContent(input: string): ModerationResult {
   return { isValid: true };
 }
 
+interface SubmissionAttemptEntry {
+  timestamps: number[];
+  expiresAt: number;
+}
+
+/**
+ * Maximum number of distinct connection-hash buckets retained in memory.
+ */
+export const MAX_SUBMISSION_ATTEMPT_KEYS = 10_000;
+
+/**
+ * Minimum interval between periodic sweeps of expired rate-limit entries.
+ */
+const SUBMISSION_ATTEMPT_PRUNE_INTERVAL_MS = 60_000;
+
 /**
  * Submission attempt tracking store (indexed purely by anonymous connection hash).
- * Stores timestamps only — zero PII recorded or stored.
+ * Stores timestamps and expiration metadata only — zero PII recorded or stored.
  */
-const submissionAttempts = new Map<string, number[]>();
+const submissionAttempts = new Map<string, SubmissionAttemptEntry>();
+let lastPrunedAt = 0;
+
+function pruneExpiredSubmissionAttempts(now: number): void {
+  for (const [key, entry] of submissionAttempts) {
+    if (entry.expiresAt <= now || entry.timestamps.length === 0) {
+      submissionAttempts.delete(key);
+    }
+  }
+  lastPrunedAt = now;
+}
+
+function storeSubmissionAttemptEntry(
+  connectionHash: string,
+  entry: SubmissionAttemptEntry,
+  now: number
+): void {
+  if (submissionAttempts.has(connectionHash)) {
+    // Refresh insertion order so active keys are not evicted ahead of idle keys.
+    submissionAttempts.delete(connectionHash);
+    submissionAttempts.set(connectionHash, entry);
+    return;
+  }
+
+  if (submissionAttempts.size >= MAX_SUBMISSION_ATTEMPT_KEYS) {
+    pruneExpiredSubmissionAttempts(now);
+    while (submissionAttempts.size >= MAX_SUBMISSION_ATTEMPT_KEYS) {
+      const oldestKey = submissionAttempts.keys().next().value;
+      if (oldestKey === undefined) break;
+      submissionAttempts.delete(oldestKey);
+    }
+  }
+
+  submissionAttempts.set(connectionHash, entry);
+}
 
 /**
  * Enforces anonymous rate limiting on content submission attempts using request hashes.
@@ -135,18 +184,46 @@ export function checkSubmissionAttemptRateLimit(
   }
 
   const now = Date.now();
-  const cutoff = now - windowMs;
+  if (
+    now - lastPrunedAt >= SUBMISSION_ATTEMPT_PRUNE_INTERVAL_MS ||
+    now < lastPrunedAt
+  ) {
+    pruneExpiredSubmissionAttempts(now);
+  }
 
-  const attempts = submissionAttempts.get(connectionHash) || [];
+  const cutoff = now - windowMs;
+  const existing = submissionAttempts.get(connectionHash);
+  const attempts = existing?.timestamps || [];
   const validAttempts = attempts.filter((ts) => ts > cutoff);
+  const retainedExpiry =
+    existing && existing.expiresAt > now ? existing.expiresAt : 0;
 
   if (validAttempts.length >= maxAttempts) {
-    submissionAttempts.set(connectionHash, validAttempts);
+    if (validAttempts.length === 0) {
+      submissionAttempts.delete(connectionHash);
+    } else {
+      const latestTimestamp = validAttempts[validAttempts.length - 1] ?? now;
+      storeSubmissionAttemptEntry(
+        connectionHash,
+        {
+          timestamps: validAttempts,
+          expiresAt: Math.max(retainedExpiry, latestTimestamp + windowMs),
+        },
+        now
+      );
+    }
     return { isRateLimited: true, remaining: 0 };
   }
 
   validAttempts.push(now);
-  submissionAttempts.set(connectionHash, validAttempts);
+  storeSubmissionAttemptEntry(
+    connectionHash,
+    {
+      timestamps: validAttempts,
+      expiresAt: Math.max(retainedExpiry, now + windowMs),
+    },
+    now
+  );
 
   return {
     isRateLimited: false,
@@ -169,8 +246,16 @@ export function checkRequestSubmissionRateLimit(
 }
 
 /**
- * Resets submission attempt history for a connection hash (used in unit tests).
+ * Returns the current number of tracked buckets in the in-memory rate-limit store.
+ */
+export function getSubmissionAttemptStoreSize(): number {
+  return submissionAttempts.size;
+}
+
+/**
+ * Resets submission attempt history for all connection hashes (used in unit tests).
  */
 export function resetSubmissionAttemptRateLimit(): void {
   submissionAttempts.clear();
+  lastPrunedAt = 0;
 }

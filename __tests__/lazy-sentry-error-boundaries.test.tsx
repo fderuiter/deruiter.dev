@@ -2,7 +2,13 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import React from "react";
-import { render, screen, cleanup, waitFor } from "@testing-library/react";
+import {
+  render,
+  screen,
+  cleanup,
+  waitFor,
+  fireEvent,
+} from "@testing-library/react";
 
 // Configure React 19 act environment
 (
@@ -56,6 +62,7 @@ vi.mock("@sentry/nextjs", async (importOriginal) => {
 import ErrorBoundaryApp from "../app/error";
 import GlobalErrorApp from "../app/global-error";
 import CaseStudyErrorApp from "../app/case-studies/[slug]/error";
+import BlogPostErrorApp from "../app/blog/[slug]/error";
 import {
   isDummyOrMissingDsn,
   initClientSentry,
@@ -169,9 +176,21 @@ describe("Lazy Sentry Loading in Error Boundaries & Conditional Initialization",
 
       render(<ErrorBoundaryApp error={sampleError} reset={resetFn} />);
 
-      // Fallback UI must render immediately
+      // Fallback UI must render immediately with plain-language copy
       expect(screen.getByText("This page hit a snag.")).not.toBeNull();
-      expect(screen.getByText("RUNTIME_ERROR")).not.toBeNull();
+      expect(screen.getByText("Page Error")).not.toBeNull();
+      expect(screen.queryByText("RUNTIME_ERROR")).toBeNull();
+
+      const retryButton = screen.getByRole("button", { name: /try again/i });
+      fireEvent.click(retryButton);
+      expect(resetFn).toHaveBeenCalledTimes(1);
+
+      expect(
+        screen.getByRole("link", { name: /back to home/i }).getAttribute("href")
+      ).toBe("/");
+      expect(
+        screen.getByRole("link", { name: /contact/i }).getAttribute("href")
+      ).toBe("/contact");
 
       await waitFor(() => {
         expect(mockInit).toHaveBeenCalled();
@@ -187,8 +206,23 @@ describe("Lazy Sentry Loading in Error Boundaries & Conditional Initialization",
 
       render(<GlobalErrorApp error={rootError} reset={resetFn} />);
 
-      expect(screen.getByText("Unrecoverable Crash")).not.toBeNull();
-      expect(screen.getByText("CRITICAL_HALT")).not.toBeNull();
+      expect(screen.getByText("Something went wrong.")).not.toBeNull();
+      expect(screen.getByText("Site Error")).not.toBeNull();
+      expect(screen.queryByText("CRITICAL_HALT")).toBeNull();
+      expect(screen.queryByText("Unrecoverable Crash")).toBeNull();
+      expect(screen.queryByText("Reset Root Layout")).toBeNull();
+
+      const retryButton = screen.getByRole("button", { name: /try again/i });
+      fireEvent.click(retryButton);
+      expect(resetFn).toHaveBeenCalledTimes(1);
+
+      const homeLink = screen.getByRole("link", { name: /back to home/i });
+      expect(homeLink.tagName).toBe("A");
+      expect(homeLink.getAttribute("href")).toBe("/");
+
+      const contactLink = screen.getByRole("link", { name: /contact/i });
+      expect(contactLink.tagName).toBe("A");
+      expect(contactLink.getAttribute("href")).toBe("/contact");
 
       await waitFor(() => {
         expect(mockInit).toHaveBeenCalled();
@@ -207,11 +241,56 @@ describe("Lazy Sentry Loading in Error Boundaries & Conditional Initialization",
       expect(
         screen.getByText("This case study couldn't be loaded.")
       ).not.toBeNull();
-      expect(screen.getByText("LOAD_FAILED")).not.toBeNull();
+      expect(screen.getByText("Content Unavailable")).not.toBeNull();
+      expect(screen.queryByText("LOAD_FAILED")).toBeNull();
+
+      const retryButton = screen.getByRole("button", { name: /try again/i });
+      fireEvent.click(retryButton);
+      expect(resetFn).toHaveBeenCalledTimes(1);
+
+      expect(
+        screen
+          .getByRole("link", { name: /back to case studies/i })
+          .getAttribute("href")
+      ).toBe("/case-studies");
+      expect(
+        screen.getByRole("link", { name: /back to home/i }).getAttribute("href")
+      ).toBe("/");
 
       await waitFor(() => {
         expect(mockInit).toHaveBeenCalled();
         expect(mockCaptureException).toHaveBeenCalledWith(caseError);
+      });
+    });
+
+    it("renders app/blog/[slug]/error.tsx fallback UI immediately and triggers deferred telemetry", async () => {
+      process.env.NEXT_PUBLIC_SENTRY_DSN =
+        "https://validkey@o0.ingest.sentry.io/999999";
+      const blogError = new Error("Blog post Postgres query failure");
+      const resetFn = vi.fn();
+
+      render(<BlogPostErrorApp error={blogError} reset={resetFn} />);
+
+      expect(
+        screen.getByText("This blog post couldn't be loaded.")
+      ).not.toBeNull();
+      expect(screen.getByText("Content Unavailable")).not.toBeNull();
+      expect(screen.queryByText("LOAD_FAILED")).toBeNull();
+
+      const retryButton = screen.getByRole("button", { name: /try again/i });
+      fireEvent.click(retryButton);
+      expect(resetFn).toHaveBeenCalledTimes(1);
+
+      expect(
+        screen.getByRole("link", { name: /back to blog/i }).getAttribute("href")
+      ).toBe("/blog");
+      expect(
+        screen.getByRole("link", { name: /back to home/i }).getAttribute("href")
+      ).toBe("/");
+
+      await waitFor(() => {
+        expect(mockInit).toHaveBeenCalled();
+        expect(mockCaptureException).toHaveBeenCalledWith(blogError);
       });
     });
 
@@ -256,21 +335,50 @@ describe("Lazy Sentry Loading in Error Boundaries & Conditional Initialization",
       expect(container.querySelector("main")).toBeNull();
     });
 
-    it("case-study error boundary never leaks backend implementation detail (database/vendor names) to visitors", () => {
+    it("blog-post error boundary does not render its own <main> landmark", () => {
       process.env.NEXT_PUBLIC_SENTRY_DSN =
         "https://validkey@o0.ingest.sentry.io/999999";
-      render(
-        <CaseStudyErrorApp
-          error={new Error("Neon database connection pool exhausted")}
-          reset={vi.fn()}
-        />
+      const { container } = render(
+        <BlogPostErrorApp error={new Error("boom")} reset={vi.fn()} />
       );
 
-      const bodyText = document.body.textContent ?? "";
-      expect(bodyText).not.toMatch(/neon/i);
-      expect(bodyText).not.toMatch(/database/i);
-      expect(bodyText).not.toMatch(/postgres/i);
+      expect(container.querySelector("main")).toBeNull();
     });
+
+    it("global error boundary renders a single <main> landmark", () => {
+      process.env.NEXT_PUBLIC_SENTRY_DSN =
+        "https://validkey@o0.ingest.sentry.io/999999";
+      render(<GlobalErrorApp error={new Error("boom")} reset={vi.fn()} />);
+
+      expect(screen.getAllByRole("main")).toHaveLength(1);
+    });
+
+    it.each([
+      ["app/error.tsx", ErrorBoundaryApp],
+      ["app/global-error.tsx", GlobalErrorApp],
+      ["app/case-studies/[slug]/error.tsx", CaseStudyErrorApp],
+      ["app/blog/[slug]/error.tsx", BlogPostErrorApp],
+    ])(
+      "%s never leaks backend implementation detail (database/vendor names) or internal codes to visitors",
+      (_label, Boundary) => {
+        process.env.NEXT_PUBLIC_SENTRY_DSN =
+          "https://validkey@o0.ingest.sentry.io/999999";
+        render(
+          <Boundary
+            error={
+              new Error("Neon Postgres database connection pool exhausted")
+            }
+            reset={vi.fn()}
+          />
+        );
+
+        const bodyText = document.body.textContent ?? "";
+        expect(bodyText).not.toMatch(/neon/i);
+        expect(bodyText).not.toMatch(/database/i);
+        expect(bodyText).not.toMatch(/postgres/i);
+        expect(bodyText).not.toMatch(/RUNTIME_ERROR|LOAD_FAILED|CRITICAL_HALT/);
+      }
+    );
 
     it("case-study error boundary offers a contextual way back to the case study list", () => {
       process.env.NEXT_PUBLIC_SENTRY_DSN =

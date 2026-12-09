@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { settleFooterTicker } from "./helpers/footer-ticker";
 
 for (const width of [320, 375, 768, 1440]) {
   test(`platform hub is accessible and contained at ${width}px`, async ({
@@ -26,6 +27,7 @@ for (const width of [320, 375, 768, 1440]) {
     });
     expect(overflowing).toEqual([]);
 
+    await settleFooterTicker(page);
     const audit = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
       .analyze();

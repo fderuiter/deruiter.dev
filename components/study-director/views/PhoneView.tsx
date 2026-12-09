@@ -1,10 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import {
-  AUDIT_ATTENTION,
-  computeMeters,
-} from "@/lib/study-director";
+import { AUDIT_ATTENTION, computeMeters } from "@/lib/study-director";
 import {
   BottomSheet,
   CoachMarks,

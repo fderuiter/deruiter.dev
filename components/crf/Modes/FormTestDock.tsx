@@ -85,19 +85,21 @@ export const FormTestDock: React.FC<FormTestDockProps> = ({
   const previouslyFocused = useRef<HTMLElement | null>(null);
 
   // Restore focus to whatever opened the dock, so keyboard users are not
-  // dropped at the top of the document when it closes.
+  // dropped at the top of the document when it closes or unmounts.
   useEffect(() => {
-    if (isOpen) {
-      previouslyFocused.current = document.activeElement as HTMLElement | null;
-      const id = window.setTimeout(() => closeRef.current?.focus?.(), 50);
-      return () => window.clearTimeout(id);
-    }
-    previouslyFocused.current?.focus?.();
+    if (!isOpen) return;
+    previouslyFocused.current = document.activeElement as HTMLElement | null;
+    const id = window.setTimeout(() => closeRef.current?.focus?.(), 50);
+    return () => {
+      window.clearTimeout(id);
+      previouslyFocused.current?.focus?.();
+      previouslyFocused.current = null;
+    };
   }, [isOpen]);
 
   const report = useMemo(
-    () => (form ? runFormTest(form, values, scope) : null),
-    [form, values, scope]
+    () => (isOpen && form ? runFormTest(form, values, scope) : null),
+    [isOpen, form, values, scope]
   );
 
   const [expandedRuleIds, setExpandedRuleIds] = React.useState<

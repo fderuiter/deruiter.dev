@@ -5,7 +5,7 @@ import {
   getBlogPostBySlug,
   extractAndInjectHeadings,
   calculateRelatedReading,
-  CONTENT_PILLAR_CATALOG,
+  getContentPillarLabel,
 } from "@/lib/blog";
 import { ListPublishedCaseStudiesHandler } from "@/lib/services";
 import { RichNarrative } from "@/components/RichNarrative";
@@ -140,7 +140,7 @@ export default async function BlogPostPage({ params }: PageProps) {
       })
     : null;
 
-  const pillarLabel = CONTENT_PILLAR_CATALOG[post.pillar]?.label || post.pillar;
+  const pillarLabel = getContentPillarLabel(post.pillar);
 
   return (
     <PageLayout
@@ -278,7 +278,7 @@ export default async function BlogPostPage({ params }: PageProps) {
                       title: prevPost.title,
                       href: `/blog/${prevPost.slug}`,
                       label: "Previous Dispatch",
-                      tag: prevPost.pillar,
+                      tag: getContentPillarLabel(prevPost.pillar),
                     }
                   : null
               }
@@ -288,7 +288,7 @@ export default async function BlogPostPage({ params }: PageProps) {
                       title: nextPost.title,
                       href: `/blog/${nextPost.slug}`,
                       label: "Next Dispatch",
-                      tag: nextPost.pillar,
+                      tag: getContentPillarLabel(nextPost.pillar),
                     }
                   : null
               }

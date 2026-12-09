@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { fromPartial } from "@total-typescript/shoehorn";
 
 (
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -390,5 +391,48 @@ describe("ExportDocumentModal Component", () => {
     await act(async () => {
       resolveExport(new Blob(["mock docx"]));
     });
+  });
+
+  it("opens print preview via Blob URL, severs window.opener, and avoids document.write", async () => {
+    const mockDocumentWrite = vi.fn();
+    const mockPopup = fromPartial<Window>({
+      opener: window,
+      closed: false,
+      focus: vi.fn(),
+      print: vi.fn(),
+      addEventListener: vi.fn(),
+      document: {
+        write: mockDocumentWrite,
+        close: vi.fn(),
+      },
+    });
+    const openSpy = vi.spyOn(window, "open").mockReturnValue(mockPopup);
+
+    await act(async () => {
+      root = createRoot(container);
+      root.render(
+        <ExportDocumentModal
+          study={ONCOLOGY_RECIST_PRESET}
+          activeFormId={ONCOLOGY_RECIST_PRESET.forms[0].id}
+          onClose={vi.fn()}
+          onOpenBranding={vi.fn()}
+        />
+      );
+    });
+
+    const printButton = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.textContent?.includes("Print / Preview")
+    );
+    expect(printButton).toBeDefined();
+
+    await act(async () => {
+      printButton?.click();
+      await new Promise((r) => setTimeout(r, 50));
+    });
+
+    expect(window.URL.createObjectURL).toHaveBeenCalled();
+    expect(openSpy).toHaveBeenCalledWith("blob:mock-url", "_blank");
+    expect(mockPopup.opener).toBeNull();
+    expect(mockDocumentWrite).not.toHaveBeenCalled();
   });
 });

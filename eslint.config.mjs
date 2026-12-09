@@ -96,7 +96,12 @@ const applicationModuleFiles = [
   "hooks/**/*.{ts,tsx,js,jsx}",
 ];
 
-const envExemptFiles = ["lib/env.ts", "lib/dx/**", "app/generated/**"];
+const envExemptFiles = [
+  "lib/env.ts",
+  "lib/client-env.ts",
+  "lib/dx/**",
+  "app/generated/**",
+];
 
 const eslintConfig = defineConfig([
   ...nextVitals,

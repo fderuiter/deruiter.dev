@@ -253,15 +253,35 @@ export const ExportDocumentModal: React.FC<ExportDocumentModalProps> = ({
           : generateStudyAcrfBookHtml(study, { mode: exportMode, branding });
 
       if (!htmlContent || !isMounted.current) return;
-      const win = window.open("", "_blank");
-      if (win) {
-        win.document.write(htmlContent);
-        win.document.close();
-        win.focus();
-        setTimeout(() => {
-          win.print();
-        }, 400);
+      const blob = new Blob([htmlContent], { type: "text/html;charset=utf-8" });
+      const blobUrl = URL.createObjectURL(blob);
+      const win = window.open(blobUrl, "_blank");
+      if (!win) {
+        URL.revokeObjectURL(blobUrl);
+        return;
       }
+      win.opener = null;
+
+      let printed = false;
+      let revoked = false;
+      const revoke = () => {
+        if (revoked) return;
+        revoked = true;
+        URL.revokeObjectURL(blobUrl);
+      };
+      const triggerPrint = () => {
+        if (printed || win.closed) return;
+        printed = true;
+        win.focus();
+        win.print();
+      };
+
+      if (typeof win.addEventListener === "function") {
+        win.addEventListener("load", triggerPrint, { once: true });
+        win.addEventListener("afterprint", revoke, { once: true });
+      }
+      setTimeout(triggerPrint, 400);
+      setTimeout(revoke, 60_000);
     } finally {
       if (isMounted.current) {
         setIsPrinting(false);

@@ -46,3 +46,22 @@ export const CONTENT_PILLAR_CATALOG: Record<
     searchIntentTiers: [1],
   },
 };
+
+/**
+ * Resolves a content pillar slug to its human-readable catalog label.
+ * Falls back to a title-cased string if an unrecognized slug is provided at runtime.
+ */
+export function getContentPillarLabel(pillar: string): string {
+  if (Object.prototype.hasOwnProperty.call(CONTENT_PILLAR_CATALOG, pillar)) {
+    return CONTENT_PILLAR_CATALOG[pillar as ContentPillar].label;
+  }
+
+  const formatted = pillar
+    .split("-")
+    .map((segment) => segment.trim())
+    .filter(Boolean)
+    .map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1))
+    .join(" ");
+
+  return formatted || pillar;
+}

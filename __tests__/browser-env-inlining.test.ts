@@ -61,6 +61,29 @@ describe("browser env inlining (#2780)", () => {
       ["NODE_ENV", ...Object.keys(clientEnvSchema.shape)].sort()
     );
   });
+
+  it("keeps lib/client-env.ts synchronized with clientEnvSchema and free of zod or lib/env", () => {
+    const source = fs.readFileSync(
+      path.join(root, "lib/client-env.ts"),
+      "utf8"
+    );
+    expect(source).not.toMatch(/from\s+["']zod["']/);
+    expect(source).not.toMatch(/from\s+["'](?:\.\/|@\/lib\/)env["']/);
+
+    const body = source.match(
+      /function inlinedClientEnv\(\)[^{]*\{([\s\S]*?)\n\}/
+    )?.[1];
+    expect(body, "inlinedClientEnv() in lib/client-env.ts").toBeDefined();
+    const inlined = [
+      ...(body ?? "").matchAll(/(\w+):\s*process\.env\.(\w+)/g),
+    ].map(([, key, read]) => {
+      expect(read, `${key} reads its own name`).toBe(key);
+      return key;
+    });
+    expect(inlined.sort()).toEqual(
+      ["NODE_ENV", ...Object.keys(clientEnvSchema.shape)].sort()
+    );
+  });
 });
 
 describe("env-client-reads doctor check (#2780)", () => {

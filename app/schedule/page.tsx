@@ -1,14 +1,12 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
-import { IntentLink } from "@/components/ui/IntentLink";
+import React, { useState, useMemo, useSyncExternalStore } from "react";
 import Image from "next/image";
 import {
   IconCalendar,
   IconClock,
   IconVideo,
   IconMail,
-  IconMessageCode,
   IconExternalLink,
   IconShieldCheck,
   IconCpu,
@@ -28,11 +26,12 @@ import { SCHEDULE_FAQ } from "@/lib/faq-content";
 import { useClipboard } from "@/hooks/useClipboard";
 
 const GOOGLE_CALENDAR_URL = "https://calendar.app.google/YnR5oxos7ZTLyvUp8";
+const DEFAULT_TIMEZONE = "America/Chicago";
+const RECOMMENDED_MAX_TOPICS = 3;
 
 interface SubTopic {
   id: string;
   title: string;
-  duration: number; // in minutes
 }
 
 interface TopicCategory {
@@ -54,17 +53,14 @@ const CONSULTATION_TOPICS: TopicCategory[] = [
       {
         id: "code-arch",
         title: "Next.js & React 19 Architecture",
-        duration: 10,
       },
       {
         id: "code-canvas",
         title: "Canvas Physics & UI Engineering",
-        duration: 10,
       },
       {
         id: "code-dx",
         title: "Open-Source Tooling & DX",
-        duration: 10,
       },
     ],
   },
@@ -78,17 +74,14 @@ const CONSULTATION_TOPICS: TopicCategory[] = [
       {
         id: "health-eclinical",
         title: "GxP & eClinical Architecture",
-        duration: 15,
       },
       {
         id: "health-cdisc",
         title: "CDISC Standards & Pipelines",
-        duration: 10,
       },
       {
         id: "health-neuro",
         title: "Neuroinformatics & Med Tech",
-        duration: 10,
       },
     ],
   },
@@ -102,17 +95,14 @@ const CONSULTATION_TOPICS: TopicCategory[] = [
       {
         id: "ideas-feedback",
         title: "Side Project Strategy & Feedback",
-        duration: 15,
       },
       {
         id: "ideas-civic",
         title: "Civic Tech & Open Ideas",
-        duration: 10,
       },
       {
         id: "ideas-casual",
         title: "Dogs, Video Games & Casual Chat",
-        duration: 10,
       },
     ],
   },
@@ -127,21 +117,31 @@ const COMMON_TIMEZONES = [
   { label: "UTC (Coordinated Universal Time)", value: "UTC" },
 ];
 
-function getInitialTimeZone(): string {
+const emptySubscribe = () => () => {};
+
+function getBrowserTimeZone(): string {
   try {
-    const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    return detected || "America/Chicago";
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || DEFAULT_TIMEZONE;
   } catch {
-    return "America/Chicago";
+    return DEFAULT_TIMEZONE;
   }
+}
+
+function getServerTimeZone(): string {
+  return DEFAULT_TIMEZONE;
 }
 
 export default function SchedulePage() {
   const [selectedSubtopics, setSelectedSubtopics] = useState<
     Record<string, boolean>
   >({});
-  const [selectedTimeZone, setSelectedTimeZone] =
-    useState<string>(getInitialTimeZone);
+  const detectedTimeZone = useSyncExternalStore(
+    emptySubscribe,
+    getBrowserTimeZone,
+    getServerTimeZone
+  );
+  const [customTimeZone, setCustomTimeZone] = useState<string | null>(null);
+  const selectedTimeZone = customTimeZone ?? detectedTimeZone;
 
   const { copy, copied } = useClipboard({
     successMessage: "Agenda summary copied to clipboard.",
@@ -154,55 +154,38 @@ export default function SchedulePage() {
     }));
   };
 
-  const toggleCategory = (category: TopicCategory) => {
-    const categorySubtopicIds = category.subtopics.map((s) => s.id);
-    const allSelected = categorySubtopicIds.every(
-      (id) => selectedSubtopics[id]
-    );
-
-    setSelectedSubtopics((prev) => {
-      const next = { ...prev };
-      categorySubtopicIds.forEach((id) => {
-        next[id] = !allSelected;
-      });
-      return next;
-    });
+  const clearSelection = () => {
+    setSelectedSubtopics({});
   };
 
   const selectedCount = useMemo(() => {
     return Object.values(selectedSubtopics).filter(Boolean).length;
   }, [selectedSubtopics]);
 
-  const { totalMinutes, selectedSubtopicsList, selectedCategories } =
-    useMemo(() => {
-      const list: {
-        categoryTitle: string;
-        subtopicTitle: string;
-        duration: number;
-      }[] = [];
-      const categoriesSet = new Set<string>();
-      let mins = 0;
+  const { selectedSubtopicsList, selectedCategories } = useMemo(() => {
+    const list: {
+      categoryTitle: string;
+      subtopicTitle: string;
+    }[] = [];
+    const categoriesSet = new Set<string>();
 
-      for (const category of CONSULTATION_TOPICS) {
-        for (const subtopic of category.subtopics) {
-          if (selectedSubtopics[subtopic.id]) {
-            list.push({
-              categoryTitle: category.title,
-              subtopicTitle: subtopic.title,
-              duration: subtopic.duration,
-            });
-            categoriesSet.add(category.title);
-            mins += subtopic.duration;
-          }
+    for (const category of CONSULTATION_TOPICS) {
+      for (const subtopic of category.subtopics) {
+        if (selectedSubtopics[subtopic.id]) {
+          list.push({
+            categoryTitle: category.title,
+            subtopicTitle: subtopic.title,
+          });
+          categoriesSet.add(category.title);
         }
       }
+    }
 
-      return {
-        totalMinutes: list.length > 0 ? mins : 30, // Fallback to 30 mins if none selected
-        selectedSubtopicsList: list,
-        selectedCategories: Array.from(categoriesSet),
-      };
-    }, [selectedSubtopics]);
+    return {
+      selectedSubtopicsList: list,
+      selectedCategories: Array.from(categoriesSet),
+    };
+  }, [selectedSubtopics]);
 
   const computedSubject = useMemo(() => {
     if (selectedCategories.length === 0) {
@@ -223,36 +206,15 @@ export default function SchedulePage() {
       if (!grouped[item.categoryTitle]) {
         grouped[item.categoryTitle] = [];
       }
-      grouped[item.categoryTitle].push(
-        `${item.subtopicTitle} (${item.duration}m)`
-      );
+      grouped[item.categoryTitle].push(item.subtopicTitle);
     }
 
     const itemsSummary = Object.entries(grouped)
       .map(([cat, subItems]) => `- ${cat}:\n  • ${subItems.join("\n  • ")}`)
       .join("\n");
 
-    return `Proposed Agenda (Estimated Duration: ${totalMinutes} mins | Timezone: ${selectedTimeZone}):\n${itemsSummary}\n\nLooking forward to discussing these focus areas!`;
-  }, [selectedSubtopicsList, totalMinutes, selectedTimeZone]);
-
-  const bookingUrl = useMemo(() => {
-    const params = new URLSearchParams();
-    if (selectedCategories.length > 0) {
-      params.set("subject", computedSubject);
-      params.set(
-        "agenda",
-        selectedSubtopicsList.map((s) => s.subtopicTitle).join(", ")
-      );
-    }
-    params.set("tz", selectedTimeZone);
-    const queryString = params.toString();
-    return `${GOOGLE_CALENDAR_URL}?${queryString}`;
-  }, [
-    computedSubject,
-    selectedSubtopicsList,
-    selectedCategories,
-    selectedTimeZone,
-  ]);
+    return `30-Minute Chat Agenda (Timezone: ${selectedTimeZone}):\n${itemsSummary}\n\nLooking forward to discussing these focus areas!`;
+  }, [selectedSubtopicsList, selectedTimeZone]);
 
   return (
     <PageLayout
@@ -333,7 +295,7 @@ export default function SchedulePage() {
               </h2>
             </div>
             <p className="text-xs text-zinc-400">
-              Select topics &amp; sub-items to structure our 30-minute chat.
+              Pick up to 3 focus topics to guide our 30-minute chat.
             </p>
           </div>
 
@@ -344,9 +306,8 @@ export default function SchedulePage() {
             <select
               aria-label="Select Timezone"
               value={selectedTimeZone}
-              onChange={(e) => setSelectedTimeZone(e.target.value)}
+              onChange={(e) => setCustomTimeZone(e.target.value)}
               className="min-w-0 max-w-full truncate bg-transparent text-white font-bold focus:outline-none cursor-pointer text-xs"
-              suppressHydrationWarning
             >
               {COMMON_TIMEZONES.map((tz) => (
                 <option
@@ -375,12 +336,10 @@ export default function SchedulePage() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 w-full mb-8">
           {CONSULTATION_TOPICS.map((category) => {
             const categorySubtopicIds = category.subtopics.map((s) => s.id);
-            const isCategorySelected = categorySubtopicIds.some(
+            const categorySelectedCount = categorySubtopicIds.filter(
               (id) => selectedSubtopics[id]
-            );
-            const allSubtopicsSelected = categorySubtopicIds.every(
-              (id) => selectedSubtopics[id]
-            );
+            ).length;
+            const isCategorySelected = categorySelectedCount > 0;
 
             return (
               <div
@@ -396,17 +355,16 @@ export default function SchedulePage() {
                     <div className="p-2.5 rounded-xl bg-zinc-950 border border-zinc-800/80">
                       {category.icon}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => toggleCategory(category)}
-                      className={`text-[11px] font-mono px-2.5 py-1 rounded-lg border transition-colors cursor-pointer ${
-                        allSubtopicsSelected
-                          ? "bg-accent/20 border-accent/40 text-accent"
-                          : "bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-white"
+                    <span
+                      className={`text-[11px] font-mono px-2.5 py-1 rounded-lg border ${
+                        isCategorySelected
+                          ? "bg-accent/15 border-accent/40 text-accent"
+                          : "bg-zinc-950 border-zinc-800 text-zinc-400"
                       }`}
                     >
-                      {allSubtopicsSelected ? "Deselect All" : "Select All"}
-                    </button>
+                      {categorySelectedCount}/{category.subtopics.length}{" "}
+                      selected
+                    </span>
                   </div>
 
                   <h3 className="text-sm font-mono font-bold text-white mb-1.5">
@@ -427,34 +385,25 @@ export default function SchedulePage() {
                         type="button"
                         onClick={() => toggleSubtopic(subtopic.id)}
                         aria-pressed={active}
-                        className={`w-full flex items-center justify-between p-2 rounded-xl text-left text-xs font-mono transition-all cursor-pointer border ${
+                        className={`w-full flex items-center gap-2 p-2.5 rounded-xl text-left text-xs font-mono transition-all cursor-pointer border ${
                           active
                             ? "bg-accent/15 border-accent/40 text-white"
                             : "bg-zinc-950/60 border-zinc-800/60 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700"
                         }`}
                       >
-                        <span className="flex items-center gap-2 min-w-0 pr-2">
-                          <span
-                            className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 transition-colors ${
-                              active
-                                ? "bg-accent border-accent text-zinc-950"
-                                : "border-zinc-700 bg-transparent"
-                            }`}
-                          >
-                            {active && (
-                              <IconCheck className="w-2.5 h-2.5 stroke-[3]" />
-                            )}
-                          </span>
-                          <span className="truncate">{subtopic.title}</span>
-                        </span>
                         <span
-                          className={`text-[10px] px-1.5 py-0.5 rounded font-mono shrink-0 ${
+                          className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 transition-colors ${
                             active
-                              ? "bg-accent/30 text-accent"
-                              : "bg-zinc-900 text-zinc-400"
+                              ? "bg-accent border-accent text-zinc-950"
+                              : "border-zinc-700 bg-transparent"
                           }`}
                         >
-                          +{subtopic.duration}m
+                          {active && (
+                            <IconCheck className="w-2.5 h-2.5 stroke-[3]" />
+                          )}
+                        </span>
+                        <span className="truncate min-w-0">
+                          {subtopic.title}
                         </span>
                       </button>
                     );
@@ -466,29 +415,51 @@ export default function SchedulePage() {
         </div>
 
         {/* Agenda Real-time Summary Banner */}
-        <div className="w-full mb-10 p-5 rounded-2xl bg-zinc-900/40 border border-zinc-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-mono uppercase tracking-wider text-zinc-400">
-                Agenda Summary
-              </span>
-              <span className="text-xs font-mono text-accent bg-accent/10 border border-accent/20 px-2 py-0.5 rounded-full">
-                {selectedCount > 0
-                  ? `${selectedCount} item${selectedCount === 1 ? "" : "s"} selected`
-                  : "Default 30-min settings"}
-              </span>
+        <div className="w-full mb-10 p-5 rounded-2xl bg-zinc-900/40 border border-zinc-800 flex flex-col gap-3">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="space-y-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-mono uppercase tracking-wider text-zinc-400">
+                  Agenda Summary
+                </span>
+                <span className="text-xs font-mono text-accent bg-accent/10 border border-accent/20 px-2 py-0.5 rounded-full">
+                  {selectedCount > 0
+                    ? `${selectedCount} topic${selectedCount === 1 ? "" : "s"} selected`
+                    : "Default 30-min settings"}
+                </span>
+              </div>
+              <p className="text-sm font-mono font-bold text-white break-words">
+                {computedSubject}
+              </p>
             </div>
-            <p className="text-sm font-mono font-bold text-white">
-              {computedSubject}
-            </p>
+
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              {selectedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={clearSelection}
+                  className="text-xs font-mono px-3 py-1.5 rounded-xl bg-zinc-950 border border-zinc-800 text-zinc-300 hover:text-white hover:border-zinc-600 transition-colors cursor-pointer"
+                >
+                  Clear selection
+                </button>
+              )}
+              <div className="flex items-center gap-1.5 text-xs font-mono text-amber-400 bg-amber-400/10 border border-amber-400/20 px-3 py-1.5 rounded-xl">
+                <IconClock className="w-4 h-4" />
+                <span>30-min Google Meet</span>
+              </div>
+            </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
-            <div className="flex items-center gap-1.5 text-xs font-mono text-amber-400 bg-amber-400/10 border border-amber-400/20 px-3 py-1.5 rounded-xl">
-              <IconClock className="w-4 h-4" />
-              <span>Est. {totalMinutes} Mins</span>
-            </div>
-          </div>
+          {selectedCount > RECOMMENDED_MAX_TOPICS && (
+            <p
+              role="status"
+              className="pt-3 border-t border-zinc-800/80 text-xs font-sans text-amber-300/90 leading-relaxed"
+            >
+              A 30-minute call works best with 1 to 3 focus topics. You can trim
+              your list for a tighter chat or share broader notes in the message
+              form below.
+            </p>
+          )}
         </div>
 
         {/* Interactive Booking Action Card */}
@@ -563,7 +534,7 @@ export default function SchedulePage() {
                 </p>
               </div>
               <a
-                href={bookingUrl}
+                href={GOOGLE_CALENDAR_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-accent text-zinc-950 font-mono font-bold text-xs hover:bg-white transition-all duration-200 cursor-pointer"
@@ -578,7 +549,7 @@ export default function SchedulePage() {
           <div className="mt-10 pt-8 border-t border-zinc-800/60 w-full flex flex-wrap items-center justify-center gap-6 text-xs font-mono text-zinc-400">
             <span className="flex items-center gap-2">
               <IconClock className="w-4 h-4 text-accent" />
-              <span>{totalMinutes}-Minute Session</span>
+              <span>30-Minute Session</span>
             </span>
             <span className="flex items-center gap-2">
               <IconVideo className="w-4 h-4 text-accent" />
@@ -597,13 +568,6 @@ export default function SchedulePage() {
             Prefer direct email or messaging?
           </p>
           <div className="flex flex-wrap items-center justify-center gap-4 mb-8">
-            <IntentLink
-              href="/contact"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-zinc-900/60 border border-zinc-800 text-xs font-mono text-zinc-300 hover:text-accent hover:border-accent/40 transition-colors"
-            >
-              <IconMessageCode className="w-4 h-4 text-accent" />
-              <span>Send a Message</span>
-            </IntentLink>
             <a
               href="https://www.linkedin.com/in/frederick-de-ruiter-88012467/"
               target="_blank"

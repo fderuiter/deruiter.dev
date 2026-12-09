@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { settleFooterTicker } from "./helpers/footer-ticker";
 
 /**
  * Monkey C Mayhem 10/10 audit (#2128): desktop checks for the gaps the audit
@@ -15,6 +16,7 @@ const DESKTOP_SIZES = [
 const BLOCKING = new Set(["critical", "serious", "moderate"]);
 
 async function blockingViolations(page: Page): Promise<string[]> {
+  await settleFooterTicker(page);
   const results = await new AxeBuilder({ page }).analyze();
   return results.violations
     .filter((v) => BLOCKING.has(v.impact ?? ""))
@@ -156,6 +158,12 @@ test.describe("Monkey C Mayhem audit (#2128)", () => {
       }
       await expect(dialog).toBeVisible({ timeout: 500 });
     }).toPass({ timeout: 20000 });
+    // Wait for the result stamp's 180ms-delayed entry fade (arcade-stamp-in)
+    // to reach full opacity so axe audits it at rest rather than mid-fade.
+    await page.waitForFunction(() => {
+      const stamp = document.querySelector<HTMLElement>(".arcade-result-stamp");
+      return !stamp || Number(window.getComputedStyle(stamp).opacity) === 1;
+    });
     expect(await blockingViolations(page)).toEqual([]);
   });
 

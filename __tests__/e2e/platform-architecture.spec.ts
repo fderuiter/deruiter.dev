@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { settleFooterTicker } from "./helpers/footer-ticker";
 
 async function overflowingElements(page: Page) {
   return page.evaluate(() => {
@@ -47,6 +48,7 @@ for (const width of [320, 375, 768, 1440]) {
           timeout: 15000,
         });
         expect(await overflowingElements(page)).toEqual([]);
+        await settleFooterTicker(page);
         const audit = await new AxeBuilder({ page })
           .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
           .analyze();

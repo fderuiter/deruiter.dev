@@ -10,24 +10,16 @@ import {
   type OpenApiOperationContract,
   type OpenApiSchemaSource,
 } from "../lib/route-wrapper";
+import {
+  HTTP_METHODS,
+  RESERVED_OPENAPI_HEADERS,
+  appRouteFileToOpenApiPath as routeFileToOpenApiPath,
+  validateOpenApiDocumentIntegrity as validateOpenApi31Spec,
+} from "../lib/dx/openapi-integrity";
+
+export { routeFileToOpenApiPath, validateOpenApi31Spec };
 
 const REPO_ROOT = path.resolve(__dirname, "..");
-
-const HTTP_METHODS = [
-  "GET",
-  "POST",
-  "PUT",
-  "PATCH",
-  "DELETE",
-  "HEAD",
-  "OPTIONS",
-] as const;
-
-const RESERVED_OPENAPI_HEADERS = new Set([
-  "accept",
-  "content-type",
-  "authorization",
-]);
 
 const EAGER_VITE_ROUTE_MODULES: Record<string, Record<string, unknown>> | null =
   "glob" in import.meta && typeof import.meta.glob === "function"
@@ -73,14 +65,6 @@ function findRouteFiles(dir: string): string[] {
     }
   }
   return results;
-}
-
-export function routeFileToOpenApiPath(appDir: string, file: string): string {
-  const rel = path
-    .relative(appDir, path.dirname(file))
-    .replace(/\\/g, "/")
-    .replace(/\[([^\]/]+)\]/g, "{$1}");
-  return rel === "" ? "/" : `/${rel}`;
 }
 
 export function getExpectedRoutes(workspaceRoot: string): string[] {
@@ -542,104 +526,6 @@ export function checkRouteSecurityDrift(
   }
 
   return mismatches;
-}
-
-/**
- * Validates OpenAPI 3.1.0 structural invariants on a parsed specification:
- * - Declares `"openapi": "3.1.0"`
- * - Contains zero OpenAPI 3.0 `nullable` properties
- * - Contains zero reserved `in: "header"` parameters (`Accept`, `Content-Type`, `Authorization`)
- * - Resolves 100% of JSON Pointer `$ref` links
- * - Leaves 0 orphaned schemas in `components.schemas`
- */
-export function validateOpenApi31Spec(spec: Record<string, unknown>): string[] {
-  const errors: string[] = [];
-  if (spec.openapi !== "3.1.0") {
-    errors.push(
-      `Expected openapi version '3.1.0', received '${String(spec.openapi)}'`
-    );
-  }
-
-  const referencedSchemas = new Set<string>();
-
-  function resolvePointer(pointer: string): unknown {
-    if (!pointer.startsWith("#/")) return undefined;
-    const segments = pointer
-      .slice(2)
-      .split("/")
-      .map((s) => s.replace(/~1/g, "/").replace(/~0/g, "~"));
-    let current: unknown = spec;
-    for (const seg of segments) {
-      if (
-        current === null ||
-        typeof current !== "object" ||
-        !(seg in current)
-      ) {
-        return undefined;
-      }
-      current = (current as Record<string, unknown>)[seg];
-    }
-    return current;
-  }
-
-  function visit(node: unknown, trail: string): void {
-    if (node === null || typeof node !== "object") return;
-    if (Array.isArray(node)) {
-      node.forEach((item, index) => visit(item, `${trail}[${index}]`));
-      return;
-    }
-
-    const record = node as Record<string, unknown>;
-    if ("nullable" in record) {
-      errors.push(
-        `OpenAPI 3.0 'nullable' keyword found at ${trail} (use Draft 2020-12 'null' types instead)`
-      );
-    }
-
-    if (
-      record.in === "header" &&
-      typeof record.name === "string" &&
-      RESERVED_OPENAPI_HEADERS.has(record.name.toLowerCase())
-    ) {
-      errors.push(
-        `Reserved OpenAPI header parameter '${record.name}' declared at ${trail}`
-      );
-    }
-
-    if (typeof record.$ref === "string") {
-      const ref = record.$ref;
-      if (ref.startsWith("#/")) {
-        if (resolvePointer(ref) === undefined) {
-          errors.push(`Broken $ref pointer '${ref}' at ${trail}`);
-        }
-        const match = /^#\/components\/schemas\/([^/]+)$/.exec(ref);
-        if (match) {
-          referencedSchemas.add(
-            match[1].replace(/~1/g, "/").replace(/~0/g, "~")
-          );
-        }
-      }
-    }
-
-    for (const [key, value] of Object.entries(record)) {
-      visit(value, `${trail}.${key}`);
-    }
-  }
-
-  visit(spec, "$");
-
-  const components = spec.components as
-    { schemas?: Record<string, unknown> } | undefined;
-  const declaredSchemas = Object.keys(components?.schemas ?? {});
-  for (const schemaName of declaredSchemas) {
-    if (!referencedSchemas.has(schemaName)) {
-      errors.push(
-        `Orphaned schema '#/components/schemas/${schemaName}' is never referenced`
-      );
-    }
-  }
-
-  return errors;
 }
 
 export function generateOpenApi(workspaceRoot: string = REPO_ROOT): {

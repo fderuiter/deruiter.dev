@@ -370,6 +370,7 @@
       "lib/command-palette/static-navs.ts",
       "lib/domain.ts",
       "lib/dx/generated-artifacts.ts",
+      "lib/dx/openapi-integrity.ts",
       "lib/dx/vercel-policy.ts",
       "lib/env.ts",
       "lib/error-sanitization.ts",

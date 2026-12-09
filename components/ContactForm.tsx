@@ -14,6 +14,7 @@ import {
 import {
   CONTACT_INTENTS,
   ContactIntent,
+  type ContactResponse,
   ContactSubmissionSchema,
   toFieldErrors,
 } from "@/lib/schemas";
@@ -48,6 +49,33 @@ const EMPTY_DRAFT: ContactFormDraft = {
 
 function hasNonBlankDraftValue(value: string | undefined): value is string {
   return typeof value === "string" && value.trim().length > 0;
+}
+
+function formatRetryAfter(headerValue: string | null): string | null {
+  if (!headerValue) return null;
+  const trimmed = headerValue.trim();
+  if (!trimmed) return null;
+
+  let seconds: number;
+  const numericValue = Number(trimmed);
+  if (Number.isFinite(numericValue)) {
+    seconds = Math.ceil(numericValue);
+  } else {
+    const parsedDate = Date.parse(trimmed);
+    if (Number.isNaN(parsedDate)) return null;
+    seconds = Math.ceil((parsedDate - Date.now()) / 1000);
+  }
+
+  if (seconds <= 0) return null;
+  if (seconds < 60) {
+    return `${seconds} ${seconds === 1 ? "second" : "seconds"}`;
+  }
+  if (seconds < 3600) {
+    const minutes = Math.ceil(seconds / 60);
+    return `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+  }
+  const hours = Math.ceil(seconds / 3600);
+  return `${hours} ${hours === 1 ? "hour" : "hours"}`;
 }
 
 interface ContactFormProps {
@@ -161,9 +189,28 @@ export function ContactForm({
     }
   }, []);
 
+  const focusFirstInvalidField = (errors: Record<string, string>): boolean => {
+    const firstInvalidRef = errors.name
+      ? nameInputRef
+      : errors.email
+        ? emailInputRef
+        : errors.subject
+          ? subjectInputRef
+          : errors.message
+            ? messageInputRef
+            : null;
+    if (firstInvalidRef) {
+      firstInvalidRef.current?.focus();
+      return true;
+    }
+    return false;
+  };
+
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setErrorMessage(null);
+
+    const elapsedMs = mountedAt > 0 ? Math.max(0, Date.now() - mountedAt) : 0;
 
     // Validate against the same contract /api/contact enforces, so bounds,
     // email format and tone checks fail here instead of after a roundtrip.
@@ -174,7 +221,7 @@ export function ContactForm({
       subject,
       message,
       _gotcha: gotcha,
-      _clientTimestamp: mountedAt || Date.now(),
+      _elapsedMs: elapsedMs,
     });
     if (!parsed.success) {
       const errors = toFieldErrors(parsed.error);
@@ -183,18 +230,7 @@ export function ContactForm({
       // keyboard and screen-reader users are told a submission failed and
       // where to fix it, instead of focus silently staying on the submit
       // button with no announcement.
-      const firstInvalidRef = errors.name
-        ? nameInputRef
-        : errors.email
-          ? emailInputRef
-          : errors.subject
-            ? subjectInputRef
-            : errors.message
-              ? messageInputRef
-              : null;
-      if (firstInvalidRef) {
-        firstInvalidRef.current?.focus();
-      } else {
+      if (!focusFirstInvalidField(errors)) {
         // An issue on a field with no input (none today) must still be
         // shown, or the submit would fail with no feedback at all.
         setStatus("error");
@@ -206,7 +242,10 @@ export function ContactForm({
     setFieldErrors({});
     setStatus("submitting");
 
-    const res = await apiClient.post("/api/contact", parsed.data);
+    const res = await apiClient.post<ContactResponse>(
+      "/api/contact",
+      parsed.data
+    );
 
     if (res.timedOut) {
       logger.error("Contact submission error: request timed out");
@@ -226,18 +265,41 @@ export function ContactForm({
       return;
     }
 
-    if (!res.ok) {
+    const responseSuccess = (res.data as { success?: unknown } | null)?.success;
+    if (!res.ok || responseSuccess === false) {
       setStatus("error");
-      setErrorMessage(
+      if (res.details.length > 0) {
+        const serverFieldErrors: Record<string, string> = {};
+        for (const detail of res.details) {
+          const field = detail.path.split(".")[0];
+          if (field && !serverFieldErrors[field]) {
+            serverFieldErrors[field] = detail.message;
+          }
+        }
+        if (Object.keys(serverFieldErrors).length > 0) {
+          setFieldErrors(serverFieldErrors);
+          focusFirstInvalidField(serverFieldErrors);
+        }
+      }
+
+      const baseError =
         res.error ||
-          `Unable to send message (HTTP ${res.status}). Please try again later or email directly.`
+        `Unable to send message (HTTP ${res.status}). Please try again later or email directly.`;
+      const retryWait =
+        res.status === 429
+          ? formatRetryAfter(res.headers.get("Retry-After"))
+          : null;
+      setErrorMessage(
+        retryWait ? `${baseError} Please retry in ${retryWait}.` : baseError
       );
       return;
     }
 
     setStatus("success");
-    safeRemoveItem(draftKey);
-    setEditedFields({ draftKey, subject: false, message: false });
+    if (responseSuccess === true) {
+      safeRemoveItem(draftKey);
+      setEditedFields({ draftKey, subject: false, message: false });
+    }
     // The success card replaces the form, so a live region on it would be
     // mounted with its text already present and skipped by most screen
     // readers. Announce through the persistent root regions instead.
@@ -298,15 +360,18 @@ export function ContactForm({
         className="sr-only opacity-0 absolute -left-[9999px] select-none"
         aria-hidden="true"
       >
-        <label htmlFor="company_honeypot">Leave this blank</label>
+        <label htmlFor="x_hp_check">Leave this blank</label>
         <input
-          id="company_honeypot"
+          id="x_hp_check"
           type="text"
-          name="company_url"
+          name="x_hp_check"
           value={gotcha}
           onChange={(e) => setGotcha(e.target.value)}
           tabIndex={-1}
-          autoComplete="off"
+          autoComplete="new-password"
+          data-1p-ignore=""
+          data-lpignore="true"
+          data-bwignore="true"
         />
       </div>
 

@@ -84,7 +84,7 @@ describe("API: /api/contact Route Handler", () => {
       subject: "Consulting Project Inquiry",
       message:
         "Hello, I would like to hire you for a clinical EDC consulting project.",
-      _clientTimestamp: Date.now() - 5000,
+      _elapsedMs: 5000,
     };
 
     // 5 allowed attempts
@@ -100,7 +100,7 @@ describe("API: /api/contact Route Handler", () => {
     expect(data.error).toContain("Too many contact submission attempts");
   });
 
-  it("should silently absorb honeypot submissions without dispatching email", async () => {
+  it("should return 422 with reason code for honeypot submissions without dispatching email", async () => {
     const spy = vi.spyOn(SendContactInquiryHandler.prototype, "execute");
 
     const req = createRequest({
@@ -110,14 +110,15 @@ describe("API: /api/contact Route Handler", () => {
       subject: "Crypto Investment Opportunity",
       message: "Check out this amazing cryptocurrency opportunity right now.",
       _gotcha: "http://spam-link.com", // honeypot filled
-      _clientTimestamp: Date.now() - 10000,
+      _elapsedMs: 10000,
     });
 
     const res = await POST(req);
-    expect(res.status).toBe(201);
+    expect(res.status).toBe(422);
     const data = await res.json();
-    expect(data.success).toBe(true);
-    expect(data.simulated).toBe(true);
+    expect(data.reason).toBe("honeypot_triggered");
+    expect(typeof data.error).toBe("string");
+    expect(data.error.length).toBeGreaterThan(0);
     expect(spy).not.toHaveBeenCalled();
   });
 
@@ -142,6 +143,7 @@ describe("API: /api/contact Route Handler", () => {
       intent: "consulting",
       subject: "Quick Inquiry",
       message: "Autofilled and submitted 200ms after page mount.",
+      _elapsedMs: 200,
       _clientTimestamp: Date.now() - 200,
     });
 
@@ -176,6 +178,7 @@ describe("API: /api/contact Route Handler", () => {
       subject: "Skewed Clock Inquiry",
       message: "Device clock is five minutes ahead of the server clock.",
       _clientTimestamp: Date.now() + 5 * 60 * 1000,
+      _elapsedMs: 3500,
     });
 
     const res = await POST(req);
@@ -209,7 +212,7 @@ describe("API: /api/contact Route Handler", () => {
       subject: "Compiler & Proof Architecture",
       message:
         "Let us discuss the deductive logic AST engine and nanosecond verification.",
-      _clientTimestamp: Date.now() - 5000,
+      _elapsedMs: 5000,
     });
 
     const res = await POST(req);

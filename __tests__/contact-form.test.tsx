@@ -124,14 +124,25 @@ describe("ContactForm Component", () => {
     }
   });
 
-  it("should render all form controls and honeypot trap correctly", () => {
+  it("should render all form controls and hardened honeypot trap correctly", () => {
     render(<ContactForm />);
 
     expect(screen.getByLabelText(/Your Name/i)).toBeDefined();
     expect(screen.getByLabelText(/Email Address/i)).toBeDefined();
     expect(screen.getByLabelText(/Subject/i)).toBeDefined();
     expect(screen.getByLabelText(/Message/i)).toBeDefined();
-    expect(screen.getByLabelText(/Leave this blank/i)).toBeDefined();
+
+    const honeypot = screen.getByLabelText(
+      /Leave this blank/i
+    ) as HTMLInputElement;
+    expect(honeypot).toBeDefined();
+    expect(honeypot.name).not.toBe("company_url");
+    expect(honeypot.getAttribute("autocomplete")).toBe("new-password");
+    expect(honeypot.hasAttribute("data-1p-ignore")).toBe(true);
+    expect(honeypot.getAttribute("data-lpignore")).toBe("true");
+    expect(honeypot.getAttribute("data-bwignore")).toBe("true");
+    expect(honeypot.tabIndex).toBe(-1);
+
     expect(screen.getByRole("button", { name: /Send Message/i })).toBeDefined();
   });
 
@@ -304,16 +315,21 @@ describe("ContactForm Component", () => {
         message: "I would like to discuss building proof engines.",
         _gotcha: "",
       });
-      expect(typeof body._clientTimestamp).toBe("number");
+      expect(typeof body._elapsedMs).toBe("number");
+      expect(body._elapsedMs).toBeGreaterThanOrEqual(0);
+      expect(body._clientTimestamp).toBeUndefined();
     });
 
-    it("shows the server's error message on a 400 validation failure", async () => {
+    it("shows the server's error message, renders inline field errors, focuses the first invalid field, and preserves draft on 400", async () => {
       (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
         ok: false,
         status: 400,
         json: async () => ({
           error: "Invalid request",
-          details: [{ path: "email", message: "Invalid email" }],
+          details: [
+            { path: "message", message: "Message needs more detail" },
+            { path: "email", message: "Invalid email" },
+          ],
         }),
       });
       render(<ContactForm />);
@@ -322,6 +338,82 @@ describe("ContactForm Component", () => {
       const alert = await screen.findByRole("alert");
       expect(alert.textContent).toContain("Couldn’t send your message:");
       expect(alert.textContent).toContain("Invalid request");
+      expect(screen.getByText("Invalid email")).toBeDefined();
+      expect(screen.getByText("Message needs more detail")).toBeDefined();
+
+      const emailInput = screen.getByLabelText(/Email Address/i);
+      expect(emailInput.getAttribute("aria-invalid")).toBe("true");
+      expect(document.activeElement).toBe(emailInput);
+
+      expect(safeStorage.getItem(CONTACT_FORM_DRAFT_KEY)).toMatchObject({
+        name: "  Ada Lovelace ",
+        email: "ada@example.com",
+      });
+    });
+
+    it("displays Retry-After wait time and preserves draft on 429 rate limit", async () => {
+      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+        ok: false,
+        status: 429,
+        headers: new Headers({ "Retry-After": "600" }),
+        json: async () => ({
+          error:
+            "Too many contact submission attempts. Please try again later.",
+        }),
+      });
+      render(<ContactForm />);
+      fillValidForm();
+
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain(
+        "Too many contact submission attempts."
+      );
+      expect(alert.textContent).toContain("retry in 10 minutes");
+
+      expect(safeStorage.getItem(CONTACT_FORM_DRAFT_KEY)).toMatchObject({
+        name: "  Ada Lovelace ",
+        email: "ada@example.com",
+        subject: "Formal Verification Inquiry",
+        message: "I would like to discuss building proof engines.",
+      });
+    });
+
+    it("shows explicit error and preserves schedule draft on 422 anti-spam rejection", async () => {
+      const scheduleDraftKey = "portfolio_contact_form_draft_schedule";
+      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+        ok: false,
+        status: 422,
+        json: async () => ({
+          error:
+            "That was submitted a bit too quickly. Please wait a couple of seconds and try again.",
+          reason: "submitted_too_fast",
+        }),
+      });
+
+      render(
+        <ContactForm
+          draftKey={scheduleDraftKey}
+          initialIntent="collaboration"
+          initialSubject="30-Min General Chat"
+          initialMessage="30-minute general chat (Timezone: America/Chicago)."
+        />
+      );
+
+      fireEvent.change(screen.getByLabelText(/Your Name/i), {
+        target: { value: "Ada Lovelace" },
+      });
+      fireEvent.change(screen.getByLabelText(/Email Address/i), {
+        target: { value: "ada@example.com" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: /Send Message/i }));
+
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain("submitted a bit too quickly");
+      expect(screen.queryByTestId("contact-form-success")).toBeNull();
+      expect(safeStorage.getItem(scheduleDraftKey)).toMatchObject({
+        name: "Ada Lovelace",
+        email: "ada@example.com",
+      });
     });
 
     it("falls back to an HTTP status message when the error body is not JSON", async () => {

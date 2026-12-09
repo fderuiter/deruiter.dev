@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   ContactPostResponseSchema,
+  ContactRejectionResponseSchema,
   ContactSubmissionSchema,
   ErrorResponseSchema,
   ValidationErrorSchema,
@@ -48,15 +49,15 @@ export const POST = createApiHandler(
       }
 
       // 2. Invisible Honeypot Trap Check
-      // If a bot fills out the hidden field, silently absorb without dispatching live emails
+      // Reject explicitly with HTTP 422 instead of silently dropping behind a fake 201
       if (data._gotcha && data._gotcha.trim().length > 0) {
         return NextResponse.json(
           {
-            success: true,
-            message: "Your message has been received! I'll be in touch soon.",
-            simulated: true,
+            error:
+              "Your submission was flagged by our spam filter. Please clear any autofilled hidden fields and try again.",
+            reason: "honeypot_triggered" as const,
           },
-          { status: 201 }
+          { status: 422 }
         );
       }
 
@@ -136,6 +137,13 @@ export const POST = createApiHandler(
         400: {
           description: "Invalid JSON or moderated contact payload",
           schema: openApiRef("ValidationError", ValidationErrorSchema),
+        },
+        422: {
+          description: "Submission rejected by anti-spam check",
+          schema: openApiRef(
+            "ContactRejectionResponse",
+            ContactRejectionResponseSchema
+          ),
         },
         429: {
           description: "Too many contact submission attempts",

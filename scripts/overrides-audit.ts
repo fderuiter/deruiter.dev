@@ -26,7 +26,7 @@
  *
  * Usage: tsx scripts/overrides-audit.ts [--check] [--summary <file>] [--json <file>]
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -116,8 +116,8 @@ interface AuditVia {
   readonly severity?: string;
 }
 
-interface AuditShape {
-  readonly vulnerabilities?: Record<
+export interface AuditShape {
+  readonly vulnerabilities: Record<
     string,
     {
       readonly via?: readonly (string | AuditVia)[];
@@ -126,14 +126,125 @@ interface AuditShape {
   >;
 }
 
+export interface AuditCommandResult {
+  readonly stdout: string;
+  readonly stderr?: string;
+  readonly status: number | null;
+  readonly signal?: NodeJS.Signals | null;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function lastNonEmptyLine(text: string | undefined): string | undefined {
+  return text
+    ?.split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .at(-1);
+}
+
+function extractAuditErrorDetail(
+  payload: Record<string, unknown>,
+  stderr?: string
+): string {
+  const err = payload.error;
+  if (isPlainObject(err)) {
+    if (typeof err.summary === "string" && err.summary.trim()) {
+      return err.summary.trim().replace(/\s+/g, " ");
+    }
+  }
+  if (typeof payload.message === "string" && payload.message.trim()) {
+    return payload.message.trim().replace(/\s+/g, " ");
+  }
+  if (isPlainObject(err)) {
+    if (typeof err.detail === "string" && err.detail.trim()) {
+      return err.detail.trim().replace(/\s+/g, " ");
+    }
+    if (typeof err.code === "string" && err.code.trim()) {
+      return err.code.trim();
+    }
+  }
+  if (typeof err === "string" && err.trim()) {
+    return err.trim().replace(/\s+/g, " ");
+  }
+  return lastNonEmptyLine(stderr) ?? "unknown npm audit error";
+}
+
+function validateAuditPayload(payload: unknown, stderr?: string): AuditShape {
+  if (!isPlainObject(payload)) {
+    throw new Error("npm audit returned a non-object JSON payload");
+  }
+  if ("error" in payload) {
+    throw new Error(
+      `npm audit failed: ${extractAuditErrorDetail(payload, stderr)}`
+    );
+  }
+  if (!isPlainObject(payload.vulnerabilities)) {
+    const detail = lastNonEmptyLine(stderr);
+    throw new Error(
+      detail
+        ? `npm audit report missing valid vulnerabilities object: ${detail}`
+        : "npm audit report missing valid vulnerabilities object"
+    );
+  }
+  return payload as unknown as AuditShape;
+}
+
+/**
+ * Parses and validates an `npm audit --package-lock-only --json` run.
+ * Fails closed on signals, malformed JSON, error payloads, missing
+ * `vulnerabilities`, or non-zero exit codes other than `1` with at least one
+ * reported vulnerability.
+ */
+export function parseAuditReport(result: AuditCommandResult): AuditShape {
+  if (result.signal) {
+    const detail = lastNonEmptyLine(result.stderr);
+    throw new Error(
+      detail
+        ? `npm audit terminated by signal ${result.signal}: ${detail}`
+        : `npm audit terminated by signal ${result.signal}`
+    );
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(result.stdout);
+  } catch (error) {
+    const detail = lastNonEmptyLine(result.stderr) ?? (error as Error).message;
+    throw new Error(`npm audit returned invalid JSON: ${detail}`);
+  }
+
+  const report = validateAuditPayload(parsed, result.stderr);
+  const vulnerabilityCount = Object.keys(report.vulnerabilities).length;
+
+  if (
+    result.status !== 0 &&
+    (result.status !== 1 || vulnerabilityCount === 0)
+  ) {
+    const detail = lastNonEmptyLine(result.stderr);
+    const reason =
+      result.status === 1
+        ? "exited 1 with empty vulnerabilities"
+        : `exited with status ${String(result.status)}`;
+    throw new Error(
+      detail ? `npm audit ${reason}: ${detail}` : `npm audit ${reason}`
+    );
+  }
+
+  return report;
+}
+
 /**
  * Every vulnerable copy an `npm audit --json` report names, as
  * `GHSA-id severity at path`. Only a package's own advisories count; one it
  * reaches through a dependency belongs to that dependency's copies.
  */
 export function advisories(audit: AuditShape): string[] {
+  const validated = validateAuditPayload(audit);
   const found = new Set<string>();
-  for (const [name, entry] of Object.entries(audit.vulnerabilities ?? {})) {
+  for (const [name, entry] of Object.entries(validated.vulnerabilities)) {
     for (const via of entry.via ?? []) {
       if (typeof via !== "object" || via.name !== name) continue;
       const id = via.url?.split("/").pop() ?? "unknown";
@@ -219,18 +330,11 @@ export function renderSummary(results: readonly PinResult[]): string {
 }
 
 function npm(cwd: string, args: readonly string[]): string {
-  try {
-    return execFileSync("npm", args, {
-      cwd,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-  } catch (error) {
-    // npm audit exits non-zero when it finds anything; its report is stdout.
-    const stdout = (error as { stdout?: string }).stdout;
-    if (args[0] === "audit" && stdout) return stdout;
-    throw error;
-  }
+  return execFileSync("npm", args, {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
 }
 
 function scratchCopy(root: string, overrides: Overrides): string {
@@ -250,8 +354,20 @@ function scratchCopy(root: string, overrides: Overrides): string {
 }
 
 function auditIn(dir: string): string[] {
+  const result = spawnSync("npm", ["audit", "--package-lock-only", "--json"], {
+    cwd: dir,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    maxBuffer: 20 * 1024 * 1024,
+  });
+  if (result.error) throw result.error;
   return advisories(
-    JSON.parse(npm(dir, ["audit", "--package-lock-only", "--json"]))
+    parseAuditReport({
+      stdout: result.stdout ?? "",
+      stderr: result.stderr ?? "",
+      status: result.status,
+      signal: result.signal,
+    })
   );
 }
 

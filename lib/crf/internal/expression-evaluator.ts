@@ -706,22 +706,56 @@ export function calculateRecistSldChange(
 }
 
 /**
+ * Indexed lookup from a field's `id` or `variableName` to its `CRFField`
+ * definition, preserving first-match precedence identical to
+ * `fieldsList.find((f) => f.id === key || f.variableName === key)`.
+ */
+export type FieldLookupMap = ReadonlyMap<string, CRFField>;
+
+/**
+ * Builds a stateless lookup map from `field.id` and `field.variableName` to
+ * the first matching `CRFField` in `fieldsList`.
+ */
+export function buildFieldLookupMap(
+  fieldsList: readonly CRFField[]
+): FieldLookupMap {
+  const map = new Map<string, CRFField>();
+  for (const field of fieldsList) {
+    if (!map.has(field.id)) {
+      map.set(field.id, field);
+    }
+    if (field.variableName !== undefined && !map.has(field.variableName)) {
+      map.set(field.variableName, field);
+    }
+  }
+  return map;
+}
+
+function lookupField(
+  fieldId: string,
+  fieldsList: readonly CRFField[],
+  fieldLookup?: FieldLookupMap
+): CRFField | undefined {
+  if (fieldLookup) return fieldLookup.get(fieldId);
+  return fieldsList.find((f) => f.id === fieldId || f.variableName === fieldId);
+}
+
+/**
  * Resolves a field's effective value, honoring cross-visit / visit-scoped
  * lookup keys and the field's active CDISC null-flavor fallback. Shared by
  * evaluateCondition (fieldId) and evaluateConditionResult (fieldId and,
  * for field/field checks, compareFieldId), so the two never drift apart on
  * how a field's value is actually looked up.
  */
-function resolveFieldValue(
+export function resolveFieldValue(
   fieldId: string,
   fieldValues: Record<string, string | number | boolean | null | undefined>,
   fieldsList: CRFField[],
   visitContext?: string,
-  crossVisitId?: string
+  crossVisitId?: string,
+  fieldLookup?: FieldLookupMap
 ): string | number | boolean | null | undefined {
-  const targetField = fieldsList.find(
-    (f) => f.id === fieldId || f.variableName === fieldId
-  );
+  const targetField = lookupField(fieldId, fieldsList, fieldLookup);
 
   let actualVal: string | number | boolean | null | undefined;
   if (crossVisitId) {
@@ -977,10 +1011,16 @@ function getDataTypeFamily(
   }
 }
 
-function describeField(fieldId: string, fieldsList: CRFField[]): string {
-  const field = fieldsList.find(
-    (f) => f.id === fieldId || f.variableName === fieldId
-  );
+/**
+ * Resolves a display label (CDASH `variableName`, falling back to `fieldId`)
+ * for a field referenced by `id` or `variableName`.
+ */
+export function describeField(
+  fieldId: string,
+  fieldsList: CRFField[],
+  fieldLookup?: FieldLookupMap
+): string {
+  const field = lookupField(fieldId, fieldsList, fieldLookup);
   return field ? field.variableName : fieldId;
 }
 
@@ -994,37 +1034,39 @@ export function evaluateConditionResult(
   condition: AstCondition,
   fieldValues: Record<string, string | number | boolean | null | undefined>,
   fieldsList: CRFField[],
-  visitContext?: string
+  visitContext?: string,
+  fieldLookup?: FieldLookupMap
 ): ConditionResult {
   if (!KNOWN_OPERATORS.has(condition.operator)) {
     return "incompatible";
   }
 
-  const targetField = fieldsList.find(
-    (f) => f.id === condition.fieldId || f.variableName === condition.fieldId
-  );
+  const targetField = lookupField(condition.fieldId, fieldsList, fieldLookup);
   const actualVal = resolveFieldValue(
     condition.fieldId,
     fieldValues,
     fieldsList,
     visitContext,
-    condition.crossVisitId
+    condition.crossVisitId,
+    fieldLookup
   );
   const actMissing = isMissingOrNullFlavor(actualVal);
 
   let comparedField: CRFField | undefined;
   let comparedVal: string | number | boolean | string[] | null | undefined;
   if (condition.compareFieldId) {
-    comparedField = fieldsList.find(
-      (f) =>
-        f.id === condition.compareFieldId ||
-        f.variableName === condition.compareFieldId
+    comparedField = lookupField(
+      condition.compareFieldId,
+      fieldsList,
+      fieldLookup
     );
     comparedVal = resolveFieldValue(
       condition.compareFieldId,
       fieldValues,
       fieldsList,
-      visitContext
+      visitContext,
+      undefined,
+      fieldLookup
     );
   } else {
     comparedVal = condition.value;
@@ -1185,16 +1227,24 @@ export function evaluateRuleResult(
   rule: EditCheckRule,
   fieldValues: Record<string, string | number | boolean | null | undefined>,
   fieldsList: CRFField[],
-  visitContext?: string
+  visitContext?: string,
+  fieldLookup?: FieldLookupMap
 ): ConditionResult {
   if (rule.unsupportedExpression) return "incompatible";
 
+  const lookup = fieldLookup ?? buildFieldLookupMap(fieldsList);
   const { groups, groupLogicalOperator } = getRuleGroups(rule);
   const groupResults = groups.map((group) =>
     combineConditionResults(
       group.logicalOperator,
       group.conditions.map((cond) =>
-        evaluateConditionResult(cond, fieldValues, fieldsList, visitContext)
+        evaluateConditionResult(
+          cond,
+          fieldValues,
+          fieldsList,
+          visitContext,
+          lookup
+        )
       )
     )
   );
@@ -1240,15 +1290,17 @@ export function describeCondition(
   fieldValues: Record<string, string | number | boolean | null | undefined>,
   fieldsList: CRFField[],
   result: ConditionResult,
-  visitContext?: string
+  visitContext?: string,
+  fieldLookup?: FieldLookupMap
 ): string {
-  const fieldLabel = describeField(condition.fieldId, fieldsList);
+  const fieldLabel = describeField(condition.fieldId, fieldsList, fieldLookup);
   const actualVal = resolveFieldValue(
     condition.fieldId,
     fieldValues,
     fieldsList,
     visitContext,
-    condition.crossVisitId
+    condition.crossVisitId,
+    fieldLookup
   );
   const operatorLabel =
     OPERATOR_LABELS[condition.operator] ??
@@ -1262,7 +1314,7 @@ export function describeCondition(
     base = `${fieldLabel} (${formatValueForDisplay(actualVal)}) ${operatorLabel}`;
   } else {
     const comparedDescription = condition.compareFieldId
-      ? describeField(condition.compareFieldId, fieldsList)
+      ? describeField(condition.compareFieldId, fieldsList, fieldLookup)
       : formatValueForDisplay(condition.value);
     base = `${fieldLabel} (${formatValueForDisplay(actualVal)}) ${operatorLabel} ${comparedDescription}`;
   }
@@ -1299,7 +1351,8 @@ export function explainRule(
   rule: EditCheckRule,
   fieldValues: Record<string, string | number | boolean | null | undefined>,
   fieldsList: CRFField[],
-  visitContext?: string
+  visitContext?: string,
+  fieldLookup?: FieldLookupMap
 ): RuleExplanation {
   if (rule.unsupportedExpression) {
     return {
@@ -1309,6 +1362,7 @@ export function explainRule(
     };
   }
 
+  const lookup = fieldLookup ?? buildFieldLookupMap(fieldsList);
   const { groups, groupLogicalOperator } = getRuleGroups(rule);
 
   const groupExplanations: GroupExplanation[] = groups.map((group) => {
@@ -1318,7 +1372,8 @@ export function explainRule(
           condition,
           fieldValues,
           fieldsList,
-          visitContext
+          visitContext,
+          lookup
         );
         return {
           condition,
@@ -1328,7 +1383,8 @@ export function explainRule(
             fieldValues,
             fieldsList,
             result,
-            visitContext
+            visitContext,
+            lookup
           ),
         };
       }

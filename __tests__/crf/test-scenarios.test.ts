@@ -548,4 +548,124 @@ describe("[#677] Named test scenarios and run evidence", () => {
       expect(ran.lastRun?.failed).toBe(0);
     });
   });
+
+  describe("Indexed single-pass scenario runner parity", () => {
+    it("produces identical formFingerprint, standing, results, and testScenarios order across multi-scenario forms", () => {
+      const formDm = buildForm();
+      const otherForm: CRFForm = {
+        ...buildForm(),
+        id: "form_other",
+        name: "Other Form",
+        domain: "VS",
+      };
+
+      const sOldest = {
+        ...createScenario({
+          name: "DM oldest",
+          formId: "form_dm",
+          scope: DEFAULT_TEST_SCOPE,
+          inputs: { sex: "M", q1: 2, q2: 5 },
+          expectations: MALE_EXPECTATIONS,
+          now: new Date("2026-01-01T00:00:00.000Z"),
+        }),
+        id: "scn_dm_oldest",
+      };
+      const sOtherFirst = {
+        ...createScenario({
+          name: "Other first",
+          formId: "form_other",
+          scope: DEFAULT_TEST_SCOPE,
+          inputs: { sex: "F" },
+          expectations: [],
+          now: new Date("2026-01-02T00:00:00.000Z"),
+        }),
+        id: "scn_other_1",
+      };
+      const sNewest = {
+        ...createScenario({
+          name: "DM newest",
+          formId: "form_dm",
+          scope: DEFAULT_TEST_SCOPE,
+          inputs: { sex: "F", q1: 1, q2: 2 },
+          expectations: [
+            { kind: "field_visible", fieldId: "pregtest", expected: true },
+            {
+              kind: "rule_result",
+              ruleId: "rule_hide_preg",
+              expected: "false",
+            },
+          ],
+          now: new Date("2026-01-04T00:00:00.000Z"),
+        }),
+        id: "scn_dm_newest",
+      };
+      const sOtherSecond = {
+        ...createScenario({
+          name: "Other second",
+          formId: "form_other",
+          scope: DEFAULT_TEST_SCOPE,
+          inputs: { sex: "M" },
+          expectations: [],
+          now: new Date("2026-01-05T00:00:00.000Z"),
+        }),
+        id: "scn_other_2",
+      };
+      const sMiddle = {
+        ...createScenario({
+          name: "DM middle (failing)",
+          formId: "form_dm",
+          scope: DEFAULT_TEST_SCOPE,
+          inputs: { sex: "M", q1: 1, q2: 1 },
+          expectations: MALE_EXPECTATIONS,
+          now: new Date("2026-01-03T00:00:00.000Z"),
+        }),
+        id: "scn_dm_middle",
+      };
+
+      const study: StudyProtocol = {
+        ...buildStudy(),
+        forms: [formDm, otherForm],
+        testScenarios: [sOldest, sOtherFirst, sNewest, sOtherSecond, sMiddle],
+      };
+
+      const runAt = new Date("2026-02-01T12:00:00.000Z");
+      const batchResult = runScenariosForForm(study, "form_dm", runAt);
+
+      // Baseline reference: run each scenario individually in getScenariosForForm
+      // order and upsert sequentially.
+      let expectedStudy = study;
+      const expectedSummaries = getScenariosForForm(study, "form_dm").map(
+        (scenario) => {
+          const { scenario: ran } = runScenario(scenario, formDm, runAt);
+          expectedStudy = upsertScenario(expectedStudy, ran);
+          return {
+            scenarioId: ran.id,
+            name: ran.name,
+            standing: getScenarioStanding(ran, formDm),
+            passed: ran.lastRun?.passed ?? 0,
+            failed: ran.lastRun?.failed ?? 0,
+          };
+        }
+      );
+
+      expect(batchResult.summaries).toEqual(expectedSummaries);
+      expect(batchResult.study.testScenarios?.map((s) => s.id)).toEqual([
+        "scn_other_1",
+        "scn_other_2",
+        "scn_dm_newest",
+        "scn_dm_middle",
+        "scn_dm_oldest",
+      ]);
+      expect(batchResult.study.testScenarios).toEqual(
+        expectedStudy.testScenarios
+      );
+
+      const expectedFingerprint = fingerprintForm(formDm);
+      for (const scenario of batchResult.study.testScenarios || []) {
+        if (scenario.formId === "form_dm") {
+          expect(scenario.lastRun?.formFingerprint).toBe(expectedFingerprint);
+        }
+      }
+    });
+  });
 });

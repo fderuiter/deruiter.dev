@@ -2,6 +2,8 @@
 import { describe, expect, it } from "vitest";
 import {
   STUDY_24_081,
+  STUDY_24_081_SHORT,
+  STUDY_24_081_SHORT_SITES,
   STUDY_24_081_SITES,
   STUDY_24_081_TEAM,
   beginStudy,
@@ -164,6 +166,65 @@ describe("study director endgame", () => {
     expect(e.science.evaluablePct).toBeGreaterThanOrEqual(0);
     expect(e.company.marginPct).toBeLessThanOrEqual(100);
     expect(["A", "B", "C", "D", "F"]).toContain(e.regulatory.grade);
+  });
+
+  it("keeps evaluablePct between 0 and 100 across seeds, presets, and low-burden trained sites", () => {
+    const seeds = [
+      "seed-0",
+      "seed-4",
+      "seed-17",
+      "seed-42",
+      "seed-99",
+      "seed-180",
+    ];
+    const configs = [
+      { setup: STUDY_24_081, sites: STUDY_24_081_SITES },
+      {
+        setup: STUDY_24_081,
+        sites: STUDY_24_081_SITES.map((s) => ({
+          ...s,
+          burden: 0,
+          trainingCurrent: true,
+        })),
+      },
+      { setup: STUDY_24_081_SHORT, sites: STUDY_24_081_SHORT_SITES },
+      {
+        setup: STUDY_24_081_SHORT,
+        sites: STUDY_24_081_SHORT_SITES.map((s) => ({
+          ...s,
+          burden: 0,
+          trainingCurrent: true,
+        })),
+      },
+    ];
+    for (const { setup, sites } of configs) {
+      for (const seed of seeds) {
+        let s = beginStudy(createStudy(seed, setup, sites, STUDY_24_081_TEAM));
+        while (s.status === "running") {
+          s = endDay(s);
+        }
+        const enrolled = s.sites.reduce((n, x) => n + x.enrolled, 0);
+        expect(enrolled).toBeLessThanOrEqual(setup.subjects);
+        const e = evaluate(s);
+        expect(e.science.evaluablePct).toBeGreaterThanOrEqual(0);
+        expect(e.science.evaluablePct).toBeLessThanOrEqual(100);
+      }
+    }
+  });
+
+  it("clamps evaluablePct to 100 when evaluating a pre-overflowed state", () => {
+    const base = play("overflow-eval", () => null);
+    const overflowed: StudyState = {
+      ...base,
+      sites: base.sites.map((s, i) => ({
+        ...s,
+        enrolled: i === 0 ? STUDY_24_081.subjects + 6 : 0,
+        deviations: 0,
+        eligibilityConcerns: 0,
+      })),
+    };
+    const e = evaluate(overflowed);
+    expect(e.science.evaluablePct).toBe(100);
   });
 
   it("can produce a happy sponsor with a bad margin, and vice versa", () => {

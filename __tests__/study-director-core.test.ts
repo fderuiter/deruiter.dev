@@ -4,6 +4,8 @@ import {
   ATTENTION_PER_DAY,
   AUDIT_ATTENTION,
   STUDY_24_081,
+  STUDY_24_081_SHORT,
+  STUDY_24_081_SHORT_SITES,
   STUDY_24_081_SITES,
   STUDY_24_081_TEAM,
   advanceDay,
@@ -59,6 +61,75 @@ describe("study director core", () => {
     const enrolled = s.sites.reduce((n, x) => n + x.enrolled, 0);
     expect(enrolled).toBeLessThanOrEqual(STUDY_24_081.subjects);
     expect(enrolled).toBeGreaterThan(20);
+  });
+
+  it("never exceeds the subject target across multiple seeds, presets, and low-burden trained sites", () => {
+    const configs = [
+      { setup: STUDY_24_081, sites: STUDY_24_081_SITES },
+      {
+        setup: STUDY_24_081,
+        sites: STUDY_24_081_SITES.map((s) => ({
+          ...s,
+          burden: 0,
+          trainingCurrent: true,
+        })),
+      },
+      { setup: STUDY_24_081_SHORT, sites: STUDY_24_081_SHORT_SITES },
+      {
+        setup: STUDY_24_081_SHORT,
+        sites: STUDY_24_081_SHORT_SITES.map((s) => ({
+          ...s,
+          burden: 0,
+          trainingCurrent: true,
+        })),
+      },
+    ];
+    for (const { setup, sites } of configs) {
+      for (let i = 0; i < 60; i += 1) {
+        let s = createStudy(`seed-${i}`, setup, sites, STUDY_24_081_TEAM);
+        while (s.status === "running") {
+          s = advanceDay(s);
+          const enrolled = s.sites.reduce((n, x) => n + x.enrolled, 0);
+          expect(enrolled).toBeLessThanOrEqual(setup.subjects);
+        }
+      }
+    }
+  });
+
+  it("caps same-day enrollment across multiple sites when one slot remains", () => {
+    const base = createStudy(
+      "seed-boundary",
+      STUDY_24_081_SHORT,
+      STUDY_24_081_SHORT_SITES.map((s, i) => ({
+        ...s,
+        burden: 0,
+        trainingCurrent: true,
+        enrolled: i === 0 ? STUDY_24_081_SHORT.subjects - 1 : 0,
+      })),
+      STUDY_24_081_TEAM
+    );
+    const midConduct = { ...base, day: 10 };
+    for (let i = 0; i < 40; i += 1) {
+      const next = advanceDay({ ...midConduct, seed: `boundary-${i}` });
+      const enrolled = next.sites.reduce((n, x) => n + x.enrolled, 0);
+      expect(enrolled).toBeLessThanOrEqual(STUDY_24_081_SHORT.subjects);
+    }
+  });
+
+  it("adds zero subjects when a state already starts above the subject target", () => {
+    const overflowed = {
+      ...fresh("seed-overflow"),
+      day: 20,
+      sites: STUDY_24_081_SITES.map((s, i) => ({
+        ...s,
+        burden: 0,
+        trainingCurrent: true,
+        enrolled: i === 0 ? STUDY_24_081.subjects + 5 : 0,
+      })),
+    };
+    const next = advanceDay(overflowed);
+    const enrolled = next.sites.reduce((n, x) => n + x.enrolled, 0);
+    expect(enrolled).toBe(STUDY_24_081.subjects + 5);
   });
 
   it("completes when the planned duration passes and stops advancing", () => {

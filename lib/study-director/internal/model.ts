@@ -368,9 +368,9 @@ export function advanceDay(input: StudyState): StudyState {
 
   const sites: SiteState[] = [];
   let raisedToday = 0;
+  let enrolledTotal = state.sites.reduce((s, x) => s + x.enrolled, 0);
   for (const original of state.sites) {
     let site = { ...original };
-    const enrolledTotal = state.sites.reduce((s, x) => s + x.enrolled, 0);
     if (enrolling && enrolledTotal < setup.subjects) {
       const perSitePace = setup.subjects / state.sites.length / window;
       const pace =
@@ -380,12 +380,12 @@ export function advanceDay(input: StudyState): StudyState {
         (site.trainingCurrent ? 1 : 0.7);
       const draw = drawCount(state, pace);
       state = draw.state;
+      const remaining = Math.max(0, setup.subjects - enrolledTotal);
+      const added = Math.min(draw.count, remaining);
+      enrolledTotal += added;
       site = {
         ...site,
-        enrolled: Math.min(
-          site.enrolled + draw.count,
-          site.enrolled + (setup.subjects - enrolledTotal)
-        ),
+        enrolled: site.enrolled + added,
       };
     }
     if (site.enrolled > 0 && (phase === "conduct" || phase === "cleaning")) {

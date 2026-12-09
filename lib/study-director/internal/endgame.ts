@@ -172,7 +172,9 @@ export function evaluate(state: StudyState): Evaluations {
       timelineVarianceDays: state.day - state.setup.durationDays,
     },
     science: {
-      evaluablePct: round1((evaluable / state.setup.subjects) * 100),
+      evaluablePct: round1(
+        clamp((evaluable / Math.max(1, state.setup.subjects)) * 100)
+      ),
       missingPct: round1(
         clamp(
           ((unsigned + totalOpenQueries(state)) / Math.max(1, enrolled * 8)) *

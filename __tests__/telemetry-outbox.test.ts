@@ -680,6 +680,7 @@ describe("TelemetryOutbox Contract Test Suite", () => {
           eventType: "click",
         }),
         keepalive: false,
+        signal: expect.any(AbortSignal),
       });
 
       globalThis.fetch = originalFetch;

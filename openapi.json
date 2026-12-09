@@ -1079,7 +1079,7 @@
     "/api/contact": {
       "post": {
         "summary": "Submit visitor contact inquiry",
-        "description": "Validates, moderates, rate-limits, and dispatches inbound contact inquiries with honeypot and timing anti-spam checks.",
+        "description": "Validates, moderates, rate-limits, and dispatches inbound contact inquiries with honeypot anti-spam checks.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1107,6 +1107,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Submission rejected by anti-spam check",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactRejectionResponse"
                 }
               }
             }
@@ -2820,7 +2830,8 @@
         "type": "object",
         "properties": {
           "success": {
-            "type": "boolean"
+            "type": "boolean",
+            "const": true
           },
           "message": {
             "type": "string"
@@ -2835,6 +2846,25 @@
         "required": [
           "success",
           "message"
+        ]
+      },
+      "ContactRejectionResponse": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "honeypot_triggered",
+              "submitted_too_fast"
+            ]
+          }
+        },
+        "required": [
+          "error",
+          "reason"
         ]
       },
       "ContactSubmission": {
@@ -2873,9 +2903,9 @@
           "_gotcha": {
             "type": "string"
           },
-          "_clientTimestamp": {
+          "_elapsedMs": {
             "type": "integer",
-            "exclusiveMinimum": 0
+            "minimum": 0
           }
         },
         "required": [

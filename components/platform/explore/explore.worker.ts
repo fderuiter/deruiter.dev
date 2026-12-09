@@ -4,26 +4,9 @@
  * constructs it (chunk cycle guard, #853). The worker scope is typed locally
  * so the webworker lib does not leak into the DOM program.
  */
+import { bindWorkerHost } from "../worker-host";
 import { createExploreSession } from "./explore-session";
-import type { ExploreRequest, ExploreResponse } from "./protocol";
-
-interface WorkerScope {
-  onmessage: ((message: MessageEvent<ExploreRequest>) => void) | null;
-  postMessage(response: ExploreResponse): void;
-}
+import type { ExploreRequest } from "./protocol";
 
 const session = createExploreSession();
-const scope = self as unknown as WorkerScope;
-
-scope.onmessage = (message) => {
-  const request = message.data;
-  session.handle(request).then(
-    (result) => scope.postMessage({ id: request.id, ok: true, result }),
-    (error: unknown) =>
-      scope.postMessage({
-        id: request.id,
-        ok: false,
-        error: error instanceof Error ? error.message : String(error),
-      })
-  );
-};
+bindWorkerHost((request: ExploreRequest) => session.handle(request));

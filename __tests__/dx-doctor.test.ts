@@ -300,6 +300,31 @@ describe("DX Invariant Doctor Engine", () => {
       );
       expect(updatedPalette).toContain('url: "/arcade/cyber-dash"');
     });
+
+    it("ignores internal routes like admin and offline", () => {
+      const appOfflineDir = path.join(tempDir, "app", "offline");
+      const appAdminDir = path.join(tempDir, "app", "admin");
+      fs.mkdirSync(appOfflineDir, { recursive: true });
+      fs.mkdirSync(appAdminDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(appOfflineDir, "page.tsx"),
+        "export default function OfflinePage() { return null; }"
+      );
+      fs.writeFileSync(
+        path.join(appAdminDir, "page.tsx"),
+        "export default function AdminPage() { return null; }"
+      );
+
+      const compDir = path.join(tempDir, "lib", "command-palette");
+      fs.mkdirSync(compDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(compDir, "static-navs.ts"),
+        'export const STATIC_NAVS: readonly StaticNavEntry[] = [\n  { id: "nav-work", url: "/case-studies" },\n];'
+      );
+
+      const result = checkRouteIndexing(tempDir, false);
+      expect(result.status).toBe("pass");
+    });
   });
 
   describe("checkSetStateInEffectCeiling", () => {

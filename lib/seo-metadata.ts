@@ -735,10 +735,11 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     locale: "en-US",
     isAccessibleForFree: true,
   }),
-  offline: paletteRouteConfig("/offline", {
+  offline: {
     title: "You’re Offline: Page Not Saved",
     description:
       "This page has not been saved for offline use. Check your connection, retry the page, or open one of the pages already cached in your browser.",
+    path: "/offline",
     keywords: [
       "Progressive Web App Shell",
       "Offline Developer Fallback",
@@ -748,7 +749,7 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
     inLanguage: "en-US",
     locale: "en-US",
     isAccessibleForFree: true,
-  }),
+  },
   caseStudies: paletteRouteConfig("/case-studies", {
     title: "Project Writeups and Case Studies",
     description:

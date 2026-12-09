@@ -6,6 +6,9 @@ import {
   getUnsatisfiedRequiredFields,
   getRetainedHiddenValues,
   describeFieldConditionalState,
+  runFormTest,
+  projectScopedValues,
+  DEFAULT_TEST_SCOPE,
   CONDITIONAL_PRECEDENCE_NOTES,
   type ConditionalFieldValues,
 } from "@/lib/crf";
@@ -428,5 +431,124 @@ describe("[#670] CRF conditional visibility and requiredness runtime", () => {
   it("publishes its precedence rules for authors and tests to share", () => {
     expect(CONDITIONAL_PRECEDENCE_NOTES.length).toBeGreaterThan(0);
     expect(CONDITIONAL_PRECEDENCE_NOTES.join(" ")).toMatch(/hide_field/);
+  });
+
+  describe("Indexed rule lookup and explanation skipping", () => {
+    it("skips explainRule for false conditional rules when called standalone", () => {
+      let sexReads = 0;
+      const trackedValues = new Proxy<ConditionalFieldValues>(
+        { sex: "U" },
+        {
+          get(target, prop, receiver) {
+            if (prop === "sex") sexReads += 1;
+            return Reflect.get(target, prop, receiver);
+          },
+        }
+      );
+
+      // One false rule targeting pregtest: evaluateRuleResult reads `sex` once,
+      // and explainRule must not be called (which would add 2 more reads).
+      const stateWhenFalse = resolveFormConditionalState(
+        [SEX, PREGNANCY],
+        [HIDE_WHEN_MALE],
+        trackedValues
+      );
+      expect(stateWhenFalse.fields.pregtest.visible).toBe(true);
+      expect(stateWhenFalse.fields.pregtest.visibilitySource).toBeNull();
+      // 1 read in readCapturedValue(SEX) + 1 read in evaluateRuleResult(HIDE_WHEN_MALE)
+      expect(sexReads).toBe(2);
+
+      // Contrast with a firing rule: explainRule IS called (+2 additional reads).
+      sexReads = 0;
+      const firingValues = new Proxy<ConditionalFieldValues>(
+        { sex: "M" },
+        {
+          get(target, prop, receiver) {
+            if (prop === "sex") sexReads += 1;
+            return Reflect.get(target, prop, receiver);
+          },
+        }
+      );
+      const stateWhenTrue = resolveFormConditionalState(
+        [SEX, PREGNANCY],
+        [HIDE_WHEN_MALE],
+        firingValues
+      );
+      expect(stateWhenTrue.fields.pregtest.visible).toBe(false);
+      expect(stateWhenTrue.fields.pregtest.visibilitySource?.summary).toContain(
+        "TRUE"
+      );
+      // 1 read in readCapturedValue(SEX) + 1 in evaluateRuleResult + 2 in explainRule
+      expect(sexReads).toBe(4);
+    });
+
+    it("preserves original rule order when rules target a field by both id and variableName and matches runFormTest identically", () => {
+      const hideByVarFirst = rule({
+        id: "r_hide_var",
+        name: "Hide by variableName",
+        actionType: "hide_field",
+        targetFieldId: "PREGTEST",
+        conditions: [{ fieldId: "sex", operator: "eq", value: "M" }],
+      });
+      const hideByIdSecond = rule({
+        id: "r_hide_id",
+        name: "Hide by id",
+        actionType: "hide_field",
+        targetFieldId: "pregtest",
+        conditions: [{ fieldId: "sex", operator: "eq", value: "M" }],
+      });
+      const showByIdThird = rule({
+        id: "r_show_id",
+        name: "Show by id",
+        actionType: "show_field",
+        targetFieldId: "pregtest",
+        conditions: [{ fieldId: "sex", operator: "eq", value: "M" }],
+      });
+      const requireByVarFourth = rule({
+        id: "r_req_var",
+        name: "Require by variableName",
+        actionType: "require_field",
+        targetFieldId: "PREGTEST",
+        conditions: [{ fieldId: "sex", operator: "eq", value: "M" }],
+      });
+
+      const form: CRFForm = {
+        id: "f_order",
+        name: "Order Test",
+        domain: "DM",
+        description: "",
+        version: "1.0",
+        sections: [{ id: "s1", title: "Subject", fields: [SEX, PREGNANCY] }],
+        rules: [
+          hideByVarFirst,
+          hideByIdSecond,
+          showByIdThird,
+          requireByVarFourth,
+        ],
+      };
+
+      const scopedValues: ConditionalFieldValues = {
+        [`${DEFAULT_TEST_SCOPE.subjectId}_${DEFAULT_TEST_SCOPE.visitId}_sex`]:
+          "M",
+      };
+      const projected = projectScopedValues(
+        form,
+        scopedValues,
+        DEFAULT_TEST_SCOPE
+      );
+
+      const standalone = resolveFormConditionalState(
+        [SEX, PREGNANCY],
+        form.rules,
+        projected
+      );
+      const fromHarness = runFormTest(form, scopedValues, DEFAULT_TEST_SCOPE);
+
+      // The first matching hide rule in original rule order (r_hide_var) must win.
+      expect(standalone.fields.pregtest.visibilitySource?.ruleId).toBe(
+        "r_hide_var"
+      );
+      expect(fromHarness.conditional).toEqual(standalone);
+    });
   });
 });

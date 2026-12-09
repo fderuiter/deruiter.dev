@@ -4,8 +4,9 @@ name: CDISC Library Sync
 # standards profile pins from the CDISC Library API, and record each data
 # structure's variables (name, core designation, data type, codelist codes;
 # no IG text) in lib/study-data/internal/conformance/adam-library-metadata.json.
-# When the file changes, scripts/open-bot-pr.sh records it on a pull request
-# and dispatches CI there.
+# When the file changes, the job mints a short-lived GitHub App installation
+# token (when configured) and scripts/open-bot-pr.sh records it on a pull
+# request so native pull_request checks run automatically.
 #
 # The CDISC_LIBRARY_API_KEY secret is passed to the one step that reads the
 # Library, and this workflow runs only by hand, never on a pull request or
@@ -36,7 +37,6 @@ jobs:
       contents: write
       pull-requests: write
       issues: write
-      actions: write
 
     steps:
       - name: Checkout Code
@@ -65,9 +65,21 @@ jobs:
           npx --no-install tsx scripts/cdisc-library-adam.ts sync \
             | tee "$RUNNER_TEMP/sync.txt"
 
+      - name: Mint GitHub App Token
+        id: app-token
+        if: vars.BOT_PR_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.BOT_PR_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_PR_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+
       - name: Open a Pull Request When the Metadata Changed
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          BOT_PR_USING_APP_TOKEN: ${{ steps.app-token.outputs.token != '' }}
         run: |
           body="$RUNNER_TEMP/pr-body.md"
           {

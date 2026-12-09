@@ -333,23 +333,36 @@ describe("standards watch workflow", () => {
     expect(workflow).toContain("if: github.ref == 'refs/heads/main'");
   });
 
-  it("uses no secret but its own token, so no CDISC Library key", () => {
+  it("uses no CDISC Library key and scopes the GitHub App key to token minting only", () => {
     expect(workflow).not.toContain("CDISC_LIBRARY_API_KEY");
-    expect(workflow.match(/secrets\./g) ?? []).toEqual([]);
+    expect(workflow).not.toContain("actions: write");
+    const uses = workflow.match(/secrets\.[A-Z_]+/g) ?? [];
+    expect(uses).toEqual(["secrets.BOT_PR_APP_PRIVATE_KEY"]);
+    const secretSteps = workflow
+      .split(/\n\s+- name: /)
+      .filter((step) => step.includes("secrets."));
+    expect(secretSteps).toHaveLength(1);
+    expect(secretSteps[0]).toMatch(
+      /uses:\s*actions\/create-github-app-token@[a-f0-9]{40}/
+    );
   });
 
-  it("refreshes, records on a pull request, and dispatches CI there", () => {
+  it("refreshes, mints a GitHub App token with github.token fallback, and opens a pull request", () => {
     expect(workflow).toContain("scripts/standards-watch.ts refresh");
+    expect(workflow).toContain(
+      "GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}"
+    );
     expect(workflow).toMatch(
       /scripts\/open-bot-pr\.sh chore\/standards-watch- [^]*lib\/clinical-standards\/standards-latest\.json/
     );
   });
 
-  it("opens the pull request and dispatches CI through the shared script", () => {
+  it("opens the pull request through the shared script without dispatching ci.yml", () => {
     const script = read("scripts/open-bot-pr.sh");
     expect(script).toContain('branch="$prefix$hash"');
     expect(script).toContain("gh pr create --base main");
-    expect(script).toContain('gh workflow run ci.yml --ref "$branch"');
+    expect(script).not.toContain("gh workflow run");
+    expect(script).not.toContain("actions: write");
     expect(script).toContain("gh issue create");
   });
 });

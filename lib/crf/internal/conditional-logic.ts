@@ -23,7 +23,13 @@ import type {
   ConditionResult,
   EditCheckRule,
 } from "../types";
-import { evaluateRuleResult, explainRule } from "./expression-evaluator";
+import {
+  buildFieldLookupMap,
+  evaluateRuleResult,
+  explainRule,
+  type FieldLookupMap,
+  type RuleExplanation,
+} from "./expression-evaluator";
 
 /**
  * The rule actions this runtime resolves. `raise_query` and `set_value` are
@@ -179,10 +185,33 @@ function readCapturedValue(
   return fieldValues[field.variableName];
 }
 
-function matchesTarget(rule: EditCheckRule, field: CRFField): boolean {
-  return (
-    rule.targetFieldId === field.id || rule.targetFieldId === field.variableName
-  );
+type ConditionalRule = EditCheckRule & { actionType: ConditionalActionType };
+
+interface IndexedConditionalRule {
+  index: number;
+  rule: ConditionalRule;
+}
+
+function collectMatchingRules(
+  byId: readonly IndexedConditionalRule[] | undefined,
+  byVar: readonly IndexedConditionalRule[] | undefined
+): readonly IndexedConditionalRule[] {
+  if (!byId) return byVar ?? [];
+  if (!byVar) return byId;
+
+  const merged: IndexedConditionalRule[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < byId.length && j < byVar.length) {
+    if (byId[i].index < byVar[j].index) {
+      merged.push(byId[i++]);
+    } else {
+      merged.push(byVar[j++]);
+    }
+  }
+  while (i < byId.length) merged.push(byId[i++]);
+  while (j < byVar.length) merged.push(byVar[j++]);
+  return merged;
 }
 
 /**
@@ -198,14 +227,30 @@ function matchesTarget(rule: EditCheckRule, field: CRFField): boolean {
  * @param rules - Candidate rules. Non-conditional actions are ignored.
  * @param fieldValues - Values captured so far, keyed as the evaluator expects.
  * @param visitContext - Optional visit id for cross-visit comparators.
+ * @param precomputedExplanations - Optional precomputed rule explanations keyed by rule ID.
+ * @param fieldLookup - Optional prebuilt field lookup map for `fields`.
  */
 export function resolveFormConditionalState(
   fields: CRFField[],
   rules: EditCheckRule[],
   fieldValues: ConditionalFieldValues,
-  visitContext?: string
+  visitContext?: string,
+  precomputedExplanations?: ReadonlyMap<string, RuleExplanation>,
+  fieldLookup?: FieldLookupMap
 ): FormConditionalState {
   const conditionalRules = (rules || []).filter(isConditionalRule);
+  const rulesByTarget = new Map<string, IndexedConditionalRule[]>();
+  for (let i = 0; i < conditionalRules.length; i++) {
+    const rule = conditionalRules[i];
+    const bucket = rulesByTarget.get(rule.targetFieldId);
+    if (bucket) {
+      bucket.push({ index: i, rule });
+    } else {
+      rulesByTarget.set(rule.targetFieldId, [{ index: i, rule }]);
+    }
+  }
+
+  let lookup = fieldLookup;
   const fieldStates: Record<string, FieldConditionalState> = {};
   const conflicts: ConditionalConflict[] = [];
 
@@ -221,29 +266,53 @@ export function resolveFormConditionalState(
     const requires: RuleAttribution[] = [];
     const indeterminate: RuleAttribution[] = [];
 
-    for (const rule of conditionalRules) {
-      if (!matchesTarget(rule, field)) continue;
+    const byId = rulesByTarget.get(field.id);
+    const byVar =
+      field.variableName !== undefined && field.variableName !== field.id
+        ? rulesByTarget.get(field.variableName)
+        : undefined;
+    const matchingRules = collectMatchingRules(byId, byVar);
 
-      const result = evaluateRuleResult(
-        rule,
-        fieldValues,
-        fields,
-        visitContext
-      );
+    for (const { rule } of matchingRules) {
+      const precomputed = precomputedExplanations?.get(rule.id);
+      let result: ConditionResult;
+      if (precomputed) {
+        result = precomputed.result;
+      } else {
+        lookup ??= buildFieldLookupMap(fields);
+        result = evaluateRuleResult(
+          rule,
+          fieldValues,
+          fields,
+          visitContext,
+          lookup
+        );
+      }
+
+      if (
+        result !== "true" &&
+        result !== "missing" &&
+        result !== "incompatible"
+      ) {
+        continue;
+      }
+
+      const summary = precomputed
+        ? precomputed.summary
+        : explainRule(rule, fieldValues, fields, visitContext, lookup).summary;
 
       const attribution: RuleAttribution = {
         ruleId: rule.id,
         ruleName: rule.name,
         actionType: rule.actionType,
         result,
-        summary: explainRule(rule, fieldValues, fields, visitContext).summary,
+        summary,
       };
 
       if (result === "missing" || result === "incompatible") {
         indeterminate.push(attribution);
         continue;
       }
-      if (result !== "true") continue;
 
       if (rule.actionType === "show_field") shows.push(attribution);
       else if (rule.actionType === "hide_field") hides.push(attribution);

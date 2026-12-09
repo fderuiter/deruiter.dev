@@ -82,9 +82,11 @@ import {
   FORM_FACTORS,
   isPhoneGated,
   shouldCabinetDrawCrt,
+  useDeviceSettings,
   type FormFactor,
   type TutorialScript,
 } from "@/lib/arcade";
+import { getSoundEngine } from "@/lib/audio/sound-engine";
 
 import { TooltipButton } from "@/components/ui/Tooltip";
 /** Lifecycle phases of the arcade cabinet launch gate (#3794). */
@@ -297,6 +299,21 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
   const isWarmingUp = phase === "loading" || phase === "warming";
 
   const { announce } = useAnnouncer();
+  const deviceSettings = useDeviceSettings();
+
+  useEffect(() => {
+    const engine = getSoundEngine();
+    engine.setChannelVolume("sfx", deviceSettings.sound);
+    engine.setChannelVolume("music", deviceSettings.music);
+  }, [deviceSettings.sound, deviceSettings.music]);
+
+  useEffect(() => {
+    return () => {
+      const engine = getSoundEngine();
+      engine.setChannelVolume("sfx", 1);
+      engine.setChannelVolume("music", 1);
+    };
+  }, []);
   const launchAttemptRef = useRef(0);
   const isLaunchingRef = useRef(false);
   const inFlightRef = useRef<Promise<{ ok: boolean; error?: unknown }> | null>(

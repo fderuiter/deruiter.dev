@@ -22,7 +22,11 @@ import {
 } from "@/lib/arcade-achievements";
 import { useGameFullscreen as useFullscreen } from "@/components/arcade/CabinetFullscreen";
 import type { CabinetTutorialValue } from "@/components/arcade/tutorial";
-import { applyCanvasScale, computeCanvasResolution } from "@/lib/arcade";
+import {
+  applyCanvasScale,
+  computeCanvasResolution,
+  useDeviceSettings,
+} from "@/lib/arcade";
 import { useAnimationFrame } from "@/hooks/useAnimationFrame";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { CLINICAL_CHAOS_AUTO_PAUSE_EVENT } from "@/components/clinical-trial-chaos/auto-pause";
@@ -799,8 +803,16 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
   }, []);
 
   // 7. BGM Synth Controller
+  const { music: deviceMusicVolume } = useDeviceSettings();
+  const deviceMusicEnabled = deviceMusicVolume > 0;
   useEffect(() => {
-    if (bgmEnabled && soundEnabled && !globalMuted && playState === "playing") {
+    if (
+      bgmEnabled &&
+      soundEnabled &&
+      !globalMuted &&
+      deviceMusicEnabled &&
+      playState === "playing"
+    ) {
       startProceduralBGM();
       updateBGMTempo(auditor.suspicion);
     } else {
@@ -809,7 +821,14 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
     return () => {
       stopProceduralBGM();
     };
-  }, [bgmEnabled, soundEnabled, globalMuted, playState, auditor.suspicion]);
+  }, [
+    bgmEnabled,
+    soundEnabled,
+    globalMuted,
+    deviceMusicEnabled,
+    playState,
+    auditor.suspicion,
+  ]);
 
   // 8. Start / Restart shift
   const startGame = useCallback(

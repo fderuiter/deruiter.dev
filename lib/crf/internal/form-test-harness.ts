@@ -22,6 +22,7 @@ import type {
   EditCheckRule,
 } from "../types";
 import {
+  buildFieldLookupMap,
   explainCalculationDerivation,
   explainRule,
   type DerivationExplanation,
@@ -441,14 +442,19 @@ export function runFormTest(
     }
   }
 
-  const conditional = resolveFormConditionalState(
-    fields,
-    form.rules || [],
-    enriched
-  );
+  const formRules = form.rules || [];
+  const fieldLookup = buildFieldLookupMap(fields);
+  const explanationsByRuleId = new Map<string, RuleExplanation>();
 
-  const rules: RuleOutcome[] = (form.rules || []).map((rule) => {
-    const explanation = explainRule(rule, enriched, fields);
+  const rules: RuleOutcome[] = formRules.map((rule) => {
+    const explanation = explainRule(
+      rule,
+      enriched,
+      fields,
+      undefined,
+      fieldLookup
+    );
+    explanationsByRuleId.set(rule.id, explanation);
     const fired = explanation.result === "true";
     return {
       ruleId: rule.id,
@@ -461,6 +467,15 @@ export function runFormTest(
       queryMessage: rule.queryMessage,
     };
   });
+
+  const conditional = resolveFormConditionalState(
+    fields,
+    formRules,
+    enriched,
+    undefined,
+    explanationsByRuleId,
+    fieldLookup
+  );
 
   const unsatisfiedRequired = getUnsatisfiedRequiredFields(conditional);
   const states = Object.values(conditional.fields);

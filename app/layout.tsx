@@ -161,7 +161,21 @@ export default function RootLayout({
                   try {
                     document.documentElement.setAttribute('data-theme', 'dark');
                     var storedFont = localStorage.getItem('portfolio-font-mode');
-                    if (storedFont === 'opendyslexic' || (storedFont && JSON.parse(storedFont) === 'opendyslexic')) {
+                    var fontMode = null;
+                    if (storedFont === 'opendyslexic') {
+                      fontMode = 'opendyslexic';
+                    } else if (storedFont) {
+                      var parsed = JSON.parse(storedFont);
+                      if (typeof parsed === 'string') {
+                        fontMode = parsed;
+                      } else if (parsed && typeof parsed === 'object') {
+                        var expired = typeof parsed.expiresAt === 'number' && parsed.expiresAt <= Date.now();
+                        if (!expired && typeof parsed.value === 'string') {
+                          fontMode = parsed.value;
+                        }
+                      }
+                    }
+                    if (fontMode === 'opendyslexic') {
                       document.documentElement.setAttribute('data-font-mode', 'opendyslexic');
                     }
                   } catch(e) {}

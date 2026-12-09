@@ -659,4 +659,115 @@ describe("SoundEngine (lib/audio/sound-engine)", () => {
       expect(inst1).toBeInstanceOf(SoundEngine);
     });
   });
+
+  describe("9. Channel Volume Multipliers (sfx & music)", () => {
+    it("defaults both channels to 1, clamps values to [0, 1], and stays in-memory", () => {
+      const engine = new SoundEngine({ initialMuted: false });
+      expect(engine.getChannelVolume("sfx")).toBe(1);
+      expect(engine.getChannelVolume("music")).toBe(1);
+
+      engine.setChannelVolume("sfx", 1.5);
+      expect(engine.getChannelVolume("sfx")).toBe(1);
+
+      engine.setChannelVolume("sfx", -0.25);
+      expect(engine.getChannelVolume("sfx")).toBe(0);
+
+      engine.setChannelVolume("music", 0.5);
+      expect(engine.getChannelVolume("music")).toBe(0.5);
+
+      engine.setChannelVolume("music", Number.NaN);
+      expect(engine.getChannelVolume("music")).toBe(1);
+
+      // Channel multipliers are in-memory and never mutate site-wide storage
+      expect(mockStorage.getItem("sound_volume")).toBeNull();
+      expect(mockStorage.getItem("sound_muted")).toBeNull();
+    });
+
+    it("scales playTone and playNoise gain by the target channel multiplier independently", () => {
+      const engine = new SoundEngine({
+        initialMuted: false,
+        initialVolume: 0.5,
+      });
+      engine.setChannelVolume("sfx", 0.5);
+      engine.setChannelVolume("music", 0.25);
+
+      // Default channel is "sfx": 0.8 * 0.5 * 0.5 = 0.2
+      engine.playTone({ frequency: 440, duration: 0.1, volume: 0.8 });
+      expect(createdGains[0].gain.setValueAtTime).toHaveBeenCalledWith(
+        expect.closeTo(0.2, 6),
+        0
+      );
+
+      // Explicit "music" channel: 0.8 * 0.5 * 0.25 = 0.1
+      engine.playTone({
+        frequency: 261.63,
+        duration: 0.2,
+        volume: 0.8,
+        channel: "music",
+      });
+      expect(createdGains[1].gain.setValueAtTime).toHaveBeenCalledWith(
+        expect.closeTo(0.1, 6),
+        0
+      );
+
+      // Noise on default "sfx" channel: 0.4 * 0.5 * 0.5 = 0.1
+      engine.playNoise({ duration: 0.1, volume: 0.4 });
+      expect(createdGains[2].gain.setValueAtTime).toHaveBeenCalledWith(
+        expect.closeTo(0.1, 6),
+        0
+      );
+    });
+
+    it("returns early without creating AudioContext or nodes when channel volume is 0", () => {
+      const engine = new SoundEngine({
+        initialMuted: false,
+        initialVolume: 1.0,
+      });
+      engine.setChannelVolume("sfx", 0);
+      engine.setChannelVolume("music", 0);
+
+      engine.playTone({ frequency: 440, duration: 0.1 });
+      engine.playTone({ frequency: 330, duration: 0.2, channel: "music" });
+      engine.playNoise({ duration: 0.1 });
+      engine.playSequence([{ frequency: 523.25, duration: 0.1 }], {
+        channel: "music",
+      });
+
+      expect(AudioContext).not.toHaveBeenCalled();
+      expect(createdOscillators.length).toBe(0);
+      expect(createdBufferSources.length).toBe(0);
+    });
+
+    it("silences only the muted channel while allowing the other channel to play", () => {
+      const engine = new SoundEngine({
+        initialMuted: false,
+        initialVolume: 1.0,
+      });
+      engine.setChannelVolume("music", 0);
+      engine.setChannelVolume("sfx", 0.5);
+
+      engine.playTone({ frequency: 261.63, duration: 0.2, channel: "music" });
+      expect(createdOscillators.length).toBe(0);
+
+      engine.playTone({ frequency: 440, duration: 0.1, volume: 0.6 });
+      expect(createdOscillators.length).toBe(1);
+      expect(createdGains[0].gain.setValueAtTime).toHaveBeenCalledWith(
+        expect.closeTo(0.3, 6),
+        0
+      );
+    });
+
+    it("keeps master mute precedence even when channel multipliers are 1", () => {
+      const engine = new SoundEngine({
+        initialMuted: true,
+        initialVolume: 1.0,
+      });
+      engine.setChannelVolume("sfx", 1);
+      engine.setChannelVolume("music", 1);
+
+      engine.playTone({ frequency: 440, duration: 0.1, channel: "sfx" });
+      engine.playTone({ frequency: 261.63, duration: 0.2, channel: "music" });
+      expect(createdOscillators.length).toBe(0);
+    });
+  });
 });

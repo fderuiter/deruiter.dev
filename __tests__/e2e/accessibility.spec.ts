@@ -802,3 +802,161 @@ test.describe("Shift+Tab back from the footer clears the fixed navbar (#2325)", 
     expect(offenders, offenders.join("\n")).toEqual([]);
   });
 });
+
+test.describe("Dyslexia Mode pre-hydration envelope unwrap & monospace token", () => {
+  test("applies data-font-mode before hydration on reload and remaps monospace chrome and blog prose", async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== "chromium",
+      "Desktop Chromium check for computed font families"
+    );
+
+    await page.goto("/");
+    await page.waitForLoadState("domcontentloaded");
+
+    // Default mode: --font-mono elements resolve to Geist Mono.
+    const defaultFonts = await page.evaluate(() => {
+      const rootFontMode =
+        document.documentElement.getAttribute("data-font-mode");
+      const kbd = document.querySelector(".kbd-badge");
+      const navMono = document.querySelector("header .font-mono");
+      const footerMono = document.querySelector("footer .font-mono");
+      return {
+        rootFontMode,
+        kbd: kbd ? getComputedStyle(kbd).fontFamily : "",
+        navMono: navMono ? getComputedStyle(navMono).fontFamily : "",
+        footerMono: footerMono ? getComputedStyle(footerMono).fontFamily : "",
+      };
+    });
+
+    expect(defaultFonts.rootFontMode).toBeNull();
+    expect(defaultFonts.navMono.toLowerCase()).toContain("geist");
+    expect(defaultFonts.footerMono.toLowerCase()).toContain("geist");
+    if (defaultFonts.kbd) {
+      expect(defaultFonts.kbd.toLowerCase()).toContain("geist");
+    }
+
+    // Enable Dyslexia Mode via the UI control (persists StorageEnvelope via safeStorage).
+    const footerToggle = page.getByRole("button", {
+      name: /Enable Dyslexia Mode \(OpenDyslexic font\)/i,
+    });
+    await footerToggle.click();
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-font-mode",
+      "opendyslexic"
+    );
+
+    // Record the earliest attribute state observed during document parsing on reload.
+    await page.addInitScript(() => {
+      const snapshots: Array<string | null> = [];
+      (
+        window as unknown as { __fontModeSnapshots?: Array<string | null> }
+      ).__fontModeSnapshots = snapshots;
+      document.addEventListener(
+        "DOMContentLoaded",
+        () => {
+          snapshots.push(
+            document.documentElement.getAttribute("data-font-mode")
+          );
+        },
+        { once: true }
+      );
+    });
+
+    await page.reload({ waitUntil: "domcontentloaded" });
+
+    // Pre-hydration check: inline <head> script must have set data-font-mode before DOMContentLoaded.
+    const preHydrationState = await page.evaluate(() => {
+      return {
+        current: document.documentElement.getAttribute("data-font-mode"),
+        snapshots:
+          (window as unknown as { __fontModeSnapshots?: Array<string | null> })
+            .__fontModeSnapshots ?? [],
+      };
+    });
+    expect(preHydrationState.current).toBe("opendyslexic");
+    expect(preHydrationState.snapshots[0]).toBe("opendyslexic");
+
+    // Open PreferencesMenu and verify computed font-family across chrome elements.
+    const prefsBtn = page.getByRole("button", {
+      name: /Open navigation preferences/i,
+    });
+    await prefsBtn.click();
+
+    const dyslexicChromeFonts = await page.evaluate(() => {
+      const kbd = document.querySelector(".kbd-badge");
+      const navMono = document.querySelector("header .font-mono");
+      const footerMono = document.querySelector("footer .font-mono");
+      const prefsMono = document.querySelector('[role="menu"] .font-mono');
+      const specBadge = document.querySelector(".spec-badge");
+      const rootMonoToken = getComputedStyle(document.documentElement)
+        .getPropertyValue("--font-mono")
+        .trim();
+      return {
+        rootMonoToken,
+        kbd: kbd ? getComputedStyle(kbd).fontFamily : "",
+        navMono: navMono ? getComputedStyle(navMono).fontFamily : "",
+        footerMono: footerMono ? getComputedStyle(footerMono).fontFamily : "",
+        prefsMono: prefsMono ? getComputedStyle(prefsMono).fontFamily : "",
+        specBadge: specBadge ? getComputedStyle(specBadge).fontFamily : "",
+      };
+    });
+
+    expect(dyslexicChromeFonts.rootMonoToken.toLowerCase()).toContain(
+      "opendyslexic"
+    );
+    expect(dyslexicChromeFonts.navMono.toLowerCase()).toContain("opendyslexic");
+    expect(dyslexicChromeFonts.footerMono.toLowerCase()).toContain(
+      "opendyslexic"
+    );
+    if (dyslexicChromeFonts.kbd) {
+      expect(dyslexicChromeFonts.kbd.toLowerCase()).toContain("opendyslexic");
+    }
+    if (dyslexicChromeFonts.prefsMono) {
+      expect(dyslexicChromeFonts.prefsMono.toLowerCase()).toContain(
+        "opendyslexic"
+      );
+    }
+    if (dyslexicChromeFonts.specBadge) {
+      expect(dyslexicChromeFonts.specBadge.toLowerCase()).toContain(
+        "opendyslexic"
+      );
+    }
+
+    // Verify .blog-prose inline code and pre blocks follow --font-mono in Dyslexia Mode.
+    await page.goto("/blog/oxidizemath-when-the-paper-is-part-of-the-build", {
+      waitUntil: "domcontentloaded",
+    });
+    const blogProseFonts = await page.evaluate(() => {
+      const inlineCode = document.querySelector(".blog-prose :not(pre) > code");
+      const preBlock = document.querySelector(".blog-prose pre");
+      return {
+        attr: document.documentElement.getAttribute("data-font-mode"),
+        inlineCode: inlineCode ? getComputedStyle(inlineCode).fontFamily : "",
+        preBlock: preBlock ? getComputedStyle(preBlock).fontFamily : "",
+      };
+    });
+    expect(blogProseFonts.attr).toBe("opendyslexic");
+    expect(blogProseFonts.inlineCode.toLowerCase()).toContain("opendyslexic");
+    expect(blogProseFonts.preBlock.toLowerCase()).toContain("opendyslexic");
+
+    // Verify expired envelope leaves data-font-mode unset without errors.
+    await page.evaluate(() => {
+      localStorage.setItem(
+        "portfolio-font-mode",
+        JSON.stringify({
+          value: "opendyslexic",
+          lastAccessedAt: Date.now() - 10_000,
+          expiresAt: Date.now() - 1_000,
+          isExpirable: true,
+        })
+      );
+    });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    const expiredAttr = await page.evaluate(() =>
+      document.documentElement.getAttribute("data-font-mode")
+    );
+    expect(expiredAttr).toBeNull();
+  });
+});

@@ -161,11 +161,14 @@ describe("randomization privacy boundary", () => {
     const dsn = ["https://key", "o1.ingest.sentry.io/1"].join(
       String.fromCharCode(64)
     );
-    vi.doMock("@/lib/env", async (importOriginal) => {
-      const actual = await importOriginal<typeof import("@/lib/env")>();
+    vi.doMock("@/lib/client-env", async (importOriginal) => {
+      const actual = await importOriginal<typeof import("@/lib/client-env")>();
       return {
         ...actual,
-        getEnv: () => ({ ...actual.getEnv(), NEXT_PUBLIC_SENTRY_DSN: dsn }),
+        getClientEnv: () => ({
+          ...actual.getClientEnv(),
+          NEXT_PUBLIC_SENTRY_DSN: dsn,
+        }),
       };
     });
     vi.doMock("@/lib/sentry-policy", async (importOriginal) => {
@@ -186,7 +189,7 @@ describe("randomization privacy boundary", () => {
       );
     }
     vi.doUnmock("@sentry/nextjs");
-    vi.doUnmock("@/lib/env");
+    vi.doUnmock("@/lib/client-env");
     vi.doUnmock("@/lib/sentry-policy");
   });
 

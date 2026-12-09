@@ -94,8 +94,8 @@ describe("[#817] LCP paint candidacy & hydration render delay", () => {
 
     it("skips the forced-reflow read when NODE_ENV is production", async () => {
       vi.resetModules();
-      vi.doMock("@/lib/env", () => ({
-        getEnv: () => ({ NODE_ENV: "production" }),
+      vi.doMock("@/lib/client-env", () => ({
+        getClientEnv: () => ({ NODE_ENV: "production" }),
       }));
 
       const { isLayoutValidationEnabled } =
@@ -105,8 +105,8 @@ describe("[#817] LCP paint candidacy & hydration render delay", () => {
 
     it("keeps the diagnostic active outside production", async () => {
       vi.resetModules();
-      vi.doMock("@/lib/env", () => ({
-        getEnv: () => ({ NODE_ENV: "development" }),
+      vi.doMock("@/lib/client-env", () => ({
+        getClientEnv: () => ({ NODE_ENV: "development" }),
       }));
 
       const { isLayoutValidationEnabled } =

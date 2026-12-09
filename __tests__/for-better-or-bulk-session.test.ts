@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
+import React from "react";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { renderHook, act, cleanup } from "@testing-library/react";
+import {
+  CabinetPauseProvider,
+  createPauseController,
+} from "@/components/arcade/pause";
 import { useForBetterOrBulkSession } from "@/components/for-better-or-bulk/useForBetterOrBulkSession";
-import { FBB_AUTO_PAUSE_EVENT } from "@/components/for-better-or-bulk/auto-pause";
 import {
   DEFAULT_SETUP,
   TICK_SECONDS,
@@ -21,15 +25,25 @@ const SETUP: Setup = { ...DEFAULT_SETUP, seed: 7 };
 
 function renderSession() {
   const boundaryRef = { current: null };
-  return renderHook(() =>
-    useForBetterOrBulkSession({
-      initialSetup: SETUP,
-      initialMode: "solo",
-      loud: false,
-      touch: false,
-      boundaryRef,
-    })
+  const pauseService = createPauseController();
+  const wrapper = ({ children }: { children: React.ReactNode }) =>
+    React.createElement(
+      CabinetPauseProvider,
+      { controller: pauseService },
+      children
+    );
+  const hook = renderHook(
+    () =>
+      useForBetterOrBulkSession({
+        initialSetup: SETUP,
+        initialMode: "solo",
+        loud: false,
+        touch: false,
+        boundaryRef,
+      }),
+    { wrapper }
   );
+  return { ...hook, pauseService };
 }
 
 type Session = ReturnType<typeof renderSession>["result"];
@@ -112,12 +126,12 @@ describe("useForBetterOrBulkSession frames", () => {
 
 describe("useForBetterOrBulkSession pause on hide", () => {
   it("pauses a day in progress when the tab hides, and says so", () => {
-    const { result } = renderSession();
+    const { result, pauseService } = renderSession();
     startDay(result, "coop");
     act(() => result.current.touchKey("KeyD", true));
 
     act(() => {
-      window.dispatchEvent(new Event(FBB_AUTO_PAUSE_EVENT));
+      pauseService.pause("hidden");
     });
 
     expect(result.current.userPaused).toBe(true);
@@ -130,9 +144,9 @@ describe("useForBetterOrBulkSession pause on hide", () => {
   });
 
   it("ignores the hide event on the setup screen", () => {
-    const { result } = renderSession();
+    const { result, pauseService } = renderSession();
     act(() => {
-      window.dispatchEvent(new Event(FBB_AUTO_PAUSE_EVENT));
+      pauseService.pause("hidden");
     });
     expect(result.current.userPaused).toBe(false);
   });

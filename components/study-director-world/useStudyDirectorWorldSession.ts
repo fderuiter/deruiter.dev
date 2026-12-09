@@ -65,8 +65,12 @@ import {
   type StudyState,
 } from "@/lib/study-director";
 import { safeIsAvailable, safeRawStorage } from "@/lib/safe-storage";
+import { z } from "zod";
+import {
+  useCabinetPauseController,
+  useRunSnapshot,
+} from "@/components/arcade/pause";
 import "@/components/study-director/study-director-touch.css";
-import { STUDY_DIRECTOR_AUTO_PAUSE_EVENT } from "./auto-pause";
 import { followCamera } from "./camera";
 import { revealInView } from "./DayCards";
 import { cuesBetween, feedbackBetween, type Feedback } from "./feedback-model";
@@ -938,19 +942,69 @@ export function useStudyDirectorWorldSession(
     lookAtSelf();
   };
 
-  // The cabinet reports a hidden tab, a blur or a turned device: a walk in
-  // progress stops where it is. Nothing else in the office runs on its own.
-  const walking = walk !== null;
+  // The cabinet's shared pause service (#2357): Setup, P, Escape, hidden tab,
+  // blur or rotation stops a walk in progress. Study Director is turn-based,
+  // so it never calls useCabinetRunActive.
+  const pauseService = useCabinetPauseController();
+  const walkingRef = useRef(walk !== null);
   useEffect(() => {
-    if (!walking) return;
-    const stop = () => {
-      setWalk(null);
-      setNotice("Paused. You stopped walking.");
-    };
-    window.addEventListener(STUDY_DIRECTOR_AUTO_PAUSE_EVENT, stop);
-    return () =>
-      window.removeEventListener(STUDY_DIRECTOR_AUTO_PAUSE_EVENT, stop);
-  }, [walking]);
+    walkingRef.current = walk !== null;
+  }, [walk]);
+  useEffect(
+    () =>
+      pauseService.onPause(() => {
+        if (!walkingRef.current) return;
+        setWalk(null);
+        setNotice("Paused. You stopped walking.");
+      }),
+    [pauseService]
+  );
+
+  const studySnapshotFormat = useMemo(
+    () => ({
+      schema: 1,
+      state: z.object({
+        day: z.number().int().min(1),
+        minutes: z.number().finite().min(0),
+        energy: z.number().finite().min(0),
+      }),
+    }),
+    []
+  );
+  const worldRef = useRef(world);
+  useEffect(() => {
+    worldRef.current = world;
+  }, [world]);
+  const studySnapshotSession = useMemo(
+    () => ({
+      snapshot: () => {
+        const w = worldRef.current;
+        if (!w || w.study.status !== "running") return undefined;
+        return {
+          day: w.study.day,
+          minutes: w.minute,
+          energy: w.energy,
+        };
+      },
+      restore: (raw: unknown) => {
+        const saved = studySnapshotFormat.state.parse(raw);
+        setWorld((prev) =>
+          prev
+            ? {
+                ...prev,
+                minute: saved.minutes,
+                energy: saved.energy,
+              }
+            : prev
+        );
+      },
+    }),
+    [setWorld, studySnapshotFormat]
+  );
+  const runSnapshot = useRunSnapshot(studySnapshotSession, studySnapshotFormat);
+  useEffect(() => {
+    if (world.study.status !== "running") runSnapshot.clear();
+  }, [world.study.status, runSnapshot]);
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (

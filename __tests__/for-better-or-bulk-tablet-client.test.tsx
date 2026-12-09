@@ -2,7 +2,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import React from "react";
 import { render, cleanup } from "@testing-library/react";
-import { requestFbbAutoPause } from "@/components/for-better-or-bulk/auto-pause";
 
 const cabinetProps = vi.hoisted(() => ({
   current: null as Record<string, unknown> | null,
@@ -24,10 +23,11 @@ describe("ForBetterOrBulkClient cabinet wiring (#2123)", () => {
   });
   afterEach(() => cleanup());
 
-  it("fits the touch cabinet and pauses a day when the cabinet asks", () => {
+  it("fits the touch cabinet and uses the cabinet pause service", () => {
     render(<ForBetterOrBulkClient />);
     expect(cabinetProps.current?.mobileLayout).toBe("fit");
-    expect(cabinetProps.current?.onAutoPause).toBe(requestFbbAutoPause);
+    expect(cabinetProps.current?.pauseService).toBe(true);
+    expect(cabinetProps.current?.onAutoPause).toBeUndefined();
   });
 
   it("keeps F for the game's work key, so fullscreen stays on the button", () => {

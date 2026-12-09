@@ -1,6 +1,12 @@
 "use client";
 
-import React, { useEffect, useEffectEvent, useRef, useState } from "react";
+import React, {
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal, flushSync } from "react-dom";
 import { getArcadeProgress } from "@/lib/arcade-achievements";
 import { AnimatePresence, Reorder } from "framer-motion";
@@ -41,7 +47,11 @@ import {
   SheetHostContext,
   claimFocus,
 } from "@/components/trial-and-error/sheet-host";
-import { TE_AUTO_PAUSE_EVENT } from "@/components/trial-and-error/auto-pause";
+import { z } from "zod";
+import {
+  useCabinetPauseController,
+  useRunSnapshot,
+} from "@/components/arcade/pause";
 import {
   cardScaleFor,
   cardWidthScaleFor,
@@ -505,16 +515,57 @@ export function CardTable({
     },
   });
   const playing = playback.playing;
-  // The cabinet asks the game to stop when the app is backgrounded: a hand
-  // still scoring settles at once, so nothing animates unseen (#2120).
+  // The cabinet's shared pause service (#2357): Setup, P, Escape, and hidden
+  // tabs settle a hand still scoring so nothing animates unseen (#2120).
+  // Trial & Error is turn-based, so it never calls useCabinetRunActive.
+  const pauseService = useCabinetPauseController();
   const settlePlayback = useEffectEvent(() => {
     if (playing) playback.skip();
   });
+  useEffect(() => pauseService.onPause(() => settlePlayback()), [pauseService]);
+
+  const teSnapshotFormat = useMemo(
+    () => ({
+      schema: 1,
+      state: z.object({
+        roundScore: z.number().finite().min(0),
+        handsPlayed: z.number().int().min(0),
+        discards: z.number().int().min(0),
+        status: z.string(),
+      }),
+    }),
+    []
+  );
+  const viewRef = useRef(view);
   useEffect(() => {
-    window.addEventListener(TE_AUTO_PAUSE_EVENT, settlePlayback);
-    return () =>
-      window.removeEventListener(TE_AUTO_PAUSE_EVENT, settlePlayback);
-  }, []);
+    viewRef.current = view;
+  }, [view]);
+  const teSnapshotSession = useMemo(
+    () => ({
+      snapshot: () => {
+        const current = viewRef.current;
+        if (current.outcome !== null) {
+          return undefined;
+        }
+        return {
+          roundScore: current.roundScore,
+          handsPlayed: current.handsPlayed,
+          discards: current.discards,
+          status: current.status,
+        };
+      },
+      restore: (raw: unknown) => {
+        teSnapshotFormat.state.parse(raw);
+      },
+    }),
+    [teSnapshotFormat]
+  );
+  const runSnapshot = useRunSnapshot(teSnapshotSession, teSnapshotFormat);
+  useEffect(() => {
+    if (view.outcome !== null) {
+      runSnapshot.clear();
+    }
+  }, [view.outcome, runSnapshot]);
   useTeMusic({
     enabled: sound.musicEnabled,
     siteMuted: sound.siteMuted,

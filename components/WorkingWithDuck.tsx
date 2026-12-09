@@ -1,6 +1,13 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, {
+  useState,
+  useEffect,
+  useRef,
+  useCallback,
+  useMemo,
+} from "react";
+import { z } from "zod";
 import { IntentLink } from "@/components/ui/IntentLink";
 import { clamp, gameFont } from "@/lib/game-utils";
 import Image from "next/image";
@@ -10,6 +17,13 @@ import { FullscreenButton } from "@/components/arcade/FullscreenButton";
 import { ResultCard } from "@/components/arcade/ResultCard";
 import { useArcadeFx } from "@/hooks/useArcadeFx";
 import { useSkipTitleScreen } from "@/components/arcade/CabinetSetupContext";
+import {
+  AUTOMATIC_REASONS,
+  useCabinetPause,
+  useCabinetPauseController,
+  useCabinetRunActive,
+  useRunSnapshot,
+} from "@/components/arcade/pause";
 import { useCabinetTutorial } from "@/components/arcade/tutorial";
 import { WORKING_WITH_DUCK_TUTORIAL_SIGNALS } from "@/lib/working-with-duck";
 import { ArcadeHud } from "@/components/arcade/ArcadeHud";
@@ -937,6 +951,21 @@ const DOCK_CAPTION =
   "hidden xl:inline pr-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400";
 const DOCK_ICON = "hidden xl:block w-3.5 h-3.5";
 
+/** Versioned mid-run snapshot schema for Working With Duck (ADR 0062). */
+const DUCK_RUN_SNAPSHOT_SCHEMA = z.object({
+  mode: z.enum(["campaign", "endless"]),
+  currentLevel: z.number().int().min(1),
+  totalScore: z.number().finite().min(0),
+  workProgress: z.number().finite().min(0),
+  excitement: z.number().finite().min(0).max(100),
+  bladder: z.number().finite().min(0).max(100),
+});
+
+const DUCK_RUN_SNAPSHOT_FORMAT = {
+  schema: 1,
+  state: DUCK_RUN_SNAPSHOT_SCHEMA,
+} as const;
+
 export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
   initialState,
 }) => {
@@ -964,6 +993,95 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
     advanceClock,
     resetClock,
   } = useDuckSession({ initialState, tutorial });
+
+  // Subscribe to the cabinet's shared pause service (#2357): Setup, P, Escape,
+  // and hidden tabs freeze the 60Hz loop immediately and keep the wake lock
+  // active only during live sprints.
+  const { paused: cabinetPaused } = useCabinetPause();
+  const pauseService = useCabinetPauseController();
+  const wasCabinetPausedRef = useRef(cabinetPaused);
+  useEffect(() => {
+    if (wasCabinetPausedRef.current && !cabinetPaused) {
+      resetClock();
+    }
+    wasCabinetPausedRef.current = cabinetPaused;
+  }, [cabinetPaused, resetClock]);
+
+  useEffect(
+    () =>
+      pauseService.onPause((reason) => {
+        const status = gameStateRef.current.status;
+        if (reason === "user") {
+          if (status === "running") toggleManualPause();
+          return;
+        }
+        if (!AUTOMATIC_REASONS.has(reason)) return;
+        if (status === "running") toggleManualPause();
+        else if (status !== "paused") pauseService.resume();
+      }),
+    [gameStateRef, pauseService, toggleManualPause]
+  );
+
+  useEffect(
+    () =>
+      pauseService.onResume(() => {
+        if (gameStateRef.current.status === "paused" && isManuallyPaused) {
+          toggleManualPause();
+        }
+      }),
+    [gameStateRef, isManuallyPaused, pauseService, toggleManualPause]
+  );
+
+  useEffect(() => {
+    if (uiState.status === "paused") {
+      if (!pauseService.getState().paused) pauseService.pause("user");
+    } else if (uiState.status === "running") {
+      pauseService.resume();
+    }
+  }, [uiState.status, pauseService]);
+
+  useCabinetRunActive(uiState.status === "running" && !cabinetPaused);
+
+  const duckSnapshotSession = useMemo(
+    () => ({
+      snapshot: () => {
+        const s = gameStateRef.current;
+        if (s.status !== "running" && s.status !== "paused") return undefined;
+        return {
+          mode: s.mode,
+          currentLevel: s.currentLevel,
+          totalScore: s.totalScore,
+          workProgress: s.workProgress,
+          excitement: s.excitement,
+          bladder: s.bladder,
+        };
+      },
+      restore: (raw: unknown) => {
+        const saved = DUCK_RUN_SNAPSHOT_SCHEMA.parse(raw);
+        applyTransition((prev) => ({
+          ...prev,
+          mode: saved.mode,
+          currentLevel: saved.currentLevel,
+          totalScore: saved.totalScore,
+          workProgress: saved.workProgress,
+          excitement: saved.excitement,
+          bladder: saved.bladder,
+          status: "paused",
+        }));
+      },
+    }),
+    [applyTransition, gameStateRef]
+  );
+
+  const runSnapshot = useRunSnapshot(
+    duckSnapshotSession,
+    DUCK_RUN_SNAPSHOT_FORMAT
+  );
+  useEffect(() => {
+    if (uiState.status === "won" || uiState.status === "failed") {
+      runSnapshot.clear();
+    }
+  }, [uiState.status, runSnapshot]);
 
   const { playNote, muted, setMuted } = useAudio();
   const { music: deviceMusicVolume } = useDeviceSettings();
@@ -1557,7 +1675,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
         }
       }
     },
-    { isActive: !isContextLost, maxDeltaMs: Infinity }
+    { isActive: !isContextLost && !cabinetPaused, maxDeltaMs: Infinity }
   );
 
   // Every game action the keyboard or the touch cabinet can take (ADR 0061).

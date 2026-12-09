@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useState } from "react";
+import React, { useState } from "react";
 import dynamic from "next/dynamic";
 import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
 import { NextPrevNav } from "@/components/ui/NextPrevNav";
@@ -55,11 +55,6 @@ export const WorkingWithDuckClient: React.FC = () => {
   // A touch device gets the control dock. A desktop cabinet gets none, so its
   // markup and layout are unchanged.
   const touchDevice = useTouchDevice();
-  // The cabinet reports the moments to stop; the game pauses a running sprint.
-  const handleAutoPause = useCallback(
-    () => touchBridge.run("auto-pause"),
-    [touchBridge]
-  );
 
   return (
     <div className="w-full min-h-dvh bg-black text-white pt-4 pb-20 px-3 sm:px-6 lg:px-8">
@@ -114,7 +109,7 @@ export const WorkingWithDuckClient: React.FC = () => {
               controls={DUCK_CABINET_CONTROLS}
               importComponent={WorkingWithDuckLoader}
               controlDock={touchDevice ? <DuckControlDock /> : undefined}
-              onAutoPause={handleAutoPause}
+              pauseService
               tutorial={WORKING_WITH_DUCK_TUTORIAL}
             >
               <DynamicWorkingWithDuck />

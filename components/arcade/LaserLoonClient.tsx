@@ -104,8 +104,9 @@ export const LaserLoonClient: React.FC = () => {
             // A guided tutorial in the Sandbox, offered on first launch
             // (#2972).
             tutorial={LASER_LOON_TUTORIAL}
-            // A hidden tab or a backgrounded app pauses a run in progress,
-            // through the cabinet's pause service (#2357).
+            // A hidden tab, Setup, or P/Escape pauses a run in progress
+            // through the cabinet's shared pause service (#2357).
+            pauseService
           >
             <DynamicLaserLoon />
           </PlayCabinet>

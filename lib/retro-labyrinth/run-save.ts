@@ -1,3 +1,12 @@
+import { z } from "zod";
+import {
+  clearRunSnapshot,
+  getRunSnapshotStorage,
+  readRunSnapshot,
+  runSnapshotKey,
+  writeRunSnapshot,
+  type RunSnapshotFormat,
+} from "@/lib/arcade/run-snapshot";
 import {
   CYBERDECK_CLASSES,
   DEFAULT_WEAPONS,
@@ -8,19 +17,14 @@ import {
   type RunPassiveId,
   type WeaponId,
 } from "@/lib/dungeon";
-import {
-  safeGetRawItem,
-  safeRemoveItem,
-  safeSetRawItem,
-} from "@/lib/safe-storage";
 
 /**
  * The saved Retro Labyrinth run (#3460, part of #2381): enough to restart
  * the current room of an unfinished run on the next launch.
  */
 
-/** Storage key of the run save. A new schema gets a new key and version. */
-export const RUN_SAVE_KEY = "retro_labyrinth_run_v1";
+/** Storage key of the run save (`arcade_run_retro-labyrinth_v1`, ADR 0062). */
+export const RUN_SAVE_KEY = runSnapshotKey("retro-labyrinth");
 
 /** Schema version written with every save. */
 export const RUN_SAVE_VERSION = 1;
@@ -147,18 +151,27 @@ function isRunSave(value: unknown): value is RetroLabyrinthRunSave {
   );
 }
 
+/** Zod-backed RunSnapshot format for Retro Labyrinth (ADR 0062). */
+export const RETRO_LABYRINTH_RUN_SNAPSHOT_FORMAT: RunSnapshotFormat<RetroLabyrinthRunSave> =
+  {
+    schema: RUN_SAVE_VERSION,
+    state: z.custom<RetroLabyrinthRunSave>(isRunSave),
+  };
+
 /**
- * Saves the run, replacing any earlier save. The save is kept only in
- * localStorage, never in memory, so blocked storage leaves no save at all
- * rather than one that vanishes on reload.
+ * Saves the run, replacing any earlier save under `arcade_run_retro-labyrinth_v1`.
  *
  * @param run - The run to save, without its version.
  * @returns true when the save reached localStorage.
  */
 export function saveRun(run: Omit<RetroLabyrinthRunSave, "version">): boolean {
   const record: RetroLabyrinthRunSave = { ...run, version: RUN_SAVE_VERSION };
-  return safeSetRawItem(RUN_SAVE_KEY, JSON.stringify(record), {
-    retainInMemory: false,
+  return writeRunSnapshot(getRunSnapshotStorage(), "retro-labyrinth", {
+    schema: RUN_SAVE_VERSION,
+    savedAt: Date.now(),
+    view: "desktop",
+    tuning: {},
+    state: record,
   });
 }
 
@@ -169,8 +182,12 @@ export function saveRun(run: Omit<RetroLabyrinthRunSave, "version">): boolean {
  * @returns The saved run, or null when there is none to trust.
  */
 export function loadRun(): RetroLabyrinthRunSave | null {
-  const raw = safeGetRawItem(RUN_SAVE_KEY);
-  return raw === null ? null : parseRunSave(raw);
+  const result = readRunSnapshot(
+    getRunSnapshotStorage(),
+    "retro-labyrinth",
+    RETRO_LABYRINTH_RUN_SNAPSHOT_FORMAT
+  );
+  return result.status === "ok" ? result.snapshot.state : null;
 }
 
 /**
@@ -180,18 +197,22 @@ export function loadRun(): RetroLabyrinthRunSave | null {
  * @returns The saved run, or null when it cannot be trusted.
  */
 export function parseRunSave(raw: string): RetroLabyrinthRunSave | null {
-  let value: unknown;
-  try {
-    value = JSON.parse(raw);
-  } catch {
-    return null;
-  }
-  return isRunSave(value) ? value : null;
+  const storage = {
+    getItem: () => raw,
+    setItem: () => {},
+    removeItem: () => {},
+  };
+  const result = readRunSnapshot(
+    storage,
+    "retro-labyrinth",
+    RETRO_LABYRINTH_RUN_SNAPSHOT_FORMAT
+  );
+  return result.status === "ok" ? result.snapshot.state : null;
 }
 
 /** Removes the saved run, if any. */
 export function clearRun(): void {
-  safeRemoveItem(RUN_SAVE_KEY);
+  clearRunSnapshot(getRunSnapshotStorage(), "retro-labyrinth");
 }
 
 let pendingResume: RetroLabyrinthRunSave | null = null;

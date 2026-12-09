@@ -9,11 +9,14 @@ import {
   within,
 } from "@testing-library/react";
 import { CabinetTouchContext } from "@/components/arcade/mobile";
+import {
+  CabinetPauseProvider,
+  createPauseController,
+} from "@/components/arcade/pause";
 import { ShortcutSheet } from "@/components/study-director/ShortcutSheet";
 import { DialogueBox } from "@/components/study-director-world/DialogueBox";
 import { StudyDirectorWorld } from "@/components/study-director-world/StudyDirectorWorld";
 import { StudyDirectorGame } from "@/components/study-director/StudyDirectorGame";
-import { requestStudyDirectorAutoPause } from "@/components/study-director-world/auto-pause";
 import { followCamera } from "@/components/study-director-world/camera";
 import {
   WORLD_SAVE_KEY,
@@ -47,13 +50,20 @@ function fingerDown() {
 
 function renderTouchWorld() {
   const onExit = vi.fn();
+  const pauseService = createPauseController();
   render(
-    <CabinetTouchContext.Provider value>
-      <StudyDirectorWorld onExit={onExit} />
-    </CabinetTouchContext.Provider>
+    <CabinetPauseProvider controller={pauseService}>
+      <CabinetTouchContext.Provider value>
+        <StudyDirectorWorld onExit={onExit} />
+      </CabinetTouchContext.Provider>
+    </CabinetPauseProvider>
   );
   fingerDown();
-  return { onExit, playfield: screen.getByTestId("world-playfield") };
+  return {
+    onExit,
+    pauseService,
+    playfield: screen.getByTestId("world-playfield"),
+  };
 }
 
 /** The first live region: what the office just said. */
@@ -204,7 +214,7 @@ describe("Study Director office on the touch cabinet (#2076)", () => {
 
   it("auto-pause stops a walk in progress", () => {
     vi.useFakeTimers();
-    renderTouchWorld();
+    const { pauseService } = renderTouchWorld();
     const world = savedWorld();
     const map = currentMap(world);
     const view = followCamera(world.player, map);
@@ -235,7 +245,7 @@ describe("Study Director office on the touch cabinet (#2076)", () => {
       vi.advanceTimersByTime(110);
     });
     act(() => {
-      requestStudyDirectorAutoPause();
+      pauseService.pause("hidden");
     });
     expect(said()).toMatch(/Paused/);
     const stopped = savedWorld().minute;

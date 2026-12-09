@@ -6,7 +6,6 @@ import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
 import { NextPrevNav } from "@/components/ui/NextPrevNav";
 import { getArcadeNeighbors } from "@/lib/arcade";
 import { PlayCabinet } from "@/components/arcade/PlayCabinet";
-import { requestGarminAutoPause } from "@/components/garmin-watch/auto-pause";
 import { IntentLink } from "@/components/ui/IntentLink";
 import Image from "next/image";
 import {
@@ -109,8 +108,9 @@ export const GarminWatchClient: React.FC = () => {
             // fit the touch cabinet's viewport, so the stage clips rather
             // than scrolls (ADR 0061).
             mobileLayout="fit"
-            // A hidden tab or a backgrounded app pauses a run in progress.
-            onAutoPause={requestGarminAutoPause}
+            // A hidden tab, Setup, or P/Escape pauses through the cabinet's
+            // shared pause service (#2357).
+            pauseService
             tutorial={GARMIN_TUTORIAL}
           >
             <div className="garmin-stage flex flex-col items-center w-full">

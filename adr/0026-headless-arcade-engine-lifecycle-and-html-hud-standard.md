@@ -46,3 +46,12 @@ We adopt a unified, deep modular architecture across all arcade games:
   - Full WCAG 2.1 AA accessibility and screen reader synchronization.
 - **Negative**:
   - Requires migrating existing game state models into headless engine classes across 7 games.
+
+## Amendment (Issue #2373 — Superseded for Arcade Game Mounting by ADR 0062)
+
+In practice, the 10 arcade games adopted pure headless rule modules in `lib/<game>/` paired with React session hooks (`use<Game>Session` — see [ADR 0062](./0062-three-views-per-arcade-game.md)) rather than mounting `ArcadeEngine` subclasses through `useArcadeEngine`. The five game-specific `ArcadeEngine` subclasses (`LaserLoonEngine`, `GarminWatchEngine`, `RetroLabyrinthEngine`, `WorkingWithDuckEngine`, `ClinicalTrialChaosEngine`) and `components/arcade/useArcadeEngine.ts` were never mounted in production UI and have been retired.
+
+**Active standard**:
+
+- Arcade games keep pure, framework-agnostic rules in `lib/<game>/` and host their live loop and React state in a `use<Game>Session` hook wired to `CabinetPauseProvider`, `useCabinetRunActive` (for real-time games), and `useRunSnapshot`.
+- `lib/arcade/core/` (`ArcadeEngine`, `ArcadeGameLoop`, `ArcadeViewport`, `ArcadeInputManager`, `ObjectPool`) remains available for dedicated canvas engines that actively extend it (e.g. `FloorRenderer` and `OetDescentEngine`), and the HTML HUD overlay and centralized audio unlock standards from this ADR remain in force.

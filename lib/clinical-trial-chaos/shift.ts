@@ -3,11 +3,10 @@
  * CRF submission scoring, campaign phase completion, lifelines and the
  * per-frame clocks.
  *
- * The player-facing component and `ClinicalTrialChaosEngine` both run the
- * game through these functions, so there is one implementation of each rule
- * (#901). Every function returns new values and never mutates its inputs;
- * anything time- or randomness-dependent takes the clock or random source as
- * a parameter.
+ * The player-facing session runs the game through these pure functions, so
+ * there is one implementation of each rule (#901). Every function returns new
+ * values and never mutates its inputs; anything time- or randomness-dependent
+ * takes the clock or random source as a parameter.
  */
 import type { StudyProtocol } from "../crf/types";
 import { clamp } from "../game-utils";

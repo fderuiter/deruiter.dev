@@ -1,6 +1,13 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { z } from "zod";
 import {
   DEFAULT_SHIFT_CONFIG,
   DILEMMA_WINDOW_LONG_SEC,
@@ -23,7 +30,13 @@ import {
 import { parseArcadeDailyTag } from "@/lib/arcade/daily";
 import { recordArcadeDailyResult } from "@/lib/arcade/daily-store";
 import { useCabinetSetup } from "@/components/arcade/CabinetSetupContext";
-import { PATTY_AUTO_PAUSE_EVENT } from "./auto-pause";
+import {
+  AUTOMATIC_REASONS,
+  useCabinetPause,
+  useCabinetPauseController,
+  useCabinetRunActive,
+  useRunSnapshot,
+} from "@/components/arcade/pause";
 import { useBooth } from "./hooks";
 import { createBoothStore, type BoothStore } from "./store";
 import {
@@ -104,7 +117,9 @@ export function usePattySession(options: PattySessionOptions) {
   const [previousBest, setPreviousBest] = useState<number | null>(null);
   // The best week total before the one just finished (#2086).
   const [previousWeekBest, setPreviousWeekBest] = useState<number | null>(null);
-  const paused = (setup?.isSetupOpen ?? false) || userPaused;
+  const { paused: cabinetPaused } = useCabinetPause();
+  const pauseService = useCabinetPauseController();
+  const paused = (setup?.isSetupOpen ?? false) || userPaused || cabinetPaused;
 
   // The scenario last picked, so "Work another shift" plays the same one.
   const scenario = useRef<ScenarioId>("standard");
@@ -277,17 +292,86 @@ export function usePattySession(options: PattySessionOptions) {
     else openRegister();
   }, [store, openRegister, closeRegister]);
 
-  // The touch cabinet asks the game to stop when the tab is hidden, the page
-  // is closing or the window loses focus (#2116). Only a shift in progress
-  // pauses, and resuming is the player's choice.
+  // The cabinet's shared pause service (#2357): Setup, P, Escape, and hidden
+  // tabs stop a shift in progress; wake lock stays active during live play
+  // and releases on pause.
+  useEffect(
+    () =>
+      pauseService.onPause((reason) => {
+        if (reason === "user") {
+          if (store.getState().phase === "shift") setPaused(true);
+          return;
+        }
+        if (!AUTOMATIC_REASONS.has(reason)) return;
+        if (store.getState().phase === "shift") setPaused(true);
+        else pauseService.resume();
+      }),
+    [pauseService, store, setPaused]
+  );
+
+  useEffect(
+    () =>
+      pauseService.onResume(() => {
+        if (store.getState().phase === "shift" && userPausedRef.current) {
+          setPaused(false);
+        }
+      }),
+    [pauseService, store, setPaused]
+  );
+
   useEffect(() => {
-    const pauseForBackground = () => {
-      if (store.getState().phase === "shift") setPaused(true);
-    };
-    window.addEventListener(PATTY_AUTO_PAUSE_EVENT, pauseForBackground);
-    return () =>
-      window.removeEventListener(PATTY_AUTO_PAUSE_EVENT, pauseForBackground);
-  }, [store, setPaused]);
+    if (userPaused) {
+      if (!pauseService.getState().paused) pauseService.pause("user");
+    } else if (phase === "shift") {
+      pauseService.resume();
+    }
+  }, [userPaused, phase, pauseService]);
+
+  useCabinetRunActive(phase === "shift" && !paused);
+
+  const pattySnapshotFormat = useMemo(
+    () => ({
+      schema: 1,
+      state: z.object({
+        time: z.number().finite().min(0),
+        solidarity: z.number().finite().min(0).max(100),
+        draws: z.number().int().min(0),
+      }),
+    }),
+    []
+  );
+
+  const pattySnapshotSession = useMemo(
+    () => ({
+      snapshot: () => {
+        const current = store.getState();
+        if (current.phase !== "shift") return undefined;
+        return {
+          time: current.shift.time,
+          solidarity: current.shift.solidarity,
+          draws: current.shift.draws,
+        };
+      },
+      restore: (raw: unknown) => {
+        const saved = pattySnapshotFormat.state.parse(raw);
+        store.setState((prev) => ({
+          ...prev,
+          shift: {
+            ...prev.shift,
+            time: saved.time,
+            solidarity: saved.solidarity,
+            draws: saved.draws,
+          },
+        }));
+      },
+    }),
+    [pattySnapshotFormat, store]
+  );
+
+  const runSnapshot = useRunSnapshot(pattySnapshotSession, pattySnapshotFormat);
+  useEffect(() => {
+    if (phase === "ended") runSnapshot.clear();
+  }, [phase, runSnapshot]);
 
   // Answers the open dilemma with its first (0) or second (1) option, as Q
   // and E do (#2087). False when no dilemma is open.

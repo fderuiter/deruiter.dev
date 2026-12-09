@@ -130,7 +130,14 @@ import {
   type GarminDockKey,
   type GarminDockMode,
 } from "@/components/garmin-watch/GarminTouchDock";
-import { GARMIN_AUTO_PAUSE_EVENT } from "@/components/garmin-watch/auto-pause";
+import { z } from "zod";
+import {
+  AUTOMATIC_REASONS,
+  useCabinetPause,
+  useCabinetPauseController,
+  useCabinetRunActive,
+  useRunSnapshot,
+} from "@/components/arcade/pause";
 import "@/components/garmin-watch/garmin-touch.css";
 import type { CabinetTutorialValue } from "@/components/arcade/tutorial";
 import {
@@ -1502,21 +1509,112 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
     else handleBack();
   };
 
-  // The touch cabinet asks the game to stop when the tab is hidden or the app
-  // is backgrounded (onAutoPause on PlayCabinet, #2122). A run in progress
-  // pauses and held keys let go; resuming is the player's choice.
+  // The cabinet's shared pause service (#2357): Setup, P, Escape, and hidden
+  // tabs stop a run in progress and release held keys; wake lock stays active
+  // during live play and releases on pause.
+  const { paused: cabinetPaused } = useCabinetPause();
+  const pauseService = useCabinetPauseController();
+  const garminRunActive = gameState.gameState === "playing" && !cabinetPaused;
+  useCabinetRunActive(garminRunActive);
+
+  useEffect(
+    () =>
+      pauseService.onPause((reason) => {
+        handleJumpRelease();
+        releaseDockRun();
+        handleRunInput(0);
+        if (reason === "user") {
+          if (stateRef.current.gameState === "playing") {
+            applyTransition((state) => pauseGame(state, undefined, true));
+          }
+          return;
+        }
+        if (!AUTOMATIC_REASONS.has(reason)) return;
+        if (stateRef.current.gameState === "playing") {
+          applyTransition((state) => pauseGame(state, undefined, true));
+        } else if (stateRef.current.gameState !== "paused") {
+          pauseService.resume();
+        }
+      }),
+    [
+      applyTransition,
+      handleJumpRelease,
+      handleRunInput,
+      pauseService,
+      releaseDockRun,
+    ]
+  );
+
+  useEffect(
+    () =>
+      pauseService.onResume(() => {
+        if (stateRef.current.gameState === "paused") {
+          applyTransition((state) => resumeGame(state));
+        }
+      }),
+    [applyTransition, pauseService]
+  );
+
   useEffect(() => {
-    const pauseRun = () => {
-      handleJumpRelease();
-      releaseDockRun();
-      handleRunInput(0);
-      if (stateRef.current.gameState === "playing") {
-        applyTransition((state) => pauseGame(state, undefined, true));
-      }
-    };
-    window.addEventListener(GARMIN_AUTO_PAUSE_EVENT, pauseRun);
-    return () => window.removeEventListener(GARMIN_AUTO_PAUSE_EVENT, pauseRun);
-  }, [applyTransition, handleJumpRelease, handleRunInput, releaseDockRun]);
+    if (gameState.gameState === "paused") {
+      if (!pauseService.getState().paused) pauseService.pause("user");
+    } else if (gameState.gameState === "playing") {
+      pauseService.resume();
+    }
+  }, [gameState.gameState, pauseService]);
+
+  const garminSnapshotFormat = useMemo(
+    () => ({
+      schema: 1,
+      state: z.object({
+        score: z.number().finite().min(0),
+        distanceMeters: z.number().finite().min(0),
+        lives: z.number().int().min(0),
+      }),
+    }),
+    []
+  );
+
+  const garminSnapshotSession = useMemo(
+    () => ({
+      snapshot: () => {
+        const s = stateRef.current;
+        if (s.gameState !== "playing" && s.gameState !== "paused") {
+          return undefined;
+        }
+        return {
+          score: s.score,
+          distanceMeters: s.distanceMeters,
+          lives: s.lives ?? 3,
+        };
+      },
+      restore: (raw: unknown) => {
+        const saved = garminSnapshotFormat.state.parse(raw);
+        applyTransition((state) => ({
+          ...state,
+          score: saved.score,
+          distanceMeters: saved.distanceMeters,
+          lives: saved.lives,
+          gameState: "paused",
+        }));
+      },
+    }),
+    [applyTransition, garminSnapshotFormat]
+  );
+
+  const runSnapshot = useRunSnapshot(
+    garminSnapshotSession,
+    garminSnapshotFormat
+  );
+  useEffect(() => {
+    if (
+      gameState.gameState === "crashed" ||
+      gameState.gameState === "shutdown" ||
+      gameState.gameState === "summary"
+    ) {
+      runSnapshot.clear();
+    }
+  }, [gameState.gameState, runSnapshot]);
 
   // The tutorial (#3452) starts and ends on an idle watch: starting one ends
   // any run in progress without saving it, so its first practice is START,
@@ -2179,7 +2277,7 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
         }
       }
     },
-    { isActive: !isContextLost, maxDeltaMs: 40 }
+    { isActive: !isContextLost && !cabinetPaused, maxDeltaMs: 40 }
   );
 
   const currentProfile = DEVICE_PROFILES[deviceTarget];

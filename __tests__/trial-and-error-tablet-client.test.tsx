@@ -2,7 +2,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import React from "react";
 import { render, cleanup } from "@testing-library/react";
-import { requestTeAutoPause } from "@/components/trial-and-error/auto-pause";
 
 const cabinetProps = vi.hoisted(() => ({
   current: null as Record<string, unknown> | null,
@@ -40,10 +39,11 @@ afterEach(() => cleanup());
 import { TrialAndErrorClient } from "@/components/arcade/TrialAndErrorClient";
 
 describe("TrialAndErrorClient cabinet wiring (#2120)", () => {
-  it("fits the table to a tablet and settles scoring when the cabinet pauses", () => {
+  it("fits the table to a tablet and uses the cabinet pause service", () => {
     render(<TrialAndErrorClient />);
     expect(cabinetProps.current?.mobileLayout).toBe("fit");
-    expect(cabinetProps.current?.onAutoPause).toBe(requestTeAutoPause);
+    expect(cabinetProps.current?.pauseService).toBe(true);
+    expect(cabinetProps.current?.onAutoPause).toBeUndefined();
   });
 
   it("keeps the scrolling stage for a phone", () => {

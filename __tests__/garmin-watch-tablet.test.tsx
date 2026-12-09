@@ -16,11 +16,11 @@ import {
   within,
 } from "@testing-library/react";
 import { CabinetTouchContext } from "@/components/arcade/mobile";
-import { GarminWatchSimulator } from "@/components/GarminWatchSimulator";
 import {
-  GARMIN_AUTO_PAUSE_EVENT,
-  requestGarminAutoPause,
-} from "@/components/garmin-watch/auto-pause";
+  CabinetPauseProvider,
+  createPauseController,
+} from "@/components/arcade/pause";
+import { GarminWatchSimulator } from "@/components/GarminWatchSimulator";
 import {
   GROUND_Y,
   pauseGame,
@@ -84,11 +84,15 @@ vi.mock("@/lib/garmin/engine", async (importOriginal) => {
 });
 
 function renderSim(touch: boolean) {
-  return render(
-    <CabinetTouchContext.Provider value={touch}>
-      <GarminWatchSimulator />
-    </CabinetTouchContext.Provider>
+  const pauseService = createPauseController();
+  const result = render(
+    <CabinetPauseProvider controller={pauseService}>
+      <CabinetTouchContext.Provider value={touch}>
+        <GarminWatchSimulator />
+      </CabinetTouchContext.Provider>
+    </CabinetPauseProvider>
   );
+  return { ...result, pauseService };
 }
 
 const root = () => document.querySelector(".garmin-sim") as HTMLElement;
@@ -247,24 +251,24 @@ describe("Monkey C Mayhem in the touch cabinet (#2122)", () => {
   });
 
   it("the cabinet's auto-pause pauses a run and lets go of held keys", () => {
-    renderSim(true);
+    const { pauseService } = renderSim(true);
     touchInput();
     startRun();
     hold("sprint");
     expect(lastRunInput()).toBe(1);
-    act(() => requestGarminAutoPause());
+    act(() => pauseService.pause("hidden"));
     // Marked as the cabinet's own pause, so the face reads AUTO PAUSE (#2239).
     expect(pauseGame).toHaveBeenCalledWith(expect.anything(), undefined, true);
     expect(lastRunInput()).toBe(0);
     expect(face().getAttribute("aria-label")).toContain("Status: paused");
     // A second request leaves the paused run paused.
-    act(() => window.dispatchEvent(new Event(GARMIN_AUTO_PAUSE_EVENT)));
+    act(() => pauseService.pause("hidden"));
     expect(face().getAttribute("aria-label")).toContain("Status: paused");
   });
 
   it("auto-pause does nothing before a run starts", () => {
-    renderSim(true);
-    act(() => requestGarminAutoPause());
+    const { pauseService } = renderSim(true);
+    act(() => pauseService.pause("hidden"));
     expect(pauseGame).not.toHaveBeenCalled();
     expect(face().getAttribute("aria-label")).toContain("Status: idle");
   });

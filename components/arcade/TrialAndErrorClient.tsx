@@ -12,7 +12,6 @@ import { TRIAL_AND_ERROR_ACTIONS } from "@/components/trial-and-error/actions";
 import { useTeMotion } from "@/components/trial-and-error/useTeMotion";
 import { usePhone } from "@/components/arcade/mobile";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
-import { requestTeAutoPause } from "@/components/trial-and-error/auto-pause";
 import { carryOverTutorialSeen } from "@/components/trial-and-error/tutorial-seen";
 import { TRIAL_AND_ERROR_TUTORIAL } from "@/lib/trial-and-error";
 
@@ -99,8 +98,9 @@ export const TrialAndErrorClient: React.FC = () => {
             // (#2120). A tablet's table, desks and sheets are built to fit the
             // stage, which clips rather than scrolls (ADR 0061).
             mobileLayout={phone && !tabletPane ? "scroll" : "fit"}
-            // A hidden tab or a backgrounded app settles a hand still scoring.
-            onAutoPause={requestTeAutoPause}
+            // A hidden tab, Setup, or P/Escape pauses through the cabinet's
+            // shared pause service (#2357).
+            pauseService
             // The cabinet's Tutorial key and Setup sheet replay the guided
             // Blind, so the Field Manual no longer has its own replay.
             tutorial={TRIAL_AND_ERROR_TUTORIAL}

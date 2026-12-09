@@ -2,10 +2,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import React from "react";
 import { render, cleanup } from "@testing-library/react";
-import {
-  STUDY_DIRECTOR_AUTO_PAUSE_EVENT,
-  requestStudyDirectorAutoPause,
-} from "@/components/study-director-world/auto-pause";
 
 const cabinetProps = vi.hoisted(() => ({
   current: null as Record<string, unknown> | null,
@@ -33,20 +29,11 @@ describe("StudyDirectorClient cabinet wiring (#2076)", () => {
   });
   afterEach(() => cleanup());
 
-  it("fits the touch cabinet and stops a walk when the cabinet asks", () => {
+  it("fits the touch cabinet and uses the cabinet pause service", () => {
     render(<StudyDirectorClient />);
     expect(cabinetProps.current?.mobileLayout).toBe("fit");
-    expect(cabinetProps.current?.onAutoPause).toBe(
-      requestStudyDirectorAutoPause
-    );
-  });
-
-  it("the auto-pause request dispatches the event the office listens for", () => {
-    const listener = vi.fn();
-    window.addEventListener(STUDY_DIRECTOR_AUTO_PAUSE_EVENT, listener);
-    requestStudyDirectorAutoPause();
-    window.removeEventListener(STUDY_DIRECTOR_AUTO_PAUSE_EVENT, listener);
-    expect(listener).toHaveBeenCalledTimes(1);
+    expect(cabinetProps.current?.pauseService).toBe(true);
+    expect(cabinetProps.current?.onAutoPause).toBeUndefined();
   });
 
   it("leaves F to the game on desktop and on a touch device", () => {

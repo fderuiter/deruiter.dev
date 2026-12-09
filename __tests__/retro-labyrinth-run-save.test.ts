@@ -55,9 +55,9 @@ afterEach(() => {
 
 describe("retro labyrinth run save", () => {
   it("round-trips every field under the versioned key", () => {
-    expect(RUN_SAVE_KEY).toBe("retro_labyrinth_run_v1");
+    expect(RUN_SAVE_KEY).toBe("arcade_run_retro-labyrinth_v1");
     expect(saveRun(RUN)).toBe(true);
-    expect(stored().version).toBe(RUN_SAVE_VERSION);
+    expect(stored().schema).toBe(RUN_SAVE_VERSION);
     expect(loadRun()).toEqual({ version: RUN_SAVE_VERSION, ...RUN });
   });
 
@@ -73,7 +73,7 @@ describe("retro labyrinth run save", () => {
     saveRun(RUN);
     window.localStorage.setItem(
       RUN_SAVE_KEY,
-      JSON.stringify({ ...stored(), version: RUN_SAVE_VERSION + 1 })
+      JSON.stringify({ ...stored(), schema: RUN_SAVE_VERSION + 1 })
     );
     expect(loadRun()).toBeNull();
   });
@@ -102,9 +102,13 @@ describe("retro labyrinth run save", () => {
     "elapsedMs",
   ])("treats a save missing %s as no save", (field) => {
     saveRun(RUN);
-    const saved = stored();
-    delete saved[field];
-    window.localStorage.setItem(RUN_SAVE_KEY, JSON.stringify(saved));
+    const envelope = stored();
+    const state = { ...(envelope.state as Record<string, unknown>) };
+    delete state[field];
+    window.localStorage.setItem(
+      RUN_SAVE_KEY,
+      JSON.stringify({ ...envelope, state })
+    );
     expect(loadRun()).toBeNull();
   });
 
@@ -130,10 +134,17 @@ describe("retro labyrinth run save", () => {
     ["a JSON array", { __replaceWith: [] }],
   ])("treats a save with %s as no save", (_label, change) => {
     saveRun(RUN);
+    const envelope = stored();
     const next =
       "__replaceWith" in change
         ? change.__replaceWith
-        : { ...stored(), ...change };
+        : {
+            ...envelope,
+            state: {
+              ...(envelope.state as Record<string, unknown>),
+              ...change,
+            },
+          };
     window.localStorage.setItem(RUN_SAVE_KEY, JSON.stringify(next));
     expect(loadRun()).toBeNull();
   });

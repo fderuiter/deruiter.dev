@@ -9,7 +9,6 @@ import {
   breakCombo,
   buildInspectionReport,
   canActivatePowerUp,
-  ClinicalTrialChaosEngine,
   createInitialAuditorState,
   createInitialPowerUpInventory,
   createInitialScoreState,
@@ -54,8 +53,7 @@ import type {
   SponsorRequest,
 } from "@/lib/clinical-trial-chaos";
 
-// #901: the component and ClinicalTrialChaosEngine share these rules, so
-// they are covered here as plain functions, without a DOM.
+// #901: the shift rules are pure functions covered here without a DOM.
 
 function observation(
   overrides: Partial<ClinicalObservation> = {}
@@ -717,47 +715,6 @@ describe("phase pacing and shift events", () => {
   });
 });
 
-describe("ClinicalTrialChaosEngine delegates to the shift rules", () => {
-  it("scores a verified submission exactly as the component does", () => {
-    const engine = new ClinicalTrialChaosEngine();
-    const clean = subject({
-      observations: [observation({ isResolved: true })],
-    });
-    engine.addSubject(clean);
-    const before = engine.getSnapshot().scoreState;
-
-    expect(engine.verifyAndSubmit(clean.id, "Intent to Submit", "VS")).toEqual(
-      expect.objectContaining({ success: true })
-    );
-    const expected = applySubmissionScore(
-      before,
-      scoreSubmission(before, clean, true),
-      true
-    );
-    expect(engine.getSnapshot().scoreState).toEqual(expected);
-  });
-
-  it("records each wrong fix once in a fresh array (#1553)", () => {
-    const engine = new ClinicalTrialChaosEngine();
-    engine.addSubject(subject());
-    engine.resolveObservation("subj-1", "obs-1", "999 lbs");
-    engine.resolveObservation("subj-1", "obs-1", "998 lbs");
-    expect(engine.getSnapshot().ruleViolationsCount).toBe(2);
-  });
-
-  it("breaks the combo on a rejected submission", () => {
-    const engine = new ClinicalTrialChaosEngine();
-    engine.addSubject(subject());
-    const result = engine.verifyAndSubmit("subj-1", "Intent to Submit", "VS");
-    expect(result.success).toBe(false);
-    expect(engine.getSnapshot().scoreState).toMatchObject({
-      combo: 0,
-      auditViolations: 1,
-    });
-    expect(engine.getSnapshot().auditorState.behavior).toBe("suspicious");
-  });
-});
-
 // #1670: expired subjects were reported as CRFs "submitted with unresolved
 // raw data" beside a 100% clean rate.
 describe("expired subjects in the tallies and report (#1670)", () => {
@@ -941,23 +898,6 @@ describe("shift pause rules (#1672)", () => {
     expect(getShiftTickSeconds(5000, true)).toBe(0);
     expect(getShiftTickSeconds(50, false)).toBeCloseTo(0.05);
     expect(getShiftTickSeconds(5000, false)).toBeCloseTo(0.1);
-  });
-
-  it("keeps the engine's clocks still while paused or while the manual is open", () => {
-    const engine = new ClinicalTrialChaosEngine();
-    engine.addSubject(subject({ timeRemaining: 3 }));
-    engine.setPaused(true);
-    engine.update(5);
-    expect(engine.getSnapshot().subjectCount).toBe(1);
-    engine.setPaused(false);
-    engine.setManualOpen(true);
-    engine.update(5);
-    expect(engine.getSnapshot().subjectCount).toBe(1);
-    engine.setManualOpen(false);
-    engine.update(5);
-    // Unpaused, the subject runs out of time.
-    expect(engine.getSnapshot().subjectCount).toBe(0);
-    expect(engine.getSnapshot().scoreState.expiredSubjects).toBe(1);
   });
 });
 

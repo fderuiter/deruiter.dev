@@ -10,6 +10,7 @@
 import React, {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -58,7 +59,14 @@ import {
 } from "@/lib/arcade/daily";
 import { recordArcadeDailyResult } from "@/lib/arcade/daily-store";
 import { useCabinetSetup } from "@/components/arcade/CabinetSetupContext";
-import { FBB_AUTO_PAUSE_EVENT } from "./auto-pause";
+import { z } from "zod";
+import {
+  AUTOMATIC_REASONS,
+  useCabinetPause,
+  useCabinetPauseController,
+  useCabinetRunActive,
+  useRunSnapshot,
+} from "@/components/arcade/pause";
 import { readBestTimes, saveBestTime } from "./best-time-storage";
 import type { TimeChallenge } from "./ChallengeStrip";
 import { buildFrame, type ControlMode } from "./input";
@@ -288,8 +296,10 @@ export function useForBetterOrBulkSession(
   );
 
   const cabinet = useCabinetSetup();
+  const { paused: cabinetPaused } = useCabinetPause();
+  const pauseService = useCabinetPauseController();
 
-  const paused = userPaused || (cabinet?.isSetupOpen ?? false);
+  const paused = userPaused || cabinetPaused || (cabinet?.isSetupOpen ?? false);
 
   const stateRef = useRef<GameState | null>(null);
   const held = useRef(new Set<string>());
@@ -737,25 +747,93 @@ export function useForBetterOrBulkSession(
     tapped.current.add(code);
   };
 
-  // A hidden tab or a backgrounded iPad app pauses a day in progress. The
-  // brothers' text already stops the clock, so it is left as it is.
-  const autoPauseRef = useRef<() => void>(() => {});
+  // The cabinet's shared pause service (#2357): Setup, P, Escape, and hidden
+  // tabs stop a day in progress; wake lock stays active during live play and
+  // releases on pause.
+  const autoPauseRef = useRef<(reason: string) => void>(() => {});
+  const autoResumeRef = useRef<() => void>(() => {});
   useEffect(() => {
-    autoPauseRef.current = () => {
+    autoPauseRef.current = (reason) => {
       if (
         phase === "playing" &&
         !userPaused &&
         stateRef.current?.phase === "playing"
       ) {
-        setPaused(true);
+        if (reason === "user" || AUTOMATIC_REASONS.has(reason as never)) {
+          setPaused(true);
+        }
+      } else if (
+        phase !== "playing" &&
+        AUTOMATIC_REASONS.has(reason as never)
+      ) {
+        pauseService.resume();
+      }
+    };
+    autoResumeRef.current = () => {
+      if (phase === "playing" && userPaused) {
+        setPaused(false);
       }
     };
   });
+  useEffect(
+    () => pauseService.onPause((reason) => autoPauseRef.current(reason)),
+    [pauseService]
+  );
+  useEffect(
+    () => pauseService.onResume(() => autoResumeRef.current()),
+    [pauseService]
+  );
   useEffect(() => {
-    const onAutoPause = () => autoPauseRef.current();
-    window.addEventListener(FBB_AUTO_PAUSE_EVENT, onAutoPause);
-    return () => window.removeEventListener(FBB_AUTO_PAUSE_EVENT, onAutoPause);
-  }, []);
+    if (userPaused) {
+      if (!pauseService.getState().paused) pauseService.pause("user");
+    } else if (phase === "playing") {
+      pauseService.resume();
+    }
+  }, [userPaused, phase, pauseService]);
+
+  useCabinetRunActive(phase === "playing" && !paused);
+
+  const fbbSnapshotFormat = useMemo(
+    () => ({
+      schema: 1,
+      state: z.object({
+        time: z.number().finite().min(0),
+        tick: z.number().int().min(0),
+      }),
+    }),
+    []
+  );
+
+  const fbbSnapshotSession = useMemo(
+    () => ({
+      snapshot: () => {
+        const current = stateRef.current;
+        if (!current || current.phase !== "playing") return undefined;
+        return {
+          time: current.time,
+          tick: current.tick,
+        };
+      },
+      restore: (raw: unknown) => {
+        const saved = fbbSnapshotFormat.state.parse(raw);
+        const current = stateRef.current;
+        if (!current) return;
+        const next: GameState = {
+          ...current,
+          time: saved.time,
+          tick: saved.tick,
+        };
+        stateRef.current = next;
+        setView(next);
+      },
+    }),
+    [fbbSnapshotFormat]
+  );
+
+  const runSnapshot = useRunSnapshot(fbbSnapshotSession, fbbSnapshotFormat);
+  useEffect(() => {
+    if (phase === "receipt") runSnapshot.clear();
+  }, [phase, runSnapshot]);
 
   /** Opens a replay of a verified run: from the receipt or a shared link. */
   const beginReplay = (run: SharedRun, origin: ReplayOrigin) => {

@@ -29,10 +29,13 @@ import {
   drawEnemySilhouette,
   drawLoon,
 } from "@/components/laser-loon/scene-art";
+import { z } from "zod";
 import {
   AUTOMATIC_REASONS,
+  useCabinetPause,
   useCabinetPauseController,
   useCabinetRunActive,
+  useRunSnapshot,
 } from "@/components/arcade/pause";
 import { useCabinetTutorial } from "@/components/arcade/tutorial";
 import { useArcadeFx } from "@/hooks/useArcadeFx";
@@ -256,9 +259,11 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
   const tutorial = useCabinetTutorial();
   const tutorialSignal = tutorial.signal;
   const keyTag = (key: string) => (touchHint ? "" : ` [${key}]`);
-  // The simulation also stops behind the Flag Museum, the Field Manual and the
-  // menu sheet, so reading them never costs a run.
-  const isHalted = isPaused || showMuseum || isManualOpen || showMenu;
+  const { paused: cabinetPaused } = useCabinetPause();
+  // The simulation also stops behind the cabinet pause/Setup, Flag Museum,
+  // the Field Manual and the menu sheet, so reading them never costs a run.
+  const isHalted =
+    isPaused || cabinetPaused || showMuseum || isManualOpen || showMenu;
   const survivalWave = getSurvivalWave(survivalSecs);
 
   const { announce } = useAnnouncer();
@@ -375,12 +380,82 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
   );
   // The game's own pause menu stays; the cabinet mirrors it, so P, Resume
   // and an automatic pause all agree on whether the run is paused.
+  useEffect(
+    () => pauseService.onResume(() => setIsPaused(false)),
+    [pauseService]
+  );
   useEffect(() => {
-    if (isPaused) pauseService.pause("user");
-    else pauseService.resume();
-  }, [isPaused, pauseService]);
+    if (isPaused) {
+      if (!pauseService.getState().paused) pauseService.pause("user");
+    } else if (gameState === "playing") {
+      pauseService.resume();
+    }
+  }, [isPaused, gameState, pauseService]);
   // The screen stays awake while the run plays.
   useCabinetRunActive(gameState === "playing" && !isHalted);
+
+  const laserSnapshotFormat = useMemo(
+    () => ({
+      schema: 1,
+      state: z.object({
+        mode: z.enum(["campaign", "arcade", "sandbox"]),
+        currentActNum: z.number().int().min(1),
+        score: z.number().finite().min(0),
+        survivalSecs: z.number().finite().min(0),
+      }),
+    }),
+    []
+  );
+  const laserStateRef = useRef({
+    gameState,
+    mode,
+    currentActNum,
+    score,
+    survivalSecs,
+  });
+  useEffect(() => {
+    laserStateRef.current = {
+      gameState,
+      mode,
+      currentActNum,
+      score,
+      survivalSecs,
+    };
+  }, [gameState, mode, currentActNum, score, survivalSecs]);
+
+  const laserSnapshotSession = useMemo(
+    () => ({
+      snapshot: () => {
+        const s = laserStateRef.current;
+        if (s.gameState !== "playing") return undefined;
+        return {
+          mode: s.mode,
+          currentActNum: s.currentActNum,
+          score: s.score,
+          survivalSecs: s.survivalSecs,
+        };
+      },
+      restore: (raw: unknown) => {
+        const saved = laserSnapshotFormat.state.parse(raw);
+        setMode(saved.mode);
+        setCurrentActNum(saved.currentActNum);
+        setScore(saved.score);
+        setSurvivalSecs(saved.survivalSecs);
+      },
+    }),
+    [laserSnapshotFormat]
+  );
+
+  const runSnapshot = useRunSnapshot(laserSnapshotSession, laserSnapshotFormat);
+  useEffect(() => {
+    if (
+      gameState === "gameover" ||
+      gameState === "campaign-victory" ||
+      gameState === "act-failed"
+    ) {
+      runSnapshot.clear();
+    }
+  }, [gameState, runSnapshot]);
 
   // The touch cabinet's overlays (story, pause, results, menu) start under the
   // status strip, so Menu and Pause stay in reach on every screen. The strip's

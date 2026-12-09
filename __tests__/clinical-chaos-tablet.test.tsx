@@ -15,9 +15,9 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CabinetTouchContext } from "@/components/arcade/mobile";
 import {
-  CLINICAL_CHAOS_AUTO_PAUSE_EVENT,
-  requestClinicalChaosAutoPause,
-} from "@/components/clinical-trial-chaos/auto-pause";
+  CabinetPauseProvider,
+  createPauseController,
+} from "@/components/arcade/pause";
 import { ClinicalTrialChaos } from "@/components/ClinicalTrialChaos";
 
 vi.mock("@/components/providers/AudioProvider", () => ({
@@ -36,11 +36,15 @@ vi.mock("@/hooks/useTelemetry", () => ({
 }));
 
 function renderGame(touch: boolean) {
-  return render(
-    <CabinetTouchContext.Provider value={touch}>
-      <ClinicalTrialChaos />
-    </CabinetTouchContext.Provider>
+  const pauseService = createPauseController();
+  const result = render(
+    <CabinetPauseProvider controller={pauseService}>
+      <CabinetTouchContext.Provider value={touch}>
+        <ClinicalTrialChaos />
+      </CabinetTouchContext.Provider>
+    </CabinetPauseProvider>
   );
+  return { ...result, pauseService };
 }
 
 /** Starts the campaign and skips the first-shift calibration. */
@@ -125,14 +129,13 @@ describe("Clinical Trial Chaos in the touch cabinet (#2105)", () => {
   });
 
   it("pauses a running shift when the app is backgrounded, and Escape resumes it", () => {
-    const { container } = renderGame(true);
+    const { container, pauseService } = renderGame(true);
     // Idle: nothing to pause.
-    act(() => requestClinicalChaosAutoPause());
+    act(() => pauseService.pause("hidden"));
     expect(screen.queryByRole("dialog")).toBeNull();
+    act(() => pauseService.resume());
     startShift();
-    act(() => {
-      window.dispatchEvent(new Event(CLINICAL_CHAOS_AUTO_PAUSE_EVENT));
-    });
+    act(() => pauseService.pause("hidden"));
     expect(screen.getByRole("dialog", { name: /Shift paused/i })).toBeDefined();
     // Escape on the board before focus has moved into the dialog.
     fireEvent.keyDown(board(container), { key: "Escape" });
@@ -159,11 +162,11 @@ describe("Clinical Trial Chaos in the touch cabinet (#2105)", () => {
   });
 
   it("a fix dialog hides behind a pause and returns on resume", () => {
-    const { container } = renderGame(true);
+    const { container, pauseService } = renderGame(true);
     startShift();
     const boardEl = board(container);
     fireEvent.keyDown(boardEl, { key: "Enter" });
-    act(() => requestClinicalChaosAutoPause());
+    act(() => pauseService.pause("hidden"));
     const dialogs = screen.getAllByRole("dialog");
     expect(dialogs).toHaveLength(1);
     expect(dialogs[0].textContent).toMatch(/Shift paused/i);

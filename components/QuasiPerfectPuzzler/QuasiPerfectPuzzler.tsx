@@ -85,6 +85,7 @@ export const QuasiPerfectPuzzler: React.FC = () => {
     activeTab,
     activeVariant,
     announce,
+    cabinetPaused,
     campaignStars,
     currentLevel,
     currentLevelGolfed,
@@ -245,6 +246,7 @@ export const QuasiPerfectPuzzler: React.FC = () => {
   );
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (cabinetPaused) return;
     // Typing in the Sandbox fields must reach the field, not the shortcuts.
     const target = e.target as HTMLElement | null;
     if (

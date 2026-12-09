@@ -6,7 +6,6 @@ import { IntentLink } from "@/components/ui/IntentLink";
 import { IconArrowLeft, IconClipboardCheck } from "@tabler/icons-react";
 import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
 import { PlayCabinet } from "@/components/arcade/PlayCabinet";
-import { requestStudyDirectorAutoPause } from "@/components/study-director-world/auto-pause";
 import { NextPrevNav } from "@/components/ui/NextPrevNav";
 import { getArcadeNeighbors } from "@/lib/arcade";
 import { STUDY_DIRECTOR_TUTORIAL } from "@/lib/study-director";
@@ -86,8 +85,9 @@ export const StudyDirectorClient: React.FC = () => {
             // The office and the desk are built to fit the touch cabinet's
             // viewport, with their own scrolling columns (ADR 0061, #2076).
             mobileLayout="fit"
-            // A hidden tab, a blur or a turned device stops a walk in progress.
-            onAutoPause={requestStudyDirectorAutoPause}
+            // A hidden tab, Setup, or P/Escape pauses through the cabinet's
+            // shared pause service (#2357).
+            pauseService
             // A practice morning that teaches the office by doing (#3457).
             tutorial={STUDY_DIRECTOR_TUTORIAL}
           >

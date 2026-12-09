@@ -24,8 +24,11 @@ import {
   within,
 } from "@testing-library/react";
 import { CabinetTouchContext } from "@/components/arcade/mobile";
+import {
+  CabinetPauseProvider,
+  createPauseController,
+} from "@/components/arcade/pause";
 import { CardTable } from "@/components/trial-and-error/CardTable";
-import { requestTeAutoPause } from "@/components/trial-and-error/auto-pause";
 import {
   cardScaleFor,
   cardWidthScaleFor,
@@ -84,11 +87,15 @@ const table = () =>
   )!;
 
 function renderTable(touch: boolean) {
-  return render(
-    <CabinetTouchContext.Provider value={touch}>
-      <CardTable act={AUTHORED_CAMPAIGN} />
-    </CabinetTouchContext.Provider>
+  const pauseService = createPauseController();
+  const result = render(
+    <CabinetPauseProvider controller={pauseService}>
+      <CabinetTouchContext.Provider value={touch}>
+        <CardTable act={AUTHORED_CAMPAIGN} />
+      </CabinetTouchContext.Provider>
+    </CabinetPauseProvider>
   );
+  return { ...result, pauseService };
 }
 
 describe("the touch table's scoped layer", () => {
@@ -255,12 +262,12 @@ describe("auto-pause", () => {
         removeEventListener: () => {},
       }),
     });
-    renderTable(true);
+    const { pauseService } = renderTable(true);
     const card = document.querySelector<HTMLButtonElement>("[data-card-id]")!;
     fireEvent.click(card);
     fireEvent.click(screen.getByRole("button", { name: /^play hand/i }));
     expect(screen.queryByRole("button", { name: /skip/i })).not.toBeNull();
-    act(() => requestTeAutoPause());
+    act(() => pauseService.pause("hidden"));
     expect(screen.queryByRole("button", { name: /skip/i })).toBeNull();
   });
 });

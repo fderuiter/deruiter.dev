@@ -168,6 +168,13 @@ interface PlayCabinetProps {
    */
   views?: GameViews;
   /**
+   * Opts the cabinet into the shared pause service (#2357): desktop and touch
+   * `useCabinetAutoPause` (with suspend-to-save), unified `P` and `Escape`
+   * pause keys, `PauseOverlay`, and the Back pause ladder — without requiring
+   * full three-view hosting (`views`). Defaults to `Boolean(views)`.
+   */
+  pauseService?: boolean;
+  /**
    * The game's own options for the Setup sheet (#2923), shown under the
    * device settings every game shares.
    */
@@ -282,6 +289,7 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
   mobileLayout = "scroll",
   onAutoPause,
   views,
+  pauseService,
   setupItems,
   tutorial,
   tutorialKeyInTouchToolbar = true,
@@ -601,10 +609,11 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
   // where the player left it. No scrollIntoView: that moved the page on exit.
   //
   // The pause service hears the page hide on every touch cabinet and on any
-  // launched cabinet with views; the window losing focus and a phone turning
-  // pause only the touch cabinet, as before. A desktop cabinet without views
-  // adds no listeners. The legacy onAutoPause still fires on touch only.
-  const hostsViews = Boolean(views) && isLaunched;
+  // launched cabinet that hosts views or opts into `pauseService`; the window
+  // losing focus and a phone turning pause only the touch cabinet, as before.
+  // A desktop cabinet without views or pauseService adds no listeners. The
+  // legacy onAutoPause still fires on touch only.
+  const usesPauseService = Boolean(views || pauseService) && isLaunched;
   const handleAutoPause = useCallback(
     (reason: PauseReason) => {
       pauseController.pause(reason);
@@ -613,7 +622,7 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
     [pauseController, touchImmersive, onAutoPause]
   );
   useCabinetAutoPause(
-    touchImmersive || hostsViews ? handleAutoPause : undefined,
+    touchImmersive || usesPauseService ? handleAutoPause : undefined,
     {
       pauseOnRotate: touchImmersive && phoneOrientation,
       pauseOnBlur: touchImmersive,
@@ -631,10 +640,10 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
   // The screen stays awake while a real-time run plays, and sleeps on pause.
   useScreenWakeLock(isLaunched && pauseState.running && !pauseState.paused);
 
-  // The shared pause overlay belongs to cabinets with views; a game on the
-  // old path keeps its own pause menu.
+  // The shared pause overlay belongs to cabinets on the shared pause service;
+  // a game on the legacy path keeps its own pause menu.
   const overlayOpen =
-    hostsViews && !setupOpen && showsPauseOverlay(pauseState.reasons);
+    usesPauseService && !setupOpen && showsPauseOverlay(pauseState.reasons);
   const [exitOffered, setExitOffered] = useState(false);
   if (exitOffered && !overlayOpen) setExitOffered(false);
 
@@ -1006,7 +1015,7 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
       return "stay";
     }
     const sheet = findBackSheet(cabinet);
-    if (hostsViews) {
+    if (usesPauseService) {
       const action = resolveBack({ sheetOpen: sheet !== null, overlayOpen });
       if (action === "close-sheet" && sheet) {
         closeSheet(sheet);
@@ -1120,12 +1129,11 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
             target.closest("input, textarea, select, [contenteditable=true]")
           )
             return;
-          // A cabinet with views has one key rule (#2357): P toggles pause,
-          // and Escape closes the top sheet, then pauses, then offers exit.
-          // Cabinets without views keep the data-escape-* rules below until
-          // every game has moved to the pause service.
+          // A cabinet on the shared pause service has one key rule (#2357):
+          // P toggles pause, and Escape closes the top sheet, then pauses,
+          // then offers exit. Legacy cabinets keep the data-escape-* rules.
           if (
-            hostsViews &&
+            usesPauseService &&
             (event.key === "Escape" || event.key.toLowerCase() === "p")
           ) {
             const sheetOpen = findOpenGameDialog(event.currentTarget) !== null;
@@ -1490,7 +1498,7 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
               </CabinetFullscreenContext.Provider>
             </CabinetTouchContext.Provider>
 
-            {hostsViews && (
+            {usesPauseService && (
               <PauseOverlay
                 open={overlayOpen}
                 reasons={pauseState.reasons}
@@ -1507,7 +1515,7 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
                   <>
                     <p>{instructions}</p>
                     <ul className="mt-2 space-y-1">
-                      {controls.map((control) => (
+                      {(controls ?? []).map((control) => (
                         <li key={`${control.key}-${control.action}`}>
                           <span className="text-zinc-100">{control.key}</span>
                           {": "}

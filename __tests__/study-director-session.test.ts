@@ -1,8 +1,12 @@
+import React from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act, cleanup } from "@testing-library/react";
+import {
+  CabinetPauseProvider,
+  createPauseController,
+} from "@/components/arcade/pause";
 import { useStudyDirectorSession } from "@/components/study-director/useStudyDirectorSession";
 import { useStudyDirectorWorldSession } from "@/components/study-director-world/useStudyDirectorWorldSession";
-import { STUDY_DIRECTOR_AUTO_PAUSE_EVENT } from "@/components/study-director-world/auto-pause";
 
 /**
  * The Study Director sessions on their own (#3437): the desk advances a day,
@@ -56,8 +60,16 @@ describe("useStudyDirectorWorldSession (the office)", () => {
   /** An office session with a walk under way to the farthest place listed. */
   function walking() {
     vi.useFakeTimers();
-    const hook = renderHook(() =>
-      useStudyDirectorWorldSession({ onExit: () => {}, touch: false })
+    const pauseService = createPauseController();
+    const wrapper = ({ children }: { children: React.ReactNode }) =>
+      React.createElement(
+        CabinetPauseProvider,
+        { controller: pauseService },
+        children
+      );
+    const hook = renderHook(
+      () => useStudyDirectorWorldSession({ onExit: () => {}, touch: false }),
+      { wrapper }
     );
     const entries = hook.result.current.directory
       .map((entry) => ({
@@ -69,7 +81,7 @@ describe("useStudyDirectorWorldSession (the office)", () => {
     expect(entries.length).toBeGreaterThan(0);
     act(() => hook.result.current.walkTo(entries[0].entry));
     expect(hook.result.current.walk).not.toBeNull();
-    return hook;
+    return { ...hook, pauseService };
   }
 
   it("moves the clock as a walk steps", () => {
@@ -82,12 +94,12 @@ describe("useStudyDirectorWorldSession (the office)", () => {
   });
 
   it("stops the walk and the clock when the cabinet pauses", () => {
-    const { result } = walking();
+    const { result, pauseService } = walking();
     act(() => {
       vi.advanceTimersByTime(300);
     });
     act(() => {
-      window.dispatchEvent(new Event(STUDY_DIRECTOR_AUTO_PAUSE_EVENT));
+      pauseService.pause("hidden");
     });
     expect(result.current.walk).toBeNull();
     expect(result.current.notice).toBe("Paused. You stopped walking.");

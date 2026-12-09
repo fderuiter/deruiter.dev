@@ -8,7 +8,6 @@ import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
 import { PlayCabinet } from "@/components/arcade/PlayCabinet";
 import { NextPrevNav } from "@/components/ui/NextPrevNav";
 import { getArcadeNeighbors } from "@/lib/arcade";
-import { requestFbbAutoPause } from "@/components/for-better-or-bulk/auto-pause";
 import {
   DEFAULT_SETUP,
   FOR_BETTER_OR_BULK_TUTORIAL,
@@ -93,8 +92,9 @@ export const ForBetterOrBulkClient: React.FC = () => (
           // cabinet's viewport, so the stage clips rather than scrolls
           // (ADR 0061, #2123). The plan and the receipt scroll in the game.
           mobileLayout="fit"
-          // A hidden tab or a backgrounded app pauses a day in progress.
-          onAutoPause={requestFbbAutoPause}
+          // A hidden tab, Setup, or P/Escape pauses through the cabinet's
+          // shared pause service (#2357).
+          pauseService
           tutorial={FOR_BETTER_OR_BULK_TUTORIAL}
         >
           <DynamicForBetterOrBulk initialSetup={PAGE_SETUP} />

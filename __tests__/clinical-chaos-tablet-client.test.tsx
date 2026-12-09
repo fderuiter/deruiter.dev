@@ -2,7 +2,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import React from "react";
 import { render, cleanup } from "@testing-library/react";
-import { requestClinicalChaosAutoPause } from "@/components/clinical-trial-chaos/auto-pause";
 
 const cabinetProps = vi.hoisted(() => ({
   current: null as Record<string, unknown> | null,
@@ -24,12 +23,11 @@ describe("ClinicalChaosClient cabinet wiring (#2105)", () => {
   });
   afterEach(() => cleanup());
 
-  it("fits the touch cabinet and pauses a shift when the cabinet asks", () => {
+  it("fits the touch cabinet and uses the cabinet pause service", () => {
     render(<ClinicalChaosClient />);
     expect(cabinetProps.current?.mobileLayout).toBe("fit");
-    expect(cabinetProps.current?.onAutoPause).toBe(
-      requestClinicalChaosAutoPause
-    );
+    expect(cabinetProps.current?.pauseService).toBe(true);
+    expect(cabinetProps.current?.onAutoPause).toBeUndefined();
   });
 
   it("keeps the cabinet's F-for-fullscreen because no game key is F", () => {

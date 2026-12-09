@@ -22,7 +22,7 @@ const CabinetPauseContext = createContext<PauseController | null>(null);
 /** Props for {@link CabinetPauseProvider}. */
 export interface CabinetPauseProviderProps {
   readonly controller: PauseController;
-  readonly children: ReactNode;
+  readonly children?: ReactNode;
 }
 
 /** Provides the cabinet's pause service to the game inside it. */

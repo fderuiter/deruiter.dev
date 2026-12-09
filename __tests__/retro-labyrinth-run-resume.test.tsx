@@ -63,7 +63,12 @@ function installFrames() {
   vi.stubGlobal("cancelAnimationFrame", vi.fn());
 }
 
-function renderSession(controller: PauseController = createPauseController()) {
+function renderSession(
+  controller: PauseController = createPauseController({
+    gameId: "retro-labyrinth",
+    view: "desktop",
+  })
+) {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <CabinetPauseProvider controller={controller}>
       <RetroLabyrinthSessionProvider>{children}</RetroLabyrinthSessionProvider>

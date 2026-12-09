@@ -16,6 +16,10 @@ import {
   within,
 } from "@testing-library/react";
 import { CabinetTouchContext } from "@/components/arcade/mobile";
+import {
+  CabinetPauseProvider,
+  createPauseController,
+} from "@/components/arcade/pause";
 import type { BoothStore } from "@/components/patty-drive-thru/store";
 
 const frame = vi.hoisted(() => ({
@@ -69,10 +73,6 @@ vi.mock("@/components/patty-drive-thru/BoothWorld", () => ({
 
 import { PattyDriveThruGame } from "@/components/patty-drive-thru/PattyDriveThruGame";
 import BoothScene from "@/components/patty-drive-thru/BoothScene";
-import {
-  PATTY_AUTO_PAUSE_EVENT,
-  requestPattyAutoPause,
-} from "@/components/patty-drive-thru/auto-pause";
 import { createBoothStore } from "@/components/patty-drive-thru/store";
 
 /** A shift nobody has to play to reach its first dilemma. */
@@ -90,11 +90,15 @@ function renderGame(
     seed: "e2e-4",
   }
 ) {
-  return render(
-    <CabinetTouchContext.Provider value={touch}>
-      <PattyDriveThruGame config={config} initialView={view} />
-    </CabinetTouchContext.Provider>
+  const pauseService = createPauseController();
+  const result = render(
+    <CabinetPauseProvider controller={pauseService}>
+      <CabinetTouchContext.Provider value={touch}>
+        <PattyDriveThruGame config={config} initialView={view} />
+      </CabinetTouchContext.Provider>
+    </CabinetPauseProvider>
   );
+  return { ...result, pauseService };
 }
 
 /** Runs the shift loop in tenth-of-a-second frames. */
@@ -351,14 +355,13 @@ describe("Patty's Drive-Thru in the touch cabinet (#2116)", () => {
   });
 
   it("pauses a running shift when the app is backgrounded", () => {
-    renderGame(true);
+    const { pauseService } = renderGame(true);
     // Idle: nothing to pause.
-    act(() => requestPattyAutoPause());
+    act(() => pauseService.pause("hidden"));
     expect(screen.queryByTestId("pdt-paused")).toBeNull();
+    act(() => pauseService.resume());
     clockIn();
-    act(() => {
-      window.dispatchEvent(new Event(PATTY_AUTO_PAUSE_EVENT));
-    });
+    act(() => pauseService.pause("hidden"));
     expect(screen.getByRole("dialog", { name: /Shift paused/i })).toBeDefined();
     expect(frame.active).toBe(false);
   });

@@ -54,13 +54,15 @@ describe("WorkingWithDuckClient cabinet wiring (ADR 0061)", () => {
     setMatching([]);
     render(<WorkingWithDuckClient />);
     expect(cabinetProps.current?.controlDock).toBeUndefined();
-    expect(typeof cabinetProps.current?.onAutoPause).toBe("function");
+    expect(cabinetProps.current?.pauseService).toBe(true);
+    expect(cabinetProps.current?.onAutoPause).toBeUndefined();
   });
 
   it("gives a touch device the control dock", () => {
     setMatching([TOUCH_DEVICE_QUERY]);
     render(<WorkingWithDuckClient />);
     expect(cabinetProps.current?.controlDock).toBeTruthy();
-    expect(typeof cabinetProps.current?.onAutoPause).toBe("function");
+    expect(cabinetProps.current?.pauseService).toBe(true);
+    expect(cabinetProps.current?.onAutoPause).toBeUndefined();
   });
 });

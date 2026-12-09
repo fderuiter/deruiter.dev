@@ -13,7 +13,6 @@ import {
   DEFAULT_STRESS_PARAMS,
   STRESS_PRESETS,
 } from "@/lib/clinical-trial-chaos/scenarios";
-import { ClinicalTrialChaosEngine } from "@/lib/clinical-trial-chaos/arcade-engine";
 
 vi.mock("@/components/providers/AudioProvider", () => ({
   useAudio: () => ({
@@ -90,18 +89,6 @@ describe("Clinical Trial Chaos - Stress Control & Live BIMO Stream", () => {
       expect(
         citations.some((c) => c.includes("21 CFR") || c.includes("ICH GCP"))
       ).toBe(true);
-    });
-
-    it("supports stress parameter updates on ClinicalTrialChaosEngine", () => {
-      const engine = new ClinicalTrialChaosEngine();
-      expect(engine.getState().stressParams).toEqual(DEFAULT_STRESS_PARAMS);
-
-      engine.applyStressPreset("audit_rush");
-      expect(engine.getState().stressParams.auditorPacingMultiplier).toBe(2.2);
-
-      engine.setStressParameters({ arrivalRateMultiplier: 2.8 });
-      expect(engine.getState().stressParams.arrivalRateMultiplier).toBe(2.8);
-      expect(engine.getState().stressParams.auditorPacingMultiplier).toBe(2.2);
     });
   });
 

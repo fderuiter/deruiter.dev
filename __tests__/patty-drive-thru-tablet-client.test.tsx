@@ -2,7 +2,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import React from "react";
 import { render, cleanup } from "@testing-library/react";
-import { requestPattyAutoPause } from "@/components/patty-drive-thru/auto-pause";
 
 const cabinetProps = vi.hoisted(() => ({
   current: null as Record<string, unknown> | null,
@@ -24,10 +23,11 @@ describe("PattyDriveThruClient cabinet wiring (#2116)", () => {
   });
   afterEach(() => cleanup());
 
-  it("fits the touch cabinet and pauses a shift when the cabinet asks", () => {
+  it("fits the touch cabinet and uses the cabinet pause service", () => {
     render(<PattyDriveThruClient />);
     expect(cabinetProps.current?.mobileLayout).toBe("fit");
-    expect(cabinetProps.current?.onAutoPause).toBe(requestPattyAutoPause);
+    expect(cabinetProps.current?.pauseService).toBe(true);
+    expect(cabinetProps.current?.onAutoPause).toBeUndefined();
   });
 
   it("keeps the cabinet's F-for-fullscreen because no game key is F", () => {

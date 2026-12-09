@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -24,6 +25,7 @@ import {
   AUTOMATIC_REASONS,
   useCabinetPauseController,
   useCabinetRunActive,
+  useRunSnapshot,
 } from "@/components/arcade/pause";
 import {
   CRTCalibrationConfig,
@@ -56,7 +58,9 @@ import {
 } from "@/components/retro-labyrinth/run-rules";
 import { describeAmmoGrants } from "@/components/retro-labyrinth/labels";
 import {
+  RETRO_LABYRINTH_RUN_SNAPSHOT_FORMAT,
   RUN_SAVE_KEY,
+  RUN_SAVE_VERSION,
   clearRun,
   loadRun,
   saveRun,
@@ -864,18 +868,29 @@ export function useRetroLabyrinthSession(
 
   // Load the opening room on mount so the maze, fog and HUD match the room,
   // or the saved run the Launch screen asked to resume (#3466).
+  const runSnapshotRef = useRef<{
+    saved: unknown;
+    resumeSaved: () => void;
+  } | null>(null);
   useEffect(() => {
     const resume = takeRunResumeRequest();
-    if (resume) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      resumeRun(resume);
-      return;
-    }
-    // A save of an unknown version or shape is never resumed; drop it.
-    if (safeGetRawItem(RUN_SAVE_KEY) !== null && loadRun() === null) {
-      clearRun();
-    }
-    loadRoom("roguelike", 0);
+    const mountInitialRoom = () => {
+      if (resume) {
+        if (runSnapshotRef.current?.saved) {
+          runSnapshotRef.current.resumeSaved();
+        } else {
+          resumeRun(resume);
+        }
+        return;
+      }
+      // A save of an unknown version or shape is never resumed; drop it.
+      if (safeGetRawItem(RUN_SAVE_KEY) !== null && loadRun() === null) {
+        clearRun();
+      }
+      loadRoom("roguelike", 0);
+    };
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    mountInitialRoom();
   }, [loadRoom, resumeRun]);
 
   // A run that ends in a trace still counts toward the high score; only
@@ -1102,25 +1117,29 @@ export function useRetroLabyrinthSession(
   // run worth saving.
   const placeholderRouteRef = useRef(runRoute);
 
-  /** Saves the current roguelike room as it was entered (#3466). */
-  const writeRoomSave = useCallback(() => {
-    // Practice is never saved; the run it set aside is kept as it was.
+  /** Builds the current room snapshot payload for useRunSnapshot, or undefined if not saveable. */
+  const buildRoomSnapshot = useCallback(():
+    RetroLabyrinthRunSave | undefined => {
     if (practisingRef.current) {
-      if (setAsideRunRef.current) saveRun(setAsideRunRef.current);
-      return;
+      if (setAsideRunRef.current) {
+        return { ...setAsideRunRef.current, version: RUN_SAVE_VERSION };
+      }
+      return undefined;
     }
     const src = saveSourceRef.current;
-    if (src.gameMode !== "roguelike") return;
-    if (src.runRoute === placeholderRouteRef.current) return;
-    // Room 01 is where every run starts, so a save there resumes nothing.
-    // Saving it would turn Launch into Resume for anyone who only looked in.
-    if (src.roomIndex === 0) return;
+    if (src.gameMode !== "roguelike") return undefined;
+    if (src.runRoute === placeholderRouteRef.current) return undefined;
+    if (src.roomIndex === 0) return undefined;
+    if (src.gameStatus === "victory" && src.roomIndex >= src.runLength - 1) {
+      return undefined;
+    }
     const entry = roomEntryVitalsRef.current;
     const ammo: Partial<Record<WeaponId, number>> = {};
     for (const [id, weapon] of Object.entries(entry.weapons)) {
       ammo[id as WeaponId] = weapon.ammo;
     }
-    saveRun({
+    return {
+      version: RUN_SAVE_VERSION,
       seed: src.runRoute.seed,
       route: [...src.runRoute.path],
       roomIndex: src.roomIndex,
@@ -1138,8 +1157,34 @@ export function useRetroLabyrinthSession(
       elapsedMs: Math.max(0, Date.now() - runStartedAtRef.current),
       runLength: src.runLength,
       runDamage: src.runDamage,
-    });
+    };
   }, []);
+
+  const labyrinthSnapshotSession = useMemo(
+    () => ({
+      snapshot: buildRoomSnapshot,
+      restore: (raw: unknown) => {
+        const saved = RETRO_LABYRINTH_RUN_SNAPSHOT_FORMAT.state.parse(raw);
+        resumeRun(saved);
+      },
+    }),
+    [buildRoomSnapshot, resumeRun]
+  );
+
+  const runSnapshot = useRunSnapshot(
+    labyrinthSnapshotSession,
+    RETRO_LABYRINTH_RUN_SNAPSHOT_FORMAT
+  );
+  useLayoutEffect(() => {
+    runSnapshotRef.current = runSnapshot;
+  }, [runSnapshot]);
+
+  /** Saves the current roguelike room as it was entered (#3466). */
+  const writeRoomSave = useCallback(() => {
+    const payload = buildRoomSnapshot();
+    if (!payload) return;
+    saveRun(payload);
+  }, [buildRoomSnapshot]);
 
   // Every roguelike room entry after Room 01 is a save point (#3466): the
   // next room on the route and a resumed room both land here.
@@ -2437,21 +2482,13 @@ export function useRetroLabyrinthSession(
       }),
     [pauseService]
   );
-  // Hiding the tab or leaving the page saves the run at its room's entry,
-  // with the time played so far (#3466). A finished run has no save left.
-  useEffect(
-    () =>
-      pauseService.onSuspend(() => {
-        const {
-          gameStatus: status,
-          roomIndex: idx,
-          runLength: length,
-        } = saveSourceRef.current;
-        if (status === "victory" && idx >= length - 1) return;
-        writeRoomSave();
-      }),
-    [pauseService, writeRoomSave]
-  );
+  // Hiding the tab, pausing, or leaving the page saves the run via
+  // useRunSnapshot (above). Clear any saved run once the final room is won.
+  useEffect(() => {
+    if (gameStatus === "victory" && roomIndex >= runLength - 1) {
+      runSnapshot.clear();
+    }
+  }, [gameStatus, roomIndex, runLength, runSnapshot]);
   useEffect(
     () =>
       pauseService.onResume(() =>

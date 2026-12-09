@@ -91,6 +91,7 @@ export const QuasiPuzzlerClient: React.FC = () => {
             ]}
             importComponent={QuasiPerfectPuzzlerLoader}
             mobileLayout="fit"
+            pauseService
             tutorial={QUASI_TUTORIAL}
           >
             <DynamicQuasiPerfectPuzzler />

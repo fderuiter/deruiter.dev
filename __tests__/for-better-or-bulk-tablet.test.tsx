@@ -19,11 +19,14 @@ import {
 } from "@/lib/for-better-or-bulk";
 import { CabinetTouchContext } from "@/components/arcade/mobile";
 import {
+  CabinetPauseProvider,
+  createPauseController,
+} from "@/components/arcade/pause";
+import {
   STICK_DEAD_ZONE,
   stickCodes,
   TOUCH_KEYS,
 } from "@/components/for-better-or-bulk/touch-input";
-import { requestFbbAutoPause } from "@/components/for-better-or-bulk/auto-pause";
 
 const frame = vi.hoisted(() => ({
   callback: null as null | ((deltaMs: number) => void),
@@ -79,11 +82,15 @@ function game(): HTMLElement {
 }
 
 function renderTouch(props: React.ComponentProps<typeof ForBetterOrBulkGame>) {
-  return render(
-    <CabinetTouchContext.Provider value={true}>
-      <ForBetterOrBulkGame {...props} />
-    </CabinetTouchContext.Provider>
+  const pauseService = createPauseController();
+  const result = render(
+    <CabinetPauseProvider controller={pauseService}>
+      <CabinetTouchContext.Provider value={true}>
+        <ForBetterOrBulkGame {...props} />
+      </CabinetTouchContext.Provider>
+    </CabinetPauseProvider>
   );
+  return { ...result, pauseService };
 }
 
 function start() {
@@ -379,15 +386,16 @@ describe("For Better or Bulk in the touch cabinet (#2123)", () => {
   });
 
   it("pauses a running day when the cabinet asks, and only then", () => {
-    renderTouch({ initialSetup: SOLO });
-    act(() => requestFbbAutoPause());
+    const { pauseService } = renderTouch({ initialSetup: SOLO });
+    act(() => pauseService.pause("hidden"));
     expect(screen.getByRole("button", { name: "Start setup" })).toBeTruthy();
+    act(() => pauseService.resume());
     start();
-    act(() => requestFbbAutoPause());
+    act(() => pauseService.pause("hidden"));
     expect(screen.getByText(/^Paused at/)).toBeTruthy();
     expect(frame.active).toBe(false);
     // A second request while paused keeps it paused.
-    act(() => requestFbbAutoPause());
+    act(() => pauseService.pause("hidden"));
     expect(screen.getByText(/^Paused at/)).toBeTruthy();
   });
 });

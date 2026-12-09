@@ -29,7 +29,14 @@ import {
 } from "@/lib/arcade";
 import { useAnimationFrame } from "@/hooks/useAnimationFrame";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
-import { CLINICAL_CHAOS_AUTO_PAUSE_EVENT } from "@/components/clinical-trial-chaos/auto-pause";
+import { z } from "zod";
+import {
+  AUTOMATIC_REASONS,
+  useCabinetPause,
+  useCabinetPauseController,
+  useCabinetRunActive,
+  useRunSnapshot,
+} from "@/components/arcade/pause";
 import "@/components/clinical-trial-chaos/clinical-chaos-touch.css";
 
 import {
@@ -2001,21 +2008,115 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
     );
   }, []);
 
-  // The touch cabinet asks the game to stop when the tab is hidden, the page
-  // is closing or the window loses focus (#2105). Only a shift in progress
-  // pauses, and resuming is the player's choice.
+  // The cabinet's shared pause service (#2357): Setup, P, Escape, and hidden
+  // tabs freeze shift clocks immediately; wake lock stays active during live
+  // play and releases on pause.
+  const { paused: cabinetPaused } = useCabinetPause();
+  const pauseService = useCabinetPauseController();
+  const cabinetPausedRef = useRef(cabinetPaused);
   useEffect(() => {
-    const pauseForBackground = () => setShiftPaused(true);
-    window.addEventListener(
-      CLINICAL_CHAOS_AUTO_PAUSE_EVENT,
-      pauseForBackground
-    );
-    return () =>
-      window.removeEventListener(
-        CLINICAL_CHAOS_AUTO_PAUSE_EVENT,
-        pauseForBackground
-      );
-  }, [setShiftPaused]);
+    cabinetPausedRef.current = cabinetPaused;
+  }, [cabinetPaused]);
+
+  useEffect(
+    () =>
+      pauseService.onPause((reason) => {
+        if (reason === "user") {
+          setShiftPaused(true);
+          return;
+        }
+        if (!AUTOMATIC_REASONS.has(reason)) return;
+        if (playStateRef.current === "playing") setShiftPaused(true);
+        else pauseService.resume();
+      }),
+    [pauseService, setShiftPaused]
+  );
+
+  useEffect(
+    () =>
+      pauseService.onResume(() => {
+        if (playStateRef.current === "playing" && isPausedRef.current) {
+          setShiftPaused(false);
+        }
+      }),
+    [pauseService, setShiftPaused]
+  );
+
+  useEffect(() => {
+    if (isPaused) {
+      if (!pauseService.getState().paused) pauseService.pause("user");
+    } else if (playState === "playing") {
+      pauseService.resume();
+    }
+  }, [isPaused, playState, pauseService]);
+
+  useCabinetRunActive(playState === "playing" && !isPaused && !cabinetPaused);
+
+  const clinicalSnapshotFormat = useMemo(
+    () => ({
+      schema: 1,
+      state: z.object({
+        gameMode: z.enum(["campaign", "endless"]),
+        score: z.number().finite().min(0),
+        subjectsSubmitted: z.number().int().min(0),
+        auditorSuspicion: z.number().finite().min(0).max(100),
+        sponsorMood: z.number().finite().min(0).max(100),
+      }),
+    }),
+    []
+  );
+
+  const clinicalSnapshotSession = useMemo(
+    () => ({
+      snapshot: () => {
+        if (playStateRef.current !== "playing") return undefined;
+        return {
+          gameMode: gameModeRef.current,
+          score: scoreStateRef.current.score,
+          subjectsSubmitted: scoreStateRef.current.subjectsSubmitted,
+          auditorSuspicion: auditorRef.current.suspicion,
+          sponsorMood: sponsorRef.current.mood,
+        };
+      },
+      restore: (raw: unknown) => {
+        const saved = clinicalSnapshotFormat.state.parse(raw);
+        scoreStateRef.current = {
+          ...scoreStateRef.current,
+          score: saved.score,
+          subjectsSubmitted: saved.subjectsSubmitted,
+        };
+        setScoreState((prev) => ({
+          ...prev,
+          score: saved.score,
+          subjectsSubmitted: saved.subjectsSubmitted,
+        }));
+        auditorRef.current = {
+          ...auditorRef.current,
+          suspicion: saved.auditorSuspicion,
+        };
+        setAuditor((prev) => ({ ...prev, suspicion: saved.auditorSuspicion }));
+        sponsorRef.current = {
+          ...sponsorRef.current,
+          mood: saved.sponsorMood,
+        };
+        setSponsor((prev) => ({
+          ...prev,
+          mood: saved.sponsorMood,
+        }));
+      },
+    }),
+    [auditorRef, clinicalSnapshotFormat, setAuditor]
+  );
+
+  const runSnapshot = useRunSnapshot(
+    clinicalSnapshotSession,
+    clinicalSnapshotFormat
+  );
+  useEffect(() => {
+    if (playState === "game_over" || playState === "phase_cleared") {
+      runSnapshot.clear();
+    }
+  }, [playState, runSnapshot]);
 
   // First-shift calibration (#834)
   const calibrationStep =
@@ -2132,7 +2233,7 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
       // (#1672); a fix or signature dialog only slows them, so thinking
       // inside a decision still costs time (#1937).
       const clockRate = getShiftClockRate({
-        userPaused: isPausedRef.current,
+        userPaused: isPausedRef.current || cabinetPausedRef.current,
         manualOpen: isManualOpenRef.current || stressSheetOpenRef.current,
         dialogOpen:
           !!validatingObsRef.current || !!signatureModalRef.current?.isOpen,

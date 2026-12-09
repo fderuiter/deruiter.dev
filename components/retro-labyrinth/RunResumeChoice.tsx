@@ -9,12 +9,12 @@ import {
 } from "react";
 import { IconPlayerPlay, IconRefresh } from "@tabler/icons-react";
 import {
-  RUN_SAVE_KEY,
   clearRun,
   parseRunSave,
   requestRunResume,
   type RetroLabyrinthRunSave,
 } from "@/lib/retro-labyrinth";
+import { runSnapshotKey } from "@/lib/arcade";
 import { STORAGE_CHANGE_EVENT, safeGetRawItem } from "@/lib/safe-storage";
 
 function subscribe(onChange: () => void): () => void {
@@ -34,7 +34,7 @@ function subscribe(onChange: () => void): () => void {
 export function useSavedRun(): RetroLabyrinthRunSave | null {
   const raw = useSyncExternalStore(
     subscribe,
-    () => safeGetRawItem(RUN_SAVE_KEY),
+    () => safeGetRawItem(runSnapshotKey("retro-labyrinth")),
     () => null
   );
   return useMemo(() => (raw === null ? null : parseRunSave(raw)), [raw]);

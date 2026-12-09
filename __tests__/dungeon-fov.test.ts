@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from "vitest";
 import { calculateFOV, hasLineOfSight, resetFogOfWar } from "@/lib/dungeon";
-import { RetroLabyrinthEngine } from "@/lib/retro-labyrinth";
 
 describe("Dungeon Field of View (FOV) & Occlusion Test Suite", () => {
   describe("Obstacle Occlusion & Raycasting Propagation", () => {
@@ -307,36 +306,6 @@ describe("Dungeon Field of View (FOV) & Occlusion Test Suite", () => {
       const transitionFOV = calculateFOV(largeMap, 1, 1, 2, smallFOV.explored);
       expect(transitionFOV.explored.length).toBe(5);
       expect(transitionFOV.explored[0].length).toBe(5);
-    });
-
-    it("RetroLabyrinthEngine.resetGame clears exploredCells and recalculates clean FOV", () => {
-      const engine = new RetroLabyrinthEngine({
-        classId: "script_kiddie",
-        gameMode: "classic",
-      });
-
-      // Walk around to reveal fog of war
-      engine.move(1, 0);
-      engine.move(0, 1);
-      const exploredBeforeReset = engine.getSnapshot().exploredCells;
-      expect(exploredBeforeReset).toBeDefined();
-      const exploredCountBefore = exploredBeforeReset!
-        .flat()
-        .filter(Boolean).length;
-      expect(exploredCountBefore).toBeGreaterThan(1);
-
-      // Restart game
-      engine.resetGame();
-
-      const snapshotAfterReset = engine.getSnapshot();
-      expect(snapshotAfterReset.playerPosition).toEqual({ x: 1, y: 1 });
-      expect(snapshotAfterReset.exploredCells).toBeDefined();
-
-      // Explored cells should be reset to only initial spawn FOV radius
-      const exploredCountAfter = snapshotAfterReset
-        .exploredCells!.flat()
-        .filter(Boolean).length;
-      expect(exploredCountAfter).toBeLessThan(exploredCountBefore);
     });
   });
 });

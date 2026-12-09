@@ -66,6 +66,8 @@ import {
   generateLeanProofScript,
 } from "@/lib/quasi-perfect/engine";
 import { type ArcadeFx } from "@/hooks/useArcadeFx";
+import { z } from "zod";
+import { useCabinetPause, useRunSnapshot } from "@/components/arcade/pause";
 
 const STORAGE_KEY = "quasi_perfect_puzzler_progress_v1";
 const ACT_ONE_LEVELS = puzzleLevels.filter(
@@ -941,7 +943,64 @@ export function useQuasiSession(options: QuasiSessionOptions) {
     if (index !== -1) executeTacticOnNode(index, null);
   }, [currentLevel, executeTacticOnNode]);
 
+  // Subscribe to the cabinet's shared pause service (#2357) and persist
+  // mid-proof state via useRunSnapshot. Quasi-Perfect Puzzler is turn-based,
+  // so it never calls useCabinetRunActive.
+  const { paused: cabinetPaused } = useCabinetPause();
+  const quasiSnapshotFormat = useMemo(
+    () => ({
+      schema: 1,
+      state: z.object({
+        levelIndex: z.number().int().min(0),
+        gameMode: z.enum(["story", "hacker"]),
+        currentRam: z.number().finite().min(0),
+        stepsCount: z.number().int().min(0),
+      }),
+    }),
+    []
+  );
+  const quasiStateRef = useRef({
+    currentLevelIndex,
+    gameMode,
+    currentRam,
+    stepsCount: proofSteps.length,
+    levelSolved,
+  });
+  useEffect(() => {
+    quasiStateRef.current = {
+      currentLevelIndex,
+      gameMode,
+      currentRam,
+      stepsCount: proofSteps.length,
+      levelSolved,
+    };
+  }, [currentLevelIndex, gameMode, currentRam, proofSteps.length, levelSolved]);
+  const quasiSnapshotSession = useMemo(
+    () => ({
+      snapshot: () => {
+        const s = quasiStateRef.current;
+        if (s.levelSolved) return undefined;
+        return {
+          levelIndex: s.currentLevelIndex,
+          gameMode: s.gameMode,
+          currentRam: s.currentRam,
+          stepsCount: s.stepsCount,
+        };
+      },
+      restore: (raw: unknown) => {
+        const saved = quasiSnapshotFormat.state.parse(raw);
+        loadLevel(saved.levelIndex, saved.gameMode);
+      },
+    }),
+    [loadLevel, quasiSnapshotFormat]
+  );
+  const runSnapshot = useRunSnapshot(quasiSnapshotSession, quasiSnapshotFormat);
+  useEffect(() => {
+    if (levelSolved) runSnapshot.clear();
+  }, [levelSolved, runSnapshot]);
+
   return {
+    cabinetPaused,
     admitSorry,
     applyTactic,
     arm,

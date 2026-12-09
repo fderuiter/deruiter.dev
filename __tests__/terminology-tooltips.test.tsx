@@ -189,6 +189,47 @@ describe("Synchronous Initial Term Swap Helper (resolveTermSwap)", () => {
     const plainHtml = "<p>Standard paragraph without terms.</p>";
     expect(resolveTermSwap(plainHtml, true)).toBe(plainHtml);
   });
+
+  it("should HTML-escape entity-encoded markup without '>' in data-term", () => {
+    const html =
+      '<p><span data-term="&lt;b data-xss-canary=&quot;term-swap&quot; ">original</span></p>';
+    const swapped = resolveTermSwap(html, true);
+    expect(swapped).toContain('>&lt;b data-xss-canary="term-swap" <');
+    expect(swapped).not.toContain('><b data-xss-canary="term-swap" <');
+  });
+
+  it("should HTML-escape markup containing '>' in data-term without breaking tag matching", () => {
+    const encodedHtml =
+      '<p><span data-term="&lt;b data-xss-canary=&quot;with-gt&quot;&gt;bold&lt;/b&gt;">original</span> after</p>';
+    const encodedSwapped = resolveTermSwap(encodedHtml, true);
+    expect(encodedSwapped).toContain(
+      '>&lt;b data-xss-canary="with-gt"&gt;bold&lt;/b&gt;<'
+    );
+    expect(encodedSwapped).toContain("</span> after</p>");
+
+    const domPurifySerializedHtml =
+      '<p><span data-term="<b data-xss-canary=&quot;with-gt&quot;>bold</b>">original</span> after</p>';
+    const serializedSwapped = resolveTermSwap(domPurifySerializedHtml, true);
+    expect(serializedSwapped).toContain(
+      '>&lt;b data-xss-canary="with-gt"&gt;bold&lt;/b&gt;<'
+    );
+    expect(serializedSwapped).toContain("</span> after</p>");
+  });
+
+  it("should decode entities once and avoid double-escaping legitimate punctuation", () => {
+    const html =
+      '<span data-term="A &amp; B &amp;amp; C &lt; D &gt; E &#39;F&#39;">orig</span>';
+    const swapped = resolveTermSwap(html, true);
+    expect(swapped).toContain(">A &amp; B &amp;amp; C &lt; D &gt; E 'F'<");
+  });
+
+  it("should ignore data-term substrings inside other attribute values", () => {
+    const html =
+      '<span data-definition="example data-term=&apos;wrong&apos;" data-term="right">orig</span>';
+    const swapped = resolveTermSwap(html, true);
+    expect(swapped).toContain(">right<");
+    expect(swapped).not.toContain(">wrong<");
+  });
 });
 
 describe("Global CSS Pre-Hydration Fallback Styling Invariants", () => {

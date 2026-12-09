@@ -15,6 +15,7 @@ import type { EnqueueEmailSpec } from "../enqueue-email/spec";
 import {
   DEFAULT_FROM_EMAIL,
   ELIGIBILITY_DEFERRED_REASON,
+  EMAIL_PROVIDER_TIMEOUT_MS,
   getEffectiveResendApiKey,
   getResendClient,
   isRetryableEmailError,
@@ -34,6 +35,31 @@ export interface SendRawEmailDeps {
   prisma?: CheckRecipientEligibilityPrismaPort & EnqueueEmailPrismaPort;
   getClient?: () => ResendTransportPort | null;
   getApiKey?: () => string | undefined;
+  timeoutMs?: number;
+}
+
+async function withProviderTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number
+): Promise<T> {
+  // Suppress late unhandled rejections if the provider settles after timeout.
+  promise.catch(() => {});
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error(`Resend API request timeout after ${timeoutMs}ms`));
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
 }
 
 export class SendRawEmailHandler implements SendRawEmailSpec {
@@ -41,6 +67,7 @@ export class SendRawEmailHandler implements SendRawEmailSpec {
   private readonly enqueueHandler: EnqueueEmailSpec;
   private readonly resolveClient: () => ResendTransportPort | null;
   private readonly resolveApiKey: () => string | undefined;
+  private readonly timeoutMs: number;
 
   constructor(deps?: SendRawEmailDeps) {
     this.eligibilityHandler =
@@ -50,6 +77,7 @@ export class SendRawEmailHandler implements SendRawEmailSpec {
       deps?.enqueueHandler ?? new EnqueueEmailHandler({ prisma: deps?.prisma });
     this.resolveClient = deps?.getClient ?? getResendClient;
     this.resolveApiKey = deps?.getApiKey ?? getEffectiveResendApiKey;
+    this.timeoutMs = deps?.timeoutMs ?? EMAIL_PROVIDER_TIMEOUT_MS;
   }
 
   async execute(input: SendRawEmailInput): Promise<SendRawEmailResult> {
@@ -148,16 +176,19 @@ export class SendRawEmailHandler implements SendRawEmailSpec {
       }
 
       try {
-        const { data, error } = await client.emails.send({
-          from: fromAddress,
-          to: options.to,
-          replyTo: options.replyTo,
-          subject: options.subject,
-          html: options.html,
-          text: options.text,
-          tags: options.tags,
-          headers: options.headers,
-        });
+        const { data, error } = await withProviderTimeout(
+          client.emails.send({
+            from: fromAddress,
+            to: options.to,
+            replyTo: options.replyTo,
+            subject: options.subject,
+            html: options.html,
+            text: options.text,
+            tags: options.tags,
+            headers: options.headers,
+          }),
+          this.timeoutMs
+        );
 
         if (error) {
           logger.error(

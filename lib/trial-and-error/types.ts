@@ -1065,9 +1065,10 @@ export type CardStamp = z.infer<typeof CardStampSchema>;
  * A face-down card: an opaque slot and nothing else. It cannot carry face
  * values, so a blinded or undealt card can be rendered without leaking them.
  */
-export const RedactedCardSchema = z
-  .object({ slot: identifier, faceDown: z.literal(true) })
-  .strict();
+export const RedactedCardSchema = z.strictObject({
+  slot: identifier,
+  faceDown: z.literal(true),
+});
 /** A face-down card. */
 export type RedactedCard = z.infer<typeof RedactedCardSchema>;
 

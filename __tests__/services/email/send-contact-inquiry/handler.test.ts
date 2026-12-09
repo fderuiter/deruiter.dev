@@ -52,4 +52,50 @@ describe("SendContactInquiryHandler (Logic Test)", () => {
       expect(result.error.code).toBe("PROVIDER_REJECTED");
     }
   });
+
+  it("dispatches admin and confirmation emails concurrently within one timeout budget", async () => {
+    let resolveAdmin!: () => void;
+    let resolveConfirmation!: () => void;
+
+    const execute = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveAdmin = () =>
+              resolve(createSuccess({ id: "msg-admin", simulated: false }));
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveConfirmation = () =>
+              resolve(createSuccess({ id: "msg-confirm", simulated: false }));
+          })
+      );
+
+    const handler = new SendContactInquiryHandler({
+      sendRawEmailHandler: { execute },
+    });
+
+    const pending = handler.execute({
+      submission: VALID_SUBMISSION,
+      connectionHash: "conn-concurrent",
+    });
+
+    // Wait for dynamic template import and both dispatches to kick off before either resolves.
+    await vi.waitFor(() => {
+      expect(execute).toHaveBeenCalledTimes(2);
+    });
+
+    resolveConfirmation();
+    resolveAdmin();
+
+    const result = await pending;
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.adminDelivery.id).toBe("msg-admin");
+      expect(result.data.confirmationResult.success).toBe(true);
+    }
+  });
 });

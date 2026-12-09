@@ -3,6 +3,8 @@ import { render, act, screen, cleanup } from "@testing-library/react";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { RichNarrative } from "@/components/RichNarrative";
 import { TerminologyProvider } from "@/components/providers/TerminologyProvider";
+import { sanitizeContentHtml } from "@/lib/content-sanitizer";
+import { safeStorage } from "@/lib/safe-storage";
 
 describe("RichNarrative Time-Sliced Rehydration", () => {
   type IdleCallback = (deadline: IdleDeadline) => void;
@@ -29,6 +31,7 @@ describe("RichNarrative Time-Sliced Rehydration", () => {
 
   afterEach(() => {
     cleanup();
+    safeStorage.removeItem("simplified-terminology");
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
@@ -179,5 +182,54 @@ describe("RichNarrative Time-Sliced Rehydration", () => {
 
     const tooltipTrigger = screen.getByText("GxP");
     expect(tooltipTrigger).not.toBeNull();
+  });
+
+  it("renders entity-encoded HTML in data-term without '>' as escaped literal text on initial paint", () => {
+    const inertInput =
+      '<p><span data-term="&lt;b data-xss-canary=&quot;term-swap&quot; ">original</span></p>';
+    const serverSanitized = sanitizeContentHtml(inertInput);
+    safeStorage.setItem("simplified-terminology", true);
+
+    const { container } = render(
+      <TerminologyProvider>
+        <RichNarrative html={serverSanitized} />
+      </TerminologyProvider>
+    );
+
+    expect(
+      container.querySelector('b[data-xss-canary="term-swap"]')
+    ).toBeNull();
+    expect(container.textContent).toContain('<b data-xss-canary="term-swap"');
+  });
+
+  it("renders entity-encoded HTML in data-term with '>' as escaped literal text on initial paint and after rehydration", () => {
+    const inertInput =
+      '<p><span data-term="&lt;b data-xss-canary=&quot;with-gt&quot;&gt;bold&lt;/b&gt;">original</span> trailing</p>';
+    const serverSanitized = sanitizeContentHtml(inertInput);
+    safeStorage.setItem("simplified-terminology", true);
+
+    const { container } = render(
+      <TerminologyProvider>
+        <RichNarrative html={serverSanitized} />
+      </TerminologyProvider>
+    );
+
+    // Pre-hydration fallback paint
+    expect(container.querySelector('b[data-xss-canary="with-gt"]')).toBeNull();
+    expect(container.querySelector("b")).toBeNull();
+    expect(container.textContent).toBe(
+      '<b data-xss-canary="with-gt">bold</b> trailing'
+    );
+
+    // Complete async rehydration and verify identical plain text output
+    while (scheduledCallbacks.size > 0) {
+      runNextIdleCallback(50);
+    }
+
+    expect(container.querySelector('b[data-xss-canary="with-gt"]')).toBeNull();
+    expect(container.querySelector("b")).toBeNull();
+    expect(container.textContent).toBe(
+      '<b data-xss-canary="with-gt">bold</b> trailing'
+    );
   });
 });

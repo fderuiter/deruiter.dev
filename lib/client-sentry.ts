@@ -4,7 +4,7 @@ import {
   resolveTracesSampleRate,
   SENTRY_DATA_COLLECTION,
 } from "./sentry-policy";
-import { getEnv } from "./env";
+import { getClientEnv } from "./client-env";
 import { logger } from "@/lib/logger";
 
 export const isDummyOrMissingDsn = (dsn?: string): boolean => {
@@ -28,7 +28,7 @@ export function resetSentryInitializationForTesting() {
  * Dynamically initializes Sentry SDK if a valid DSN is provided.
  */
 export async function initClientSentry(): Promise<boolean | null> {
-  const dsn = getEnv().NEXT_PUBLIC_SENTRY_DSN;
+  const dsn = getClientEnv().NEXT_PUBLIC_SENTRY_DSN;
   if (isDummyOrMissingDsn(dsn)) {
     return null;
   }
@@ -72,7 +72,7 @@ export async function initClientSentry(): Promise<boolean | null> {
  * Dynamically captures exceptions in client error boundaries without statically bundling Sentry SDK.
  */
 export async function reportClientError(error: unknown): Promise<void> {
-  const dsn = getEnv().NEXT_PUBLIC_SENTRY_DSN;
+  const dsn = getClientEnv().NEXT_PUBLIC_SENTRY_DSN;
   if (isDummyOrMissingDsn(dsn)) {
     return;
   }

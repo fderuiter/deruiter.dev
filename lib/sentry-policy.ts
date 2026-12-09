@@ -7,7 +7,7 @@
  * bound held only on paper. They now share this module.
  */
 
-import { isProductionEnvironment } from "./env";
+import { isProductionEnvironment } from "./client-env";
 
 /** Ceiling on production trace sampling imposed by ADR 0036. */
 export const MAX_PRODUCTION_TRACES_SAMPLE_RATE = 0.05;

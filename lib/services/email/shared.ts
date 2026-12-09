@@ -71,6 +71,7 @@ export const RETRY_LEASE_MS = 5 * 60 * 1000;
 export const MAX_RETRY_BATCH_SIZE = 20;
 export const EMAIL_RETRY_BATCH_SIZE = 15;
 export const EMAIL_RETRY_CONCURRENCY = 5;
+export const EMAIL_PROVIDER_TIMEOUT_MS = 8_000;
 
 let resendClient: Resend | null = null;
 

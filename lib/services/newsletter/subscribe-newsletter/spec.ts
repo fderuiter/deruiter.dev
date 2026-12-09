@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { ServiceResult } from "@/lib/services/service-result";
 
 export const SubscribeNewsletterInputSchema = z.object({
-  email: z.string().trim().email("A valid email address is required"),
+  email: z.string().trim().check(z.email("A valid email address is required")),
   now: z.date().optional(),
 });
 

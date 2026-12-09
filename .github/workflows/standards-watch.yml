@@ -9,9 +9,11 @@ name: Standards Watch
 # its own pull request.
 #
 # Every source is public, so no CDISC Library key is used.
-# scripts/open-bot-pr.sh opens the pull request, dispatches CI on its branch
-# (a workflow's own pull requests start no workflows), and opens an issue
-# instead when the repository does not let Actions open pull requests.
+# Before running scripts/open-bot-pr.sh, the job mints a short-lived GitHub App
+# installation token (when configured) so gh pr create triggers native
+# pull_request checks for ci.yml and study-data-core.yml. In forks without the
+# App credentials it falls back to github.token, and opens an issue instead
+# when pull request creation is blocked.
 
 on:
   schedule:
@@ -37,7 +39,6 @@ jobs:
       contents: write
       pull-requests: write
       issues: write
-      actions: write
 
     steps:
       - name: Checkout Code
@@ -70,9 +71,21 @@ jobs:
             cat "$RUNNER_TEMP/standards-watch.md" >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      - name: Mint GitHub App Token
+        id: app-token
+        if: vars.BOT_PR_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.BOT_PR_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_PR_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+
       - name: Open a Pull Request When a Version Moved
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          BOT_PR_USING_APP_TOKEN: ${{ steps.app-token.outputs.token != '' }}
         run: |
           body="$RUNNER_TEMP/pr-body.md"
           cp "$RUNNER_TEMP/standards-watch.md" "$body"

@@ -38,13 +38,22 @@ runs `scripts/standards-watch.ts refresh`, which reads:
 
 Every source is public, so the job uses no CDISC Library key.
 
-When anything moved, the job commits the new
+When anything moved, the job mints a short-lived installation token from a
+repository-scoped GitHub App (`vars.BOT_PR_APP_CLIENT_ID` and
+`secrets.BOT_PR_APP_PRIVATE_KEY`, granted write access only to contents,
+pull requests, and issues, with no Actions permission). It commits the new
 `lib/clinical-standards/standards-latest.json` on a
 `chore/standards-watch-<hash>` branch and opens a pull request whose body
 lists what moved and which pins now have an upgrade available. It closes
-any older standards-watch pull request it supersedes. GitHub does not run
-`pull_request` workflows for a pull request a workflow opens, so the job
-dispatches `ci.yml` on the branch, and Merge Gate reports on its commit.
+any older standards-watch pull request it supersedes. Opening the pull
+request with the GitHub App token triggers native `pull_request` runs for
+both `CI Pipeline` (`ci.yml`) and `Study Data CDISC CORE`
+(`study-data-core.yml`) automatically.
+
+In a fork or environment where `vars.BOT_PR_APP_CLIENT_ID` is not set, the
+workflow falls back cleanly to `github.token` without dispatching `ci.yml`,
+and the pull request body tells the maintainer to close and reopen the pull
+request to start native `pull_request` checks.
 
 If the repository does not allow GitHub Actions to open pull requests
 (Settings → Actions → General → Workflow permissions), the job comments on

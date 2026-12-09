@@ -85,7 +85,7 @@ const blogDraftHeroImageUrl = z
 
 /** Runtime contract for a new, server-owned unpublished BlogPost draft. */
 export const BlogDraftCreateSchema = z
-  .object({
+  .strictObject({
     title: blogDraftTitle,
     slug: blogDraftSlug,
     dek: blogDraftDek,
@@ -94,7 +94,6 @@ export const BlogDraftCreateSchema = z
     tags: blogDraftTags,
     heroImageUrl: blogDraftHeroImageUrl,
   })
-  .strict()
   .transform((data) => ({
     ...data,
     tags: data.tags.join(", "),
@@ -102,18 +101,16 @@ export const BlogDraftCreateSchema = z
   }));
 
 /** Runtime contract for an existing BlogPost draft route parameter. */
-export const BlogDraftIdParamsSchema = z
-  .object({
-    id: z.string().trim().min(1).max(191),
-  })
-  .strict();
+export const BlogDraftIdParamsSchema = z.strictObject({
+  id: z.string().trim().min(1).max(191),
+});
 
 /**
  * Runtime contract for a partial, server-owned BlogPost draft edit. Publication,
  * identity, and timestamp fields are intentionally omitted and rejected by strict mode.
  */
 export const BlogDraftUpdateSchema = z
-  .object({
+  .strictObject({
     title: blogDraftTitle.optional(),
     slug: blogDraftSlug.optional(),
     dek: blogDraftDek.optional(),
@@ -123,18 +120,15 @@ export const BlogDraftUpdateSchema = z
     heroImageUrl: blogDraftHeroImageUrl,
     published: z.boolean().optional(),
   })
-  .strict()
   .refine((data) => Object.keys(data).length > 0, {
     message: "At least one editable draft field is required",
   });
 
 /** Runtime contract for bounded, deterministic admin draft collection pagination. */
-export const BlogDraftPaginationSchema = z
-  .object({
-    page: z.coerce.number().int().min(1).max(10_000).default(1),
-    pageSize: z.coerce.number().int().min(1).max(100).default(20),
-  })
-  .strict();
+export const BlogDraftPaginationSchema = z.strictObject({
+  page: z.coerce.number().int().min(1).max(10_000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});
 
 /**
  * Schema for telemetry POST payload validation
@@ -481,7 +475,7 @@ export const ContactSubmissionSchema = z
       .min(10, "Message must be at least 10 characters.")
       .max(5000, "Message cannot exceed 5000 characters."),
     _gotcha: z.string().optional(),
-    _clientTimestamp: z.number().int().positive().optional(),
+    _elapsedMs: z.number().int().nonnegative().optional(),
   })
   .superRefine((data, ctx) => {
     if (data.name) {
@@ -521,16 +515,38 @@ export const ContactSubmissionSchema = z
 export type ContactSubmission = z.infer<typeof ContactSubmissionSchema>;
 
 /**
- * Schema for Contact submission API response
+ * Schema for Contact submission API response (HTTP 201)
  */
 export const ContactResponseSchema = z.object({
-  success: z.boolean(),
+  success: z.literal(true),
   message: z.string(),
   messageId: z.string().optional(),
   simulated: z.boolean().optional(),
 });
 
 export type ContactResponse = z.infer<typeof ContactResponseSchema>;
+
+/**
+ * Machine-readable anti-spam rejection reason codes for POST /api/contact
+ */
+export const CONTACT_SPAM_REJECTION_REASONS = [
+  "honeypot_triggered",
+  "submitted_too_fast",
+] as const;
+export type ContactSpamRejectionReason =
+  (typeof CONTACT_SPAM_REJECTION_REASONS)[number];
+
+/**
+ * Schema for Contact submission anti-spam rejection response (HTTP 422)
+ */
+export const ContactRejectionResponseSchema = z.object({
+  error: z.string(),
+  reason: z.enum(CONTACT_SPAM_REJECTION_REASONS),
+});
+
+export type ContactRejectionResponse = z.infer<
+  typeof ContactRejectionResponseSchema
+>;
 
 /**
  * Schema for Newsletter subscription POST payload validation

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   ContactPostResponseSchema,
+  ContactRejectionResponseSchema,
   ContactSubmissionSchema,
   ErrorResponseSchema,
   ValidationErrorSchema,
@@ -18,12 +19,6 @@ import { checkSubmissionAttemptRateLimit } from "@/lib/moderation";
 import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
-
-/**
- * Minimum duration in milliseconds required between form mount and submission.
- * Human users take > 2000ms to complete fields; bots submit instantaneously.
- */
-const MIN_SUBMISSION_DURATION_MS = 2000;
 
 export const POST = createApiHandler(
   async (req: NextRequest, { data }) => {
@@ -54,35 +49,19 @@ export const POST = createApiHandler(
       }
 
       // 2. Invisible Honeypot Trap Check
-      // If a bot fills out the hidden field, silently absorb without dispatching live emails
+      // Reject explicitly with HTTP 422 instead of silently dropping behind a fake 201
       if (data._gotcha && data._gotcha.trim().length > 0) {
         return NextResponse.json(
           {
-            success: true,
-            message: "Your message has been received! I'll be in touch soon.",
-            simulated: true,
+            error:
+              "Your submission was flagged by our spam filter. Please clear any autofilled hidden fields and try again.",
+            reason: "honeypot_triggered" as const,
           },
-          { status: 201 }
+          { status: 422 }
         );
       }
 
-      // 3. Timestamp Elapsed Verification (Duration Gate)
-      if (data._clientTimestamp && typeof data._clientTimestamp === "number") {
-        const elapsed = Date.now() - data._clientTimestamp;
-        if (elapsed < MIN_SUBMISSION_DURATION_MS) {
-          // Submitted too fast for human input - treat as automated spam
-          return NextResponse.json(
-            {
-              success: true,
-              message: "Your message has been received! I'll be in touch soon.",
-              simulated: true,
-            },
-            { status: 201 }
-          );
-        }
-      }
-
-      // 4. Dispatch Inbound Inquiry and Confirmation
+      // 3. Dispatch Inbound Inquiry and Confirmation
       const result = await new SendContactInquiryHandler().execute({
         submission: data,
         connectionHash,
@@ -146,7 +125,7 @@ export const POST = createApiHandler(
     openApi: {
       summary: "Submit visitor contact inquiry",
       description:
-        "Validates, moderates, rate-limits, and dispatches inbound contact inquiries with honeypot and timing anti-spam checks.",
+        "Validates, moderates, rate-limits, and dispatches inbound contact inquiries with honeypot anti-spam checks.",
       requestBody: {
         schemaRef: "ContactSubmission",
       },
@@ -158,6 +137,13 @@ export const POST = createApiHandler(
         400: {
           description: "Invalid JSON or moderated contact payload",
           schema: openApiRef("ValidationError", ValidationErrorSchema),
+        },
+        422: {
+          description: "Submission rejected by anti-spam check",
+          schema: openApiRef(
+            "ContactRejectionResponse",
+            ContactRejectionResponseSchema
+          ),
         },
         429: {
           description: "Too many contact submission attempts",

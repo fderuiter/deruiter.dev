@@ -36,9 +36,7 @@ describe("Email Vertical Slices (Spec & Handler)", () => {
     resetResendClient();
     // No suppression record: recipients are known eligible. A failed lookup
     // is unknown, not eligible (#3806), so tests must state eligibility.
-    vi.spyOn(prisma.suppressionList, "findUnique").mockResolvedValue(
-      null as never
-    );
+    vi.spyOn(prisma.suppressionList, "findMany").mockResolvedValue([] as never);
   });
 
   afterEach(() => {

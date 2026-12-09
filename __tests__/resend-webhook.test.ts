@@ -28,6 +28,24 @@ vi.mock("@/lib/db", () => ({
         }
         return mockSuppressionList.get(where.email.toLowerCase()) || null;
       }),
+      findMany: vi.fn(
+        async ({ where }: { where: { email: { in: string[] } } }) => {
+          if (findUniqueShouldFail) {
+            throw new Error("Simulated database outage (read)");
+          }
+          const matches: Array<{
+            id: string;
+            email: string;
+            reason: string;
+            createdAt: Date;
+          }> = [];
+          for (const email of where.email.in) {
+            const record = mockSuppressionList.get(email.toLowerCase().trim());
+            if (record) matches.push(record);
+          }
+          return matches;
+        }
+      ),
       create: vi.fn(
         async ({ data }: { data: { email: string; reason: string } }) => {
           const record = {

@@ -524,4 +524,76 @@ describe("unified maintenance pipeline (#714)", () => {
       })
     );
   });
+
+  it("completes emailRetry and retention inside the 7,000 ms deadline under a 15-row email backlog", async () => {
+    const now = new Date("2026-12-01T00:00:00.000Z");
+    const leasedRows = Array.from({ length: 15 }, (_, index) => ({
+      id: `backlog-${index}`,
+      to: `subscriber-${index}@example.com`,
+      from: "sender@deruiter.dev",
+      replyTo: null,
+      subject: `Backlog ${index}`,
+      html: "<p>Newsletter</p>",
+      text: null,
+      tags: null,
+      headers: null,
+      attempts: 1,
+      status: "RETRYING" as const,
+      nextRetryAt: new Date(now.getTime() + 300_000),
+      lastError: "temporary",
+      dueAt: new Date(now.getTime() - (15 - index) * 1000),
+    }));
+
+    const findMany = vi.fn().mockResolvedValue([]);
+    const update = vi.fn().mockResolvedValue({});
+    const send = vi.fn().mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      return { data: { id: "msg_ok" }, error: null };
+    });
+
+    const retryHandler = new ProcessRetryQueueHandler({
+      prisma: {
+        $queryRaw: vi.fn().mockResolvedValue(leasedRows) as never,
+        suppressionList: { findMany },
+        outboundEmailQueue: { update, findUnique: vi.fn() },
+      },
+      getApiKey: () => "re_test_pipeline_key",
+      getClient: () => ({ emails: { send } }),
+    });
+
+    const result = await runPipeline({
+      now,
+      deadlineMs: 7000,
+      adapters: adapters({
+        processEmailRetry: async () => {
+          const retry = await retryHandler.execute({
+            maxBatchSize: 15,
+            now,
+          });
+          if (!retry.success) return retry;
+          return createSuccess({
+            processed: retry.data.processed,
+            succeeded: retry.data.succeeded,
+            failed: retry.data.failed,
+            deferred: retry.data.deferred,
+          });
+        },
+      }),
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.partial).toBe(false);
+    expect(result.durationMs).toBeLessThan(7000);
+    expect(result.phases.emailRetry.status).toBe("completed");
+    expect(result.phases.emailRetry.counts).toMatchObject({
+      processed: 15,
+      succeeded: 15,
+      failed: 0,
+      deferred: 0,
+    });
+    expect(result.phases.retention.status).toBe("completed");
+    expect(findMany).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(15);
+    expect(update).toHaveBeenCalledTimes(15);
+  });
 });

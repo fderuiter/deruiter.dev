@@ -13,7 +13,7 @@ vi.mock("@/lib/db", () => ({
       create: (...a: unknown[]) => create(...a),
       update: vi.fn(),
     },
-    suppressionList: { findUnique: vi.fn().mockResolvedValue(null) },
+    suppressionList: { findMany: vi.fn().mockResolvedValue([]) },
   },
 }));
 

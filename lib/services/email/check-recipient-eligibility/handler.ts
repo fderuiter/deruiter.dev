@@ -1,19 +1,19 @@
 import { prisma } from "@/lib/db";
 import { logger } from "@/lib/logger";
 import { createFailure, createSuccess } from "../../service-result";
-import type { RecipientEligibility } from "../shared";
-import {
-  CheckRecipientEligibilityInputSchema,
-  type CheckRecipientEligibilityInput,
-  type CheckRecipientEligibilityResult,
-  type CheckRecipientEligibilitySpec,
+import type {
+  CheckRecipientEligibilityInput,
+  CheckRecipientEligibilityResult,
+  CheckRecipientEligibilitySpec,
 } from "./spec";
+import { CheckRecipientEligibilityInputSchema } from "./spec";
 
 export interface CheckRecipientEligibilityPrismaPort {
   suppressionList: {
-    findUnique(args: {
-      where: { email: string };
-    }): Promise<{ reason: string } | null>;
+    findMany(args: {
+      where: { email: { in: string[] } };
+      select: { email: true; reason: true };
+    }): Promise<Array<{ email?: string; reason: string }>>;
   };
 }
 
@@ -44,28 +44,42 @@ export class CheckRecipientEligibilityHandler implements CheckRecipientEligibili
       ? parsed.data.recipients
       : [parsed.data.recipients];
 
-    let unknown: RecipientEligibility | null = null;
+    const normalized = Array.from(
+      new Set(recipients.map((recipient) => recipient.toLowerCase().trim()))
+    );
 
-    for (const recipient of recipients) {
-      try {
-        const record = await this.db.suppressionList.findUnique({
-          where: { email: recipient.toLowerCase().trim() },
-        });
-        if (record) {
-          return createSuccess({
-            status: "suppressed",
-            reason: record.reason,
-          });
+    try {
+      const records = await this.db.suppressionList.findMany({
+        where: { email: { in: normalized } },
+        select: { email: true, reason: true },
+      });
+
+      if (records.length > 0) {
+        const reasonByEmail = new Map<string, string>();
+        for (const record of records) {
+          if (typeof record.email === "string") {
+            reasonByEmail.set(record.email.toLowerCase().trim(), record.reason);
+          }
         }
-      } catch (err) {
-        logger.error(
-          "Suppression lookup failed; recipient eligibility unknown:",
-          err
-        );
-        unknown = { status: "unknown", code: "SUPPRESSION_LOOKUP_FAILED" };
+        const matchedReason =
+          normalized.map((email) => reasonByEmail.get(email)).find(Boolean) ??
+          records[0].reason;
+        return createSuccess({
+          status: "suppressed",
+          reason: matchedReason,
+        });
       }
-    }
 
-    return createSuccess(unknown ?? { status: "eligible" });
+      return createSuccess({ status: "eligible" });
+    } catch (err) {
+      logger.error(
+        "Suppression lookup failed; recipient eligibility unknown:",
+        err
+      );
+      return createSuccess({
+        status: "unknown",
+        code: "SUPPRESSION_LOOKUP_FAILED",
+      });
+    }
   }
 }

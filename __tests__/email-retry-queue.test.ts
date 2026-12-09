@@ -77,6 +77,25 @@ vi.mock("@/lib/db", () => ({
           );
           return item ? { ...item, id: "sup_1", createdAt: new Date() } : null;
         }),
+      findMany: vi
+        .fn()
+        .mockImplementation(
+          async ({ where }: { where: { email: { in: string[] } } }) => {
+            const results: Array<{
+              id: string;
+              email: string;
+              reason: string;
+              createdAt: Date;
+            }> = [];
+            for (const email of where.email.in) {
+              const item = mockSuppressionStore.get(email.toLowerCase().trim());
+              if (item) {
+                results.push({ ...item, id: "sup_1", createdAt: new Date() });
+              }
+            }
+            return results;
+          }
+        ),
       upsert: vi
         .fn()
         .mockImplementation(
@@ -480,9 +499,9 @@ describe("Outbound Email Queue & Resilient Backoff Retry Engine (#546)", () => {
       it("returns QUEUE_UPDATE_FAILED instead of throwing when a row update fails (#1532)", async () => {
         seedDue("stuck", new Date(0));
         mockSendFn.mockResolvedValue({ data: { id: "msg" }, error: null });
-        vi.mocked(prisma.outboundEmailQueue.update)
-          .mockRejectedValueOnce(new Error("db asleep mid-run"))
-          .mockRejectedValueOnce(new Error("db asleep mid-run"));
+        vi.mocked(prisma.outboundEmailQueue.update).mockRejectedValueOnce(
+          new Error("db asleep mid-run")
+        );
         const consoleError = vi
           .spyOn(console, "error")
           .mockImplementation(() => undefined);
@@ -756,7 +775,7 @@ describe("Outbound Email Queue & Resilient Backoff Retry Engine (#546)", () => {
 });
 
 describe("unknown recipient eligibility fails closed (#3806)", () => {
-  const findUnique = () => vi.mocked(prisma.suppressionList.findUnique);
+  const findMany = () => vi.mocked(prisma.suppressionList.findMany);
 
   const seedRow = (
     id: string,
@@ -817,7 +836,7 @@ describe("unknown recipient eligibility fails closed (#3806)", () => {
       success: true,
       data: { status: "suppressed", reason: "COMPLAINT" },
     });
-    findUnique().mockRejectedValueOnce(new Error("Neon unreachable"));
+    findMany().mockRejectedValueOnce(new Error("Neon unreachable"));
     await expect(
       new CheckRecipientEligibilityHandler().execute({
         recipients: ["ok@example.com"],
@@ -829,7 +848,7 @@ describe("unknown recipient eligibility fails closed (#3806)", () => {
   });
 
   it("defers an inline send to the durable queue without calling the provider", async () => {
-    findUnique().mockRejectedValueOnce(new Error("Neon unreachable"));
+    findMany().mockRejectedValueOnce(new Error("Neon unreachable"));
 
     const result = await new SendRawEmailHandler().execute({
       to: "visitor@example.com",
@@ -852,7 +871,7 @@ describe("unknown recipient eligibility fails closed (#3806)", () => {
   });
 
   it("returns a typed retryable failure when eligibility and storage are both unavailable", async () => {
-    findUnique().mockRejectedValueOnce(new Error("Neon unreachable"));
+    findMany().mockRejectedValueOnce(new Error("Neon unreachable"));
     const create = vi.mocked(prisma.outboundEmailQueue.create);
     create.mockRejectedValueOnce(new Error("Neon unreachable"));
 
@@ -874,7 +893,7 @@ describe("unknown recipient eligibility fails closed (#3806)", () => {
   });
 
   it("does not queue a skipQueue send when eligibility is unknown", async () => {
-    findUnique().mockRejectedValueOnce(new Error("Neon unreachable"));
+    findMany().mockRejectedValueOnce(new Error("Neon unreachable"));
     const result = await new SendRawEmailHandler().execute({
       to: "visitor@example.com",
       subject: "s",
@@ -891,7 +910,7 @@ describe("unknown recipient eligibility fails closed (#3806)", () => {
 
   it("keeps a queued row on lookup failure, then sends it once eligibility is restored", async () => {
     seedRow("queue-unknown", "visitor@example.com", { attempts: 2 });
-    findUnique().mockRejectedValueOnce(new Error("Neon unreachable"));
+    findMany().mockRejectedValueOnce(new Error("Neon unreachable"));
     const now = new Date("2026-11-22T12:00:00Z");
 
     const first = await retryCounts(
@@ -952,36 +971,321 @@ describe("unknown recipient eligibility fails closed (#3806)", () => {
     expect(mockQueueStore.get("queue-later-suppressed")?.status).toBe("FAILED");
   });
 
-  it("defers a mixed-recipient message whole when one lookup fails and none is suppressed", async () => {
+  it("defers a mixed-recipient message whole when the batched lookup fails", async () => {
     seedRow("queue-mixed", "a@example.com, b@example.com");
-    findUnique()
-      .mockResolvedValueOnce(null)
-      .mockRejectedValueOnce(new Error("Neon unreachable"));
+    findMany().mockRejectedValueOnce(new Error("Neon unreachable"));
 
     const summary = await retryCounts(new ProcessRetryQueueHandler().execute());
 
     expect(summary.deferred).toBe(1);
+    expect(findMany()).toHaveBeenCalledTimes(1);
     expect(mockSendFn).not.toHaveBeenCalled();
     expect(mockQueueStore.get("queue-mixed")?.to).toBe(
       "a@example.com, b@example.com"
     );
   });
 
-  it("treats a known suppression as terminal even when another recipient is unknown", async () => {
+  it("marks a mixed-recipient message terminal in one batched query when any recipient is suppressed", async () => {
     seedRow("queue-mixed-suppressed", "a@example.com, b@example.com");
-    findUnique()
-      .mockRejectedValueOnce(new Error("Neon unreachable"))
-      .mockResolvedValueOnce({
-        id: "sup_b",
-        email: "b@example.com",
-        reason: "BOUNCE",
-        createdAt: new Date(0),
-      });
+    mockSuppressionStore.set("b@example.com", {
+      email: "b@example.com",
+      reason: "BOUNCE",
+    });
 
     const summary = await retryCounts(new ProcessRetryQueueHandler().execute());
 
     expect(summary).toMatchObject({ failed: 1, deferred: 0 });
+    expect(findMany()).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(prisma.suppressionList.findUnique)).not.toHaveBeenCalled();
     expect(mockSendFn).not.toHaveBeenCalled();
     expect(mockQueueStore.get("queue-mixed-suppressed")?.status).toBe("FAILED");
+  });
+});
+
+describe("batched suppression lookups & bounded concurrent retries", () => {
+  const seedBatch = (count: number) => {
+    for (let index = 0; index < count; index++) {
+      mockQueueStore.set(`batch-row-${index}`, {
+        id: `batch-row-${index}`,
+        to: `user-${index}@example.com`,
+        from: "sender@deruiter.dev",
+        replyTo: null,
+        subject: `Batch message ${index}`,
+        html: `<p>Message ${index}</p>`,
+        text: null,
+        tags: null,
+        attempts: 1,
+        status: "RETRYING",
+        nextRetryAt: new Date(index * 100),
+        lastError: "temporary",
+        createdAt: new Date(0),
+        updatedAt: new Date(0),
+      });
+    }
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockQueueStore.clear();
+    mockSuppressionStore.clear();
+    resetResendClient();
+    process.env.RESEND_API_KEY = "re_test_mock_api_key";
+    process.env.VITEST = "";
+  });
+
+  afterEach(() => {
+    resetResendClient();
+    process.env.VITEST = "1";
+    vi.unstubAllEnvs();
+  });
+
+  it("executes 1 lease query and 1 batched suppressionList.findMany query for a 15-row batch", async () => {
+    seedBatch(15);
+    mockSuppressionStore.set("user-3@example.com", {
+      email: "user-3@example.com",
+      reason: "BOUNCE",
+    });
+    mockSendFn.mockResolvedValue({ data: { id: "msg_batch" }, error: null });
+
+    const summary = await retryCounts(
+      new ProcessRetryQueueHandler().execute({ maxBatchSize: 15 })
+    );
+
+    expect(summary).toEqual({
+      processed: 15,
+      succeeded: 14,
+      failed: 1,
+      deferred: 0,
+    });
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.suppressionList.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.suppressionList.findUnique).not.toHaveBeenCalled();
+    expect(mockSendFn).toHaveBeenCalledTimes(14);
+    expect(mockQueueStore.get("batch-row-3")?.status).toBe("FAILED");
+    expect(mockQueueStore.get("batch-row-3")?.attempts).toBe(1);
+    expect(mockQueueStore.get("batch-row-3")?.lastError).toBe(
+      "Recipient is on suppression list"
+    );
+    for (let index = 0; index < 15; index++) {
+      if (index === 3) continue;
+      expect(mockQueueStore.get(`batch-row-${index}`)?.status).toBe(
+        "DELIVERED"
+      );
+      expect(mockSendFn).toHaveBeenCalledWith(
+        expect.objectContaining({ to: `user-${index}@example.com` }),
+        { idempotencyKey: `portfolio-email-batch-row-${index}` }
+      );
+    }
+  });
+
+  it("executes 1 suppressionList.findMany query for multi-recipient CheckRecipientEligibilityHandler and SendRawEmailHandler calls", async () => {
+    mockSendFn.mockResolvedValueOnce({
+      data: { id: "msg_multi" },
+      error: null,
+    });
+
+    const eligibility = await new CheckRecipientEligibilityHandler().execute({
+      recipients: ["a@example.com", "B@Example.com ", "a@example.com"],
+    });
+    expect(eligibility).toEqual({
+      success: true,
+      data: { status: "eligible" },
+    });
+    expect(prisma.suppressionList.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.suppressionList.findUnique).not.toHaveBeenCalled();
+
+    vi.mocked(prisma.suppressionList.findMany).mockClear();
+
+    const sendResult = await new SendRawEmailHandler().execute({
+      to: ["c@example.com", "d@example.com"],
+      subject: "Multi-recipient",
+      html: "<p>Hi all</p>",
+    });
+    expect(sendResult.success).toBe(true);
+    expect(prisma.suppressionList.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.suppressionList.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("fails closed and defers every leased row when the batched suppression lookup throws", async () => {
+    seedBatch(5);
+    const now = new Date("2026-12-01T00:00:00Z");
+    vi.mocked(prisma.suppressionList.findMany).mockRejectedValueOnce(
+      new Error("Neon pool timeout")
+    );
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    const summary = await retryCounts(
+      new ProcessRetryQueueHandler().execute({ maxBatchSize: 15, now })
+    );
+
+    expect(summary).toEqual({
+      processed: 5,
+      succeeded: 0,
+      failed: 0,
+      deferred: 5,
+    });
+    expect(mockSendFn).not.toHaveBeenCalled();
+    for (let index = 0; index < 5; index++) {
+      const row = mockQueueStore.get(`batch-row-${index}`)!;
+      expect(row.status).toBe("RETRYING");
+      expect(row.attempts).toBe(1);
+      expect(row.lastError).toBe(ELIGIBILITY_DEFERRED_REASON);
+      expect(row.nextRetryAt.getTime()).toBeGreaterThan(now.getTime());
+    }
+    consoleError.mockRestore();
+  });
+
+  it("bounds outbound Resend concurrency and settles in-flight work before reporting QUEUE_UPDATE_FAILED", async () => {
+    seedBatch(12);
+    let inFlight = 0;
+    let peakInFlight = 0;
+
+    mockSendFn.mockImplementation(async () => {
+      inFlight++;
+      peakInFlight = Math.max(peakInFlight, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      inFlight--;
+      return { data: { id: "msg_bounded" }, error: null };
+    });
+
+    const okSummary = await retryCounts(
+      new ProcessRetryQueueHandler().execute({ maxBatchSize: 15 })
+    );
+    expect(okSummary).toEqual({
+      processed: 12,
+      succeeded: 12,
+      failed: 0,
+      deferred: 0,
+    });
+    expect(peakInFlight).toBeLessThanOrEqual(5);
+    expect(peakInFlight).toBeGreaterThan(1);
+
+    // Verify QUEUE_UPDATE_FAILED settles active in-flight work and reports accurate counts
+    mockQueueStore.clear();
+    seedBatch(8);
+    let activeSends = 0;
+    let updateCalls = 0;
+    mockSendFn.mockImplementation(async () => {
+      activeSends++;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      activeSends--;
+      return { data: { id: "msg_inflight" }, error: null };
+    });
+    const origUpdate = vi.mocked(prisma.outboundEmailQueue.update);
+    origUpdate.mockImplementationOnce(
+      fromAny(
+        async ({
+          where,
+          data,
+        }: {
+          where: { id: string };
+          data: Partial<MockQueueItem>;
+        }) => {
+          updateCalls++;
+          const existing = mockQueueStore.get(where.id)!;
+          const updated = { ...existing, ...data };
+          mockQueueStore.set(where.id, updated);
+          return updated;
+        }
+      )
+    );
+    origUpdate.mockRejectedValueOnce(new Error("DB write failed mid-batch"));
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    const failure = await new ProcessRetryQueueHandler().execute({
+      maxBatchSize: 15,
+    });
+
+    expect(activeSends).toBe(0);
+    expect(updateCalls).toBe(1);
+    expect(failure.success).toBe(false);
+    if (!failure.success) {
+      expect(failure.error.code).toBe("QUEUE_UPDATE_FAILED");
+      const details = failure.error.details as {
+        succeeded: number;
+        failed: number;
+        deferred: number;
+        leased: number;
+      };
+      expect(details.leased).toBe(8);
+      expect(details.succeeded).toBeGreaterThanOrEqual(1);
+      expect(details.succeeded).toBeLessThan(8);
+    }
+    consoleError.mockRestore();
+  });
+
+  it("returns exact entryState for targeted single-row QStash retries with one batched suppression lookup", async () => {
+    seedBatch(3);
+    mockSendFn.mockResolvedValueOnce({
+      data: null,
+      error: { message: "429 rate limit" },
+    });
+
+    const summary = await retryCounts(
+      new ProcessRetryQueueHandler().execute({
+        queueId: "batch-row-1",
+        maxBatchSize: 1,
+      })
+    );
+
+    expect(summary).toEqual({
+      processed: 1,
+      succeeded: 0,
+      failed: 1,
+      deferred: 0,
+      entryState: { status: "RETRYING", attempts: 2 },
+    });
+    expect(prisma.suppressionList.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.suppressionList.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("achieves at least 3x speedup over serial execution on a 15-row batch with 150ms Resend latency", async () => {
+    const simulatedLatencyMs = 150;
+    mockSendFn.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, simulatedLatencyMs));
+      return { data: { id: "msg_bench" }, error: null };
+    });
+
+    // Baseline: serial (concurrency: 1)
+    seedBatch(15);
+    const serialStart = performance.now();
+    const serialSummary = await retryCounts(
+      new ProcessRetryQueueHandler({ concurrency: 1 }).execute({
+        maxBatchSize: 15,
+      })
+    );
+    const serialDurationMs = performance.now() - serialStart;
+
+    expect(serialSummary).toEqual({
+      processed: 15,
+      succeeded: 15,
+      failed: 0,
+      deferred: 0,
+    });
+
+    // Concurrent: default bounded concurrency (5)
+    mockQueueStore.clear();
+    seedBatch(15);
+    const concurrentStart = performance.now();
+    const concurrentSummary = await retryCounts(
+      new ProcessRetryQueueHandler().execute({ maxBatchSize: 15 })
+    );
+    const concurrentDurationMs = performance.now() - concurrentStart;
+
+    expect(concurrentSummary).toEqual({
+      processed: 15,
+      succeeded: 15,
+      failed: 0,
+      deferred: 0,
+    });
+
+    const speedup = serialDurationMs / concurrentDurationMs;
+    expect(serialDurationMs).toBeGreaterThanOrEqual(2000);
+    expect(concurrentDurationMs).toBeLessThan(700);
+    expect(speedup).toBeGreaterThanOrEqual(3);
   });
 });

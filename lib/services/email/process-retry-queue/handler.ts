@@ -2,13 +2,15 @@ import { prisma } from "@/lib/db";
 import { clamp } from "@/lib/game-utils";
 import { logger } from "@/lib/logger";
 import { createFailure, createSuccess } from "../../service-result";
-import {
-  CheckRecipientEligibilityHandler,
-  type CheckRecipientEligibilityPrismaPort,
-} from "../check-recipient-eligibility/handler";
 import type { CheckRecipientEligibilitySpec } from "../check-recipient-eligibility/spec";
 import {
+  GetSuppressedEmailsHandler,
+  type GetSuppressedEmailsPrismaPort,
+} from "../get-suppressed-emails/handler";
+import type { GetSuppressedEmailsSpec } from "../get-suppressed-emails/spec";
+import {
   ELIGIBILITY_DEFERRED_REASON,
+  EMAIL_RETRY_CONCURRENCY,
   getEffectiveResendApiKey,
   getResendClient,
   getRetryDelayMs,
@@ -21,6 +23,7 @@ import {
   type EmailQueueEntryState,
   type OutboundEmailStatus,
   type RawEmailOptions,
+  type RecipientEligibility,
   type ResendTransportPort,
 } from "../shared";
 import type {
@@ -46,7 +49,7 @@ export interface LeasedQueueRow {
   dueAt: Date;
 }
 
-export interface ProcessRetryQueuePrismaPort extends CheckRecipientEligibilityPrismaPort {
+export interface ProcessRetryQueuePrismaPort extends GetSuppressedEmailsPrismaPort {
   $queryRaw<T = unknown>(
     query: TemplateStringsArray,
     ...values: unknown[]
@@ -71,23 +74,42 @@ export interface ProcessRetryQueuePrismaPort extends CheckRecipientEligibilityPr
 
 export interface ProcessRetryQueueDeps {
   prisma?: ProcessRetryQueuePrismaPort;
+  suppressedEmailsHandler?: GetSuppressedEmailsSpec;
   eligibilityHandler?: CheckRecipientEligibilitySpec;
+  concurrency?: number;
   getClient?: () => ResendTransportPort | null;
   getApiKey?: () => string | undefined;
 }
 
+interface PreparedQueueItem {
+  item: LeasedQueueRow;
+  rawOptions: RawEmailOptions;
+  toRecipients: string[];
+  normalizedRecipients: string[];
+}
+
 export class ProcessRetryQueueHandler implements ProcessRetryQueueSpec {
   private readonly db: ProcessRetryQueuePrismaPort;
-  private readonly eligibilityHandler: CheckRecipientEligibilitySpec;
+  private readonly suppressedEmailsHandler: GetSuppressedEmailsSpec | null;
+  private readonly eligibilityHandler: CheckRecipientEligibilitySpec | null;
+  private readonly concurrency: number;
   private readonly resolveClient: () => ResendTransportPort | null;
   private readonly resolveApiKey: () => string | undefined;
 
   constructor(deps?: ProcessRetryQueueDeps) {
     this.db =
       deps?.prisma ?? (prisma as unknown as ProcessRetryQueuePrismaPort);
-    this.eligibilityHandler =
-      deps?.eligibilityHandler ??
-      new CheckRecipientEligibilityHandler({ prisma: this.db });
+    this.suppressedEmailsHandler =
+      deps?.suppressedEmailsHandler ??
+      (deps?.eligibilityHandler
+        ? null
+        : new GetSuppressedEmailsHandler({ prisma: this.db }));
+    this.eligibilityHandler = deps?.eligibilityHandler ?? null;
+    this.concurrency = clamp(
+      deps?.concurrency ?? EMAIL_RETRY_CONCURRENCY,
+      1,
+      MAX_RETRY_BATCH_SIZE
+    );
     this.resolveClient = deps?.getClient ?? getResendClient;
     this.resolveApiKey = deps?.getApiKey ?? getEffectiveResendApiKey;
   }
@@ -155,8 +177,8 @@ export class ProcessRetryQueueHandler implements ProcessRetryQueueSpec {
     let deferred = 0;
     let trackedEntryState: EmailQueueEntryState | null | undefined = undefined;
 
-    try {
-      for (const item of items) {
+    if (items.length > 0) {
+      const preparedItems: PreparedQueueItem[] = items.map((item) => {
         const rawOptions: RawEmailOptions = {
           to: item.to.includes(",")
             ? item.to.split(",").map((s) => s.trim())
@@ -170,121 +192,139 @@ export class ProcessRetryQueueHandler implements ProcessRetryQueueSpec {
           headers: parseQueuedHeaders(item.headers),
           skipQueue: true,
         };
-
         const toRecipients = Array.isArray(rawOptions.to)
           ? rawOptions.to
           : [rawOptions.to];
-        const eligibilityResult = await this.eligibilityHandler.execute({
-          recipients: toRecipients,
-        });
-        const eligibility = eligibilityResult.success
-          ? eligibilityResult.data
-          : {
-              status: "unknown" as const,
-              code: "SUPPRESSION_LOOKUP_FAILED" as const,
-            };
+        const normalizedRecipients = toRecipients
+          .map((recipient) => recipient.toLowerCase().trim())
+          .filter(Boolean);
+        return { item, rawOptions, toRecipients, normalizedRecipients };
+      });
 
-        if (eligibility.status === "unknown") {
-          const delay = getRetryDelayMs(item.id, Math.max(1, item.attempts));
-          await this.db.outboundEmailQueue.update({
-            where: { id: item.id },
-            data: {
-              status: "RETRYING",
-              nextRetryAt: new Date(now.getTime() + delay),
-              lastError: ELIGIBILITY_DEFERRED_REASON,
-            },
-          });
-          if (targetedQueueId && item.id === targetedQueueId) {
-            trackedEntryState = {
-              status: "RETRYING",
-              attempts: item.attempts,
-            };
-          }
-          deferred++;
-          continue;
-        }
+      const eligibilityByItem = new Map<string, RecipientEligibility>();
 
-        if (eligibility.status === "suppressed") {
-          await this.db.outboundEmailQueue.update({
-            where: { id: item.id },
-            data: {
-              status: "FAILED",
-              lastError: "Recipient is on suppression list",
-            },
-          });
-          if (targetedQueueId && item.id === targetedQueueId) {
-            trackedEntryState = {
-              status: "FAILED",
-              attempts: item.attempts,
-            };
-          }
-          failed++;
-          continue;
-        }
-
-        if (isSimulated) {
-          await this.db.outboundEmailQueue.update({
-            where: { id: item.id },
-            data: { status: "DELIVERED", updatedAt: new Date() },
-          });
-          if (targetedQueueId && item.id === targetedQueueId) {
-            trackedEntryState = {
-              status: "DELIVERED",
-              attempts: item.attempts,
-            };
-          }
-          succeeded++;
-          continue;
-        }
-
+      if (this.suppressedEmailsHandler) {
+        const uniqueRecipients = Array.from(
+          new Set(preparedItems.flatMap((entry) => entry.normalizedRecipients))
+        );
+        let suppressedResult: Awaited<
+          ReturnType<GetSuppressedEmailsSpec["execute"]>
+        >;
         try {
-          const { error } = await client!.emails.send(
-            {
-              from: item.from,
-              to: rawOptions.to,
-              replyTo: item.replyTo || undefined,
-              subject: item.subject,
-              html: item.html,
-              text: item.text || undefined,
-              tags: rawOptions.tags,
-              headers: rawOptions.headers,
-            },
-            { idempotencyKey: `portfolio-email-${item.id}` }
+          suppressedResult = await this.suppressedEmailsHandler.execute({
+            emails: uniqueRecipients,
+          });
+        } catch (err) {
+          suppressedResult = createFailure(
+            "SUPPRESSION_LOOKUP_FAILED",
+            "Failed to query email suppression list",
+            { details: err }
           );
+        }
 
-          if (error) {
-            const nextAttempts = item.attempts + 1;
-            const nextStatus: OutboundEmailStatus =
-              nextAttempts >= MAX_RETRY_ATTEMPTS ? "FAILED" : "RETRYING";
-            if (nextStatus === "FAILED") {
-              await this.db.outboundEmailQueue.update({
-                where: { id: item.id },
-                data: {
-                  status: "FAILED",
-                  attempts: nextAttempts,
-                  lastError: error.message,
-                },
-              });
-            } else {
-              const delay = getRetryDelayMs(item.id, nextAttempts);
-              await this.db.outboundEmailQueue.update({
-                where: { id: item.id },
-                data: {
-                  status: "RETRYING",
-                  attempts: nextAttempts,
-                  nextRetryAt: new Date(now.getTime() + delay),
-                  lastError: error.message,
-                },
-              });
-            }
+        if (!suppressedResult.success) {
+          logger.error(
+            "Suppression lookup failed; deferring leased retry batch:",
+            suppressedResult.error.details ?? suppressedResult.error.message
+          );
+          for (const { item } of preparedItems) {
+            eligibilityByItem.set(item.id, {
+              status: "unknown",
+              code: "SUPPRESSION_LOOKUP_FAILED",
+            });
+          }
+        } else {
+          const suppressedSet = suppressedResult.data;
+          for (const { item, normalizedRecipients } of preparedItems) {
+            const isSuppressed = normalizedRecipients.some((email) =>
+              suppressedSet.has(email)
+            );
+            eligibilityByItem.set(
+              item.id,
+              isSuppressed
+                ? { status: "suppressed", reason: "SUPPRESSED" }
+                : { status: "eligible" }
+            );
+          }
+        }
+      } else if (this.eligibilityHandler) {
+        for (const { item, toRecipients } of preparedItems) {
+          try {
+            const eligibilityResult = await this.eligibilityHandler.execute({
+              recipients: toRecipients,
+            });
+            eligibilityByItem.set(
+              item.id,
+              eligibilityResult.success
+                ? eligibilityResult.data
+                : {
+                    status: "unknown",
+                    code: "SUPPRESSION_LOOKUP_FAILED",
+                  }
+            );
+          } catch {
+            eligibilityByItem.set(item.id, {
+              status: "unknown",
+              code: "SUPPRESSION_LOOKUP_FAILED",
+            });
+          }
+        }
+      }
+
+      const workerCount = Math.min(this.concurrency, preparedItems.length);
+      let nextIndex = 0;
+      let hasUpdateError = false;
+      let updateError: unknown = null;
+
+      const processItem = async ({
+        item,
+        rawOptions,
+      }: PreparedQueueItem): Promise<void> => {
+        try {
+          const eligibility = eligibilityByItem.get(item.id) ?? {
+            status: "unknown" as const,
+            code: "SUPPRESSION_LOOKUP_FAILED" as const,
+          };
+
+          if (eligibility.status === "unknown") {
+            const delay = getRetryDelayMs(item.id, Math.max(1, item.attempts));
+            await this.db.outboundEmailQueue.update({
+              where: { id: item.id },
+              data: {
+                status: "RETRYING",
+                nextRetryAt: new Date(now.getTime() + delay),
+                lastError: ELIGIBILITY_DEFERRED_REASON,
+              },
+            });
             if (targetedQueueId && item.id === targetedQueueId) {
               trackedEntryState = {
-                status: nextStatus,
-                attempts: nextAttempts,
+                status: "RETRYING",
+                attempts: item.attempts,
+              };
+            }
+            deferred++;
+            return;
+          }
+
+          if (eligibility.status === "suppressed") {
+            await this.db.outboundEmailQueue.update({
+              where: { id: item.id },
+              data: {
+                status: "FAILED",
+                lastError: "Recipient is on suppression list",
+              },
+            });
+            if (targetedQueueId && item.id === targetedQueueId) {
+              trackedEntryState = {
+                status: "FAILED",
+                attempts: item.attempts,
               };
             }
             failed++;
-          } else {
+            return;
+          }
+
+          if (isSimulated) {
             await this.db.outboundEmailQueue.update({
               where: { id: item.id },
               data: { status: "DELIVERED", updatedAt: new Date() },
@@ -296,60 +336,135 @@ export class ProcessRetryQueueHandler implements ProcessRetryQueueSpec {
               };
             }
             succeeded++;
+            return;
           }
-        } catch (sendErr) {
-          const nextAttempts = item.attempts + 1;
-          const msg =
-            sendErr instanceof Error
-              ? sendErr.message
-              : "Network dispatch failure";
-          const nextStatus: OutboundEmailStatus =
-            nextAttempts >= MAX_RETRY_ATTEMPTS ? "FAILED" : "RETRYING";
-          if (nextStatus === "FAILED") {
-            await this.db.outboundEmailQueue.update({
-              where: { id: item.id },
-              data: {
-                status: "FAILED",
-                attempts: nextAttempts,
-                lastError: msg,
+
+          let sendError: string | null = null;
+          try {
+            const { error } = await client!.emails.send(
+              {
+                from: item.from,
+                to: rawOptions.to,
+                replyTo: item.replyTo || undefined,
+                subject: item.subject,
+                html: item.html,
+                text: item.text || undefined,
+                tags: rawOptions.tags,
+                headers: rawOptions.headers,
               },
-            });
-          } else {
-            const delay = getRetryDelayMs(item.id, nextAttempts);
-            await this.db.outboundEmailQueue.update({
-              where: { id: item.id },
-              data: {
-                status: "RETRYING",
-                attempts: nextAttempts,
-                nextRetryAt: new Date(now.getTime() + delay),
-                lastError: msg,
-              },
-            });
+              { idempotencyKey: `portfolio-email-${item.id}` }
+            );
+            if (error) {
+              sendError = error.message;
+            }
+          } catch (sendErr) {
+            sendError =
+              sendErr instanceof Error
+                ? sendErr.message
+                : "Network dispatch failure";
           }
+
+          if (sendError !== null) {
+            const nextAttempts = item.attempts + 1;
+            const nextStatus: OutboundEmailStatus =
+              nextAttempts >= MAX_RETRY_ATTEMPTS ? "FAILED" : "RETRYING";
+            if (nextStatus === "FAILED") {
+              await this.db.outboundEmailQueue.update({
+                where: { id: item.id },
+                data: {
+                  status: "FAILED",
+                  attempts: nextAttempts,
+                  lastError: sendError,
+                },
+              });
+            } else {
+              const delay = getRetryDelayMs(item.id, nextAttempts);
+              await this.db.outboundEmailQueue.update({
+                where: { id: item.id },
+                data: {
+                  status: "RETRYING",
+                  attempts: nextAttempts,
+                  nextRetryAt: new Date(now.getTime() + delay),
+                  lastError: sendError,
+                },
+              });
+            }
+            if (targetedQueueId && item.id === targetedQueueId) {
+              trackedEntryState = {
+                status: nextStatus,
+                attempts: nextAttempts,
+              };
+            }
+            failed++;
+            return;
+          }
+
+          await this.db.outboundEmailQueue.update({
+            where: { id: item.id },
+            data: { status: "DELIVERED", updatedAt: new Date() },
+          });
           if (targetedQueueId && item.id === targetedQueueId) {
             trackedEntryState = {
-              status: nextStatus,
-              attempts: nextAttempts,
+              status: "DELIVERED",
+              attempts: item.attempts,
             };
           }
-          failed++;
+          succeeded++;
+        } catch (err) {
+          if (!hasUpdateError) {
+            hasUpdateError = true;
+            updateError = err;
+          }
+        }
+      };
+
+      const runWorker = async (): Promise<void> => {
+        while (true) {
+          if (hasUpdateError) return;
+          const currentIndex = nextIndex++;
+          if (currentIndex >= preparedItems.length) return;
+          try {
+            await processItem(preparedItems[currentIndex]);
+          } catch (err) {
+            if (!hasUpdateError) {
+              hasUpdateError = true;
+              updateError = err;
+            }
+            return;
+          }
+        }
+      };
+
+      try {
+        await Promise.all(
+          Array.from({ length: workerCount }, () => runWorker())
+        );
+      } catch (err) {
+        if (!hasUpdateError) {
+          hasUpdateError = true;
+          updateError = err;
         }
       }
-    } catch (err) {
-      logger.error("Error updating OutboundEmailQueue during retry:", err);
-      return createFailure(
-        "QUEUE_UPDATE_FAILED",
-        "An outbound email queue row could not be updated during retry",
-        {
-          details: {
-            error: err,
-            succeeded,
-            failed,
-            deferred,
-            leased: items.length,
-          },
-        }
-      );
+
+      if (hasUpdateError) {
+        logger.error(
+          "Error updating OutboundEmailQueue during retry:",
+          updateError
+        );
+        return createFailure(
+          "QUEUE_UPDATE_FAILED",
+          "An outbound email queue row could not be updated during retry",
+          {
+            details: {
+              error: updateError,
+              succeeded,
+              failed,
+              deferred,
+              leased: items.length,
+            },
+          }
+        );
+      }
     }
 
     if (targetedQueueId && trackedEntryState === undefined) {

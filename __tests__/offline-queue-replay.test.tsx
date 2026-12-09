@@ -51,6 +51,7 @@ function response(
     status,
     ok: status >= 200 && status < 300,
     networkError: false,
+    timedOut: false,
     ...overrides,
   };
 }

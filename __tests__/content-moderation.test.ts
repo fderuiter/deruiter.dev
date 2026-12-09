@@ -1,9 +1,11 @@
 // @vitest-environment node
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   validateConstructiveContent,
   normalizeText,
   checkSubmissionAttemptRateLimit,
+  getSubmissionAttemptStoreSize,
+  MAX_SUBMISSION_ATTEMPT_KEYS,
   resetSubmissionAttemptRateLimit,
   COMMUNITY_TONE_ERROR_MESSAGE,
 } from "@/lib/moderation";
@@ -15,6 +17,10 @@ import {
 describe("Synchronous Rule-Based Profanity & Rant Barrier", () => {
   beforeEach(() => {
     resetSubmissionAttemptRateLimit();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   describe("1. Pattern Matcher & Text Normalization Unit Tests", () => {
@@ -252,6 +258,49 @@ describe("Synchronous Rule-Based Profanity & Rant Barrier", () => {
       // Hash is synthetic SHA-256 token, preserving 100% privacy
       expect(sampleHash).not.toContain("192.168.");
       expect(sampleHash.length).toBe(64);
+    });
+
+    it("prunes expired entries periodically so idle buckets do not linger", () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+
+      for (let i = 0; i < 25; i++) {
+        checkSubmissionAttemptRateLimit(`expired-key-${i}`, 5, 60_000);
+      }
+      expect(getSubmissionAttemptStoreSize()).toBe(25);
+
+      // Advance past the 60s window and prune interval
+      vi.advanceTimersByTime(61_000);
+
+      checkSubmissionAttemptRateLimit("fresh-key", 5, 60_000);
+      expect(getSubmissionAttemptStoreSize()).toBe(1);
+    });
+
+    it("caps in-memory buckets at MAX_SUBMISSION_ATTEMPT_KEYS by evicting oldest entries", () => {
+      const overflow = 25;
+      for (let i = 0; i < MAX_SUBMISSION_ATTEMPT_KEYS + overflow; i++) {
+        checkSubmissionAttemptRateLimit(`high-card-key-${i}`, 1, 600_000);
+      }
+
+      expect(getSubmissionAttemptStoreSize()).toBe(MAX_SUBMISSION_ATTEMPT_KEYS);
+
+      // The oldest key was evicted, so a new request for it is allowed again
+      const oldestRecheck = checkSubmissionAttemptRateLimit(
+        "high-card-key-0",
+        1,
+        600_000
+      );
+      expect(oldestRecheck.isRateLimited).toBe(false);
+      expect(getSubmissionAttemptStoreSize()).toBe(MAX_SUBMISSION_ATTEMPT_KEYS);
+
+      // The newest key is still tracked and remains rate-limited
+      const newestKey = `high-card-key-${MAX_SUBMISSION_ATTEMPT_KEYS + overflow - 1}`;
+      const newestRecheck = checkSubmissionAttemptRateLimit(
+        newestKey,
+        1,
+        600_000
+      );
+      expect(newestRecheck.isRateLimited).toBe(true);
     });
   });
 });

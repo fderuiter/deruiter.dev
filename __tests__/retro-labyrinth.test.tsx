@@ -34,7 +34,7 @@ describe("RetroLabyrinth Component Architecture & Functional Rules", () => {
 
   it("should render a canvas element once client-side hydrated", () => {
     expect(content).toContain("<MazeCanvas");
-    expect(canvas).toContain("<canvas");
+    expect(canvas).toContain("<InteractiveCanvas");
     expect(canvas).toContain("ref={setCanvas}");
   });
 

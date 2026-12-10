@@ -8,6 +8,7 @@ import type {
   PortfolioRiskRow,
 } from "@/lib/clinical-platform";
 import { forecastAnchor } from "./EnrollmentForecast";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 /**
  * Rating marks. The colours are the site's semantic status tokens, kept for
@@ -153,9 +154,8 @@ export function RiskHeatmap({ heatmap }: { heatmap: PortfolioRiskHeatmap }) {
           </li>
         ))}
       </ul>
-      <div
+      <ScrollableRegion
         className="mt-4 overflow-x-auto"
-        tabIndex={0}
         role="region"
         aria-label="Risk heatmap"
       >
@@ -203,7 +203,7 @@ export function RiskHeatmap({ heatmap }: { heatmap: PortfolioRiskHeatmap }) {
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollableRegion>
 
       <h3 className="mt-6 text-sm font-medium text-slate-200">
         What needs attention

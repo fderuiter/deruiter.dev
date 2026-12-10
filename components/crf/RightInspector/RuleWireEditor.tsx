@@ -14,6 +14,7 @@ import type {
   CRFForm,
   EditCheckRule,
 } from "@/lib/crf/types";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import {
   WIRE_ACTION_LABELS,
   WIRE_ACTION_TYPES,
@@ -360,7 +361,9 @@ export const RuleWireEditor: React.FC<RuleWireEditorProps> = ({
     : undefined;
 
   return (
-    <section
+    <KeyboardRegion
+      role="region"
+      tabIndex={undefined}
       aria-labelledby="rule-wire-heading"
       className="space-y-3 @container min-w-0"
       onKeyDown={handleKeyDown}
@@ -586,7 +589,7 @@ export const RuleWireEditor: React.FC<RuleWireEditorProps> = ({
           onClose={() => setSelectedRuleId(null)}
         />
       )}
-    </section>
+    </KeyboardRegion>
   );
 };
 

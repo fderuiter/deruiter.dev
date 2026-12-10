@@ -8,6 +8,7 @@
  */
 
 import React, { useCallback, useEffect, useRef } from "react";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import {
   DEFAULT_SETUP,
   THROW_OUT_PROMPT,
@@ -691,7 +692,7 @@ export function ForBetterOrBulkGame({
   }
 
   return (
-    <div
+    <KeyboardRegion
       ref={boundaryRef}
       tabIndex={0}
       data-keyboard-boundary="true"
@@ -736,6 +737,6 @@ export function ForBetterOrBulkGame({
         {announcement}
       </div>
       {body}
-    </div>
+    </KeyboardRegion>
   );
 }

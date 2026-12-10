@@ -11,6 +11,7 @@ import React, {
 } from "react";
 import { useClipboard } from "@/hooks/useClipboard";
 import { useToast } from "@/hooks/useToast";
+import { DialogScrim } from "@/components/ui/DialogScrim";
 import {
   DeviceViewport,
   SlashCommandItem,
@@ -1535,8 +1536,11 @@ export const CRFStudioContainer: React.FC<CRFStudioContainerProps> = ({
       {/* Mobile Widget Palette Slide-Up Bottom Sheet */}
       {isMobileWidgetDrawerOpen && (
         <>
-          <div
-            className="fixed inset-0 z-40 studio-surface-scrim backdrop-blur-xs md:hidden"
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="Close widget palette"
+            className="fixed inset-0 z-40 studio-surface-scrim backdrop-blur-xs md:hidden cursor-default border-0 p-0"
             onClick={() => setIsMobileWidgetDrawerOpen(false)}
           />
           <div
@@ -1649,17 +1653,17 @@ export const CRFStudioContainer: React.FC<CRFStudioContainerProps> = ({
 
       {/* Study Replacement Unsaved Changes Confirmation Modal */}
       {pendingStudyReplacement && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="replace-study-modal-title"
+        <DialogScrim
           className="fixed inset-0 z-50 flex items-center justify-center p-4 studio-surface-scrim backdrop-blur-xs animate-in fade-in duration-150"
-          onClick={() => editor.cancelStudyReplacement()}
+          onDismiss={() => editor.cancelStudyReplacement()}
+          dismissLabel="Cancel study replacement"
         >
           <div
             ref={replaceStudyModalRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="replace-study-modal-title"
             className="w-full max-w-md studio-surface-elevated border studio-border-default rounded-2xl p-5 shadow-2xl space-y-4"
-            onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-1">
@@ -1721,22 +1725,22 @@ export const CRFStudioContainer: React.FC<CRFStudioContainerProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </DialogScrim>
       )}
 
       {/* Dependency Web Sentinel Impact Warning & Deletion Confirmation Modal (#542) */}
       {impactPendingDeletion && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="impact-deletion-modal-title"
+        <DialogScrim
           className="fixed inset-0 z-50 flex items-center justify-center p-4 studio-surface-scrim backdrop-blur-xs animate-in fade-in duration-150"
-          onClick={() => editor.cancelImpactDeletion()}
+          onDismiss={() => editor.cancelImpactDeletion()}
+          dismissLabel="Cancel deletion"
         >
           <div
             ref={impactDeletionModalRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="impact-deletion-modal-title"
             className="w-full max-w-lg studio-surface-elevated border studio-border-default rounded-2xl p-5 shadow-2xl space-y-4"
-            onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-1">
@@ -1843,7 +1847,7 @@ export const CRFStudioContainer: React.FC<CRFStudioContainerProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </DialogScrim>
       )}
 
       {/* Keyboard-Accessible Slash Command Palette (#538) */}

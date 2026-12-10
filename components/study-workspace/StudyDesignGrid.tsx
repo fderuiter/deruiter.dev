@@ -1562,15 +1562,15 @@ function StudyMetadataInspector({
               className="min-w-0 space-y-1 text-sm text-slate-300"
             >
               <legend id={intentLegendId}>Trial intent</legend>
-              <div className="grid min-w-0 gap-1 @sm:grid-cols-2">
+              <div className="grid min-w-0 gap-2 @sm:grid-cols-2">
                 {intentOptions.map((term) => (
                   <label
                     key={term.code}
-                    className="flex min-w-0 items-start gap-2 text-xs text-slate-300"
+                    className="flex min-h-6 min-w-0 items-center gap-2 text-xs text-slate-300"
                   >
                     <input
                       type="checkbox"
-                      className="mt-0.5"
+                      className="h-4 w-4 shrink-0"
                       checked={intentCodes.includes(term.code)}
                       onChange={(event) =>
                         toggleIntent(term.code, event.target.checked)

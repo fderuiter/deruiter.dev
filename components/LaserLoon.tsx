@@ -24,6 +24,8 @@ import {
   IconMenu2,
 } from "@tabler/icons-react";
 import { FieldManualButton } from "@/components/FieldManualButton";
+import { InteractiveCanvas } from "@/components/ui/InteractiveCanvas";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import { FullscreenButton } from "@/components/arcade/FullscreenButton";
 import { DynamicTabletOrientationHint as TabletOrientationHint } from "@/components/arcade/DynamicTabletOrientationHint";
 import { MerchPrompt } from "@/components/merch/MerchPrompt";
@@ -222,9 +224,9 @@ export const LaserLoon: React.FC = () => {
     initialScreenShake,
   });
 
-  // The touch cabinet has no heading above the story, so it is a level 2
-  // rather than a level 4 that skips two (#2081).
-  const HeadlineTag = touch ? "h2" : "h4";
+  // Neither the desktop nor touch launched cabinet has an h2/h3 above the
+  // story, so use h2 to avoid skipping heading levels after the page h1 (#2081).
+  const HeadlineTag = "h2";
 
   if (!isMounted) {
     return (
@@ -386,7 +388,7 @@ export const LaserLoon: React.FC = () => {
         </details>
       )}
       {/* Main Interactive Game Container */}
-      <div
+      <KeyboardRegion
         ref={containerRef}
         tabIndex={0}
         onFocus={() => setIsFocused(true)}
@@ -585,7 +587,7 @@ export const LaserLoon: React.FC = () => {
           />
 
           {/* Game Canvas */}
-          <canvas
+          <InteractiveCanvas
             ref={canvasRef}
             width={768}
             height={420}
@@ -601,9 +603,7 @@ export const LaserLoon: React.FC = () => {
             onTouchEnd={handleTouchEnd}
             onTouchCancel={handleTouchEnd}
             style={{ touchAction: "none" }}
-            role="application"
             aria-label="Laser Loon Arcade Game. Use arrow keys to reposition the loon, spacebar or enter to fire weapons, and number keys 1 to 4 to select weapons."
-            tabIndex={0}
             className={
               isFullscreen
                 ? "max-h-[var(--layout-viewport-budget,calc(100dvh-var(--header-height,80px)-var(--footer-height,48px)))] max-h-[calc(100dvh-var(--header-height,80px)-var(--footer-height,48px))] max-w-full aspect-[768/420] object-contain block cursor-crosshair touch-none focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--game-accent)]"
@@ -1288,7 +1288,7 @@ export const LaserLoon: React.FC = () => {
             </div>
           </div>
         )}
-      </div>
+      </KeyboardRegion>
 
       {/* Mobile/Tablet Touch Aim & Fire Dock */}
       {touch ? (

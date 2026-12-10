@@ -1,6 +1,7 @@
 import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
+import jsxA11y from "eslint-plugin-jsx-a11y";
 import reactHooks from "eslint-plugin-react-hooks";
 
 // Flat config replaces, never merges, a rule's options when a later block that
@@ -122,6 +123,14 @@ const eslintConfig = defineConfig([
           caughtErrorsIgnorePattern: "^_",
         },
       ],
+    },
+  },
+  // Reuse the jsx-a11y plugin already registered by eslint-config-next/core-web-vitals
+  // and enforce all 34 recommended rules at error level across JS/JSX/TS/TSX files.
+  {
+    files: ["**/*.{js,jsx,ts,tsx}"],
+    rules: {
+      ...jsxA11y.flatConfigs.recommended.rules,
     },
   },
   // Application logging goes through the StructuredLogger in lib/logger.ts,

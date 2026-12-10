@@ -145,14 +145,23 @@ export const Navbar: React.FC = () => {
     returnFocus: true,
   });
 
-  // Body scroll locking when mobile menu is open
+  // Body scroll locking and backdrop click dismissal when mobile menu is open
   useEffect(() => {
     if (!isOpen) return;
     document.body.style.overflow = "hidden";
+    const drawer = mobileMenuTrapRef.current;
+    const handleBackdropClick = (e: MouseEvent) => {
+      if (e.target === e.currentTarget) {
+        setIsOpen(false);
+        document.body.style.overflow = "";
+      }
+    };
+    drawer?.addEventListener("click", handleBackdropClick);
     return () => {
+      drawer?.removeEventListener("click", handleBackdropClick);
       document.body.style.overflow = "";
     };
-  }, [isOpen]);
+  }, [isOpen, mobileMenuTrapRef]);
 
   // A section picked from the mobile drawer is scrolled to once the drawer has
   // closed. Closing the drawer releases its focus trap, which queues a focus
@@ -454,14 +463,6 @@ export const Navbar: React.FC = () => {
           role="dialog"
           aria-modal="true"
           aria-label="Mobile navigation overlay"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              setIsOpen(false);
-              if (typeof document !== "undefined") {
-                document.body.style.overflow = "";
-              }
-            }
-          }}
           className="fixed inset-0 z-40 bg-zinc-950/98 backdrop-blur-2xl flex flex-col justify-between pt-[max(6rem,env(safe-area-inset-top)+4.5rem)] pb-[max(2rem,env(safe-area-inset-bottom)+1.5rem)] px-[max(1.5rem,env(safe-area-inset-left)+1rem)] overflow-y-auto"
         >
           <div className="relative z-10 flex flex-col gap-6">

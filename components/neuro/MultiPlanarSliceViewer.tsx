@@ -12,6 +12,7 @@ import {
 } from "@/lib/neuro/types";
 import { SyntheticVolume } from "@/lib/neuro/volume-generator";
 import { IconLayersSubtract } from "@tabler/icons-react";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import { drawSlice } from "./drawSlice";
 import { sliceIndex } from "./slice-geometry";
 import {
@@ -275,7 +276,9 @@ export const MultiPlanarSliceViewer: React.FC<MultiPlanarSliceViewerProps> = ({
     : null;
 
   return (
-    <div
+    <KeyboardRegion
+      role={undefined}
+      tabIndex={undefined}
       onMouseUp={interaction.release}
       onMouseLeave={interaction.release}
       className="relative w-full h-full flex-1 min-h-[380px] bg-zinc-950 rounded-2xl border border-zinc-800/80 p-3 flex flex-col gap-3 select-none"
@@ -451,6 +454,6 @@ export const MultiPlanarSliceViewer: React.FC<MultiPlanarSliceViewerProps> = ({
           />
         </div>
       )}
-    </div>
+    </KeyboardRegion>
   );
 };

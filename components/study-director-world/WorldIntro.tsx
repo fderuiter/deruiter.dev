@@ -97,9 +97,9 @@ function Choice({
         onChange={onChange}
         className="mt-0.5 accent-amber-500"
       />
-      <span className="min-w-0">
-        <span className="block font-bold text-[var(--sd-text)]">{label}</span>
-        <span className="block break-words text-[var(--sd-muted)]">
+      <span className="min-w-0 font-bold text-[var(--sd-text)]">
+        {label}
+        <span className="block font-normal break-words text-[var(--sd-muted)]">
           {detail}
         </span>
       </span>

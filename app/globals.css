@@ -13,7 +13,8 @@
      into view: focus moves, anchors and scrollIntoView (#2325, WCAG 2.4.11).
      It covers the whole navbar, safe-area inset included, in either state. */
   --scroll-clearance: calc(
-    var(--navbar-height) + var(--navbar-chrome) + env(safe-area-inset-top, 0px)
+    var(--navbar-height) + var(--navbar-chrome) +
+      env(safe-area-inset-top, 0px) + 0.5rem
   );
   --footer-height: 48px;
   --ticker-height: 48px;

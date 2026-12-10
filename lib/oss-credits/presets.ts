@@ -314,6 +314,10 @@ export const TOOLING_ANNOTATIONS: Record<string, DirectAnnotation> = {
     group: "Linting and docs",
     reason: "Next.js lint rules.",
   },
+  "eslint-plugin-jsx-a11y": {
+    group: "Linting and docs",
+    reason: "Static WCAG accessibility rules for JSX.",
+  },
   "eslint-plugin-react-hooks": {
     group: "Linting and docs",
     reason: "Enforces React hook correctness.",

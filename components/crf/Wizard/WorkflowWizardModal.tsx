@@ -602,16 +602,18 @@ export const WorkflowWizardModal: React.FC<WorkflowWizardModalProps> = ({
                   );
 
                   return (
-                    <div
+                    <button
                       key={dom.code}
+                      type="button"
+                      aria-pressed={isChecked}
                       onClick={() => handleToggleDomain(dom.code)}
-                      className={`p-3.5 rounded-xl border cursor-pointer transition-all flex flex-col justify-between space-y-2 select-none ${
+                      className={`w-full text-left p-3.5 rounded-xl border cursor-pointer transition-all flex flex-col justify-between space-y-2 select-none ${
                         isChecked
                           ? "studio-surface-card studio-border-cyan shadow-md shadow-brand-cyan/5"
                           : "studio-surface-subtle studio-hover-subtle studio-border-default opacity-70 hover:opacity-100"
                       }`}
                     >
-                      <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start justify-between gap-2 w-full">
                         <div className="flex items-center gap-2">
                           <span className="font-bold text-xs studio-accent-cyan px-2 py-0.5 rounded border">
                             {dom.code}
@@ -635,13 +637,13 @@ export const WorkflowWizardModal: React.FC<WorkflowWizardModalProps> = ({
                         {dom.description}
                       </p>
 
-                      <div className="flex items-center justify-between text-[10px] studio-fg-muted pt-1 border-t studio-border-default">
+                      <div className="flex items-center justify-between text-[10px] studio-fg-muted pt-1 border-t studio-border-default w-full">
                         <span>{dom.variableCount} Standard Vars</span>
                         <span className="uppercase text-[9px] studio-fg-muted">
                           {dom.category}
                         </span>
                       </div>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -744,9 +746,10 @@ export const WorkflowWizardModal: React.FC<WorkflowWizardModalProps> = ({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div
+                <button
+                  type="button"
                   onClick={() => handleToggleCalculationRule("BMI")}
-                  className="p-4 rounded-xl studio-surface-subtle border studio-border-default studio-hover-border-cyan cursor-pointer space-y-2 transition-colors"
+                  className="w-full text-left p-4 rounded-xl studio-surface-subtle border studio-border-default studio-hover-border-cyan cursor-pointer space-y-2 transition-colors"
                 >
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold studio-fg-primary">
@@ -760,11 +763,12 @@ export const WorkflowWizardModal: React.FC<WorkflowWizardModalProps> = ({
                   <code className="text-[10px] studio-fg-cyan block studio-surface-subtle p-1.5 rounded border studio-border-default">
                     round(WEIGHT / ((HEIGHT/100)^2), 1)
                   </code>
-                </div>
+                </button>
 
-                <div
+                <button
+                  type="button"
                   onClick={() => handleToggleCalculationRule("MAP")}
-                  className="p-4 rounded-xl studio-surface-subtle border studio-border-default studio-hover-border-cyan cursor-pointer space-y-2 transition-colors"
+                  className="w-full text-left p-4 rounded-xl studio-surface-subtle border studio-border-default studio-hover-border-cyan cursor-pointer space-y-2 transition-colors"
                 >
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold studio-fg-primary">
@@ -779,11 +783,12 @@ export const WorkflowWizardModal: React.FC<WorkflowWizardModalProps> = ({
                   <code className="text-[10px] studio-fg-purple block studio-surface-subtle p-1.5 rounded border studio-border-default">
                     round((2 * DIABP + SYSBP) / 3, 1)
                   </code>
-                </div>
+                </button>
 
-                <div
+                <button
+                  type="button"
                   onClick={() => handleToggleCalculationRule("COMPLIANCE")}
-                  className="p-4 rounded-xl studio-surface-subtle border studio-border-default studio-hover-border-cyan cursor-pointer space-y-2 transition-colors"
+                  className="w-full text-left p-4 rounded-xl studio-surface-subtle border studio-border-default studio-hover-border-cyan cursor-pointer space-y-2 transition-colors"
                 >
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold studio-fg-primary">
@@ -798,7 +803,7 @@ export const WorkflowWizardModal: React.FC<WorkflowWizardModalProps> = ({
                   <code className="text-[10px] studio-fg-amber block studio-surface-subtle p-1.5 rounded border studio-border-default">
                     round(((DISP - RET) / DISP) * 100, 1)
                   </code>
-                </div>
+                </button>
               </div>
 
               {/* Active Rules List */}

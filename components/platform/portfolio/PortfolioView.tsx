@@ -20,14 +20,14 @@ import {
   milestoneStatusText,
   plural,
 } from "./MilestoneSwimlane";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 /** One table row per study, one column per milestone kind. */
 function MilestoneTable({ dashboard }: { dashboard: PortfolioDashboard }) {
   const { kinds, lanes } = dashboard.swimlane;
   return (
-    <div
+    <ScrollableRegion
       className="mt-6 max-h-[32rem] overflow-auto border border-white/[0.08]"
-      tabIndex={0}
       role="region"
       aria-label="Milestones by study"
     >
@@ -105,7 +105,7 @@ function MilestoneTable({ dashboard }: { dashboard: PortfolioDashboard }) {
           ))}
         </tbody>
       </table>
-    </div>
+    </ScrollableRegion>
   );
 }
 

@@ -9,6 +9,8 @@ import {
 } from "@/components/trial-and-error/sheet-host";
 import type { HandLevelRow, HandType } from "@/lib/trial-and-error";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 interface HandCheatSheetProps {
   /** The run's hand table at current levels, weakest first, from the view. */
@@ -59,9 +61,10 @@ export function HandCheatSheet({
       data-te-cabinet=""
       className="fixed inset-0 z-50 flex justify-end bg-black/70 min-[1400px]:pointer-events-none min-[1400px]:justify-start min-[1400px]:bg-transparent"
     >
-      <div
+      <KeyboardRegion
         ref={ref}
         role="dialog"
+        tabIndex={undefined}
         aria-modal="true"
         aria-labelledby="hand-sheet-heading"
         aria-describedby="hand-sheet-note"
@@ -93,72 +96,75 @@ export function HandCheatSheet({
             Close [H]
           </button>
         </div>
-        <ol
-          tabIndex={0}
+        <ScrollableRegion
           aria-labelledby="hand-sheet-heading"
           className="min-h-0 flex-1 overflow-y-auto p-4 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400"
         >
-          {strongestFirst.map((row) => {
-            const isRefused = refused.includes(row.handType);
-            const isSelected = selected === row.handType;
-            return (
-              <li
-                key={row.handType}
-                className={`mb-2 min-w-0 border p-2 ${
-                  isSelected
-                    ? "border-amber-400 bg-amber-500/10"
-                    : "border-zinc-800"
-                } ${isRefused ? "border-dashed text-zinc-400" : ""}`}
-                data-testid="hand-sheet-row"
-                data-hand={row.handType}
-                data-refused={isRefused || undefined}
-                data-selected={isSelected || undefined}
-              >
-                <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2">
-                  <h3 className="min-w-0 font-bold break-words">{row.name}</h3>
-                  <span className="tabular-nums">
-                    <span className={row.level > 1 ? "text-amber-300" : ""}>
-                      Lv.{row.level}
-                    </span>{" "}
-                    <span
-                      className={
-                        isRefused ? "" : "text-[color:var(--te-chips)]"
-                      }
-                    >
-                      {row.chips} Chips
-                    </span>{" "}
-                    <span
-                      className={
-                        isRefused ? "" : "text-[color:var(--te-plus-mult)]"
-                      }
-                    >
-                      +{row.mult} Mult
+          <ol aria-labelledby="hand-sheet-heading">
+            {strongestFirst.map((row) => {
+              const isRefused = refused.includes(row.handType);
+              const isSelected = selected === row.handType;
+              return (
+                <li
+                  key={row.handType}
+                  className={`mb-2 min-w-0 border p-2 ${
+                    isSelected
+                      ? "border-amber-400 bg-amber-500/10"
+                      : "border-zinc-800"
+                  } ${isRefused ? "border-dashed text-zinc-400" : ""}`}
+                  data-testid="hand-sheet-row"
+                  data-hand={row.handType}
+                  data-refused={isRefused || undefined}
+                  data-selected={isSelected || undefined}
+                >
+                  <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2">
+                    <h3 className="min-w-0 font-bold break-words">
+                      {row.name}
+                    </h3>
+                    <span className="tabular-nums">
+                      <span className={row.level > 1 ? "text-amber-300" : ""}>
+                        Lv.{row.level}
+                      </span>{" "}
+                      <span
+                        className={
+                          isRefused ? "" : "text-[color:var(--te-chips)]"
+                        }
+                      >
+                        {row.chips} Chips
+                      </span>{" "}
+                      <span
+                        className={
+                          isRefused ? "" : "text-[color:var(--te-plus-mult)]"
+                        }
+                      >
+                        +{row.mult} Mult
+                      </span>
                     </span>
-                  </span>
-                </div>
-                {(isSelected || isRefused) && (
-                  <p className="mt-1 flex flex-wrap gap-1 text-[10px] font-bold uppercase tracking-wider">
-                    {isSelected && (
-                      <span className="border border-amber-400 px-1 text-amber-300">
-                        Your selection
-                      </span>
-                    )}
-                    {isRefused && (
-                      <span className="border border-zinc-600 px-1 text-zinc-400">
-                        Refused this stage
-                      </span>
-                    )}
+                  </div>
+                  {(isSelected || isRefused) && (
+                    <p className="mt-1 flex flex-wrap gap-1 text-[10px] font-bold uppercase tracking-wider">
+                      {isSelected && (
+                        <span className="border border-amber-400 px-1 text-amber-300">
+                          Your selection
+                        </span>
+                      )}
+                      {isRefused && (
+                        <span className="border border-zinc-600 px-1 text-zinc-400">
+                          Refused this stage
+                        </span>
+                      )}
+                    </p>
+                  )}
+                  <p className="mt-1 break-words">{row.description}.</p>
+                  <p className="mt-1 break-words text-zinc-400">
+                    For example: {row.example}.
                   </p>
-                )}
-                <p className="mt-1 break-words">{row.description}.</p>
-                <p className="mt-1 break-words text-zinc-400">
-                  For example: {row.example}.
-                </p>
-              </li>
-            );
-          })}
-        </ol>
-      </div>
+                </li>
+              );
+            })}
+          </ol>
+        </ScrollableRegion>
+      </KeyboardRegion>
     </div>,
     portalTarget
   );

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef } from "react";
+import React, { useEffect, useRef } from "react";
 import { IntentLink } from "@/components/ui/IntentLink";
 import { IconChevronDown } from "@tabler/icons-react";
 import { cn } from "@/lib/utils";
@@ -132,25 +132,33 @@ export const DesktopNavMenu: React.FC<DesktopNavMenuProps> = ({
     }
   };
 
-  const onPanelKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    const items = Array.from(
-      panelRef.current?.querySelectorAll<HTMLElement>(ITEM_SELECTOR) ?? []
-    );
-    const current = items.indexOf(document.activeElement as HTMLElement);
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      focusItem(current < 0 ? 0 : (current + 1) % items.length);
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      focusItem(current <= 0 ? items.length - 1 : current - 1);
-    } else if (e.key === "Home") {
-      e.preventDefault();
-      focusItem("first");
-    } else if (e.key === "End") {
-      e.preventDefault();
-      focusItem("last");
-    }
-  };
+  useEffect(() => {
+    if (!isOpen) return;
+    const panel = panelRef.current;
+    if (!panel) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const items = Array.from(
+        panel.querySelectorAll<HTMLElement>(ITEM_SELECTOR)
+      );
+      if (items.length === 0) return;
+      const current = items.indexOf(document.activeElement as HTMLElement);
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        items[current < 0 ? 0 : (current + 1) % items.length].focus();
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        items[current <= 0 ? items.length - 1 : current - 1].focus();
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        items[0].focus();
+      } else if (e.key === "End") {
+        e.preventDefault();
+        items[items.length - 1].focus();
+      }
+    };
+    panel.addEventListener("keydown", handleKeyDown);
+    return () => panel.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen]);
 
   return (
     <div className="relative shrink-0">
@@ -184,7 +192,6 @@ export const DesktopNavMenu: React.FC<DesktopNavMenuProps> = ({
           id={panelId}
           role="group"
           aria-label={`${group.label} menu`}
-          onKeyDown={onPanelKeyDown}
           className="absolute left-0 z-50 mt-3 flex max-h-[calc(100dvh-6rem)] w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] flex-col gap-1 overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950 p-2.5 shadow-[0_20px_50px_rgba(0,0,0,0.9)] motion-safe:animate-nav-menu-enter sm:w-80"
         >
           {group.sections.map((section) => {

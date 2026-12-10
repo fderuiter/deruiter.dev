@@ -4,6 +4,7 @@ import { useId, useRef } from "react";
 import type { KeyboardEvent } from "react";
 import { IconCpu } from "@tabler/icons-react";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import {
   FIRMWARE_MAX_TIER,
   FIRMWARE_UPGRADES,
@@ -50,9 +51,10 @@ export function FirmwareBay({
   };
 
   return (
-    <div
+    <KeyboardRegion
       ref={dialogRef}
       role="dialog"
+      tabIndex={undefined}
       aria-modal="true"
       aria-labelledby={titleId}
       onKeyDown={onKeyDown}
@@ -134,6 +136,6 @@ export function FirmwareBay({
       >
         Close Firmware Bay
       </button>
-    </div>
+    </KeyboardRegion>
   );
 }

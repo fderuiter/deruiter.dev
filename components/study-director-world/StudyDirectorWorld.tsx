@@ -35,6 +35,8 @@ import {
   INTRO_KEY,
   useStudyDirectorWorldSession,
 } from "@/components/study-director-world/useStudyDirectorWorldSession";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 const SAID_TONE: Record<"neutral" | "good" | "bad", string> = {
   neutral: "border-[var(--sd-hairline-strong)] text-zinc-200",
@@ -167,8 +169,10 @@ export const StudyDirectorWorld: React.FC<{
     />
   ) : outcome ? (
     <div className="space-y-3">
-      <section
+      <KeyboardRegion
         ref={outcomeRef}
+        role="region"
+        tabIndex={undefined}
         aria-labelledby="sd-world-outcome"
         data-testid="world-outcome"
         onKeyDown={(e) => {
@@ -235,7 +239,7 @@ export const StudyDirectorWorld: React.FC<{
                 : "Close"}
           </button>
         </div>
-      </section>
+      </KeyboardRegion>
       {/* An open card does not hide the message waiting for an answer: the
           Today list points at it, and going home leaves it unanswered
           (#2336). */}
@@ -331,7 +335,7 @@ export const StudyDirectorWorld: React.FC<{
     />
   );
   const playfield = (
-    <div
+    <KeyboardRegion
       ref={playfieldRef}
       tabIndex={0}
       role="group"
@@ -379,7 +383,7 @@ export const StudyDirectorWorld: React.FC<{
           </>
         }
       />
-    </div>
+    </KeyboardRegion>
   );
   // What just happened, or what the morning asks, opens first in the side
   // column, beside the floor, so it is on screen when it opens: below the
@@ -605,16 +609,14 @@ export const StudyDirectorWorld: React.FC<{
               onSelf={selfNow}
             />
           </div>
-          <div
-            role="region"
+          <ScrollableRegion
             aria-label="Office details"
-            tabIndex={0}
             data-testid="world-side"
             className="sd-world-side space-y-3"
           >
             {sideSections}
             {directoryPanel}
-          </div>
+          </ScrollableRegion>
         </div>
         {overlays}
       </div>

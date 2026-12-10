@@ -13,6 +13,7 @@ import {
   type ResolvedPresentation,
 } from "@/lib/randomization";
 import { BUTTON, FIELD, MONO } from "./RandomizationStageEditors";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 /** Rows or groups per page in the result views. */
 export const RESULT_PAGE_SIZE = 25;
@@ -235,12 +236,11 @@ export function AllocationTable({
   const rows = presentAllocationRows(page.rows, presentation);
   return (
     <div className="space-y-2">
-      <div
+      <ScrollableRegion
         className="max-h-[32rem] overflow-auto rounded border border-white/[0.08] focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400"
         aria-busy={busy}
         role="region"
         aria-label="Allocation rows"
-        tabIndex={0}
       >
         <table className="w-full min-w-0 text-left text-sm">
           <caption className="sr-only">
@@ -332,7 +332,7 @@ export function AllocationTable({
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollableRegion>
       <Pager
         label="rows"
         offset={page.offset}
@@ -372,12 +372,11 @@ export function BlockGroupTable({
           Rows are grouped by site and stratum instead.
         </p>
       )}
-      <div
+      <ScrollableRegion
         className="max-h-[32rem] overflow-auto rounded border border-white/[0.08] focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400"
         aria-busy={busy}
         role="region"
         aria-label={cells ? "Site and stratum groups" : "Blocks"}
-        tabIndex={0}
       >
         <table className="w-full min-w-0 text-left text-sm">
           <caption className="sr-only">
@@ -441,7 +440,7 @@ export function BlockGroupTable({
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollableRegion>
       <Pager
         label={cells ? "groups" : "blocks"}
         offset={page.offset}

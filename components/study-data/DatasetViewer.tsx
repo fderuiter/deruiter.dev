@@ -382,6 +382,7 @@ export function DatasetViewer({
           className="border-separate border-spacing-0"
           onKeyDown={onKeyDown}
           onMouseOver={onMouseOver}
+          onFocus={() => {}}
         >
           <thead>
             <tr aria-rowindex={1}>

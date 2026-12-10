@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { WCAG_22_AA_TAGS } from "./helpers/axe-audit";
 import { settleFooterTicker } from "./helpers/footer-ticker";
 
 /**
@@ -47,7 +48,7 @@ async function seriousViolations(page: Page) {
   // The footer ticker's cross-fade would read as a contrast failure (#952).
   await settleFooterTicker(page);
   const audit = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .withTags([...WCAG_22_AA_TAGS])
     .analyze();
   return audit.violations
     .filter((v) => ["critical", "serious", "moderate"].includes(v.impact ?? ""))
@@ -103,7 +104,9 @@ test("an exploration built from the controls opens again from its link", async (
   await studies.getByRole("checkbox", { name: "DEMO-302" }).check();
   await expect(studies).toContainText("1 of 8 chosen.");
   await page.getByRole("radio", { name: "Table" }).check();
-  await expect(page.getByRole("region", { name: "Chart" })).toHaveCount(0);
+  await expect(
+    page.getByRole("region", { name: "Subjects screened by country chart" })
+  ).toHaveCount(0);
 
   await expect(page).toHaveURL(
     /#metric=subjects_screened&by=country&in\.study=DEMO-302&visual=table$/

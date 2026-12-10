@@ -9,6 +9,7 @@ import {
   useDockHeight,
   useDockSize,
 } from "./dock-kit";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 /** The pad's minimum height for each dock size, in px. */
 const PAD_MIN_PX: Readonly<Record<DockSize, number>> = {
@@ -70,9 +71,8 @@ export function DragPad<A extends string>({
       data-dock-size={size}
       className={`flex h-full w-full ${className}`}
     >
-      <div
+      <ScrollableRegion
         role="group"
-        tabIndex={0}
         aria-label={dockActionLabel(map, action)}
         aria-roledescription="drag pad"
         aria-describedby={hintId}
@@ -87,7 +87,7 @@ export function DragPad<A extends string>({
         <span id={hintId} hidden>
           Drag from anywhere on the pad to steer, or use the arrow keys.
         </span>
-      </div>
+      </ScrollableRegion>
     </div>
   );
 }

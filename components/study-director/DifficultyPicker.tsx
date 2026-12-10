@@ -46,11 +46,9 @@ export const DifficultyPicker: React.FC<{
               onChange={() => onChange(id)}
               className="mt-0.5 accent-amber-500"
             />
-            <span className="min-w-0">
-              <span className="block font-bold text-[var(--sd-text)]">
-                {DIFFICULTY_TEXT[id].label}
-              </span>
-              <span className="block break-words text-[var(--sd-muted)]">
+            <span className="min-w-0 font-bold text-[var(--sd-text)]">
+              {DIFFICULTY_TEXT[id].label}
+              <span className="block font-normal break-words text-[var(--sd-muted)]">
                 {DIFFICULTY_TEXT[id].blurb}
               </span>
             </span>

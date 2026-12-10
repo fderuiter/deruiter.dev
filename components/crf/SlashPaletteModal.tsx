@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useMemo } from "react";
+import { DialogScrim } from "@/components/ui/DialogScrim";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import {
   IconSearch,
   IconX,
@@ -206,16 +208,17 @@ export const SlashPaletteModal: React.FC<SlashPaletteModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div
+    <DialogScrim
       className="fixed inset-0 z-50 flex items-start justify-center pt-14 sm:pt-20 px-3 sm:px-4 studio-surface-scrim backdrop-blur-sm animate-in fade-in duration-150"
-      onClick={onClose}
+      onDismiss={onClose}
+      dismissLabel="Close Slash Palette"
     >
-      <div
+      <KeyboardRegion
         ref={containerRef}
         role="dialog"
+        tabIndex={-1}
         aria-modal="true"
         aria-labelledby="slash-palette-title"
-        onClick={(e) => e.stopPropagation()}
         onKeyDown={handleKeyDown}
         className="w-full max-w-2xl studio-surface-elevated border studio-border-default rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[82vh] studio-border-cyan"
       >
@@ -308,15 +311,17 @@ export const SlashPaletteModal: React.FC<SlashPaletteModalProps> = ({
             filteredItems.map((item, index) => {
               const isSelected = index === selectedIndex;
               return (
-                <div
+                <button
                   key={item.id}
+                  type="button"
                   data-index={index}
+                  aria-label={`Insert ${item.title}`}
                   onClick={() => {
                     onSelectCommand(item);
                     onClose();
                   }}
                   onMouseEnter={() => setSelectedIndex(index)}
-                  className={`p-2.5 sm:p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-3 group ${
+                  className={`w-full text-left p-2.5 sm:p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-3 group ${
                     isSelected
                       ? "studio-surface-muted studio-border-cyan shadow-md studio-fg-primary"
                       : "studio-surface-subtle studio-border-default studio-hover-subtle studio-fg-secondary"
@@ -360,25 +365,19 @@ export const SlashPaletteModal: React.FC<SlashPaletteModalProps> = ({
                         <span>Enter</span>
                       </span>
                     )}
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelectCommand(item);
-                        onClose();
-                      }}
+                    <span
+                      aria-hidden="true"
                       className={`px-2.5 py-1 rounded-lg text-xs font-mono flex items-center gap-1 transition-all ${
                         isSelected
                           ? "studio-btn-cyan font-bold shadow"
                           : "studio-surface-muted studio-fg-secondary studio-hover-active studio-hover-fg-primary"
                       }`}
-                      aria-label={`Insert ${item.title}`}
                     >
                       <IconPlus className="w-3.5 h-3.5" />
                       <span>Add</span>
-                    </button>
+                    </span>
                   </div>
-                </div>
+                </button>
               );
             })
           )}
@@ -393,7 +392,7 @@ export const SlashPaletteModal: React.FC<SlashPaletteModalProps> = ({
           </div>
           <span>{filteredItems.length} available</span>
         </div>
-      </div>
-    </div>
+      </KeyboardRegion>
+    </DialogScrim>
   );
 };

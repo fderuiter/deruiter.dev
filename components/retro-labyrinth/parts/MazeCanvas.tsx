@@ -11,6 +11,7 @@ import { clamp } from "@/lib/game-utils";
 import type { StageFit } from "@/lib/arcade";
 import { useStageFit } from "@/components/arcade/stage";
 import { useContextLossPause } from "@/components/arcade/pause";
+import { InteractiveCanvas } from "@/components/ui/InteractiveCanvas";
 import {
   LOGICAL_HEIGHT,
   LOGICAL_WIDTH,
@@ -123,7 +124,7 @@ export function MazeCanvas({
 
   return (
     <div ref={frameRef} className={frameClassName} style={frameStyle}>
-      <canvas
+      <InteractiveCanvas
         ref={setCanvas}
         width={fit?.backingWidth ?? LOGICAL_WIDTH}
         height={fit?.backingHeight ?? LOGICAL_HEIGHT}
@@ -141,9 +142,7 @@ export function MazeCanvas({
         onPointerDown={onPointerDown}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerCancel}
-        role="application"
         aria-label={ariaLabel}
-        tabIndex={0}
         className={`block ${fit ? "shrink-0" : unfittedClassName} ${canvasClassName}`}
       />
       {children?.(fit)}

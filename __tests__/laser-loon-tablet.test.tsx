@@ -112,7 +112,7 @@ describe("Laser Loon on the desktop cabinet (#2081)", () => {
     expect(screen.queryByRole("button", { name: "Menu" })).toBeNull();
   });
 
-  it("measures nothing and keeps the story headline at level 4", () => {
+  it("measures nothing and keeps the story headline at level 2", () => {
     const { container } = renderLoon(false);
     startRunToIntro();
     expect(
@@ -121,7 +121,7 @@ describe("Laser Loon on the desktop cabinet (#2081)", () => {
         .style.getPropertyValue("--ll-hud-h")
     ).toBe("");
     expect(
-      screen.getByRole("heading", { level: 4, name: /LOCAL LOON DEVELOPS/i })
+      screen.getByRole("heading", { level: 2, name: /LOCAL LOON DEVELOPS/i })
     ).toBeDefined();
   });
 

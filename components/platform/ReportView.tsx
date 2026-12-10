@@ -8,6 +8,7 @@ import {
 } from "@/lib/clinical-platform";
 import { ReportChart } from "./ReportChart";
 import { REPORT_TIERS, ReportTierBadge } from "./ReportTierBadge";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 const STATUS_LABEL = {
   certified: "Certified",
@@ -107,18 +108,17 @@ export function ReportView({
       </header>
 
       {spec.visual !== "table" && (
-        <section aria-label="Chart" className="mt-5">
+        <section aria-label={`${spec.title} chart`} className="mt-5">
           <ReportChart report={report} />
         </section>
       )}
 
-      <section aria-labelledby={tableId} className="mt-6">
+      <section aria-label={`${spec.title} data section`} className="mt-6">
         <h3 id={tableId} className="text-sm font-semibold text-slate-200">
           {spec.visual === "table" ? "Data" : "Data table"}
         </h3>
-        <div
+        <ScrollableRegion
           className="mt-2 max-h-[28rem] overflow-auto border border-white/[0.08]"
-          tabIndex={0}
           role="region"
           aria-label={`${spec.title} data`}
         >
@@ -188,11 +188,11 @@ export function ReportView({
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollableRegion>
       </section>
 
       <section
-        aria-label="How these numbers are calculated"
+        aria-label={`How ${spec.title} numbers are calculated`}
         className="mt-6 space-y-2"
       >
         {report.calculations.map((calc) => (
@@ -213,13 +213,13 @@ export function ReportView({
                 {calc.metricId} · version {calc.version} ·{" "}
                 {STATUS_LABEL[calc.status]}
               </p>
-              <pre
+              <ScrollableRegion
+                as="pre"
                 className="max-h-72 overflow-auto bg-[#0d0e11] p-3 font-mono text-[11px] leading-snug text-slate-200"
-                tabIndex={0}
                 aria-label={`DuckDB SQL for ${calc.name}`}
               >
                 <code>{calc.sql}</code>
-              </pre>
+              </ScrollableRegion>
             </div>
           </details>
         ))}

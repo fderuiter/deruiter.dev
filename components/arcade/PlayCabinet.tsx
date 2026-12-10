@@ -23,6 +23,7 @@ import {
 } from "@tabler/icons-react";
 import { useAnnouncer } from "@/hooks/useAnnouncer";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import { useFullscreen } from "@/hooks/useFullscreen";
 import { useInterval } from "@/hooks/useInterval";
 import { useSafeTimeout } from "@/hooks/useSafeTimeout";
@@ -1259,7 +1260,9 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
 
         {/* Fullscreen Mode: Floating Glassmorphic Pill Header */}
         {touchImmersive ? (
-          <div
+          <KeyboardRegion
+            role={undefined}
+            tabIndex={undefined}
             inert={rotateBlocked}
             data-testid="cabinet-touch-toolbar"
             data-touch-toolbar=""
@@ -1315,7 +1318,7 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
             >
               <IconPower className="w-4 h-4 text-red-500" aria-hidden="true" />
             </TooltipButton>
-          </div>
+          </KeyboardRegion>
         ) : immersive ? (
           <div
             inert={rotateBlocked}
@@ -1707,7 +1710,7 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
 
         {isWarmingUp ? (
           /* CRT Warming up / Booting Screen */
-          <div
+          <KeyboardRegion
             tabIndex={0}
             onKeyDown={(e) => {
               if (e.key === "Escape") {
@@ -1774,11 +1777,12 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
                 />
               </div>
             </div>
-          </div>
+          </KeyboardRegion>
         ) : phase === "failed" ? (
           /* CRT Load Failure & Recovery Screen (#3794) */
-          <div
+          <KeyboardRegion
             role="alert"
+            tabIndex={undefined}
             aria-live="assertive"
             onKeyDown={(e) => {
               if (e.key === "Escape") {
@@ -1837,7 +1841,7 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
                 <span>Exit</span>
               </button>
             </div>
-          </div>
+          </KeyboardRegion>
         ) : (
           /* Static Screen Idle State */
           <>

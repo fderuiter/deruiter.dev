@@ -11,6 +11,7 @@ import {
 } from "@/lib/patty-drive-thru";
 import { useTickets } from "./hooks";
 import type { BoothStore } from "./store";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 
 const STATUS_TEXT: Record<TicketLineStatus, string> = {
   "to-ring": "To ring",
@@ -69,10 +70,11 @@ export const Register = React.forwardRef<HTMLDivElement, RegisterProps>(
     const hasDropped = active?.lines.some((l) => l.status === "dropped");
 
     return (
-      <div
+      <KeyboardRegion
         ref={ref}
         data-testid="pdt-register"
         role="group"
+        tabIndex={undefined}
         aria-label="Register"
         onKeyDown={(event) => {
           if (event.key === "Escape" && onLeave) {
@@ -241,7 +243,7 @@ export const Register = React.forwardRef<HTMLDivElement, RegisterProps>(
             Home
           </ActionKey>
         </div>
-      </div>
+      </KeyboardRegion>
     );
   }
 );

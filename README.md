@@ -13,7 +13,7 @@ Fred de Ruiter's portfolio site. Most of the work on it runs in your browser, so
 [![React](https://img.shields.io/github/package-json/dependency-version/fderuiter/deruiter.dev/react?label=React&logo=react&color=18181b)](https://react.dev)
 [![TypeScript](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Ffderuiter%2Fderuiter.dev%2Fmain%2Fpackage-lock.json&query=%24.packages%5B%22node_modules%2F%40typescript%2Fnative%22%5D.version&label=TypeScript&logo=typescript&color=18181b)](https://github.com/fderuiter/deruiter.dev/blob/main/adr/0072-typescript-7-compiler.md)
 [![Node.js 22 to 24](https://img.shields.io/badge/Node.js-22_to_24-18181b?logo=nodedotjs)](https://nodejs.org)
-[![WCAG 2.1 AA](https://img.shields.io/badge/WCAG_2.1-AA_target-10b981)](#accessibility)
+[![WCAG 2.2 AA](https://img.shields.io/badge/WCAG_2.2-AA_target-10b981)](#accessibility)
 
 **[deruiter.dev](https://deruiter.dev)** · [Architecture](ARCHITECTURE.md) · [Decision records](https://github.com/fderuiter/deruiter.dev/tree/main/adr) · [Docs](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Releases](https://github.com/fderuiter/deruiter.dev/releases)
 
@@ -239,12 +239,15 @@ Rollback is Vercel's Instant Rollback. The runbook is
 
 ## Accessibility
 
-The site aims for WCAG 2.1 AA on every public page, and CI runs axe-core
-against them. You'll find a skip link, focus trapping in every dialog and
-drawer, 44px touch targets on touch screens, honoured reduced-motion
-settings, a dyslexia-friendly reading mode under Preferences, and text
-alternatives and keyboard controls for the canvas-heavy studios. If
-something gets in your way, please
+The site targets WCAG 2.2 AA on every public page. Static linting enforces all
+recommended `eslint-plugin-jsx-a11y` rules with zero warnings, and CI runs
+Playwright `axe-core` (`wcag22aa`, including `target-size`) across every
+non-admin route in `PUBLIC_ROUTE_REGISTRY`, every launched arcade cabinet in
+`ARCADE_REGISTRY`, and reverse-tab focus clearance under the fixed navbar.
+You'll find a skip link, focus trapping in every dialog and drawer, 44px touch
+targets on touch screens, honoured reduced-motion settings, a dyslexia-friendly
+reading mode under Preferences, and text alternatives and keyboard controls for
+the canvas-heavy studios. If something gets in your way, please
 [open an issue](https://github.com/fderuiter/deruiter.dev/issues/new/choose);
 it counts as a bug.
 

@@ -693,11 +693,11 @@ export const PreGameSetupWizard: React.FC<PreGameSetupWizardProps> = ({
               {/* Difficulty Mode Selection */}
               {shows("difficulty") && (
                 <div>
-                  <label
+                  <p
                     className={`block ${small("text-[11px]")} text-zinc-400 uppercase tracking-widest mb-1.5 font-bold`}
                   >
                     Difficulty Mode
-                  </label>
+                  </p>
                   <div className={`grid ${choiceGrid("grid-cols-3")} gap-2`}>
                     {DIFFICULTY_OPTIONS.map((opt) => (
                       <button
@@ -729,11 +729,11 @@ export const PreGameSetupWizard: React.FC<PreGameSetupWizardProps> = ({
               {/* Initial Loadout Options */}
               {shows("loadout") && (
                 <div>
-                  <label
+                  <p
                     className={`block ${small("text-[11px]")} text-zinc-400 uppercase tracking-widest mb-1.5 font-bold`}
                   >
                     Initial Starting Loadout
-                  </label>
+                  </p>
                   <div className="space-y-2">
                     {loadoutOptions.map((opt) => (
                       <button
@@ -791,11 +791,11 @@ export const PreGameSetupWizard: React.FC<PreGameSetupWizardProps> = ({
               {/* Screen Shake Intensity */}
               {shows("shake") && (
                 <div>
-                  <label
+                  <p
                     className={`block ${small("text-[11px]")} text-zinc-400 uppercase tracking-widest mb-1.5 font-bold`}
                   >
                     Screen Shake Intensity
-                  </label>
+                  </p>
                   <div className={`grid ${choiceGrid("grid-cols-3")} gap-2`}>
                     {SCREEN_SHAKE_OPTIONS.map((opt) => (
                       <button
@@ -821,11 +821,11 @@ export const PreGameSetupWizard: React.FC<PreGameSetupWizardProps> = ({
               {/* CRT Filter Preset */}
               {shows("crt") && (
                 <div>
-                  <label
+                  <p
                     className={`block ${small("text-[11px]")} text-zinc-400 uppercase tracking-widest mb-1.5 font-bold`}
                   >
                     CRT Filter Effect
-                  </label>
+                  </p>
                   <div className={`grid ${choiceGrid("grid-cols-2")} gap-2`}>
                     {CRT_FILTER_OPTIONS.map((opt) => (
                       <button
@@ -857,11 +857,11 @@ export const PreGameSetupWizard: React.FC<PreGameSetupWizardProps> = ({
               {/* Cabinet Bezel Style */}
               {shows("bezel") && (
                 <div>
-                  <label
+                  <p
                     className={`block ${small("text-[11px]")} text-zinc-400 uppercase tracking-widest mb-1.5 font-bold`}
                   >
                     Cabinet Bezel Theme
-                  </label>
+                  </p>
                   <div className={`grid ${choiceGrid("grid-cols-2")} gap-2`}>
                     {BEZEL_STYLE_OPTIONS.map((opt) => (
                       <button

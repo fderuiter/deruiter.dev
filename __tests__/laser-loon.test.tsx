@@ -23,7 +23,7 @@ describe("LaserLoon Component Architecture & Functional Rules", () => {
   });
 
   it("should render a canvas element for physics and graphics", () => {
-    expect(content).toContain("<canvas");
+    expect(content).toContain("<InteractiveCanvas");
     expect(content).toContain("ref={canvasRef}");
   });
 

@@ -5,9 +5,7 @@ import { settleSimulatorStep, waitForVisualSettle } from "./helpers/settle";
 
 /**
  * #3484: every public registry route is scanned at a phone width and a
- * desktop width, so a new route cannot ship without an axe scan. The
- * `/platform` hub and its sub-routes are left out because their own specs
- * (`platform-*.spec.ts`) already scan them, at more widths and in more states.
+ * desktop width, so a new route cannot ship without an axe scan.
  *
  * Only the route as it first renders is scanned. Interactive states (open
  * dialogs, launched cabinets, studio tools) stay in `accessibility.spec.ts`
@@ -27,9 +25,7 @@ const ROUTE_SETTLE: Record<string, (page: Page) => Promise<void>> = {
   "/simulator": settleSimulatorStep,
 };
 
-const SCANNED_ROUTES = PUBLIC_ROUTE_REGISTRY.filter(
-  ({ path }) => path !== "/platform" && !path.startsWith("/platform/")
-);
+const SCANNED_ROUTES = PUBLIC_ROUTE_REGISTRY;
 
 test.describe("Registry route accessibility (#3484)", () => {
   test.beforeEach(async ({ page }) => {

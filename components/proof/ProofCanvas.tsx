@@ -25,6 +25,7 @@ import type {
   ProofDragConnection,
   SharedProofSurfaceProps,
 } from "./proofCanvasShared";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 const emptySubscribe = () => () => {};
 
@@ -618,9 +619,8 @@ export const ProofCanvas: React.FC<ProofCanvasProps> = ({
         )}
 
         {/* Responsive Proof Workspace Surface: Mobile Topological Stack (< 768px) vs Desktop XYFlow Graph (>= 768px) */}
-        <div
+        <ScrollableRegion
           ref={handleRef}
-          tabIndex={0}
           role="region"
           aria-label="Proof workspace canvas"
           onPointerMove={handleCanvasPointerMove}
@@ -694,7 +694,7 @@ export const ProofCanvas: React.FC<ProofCanvasProps> = ({
                 })()}
             </svg>
           )}
-        </div>
+        </ScrollableRegion>
 
         {/* Floating Rule Palette Dock */}
         <div className="p-3 bg-slate-950/90 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">

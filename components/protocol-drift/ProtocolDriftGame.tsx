@@ -23,6 +23,7 @@ import { useWorkbenchKeys } from "./useWorkbenchKeys";
 import { useCabinetTouch } from "@/components/arcade/mobile/CabinetTouchContext";
 import { PROTOCOL_DRIFT_AUTO_PAUSE_EVENT } from "./auto-pause";
 import { ChipPickContext, useChipPick } from "./chip-pick";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 
 /** Container width from which the toolbox shows chip names (1024 viewport). */
 const TOOLBOX_OPEN_PX = 820;
@@ -160,8 +161,9 @@ export function ProtocolDriftGame() {
 
   return (
     <ChipPickContext.Provider value={chipPick}>
-      <div
+      <KeyboardRegion
         ref={root}
+        role={undefined}
         tabIndex={0}
         data-keyboard-boundary="true"
         data-game="protocol-drift"
@@ -275,7 +277,7 @@ export function ProtocolDriftGame() {
         {waveSummary && fsm === "WAVE_REVIEW" && !memoOpen ? (
           <WaveReviewModal summary={waveSummary} />
         ) : null}
-      </div>
+      </KeyboardRegion>
     </ChipPickContext.Provider>
   );
 }

@@ -18,6 +18,7 @@ import { isStepComplete, practiceTarget } from "@/lib/arcade";
 import { clamp } from "@/lib/game-utils";
 import type { TutorialRun } from "./useTutorialRun";
 import { TooltipButton } from "@/components/ui/Tooltip";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 
 /** Props for {@link TutorialOverlay}. */
 export interface TutorialOverlayProps {
@@ -430,9 +431,10 @@ export function TutorialOverlay({
           style={placement.ring}
         />
       )}
-      <div
+      <KeyboardRegion
         ref={cardRef}
         role="region"
+        tabIndex={undefined}
         aria-labelledby={titleId}
         data-testid="tutorial-card"
         data-tutorial-step={step.id}
@@ -556,7 +558,7 @@ export function TutorialOverlay({
                   : ""
               }`}
         </span>
-      </div>
+      </KeyboardRegion>
     </>
   );
 }

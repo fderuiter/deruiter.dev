@@ -2,6 +2,10 @@
 
 import React, { useEffect, useRef } from "react";
 import { IntentLink } from "@/components/ui/IntentLink";
+import { DialogScrim } from "@/components/ui/DialogScrim";
+import { InteractiveCanvas } from "@/components/ui/InteractiveCanvas";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 import { clamp } from "@/lib/game-utils";
 import { getMatchMediaMatches } from "@/hooks/useMediaQuery";
 import {
@@ -790,9 +794,9 @@ export const ClinicalTrialChaos: React.FC = () => {
 
           {/* Presets */}
           <div>
-            <label className="block text-[11px] font-medium text-zinc-400 mb-1.5">
+            <p className="block text-[11px] font-medium text-zinc-400 mb-1.5">
               Scenario Presets:
-            </label>
+            </p>
             <div className="grid grid-cols-2 gap-1.5">
               {(Object.keys(STRESS_PRESETS) as StressPresetId[]).map((key) => {
                 const preset = STRESS_PRESETS[key];
@@ -1059,11 +1063,11 @@ export const ClinicalTrialChaos: React.FC = () => {
     (playState === "playing" || !!bimoReport || isStressDrawerOpen);
 
   return (
-    <div
+    <KeyboardRegion
       ref={containerRef}
+      tabIndex={0}
       data-keyboard-boundary="true"
       data-escape-docks={escapeHandledHere ? "true" : undefined}
-      tabIndex={0}
       onKeyDown={handleKeyDown}
       className={`@container relative w-full font-mono focus:outline-none transition-all ${
         touchCabinet ? "cc-touch " : ""
@@ -1403,7 +1407,7 @@ export const ClinicalTrialChaos: React.FC = () => {
                 ref={fxStageRef}
                 className="relative isolate overflow-hidden rounded-xl border border-white/[0.08] bg-[#0d0e11]"
               >
-                <canvas
+                <InteractiveCanvas
                   ref={canvasRef}
                   width={760}
                   height={260}
@@ -1417,9 +1421,7 @@ export const ClinicalTrialChaos: React.FC = () => {
                   onTouchCancel={handleCanvasTouchCancel}
                   onClick={handleCanvasClick}
                   style={{ touchAction: "none" }}
-                  role="application"
                   aria-label="Clinical Trial Chaos floor. Tap a folder to select it or a chute to route the active folder. Left and right arrows change the selected subject, Enter takes the next step, and Tab moves to the game's other controls."
-                  tabIndex={0}
                   className="block w-full aspect-[13/5] cursor-pointer touch-none focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 md:aspect-[760/260]"
                 />
 
@@ -3119,9 +3121,9 @@ export const ClinicalTrialChaos: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-2">
+                <p className="block text-[10px] font-bold uppercase text-zinc-400 mb-2">
                   Select Compliant CDISC Standard Value / CT Code
-                </label>
+                </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {getObservationChoices(validatingObs.obs).map(
                     (opt, optIdx, options) => {
@@ -3580,10 +3582,8 @@ export const ClinicalTrialChaos: React.FC = () => {
                   <span className="text-[10px] font-bold text-zinc-400 uppercase block mb-1.5">
                     Inspection Findings ({bimoReport.findings.length})
                   </span>
-                  <div
+                  <ScrollableRegion
                     className="space-y-2 max-h-36 overflow-y-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
-                    tabIndex={0}
-                    role="region"
                     aria-label="Inspection findings"
                   >
                     {bimoReport.findings.map((f) => (
@@ -3617,7 +3617,7 @@ export const ClinicalTrialChaos: React.FC = () => {
                         </div>
                       </div>
                     ))}
-                  </div>
+                  </ScrollableRegion>
                 </div>
               )}
             </div>
@@ -3686,14 +3686,11 @@ export const ClinicalTrialChaos: React.FC = () => {
       {/* On the touch cabinet the same panel is a sheet: a bottom sheet held
           upright, a side sheet beside the floor held sideways (#2105). */}
       {isStressDrawerOpen && touchCabinet && (
-        <div
+        <DialogScrim
           data-cc-modal="true"
           data-testid="cc-stress-sheet-backdrop"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) {
-              setIsStressDrawerOpen(false);
-            }
-          }}
+          onDismiss={() => setIsStressDrawerOpen(false)}
+          dismissLabel="Close stress control panel"
           className="cc-sheet-backdrop"
         >
           <div
@@ -3706,8 +3703,8 @@ export const ClinicalTrialChaos: React.FC = () => {
           >
             {stressDrawerBody}
           </div>
-        </div>
+        </DialogScrim>
       )}
-    </div>
+    </KeyboardRegion>
   );
 };

@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import type { MermaidConfig } from "mermaid";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 interface MermaidDiagramProps {
   source: string;
@@ -155,19 +156,18 @@ export function MermaidDiagram({ source }: MermaidDiagramProps) {
       <figcaption className="mb-2 font-mono text-xs uppercase tracking-[0.16em] text-muted">
         Architecture diagram
       </figcaption>
-      <div
+      <ScrollableRegion
         aria-busy={renderState === "loading"}
         aria-describedby={descriptionId}
         aria-label="Architecture diagram"
         className="overflow-x-auto rounded-xl border border-zinc-800 bg-[#13151a] p-3 sm:p-5"
         role="img"
-        tabIndex={0}
       >
         <span className="sr-only" id={descriptionId}>
           Mermaid source alternative: {source}
         </span>
         <div aria-hidden="true" className="min-w-max" ref={hostRef} />
-      </div>
+      </ScrollableRegion>
     </figure>
   );
 }

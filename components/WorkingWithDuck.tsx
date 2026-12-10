@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { IntentLink } from "@/components/ui/IntentLink";
+import { InteractiveCanvas } from "@/components/ui/InteractiveCanvas";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import { clamp, gameFont } from "@/lib/game-utils";
 import Image from "next/image";
 import { useAudio } from "@/components/providers/AudioProvider";
@@ -2624,7 +2626,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
   );
 
   return (
-    <div
+    <KeyboardRegion
       ref={containerRef}
       tabIndex={0}
       data-keyboard-boundary="true"
@@ -2757,7 +2759,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
           onToggle={toggleFullscreen}
           variant="floating"
         />
-        <canvas
+        <InteractiveCanvas
           ref={canvasRef}
           width={CANVAS_WIDTH}
           height={CANVAS_HEIGHT}
@@ -2773,9 +2775,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
           onTouchEnd={handleTouchEnd}
           onTouchCancel={handleTouchCancel}
           style={{ touchAction: "none" }}
-          role="application"
           aria-label="Workspace Pet Companion Simulator. Focus this container to operate simulator. Press Tab to select items, Arrow keys to drag the duck around the canvas to guide actions like potty and bath, and Q, W, E, R to issue training commands."
-          tabIndex={0}
           className={
             cabinetTouch
               ? "block cursor-crosshair touch-none mx-auto max-w-full max-h-full focus:outline-none focus:ring-2 focus:ring-amber-300/60"
@@ -3701,9 +3701,10 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
         )}
 
         {cabinetTouch && (
-          <div
+          <KeyboardRegion
             data-testid="duck-cabinet-actions"
             role="group"
+            tabIndex={undefined}
             aria-label="Duck actions"
             // A tap must not leave focus on a button: the game's keys ignore
             // a focused button, so a keyboard case would go quiet (#2039).
@@ -3860,7 +3861,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
               onOpenChange={handleManualOpenChange}
               isHotkeyOwner={false}
             />
-          </div>
+          </KeyboardRegion>
         )}
       </div>
 
@@ -4351,6 +4352,6 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
           </div>
         </fieldset>
       </div>
-    </div>
+    </KeyboardRegion>
   );
 };

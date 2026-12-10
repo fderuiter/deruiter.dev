@@ -371,10 +371,14 @@ export const LogicRulesTab: React.FC<LogicRulesTabProps> = ({
                 {isEditing && (
                   <div className="pt-3 border-t studio-border-default space-y-3">
                     <div>
-                      <label className="block text-[10px] font-mono studio-fg-muted mb-1">
+                      <label
+                        htmlFor={`logic-rule-name-${rule.id}`}
+                        className="block text-[10px] font-mono studio-fg-muted mb-1"
+                      >
                         Rule Name
                       </label>
                       <input
+                        id={`logic-rule-name-${rule.id}`}
                         type="text"
                         value={rule.name}
                         onChange={(e) =>
@@ -386,10 +390,14 @@ export const LogicRulesTab: React.FC<LogicRulesTabProps> = ({
 
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="block text-[10px] font-mono studio-fg-muted mb-1">
+                        <label
+                          htmlFor={`logic-rule-action-${rule.id}`}
+                          className="block text-[10px] font-mono studio-fg-muted mb-1"
+                        >
                           Action Type
                         </label>
                         <select
+                          id={`logic-rule-action-${rule.id}`}
                           value={rule.actionType}
                           onChange={(e) =>
                             handleUpdateRule(rule.id, {
@@ -414,10 +422,14 @@ export const LogicRulesTab: React.FC<LogicRulesTabProps> = ({
                       </div>
 
                       <div>
-                        <label className="block text-[10px] font-mono studio-fg-muted mb-1">
+                        <label
+                          htmlFor={`logic-rule-target-${rule.id}`}
+                          className="block text-[10px] font-mono studio-fg-muted mb-1"
+                        >
                           Target Field
                         </label>
                         <select
+                          id={`logic-rule-target-${rule.id}`}
                           value={rule.targetFieldId}
                           onChange={(e) =>
                             handleUpdateRule(rule.id, {
@@ -484,10 +496,14 @@ export const LogicRulesTab: React.FC<LogicRulesTabProps> = ({
                       <div className="space-y-2 pt-1 border-t studio-border-default">
                         <div className="grid grid-cols-2 gap-2">
                           <div>
-                            <label className="block text-[10px] font-mono studio-fg-muted mb-1">
+                            <label
+                              htmlFor={`logic-rule-severity-${rule.id}`}
+                              className="block text-[10px] font-mono studio-fg-muted mb-1"
+                            >
                               Query Severity
                             </label>
                             <select
+                              id={`logic-rule-severity-${rule.id}`}
                               value={rule.querySeverity || "warning"}
                               onChange={(e) =>
                                 handleUpdateRule(rule.id, {
@@ -509,10 +525,14 @@ export const LogicRulesTab: React.FC<LogicRulesTabProps> = ({
                         </div>
 
                         <div>
-                          <label className="block text-[10px] font-mono studio-fg-muted mb-1">
+                          <label
+                            htmlFor={`logic-rule-query-text-${rule.id}`}
+                            className="block text-[10px] font-mono studio-fg-muted mb-1"
+                          >
                             Query Text (Discrepancy message shown to site)
                           </label>
                           <textarea
+                            id={`logic-rule-query-text-${rule.id}`}
                             rows={2}
                             value={rule.queryMessage || ""}
                             onChange={(e) =>

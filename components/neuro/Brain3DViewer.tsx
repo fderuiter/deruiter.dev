@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { clamp } from "@/lib/game-utils";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import type * as THREE from "three";
 import {
   AnatomicalParcel,
@@ -932,7 +933,7 @@ export const Brain3DViewer: React.FC<Brain3DViewerProps> = ({
       )}
 
       {/* 3D Canvas Container */}
-      <div
+      <KeyboardRegion
         ref={containerRef}
         role="img"
         tabIndex={0}

@@ -23,6 +23,7 @@ import {
   StudioMode,
 } from "@/lib/crf/types";
 import { createDefaultRepeatingColumns } from "@/lib/crf";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import { FieldRenderer } from "./FieldRenderer";
 import { ViewportSwitcher } from "./ViewportSwitcher";
 import { generateId } from "@/lib/utils";
@@ -371,8 +372,16 @@ export const FormCanvas: React.FC<FormCanvasProps> = ({
     mobile: "w-full max-w-sm",
   }[viewport];
 
+  const sectionTitleInputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (editingSectionId) {
+      sectionTitleInputRef.current?.focus();
+    }
+  }, [editingSectionId]);
+
   return (
-    <div
+    <KeyboardRegion
+      role={undefined}
       onClick={() => onSelectField(null)}
       data-studio-canvas="true"
       tabIndex={-1}
@@ -450,13 +459,23 @@ export const FormCanvas: React.FC<FormCanvasProps> = ({
           {/* Form Header Card */}
           <div className="p-4 sm:p-5 rounded-2xl studio-surface-card crf-paper-sheet border studio-border-default shadow-lg relative group">
             {isEditingTitle ? (
-              <div className="space-y-3" onClick={(e) => e.stopPropagation()}>
+              <KeyboardRegion
+                role="group"
+                tabIndex={undefined}
+                aria-label="Edit form metadata"
+                className="space-y-3"
+                onClick={(e) => e.stopPropagation()}
+              >
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                   <div className="sm:col-span-3">
-                    <label className="block text-[11px] font-mono studio-fg-muted mb-1">
+                    <label
+                      htmlFor={`form-title-${form.id}`}
+                      className="block text-[11px] font-mono studio-fg-muted mb-1"
+                    >
                       Form Display Name
                     </label>
                     <input
+                      id={`form-title-${form.id}`}
                       type="text"
                       value={titleInput}
                       onChange={(e) => setTitleInput(e.target.value)}
@@ -464,10 +483,14 @@ export const FormCanvas: React.FC<FormCanvasProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-mono studio-fg-muted mb-1">
+                    <label
+                      htmlFor={`form-domain-${form.id}`}
+                      className="block text-[11px] font-mono studio-fg-muted mb-1"
+                    >
                       CDASH Domain
                     </label>
                     <input
+                      id={`form-domain-${form.id}`}
                       type="text"
                       value={domainInput}
                       onChange={(e) => setDomainInput(e.target.value)}
@@ -477,10 +500,14 @@ export const FormCanvas: React.FC<FormCanvasProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-mono studio-fg-muted mb-1">
+                  <label
+                    htmlFor={`form-desc-${form.id}`}
+                    className="block text-[11px] font-mono studio-fg-muted mb-1"
+                  >
                     Form Description &amp; Scope
                   </label>
                   <textarea
+                    id={`form-desc-${form.id}`}
                     rows={2}
                     value={descInput}
                     onChange={(e) => setDescInput(e.target.value)}
@@ -503,7 +530,7 @@ export const FormCanvas: React.FC<FormCanvasProps> = ({
                     <span>Save Form Details</span>
                   </button>
                 </div>
-              </div>
+              </KeyboardRegion>
             ) : (
               <div className="flex items-start justify-between gap-3">
                 <div className="space-y-1 min-w-0">
@@ -593,18 +620,24 @@ export const FormCanvas: React.FC<FormCanvasProps> = ({
                 {/* Section Header */}
                 <div className="flex items-center justify-between border-b studio-border-subtle pb-3">
                   {isEditingSec ? (
-                    <div
+                    <KeyboardRegion
+                      role="group"
+                      tabIndex={undefined}
+                      aria-label="Edit section title"
                       className="flex items-center gap-2 flex-1 max-w-md"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <input
+                        ref={sectionTitleInputRef}
                         type="text"
+                        aria-label="Section title"
                         value={sectionTitleInput}
                         onChange={(e) => setSectionTitleInput(e.target.value)}
                         className="w-full px-2.5 py-1 studio-surface-subtle border studio-border-strong rounded-md text-xs studio-fg-primary studio-focus-input focus:outline-none"
-                        autoFocus
                       />
                       <button
+                        type="button"
+                        aria-label="Save section title"
                         onClick={() => {
                           onUpdateSectionTitle(section.id, sectionTitleInput);
                           setEditingSectionId(null);
@@ -613,7 +646,7 @@ export const FormCanvas: React.FC<FormCanvasProps> = ({
                       >
                         <IconCheck className="w-3.5 h-3.5" />
                       </button>
-                    </div>
+                    </KeyboardRegion>
                   ) : (
                     <div className="flex items-center gap-2 min-w-0">
                       <span className="text-xs font-mono font-bold studio-fg-muted">
@@ -634,7 +667,7 @@ export const FormCanvas: React.FC<FormCanvasProps> = ({
                           setEditingSectionId(section.id);
                           setSectionTitleInput(section.title);
                         }}
-                        className="p-1 studio-fg-muted studio-hover-fg-secondary transition-colors pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                        className="inline-flex items-center justify-center min-h-6 min-w-6 p-1 studio-fg-muted studio-hover-fg-secondary transition-colors pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                         tooltip="Rename Section"
                         aria-label="Rename Section"
                       >
@@ -651,7 +684,7 @@ export const FormCanvas: React.FC<FormCanvasProps> = ({
                         handleMoveSection(sIdx, "up");
                       }}
                       disabled={sIdx === 0}
-                      className="p-1 rounded studio-hover-surface studio-fg-muted studio-hover-fg-primary disabled:opacity-25 pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                      className="inline-flex items-center justify-center min-h-6 min-w-6 p-1 rounded studio-hover-surface studio-fg-muted studio-hover-fg-primary disabled:opacity-25 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                       tooltip="Move Section Up"
                       aria-label="Move Section Up"
                     >
@@ -663,7 +696,7 @@ export const FormCanvas: React.FC<FormCanvasProps> = ({
                         handleMoveSection(sIdx, "down");
                       }}
                       disabled={sIdx === form.sections.length - 1}
-                      className="p-1 rounded studio-hover-surface studio-fg-muted studio-hover-fg-primary disabled:opacity-25 pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                      className="inline-flex items-center justify-center min-h-6 min-w-6 p-1 rounded studio-hover-surface studio-fg-muted studio-hover-fg-primary disabled:opacity-25 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                       tooltip="Move Section Down"
                       aria-label="Move Section Down"
                     >
@@ -838,6 +871,6 @@ export const FormCanvas: React.FC<FormCanvasProps> = ({
         <IconSparkles className="w-4 h-4" />
         <span>+ Widget</span>
       </TooltipButton>
-    </div>
+    </KeyboardRegion>
   );
 };

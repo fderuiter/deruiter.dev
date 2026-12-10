@@ -11,6 +11,7 @@ import {
   IconHierarchy,
 } from "@tabler/icons-react";
 import { AstStepDebugger } from "@/components/crf/Debugger/AstStepDebugger";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 
 interface RuleGraphStudioProps {
   study: StudyProtocol;
@@ -180,8 +181,19 @@ export const RuleGraphStudio: React.FC<RuleGraphStudioProps> = ({ study }) => {
               );
 
               return (
-                <div
+                <KeyboardRegion
                   key={rule.id}
+                  role="group"
+                  aria-label={`Rule ${rule.name}`}
+                  onKeyDown={(e) => {
+                    if (
+                      e.target === e.currentTarget &&
+                      (e.key === "Enter" || e.key === " ")
+                    ) {
+                      e.preventDefault();
+                      setSelectedRuleId(rule.id);
+                    }
+                  }}
                   onClick={() => setSelectedRuleId(rule.id)}
                   className={`p-4 rounded-xl border transition-all cursor-pointer ${
                     isSelected
@@ -267,14 +279,17 @@ export const RuleGraphStudio: React.FC<RuleGraphStudioProps> = ({ study }) => {
                   )}
 
                   {isSelected && (
-                    <div
+                    <KeyboardRegion
+                      role="group"
+                      tabIndex={undefined}
+                      aria-label="Rule AST step debugger"
                       className="mt-4 pt-4 border-t studio-border-default"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <AstStepDebugger rule={rule} fields={allFields} />
-                    </div>
+                    </KeyboardRegion>
                   )}
-                </div>
+                </KeyboardRegion>
               );
             })}
           </div>
@@ -297,9 +312,9 @@ export const RuleGraphStudio: React.FC<RuleGraphStudioProps> = ({ study }) => {
 
         {/* Clinical Formula Presets */}
         <div className="space-y-2">
-          <label className="block text-[11px] font-mono studio-fg-muted">
+          <p className="block text-[11px] font-mono studio-fg-muted">
             Standard Clinical Calculation Presets:
-          </label>
+          </p>
           <div className="flex flex-wrap items-center gap-1.5 text-xs font-mono">
             <button
               onClick={() =>
@@ -369,11 +384,15 @@ export const RuleGraphStudio: React.FC<RuleGraphStudioProps> = ({ study }) => {
         {/* Formula Input & Result Display */}
         <div className="space-y-3">
           <div>
-            <label className="block text-[11px] font-mono studio-fg-muted mb-1">
+            <label
+              htmlFor="rule-graph-formula-expression"
+              className="block text-[11px] font-mono studio-fg-muted mb-1"
+            >
               Arithmetic / Function Expression
             </label>
             <div className="flex gap-2">
               <input
+                id="rule-graph-formula-expression"
                 type="text"
                 value={testFormula}
                 onChange={(e) => setTestFormula(e.target.value)}

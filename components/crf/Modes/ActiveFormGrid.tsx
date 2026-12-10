@@ -13,6 +13,8 @@ import {
   validateCdashVariableName,
 } from "@/lib/crf";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 import {
   IconLayoutGrid,
   IconPlus,
@@ -866,12 +868,21 @@ export const ActiveFormGrid: React.FC<ActiveFormGridProps> = ({
   const invalidCount = pendingBatchUpdates.filter((u) => !u.isValid).length;
   const validCount = pendingBatchUpdates.filter((u) => u.isValid).length;
 
+  const editingControlRef = useRef<HTMLInputElement | HTMLSelectElement | null>(
+    null
+  );
+  useEffect(() => {
+    if (editingCell) {
+      editingControlRef.current?.focus();
+    }
+  }, [editingCell]);
+
   return (
-    <div
+    <KeyboardRegion
       ref={gridRef}
+      tabIndex={0}
       onKeyDown={handleKeyDown}
       onPaste={handlePaste}
-      tabIndex={0}
       aria-label="Active Form Grid"
       className="flex-1 flex flex-col h-full studio-surface-canvas crf-canvas-area overflow-hidden p-3 sm:p-6 transition-all relative focus:outline-none"
     >
@@ -931,9 +942,7 @@ export const ActiveFormGrid: React.FC<ActiveFormGridProps> = ({
       </div>
 
       {/* Spreadsheet Table Container */}
-      <div
-        tabIndex={0}
-        role="region"
+      <ScrollableRegion
         aria-label="Form fields spreadsheet"
         className="flex-1 overflow-auto rounded-xl border studio-border-default studio-surface-subtle shadow-inner"
       >
@@ -999,7 +1008,10 @@ export const ActiveFormGrid: React.FC<ActiveFormGridProps> = ({
                         {isCellEditing ? (
                           col.type === "select" && col.options ? (
                             <select
-                              autoFocus
+                              ref={(el) => {
+                                editingControlRef.current = el;
+                              }}
+                              aria-label={col.label}
                               value={editingCell.value}
                               onChange={(e) =>
                                 setEditingCell({
@@ -1020,7 +1032,10 @@ export const ActiveFormGrid: React.FC<ActiveFormGridProps> = ({
                             </select>
                           ) : col.type === "boolean" ? (
                             <select
-                              autoFocus
+                              ref={(el) => {
+                                editingControlRef.current = el;
+                              }}
+                              aria-label={col.label}
                               value={editingCell.value}
                               onChange={(e) =>
                                 setEditingCell({
@@ -1038,7 +1053,10 @@ export const ActiveFormGrid: React.FC<ActiveFormGridProps> = ({
                             </select>
                           ) : (
                             <input
-                              autoFocus
+                              ref={(el) => {
+                                editingControlRef.current = el;
+                              }}
+                              aria-label={col.label}
                               type={col.type === "number" ? "number" : "text"}
                               value={editingCell.value}
                               onChange={(e) =>
@@ -1101,7 +1119,7 @@ export const ActiveFormGrid: React.FC<ActiveFormGridProps> = ({
             })}
           </tbody>
         </table>
-      </div>
+      </ScrollableRegion>
 
       {/* Batch Paste Preview Modal */}
       {pasteModalOpen && (
@@ -1139,10 +1157,14 @@ export const ActiveFormGrid: React.FC<ActiveFormGridProps> = ({
             <div className="p-4 flex-1 overflow-y-auto space-y-4">
               {/* Paste Raw Textarea Input */}
               <div>
-                <label className="block text-xs font-mono studio-fg-muted mb-1">
+                <label
+                  htmlFor="active-form-grid-raw-paste"
+                  className="block text-xs font-mono studio-fg-muted mb-1"
+                >
                   Raw Clipboard Data (Tab or Comma Separated):
                 </label>
                 <textarea
+                  id="active-form-grid-raw-paste"
                   value={rawPasteText}
                   onChange={(e) => {
                     setRawPasteText(e.target.value);
@@ -1284,6 +1306,6 @@ export const ActiveFormGrid: React.FC<ActiveFormGridProps> = ({
           </div>
         </div>
       )}
-    </div>
+    </KeyboardRegion>
   );
 };

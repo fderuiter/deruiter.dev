@@ -10,6 +10,7 @@ import {
 } from "@/lib/clinical-study-context";
 import { loadRecordedSdtmSuggestions } from "@/lib/study-data";
 import { EYEBROW, FOCUS, HEADING, PANEL, TABLE_SCROLL } from "./ui";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 const getServerSnapshot = (): ClinicalStudyId => DEMO_STUDY_ID;
 
@@ -78,10 +79,9 @@ export function RecordedSuggestionsSection() {
             </span>
           </div>
 
-          <div
+          <ScrollableRegion
             role="region"
             aria-label={`${suggestionSet.studyId} raw column suggestions table`}
-            tabIndex={0}
             className={`${TABLE_SCROLL} max-h-[32rem] ${FOCUS}`}
           >
             <table className="w-full border-collapse text-left text-sm">
@@ -154,7 +154,7 @@ export function RecordedSuggestionsSection() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollableRegion>
 
           <footer
             data-testid="recorded-suggestions-footer"

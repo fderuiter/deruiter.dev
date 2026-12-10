@@ -17,13 +17,7 @@ import {
 // Mock framer-motion to prevent transition freezes and warnings in jsdom environment
 vi.mock("framer-motion", async (importOriginal) => {
   const actual = await importOriginal<typeof import("framer-motion")>();
-  const Component = ({
-    children,
-    className,
-    style,
-    onClick,
-    ...props
-  }: any) => {
+  const Component = ({ children, className, style, ...props }: any) => {
     const {
       initial: _initial,
       animate: _animate,
@@ -32,7 +26,7 @@ vi.mock("framer-motion", async (importOriginal) => {
       ...rest
     } = props;
     return (
-      <div className={className} style={style} onClick={onClick} {...rest}>
+      <div className={className} style={style} {...rest}>
         {children}
       </div>
     );

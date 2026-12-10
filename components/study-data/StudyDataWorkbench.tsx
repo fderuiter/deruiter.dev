@@ -800,7 +800,7 @@ export function StudyDataWorkbench({
     document.getElementById(`study-data-tab-${target.tab}`)?.focus();
   };
 
-  const onTabKey = (event: KeyboardEvent<HTMLDivElement>) => {
+  const onTabKey = (event: KeyboardEvent<HTMLElement>) => {
     const index = TABS.findIndex((item) => item.id === tab);
     let next = index;
     if (event.key === "ArrowRight") next = (index + 1) % TABS.length;
@@ -1188,7 +1188,6 @@ export function StudyDataWorkbench({
         <div
           role="tablist"
           aria-label="Run viewers"
-          onKeyDown={onTabKey}
           className="mt-6 flex min-w-0 flex-wrap gap-1 border-b border-white/[0.08]"
         >
           {TABS.map((item) => (
@@ -1201,6 +1200,7 @@ export function StudyDataWorkbench({
               aria-controls="study-data-panel"
               tabIndex={tab === item.id ? 0 : -1}
               onClick={() => setTab(item.id)}
+              onKeyDown={onTabKey}
               className={`-mb-px min-h-12 border-b-2 px-3 text-sm transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-amber-400 ${tab === item.id ? "border-amber-400 text-white" : "border-transparent text-slate-300 hover:text-white"}`}
             >
               {item.label}

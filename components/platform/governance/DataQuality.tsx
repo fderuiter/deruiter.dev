@@ -20,6 +20,7 @@ import {
   percent,
 } from "./labels";
 import { RuleGroupReveal } from "./RuleGroupReveal";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 /** How one defect moves the rules it trips: failing rows before and after. */
 export interface DqScenarioEffect {
@@ -91,7 +92,7 @@ function ScoreTable({
   name: (score: DqScore) => ReactNode;
 }) {
   return (
-    <div className={REGION} tabIndex={0} role="region" aria-label={label}>
+    <ScrollableRegion className={REGION} role="region" aria-label={label}>
       <table className="w-full border-collapse text-left text-xs">
         <caption className="sr-only">{label}</caption>
         <thead className="bg-[#13151a]">
@@ -134,7 +135,7 @@ function ScoreTable({
           ))}
         </tbody>
       </table>
-    </div>
+    </ScrollableRegion>
   );
 }
 
@@ -276,9 +277,8 @@ export function DataQuality({
           defects that were in the data that week, so a regression and its fix
           both show.
         </p>
-        <div
+        <ScrollableRegion
           className={REGION}
-          tabIndex={0}
           role="region"
           aria-label="Weekly data quality scorecard"
         >
@@ -362,7 +362,7 @@ export function DataQuality({
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollableRegion>
       </div>
 
       <div>
@@ -438,9 +438,8 @@ export function DataQuality({
               <p className="mt-2 text-sm leading-relaxed text-slate-300">
                 {scenario.story}
               </p>
-              <div
+              <ScrollableRegion
                 className={REGION}
-                tabIndex={0}
                 role="region"
                 aria-label={`Rules ${scenario.name} trips`}
               >
@@ -491,7 +490,7 @@ export function DataQuality({
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </ScrollableRegion>
             </li>
           ))}
         </ul>
@@ -549,9 +548,8 @@ function RuleGroup({
       <summary className="flex min-h-12 cursor-pointer items-center px-4 text-sm text-slate-100 marker:text-slate-500">
         {dimension.label}: {rules.length} rules, {dimension.passing} passing
       </summary>
-      <div
+      <ScrollableRegion
         className="overflow-x-auto border-t border-white/[0.08] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
-        tabIndex={0}
         role="region"
         aria-label={`${dimension.label} rules`}
       >
@@ -647,7 +645,7 @@ function RuleGroup({
             })}
           </tbody>
         </table>
-      </div>
+      </ScrollableRegion>
     </details>
   );
 }

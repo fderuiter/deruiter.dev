@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Portrait } from "@/components/study-director/Portrait";
 import { useCabinetTouch } from "@/components/arcade/mobile/CabinetTouchContext";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import type { TeamRole } from "@/lib/study-director";
 import type { DialogueLine } from "@/lib/study-director-world";
 import { DialogueLines } from "./TeamPieces";
@@ -140,7 +141,7 @@ export const DialogueBox: React.FC<{
   const touch = useCabinetTouch();
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-50 flex justify-center p-3 sm:p-4">
-      <div
+      <KeyboardRegion
         ref={trapRef}
         role="dialog"
         // A tap on its text focuses the box, so Escape stays with it (#2076).
@@ -181,7 +182,7 @@ export const DialogueBox: React.FC<{
           </p>
         ) : null}
         {children}
-      </div>
+      </KeyboardRegion>
     </div>
   );
 };

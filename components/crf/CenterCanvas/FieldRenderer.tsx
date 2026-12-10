@@ -19,6 +19,7 @@ import {
 import { CRFField, CodelistDefinition } from "@/lib/crf/types";
 
 import { TooltipButton } from "@/components/ui/Tooltip";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 interface FieldRendererProps {
   field: CRFField;
   isSelected: boolean;
@@ -110,7 +111,7 @@ export const FieldRenderer: React.FC<FieldRendererProps> = ({
   };
 
   return (
-    <div
+    <KeyboardRegion
       data-field-id={field.id}
       role="group"
       tabIndex={0}
@@ -362,8 +363,11 @@ export const FieldRenderer: React.FC<FieldRendererProps> = ({
 
             {isMobileMenuOpen && (
               <>
-                <div
-                  className="fixed inset-0 z-30"
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  aria-label="Close field actions menu"
+                  className="fixed inset-0 z-30 cursor-default bg-transparent border-0 p-0"
                   onClick={(e) => {
                     e.stopPropagation();
                     setIsMobileMenuOpen(false);
@@ -414,15 +418,22 @@ export const FieldRenderer: React.FC<FieldRendererProps> = ({
 
       {/* Field Label & Inline Edit Mode */}
       {isInlineEditing ? (
-        <div
+        <KeyboardRegion
+          role="group"
+          tabIndex={undefined}
+          aria-label="Inline field editor"
           className="mb-2 space-y-1.5 p-2 studio-surface-card border studio-border-cyan rounded-xl"
           onClick={(e) => e.stopPropagation()}
         >
           <div>
-            <label className="block text-[9px] font-mono studio-fg-muted">
+            <label
+              htmlFor={`field-label-${field.id}`}
+              className="block text-[9px] font-mono studio-fg-muted"
+            >
               Prompt / Label
             </label>
             <input
+              id={`field-label-${field.id}`}
               type="text"
               value={labelInput}
               onChange={(e) => setLabelInput(e.target.value)}
@@ -430,10 +441,14 @@ export const FieldRenderer: React.FC<FieldRendererProps> = ({
             />
           </div>
           <div>
-            <label className="block text-[9px] font-mono studio-fg-muted">
+            <label
+              htmlFor={`field-var-${field.id}`}
+              className="block text-[9px] font-mono studio-fg-muted"
+            >
               SDTM Variable (Max 8 chars)
             </label>
             <input
+              id={`field-var-${field.id}`}
               type="text"
               maxLength={8}
               value={varInput}
@@ -455,7 +470,7 @@ export const FieldRenderer: React.FC<FieldRendererProps> = ({
               Save
             </button>
           </div>
-        </div>
+        </KeyboardRegion>
       ) : (
         <div className="mb-2">
           <label
@@ -755,6 +770,6 @@ export const FieldRenderer: React.FC<FieldRendererProps> = ({
           </span>
         </div>
       )}
-    </div>
+    </KeyboardRegion>
   );
 };

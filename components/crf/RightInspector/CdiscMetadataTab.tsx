@@ -82,10 +82,14 @@ export const CdiscMetadataTab: React.FC<CdiscMetadataTabProps> = ({
       {/* SDTM Domain & Variable */}
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label className="block text-[11px] font-mono studio-fg-muted mb-1">
+          <label
+            htmlFor="cdisc-target-domain"
+            className="block text-[11px] font-mono studio-fg-muted mb-1"
+          >
             SDTM Target Domain
           </label>
           <input
+            id="cdisc-target-domain"
             type="text"
             value={cdashMeta.domain}
             onChange={(e) =>
@@ -96,10 +100,14 @@ export const CdiscMetadataTab: React.FC<CdiscMetadataTabProps> = ({
         </div>
 
         <div>
-          <label className="block text-[11px] font-mono studio-fg-muted mb-1">
+          <label
+            htmlFor="cdisc-sdtm-variable"
+            className="block text-[11px] font-mono studio-fg-muted mb-1"
+          >
             SDTM Variable
           </label>
           <input
+            id="cdisc-sdtm-variable"
             type="text"
             value={cdashMeta.sdtmVariable}
             onChange={(e) =>
@@ -113,10 +121,14 @@ export const CdiscMetadataTab: React.FC<CdiscMetadataTabProps> = ({
       {/* CDASH Core Level & NCI Concept */}
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label className="block text-[11px] font-mono studio-fg-muted mb-1">
+          <label
+            htmlFor="cdisc-core-requirement"
+            className="block text-[11px] font-mono studio-fg-muted mb-1"
+          >
             CDASH Core Requirement
           </label>
           <select
+            id="cdisc-core-requirement"
             value={cdashMeta.core}
             onChange={(e) =>
               handleUpdateCdash({
@@ -132,10 +144,14 @@ export const CdiscMetadataTab: React.FC<CdiscMetadataTabProps> = ({
         </div>
 
         <div>
-          <label className="block text-[11px] font-mono studio-fg-muted mb-1">
+          <label
+            htmlFor="cdisc-nci-concept-id"
+            className="block text-[11px] font-mono studio-fg-muted mb-1"
+          >
             NCI Concept ID
           </label>
           <input
+            id="cdisc-nci-concept-id"
             type="text"
             value={cdashMeta.nciConceptId || ""}
             onChange={(e) =>

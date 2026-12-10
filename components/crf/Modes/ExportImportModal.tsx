@@ -55,6 +55,7 @@ import {
 import { ImportDropzone } from "../ImportDropzone";
 import { NoPhiNotice } from "../NoPhiNotice";
 import { EdcImportReviewModal } from "./EdcImportReviewModal";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 interface ExportImportModalProps {
   study: StudyProtocol;
@@ -1276,15 +1277,15 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
           </div>
         </div>
 
-        <pre
+        <ScrollableRegion
+          as="pre"
           data-testid="clinical-csv-preview"
           role="region"
           aria-label="Clinical data CSV preview"
-          tabIndex={0}
           className="p-3 rounded-xl studio-surface-card border studio-border-default font-mono text-[11px] studio-fg-secondary overflow-x-auto max-h-44 whitespace-pre focus:outline-none focus-visible:ring-2 studio-focus-ring"
         >
           {clinicalCsvPreview}
-        </pre>
+        </ScrollableRegion>
 
         {clinicalCsvStatus && (
           <div

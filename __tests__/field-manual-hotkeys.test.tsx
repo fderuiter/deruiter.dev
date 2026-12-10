@@ -10,6 +10,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import React, { act, StrictMode, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { FieldManualButton } from "@/components/FieldManualButton";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 
 vi.mock("@/components/providers/AudioProvider", () => ({
   useAudio: () => ({
@@ -299,7 +300,8 @@ describe("FieldManualButton - Hotkey & Ownership Safety (DUCK-02)", () => {
     function GameWithHintKey() {
       const [hints, setHints] = useState(false);
       return (
-        <div
+        <KeyboardRegion
+          role={undefined}
           data-testid="game"
           tabIndex={0}
           onKeyDown={(e) => {
@@ -311,7 +313,7 @@ describe("FieldManualButton - Hotkey & Ownership Safety (DUCK-02)", () => {
         >
           <span data-testid="hints">{hints ? "ON" : "OFF"}</span>
           <FieldManualButton manualId="quasi-puzzler" />
-        </div>
+        </KeyboardRegion>
       );
     }
 
@@ -786,13 +788,19 @@ describe("FieldManualButton - Hotkey & Ownership Safety (DUCK-02)", () => {
               onOpenChange={onOpenChange}
             />
           </div>
-          <div
+          <KeyboardRegion
+            role={undefined}
             data-keyboard-boundary="true"
             data-field-manual="retro-labyrinth"
             data-testid="board"
             tabIndex={0}
           />
-          <div data-keyboard-boundary="true" data-testid="other" tabIndex={0} />
+          <KeyboardRegion
+            role={undefined}
+            data-keyboard-boundary="true"
+            data-testid="other"
+            tabIndex={0}
+          />
         </div>
       );
     });

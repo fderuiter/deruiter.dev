@@ -16,6 +16,7 @@ import {
   type DeviceLayout,
 } from "@/lib/arcade";
 import { TooltipButton } from "@/components/ui/Tooltip";
+import { DialogScrim } from "@/components/ui/DialogScrim";
 
 /** Props for {@link CabinetSetupSheet}. */
 interface CabinetSetupSheetProps {
@@ -324,12 +325,11 @@ export function CabinetSetupSheet({
 
   if (!open) return null;
   return (
-    <div
+    <DialogScrim
       data-testid="cabinet-setup-backdrop"
       className="absolute inset-0 z-50 flex items-center justify-center bg-black/75 p-3"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
+      onDismiss={onClose}
+      dismissLabel="Close setup"
     >
       <section
         ref={dialogRef}
@@ -358,6 +358,6 @@ export function CabinetSetupSheet({
         </div>
         {body}
       </section>
-    </div>
+    </DialogScrim>
   );
 }

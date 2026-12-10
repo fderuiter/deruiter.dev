@@ -22,6 +22,7 @@ import {
   type Edge,
 } from "@/lib/proof";
 import { serializeProofWorkspaceJson } from "@/lib/proof-custom";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 interface ProofExportModalProps {
   isOpen: boolean;
@@ -193,16 +194,15 @@ export const ProofExportModal: React.FC<ProofExportModalProps> = ({
         ))}
       </div>
 
-      <div
+      <ScrollableRegion
         role="region"
         aria-label="Proof export"
-        tabIndex={0}
         className="min-w-0 p-4 rounded-xl bg-slate-950 border border-slate-800 max-h-72 overflow-y-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-cyan"
       >
         <pre className="font-mono text-xs text-slate-300 whitespace-pre-wrap break-all">
           {getExportText()}
         </pre>
-      </div>
+      </ScrollableRegion>
 
       {importError && (
         <p

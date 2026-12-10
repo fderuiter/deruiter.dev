@@ -34,6 +34,7 @@ import { useAnimationFrame } from "@/hooks/useAnimationFrame";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { useCabinetTouch } from "@/components/arcade/mobile";
 import { useCabinetTutorial } from "@/components/arcade/tutorial";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import { playShiftEvents } from "./booth-audio";
 import {
   DiaryIntroPage,
@@ -688,8 +689,9 @@ export function PattyDriveThruGame({
   }
 
   return (
-    <div
+    <KeyboardRegion
       ref={boundaryRef}
+      role={undefined}
       tabIndex={0}
       data-keyboard-boundary="true"
       data-pdt-cabinet=""
@@ -768,7 +770,7 @@ export function PattyDriveThruGame({
           </div>
         </div>
       ) : null}
-    </div>
+    </KeyboardRegion>
   );
 }
 

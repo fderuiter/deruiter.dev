@@ -1,7 +1,10 @@
 // @vitest-environment node
 import { describe, it, expect } from "vitest";
+import crypto from "node:crypto";
 import fs from "fs";
+import os from "node:os";
 import path from "path";
+import yaml from "yaml";
 
 describe("CI Workflow Dual Caching and Isolation Suite", () => {
   const workflowPath = path.join(process.cwd(), ".github/workflows/ci.yml");
@@ -240,30 +243,269 @@ describe("CI Workflow Dual Caching and Isolation Suite", () => {
       ".github/actions/setup-node-workspace/action.yml"
     );
 
-    it("exists and caches node_modules and oss-credits by lockfile hash with npm ci --ignore-scripts fallback", () => {
+    interface CompositeStep {
+      name?: string;
+      id?: string;
+      if?: string;
+      uses?: string;
+      with?: Record<string, unknown>;
+      env?: Record<string, string>;
+      run?: string;
+    }
+
+    interface CompositeActionDoc {
+      inputs?: Record<string, unknown>;
+      runs?: {
+        using?: string;
+        steps?: CompositeStep[];
+      };
+    }
+
+    const parseCompositeAction = (): CompositeActionDoc =>
+      yaml
+        .parseDocument(fs.readFileSync(actionPath, "utf8"), {
+          strict: true,
+          uniqueKeys: true,
+        })
+        .toJS() as CompositeActionDoc;
+
+    /**
+     * Minimal faithful evaluator for GitHub Actions `hashFiles(...)` patterns
+     * used in `.github/actions/setup-node-workspace/action.yml`.
+     */
+    const expandHashFilesPatterns = (
+      rootDir: string,
+      patterns: string[]
+    ): string[] => {
+      const matched = new Set<string>();
+      const walk = (dir: string, relPrefix: string) => {
+        if (!fs.existsSync(dir)) return;
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+          const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+          const full = path.join(dir, entry.name);
+          if (entry.isDirectory()) {
+            walk(full, rel);
+          } else if (entry.isFile()) {
+            for (const pattern of patterns) {
+              const regex = new RegExp(
+                "^" +
+                  pattern
+                    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+                    .replace(/\*\*\//g, "(?:.+/)?")
+                    .replace(/\*/g, "[^/]*") +
+                  "$"
+              );
+              if (regex.test(rel)) {
+                matched.add(rel);
+              }
+            }
+          }
+        }
+      };
+      walk(rootDir, "");
+      return [...matched].sort();
+    };
+
+    const computeHashFiles = (rootDir: string, patterns: string[]): string => {
+      const files = expandHashFilesPatterns(rootDir, patterns);
+      const combined = crypto.createHash("sha256");
+      for (const rel of files) {
+        const fileHash = crypto
+          .createHash("sha256")
+          .update(fs.readFileSync(path.join(rootDir, rel)))
+          .digest();
+        combined.update(fileHash);
+      }
+      return combined.digest("hex");
+    };
+
+    const extractHashFilesPatterns = (keyExpr: string): string[] => {
+      const match = keyExpr.match(/hashFiles\(([^)]+)\)/);
+      expect(
+        match,
+        `expected hashFiles(...) in key: ${keyExpr}`
+      ).not.toBeNull();
+      return [...match![1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+    };
+
+    it("namespaces node_modules cache by OS, architecture, resolved Node version/ABI, and lockfile hash", () => {
       expect(fs.existsSync(actionPath)).toBe(true);
-      const actionContent = fs.readFileSync(actionPath, "utf8");
-      expect(actionContent).toContain("node-version:");
-      expect(actionContent).toContain("install-mode:");
-      expect(actionContent).toContain("cache-oss-credits:");
-      expect(actionContent).toContain(
-        "key: node-modules-${{ runner.os }}-node${{ inputs.node-version }}-${{ hashFiles('package-lock.json') }}"
+      const doc = parseCompositeAction();
+      const steps = doc.runs?.steps ?? [];
+
+      expect(doc.inputs).toHaveProperty("node-version");
+      expect(doc.inputs).toHaveProperty("install-mode");
+      expect(doc.inputs).toHaveProperty("cache-oss-credits");
+
+      const setupNodeIdx = steps.findIndex((s) =>
+        s.uses?.startsWith("actions/setup-node@")
       );
-      expect(actionContent).toContain("run: npm ci --ignore-scripts");
-      expect(actionContent).toContain(
-        "lib/oss-credits/internal/credits.generated.json"
+      const runtimeIdx = steps.findIndex((s) => s.id === "node-runtime");
+      const nodeModulesIdx = steps.findIndex(
+        (s) => s.id === "node-modules-cache"
       );
-      expect(actionContent).toContain(
-        "lib/oss-credits/internal/registry-facts.generated.json"
+
+      expect(setupNodeIdx).toBeGreaterThanOrEqual(0);
+      expect(runtimeIdx).toBeGreaterThan(setupNodeIdx);
+      expect(nodeModulesIdx).toBeGreaterThan(runtimeIdx);
+
+      const runtimeStep = steps[runtimeIdx];
+      expect(runtimeStep.run).toContain("process.version");
+      expect(runtimeStep.run).toContain("process.versions.modules");
+
+      const cacheKey = String(steps[nodeModulesIdx].with?.key ?? "");
+      expect(cacheKey).toContain("${{ runner.os }}");
+      expect(cacheKey).toContain("${{ runner.arch }}");
+      expect(cacheKey).toContain("${{ steps.node-runtime.outputs.version }}");
+      expect(cacheKey).toContain("${{ steps.node-runtime.outputs.abi }}");
+      expect(cacheKey).toContain("${{ hashFiles('package-lock.json') }}");
+    });
+
+    it("preserves repository and allowlisted tool lifecycle setup across cold and warm installs", () => {
+      const doc = parseCompositeAction();
+      const steps = doc.runs?.steps ?? [];
+
+      const installStep = steps.find(
+        (s) => s.name === "Install Dependencies (Cache Miss Fallback)"
       );
-      expect(actionContent).toContain("public/third-party-notices.txt");
-      expect(actionContent).toContain(
-        "npx --no-install tsx scripts/oss-credits.ts"
+      expect(installStep).toBeDefined();
+      expect(installStep?.run?.trim()).toBe("npm ci");
+      expect(installStep?.run).not.toContain("--ignore-scripts");
+      expect(installStep?.env?.SKIP_OSS_CREDITS).toBe("1");
+
+      const warmPolicyStep = steps.find(
+        (s) => s.name === "Verify Repository Install Policy (Warm Cache Hit)"
       );
-      expect(actionContent).toContain("npx --no-install prisma generate");
-      expect(actionContent).toContain(
+      expect(warmPolicyStep).toBeDefined();
+      expect(warmPolicyStep?.if).toContain(
+        "steps.node-modules-cache.outputs.cache-hit == 'true'"
+      );
+      expect(warmPolicyStep?.run?.trim()).toBe("node scripts/enforce-npm.js");
+
+      const generateStep = steps.find(
+        (s) => s.name === "Generate Prisma Client and Design Theme"
+      );
+      expect(generateStep).toBeDefined();
+      expect(generateStep?.run).toContain("npx --no-install prisma generate");
+      expect(generateStep?.run).toContain(
         "npx --no-install tsx scripts/generate-theme.ts"
       );
+    });
+
+    it("keys OSS credits cache on all generator sources without generated outputs or a broad restore prefix, and forces regeneration on source edits", () => {
+      const doc = parseCompositeAction();
+      const steps = doc.runs?.steps ?? [];
+
+      const ossCacheStep = steps.find((s) => s.id === "oss-credits-cache");
+      const ossGenerateStep = steps.find(
+        (s) => s.name === "Generate OSS Credits"
+      );
+      expect(ossCacheStep).toBeDefined();
+      expect(ossGenerateStep).toBeDefined();
+
+      // No broad restore-keys fallback prefix that could restore stale facts on generator edits.
+      expect(ossCacheStep?.with?.["restore-keys"]).toBeUndefined();
+
+      const cachePaths = String(ossCacheStep?.with?.path ?? "");
+      const generatedOutputs = [
+        "lib/oss-credits/internal/credits.generated.json",
+        "lib/oss-credits/internal/registry-facts.generated.json",
+        "public/third-party-notices.txt",
+      ];
+      for (const output of generatedOutputs) {
+        expect(cachePaths).toContain(output);
+      }
+
+      expect(ossGenerateStep?.if).toContain(
+        "steps.oss-credits-cache.outputs.cache-hit != 'true'"
+      );
+      expect(ossGenerateStep?.run?.trim()).toBe(
+        "npx --no-install tsx scripts/oss-credits.ts"
+      );
+
+      const patterns = extractHashFilesPatterns(
+        String(ossCacheStep?.with?.key ?? "")
+      );
+
+      // Copy real repository inputs into an isolated temp workspace to simulate cache keying.
+      const tempRoot = fs.mkdtempSync(
+        path.join(os.tmpdir(), "oss-credits-cache-key-")
+      );
+      try {
+        const generatorSourceFiles = [
+          "package.json",
+          "package-lock.json",
+          "scripts/oss-credits.ts",
+          "scripts/oss-credits-fetch.ts",
+          "lib/oss-credits/index.ts",
+          "lib/oss-credits/presets.ts",
+          "lib/oss-credits/types.ts",
+          "lib/oss-credits/internal/build.ts",
+          "lib/oss-credits/internal/facts.ts",
+          "lib/oss-credits/internal/notices.ts",
+          "lib/oss-credits/internal/urls.ts",
+          "lib/clinical-standards/profile.ts",
+        ];
+
+        for (const rel of generatorSourceFiles) {
+          const dest = path.join(tempRoot, rel);
+          fs.mkdirSync(path.dirname(dest), { recursive: true });
+          fs.copyFileSync(path.join(process.cwd(), rel), dest);
+        }
+
+        const matchedFiles = expandHashFilesPatterns(tempRoot, patterns);
+        for (const rel of generatorSourceFiles) {
+          expect(
+            matchedFiles,
+            `${rel} must be included in OSS credits cache hashFiles(...)`
+          ).toContain(rel);
+        }
+
+        const baselineHash = computeHashFiles(tempRoot, patterns);
+
+        // Generated outputs must never influence the cache input hash.
+        for (const output of generatedOutputs) {
+          const outFile = path.join(tempRoot, output);
+          fs.mkdirSync(path.dirname(outFile), { recursive: true });
+          fs.writeFileSync(outFile, "generated-content-v1\n");
+        }
+        expect(computeHashFiles(tempRoot, patterns)).toBe(baselineHash);
+
+        for (const output of generatedOutputs) {
+          fs.writeFileSync(
+            path.join(tempRoot, output),
+            "generated-content-v2-mutated\n"
+          );
+        }
+        expect(computeHashFiles(tempRoot, patterns)).toBe(baselineHash);
+
+        // Editing any generator source file must change the cache key (forcing regeneration).
+        for (const sourceRel of [
+          "scripts/oss-credits.ts",
+          "scripts/oss-credits-fetch.ts",
+          "lib/oss-credits/presets.ts",
+          "lib/oss-credits/internal/build.ts",
+          "lib/oss-credits/internal/facts.ts",
+          "lib/oss-credits/internal/notices.ts",
+          "lib/oss-credits/internal/urls.ts",
+          "lib/clinical-standards/profile.ts",
+        ]) {
+          const filePath = path.join(tempRoot, sourceRel);
+          const original = fs.readFileSync(filePath, "utf8");
+          fs.writeFileSync(
+            filePath,
+            `${original}\n// cache-invalidation-test\n`
+          );
+          const mutatedHash = computeHashFiles(tempRoot, patterns);
+          expect(
+            mutatedHash,
+            `editing ${sourceRel} must invalidate the oss-credits cache key and force regeneration`
+          ).not.toBe(baselineHash);
+          fs.writeFileSync(filePath, original);
+        }
+      } finally {
+        fs.rmSync(tempRoot, { recursive: true, force: true });
+      }
     });
 
     it("replaces duplicated npm ci setup across full-install jobs in ci.yml", () => {

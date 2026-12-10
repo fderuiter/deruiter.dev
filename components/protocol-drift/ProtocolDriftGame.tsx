@@ -18,7 +18,10 @@ import { PipelineTextView } from "./PipelineTextView";
 import { SiteRail } from "./SiteRail";
 import { Toolbox } from "./Toolbox";
 import { isTracerComplete, useProtocolDriftStore } from "./store";
-import { DEFAULT_SEED } from "@/lib/protocol-drift";
+import {
+  DEFAULT_SEED,
+  type AdaptedProtocolDriftSchedule,
+} from "@/lib/protocol-drift";
 import { useWorkbenchKeys } from "./useWorkbenchKeys";
 import { useCabinetTouch } from "@/components/arcade/mobile/CabinetTouchContext";
 import { PROTOCOL_DRIFT_AUTO_PAUSE_EVENT } from "./auto-pause";
@@ -33,12 +36,17 @@ const TICK_MS = 250;
 /** How long a notice stays on screen before it clears itself. */
 const NOTICE_MS = 6000;
 
+interface ProtocolDriftGameProps {
+  /** Optional adapted USDM study schedule; omitted uses the classic PD-101 preset. */
+  readonly schedule?: AdaptedProtocolDriftSchedule;
+}
+
 /**
  * Protocol Drift workbench: pipeline canvas, toolbox, site rail, tri-pane
  * inspector and the modal flow from briefing to debrief. The simulation runs
  * in a Web Worker behind the Zustand store.
  */
-export function ProtocolDriftGame() {
+export function ProtocolDriftGame({ schedule }: ProtocolDriftGameProps = {}) {
   const root = useRef<HTMLDivElement | null>(null);
   const [wide, setWide] = useState(false);
   const [roomy, setRoomy] = useState(false);
@@ -86,10 +94,26 @@ export function ProtocolDriftGame() {
   const clearNotice = useProtocolDriftStore((s) => s.clearNotice);
   const tracerDone = isTracerComplete(view);
 
+  const scheduleKey = schedule
+    ? JSON.stringify([
+        schedule.source,
+        schedule.studyId,
+        schedule.studyTitle,
+        schedule.amendmentDay,
+        schedule.waves.map((wave) => [wave.releaseDay, wave.encounterNames]),
+      ])
+    : "default-pd-101";
+
+  const stableSchedule = React.useMemo(
+    () => schedule,
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by structural scheduleKey so identical adapted schedules do not reinitialize the worker
+    [scheduleKey]
+  );
+
   useEffect(() => {
-    void init("full", DEFAULT_SEED);
+    void init("full", DEFAULT_SEED, stableSchedule);
     return () => dispose();
-  }, [init, dispose]);
+  }, [init, dispose, stableSchedule]);
 
   useEffect(() => {
     const el = root.current;

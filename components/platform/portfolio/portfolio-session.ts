@@ -8,14 +8,11 @@
  * Where Workers are unavailable (jsdom tests, very old browsers) the client
  * loads this same module on demand and runs it on the main thread.
  */
+import { portfolioDashboard, portfolioForecast } from "@/lib/clinical-platform";
 import {
-  DEFAULT_PORTFOLIO_SEED,
-  buildWarehouse,
-  generatePortfolio,
-  portfolioDashboard,
-  portfolioForecast,
-  type Warehouse,
-} from "@/lib/clinical-platform";
+  getOrBuildPlatformWarehouse,
+  type PlatformWarehouseCache,
+} from "../study-context";
 import type { PortfolioRequest, PortfolioResult } from "./protocol";
 
 /** Answers portfolio requests over one warehouse. */
@@ -23,14 +20,12 @@ interface PortfolioSession {
   handle(request: PortfolioRequest): Promise<PortfolioResult>;
 }
 
-/** Creates a session; the warehouse is built on the first request. */
+/** Creates a session; the warehouse is built on the first request and cached by active study key. */
 export function createPortfolioSession(): PortfolioSession {
-  let warehouse: Warehouse | null = null;
+  const cache: PlatformWarehouseCache = { key: null, warehouse: null };
   return {
     async handle(request) {
-      warehouse ??= buildWarehouse(
-        generatePortfolio({ seed: DEFAULT_PORTFOLIO_SEED })
-      );
+      const { warehouse } = getOrBuildPlatformWarehouse(cache, request.study);
       return request.type === "forecast"
         ? portfolioForecast(warehouse, request.studyId, request.whatIf)
         : portfolioDashboard(warehouse);

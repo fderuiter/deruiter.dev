@@ -191,7 +191,13 @@ export function HeaderBar() {
   const hintId = (text: string | null) =>
     text ? `pd-hint-${reasons.indexOf(text)}` : undefined;
   const day = snapshot ? trialDayOf(snapshot.minute) : 0;
-  const canLock = view?.scenario === "full" && fsm === "PAUSED" && day >= 28;
+  const activeStudyId = view?.studyId ?? STUDY_ID;
+  const finalWaveDay =
+    view?.schedule.source === "workspace"
+      ? (view.schedule.waves[2]?.releaseDay ?? 28)
+      : 28;
+  const canLock =
+    view?.scenario === "full" && fsm === "PAUSED" && day >= finalWaveDay;
   return (
     <header
       className={`flex min-h-16 flex-wrap items-center gap-x-4 gap-y-2 border-b border-zinc-800 bg-[#13151a] px-3 py-2${
@@ -200,7 +206,9 @@ export function HeaderBar() {
       aria-label="Simulation controls"
     >
       <div className="min-w-0">
-        <p className="font-mono text-[11px] text-zinc-300">Study {STUDY_ID}</p>
+        <p className="font-mono text-[11px] text-zinc-300">
+          Study {activeStudyId}
+        </p>
         <p
           className="font-mono text-lg font-semibold tabular-nums text-zinc-100"
           data-testid="sim-clock"

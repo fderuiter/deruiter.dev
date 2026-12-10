@@ -533,7 +533,9 @@ function fromStudyDefinition(
 }
 
 /** The eight studies, in portfolio order. */
-export function studyBlueprints(): StudyBlueprint[] {
+export function studyBlueprints(
+  activeStudy?: StudyDefinition
+): StudyBlueprint[] {
   const simulated = BLUEPRINT_STUDIES.map(
     ({ visits, ...entry }): StudyBlueprint => ({
       ...entry,
@@ -543,9 +545,13 @@ export function studyBlueprints(): StudyBlueprint[] {
       studyDefinition: null,
     })
   );
+  const pipelineStudy = activeStudy ?? DEMO_301_STUDY;
+  const pipelineOperations: StudyOperationsPlan = activeStudy
+    ? { ...DEMO_301_OPERATIONS, id: activeStudy.studyId }
+    : DEMO_301_OPERATIONS;
   return [
     ...simulated.slice(0, DEMO_301_POSITION),
-    fromStudyDefinition(DEMO_301_STUDY, DEMO_301_OPERATIONS),
+    fromStudyDefinition(pipelineStudy, pipelineOperations),
     ...simulated.slice(DEMO_301_POSITION),
   ];
 }

@@ -131,7 +131,10 @@ export function studyOperations(
     day !== null && day <= asOfDay ? day : null;
 
   // Milestones: planned from the blueprint, actual from what happened.
-  const lastVisitDay = study.plannedVisits[study.plannedVisits.length - 1].day;
+  const lastVisitDay =
+    study.plannedVisits.length > 0
+      ? study.plannedVisits[study.plannedVisits.length - 1].day
+      : 0;
   const plannedFsi = startDay + PLANNED_FIRST_SUBJECT_OFFSET;
   const plannedLsi = plannedFsi + study.enrollmentDays;
   const plannedLslv = plannedLsi + lastVisitDay;
@@ -161,7 +164,7 @@ export function studyOperations(
     [
       "fifty-percent-enrolled",
       plannedFsi + Math.round(study.enrollmentDays / 2),
-      enrolled.length >= half ? enrolled[half - 1] : null,
+      half > 0 && enrolled.length >= half ? (enrolled[half - 1] ?? null) : null,
     ],
     ["last-subject-in", plannedLsi, lsi],
     ["last-subject-last-visit", plannedLslv, lslv],
@@ -176,7 +179,8 @@ export function studyOperations(
     kind,
     label: labels[kind],
     plannedOn: isoDate(planned),
-    actualOn: actual === null ? null : isoDate(actual),
+    actualOn:
+      actual === null || !Number.isFinite(actual) ? null : isoDate(actual),
   }));
 
   let status: StudyStatus = "start-up";

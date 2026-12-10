@@ -57,14 +57,9 @@ function makeLargeResult(count: number): WorkbenchResult {
 
 function bodyCellRows(): string[][] {
   const grid = screen.getByRole("region", { name: "Query result" });
-  return within(grid)
-    .getAllByRole("row")
-    .slice(1)
-    .map((row) =>
-      within(row)
-        .queryAllByRole("cell")
-        .map((cell) => cell.textContent ?? "")
-    );
+  return Array.from(grid.querySelectorAll("tbody tr")).map((row) =>
+    Array.from(row.querySelectorAll("td")).map((cell) => cell.textContent ?? "")
+  );
 }
 
 beforeEach(() => {
@@ -138,7 +133,7 @@ describe("ResultGrid", () => {
     expect(screen.getByText("Showing 1–500 of 650 rows")).toBeTruthy();
     expect(screen.getByText("Page 1 of 2")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(next);
     expect(screen.getByText("Showing 501–650 of 650 rows")).toBeTruthy();
     expect(bodyCellRows()[149][0]).toBe("STUDY-0650");
 

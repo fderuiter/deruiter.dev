@@ -358,7 +358,7 @@ export type MhCategory = "PRIMARY CONDITION" | "BASELINE ABNORMALITY";
 /** A CDISC SDTM Vital Signs row. */
 export interface SDTMVitalSignRecord {
   recordId: string;
-  STUDYID: "PD-101";
+  STUDYID: string;
   DOMAIN: "VS";
   USUBJID: string;
   VSSEQ: number;
@@ -393,7 +393,7 @@ export interface SDTMVitalSignRecord {
 /** A CDISC SDTM Medical History row. */
 export interface SDTMMedicalHistoryRecord {
   recordId: string;
-  STUDYID: "PD-101";
+  STUDYID: string;
   DOMAIN: "MH";
   USUBJID: string;
   MHSEQ: number;
@@ -448,7 +448,7 @@ export type AdvsParamCode = "OSBPDRP" | "ODBPDRP" | "ORTHOST";
 /** A derived ADVS row or a NOT EVALUABLE ledger entry. */
 export interface ADaMVitalSignRecord {
   rowId: string;
-  STUDYID: "PD-101";
+  STUDYID: string;
   USUBJID: string;
   PARAMCD: AdvsParamCode;
   PARAM:
@@ -813,6 +813,40 @@ export interface DatasetExportBundle {
 // Worker protocol
 // ---------------------------------------------------------------------------
 
+/** Schedule source mode for the Trial Data Pipeline Simulator. */
+export type ProtocolDriftScheduleSource = "workspace" | "pd-101";
+
+/** One planned study visit mapped into Protocol Drift wave scheduling. */
+export interface UsdmProtocolDriftVisit {
+  readonly id: string;
+  readonly name: string;
+  readonly targetDay: number;
+  readonly activityCount: number;
+}
+
+/** One site submission wave derived from the active USDM visit schedule. */
+export interface UsdmProtocolDriftWave {
+  readonly wave: WaveIndex;
+  readonly label: string;
+  readonly releaseDay: number;
+  readonly siteIds: readonly SiteId[];
+  readonly encounterIds: readonly string[];
+  readonly encounterNames: readonly string[];
+  readonly scheduledAssessmentCount: number;
+  readonly expectedCumulativeVsRecords: number;
+}
+
+/** Active USDM schedule adapted for Protocol Drift alongside classic PD-101. */
+export interface AdaptedProtocolDriftSchedule {
+  readonly source: ProtocolDriftScheduleSource;
+  readonly studyId: string;
+  readonly studyTitle: string;
+  readonly armNames: readonly string[];
+  readonly amendmentDay: number;
+  readonly visits: readonly UsdmProtocolDriftVisit[];
+  readonly waves: readonly UsdmProtocolDriftWave[];
+}
+
 /** Main thread to worker commands. */
 export type PDCommand =
   | {
@@ -821,6 +855,8 @@ export type PDCommand =
       scenario?: ScenarioId;
       /** Rejections carried over from a restored save (#2054). */
       rejectedCommands?: number;
+      /** Optional adapted study schedule; defaults to classic PD-101. */
+      schedule?: AdaptedProtocolDriftSchedule;
     }
   | { type: "ACCEPT_BRIEF" }
   | { type: "SET_SPEED"; speed: SimSpeed }
@@ -942,6 +978,9 @@ export type PDWorkerEvent =
 export interface ProtocolDriftView {
   seed: number;
   scenario: ScenarioId;
+  studyId: string;
+  studyTitle: string;
+  schedule: AdaptedProtocolDriftSchedule;
   minute: number;
   fsmState: SimulationState;
   speed: SimSpeed;

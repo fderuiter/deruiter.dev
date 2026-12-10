@@ -1,59 +1,110 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import type { PortfolioDashboard as Dashboard } from "@/lib/clinical-platform";
+import { useCallback, useEffect, useState } from "react";
+import type { StudyRepositoryClient } from "@/components/clinical/study-repository-client";
+import type {
+  EnrollmentWhatIf,
+  PortfolioDashboard as Dashboard,
+} from "@/lib/clinical-platform";
+import { PlatformStudyBar, usePlatformActiveStudy } from "../PlatformStudyBar";
+import type { PlatformStudyInput } from "../study-context";
 import { createPortfolioClient } from "./portfolio-client";
 import { PortfolioView } from "./PortfolioView";
+
+interface LoadedPortfolio {
+  readonly studyKey: string;
+  readonly studyInput: PlatformStudyInput | null;
+  readonly dashboard: Dashboard;
+}
+
+interface PortfolioError {
+  readonly studyKey: string;
+  readonly message: string;
+}
 
 /**
  * The /platform/portfolio dashboard. It is computed in a Web Worker from
  * the synthetic portfolio; nothing is fetched and no database is woken
  * (ADR 0066).
  */
-export function PortfolioDashboard() {
+export function PortfolioDashboard({
+  repository,
+}: {
+  readonly repository?: StudyRepositoryClient;
+} = {}) {
+  const { studyInput, studyKey, fallbackNotice } =
+    usePlatformActiveStudy(repository);
   const [client] = useState(createPortfolioClient);
-  const [dashboard, setDashboard] = useState<Dashboard | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<LoadedPortfolio | null>(null);
+  const [error, setError] = useState<PortfolioError | null>(null);
+
+  useEffect(() => () => client.dispose(), [client]);
 
   useEffect(() => {
     let live = true;
-    client.dashboard().then(
+    const requestedStudyKey = studyKey;
+    const requestedStudyInput = studyInput;
+    client.dashboard(requestedStudyInput).then(
       (result) => {
-        if (live) setDashboard(result);
+        if (live) {
+          setLoaded({
+            studyKey: requestedStudyKey,
+            studyInput: requestedStudyInput,
+            dashboard: result,
+          });
+          setError(null);
+        }
       },
       (failure: unknown) => {
         if (live) {
-          setError(
-            failure instanceof Error ? failure.message : String(failure)
-          );
+          setError({
+            studyKey: requestedStudyKey,
+            message:
+              failure instanceof Error ? failure.message : String(failure),
+          });
         }
       }
     );
     return () => {
       live = false;
-      client.dispose();
     };
-  }, [client]);
+  }, [client, studyInput, studyKey]);
+
+  const activeLoaded =
+    loaded !== null && loaded.studyKey === studyKey ? loaded : null;
+  const activeError =
+    error !== null && error.studyKey === studyKey ? error.message : null;
+  const loadedStudyInput = activeLoaded?.studyInput ?? null;
+
+  const onWhatIf = useCallback(
+    (studyId: string, whatIf: EnrollmentWhatIf | null) =>
+      client.forecast(studyId, whatIf, loadedStudyInput),
+    [client, loadedStudyInput]
+  );
 
   return (
     <div className="min-w-0">
+      <PlatformStudyBar
+        fallbackNotice={fallbackNotice}
+        repository={repository}
+      />
       <p role="status" className="sr-only">
-        {dashboard === null
-          ? error === null
+        {activeLoaded === null
+          ? activeError === null
             ? "Computing the portfolio dashboard from the synthetic portfolio."
             : ""
           : "Showing the portfolio dashboard."}
       </p>
-      {error !== null && (
+      {activeError !== null && (
         <p
           role="alert"
           className="mb-6 border-l-2 border-red-500 pl-3 text-sm text-red-200"
         >
-          The dashboard could not be computed: {error}
+          The dashboard could not be computed: {activeError}
         </p>
       )}
-      {dashboard === null ? (
-        error === null && (
+      {activeLoaded === null ? (
+        activeError === null && (
           <div
             aria-hidden="true"
             className="space-y-4"
@@ -65,7 +116,11 @@ export function PortfolioDashboard() {
           </div>
         )
       ) : (
-        <PortfolioView dashboard={dashboard} onWhatIf={client.forecast} />
+        <PortfolioView
+          key={activeLoaded.studyKey}
+          dashboard={activeLoaded.dashboard}
+          onWhatIf={onWhatIf}
+        />
       )}
     </div>
   );

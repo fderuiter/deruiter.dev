@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import type { StudyRepositoryClient } from "@/components/clinical/study-repository-client";
 import { useStudioHashParams } from "@/hooks/useStudioHashParams";
 import type {
   OperationsDashboard as Dashboard,
   OperationsScope,
   OperationsSectionId,
 } from "@/lib/clinical-platform";
+import { PlatformStudyBar, usePlatformActiveStudy } from "../PlatformStudyBar";
 import { createOperationsClient } from "./operations-client";
 import { OperationsView } from "./OperationsView";
 
@@ -40,11 +42,18 @@ function viewOf(params: Record<string, string>): OperationsSectionId | null {
  * Web Worker from the synthetic portfolio; nothing is fetched and no
  * database is woken (ADR 0066).
  */
-export function OperationsDashboard() {
+export function OperationsDashboard({
+  repository,
+}: {
+  readonly repository?: StudyRepositoryClient;
+} = {}) {
+  const { studyInput, studyKey, fallbackNotice } =
+    usePlatformActiveStudy(repository);
   const { params, setParams } = useStudioHashParams();
   const scope = useMemo(() => scopeOf(params), [params]);
   const view = viewOf(params);
   const scopeKey = JSON.stringify(scope);
+  const requestKey = `${scopeKey}|${studyKey}`;
   const [client] = useState(createOperationsClient);
   const [result, setResult] = useState<{
     key: string;
@@ -56,14 +65,14 @@ export function OperationsDashboard() {
 
   useEffect(() => {
     let live = true;
-    client.dashboard(JSON.parse(scopeKey) as OperationsScope).then(
+    client.dashboard(JSON.parse(scopeKey) as OperationsScope, studyInput).then(
       (dashboard) => {
-        if (live) setResult({ key: scopeKey, dashboard, error: null });
+        if (live) setResult({ key: requestKey, dashboard, error: null });
       },
       (error: unknown) => {
         if (live) {
           setResult((previous) => ({
-            key: scopeKey,
+            key: requestKey,
             dashboard: previous?.dashboard ?? null,
             error: error instanceof Error ? error.message : String(error),
           }));
@@ -73,7 +82,7 @@ export function OperationsDashboard() {
     return () => {
       live = false;
     };
-  }, [client, scopeKey]);
+  }, [client, requestKey, scopeKey, studyInput]);
 
   const onView = useCallback(
     (next: OperationsSectionId) => setParams({ view: next }, { replace: true }),
@@ -85,10 +94,14 @@ export function OperationsDashboard() {
   );
 
   const dashboard = result?.dashboard ?? null;
-  const busy = result === null || result.key !== scopeKey;
+  const busy = result === null || result.key !== requestKey;
 
   return (
     <div className="min-w-0">
+      <PlatformStudyBar
+        fallbackNotice={fallbackNotice}
+        repository={repository}
+      />
       <p role="status" className="sr-only">
         {busy
           ? "Computing the dashboard from the synthetic portfolio."

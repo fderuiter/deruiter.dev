@@ -9,13 +9,17 @@ import type {
   OperationsDashboard,
   OperationsScope,
 } from "@/lib/clinical-platform";
+import type { PlatformStudyInput } from "../study-context";
 import { createWorkerRpcClient } from "../worker-rpc";
 import type { OperationsRequest, OperationsResponse } from "./protocol";
 
 /** Asynchronous handle to the dashboard engine. */
 interface OperationsClient {
   /** The dashboard at a scope. */
-  dashboard(scope: OperationsScope): Promise<OperationsDashboard>;
+  dashboard(
+    scope: OperationsScope,
+    study?: PlatformStudyInput | null
+  ): Promise<OperationsDashboard>;
   /** Releases the worker and rejects every pending request. */
   dispose(): void;
 }
@@ -39,8 +43,13 @@ export function createOperationsClient(): OperationsClient {
   });
 
   return {
-    dashboard(scope) {
-      return rpc.send((id) => ({ id, type: "dashboard", scope }));
+    dashboard(scope, study) {
+      return rpc.send((id) => ({
+        id,
+        type: "dashboard",
+        scope,
+        ...(study ? { study } : {}),
+      }));
     },
     dispose() {
       rpc.dispose();

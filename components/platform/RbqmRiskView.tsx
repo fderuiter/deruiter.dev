@@ -128,7 +128,7 @@ function Qtls({ risk, narrowed }: { risk: OperationsRisk; narrowed: boolean }) {
       <ScrollableRegion
         className={`${REGION} mt-4`}
         role="region"
-        aria-label="Quality tolerance limits"
+        aria-label="Quality tolerance limits table"
       >
         <table className="w-full border-collapse text-left text-xs">
           <caption className="sr-only">
@@ -265,7 +265,7 @@ function Kris({
         <ScrollableRegion
           className={`${REGION} mt-4 max-h-[36rem]`}
           role="region"
-          aria-label="Key risk indicators by site"
+          aria-label="Key risk indicators by site table"
         >
           <table className="w-full border-collapse text-left text-xs">
             <caption className="sr-only">
@@ -531,7 +531,7 @@ function SignalLog({ risk }: { risk: OperationsRisk }) {
         <ScrollableRegion
           className={`${REGION} mt-4`}
           role="region"
-          aria-label="Risk signal log"
+          aria-label="Risk signal log table"
         >
           <table className="w-full border-collapse text-left text-xs">
             <caption className="sr-only">

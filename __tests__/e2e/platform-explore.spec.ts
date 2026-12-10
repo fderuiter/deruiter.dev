@@ -104,7 +104,9 @@ test("an exploration built from the controls opens again from its link", async (
   await studies.getByRole("checkbox", { name: "DEMO-302" }).check();
   await expect(studies).toContainText("1 of 8 chosen.");
   await page.getByRole("radio", { name: "Table" }).check();
-  await expect(page.getByRole("region", { name: "Chart" })).toHaveCount(0);
+  await expect(
+    page.getByRole("region", { name: "Subjects screened by country chart" })
+  ).toHaveCount(0);
 
   await expect(page).toHaveURL(
     /#metric=subjects_screened&by=country&in\.study=DEMO-302&visual=table$/

@@ -3456,28 +3456,37 @@ test.describe("Trial & Error on a tablet (iPad projects, #2120)", () => {
       await expect(page.locator(TE_ROOT)).toBeVisible();
       await expect(teCards(page).first()).toBeVisible();
       await expectInsideViewport(page, [TE_ROOT, TE_CARDS, ".te-area-hand"]);
-      const overflow = await page.evaluate(() => {
-        const grid = document.querySelector<HTMLElement>(".te-table-grid")!;
-        const root = document.querySelector<HTMLElement>(".te-touch")!;
-        const hand = document.querySelector<HTMLElement>(
-          '[data-testid="hand"]'
-        )!;
-        return {
-          page: Math.max(
-            0,
-            document.scrollingElement!.scrollHeight - window.innerHeight
-          ),
-          root: Math.max(0, root.scrollHeight - root.clientHeight),
-          grid: Math.max(0, grid.scrollHeight - grid.clientHeight),
-          handX: Math.max(0, hand.scrollWidth - hand.clientWidth),
-        };
-      });
-      expect(overflow, `${size.width}x${size.height} overflow`).toEqual({
-        page: 0,
-        root: 0,
-        grid: 0,
-        handX: 0,
-      });
+      await expect
+        .poll(
+          () =>
+            page.evaluate(() => {
+              const grid =
+                document.querySelector<HTMLElement>(".te-table-grid")!;
+              const root = document.querySelector<HTMLElement>(".te-touch")!;
+              const hand = document.querySelector<HTMLElement>(
+                '[data-testid="hand"]'
+              )!;
+              return {
+                page: Math.max(
+                  0,
+                  document.scrollingElement!.scrollHeight - window.innerHeight
+                ),
+                root: Math.max(0, root.scrollHeight - root.clientHeight),
+                grid: Math.max(0, grid.scrollHeight - grid.clientHeight),
+                handX: Math.max(0, hand.scrollWidth - hand.clientWidth),
+              };
+            }),
+          {
+            message: `${size.width}x${size.height} overflow`,
+            timeout: 5_000,
+          }
+        )
+        .toEqual({
+          page: 0,
+          root: 0,
+          grid: 0,
+          handX: 0,
+        });
       // Every card of a full hand is on screen, and the hand fills its area.
       expect(await teCards(page).count()).toBeGreaterThanOrEqual(8);
       const bands = await teHandBands(page);
@@ -3849,21 +3858,27 @@ test.describe("Trial & Error on a tablet (iPad projects, #2120)", () => {
         await expectFillsViewport(page, page.locator(IMMERSIVE));
         await expectInsideViewport(page, [TE_ROOT, TE_CARDS]);
         await assertNoHorizontalOverflow(page);
-        const overflow = await page.evaluate(() => {
-          const hand = document.querySelector<HTMLElement>(
-            '[data-testid="hand"]'
-          )!;
-          const grid = document.querySelector<HTMLElement>(".te-table-grid")!;
-          return {
-            handX: Math.max(0, hand.scrollWidth - hand.clientWidth),
-            gridY: Math.max(0, grid.scrollHeight - grid.clientHeight),
-            page: Math.max(
-              0,
-              document.scrollingElement!.scrollHeight - window.innerHeight
-            ),
-          };
-        });
-        expect(overflow).toEqual({ handX: 0, gridY: 0, page: 0 });
+        await expect
+          .poll(
+            () =>
+              page.evaluate(() => {
+                const hand = document.querySelector<HTMLElement>(
+                  '[data-testid="hand"]'
+                )!;
+                const grid =
+                  document.querySelector<HTMLElement>(".te-table-grid")!;
+                return {
+                  handX: Math.max(0, hand.scrollWidth - hand.clientWidth),
+                  gridY: Math.max(0, grid.scrollHeight - grid.clientHeight),
+                  page: Math.max(
+                    0,
+                    document.scrollingElement!.scrollHeight - window.innerHeight
+                  ),
+                };
+              }),
+            { timeout: 5_000 }
+          )
+          .toEqual({ handX: 0, gridY: 0, page: 0 });
         const toolbar = (await page
           .getByTestId("cabinet-touch-toolbar")
           .boundingBox())!;

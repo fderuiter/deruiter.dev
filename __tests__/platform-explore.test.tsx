@@ -344,10 +344,14 @@ describe("ExplorerView (#2634)", () => {
       name: /Bar chart/,
     }) as HTMLInputElement;
     expect(bar.checked).toBe(true);
-    expect(screen.getByRole("region", { name: "Chart" })).toBeTruthy();
+    expect(
+      screen.getByRole("region", { name: "Subjects screened by study chart" })
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole("radio", { name: "Table" }));
     expect(latest().visual).toBe("table");
-    expect(screen.queryByRole("region", { name: "Chart" })).toBeNull();
+    expect(
+      screen.queryByRole("region", { name: "Subjects screened by study chart" })
+    ).toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: /Bar chart/ }));
     // Choosing the suggestion again stores no visual, so the link stays short.
     expect(latest().visual).toBeNull();

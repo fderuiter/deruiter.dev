@@ -13,11 +13,21 @@ export function useRowWidthRem() {
   const [widthRem, setWidthRem] = useState(0);
   const ref = useCallback((element: HTMLElement | null) => {
     if (!element || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (!entry) return;
+    const measure = (widthPx: number) => {
       const rem =
         parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-      setWidthRem(Math.floor(entry.contentRect.width) / rem);
+      setWidthRem(Math.floor(widthPx) / rem);
+    };
+    const style = getComputedStyle(element);
+    const padX =
+      (parseFloat(style.paddingLeft) || 0) +
+      (parseFloat(style.paddingRight) || 0);
+    if (element.clientWidth > padX) {
+      measure(element.clientWidth - padX);
+    }
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      measure(entry.contentRect.width);
     });
     observer.observe(element);
     return () => observer.disconnect();

@@ -330,7 +330,7 @@ function Milestones({
       <ScrollableRegion
         className="mt-4 overflow-auto border border-white/[0.08]"
         role="region"
-        aria-label={`${studyId} milestones`}
+        aria-label={`${studyId} milestones table`}
       >
         <table className="w-full border-collapse text-left text-xs">
           <caption className="sr-only">

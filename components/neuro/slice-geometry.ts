@@ -138,6 +138,46 @@ export function keyToSliceCrosshair(
   }
 }
 
+/**
+ * Step the crosshair in-plane along the visual horizontal (`dx`) and vertical
+ * (`dy`) axes of a 2D slice (`dx > 0` moves right, `dy > 0` moves down).
+ */
+export function stepCrosshairInPlane(
+  crosshair: VoxelCoord,
+  plane: SlicePlane,
+  dx: number,
+  dy: number,
+  dimensions: VolumeDimensions = DEFAULT_DIMENSIONS,
+  stepCount = 1
+): VoxelCoord {
+  const scale = Math.max(1, Math.trunc(stepCount));
+  const deltaX = Math.trunc(dx) * scale;
+  const deltaY = Math.trunc(dy) * scale;
+  const maxX = Math.max(0, dimensions.width - 1);
+  const maxY = Math.max(0, dimensions.height - 1);
+  const maxZ = Math.max(0, dimensions.depth - 1);
+
+  if (plane === "axial") {
+    return {
+      x: clamp(crosshair.x + deltaX, 0, maxX),
+      y: clamp(crosshair.y + deltaY, 0, maxY),
+      z: crosshair.z,
+    };
+  }
+  if (plane === "coronal") {
+    return {
+      x: clamp(crosshair.x + deltaX, 0, maxX),
+      y: crosshair.y,
+      z: clamp(crosshair.z - deltaY, 0, maxZ),
+    };
+  }
+  return {
+    x: crosshair.x,
+    y: clamp(crosshair.y + deltaX, 0, maxY),
+    z: clamp(crosshair.z - deltaY, 0, maxZ),
+  };
+}
+
 /** The mask edits a spherical paint or erase brush makes at a voxel. */
 export function brushEdits(
   center: VoxelCoord,

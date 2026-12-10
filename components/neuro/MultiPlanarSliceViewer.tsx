@@ -11,8 +11,11 @@ import {
   VoxelEdit,
 } from "@/lib/neuro/types";
 import { SyntheticVolume } from "@/lib/neuro/volume-generator";
-import { IconLayersSubtract } from "@tabler/icons-react";
+import { IconFocus2, IconLayersSubtract } from "@tabler/icons-react";
 import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
+import { DirectionalControlPad } from "@/components/ui/DirectionalControlPad";
+import { useDirectionalKeyboard } from "@/hooks/useDirectionalKeyboard";
+import { useAnnouncer } from "@/components/providers/A11yProvider";
 import { drawSlice } from "./drawSlice";
 import { sliceIndex } from "./slice-geometry";
 import {
@@ -87,25 +90,47 @@ type SliceInteraction = ReturnType<typeof useSliceInteraction>;
 function SliceCanvas({
   plane,
   crosshair,
+  toolMode,
   focused,
   canvasRef,
   interaction,
+  onFocusPlane,
 }: {
   plane: SlicePlane;
   crosshair: VoxelCoord;
+  toolMode: ToolMode;
   focused: boolean;
   canvasRef: React.RefObject<HTMLCanvasElement | null>;
   interaction: SliceInteraction;
+  onFocusPlane?: (plane: SlicePlane) => void;
 }) {
   const { title, axis } = PLANES[plane];
   const touchPoint = (e: React.TouchEvent<HTMLCanvasElement>) =>
     e.touches[0] || e.changedTouches[0];
+
+  const { onKeyDown: handleDirectionalKeyDown } = useDirectionalKeyboard({
+    step: 1,
+    requireShift: true,
+    stopPropagation: true,
+    onStep: (dx, dy) => {
+      const next = interaction.stepInPlane(plane, dx, dy);
+      return `Crosshair moved to X=${next.x}, Y=${next.y}, Z=${next.z}`;
+    },
+    onPrimaryAction: () => {
+      if (interaction.applyToolAtCrosshair()) {
+        return `Applied ${toolMode.replace("_", " ")} at X=${crosshair.x}, Y=${crosshair.y}, Z=${crosshair.z}`;
+      }
+      return `Crosshair at X=${crosshair.x}, Y=${crosshair.y}, Z=${crosshair.z}`;
+    },
+  });
+
   return (
     <canvas
       ref={canvasRef}
       role="img"
       tabIndex={0}
-      aria-label={`${focused ? "Focused 2D" : "2D"} ${title} MRI Slice View at ${axis.toUpperCase()}=${crosshair[axis]}. Click or drag to inspect or apply edits.`}
+      aria-label={`${focused ? "Focused 2D" : "2D"} ${title} MRI Slice View at ${axis.toUpperCase()}=${crosshair[axis]}. Click or drag to inspect or apply edits. Use Arrow keys or Page Up/Down to step slices, Shift+Arrow keys or the crosshair pad to move in-plane, and Enter or Space to apply the active tool.`}
+      onFocus={() => onFocusPlane?.(plane)}
       onMouseDown={(e) =>
         interaction.press(plane, e.currentTarget, e.clientX, e.clientY)
       }
@@ -123,6 +148,8 @@ function SliceCanvas({
       }}
       onTouchEnd={interaction.release}
       onKeyDown={(e) => {
+        handleDirectionalKeyDown(e);
+        if (e.defaultPrevented) return;
         if (e.ctrlKey || e.metaKey || e.altKey) return;
         if (interaction.stepKey(plane, e.key)) {
           e.preventDefault();
@@ -134,7 +161,7 @@ function SliceCanvas({
         interaction.scroll(plane, e.deltaY);
       }}
       style={{ touchAction: "none" }}
-      className="w-full h-full object-contain cursor-crosshair"
+      className="w-full h-full object-contain cursor-crosshair focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan"
     />
   );
 }
@@ -160,6 +187,7 @@ export const MultiPlanarSliceViewer: React.FC<MultiPlanarSliceViewerProps> = ({
   onCommitStroke,
   onSelectROISeed,
 }) => {
+  const { announce } = useAnnouncer();
   const [manualPlane, setManualPlane] = useState<{
     forTarget: SlicePlane | undefined;
     plane: SlicePlane;
@@ -169,6 +197,9 @@ export const MultiPlanarSliceViewer: React.FC<MultiPlanarSliceViewerProps> = ({
       ? manualPlane.plane
       : (targetPlane ?? "coronal");
   const [viewLayout, setViewLayout] = useState<"focused" | "multi">("multi");
+  const [focusedPlane, setFocusedPlane] = useState<SlicePlane | null>(null);
+  const controlPlane: SlicePlane =
+    viewLayout === "focused" ? activePlane : (focusedPlane ?? activePlane);
 
   const maxIndexForAxis = (axis: "x" | "y" | "z") =>
     Math.max(
@@ -337,6 +368,78 @@ export const MultiPlanarSliceViewer: React.FC<MultiPlanarSliceViewerProps> = ({
         </div>
       </div>
 
+      {/* Single-pointer & keyboard in-plane crosshair and tool pad (WCAG 2.5.7) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/80 bg-zinc-900/50 px-2.5 py-1.5 text-[11px] font-mono text-zinc-300">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <span className="text-brand-cyan font-bold uppercase">
+            {PLANES[controlPlane].title} Crosshair
+          </span>
+          <span className="text-zinc-400 tabular-nums">
+            X={crosshair.x} · Y={crosshair.y} · Z={crosshair.z}
+          </span>
+          <span className="text-zinc-400 hidden sm:inline">
+            Shift+Arrows move · Enter/Space applies {toolMode.replace("_", " ")}
+          </span>
+        </div>
+        <DirectionalControlPad
+          compact
+          data-testid="slice-crosshair-control-pad"
+          label={`${PLANES[controlPlane].title} crosshair controls`}
+          upLabel={`Move ${PLANES[controlPlane].title.toLowerCase()} crosshair up`}
+          downLabel={`Move ${PLANES[controlPlane].title.toLowerCase()} crosshair down`}
+          leftLabel={`Move ${PLANES[controlPlane].title.toLowerCase()} crosshair left`}
+          rightLabel={`Move ${PLANES[controlPlane].title.toLowerCase()} crosshair right`}
+          onUp={() => {
+            const next = interaction.stepInPlane(controlPlane, 0, -1);
+            announce(
+              `Crosshair moved to X=${next.x}, Y=${next.y}, Z=${next.z}`,
+              "polite"
+            );
+          }}
+          onDown={() => {
+            const next = interaction.stepInPlane(controlPlane, 0, 1);
+            announce(
+              `Crosshair moved to X=${next.x}, Y=${next.y}, Z=${next.z}`,
+              "polite"
+            );
+          }}
+          onLeft={() => {
+            const next = interaction.stepInPlane(controlPlane, -1, 0);
+            announce(
+              `Crosshair moved to X=${next.x}, Y=${next.y}, Z=${next.z}`,
+              "polite"
+            );
+          }}
+          onRight={() => {
+            const next = interaction.stepInPlane(controlPlane, 1, 0);
+            announce(
+              `Crosshair moved to X=${next.x}, Y=${next.y}, Z=${next.z}`,
+              "polite"
+            );
+          }}
+          centerAction={{
+            label:
+              toolMode === "inspect"
+                ? "Inspect crosshair"
+                : `Apply ${toolMode.replace("_", " ")} at crosshair`,
+            tooltip:
+              toolMode === "inspect"
+                ? "Select paint, erase, control point, or ROI tool to edit"
+                : `Apply ${toolMode.replace("_", " ")} at crosshair (Enter/Space)`,
+            icon: <IconFocus2 className="w-3.5 h-3.5" aria-hidden="true" />,
+            disabled: toolMode === "inspect",
+            onClick: () => {
+              if (interaction.applyToolAtCrosshair()) {
+                announce(
+                  `Applied ${toolMode.replace("_", " ")} at X=${crosshair.x}, Y=${crosshair.y}, Z=${crosshair.z}`,
+                  "polite"
+                );
+              }
+            },
+          }}
+        />
+      </div>
+
       {/* Slices Container */}
       {viewLayout === "multi" ? (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 flex-1">
@@ -367,9 +470,11 @@ export const MultiPlanarSliceViewer: React.FC<MultiPlanarSliceViewerProps> = ({
                   <SliceCanvas
                     plane={plane}
                     crosshair={crosshair}
+                    toolMode={toolMode}
                     focused={false}
                     canvasRef={canvasRefs[plane]}
                     interaction={interaction}
+                    onFocusPlane={setFocusedPlane}
                   />
                 </div>
                 <input
@@ -432,9 +537,11 @@ export const MultiPlanarSliceViewer: React.FC<MultiPlanarSliceViewerProps> = ({
               key={activePlane}
               plane={activePlane}
               crosshair={crosshair}
+              toolMode={toolMode}
               focused
               canvasRef={canvasRefs[activePlane]}
               interaction={interaction}
+              onFocusPlane={setFocusedPlane}
             />
           </div>
           <input

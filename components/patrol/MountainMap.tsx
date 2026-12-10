@@ -46,6 +46,10 @@ import { clamp } from "@/lib/game-utils";
 import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
 
 import { TooltipButton } from "@/components/ui/Tooltip";
+import { DirectionalControlPad } from "@/components/ui/DirectionalControlPad";
+import { useDirectionalKeyboard } from "@/hooks/useDirectionalKeyboard";
+
+const MAP_PAN_STEP_PX = 80;
 /**
  * Props for the MountainMap component.
  */
@@ -381,10 +385,13 @@ export const MountainMap: React.FC<MountainMapProps> = ({
     setZoom((z) => Math.min(Number((z + 0.25).toFixed(2)), 3.8));
   const zoomOut = () =>
     setZoom((z) => Math.max(Number((z - 0.25).toFixed(2)), 0.35));
-  const resetCamera = () => {
+  const panBy = useCallback((dx: number, dy: number) => {
+    setPan((prev) => ({ x: prev.x + dx, y: prev.y + dy }));
+  }, []);
+  const resetCamera = useCallback(() => {
     setZoom(1.0);
     setPan({ x: 0, y: 0 });
-  };
+  }, []);
 
   // Quick Pan Anchors
   const panToAnchor = (
@@ -450,6 +457,23 @@ export const MountainMap: React.FC<MountainMapProps> = ({
   // -------------------------------------------------------------
   // Keyboard Accessibility
   // -------------------------------------------------------------
+  const { onKeyDown: handleDirectionalKeyDown, announcePolite } =
+    useDirectionalKeyboard({
+      step: MAP_PAN_STEP_PX,
+      shiftMultiplier: 2.5,
+      disabled: isResponsibilityModalOpen,
+      onStep: (dx, dy) => {
+        panBy(-dx, -dy);
+        const dir =
+          dx > 0 ? "east" : dx < 0 ? "west" : dy > 0 ? "south" : "north";
+        return `Panned mountain map ${dir}`;
+      },
+      onReset: () => {
+        resetCamera();
+        return "Reset mountain map camera";
+      },
+    });
+
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -460,18 +484,25 @@ export const MountainMap: React.FC<MountainMapProps> = ({
         } else if (activeSelectedTrail) {
           setSelectedTrail(null);
         }
+        return;
       }
+      handleDirectionalKeyDown(e);
     },
-    [isResponsibilityModalOpen, activeSimulation, activeSelectedTrail]
+    [
+      isResponsibilityModalOpen,
+      activeSimulation,
+      activeSelectedTrail,
+      handleDirectionalKeyDown,
+    ]
   );
 
   return (
     <KeyboardRegion
       tabIndex={0}
-      className="flex flex-col gap-4 p-4 sm:p-6 bg-zinc-900/50 rounded-2xl border border-zinc-800/90 shadow-2xl relative"
+      className="flex flex-col gap-4 p-4 sm:p-6 bg-zinc-900/50 rounded-2xl border border-zinc-800/90 shadow-2xl relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan"
       data-testid="patrol-mountain-map"
       onKeyDown={handleKeyDown}
-      aria-label="Welch Village Interactive Mountain Map"
+      aria-label="Welch Village Interactive Mountain Map. Use Arrow keys or pan controls to pan, Home to reset camera, and zoom buttons or mouse and touch to explore trails."
     >
       <style>{`
         @keyframes patrolSnowFall {
@@ -681,12 +712,52 @@ export const MountainMap: React.FC<MountainMapProps> = ({
           {/* Reset Camera */}
           <button
             type="button"
-            onClick={resetCamera}
-            className="min-h-[44px] min-w-[44px] p-2 rounded-xl bg-zinc-950 border border-zinc-800 text-zinc-400 hover:text-white cursor-pointer flex items-center justify-center transition-colors"
+            onClick={() => {
+              resetCamera();
+              announcePolite("Reset mountain map camera");
+            }}
+            className="min-h-[44px] min-w-[44px] p-2 rounded-xl bg-zinc-950 border border-zinc-800 text-zinc-400 hover:text-white cursor-pointer flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan"
             aria-label="Fit Mountain"
           >
             <IconFocus2 className="w-4 h-4" />
           </button>
+
+          {/* Directional Pan Controls (WCAG 2.5.7) */}
+          <DirectionalControlPad
+            compact
+            buttonClassName="min-h-[44px] min-w-[44px]"
+            data-testid="patrol-map-pan-pad"
+            label="Mountain map pan controls"
+            upLabel="Pan map north"
+            downLabel="Pan map south"
+            leftLabel="Pan map west"
+            rightLabel="Pan map east"
+            onUp={() => {
+              panBy(0, MAP_PAN_STEP_PX);
+              announcePolite("Panned mountain map north");
+            }}
+            onDown={() => {
+              panBy(0, -MAP_PAN_STEP_PX);
+              announcePolite("Panned mountain map south");
+            }}
+            onLeft={() => {
+              panBy(MAP_PAN_STEP_PX, 0);
+              announcePolite("Panned mountain map west");
+            }}
+            onRight={() => {
+              panBy(-MAP_PAN_STEP_PX, 0);
+              announcePolite("Panned mountain map east");
+            }}
+            centerAction={{
+              label: "Center map camera",
+              tooltip: "Center map camera (Home)",
+              icon: <IconFocus2 className="w-3.5 h-3.5" aria-hidden="true" />,
+              onClick: () => {
+                resetCamera();
+                announcePolite("Reset mountain map camera");
+              },
+            }}
+          />
         </div>
       </div>
 
@@ -694,11 +765,12 @@ export const MountainMap: React.FC<MountainMapProps> = ({
       <div className="sr-only">
         Interactive terrain map of Welch Village Ski Area. Current sector view:{" "}
         {activeZone === "main" ? "East and West Slopes" : "The Back Bowl"}. Base
-        elevation: 700 feet, Summit elevation: 1,060 feet. Use mouse or touch to
-        pan and zoom. Select any trail to view slope profiles, average grade,
-        and initiate skier descent simulations. This is a stylized, original
-        illustration cross-checked against Welch Village&apos;s own published
-        trail map, not an official resort map.
+        elevation: 700 feet, Summit elevation: 1,060 feet. Use mouse or touch,
+        Arrow keys (Shift for larger steps), Home to reset, or the directional
+        pan and zoom buttons to pan and zoom. Select any trail to view slope
+        profiles, average grade, and initiate skier descent simulations. This is
+        a stylized, original illustration cross-checked against Welch
+        Village&apos;s own published trail map, not an official resort map.
       </div>
 
       {/* ------------------------------------------------------------- */}
@@ -717,7 +789,7 @@ export const MountainMap: React.FC<MountainMapProps> = ({
           role="group"
           aria-label={`Welch Village Trail Map: ${
             activeZone === "main" ? "East & West Slopes" : "The Back Bowl"
-          }`}
+          }. Drag with mouse or touch, or use Arrow keys and the map pan buttons to pan.`}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}

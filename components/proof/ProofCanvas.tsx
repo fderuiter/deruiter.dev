@@ -168,6 +168,9 @@ export const ProofCanvas: React.FC<ProofCanvasProps> = ({
   const [editingFormula, setEditingFormula] = React.useState("");
   const [editingError, setEditingError] = React.useState<string | null>(null);
   const formulaInputRef = React.useRef<HTMLInputElement>(null);
+  const flowKeyboardPanRef = React.useRef<
+    ((event: React.KeyboardEvent) => void) | null
+  >(null);
 
   const submitSandboxNode = (role: "premise" | "conclusion") => {
     if (!onAddSandboxNode) return;
@@ -553,8 +556,10 @@ export const ProofCanvas: React.FC<ProofCanvasProps> = ({
         >
           Tab to a node. Enter or Space selects it; activate another node to
           connect. Hold Shift while activating nodes to select several premises
-          for a rule. Connection handles also support Enter or Space. Use Mod+Z
-          to undo and Mod+Shift+Z to redo.
+          for a rule. Use Arrow keys on a focused node to nudge its position, or
+          on the canvas region to pan (Home resets the view). Connection handles
+          also support Enter or Space. Use Mod+Z to undo and Mod+Shift+Z to
+          redo.
         </p>
 
         {/* Inline Fallacy Diagnostics & Non-Destructive Dismissal Banner */}
@@ -622,7 +627,14 @@ export const ProofCanvas: React.FC<ProofCanvasProps> = ({
         <ScrollableRegion
           ref={handleRef}
           role="region"
+          tabIndex={!isMobileStack ? 0 : undefined}
           aria-label="Proof workspace canvas"
+          onKeyDown={(e) => {
+            if (isMobileStack || editingNodeId !== null) return;
+            if (e.target === e.currentTarget) {
+              flowKeyboardPanRef.current?.(e);
+            }
+          }}
           onPointerMove={handleCanvasPointerMove}
           onPointerUp={handleCanvasPointerUp}
           className={
@@ -630,7 +642,7 @@ export const ProofCanvas: React.FC<ProofCanvasProps> = ({
               ? "relative w-full min-h-[760px] md:min-h-[520px] md:h-[520px] bg-gradient-to-b from-slate-950/60 via-slate-900 to-slate-950 select-none overflow-hidden"
               : isMobileStack
                 ? "relative w-full min-h-[520px] h-auto bg-[#080c10] select-none overflow-x-hidden"
-                : "relative w-full h-[520px] bg-gradient-to-b from-slate-950/60 via-slate-900 to-slate-950 select-none overflow-hidden"
+                : "relative w-full h-[520px] bg-gradient-to-b from-slate-950/60 via-slate-900 to-slate-950 select-none overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-cyan"
           }
         >
           {!isHydrated ? (
@@ -650,6 +662,7 @@ export const ProofCanvas: React.FC<ProofCanvasProps> = ({
               containerWidth={containerWidth}
               onRejectConnection={onRejectConnection}
               onCommitNodeMove={onCommitNodeMove}
+              keyboardPanRef={flowKeyboardPanRef}
             />
           )}
 

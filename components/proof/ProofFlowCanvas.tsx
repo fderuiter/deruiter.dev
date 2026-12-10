@@ -40,9 +40,16 @@ import {
 } from "./proofCanvasShared";
 import { ProofAlignmentGuides } from "./ProofAlignmentGuides";
 import { ProofEmptySandboxCard } from "./ProofEmptySandboxCard";
+import { DirectionalControlPad } from "@/components/ui/DirectionalControlPad";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
+import { useDirectionalKeyboard } from "@/hooks/useDirectionalKeyboard";
+import { IconFocus2 } from "@tabler/icons-react";
 
 const nodeTypes = { proofNode: ProofNodeCard };
 const edgeTypes = { proofRule: ProofRuleEdge };
+
+const PAN_STEP_PX = 80;
+const NODE_NUDGE_STEP_PX = 20;
 
 interface ProofFlowCanvasProps extends SharedProofSurfaceProps {
   nodeOffsets: Record<string, { x: number; y: number }>;
@@ -52,6 +59,9 @@ interface ProofFlowCanvasProps extends SharedProofSurfaceProps {
   containerWidth: number;
   onRejectConnection?: (sourceId: string, targetId: string) => void;
   onCommitNodeMove?: (nodeId: string, x: number, y: number) => void;
+  keyboardPanRef?: React.MutableRefObject<
+    ((event: React.KeyboardEvent) => void) | null
+  >;
 }
 
 function ProofFlowCanvasInner({
@@ -87,6 +97,7 @@ function ProofFlowCanvasInner({
   onCommitNodeMove,
   handleRollback,
   onInspectFallacy,
+  keyboardPanRef,
 }: ProofFlowCanvasProps) {
   const flow = useReactFlow<ProofFlowNode, ProofFlowEdge>();
   const wrapperRef = useRef<HTMLDivElement | null>(null);
@@ -405,8 +416,108 @@ function ProofFlowCanvasInner({
     [edges, activeTheorem, onConnectNodes, onRejectConnection]
   );
 
+  const panViewport = useCallback(
+    (dx: number, dy: number) => {
+      try {
+        const vp = flow.getViewport();
+        void flow.setViewport(
+          { x: vp.x + dx, y: vp.y + dy, zoom: vp.zoom },
+          { duration: 120 }
+        );
+      } catch {
+        // Safe no-op in JSDOM test environments lacking DOMMatrixReadOnly
+      }
+    },
+    [flow]
+  );
+
+  const nudgeNode = useCallback(
+    (nodeId: string, dx: number, dy: number) => {
+      const targetNode = activeTheorem.nodes.find((n) => n.id === nodeId);
+      if (!targetNode) return "";
+      const extOffset = nodeOffsets[nodeId] || { x: 0, y: 0 };
+      const currentPos = flowPositions[nodeId] ?? {
+        x: targetNode.x + extOffset.x,
+        y: targetNode.y + extOffset.y,
+      };
+      const nextX = Math.round(currentPos.x + dx);
+      const nextY = Math.round(currentPos.y + dy);
+      setFlowPositions((prev) => ({
+        ...prev,
+        [nodeId]: { x: nextX, y: nextY },
+      }));
+      onCommitNodeMove?.(nodeId, nextX, nextY);
+      return `Moved Node ${nodeId} to ${nextX}, ${nextY}`;
+    },
+    [activeTheorem.nodes, nodeOffsets, flowPositions, onCommitNodeMove]
+  );
+
+  const { onKeyDown: handleDirectionalKeyDown, announcePolite } =
+    useDirectionalKeyboard({
+      step: NODE_NUDGE_STEP_PX,
+      shiftMultiplier: 3,
+      disabled: editingNodeId !== null,
+      onStep: (dx, dy, event) => {
+        if (event.target instanceof HTMLElement) {
+          const nodeEl = event.target.closest<HTMLElement>(
+            "[data-proof-node-id], .react-flow__node[data-id]"
+          );
+          const focusedNodeId =
+            nodeEl?.getAttribute("data-proof-node-id") ??
+            nodeEl?.getAttribute("data-id") ??
+            null;
+          if (focusedNodeId) {
+            return nudgeNode(focusedNodeId, dx, dy);
+          }
+        }
+        const panDx = -(dx / NODE_NUDGE_STEP_PX) * PAN_STEP_PX;
+        const panDy = -(dy / NODE_NUDGE_STEP_PX) * PAN_STEP_PX;
+        panViewport(panDx, panDy);
+        const dir = dx > 0 ? "right" : dx < 0 ? "left" : dy > 0 ? "down" : "up";
+        return `Panned proof canvas ${dir}`;
+      },
+      onReset: () => {
+        safeFitView();
+        return "Reset proof graph view";
+      },
+    });
+
+  const selectedNode = useMemo(() => {
+    const selectedId =
+      selectedNodeIds.length > 0
+        ? selectedNodeIds[selectedNodeIds.length - 1]
+        : null;
+    if (!selectedId) return null;
+    return activeTheorem.nodes.find((n) => n.id === selectedId) ?? null;
+  }, [activeTheorem.nodes, selectedNodeIds]);
+
+  const handleNudgeSelectedNode = useCallback(
+    (dx: number, dy: number) => {
+      if (!selectedNode || editingNodeId !== null) return;
+      const message = nudgeNode(selectedNode.id, dx, dy);
+      if (message) {
+        announcePolite(message);
+      }
+    },
+    [selectedNode, editingNodeId, nudgeNode, announcePolite]
+  );
+
+  useEffect(() => {
+    if (!keyboardPanRef) return;
+    keyboardPanRef.current = handleDirectionalKeyDown;
+    return () => {
+      keyboardPanRef.current = null;
+    };
+  }, [keyboardPanRef, handleDirectionalKeyDown]);
+
   return (
-    <div ref={wrapperRef} className="relative w-full h-full">
+    <KeyboardRegion
+      ref={wrapperRef}
+      role={undefined}
+      tabIndex={undefined}
+      onKeyDown={handleDirectionalKeyDown}
+      className="relative w-full h-full"
+    >
       <ReactFlow<ProofFlowNode, ProofFlowEdge>
         nodes={flowNodes}
         edges={flowEdges}
@@ -419,7 +530,7 @@ function ProofFlowCanvasInner({
         nodesConnectable
         nodesFocusable={false}
         edgesFocusable={false}
-        elementsSelectable={false}
+        elementsSelectable
         nodeDragThreshold={4}
         snapToGrid={isSnappingEnabled}
         snapGrid={[20, 20]}
@@ -448,6 +559,69 @@ function ProofFlowCanvasInner({
         />
       </ReactFlow>
 
+      {/* Single-pointer & keyboard directional pan and selected-node nudge controls (WCAG 2.5.7) */}
+      <div className="absolute bottom-3 left-3 z-20 flex flex-wrap items-end gap-2">
+        <DirectionalControlPad
+          compact
+          data-testid="proof-pan-control-pad"
+          label="Proof graph pan controls"
+          upLabel="Pan proof canvas up"
+          downLabel="Pan proof canvas down"
+          leftLabel="Pan proof canvas left"
+          rightLabel="Pan proof canvas right"
+          onUp={() => {
+            panViewport(0, PAN_STEP_PX);
+            announcePolite("Panned proof canvas up");
+          }}
+          onDown={() => {
+            panViewport(0, -PAN_STEP_PX);
+            announcePolite("Panned proof canvas down");
+          }}
+          onLeft={() => {
+            panViewport(PAN_STEP_PX, 0);
+            announcePolite("Panned proof canvas left");
+          }}
+          onRight={() => {
+            panViewport(-PAN_STEP_PX, 0);
+            announcePolite("Panned proof canvas right");
+          }}
+          centerAction={{
+            label: "Reset proof view",
+            tooltip: "Reset proof view (Home)",
+            icon: <IconFocus2 className="w-3.5 h-3.5" aria-hidden="true" />,
+            onClick: () => {
+              safeFitView();
+              announcePolite("Reset proof graph view");
+            },
+          }}
+        />
+
+        {selectedNode && (
+          <div className="flex flex-col items-center gap-1">
+            <span
+              aria-hidden="true"
+              className="rounded-md border border-brand-cyan/30 bg-zinc-950/90 px-2 py-0.5 text-[10px] font-mono text-brand-cyan shadow"
+            >
+              Move Node {selectedNode.id}
+            </span>
+            <DirectionalControlPad
+              compact
+              data-testid="proof-node-nudge-pad"
+              label={`Move Node ${selectedNode.id} controls`}
+              upLabel={`Move Node ${selectedNode.id} up`}
+              downLabel={`Move Node ${selectedNode.id} down`}
+              leftLabel={`Move Node ${selectedNode.id} left`}
+              rightLabel={`Move Node ${selectedNode.id} right`}
+              disabled={editingNodeId !== null}
+              onUp={() => handleNudgeSelectedNode(0, -NODE_NUDGE_STEP_PX)}
+              onDown={() => handleNudgeSelectedNode(0, NODE_NUDGE_STEP_PX)}
+              onLeft={() => handleNudgeSelectedNode(-NODE_NUDGE_STEP_PX, 0)}
+              onRight={() => handleNudgeSelectedNode(NODE_NUDGE_STEP_PX, 0)}
+            />
+          </div>
+        )}
+      </div>
+
       {/* Internal XYFlow Drag Alignment Guides */}
       {activeGuides.length === 0 && flowGuides.length > 0 && (
         <svg
@@ -471,7 +645,7 @@ function ProofFlowCanvasInner({
           onOpenImportExport={onOpenImportExport}
         />
       )}
-    </div>
+    </KeyboardRegion>
   );
 }
 

@@ -15,6 +15,7 @@ import {
   IconLayersSubtract,
   IconX,
   IconGitFork,
+  IconFilePlus,
 } from "@tabler/icons-react";
 import { StudyProtocol, CRFForm } from "@/lib/crf/types";
 import { DialogScrim } from "@/components/ui/DialogScrim";
@@ -31,6 +32,11 @@ import { WidgetPalette } from "./WidgetPalette";
 import { FormVariantModal } from "./FormVariantModal";
 import { FormTemplatesPanel } from "./FormTemplatesPanel";
 import { TooltipButton } from "@/components/ui/Tooltip";
+import {
+  MoveTransferMenu,
+  type MoveTransferMenuItem,
+} from "@/components/ui/MoveTransferMenu";
+import { useAnnouncer } from "@/components/providers/A11yProvider";
 
 export type LeftSidebarTab = "spine" | "forms" | "palette";
 
@@ -82,9 +88,14 @@ export const StudySpine: React.FC<StudySpineProps> = ({
   onAddCatalogEntry,
   onCommitFormVariant,
 }) => {
+  const { announce } = useAnnouncer();
   const [collapsedEpochs, setCollapsedEpochs] = useState<
     Record<string, boolean>
   >({});
+  const visitCatalogEntries = useMemo(
+    () => catalogEntries.filter((entry) => entry.target === "visit"),
+    [catalogEntries]
+  );
   const [collapsedVisits, setCollapsedVisits] = useState<
     Record<string, boolean>
   >({});
@@ -501,20 +512,84 @@ export const StudySpine: React.FC<StudySpineProps> = ({
                                   </div>
                                 </div>
 
-                                {/* Delete Visit Action */}
-                                {study.visits.length > 1 && (
-                                  <TooltipButton
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      onDeleteVisit(visit.id);
+                                {/* Visit Actions: Assign Form & Delete Visit */}
+                                <div className="flex items-center gap-0.5 shrink-0">
+                                  <MoveTransferMenu
+                                    triggerLabel={`Assign form to ${visit.name}`}
+                                    triggerTooltip="Assign Form"
+                                    triggerIcon={
+                                      <IconFilePlus className="w-3.5 h-3.5" />
+                                    }
+                                    triggerClassName="p-1 studio-hover-surface studio-fg-muted studio-hover-fg-cyan"
+                                    menuLabel={`Assign form to ${visit.name}`}
+                                    emptyMessage="All protocol forms are already assigned"
+                                    items={[
+                                      ...study.forms
+                                        .filter(
+                                          (f) =>
+                                            !visit.assignedFormIds.includes(
+                                              f.id
+                                            )
+                                        )
+                                        .map<MoveTransferMenuItem>((f) => ({
+                                          id: `form:${f.id}`,
+                                          label: f.name,
+                                          description: f.domain || "CRF",
+                                          group: "Protocol Forms",
+                                        })),
+                                      ...visitCatalogEntries.map<MoveTransferMenuItem>(
+                                        (entry) => ({
+                                          id: `catalog:${entry.id}`,
+                                          label: entry.title,
+                                          description: entry.domain,
+                                          group: "Form Catalog",
+                                        })
+                                      ),
+                                    ]}
+                                    onSelect={(selectedId) => {
+                                      if (selectedId.startsWith("form:")) {
+                                        const formId = selectedId.slice(5);
+                                        const formObj = study.forms.find(
+                                          (f) => f.id === formId
+                                        );
+                                        onAssignFormToVisit(visit.id, formId);
+                                        onSelectVisit(visit.id);
+                                        onSelectForm(formId);
+                                        announce(
+                                          `Assigned ${formObj?.name ?? "form"} to ${visit.name}`,
+                                          "polite"
+                                        );
+                                      } else if (
+                                        selectedId.startsWith("catalog:")
+                                      ) {
+                                        const entryId = selectedId.slice(8);
+                                        const entryObj =
+                                          visitCatalogEntries.find(
+                                            (e) => e.id === entryId
+                                          );
+                                        onAddCatalogEntry(entryId, visit.id);
+                                        onSelectVisit(visit.id);
+                                        announce(
+                                          `Added ${entryObj?.title ?? "catalog form"} to ${visit.name}`,
+                                          "polite"
+                                        );
+                                      }
                                     }}
-                                    className="p-1 rounded opacity-0 group-hover:opacity-100 studio-hover-bg-red studio-fg-muted studio-hover-fg-red transition-all"
-                                    tooltip="Delete Visit"
-                                    aria-label="Delete Visit"
-                                  >
-                                    <IconTrash className="w-3.5 h-3.5" />
-                                  </TooltipButton>
-                                )}
+                                  />
+                                  {study.visits.length > 1 && (
+                                    <TooltipButton
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        onDeleteVisit(visit.id);
+                                      }}
+                                      className="p-1 rounded opacity-0 group-hover:opacity-100 focus-visible:opacity-100 studio-hover-bg-red studio-fg-muted studio-hover-fg-red transition-all"
+                                      tooltip="Delete Visit"
+                                      aria-label="Delete Visit"
+                                    >
+                                      <IconTrash className="w-3.5 h-3.5" />
+                                    </TooltipButton>
+                                  )}
+                                </div>
                               </KeyboardRegion>
 
                               {/* Assigned Forms Sub-Tree */}
@@ -522,7 +597,8 @@ export const StudySpine: React.FC<StudySpineProps> = ({
                                 <div className="border-t studio-border-subtle p-1.5 studio-surface-subtle space-y-1">
                                   {assignedForms.length === 0 ? (
                                     <p className="text-[10px] studio-fg-muted font-mono italic px-2 py-1">
-                                      Drop a form template here to assign.
+                                      Drop a form template here or use Assign
+                                      Form to add one.
                                     </p>
                                   ) : (
                                     assignedForms.map((form) => {

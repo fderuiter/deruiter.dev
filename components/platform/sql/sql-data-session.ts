@@ -9,27 +9,64 @@
  * loads this same module on demand and runs it on the main thread.
  */
 import {
-  DEFAULT_PORTFOLIO_SEED,
-  buildWarehouse,
-  generatePortfolio,
+  dataContracts,
+  dataProducts,
   workbenchLoad,
+  workbenchQueries,
+  workbenchSchema,
   type WorkbenchLoad,
 } from "@/lib/clinical-platform";
+import { DEFAULT_SEED, DEMO_301_STUDY, runPipeline } from "@/lib/study-data";
+import {
+  getOrBuildPlatformWarehouse,
+  type PlatformStudyInput,
+  type PlatformWarehouseCache,
+} from "../study-context";
+import type { SqlSchemaResult } from "./protocol";
 
-/** Builds the warehouse load once and returns it on every request. */
+/** Builds the warehouse load and schema metadata, caching per active study key. */
 interface SqlDataSession {
-  load(): Promise<WorkbenchLoad>;
+  load(study?: PlatformStudyInput | null): Promise<WorkbenchLoad>;
+  schema?(study?: PlatformStudyInput | null): Promise<SqlSchemaResult>;
 }
 
-/** Creates a session; the warehouse is built on the first request. */
+/** Creates a session; the warehouse is built on the first request and rebuilt when the active study changes. */
 export function createSqlDataSession(): SqlDataSession {
-  let load: WorkbenchLoad | null = null;
+  const cache: PlatformWarehouseCache = { key: null, warehouse: null };
+  let loadKey: string | null = null;
+  let cachedLoad: WorkbenchLoad | null = null;
+  let schemaKey: string | null = null;
+  let cachedSchema: SqlSchemaResult | null = null;
+
   return {
-    async load() {
-      load ??= workbenchLoad(
-        buildWarehouse(generatePortfolio({ seed: DEFAULT_PORTFOLIO_SEED }))
-      );
-      return load;
+    async load(study) {
+      const { warehouse, resolved } = getOrBuildPlatformWarehouse(cache, study);
+      if (cachedLoad !== null && loadKey === resolved.cacheKey) {
+        return cachedLoad;
+      }
+      cachedLoad = workbenchLoad(warehouse);
+      loadKey = resolved.cacheKey;
+      return cachedLoad;
+    },
+    async schema(study) {
+      const { warehouse, resolved } = getOrBuildPlatformWarehouse(cache, study);
+      if (cachedSchema !== null && schemaKey === resolved.cacheKey) {
+        return cachedSchema;
+      }
+      const run = runPipeline(resolved.studyDefinition ?? DEMO_301_STUDY, {
+        seed: resolved.isDefault ? DEFAULT_SEED : resolved.seed,
+        nSubjects: 24,
+      });
+      cachedSchema = {
+        tables: workbenchSchema(
+          dataProducts(run),
+          dataContracts(run),
+          warehouse
+        ),
+        queries: workbenchQueries(warehouse.asOf),
+      };
+      schemaKey = resolved.cacheKey;
+      return cachedSchema;
     },
   };
 }

@@ -9,7 +9,9 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import type { StudyRepositoryClient } from "@/components/clinical/study-repository-client";
 import { copyToClipboard, getActiveHostUrl } from "@/lib/clipboard";
+import { PlatformStudyBar, usePlatformActiveStudy } from "../PlatformStudyBar";
 import {
   MAX_WORKBENCH_STORAGE_BYTES,
   checkWorkbenchSql,
@@ -446,14 +448,33 @@ export function SqlWorkbench({
   tables,
   queries,
   storageOptions,
+  repository,
 }: {
   tables: readonly WorkbenchTable[];
   queries: readonly WorkbenchQuery[];
   storageOptions?: NotebookStorageOptions;
+  repository?: StudyRepositoryClient;
 }) {
+  const { studyInput, isDefault, studyKey, fallbackNotice } =
+    usePlatformActiveStudy(repository);
   const ids = useId();
   const [storage] = useState(() => createNotebookStorage(storageOptions));
   const [data] = useState(createSqlDataClient);
+  const [dynamicSchema, setDynamicSchema] = useState<{
+    key: string;
+    tables: readonly WorkbenchTable[];
+    queries: readonly WorkbenchQuery[];
+  } | null>(null);
+  const loadedStudyKeyRef = useRef<string | null>(null);
+
+  const activeTables =
+    !isDefault && dynamicSchema?.key === studyKey
+      ? dynamicSchema.tables
+      : tables;
+  const activeQueries =
+    !isDefault && dynamicSchema?.key === studyKey
+      ? dynamicSchema.queries
+      : queries;
 
   const hash = useSyncExternalStore(subscribeHash, clientHash, serverHash);
   const decodedHash = useMemo(() => {
@@ -526,13 +547,14 @@ export function SqlWorkbench({
   const activeTab =
     tabs.find((tab) => tab.id === activeTabId) ??
     tabs[0] ??
-    defaultStarterTab(queries);
+    defaultStarterTab(activeQueries);
   const activeOutcome = outcomes[activeTab.id] ?? null;
 
   const selectedPreset =
-    queries.find((query) => query.id === activeTab.selectedQueryId) ?? null;
-  const examples = queries.filter((query) => query.kind === "example");
-  const metrics = queries.filter((query) => query.kind === "metric");
+    activeQueries.find((query) => query.id === activeTab.selectedQueryId) ??
+    null;
+  const examples = activeQueries.filter((query) => query.kind === "example");
+  const metrics = activeQueries.filter((query) => query.kind === "metric");
 
   const openOrFocusQueryTab = useCallback(
     (spec: {
@@ -593,6 +615,52 @@ export function SqlWorkbench({
       data.dispose();
     };
   }, [data]);
+
+  useEffect(() => {
+    if (
+      engine.current !== null &&
+      loadedStudyKeyRef.current !== null &&
+      loadedStudyKeyRef.current !== studyKey
+    ) {
+      engine.current.dispose();
+      engine.current = null;
+      loadedStudyKeyRef.current = null;
+      setEngineState({ status: "idle" });
+      setWorkspaceNotice({
+        kind: "info",
+        text: "Active study changed. Start the SQL engine again to load the updated gold tables.",
+      });
+    }
+    if (isDefault || studyInput === null) {
+      return;
+    }
+    let live = true;
+    void data.schema(studyInput).then(
+      (result) => {
+        if (live) {
+          setDynamicSchema({
+            key: studyKey,
+            tables: result.tables,
+            queries: result.queries,
+          });
+        }
+      },
+      (error: unknown) => {
+        if (live) {
+          setWorkspaceNotice({
+            kind: "error",
+            text:
+              error instanceof Error
+                ? error.message
+                : "Could not refresh the schema for the active study.",
+          });
+        }
+      }
+    );
+    return () => {
+      live = false;
+    };
+  }, [data, isDefault, studyInput, studyKey]);
 
   useEffect(() => {
     let live = true;
@@ -694,7 +762,7 @@ export function SqlWorkbench({
     setEngineState({ status: "starting", step: "data" });
     try {
       const [load, module] = await Promise.all([
-        data.load(),
+        data.load(studyInput),
         import("./sql-engine"),
       ]);
       const currentDatasets = datasetsRef.current;
@@ -711,6 +779,7 @@ export function SqlWorkbench({
         return;
       }
       engine.current = started;
+      loadedStudyKeyRef.current = studyKey;
       if (Array.isArray(started.datasets) && started.datasets.length > 0) {
         const merged = mergeWorkbenchHydratedDatasets(
           currentDatasets,
@@ -1251,664 +1320,671 @@ export function SqlWorkbench({
     decodedHash !== null && !decodedHash.ok ? decodedHash.error : null;
 
   return (
-    <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
-      <div className="min-w-0 space-y-6">
-        {hashLinkError && (
-          <p
-            role="alert"
-            className="border-l-2 border-red-500 pl-3 text-sm text-red-200"
-          >
-            {hashLinkError}
-          </p>
-        )}
-
-        <section aria-labelledby="sql-engine" className={section}>
-          <h2
-            id="sql-engine"
-            className="text-xl font-semibold tracking-[-0.02em]"
-          >
-            Engine
-          </h2>
-          {engineState.status === "ready" ? (
-            <p role="status" className="mt-2 text-sm text-emerald-300">
-              {datasets.length === 0
-                ? `DuckDB ${engineState.version} is running with ${tables.length} gold tables, read-only.`
-                : `DuckDB ${engineState.version} is running with ${tables.length} gold tables, read-only. ${datasets.length} uploaded in uploads.*.`}
+    <div className="min-w-0">
+      <PlatformStudyBar
+        fallbackNotice={fallbackNotice}
+        repository={repository}
+      />
+      <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+        <div className="min-w-0 space-y-6">
+          {hashLinkError && (
+            <p
+              role="alert"
+              className="border-l-2 border-red-500 pl-3 text-sm text-red-200"
+            >
+              {hashLinkError}
             </p>
-          ) : (
-            <>
-              <p className="mt-2 max-w-3xl text-sm leading-relaxed text-slate-300">
-                The engine is DuckDB compiled to WebAssembly. It downloads once
-                (about 7 MB compressed), runs in its own worker in this tab, and
-                holds your own copy of the gold tables and any local datasets
-                saved in this browser. Nothing you type leaves the browser, and
-                the database refuses files, the network and every change.
-              </p>
-              <div className="mt-4 flex min-w-0 flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  className={`${button} min-h-12 border-amber-400/60 text-amber-200`}
-                  onClick={() => void start()}
-                  disabled={engineState.status === "starting"}
-                >
-                  {engineState.status === "failed"
-                    ? "Try starting the engine again"
-                    : "Start SQL engine"}
-                </button>
-                <p role="status" className="text-sm text-slate-300">
-                  {engineState.status === "starting"
-                    ? engineState.step === "data"
-                      ? "Building the synthetic warehouse…"
-                      : STEP_TEXT[engineState.step]
-                    : ""}
-                </p>
-              </div>
-              {engineState.status === "failed" && (
-                <p
-                  role="alert"
-                  className="mt-3 border-l-2 border-red-500 pl-3 text-sm text-red-200"
-                >
-                  {engineState.message}
-                </p>
-              )}
-            </>
           )}
-        </section>
 
-        <section aria-labelledby="sql-query" className={section}>
-          <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-2">
+          <section aria-labelledby="sql-engine" className={section}>
             <h2
-              id="sql-query"
+              id="sql-engine"
               className="text-xl font-semibold tracking-[-0.02em]"
             >
-              Query
+              Engine
             </h2>
-            <p className="font-mono text-xs text-slate-400">
-              {storageInfo.backend === "indexeddb"
-                ? `Saved locally in IndexedDB · ${formatBytes(storageInfo.bytesUsed)} / ${formatBytes(storageInfo.maxBytes)}`
-                : `In-memory session fallback · ${formatBytes(storageInfo.bytesUsed)} / ${formatBytes(storageInfo.maxBytes)}`}
-            </p>
-          </div>
+            {engineState.status === "ready" ? (
+              <p role="status" className="mt-2 text-sm text-emerald-300">
+                {datasets.length === 0
+                  ? `DuckDB ${engineState.version} is running with ${tables.length} gold tables, read-only.`
+                  : `DuckDB ${engineState.version} is running with ${tables.length} gold tables, read-only. ${datasets.length} uploaded in uploads.*.`}
+              </p>
+            ) : (
+              <>
+                <p className="mt-2 max-w-3xl text-sm leading-relaxed text-slate-300">
+                  The engine is DuckDB compiled to WebAssembly. It downloads
+                  once (about 7 MB compressed), runs in its own worker in this
+                  tab, and holds your own copy of the gold tables and any local
+                  datasets saved in this browser. Nothing you type leaves the
+                  browser, and the database refuses files, the network and every
+                  change.
+                </p>
+                <div className="mt-4 flex min-w-0 flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    className={`${button} min-h-12 border-amber-400/60 text-amber-200`}
+                    onClick={() => void start()}
+                    disabled={engineState.status === "starting"}
+                  >
+                    {engineState.status === "failed"
+                      ? "Try starting the engine again"
+                      : "Start SQL engine"}
+                  </button>
+                  <p role="status" className="text-sm text-slate-300">
+                    {engineState.status === "starting"
+                      ? engineState.step === "data"
+                        ? "Building the synthetic warehouse…"
+                        : STEP_TEXT[engineState.step]
+                      : ""}
+                  </p>
+                </div>
+                {engineState.status === "failed" && (
+                  <p
+                    role="alert"
+                    className="mt-3 border-l-2 border-red-500 pl-3 text-sm text-red-200"
+                  >
+                    {engineState.message}
+                  </p>
+                )}
+              </>
+            )}
+          </section>
 
-          <div
-            role="group"
-            aria-label="Notebook tabs"
-            className="mt-4 flex min-w-0 flex-wrap items-center gap-2 border-b border-white/[0.08] pb-3"
-          >
-            {tabs.map((tab) => {
-              const active = tab.id === activeTab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setActiveTabId(tab.id)}
-                  className={`${button} min-h-12 max-w-full min-w-0 ${
-                    active
-                      ? "border-amber-400 bg-amber-400/10 text-amber-200"
-                      : "text-slate-300"
-                  }`}
-                >
-                  <span className="truncate font-mono text-xs">
-                    {tab.title || "Untitled"}
-                    {tab.edited ? " *" : ""}
-                  </span>
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              className={`${button} min-h-12 text-xs text-amber-200`}
-              onClick={addBlankTab}
-            >
-              + New tab
-            </button>
-          </div>
-
-          <div className="mt-3 grid min-w-0 gap-3 @xl:grid-cols-[minmax(0,1fr)_auto]">
-            <div className="min-w-0">
-              <label
-                htmlFor={`${ids}-tab-title`}
-                className="block text-xs text-slate-300"
+          <section aria-labelledby="sql-query" className={section}>
+            <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-2">
+              <h2
+                id="sql-query"
+                className="text-xl font-semibold tracking-[-0.02em]"
               >
-                Active tab name
-              </label>
-              <input
-                id={`${ids}-tab-title`}
-                type="text"
-                value={activeTab.title}
-                onChange={(event) => renameActiveTab(event.target.value)}
-                className={`${control} mt-1 font-mono text-xs`}
-              />
+                Query
+              </h2>
+              <p className="font-mono text-xs text-slate-400">
+                {storageInfo.backend === "indexeddb"
+                  ? `Saved locally in IndexedDB · ${formatBytes(storageInfo.bytesUsed)} / ${formatBytes(storageInfo.maxBytes)}`
+                  : `In-memory session fallback · ${formatBytes(storageInfo.bytesUsed)} / ${formatBytes(storageInfo.maxBytes)}`}
+              </p>
             </div>
-            <div className="flex min-w-0 flex-wrap items-end gap-2">
+
+            <div
+              role="group"
+              aria-label="Notebook tabs"
+              className="mt-4 flex min-w-0 flex-wrap items-center gap-2 border-b border-white/[0.08] pb-3"
+            >
+              {tabs.map((tab) => {
+                const active = tab.id === activeTab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setActiveTabId(tab.id)}
+                    className={`${button} min-h-12 max-w-full min-w-0 ${
+                      active
+                        ? "border-amber-400 bg-amber-400/10 text-amber-200"
+                        : "text-slate-300"
+                    }`}
+                  >
+                    <span className="truncate font-mono text-xs">
+                      {tab.title || "Untitled"}
+                      {tab.edited ? " *" : ""}
+                    </span>
+                  </button>
+                );
+              })}
               <button
                 type="button"
-                className={`${button} min-h-12 text-xs`}
-                onClick={saveActiveAsNamedQuery}
+                className={`${button} min-h-12 text-xs text-amber-200`}
+                onClick={addBlankTab}
               >
-                Save query
+                + New tab
               </button>
-              {tabs.length > 1 && (
+            </div>
+
+            <div className="mt-3 grid min-w-0 gap-3 @xl:grid-cols-[minmax(0,1fr)_auto]">
+              <div className="min-w-0">
+                <label
+                  htmlFor={`${ids}-tab-title`}
+                  className="block text-xs text-slate-300"
+                >
+                  Active tab name
+                </label>
+                <input
+                  id={`${ids}-tab-title`}
+                  type="text"
+                  value={activeTab.title}
+                  onChange={(event) => renameActiveTab(event.target.value)}
+                  className={`${control} mt-1 font-mono text-xs`}
+                />
+              </div>
+              <div className="flex min-w-0 flex-wrap items-end gap-2">
                 <button
                   type="button"
-                  className={`${button} min-h-12 text-xs text-slate-300`}
-                  onClick={() => closeTab(activeTab.id)}
+                  className={`${button} min-h-12 text-xs`}
+                  onClick={saveActiveAsNamedQuery}
                 >
-                  Close tab
+                  Save query
                 </button>
-              )}
+                {tabs.length > 1 && (
+                  <button
+                    type="button"
+                    className={`${button} min-h-12 text-xs text-slate-300`}
+                    onClick={() => closeTab(activeTab.id)}
+                  >
+                    Close tab
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
 
-          <label
-            htmlFor={`${ids}-saved`}
-            className="mt-4 block text-sm text-slate-200"
-          >
-            Saved query
-          </label>
-          <select
-            id={`${ids}-saved`}
-            className={`${control} mt-1`}
-            value={activeTab.selectedQueryId}
-            onChange={(event) => chooseSavedOrPreset(event.target.value)}
-          >
-            <option value="" disabled>
-              Your own query
-            </option>
-            <optgroup label="Worked examples">
-              {examples.map((query) => (
-                <option key={query.id} value={query.id}>
-                  {query.title}
-                </option>
-              ))}
-            </optgroup>
-            <optgroup label="Governed metrics: the SQL behind each number">
-              {metrics.map((query) => (
-                <option key={query.id} value={query.id}>
-                  {query.title}
-                </option>
-              ))}
-            </optgroup>
-            {namedQueries.length > 0 && (
-              <optgroup label="Saved in this browser">
-                {namedQueries.map((query) => (
+            <label
+              htmlFor={`${ids}-saved`}
+              className="mt-4 block text-sm text-slate-200"
+            >
+              Saved query
+            </label>
+            <select
+              id={`${ids}-saved`}
+              className={`${control} mt-1`}
+              value={activeTab.selectedQueryId}
+              onChange={(event) => chooseSavedOrPreset(event.target.value)}
+            >
+              <option value="" disabled>
+                Your own query
+              </option>
+              <optgroup label="Worked examples">
+                {examples.map((query) => (
                   <option key={query.id} value={query.id}>
                     {query.title}
                   </option>
                 ))}
               </optgroup>
+              <optgroup label="Governed metrics: the SQL behind each number">
+                {metrics.map((query) => (
+                  <option key={query.id} value={query.id}>
+                    {query.title}
+                  </option>
+                ))}
+              </optgroup>
+              {namedQueries.length > 0 && (
+                <optgroup label="Saved in this browser">
+                  {namedQueries.map((query) => (
+                    <option key={query.id} value={query.id}>
+                      {query.title}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+
+            {selectedPreset && (
+              <div className="mt-3 text-sm">
+                <p className="leading-relaxed text-slate-300">
+                  {selectedPreset.description}
+                </p>
+                <p className="mt-2 text-xs text-slate-400">
+                  {`Shows: ${selectedPreset.techniques.join(", ")}. Reads: ${selectedPreset.tables.join(", ")}.`}
+                </p>
+                <Dialects query={selectedPreset} />
+              </div>
             )}
-          </select>
 
-          {selectedPreset && (
-            <div className="mt-3 text-sm">
-              <p className="leading-relaxed text-slate-300">
-                {selectedPreset.description}
-              </p>
-              <p className="mt-2 text-xs text-slate-400">
-                {`Shows: ${selectedPreset.techniques.join(", ")}. Reads: ${selectedPreset.tables.join(", ")}.`}
-              </p>
-              <Dialects query={selectedPreset} />
+            {namedQueries.length > 0 && (
+              <details className="mt-4 border border-white/[0.08] bg-[#13151a]">
+                <summary className="flex min-h-12 cursor-pointer items-center px-3 text-sm text-slate-200 focus-visible:outline-2 focus-visible:outline-amber-400">
+                  {`Saved query library (${namedQueries.length})`}
+                </summary>
+                <ul className="divide-y divide-white/[0.06] border-t border-white/[0.06] px-3 py-2 text-xs">
+                  {namedQueries.map((saved) => (
+                    <li
+                      key={saved.id}
+                      className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2"
+                    >
+                      <span className="min-w-0 break-words font-mono text-slate-100">
+                        {saved.title}
+                      </span>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          className={`${button} min-h-12 text-xs`}
+                          onClick={() => chooseSavedOrPreset(saved.id)}
+                        >
+                          {`Open ${saved.title}`}
+                        </button>
+                        <button
+                          type="button"
+                          className={`${button} min-h-12 text-xs text-red-200`}
+                          onClick={() => deleteNamedQuery(saved.id)}
+                        >
+                          {`Delete ${saved.title}`}
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+
+            <label
+              htmlFor={`${ids}-sql`}
+              className="mt-5 block text-sm text-slate-200"
+            >
+              SQL (DuckDB)
+            </label>
+            <textarea
+              id={`${ids}-sql`}
+              ref={editor}
+              aria-describedby={`${ids}-sql-hint`}
+              value={activeTab.sql}
+              onChange={(event) => {
+                const nextSql = event.target.value;
+                touchedBeforeHydration.current = true;
+                setTabs((prev) =>
+                  prev.map((tab) =>
+                    tab.id === activeTab.id
+                      ? {
+                          ...tab,
+                          sql: nextSql,
+                          selectedQueryId: "",
+                          edited: true,
+                          updatedAt: new Date().toISOString(),
+                        }
+                      : tab
+                  )
+                );
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+                  event.preventDefault();
+                  void execute("run");
+                }
+              }}
+              spellCheck={false}
+              autoCapitalize="off"
+              autoCorrect="off"
+              rows={14}
+              className="mt-1 block w-full min-w-0 resize-y border border-white/[0.12] bg-[#13151a] p-3 font-mono text-xs leading-relaxed text-slate-100 focus-visible:outline-2 focus-visible:outline-amber-400"
+            />
+            <p id={`${ids}-sql-hint`} className="mt-1 text-xs text-slate-400">
+              {ready
+                ? "One read-only query at a time. Ctrl+Enter (⌘+Enter on a Mac) runs it. A query stops after 30 seconds."
+                : "Start the engine to run queries. You can read and edit the SQL now."}
+            </p>
+
+            <div className="mt-4 flex min-w-0 flex-wrap gap-3">
+              <button
+                type="button"
+                className={`${button} min-h-12`}
+                disabled={!ready || running}
+                onClick={() => void execute("run")}
+              >
+                Run
+              </button>
+              <button
+                type="button"
+                className={`${button} min-h-12`}
+                disabled={!ready || running}
+                onClick={() => void execute("explain")}
+              >
+                Show the plan (EXPLAIN)
+              </button>
+              {running && (
+                <button
+                  type="button"
+                  className={`${button} min-h-12 border-red-400/60 text-red-200`}
+                  onClick={() => engine.current?.cancel()}
+                >
+                  Stop the query
+                </button>
+              )}
+              {activeOutcome?.kind === "rows" &&
+                activeOutcome.result.columns.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      className={`${button} min-h-12`}
+                      onClick={() => exportResult("csv", activeOutcome.result)}
+                    >
+                      Download the rows as CSV
+                    </button>
+                    <button
+                      type="button"
+                      className={`${button} min-h-12`}
+                      onClick={() => exportResult("json", activeOutcome.result)}
+                    >
+                      Download the rows as JSON
+                    </button>
+                    <button
+                      type="button"
+                      className={`${button} min-h-12`}
+                      onClick={() =>
+                        exportResult("parquet", activeOutcome.result)
+                      }
+                    >
+                      Download the rows as Parquet
+                    </button>
+                  </>
+                )}
             </div>
-          )}
 
-          {namedQueries.length > 0 && (
-            <details className="mt-4 border border-white/[0.08] bg-[#13151a]">
+            <div className="mt-4 flex min-w-0 flex-wrap items-center gap-3 border-t border-white/[0.08] pt-4">
+              <button
+                type="button"
+                className={`${button} min-h-12 text-xs`}
+                onClick={shareActivePermalink}
+              >
+                Copy a link to this tab
+              </button>
+              <button
+                type="button"
+                className={`${button} min-h-12 text-xs`}
+                onClick={exportNotebookBundle}
+              >
+                Export notebook (.sql.json)
+              </button>
+              <button
+                type="button"
+                className={`${button} min-h-12 text-xs`}
+                onClick={() => bundleInput.current?.click()}
+              >
+                Import notebook (.sql.json)
+              </button>
+              <input
+                ref={bundleInput}
+                data-testid="import-bundle-input"
+                type="file"
+                accept=".json,.sql.json,application/json"
+                tabIndex={-1}
+                aria-hidden="true"
+                className="hidden"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (file) void importNotebookBundle(file);
+                }}
+              />
+            </div>
+
+            {workspaceNotice && (
+              <p
+                role={workspaceNotice.kind === "error" ? "alert" : "status"}
+                className={`mt-3 border-l-2 pl-3 text-xs ${
+                  workspaceNotice.kind === "error"
+                    ? "border-red-500 text-red-200"
+                    : "border-emerald-500 text-emerald-200"
+                }`}
+              >
+                {workspaceNotice.text}
+              </p>
+            )}
+          </section>
+
+          <section
+            aria-labelledby="sql-result"
+            aria-busy={running}
+            className={section}
+          >
+            <h2
+              id="sql-result"
+              className="text-xl font-semibold tracking-[-0.02em]"
+            >
+              Result
+            </h2>
+            <p role="status" className="mt-2 text-sm text-slate-300">
+              {running
+                ? "Running…"
+                : activeOutcome?.kind === "rows"
+                  ? resultSummary(activeOutcome.result)
+                  : activeOutcome?.kind === "plan"
+                    ? "The plan DuckDB would run, without running it."
+                    : ""}
+            </p>
+            {activeOutcome?.kind === "failed" && (
+              <p
+                role="alert"
+                className="mt-2 whitespace-pre-wrap break-words border-l-2 border-red-500 pl-3 font-mono text-xs text-red-200"
+              >
+                {activeOutcome.message}
+              </p>
+            )}
+            {activeOutcome?.kind === "rows" && (
+              <div className="mt-3 space-y-2">
+                <ResultGrid result={activeOutcome.result} />
+              </div>
+            )}
+            {activeOutcome?.kind === "plan" && (
+              <ScrollableRegion
+                as="pre"
+                role="region"
+                aria-label="Query plan"
+                className="mt-3 max-h-[32rem] overflow-auto border border-white/[0.08] bg-[#13151a] p-3 font-mono text-[11px] leading-snug text-slate-200 focus-visible:outline-2 focus-visible:outline-amber-400"
+              >
+                {activeOutcome.plan}
+              </ScrollableRegion>
+            )}
+            {!activeOutcome && !running && (
+              <p className="mt-2 text-sm text-slate-400">
+                {ready
+                  ? "Run a query to see its rows here."
+                  : "Rows appear here once the engine is running."}
+              </p>
+            )}
+          </section>
+
+          <section aria-labelledby="sql-history" className={section}>
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+              <h2
+                id="sql-history"
+                className="text-xl font-semibold tracking-[-0.02em]"
+              >
+                Execution log
+              </h2>
+              {executionLog.length > 0 && (
+                <button
+                  type="button"
+                  className={`${button} min-h-12 text-xs text-slate-300`}
+                  onClick={() => {
+                    touchedBeforeHydration.current = true;
+                    setExecutionLog([]);
+                  }}
+                >
+                  Clear execution log
+                </button>
+              )}
+            </div>
+            <details
+              open={executionLog.length > 0}
+              className="mt-3 border border-white/[0.08] bg-[#13151a]"
+            >
               <summary className="flex min-h-12 cursor-pointer items-center px-3 text-sm text-slate-200 focus-visible:outline-2 focus-visible:outline-amber-400">
-                {`Saved query library (${namedQueries.length})`}
+                {executionLog.length === 0
+                  ? "Run history (no runs recorded in this browser yet)"
+                  : `Run history (${number.format(executionLog.length)} ${executionLog.length === 1 ? "entry" : "entries"})`}
               </summary>
-              <ul className="divide-y divide-white/[0.06] border-t border-white/[0.06] px-3 py-2 text-xs">
-                {namedQueries.map((saved) => (
+              <div className="border-t border-white/[0.06] p-3">
+                {executionLog.length === 0 ? (
+                  <p className="text-xs text-slate-400">
+                    Every query or EXPLAIN plan you run is timestamped and saved
+                    locally in this browser.
+                  </p>
+                ) : (
+                  <ul className="max-h-80 space-y-2 overflow-y-auto">
+                    {executionLog.map((entry) => (
+                      <li
+                        key={entry.id}
+                        className="border border-white/[0.06] bg-[#0d0e11] p-3 text-xs"
+                      >
+                        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                          <span className="min-w-0 break-words font-mono text-slate-200">
+                            {`${entry.tabTitle} · ${entry.mode === "explain" ? "EXPLAIN" : "RUN"}`}
+                          </span>
+                          <span
+                            className={`font-mono ${
+                              entry.status === "ok"
+                                ? "text-emerald-300"
+                                : "text-amber-300"
+                            }`}
+                          >
+                            {entry.status === "ok"
+                              ? `${entry.rowCount !== null ? `${number.format(entry.rowCount)} rows · ` : ""}${number.format(entry.elapsedMs)} ms`
+                              : `${entry.status} · ${number.format(entry.elapsedMs)} ms`}
+                          </span>
+                        </div>
+                        <p className="mt-1 font-mono text-[11px] text-slate-400">
+                          {entry.ranAt.replace("T", " ").slice(0, 19)} UTC
+                        </p>
+                        <ScrollableRegion
+                          as="pre"
+                          aria-label={`Logged SQL for ${entry.tabTitle}`}
+                          className="mt-2 max-h-24 overflow-auto whitespace-pre-wrap break-words border border-white/[0.06] bg-[#13151a] p-2 font-mono text-[11px] text-slate-300 focus-visible:outline-2 focus-visible:outline-amber-400"
+                        >
+                          {entry.sql}
+                        </ScrollableRegion>
+                        {entry.message && (
+                          <p className="mt-1 break-words font-mono text-[11px] text-red-200">
+                            {entry.message}
+                          </p>
+                        )}
+                        <button
+                          type="button"
+                          className={`${button} mt-2 min-h-12 text-xs`}
+                          onClick={() =>
+                            openOrFocusQueryTab({
+                              title: entry.tabTitle,
+                              sql: entry.sql,
+                              selectedQueryId: "",
+                              focusEditor: true,
+                            })
+                          }
+                        >
+                          Open in tab
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </details>
+          </section>
+        </div>
+
+        <div className="min-w-0 space-y-6">
+          <section aria-labelledby="sql-datasets" className={section}>
+            <h2
+              id="sql-datasets"
+              className="text-xl font-semibold tracking-[-0.02em]"
+            >
+              Local datasets
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-slate-300">
+              Upload CSV, JSON or Parquet files into read-only{" "}
+              <span className="font-mono text-slate-200">uploads.*</span>{" "}
+              tables. Files stay in browser storage (50 MB cap) and reload into
+              the engine with external access locked.
+            </p>
+            <p className="mt-2 font-mono text-xs text-slate-400">
+              {`Quota: ${formatBytes(storageInfo.bytesUsed)} of ${formatBytes(storageInfo.maxBytes)} (${storageInfo.backend === "indexeddb" ? "IndexedDB" : "in-memory fallback"})`}
+            </p>
+            <div className="mt-3">
+              <button
+                type="button"
+                className={`${button} min-h-12 w-full border-amber-400/60 text-amber-200`}
+                disabled={running}
+                onClick={() => datasetInput.current?.click()}
+              >
+                Upload dataset (CSV, JSON, Parquet)
+              </button>
+              <input
+                ref={datasetInput}
+                data-testid="upload-dataset-input"
+                type="file"
+                accept=".csv,.json,.jsonl,.ndjson,.parquet,text/csv,application/json,application/octet-stream"
+                tabIndex={-1}
+                aria-hidden="true"
+                className="hidden"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (file) void handleDatasetUpload(file);
+                }}
+              />
+            </div>
+            {datasetError && (
+              <p
+                role="alert"
+                className="mt-3 break-words border-l-2 border-red-500 pl-3 text-xs text-red-200"
+              >
+                {datasetError}
+              </p>
+            )}
+            {datasets.length === 0 ? (
+              <p className="mt-3 text-xs text-slate-400">
+                No local datasets uploaded yet. Uploaded tables appear as{" "}
+                <span className="font-mono text-slate-300">
+                  uploads.&lt;name&gt;
+                </span>{" "}
+                and join directly with{" "}
+                <span className="font-mono text-slate-300">gold.*</span>.
+              </p>
+            ) : (
+              <ul className="mt-4 space-y-2">
+                {datasets.map((dataset) => (
                   <li
-                    key={saved.id}
-                    className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2"
+                    key={dataset.id}
+                    className="border border-white/[0.08] bg-[#13151a] p-3 text-xs"
                   >
-                    <span className="min-w-0 break-words font-mono text-slate-100">
-                      {saved.title}
-                    </span>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-2">
+                      <span className="min-w-0 break-all font-mono text-sm text-slate-100">
+                        {dataset.qualifiedName}
+                      </span>
+                      <span className="font-mono text-slate-400">
+                        {dataset.rowCount === null
+                          ? `${dataset.format.toUpperCase()} · ${formatBytes(dataset.byteLength)}`
+                          : `${dataset.format.toUpperCase()} · ${number.format(dataset.rowCount)} ${dataset.rowCount === 1 ? "row" : "rows"} · ${formatBytes(dataset.byteLength)}`}
+                      </span>
+                    </div>
+                    {dataset.columns.length > 0 ? (
+                      <ul className="mt-2 space-y-0.5 font-mono text-[11px] text-slate-300">
+                        {dataset.columns.map((col) => (
+                          <li key={col.name} className="break-all">
+                            {`${col.name} (${col.type})`}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="mt-2 text-[11px] text-slate-400">
+                        Columns and row count load from DuckDB when the engine
+                        starts.
+                      </p>
+                    )}
+                    <div className="mt-3 flex min-w-0 flex-wrap gap-2">
                       <button
                         type="button"
                         className={`${button} min-h-12 text-xs`}
-                        onClick={() => chooseSavedOrPreset(saved.id)}
+                        onClick={() => queryTableByName(dataset.qualifiedName)}
                       >
-                        {`Open ${saved.title}`}
+                        {`Query ${dataset.qualifiedName}`}
                       </button>
                       <button
                         type="button"
                         className={`${button} min-h-12 text-xs text-red-200`}
-                        onClick={() => deleteNamedQuery(saved.id)}
+                        disabled={running}
+                        onClick={() => void handleRemoveDataset(dataset)}
                       >
-                        {`Delete ${saved.title}`}
+                        {`Remove ${dataset.qualifiedName}`}
                       </button>
                     </div>
                   </li>
                 ))}
               </ul>
-            </details>
-          )}
+            )}
+          </section>
 
-          <label
-            htmlFor={`${ids}-sql`}
-            className="mt-5 block text-sm text-slate-200"
-          >
-            SQL (DuckDB)
-          </label>
-          <textarea
-            id={`${ids}-sql`}
-            ref={editor}
-            aria-describedby={`${ids}-sql-hint`}
-            value={activeTab.sql}
-            onChange={(event) => {
-              const nextSql = event.target.value;
-              touchedBeforeHydration.current = true;
-              setTabs((prev) =>
-                prev.map((tab) =>
-                  tab.id === activeTab.id
-                    ? {
-                        ...tab,
-                        sql: nextSql,
-                        selectedQueryId: "",
-                        edited: true,
-                        updatedAt: new Date().toISOString(),
-                      }
-                    : tab
-                )
-              );
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-                event.preventDefault();
-                void execute("run");
-              }
-            }}
-            spellCheck={false}
-            autoCapitalize="off"
-            autoCorrect="off"
-            rows={14}
-            className="mt-1 block w-full min-w-0 resize-y border border-white/[0.12] bg-[#13151a] p-3 font-mono text-xs leading-relaxed text-slate-100 focus-visible:outline-2 focus-visible:outline-amber-400"
+          <SchemaBrowser
+            tables={activeTables}
+            uploadedDatasets={datasets}
+            onQuery={(table) => queryTableByName(table.name)}
           />
-          <p id={`${ids}-sql-hint`} className="mt-1 text-xs text-slate-400">
-            {ready
-              ? "One read-only query at a time. Ctrl+Enter (⌘+Enter on a Mac) runs it. A query stops after 30 seconds."
-              : "Start the engine to run queries. You can read and edit the SQL now."}
-          </p>
-
-          <div className="mt-4 flex min-w-0 flex-wrap gap-3">
-            <button
-              type="button"
-              className={`${button} min-h-12`}
-              disabled={!ready || running}
-              onClick={() => void execute("run")}
-            >
-              Run
-            </button>
-            <button
-              type="button"
-              className={`${button} min-h-12`}
-              disabled={!ready || running}
-              onClick={() => void execute("explain")}
-            >
-              Show the plan (EXPLAIN)
-            </button>
-            {running && (
-              <button
-                type="button"
-                className={`${button} min-h-12 border-red-400/60 text-red-200`}
-                onClick={() => engine.current?.cancel()}
-              >
-                Stop the query
-              </button>
-            )}
-            {activeOutcome?.kind === "rows" &&
-              activeOutcome.result.columns.length > 0 && (
-                <>
-                  <button
-                    type="button"
-                    className={`${button} min-h-12`}
-                    onClick={() => exportResult("csv", activeOutcome.result)}
-                  >
-                    Download the rows as CSV
-                  </button>
-                  <button
-                    type="button"
-                    className={`${button} min-h-12`}
-                    onClick={() => exportResult("json", activeOutcome.result)}
-                  >
-                    Download the rows as JSON
-                  </button>
-                  <button
-                    type="button"
-                    className={`${button} min-h-12`}
-                    onClick={() =>
-                      exportResult("parquet", activeOutcome.result)
-                    }
-                  >
-                    Download the rows as Parquet
-                  </button>
-                </>
-              )}
-          </div>
-
-          <div className="mt-4 flex min-w-0 flex-wrap items-center gap-3 border-t border-white/[0.08] pt-4">
-            <button
-              type="button"
-              className={`${button} min-h-12 text-xs`}
-              onClick={shareActivePermalink}
-            >
-              Copy a link to this tab
-            </button>
-            <button
-              type="button"
-              className={`${button} min-h-12 text-xs`}
-              onClick={exportNotebookBundle}
-            >
-              Export notebook (.sql.json)
-            </button>
-            <button
-              type="button"
-              className={`${button} min-h-12 text-xs`}
-              onClick={() => bundleInput.current?.click()}
-            >
-              Import notebook (.sql.json)
-            </button>
-            <input
-              ref={bundleInput}
-              data-testid="import-bundle-input"
-              type="file"
-              accept=".json,.sql.json,application/json"
-              tabIndex={-1}
-              aria-hidden="true"
-              className="hidden"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                event.target.value = "";
-                if (file) void importNotebookBundle(file);
-              }}
-            />
-          </div>
-
-          {workspaceNotice && (
-            <p
-              role={workspaceNotice.kind === "error" ? "alert" : "status"}
-              className={`mt-3 border-l-2 pl-3 text-xs ${
-                workspaceNotice.kind === "error"
-                  ? "border-red-500 text-red-200"
-                  : "border-emerald-500 text-emerald-200"
-              }`}
-            >
-              {workspaceNotice.text}
-            </p>
-          )}
-        </section>
-
-        <section
-          aria-labelledby="sql-result"
-          aria-busy={running}
-          className={section}
-        >
-          <h2
-            id="sql-result"
-            className="text-xl font-semibold tracking-[-0.02em]"
-          >
-            Result
-          </h2>
-          <p role="status" className="mt-2 text-sm text-slate-300">
-            {running
-              ? "Running…"
-              : activeOutcome?.kind === "rows"
-                ? resultSummary(activeOutcome.result)
-                : activeOutcome?.kind === "plan"
-                  ? "The plan DuckDB would run, without running it."
-                  : ""}
-          </p>
-          {activeOutcome?.kind === "failed" && (
-            <p
-              role="alert"
-              className="mt-2 whitespace-pre-wrap break-words border-l-2 border-red-500 pl-3 font-mono text-xs text-red-200"
-            >
-              {activeOutcome.message}
-            </p>
-          )}
-          {activeOutcome?.kind === "rows" && (
-            <div className="mt-3 space-y-2">
-              <ResultGrid result={activeOutcome.result} />
-            </div>
-          )}
-          {activeOutcome?.kind === "plan" && (
-            <ScrollableRegion
-              as="pre"
-              role="region"
-              aria-label="Query plan"
-              className="mt-3 max-h-[32rem] overflow-auto border border-white/[0.08] bg-[#13151a] p-3 font-mono text-[11px] leading-snug text-slate-200 focus-visible:outline-2 focus-visible:outline-amber-400"
-            >
-              {activeOutcome.plan}
-            </ScrollableRegion>
-          )}
-          {!activeOutcome && !running && (
-            <p className="mt-2 text-sm text-slate-400">
-              {ready
-                ? "Run a query to see its rows here."
-                : "Rows appear here once the engine is running."}
-            </p>
-          )}
-        </section>
-
-        <section aria-labelledby="sql-history" className={section}>
-          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-            <h2
-              id="sql-history"
-              className="text-xl font-semibold tracking-[-0.02em]"
-            >
-              Execution log
-            </h2>
-            {executionLog.length > 0 && (
-              <button
-                type="button"
-                className={`${button} min-h-12 text-xs text-slate-300`}
-                onClick={() => {
-                  touchedBeforeHydration.current = true;
-                  setExecutionLog([]);
-                }}
-              >
-                Clear execution log
-              </button>
-            )}
-          </div>
-          <details
-            open={executionLog.length > 0}
-            className="mt-3 border border-white/[0.08] bg-[#13151a]"
-          >
-            <summary className="flex min-h-12 cursor-pointer items-center px-3 text-sm text-slate-200 focus-visible:outline-2 focus-visible:outline-amber-400">
-              {executionLog.length === 0
-                ? "Run history (no runs recorded in this browser yet)"
-                : `Run history (${number.format(executionLog.length)} ${executionLog.length === 1 ? "entry" : "entries"})`}
-            </summary>
-            <div className="border-t border-white/[0.06] p-3">
-              {executionLog.length === 0 ? (
-                <p className="text-xs text-slate-400">
-                  Every query or EXPLAIN plan you run is timestamped and saved
-                  locally in this browser.
-                </p>
-              ) : (
-                <ul className="max-h-80 space-y-2 overflow-y-auto">
-                  {executionLog.map((entry) => (
-                    <li
-                      key={entry.id}
-                      className="border border-white/[0.06] bg-[#0d0e11] p-3 text-xs"
-                    >
-                      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                        <span className="min-w-0 break-words font-mono text-slate-200">
-                          {`${entry.tabTitle} · ${entry.mode === "explain" ? "EXPLAIN" : "RUN"}`}
-                        </span>
-                        <span
-                          className={`font-mono ${
-                            entry.status === "ok"
-                              ? "text-emerald-300"
-                              : "text-amber-300"
-                          }`}
-                        >
-                          {entry.status === "ok"
-                            ? `${entry.rowCount !== null ? `${number.format(entry.rowCount)} rows · ` : ""}${number.format(entry.elapsedMs)} ms`
-                            : `${entry.status} · ${number.format(entry.elapsedMs)} ms`}
-                        </span>
-                      </div>
-                      <p className="mt-1 font-mono text-[11px] text-slate-400">
-                        {entry.ranAt.replace("T", " ").slice(0, 19)} UTC
-                      </p>
-                      <ScrollableRegion
-                        as="pre"
-                        aria-label={`Logged SQL for ${entry.tabTitle}`}
-                        className="mt-2 max-h-24 overflow-auto whitespace-pre-wrap break-words border border-white/[0.06] bg-[#13151a] p-2 font-mono text-[11px] text-slate-300 focus-visible:outline-2 focus-visible:outline-amber-400"
-                      >
-                        {entry.sql}
-                      </ScrollableRegion>
-                      {entry.message && (
-                        <p className="mt-1 break-words font-mono text-[11px] text-red-200">
-                          {entry.message}
-                        </p>
-                      )}
-                      <button
-                        type="button"
-                        className={`${button} mt-2 min-h-12 text-xs`}
-                        onClick={() =>
-                          openOrFocusQueryTab({
-                            title: entry.tabTitle,
-                            sql: entry.sql,
-                            selectedQueryId: "",
-                            focusEditor: true,
-                          })
-                        }
-                      >
-                        Open in tab
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </details>
-        </section>
-      </div>
-
-      <div className="min-w-0 space-y-6">
-        <section aria-labelledby="sql-datasets" className={section}>
-          <h2
-            id="sql-datasets"
-            className="text-xl font-semibold tracking-[-0.02em]"
-          >
-            Local datasets
-          </h2>
-          <p className="mt-2 text-sm leading-relaxed text-slate-300">
-            Upload CSV, JSON or Parquet files into read-only{" "}
-            <span className="font-mono text-slate-200">uploads.*</span> tables.
-            Files stay in browser storage (50 MB cap) and reload into the engine
-            with external access locked.
-          </p>
-          <p className="mt-2 font-mono text-xs text-slate-400">
-            {`Quota: ${formatBytes(storageInfo.bytesUsed)} of ${formatBytes(storageInfo.maxBytes)} (${storageInfo.backend === "indexeddb" ? "IndexedDB" : "in-memory fallback"})`}
-          </p>
-          <div className="mt-3">
-            <button
-              type="button"
-              className={`${button} min-h-12 w-full border-amber-400/60 text-amber-200`}
-              disabled={running}
-              onClick={() => datasetInput.current?.click()}
-            >
-              Upload dataset (CSV, JSON, Parquet)
-            </button>
-            <input
-              ref={datasetInput}
-              data-testid="upload-dataset-input"
-              type="file"
-              accept=".csv,.json,.jsonl,.ndjson,.parquet,text/csv,application/json,application/octet-stream"
-              tabIndex={-1}
-              aria-hidden="true"
-              className="hidden"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                event.target.value = "";
-                if (file) void handleDatasetUpload(file);
-              }}
-            />
-          </div>
-          {datasetError && (
-            <p
-              role="alert"
-              className="mt-3 break-words border-l-2 border-red-500 pl-3 text-xs text-red-200"
-            >
-              {datasetError}
-            </p>
-          )}
-          {datasets.length === 0 ? (
-            <p className="mt-3 text-xs text-slate-400">
-              No local datasets uploaded yet. Uploaded tables appear as{" "}
-              <span className="font-mono text-slate-300">
-                uploads.&lt;name&gt;
-              </span>{" "}
-              and join directly with{" "}
-              <span className="font-mono text-slate-300">gold.*</span>.
-            </p>
-          ) : (
-            <ul className="mt-4 space-y-2">
-              {datasets.map((dataset) => (
-                <li
-                  key={dataset.id}
-                  className="border border-white/[0.08] bg-[#13151a] p-3 text-xs"
-                >
-                  <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-2">
-                    <span className="min-w-0 break-all font-mono text-sm text-slate-100">
-                      {dataset.qualifiedName}
-                    </span>
-                    <span className="font-mono text-slate-400">
-                      {dataset.rowCount === null
-                        ? `${dataset.format.toUpperCase()} · ${formatBytes(dataset.byteLength)}`
-                        : `${dataset.format.toUpperCase()} · ${number.format(dataset.rowCount)} ${dataset.rowCount === 1 ? "row" : "rows"} · ${formatBytes(dataset.byteLength)}`}
-                    </span>
-                  </div>
-                  {dataset.columns.length > 0 ? (
-                    <ul className="mt-2 space-y-0.5 font-mono text-[11px] text-slate-300">
-                      {dataset.columns.map((col) => (
-                        <li key={col.name} className="break-all">
-                          {`${col.name} (${col.type})`}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="mt-2 text-[11px] text-slate-400">
-                      Columns and row count load from DuckDB when the engine
-                      starts.
-                    </p>
-                  )}
-                  <div className="mt-3 flex min-w-0 flex-wrap gap-2">
-                    <button
-                      type="button"
-                      className={`${button} min-h-12 text-xs`}
-                      onClick={() => queryTableByName(dataset.qualifiedName)}
-                    >
-                      {`Query ${dataset.qualifiedName}`}
-                    </button>
-                    <button
-                      type="button"
-                      className={`${button} min-h-12 text-xs text-red-200`}
-                      disabled={running}
-                      onClick={() => void handleRemoveDataset(dataset)}
-                    >
-                      {`Remove ${dataset.qualifiedName}`}
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <SchemaBrowser
-          tables={tables}
-          uploadedDatasets={datasets}
-          onQuery={(table) => queryTableByName(table.name)}
-        />
+        </div>
       </div>
     </div>
   );

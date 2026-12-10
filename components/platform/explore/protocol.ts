@@ -5,12 +5,14 @@
  * never crosses to the page.
  */
 import type { Exploration, ExplorationResult } from "@/lib/clinical-platform";
+import type { PlatformStudyInput } from "../study-context";
 
 /** A request to run one exploration. */
 export interface ExploreRequest {
   readonly id: number;
   readonly type: "explore";
   readonly exploration: Exploration;
+  readonly study?: PlatformStudyInput | null;
 }
 
 /** The worker's answer to one request. */

@@ -8,15 +8,21 @@ import type {
   PortfolioDashboard,
   PortfolioForecast,
 } from "@/lib/clinical-platform";
+import type { PlatformStudyInput } from "../study-context";
 
 /** A request for the portfolio dashboard, or for one study's forecast with a what-if. */
 export type PortfolioRequest =
-  | { readonly id: number; readonly type: "dashboard" }
+  | {
+      readonly id: number;
+      readonly type: "dashboard";
+      readonly study?: PlatformStudyInput | null;
+    }
   | {
       readonly id: number;
       readonly type: "forecast";
       readonly studyId: string;
       readonly whatIf: EnrollmentWhatIf | null;
+      readonly study?: PlatformStudyInput | null;
     };
 
 /** What the worker answers a request with. */

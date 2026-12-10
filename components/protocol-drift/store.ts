@@ -12,6 +12,7 @@ import {
   isWireCompatible,
   restoreProtocolDriftEngine,
   serializeSave,
+  type AdaptedProtocolDriftSchedule,
   type ClinicalQuery,
   type DatasetExportBundle,
   type ChipKind,
@@ -136,7 +137,11 @@ interface ProtocolDriftState {
    * later restarts and the brief's scenario switch; left out, the study
    * keeps the seed it had, the default at first.
    */
-  init: (scenario?: ScenarioId, seed?: number) => Promise<void>;
+  init: (
+    scenario?: ScenarioId,
+    seed?: number,
+    schedule?: AdaptedProtocolDriftSchedule
+  ) => Promise<void>;
   dispose: () => void;
   command: (command: PDCommand) => Promise<EngineResponse | null>;
   acceptBrief: (scenario: ScenarioId) => Promise<void>;
@@ -239,6 +244,8 @@ let tickingEpoch: number | null = null;
 let replaying = false;
 /** The seed new studies start from. */
 let runSeed: number = DEFAULT_SEED;
+/** The active study schedule new studies start from, or undefined for classic PD-101. */
+let runSchedule: AdaptedProtocolDriftSchedule | undefined;
 
 function edgeKey(source: string, target: string): string {
   return `${source}>${target}`;
@@ -454,15 +461,21 @@ export const useProtocolDriftStore = create<ProtocolDriftState>()((
   return {
     ...initialState(),
 
-    init: async (scenario = "full", seed) => {
+    init: async (scenario = "full", seed, schedule) => {
       if (seed !== undefined) runSeed = seed;
+      runSchedule = schedule;
       pendingReference = null;
       sessionEpoch += 1;
       const epoch = sessionEpoch;
       adapter?.dispose();
       adapter = createEngineAdapter();
       set({ ...initialState(), mode: adapter.mode, scenario });
-      await send({ type: "INIT", seed: runSeed, scenario });
+      await send({
+        type: "INIT",
+        seed: runSeed,
+        scenario,
+        ...(runSchedule ? { schedule: runSchedule } : {}),
+      });
       if (epoch === sessionEpoch) set({ ready: true });
     },
 
@@ -478,7 +491,12 @@ export const useProtocolDriftStore = create<ProtocolDriftState>()((
     acceptBrief: async (scenario) => {
       if (get().snapshot?.fsmState !== "BRIEF") return;
       if (scenario !== get().scenario) {
-        await send({ type: "INIT", seed: runSeed, scenario });
+        await send({
+          type: "INIT",
+          seed: runSeed,
+          scenario,
+          ...(runSchedule ? { schedule: runSchedule } : {}),
+        });
         set({ scenario });
       }
       await send({ type: "ACCEPT_BRIEF" });

@@ -153,8 +153,6 @@ export {
 
 export {
   adaptUsdmScheduleToProtocolDrift,
-  type AdaptedProtocolDriftSchedule,
-  type ProtocolDriftScheduleSource,
-  type UsdmProtocolDriftVisit,
-  type UsdmProtocolDriftWave,
+  validateUsdmForProtocolDrift,
+  type ProtocolDriftUsdmValidation,
 } from "./internal/usdm-schedule-adapter";

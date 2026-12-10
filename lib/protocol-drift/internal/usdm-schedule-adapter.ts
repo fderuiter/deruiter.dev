@@ -1,38 +1,50 @@
 import { AMENDMENT_NOTICE, STUDY_ID, WAVE_VS_TOTALS } from "../presets";
-import type { SiteId, WaveIndex } from "../types";
+import type {
+  AdaptedProtocolDriftSchedule,
+  ProtocolDriftScheduleSource,
+  UsdmProtocolDriftVisit,
+  UsdmProtocolDriftWave,
+} from "../types";
 
-/** Schedule source mode for the Trial Data Pipeline Simulator. */
-export type ProtocolDriftScheduleSource = "workspace" | "pd-101";
+export type {
+  AdaptedProtocolDriftSchedule,
+  ProtocolDriftScheduleSource,
+  UsdmProtocolDriftVisit,
+  UsdmProtocolDriftWave,
+};
 
-/** One planned study visit mapped into Protocol Drift wave scheduling. */
-export interface UsdmProtocolDriftVisit {
-  readonly id: string;
-  readonly name: string;
-  readonly targetDay: number;
-  readonly activityCount: number;
+/** Validation outcome for adapting a workspace USDM document to Protocol Drift. */
+export interface ProtocolDriftUsdmValidation {
+  readonly valid: boolean;
+  readonly reason: string | null;
 }
 
-/** One site submission wave derived from the active USDM visit schedule. */
-export interface UsdmProtocolDriftWave {
-  readonly wave: WaveIndex;
-  readonly label: string;
-  readonly releaseDay: number;
-  readonly siteIds: readonly SiteId[];
-  readonly encounterIds: readonly string[];
-  readonly encounterNames: readonly string[];
-  readonly scheduledAssessmentCount: number;
-  readonly expectedCumulativeVsRecords: number;
-}
-
-/** Active USDM schedule adapted for Protocol Drift alongside classic PD-101. */
-export interface AdaptedProtocolDriftSchedule {
-  readonly source: ProtocolDriftScheduleSource;
-  readonly studyId: string;
-  readonly studyTitle: string;
-  readonly armNames: readonly string[];
-  readonly amendmentDay: number;
-  readonly visits: readonly UsdmProtocolDriftVisit[];
-  readonly waves: readonly UsdmProtocolDriftWave[];
+/**
+ * Validates that a workspace USDM document has a study version, design, and
+ * at least one encounter before running the Pipeline Simulator against it.
+ */
+export function validateUsdmForProtocolDrift(
+  usdm: unknown
+): ProtocolDriftUsdmValidation {
+  const root = asRecord(usdm);
+  const study = asRecord(root?.study);
+  const version = asArray(study?.versions)[0];
+  const design = asArray(version?.studyDesigns)[0];
+  if (!root || !study || !version || !design) {
+    return {
+      valid: false,
+      reason: "Missing required USDM study version or study design structure.",
+    };
+  }
+  const encounters = asArray(design.encounters);
+  if (encounters.length === 0) {
+    return {
+      valid: false,
+      reason:
+        "Study design defines zero encounters, so submission waves cannot be scheduled.",
+    };
+  }
+  return { valid: true, reason: null };
 }
 
 interface LooseRecord {

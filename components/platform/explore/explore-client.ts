@@ -6,13 +6,17 @@
  * runs on the main thread.
  */
 import type { Exploration, ExplorationResult } from "@/lib/clinical-platform";
+import type { PlatformStudyInput } from "../study-context";
 import { createWorkerRpcClient } from "../worker-rpc";
 import type { ExploreRequest, ExploreResponse } from "./protocol";
 
 /** Asynchronous handle to the explorer engine. */
 interface ExploreClient {
   /** The result of one exploration. */
-  explore(exploration: Exploration): Promise<ExplorationResult>;
+  explore(
+    exploration: Exploration,
+    study?: PlatformStudyInput | null
+  ): Promise<ExplorationResult>;
   /** Releases the worker and rejects every pending request. */
   dispose(): void;
 }
@@ -36,8 +40,13 @@ export function createExploreClient(): ExploreClient {
   });
 
   return {
-    explore(exploration) {
-      return rpc.send((id) => ({ id, type: "explore", exploration }));
+    explore(exploration, study) {
+      return rpc.send((id) => ({
+        id,
+        type: "explore",
+        exploration,
+        ...(study ? { study } : {}),
+      }));
     },
     dispose() {
       rpc.dispose();

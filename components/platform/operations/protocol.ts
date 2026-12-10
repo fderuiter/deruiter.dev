@@ -8,12 +8,14 @@ import type {
   OperationsDashboard,
   OperationsScope,
 } from "@/lib/clinical-platform";
+import type { PlatformStudyInput } from "../study-context";
 
 /** A request for the dashboard at a scope. */
 export interface OperationsRequest {
   readonly id: number;
   readonly type: "dashboard";
   readonly scope: OperationsScope;
+  readonly study?: PlatformStudyInput | null;
 }
 
 /** The worker's answer to one request. */

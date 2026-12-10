@@ -102,7 +102,7 @@ export function generatePortfolio(options: PortfolioOptions): Portfolio {
     cec: [] as CecAdjudication[],
   };
 
-  for (const blueprint of studyBlueprints()) {
+  for (const blueprint of studyBlueprints(options.studyDefinition)) {
     const startDay = toDay(blueprint.startOn);
     let plans = planSites(seed, blueprint, startDay, asOfDay, takenNames);
     const behind = blueprint.id === BEHIND_PLAN_STUDY_ID;

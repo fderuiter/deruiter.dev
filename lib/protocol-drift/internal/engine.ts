@@ -18,6 +18,7 @@ import {
 } from "../presets";
 import type {
   ADaMVitalSignRecord,
+  AdaptedProtocolDriftSchedule,
   AuditActor,
   ClinicalQuery,
   DebtSummary,
@@ -93,6 +94,7 @@ import {
 import { hashValue, seededDraw } from "./rng";
 import { scriptedTranspositions, studyPlan, studyVariant } from "./variants";
 import { buildScorecard } from "./scorecard";
+import { adaptUsdmScheduleToProtocolDrift } from "./usdm-schedule-adapter";
 
 /** Options for creating an engine. */
 export interface ProtocolDriftEngineOptions {
@@ -100,6 +102,8 @@ export interface ProtocolDriftEngineOptions {
   scenario?: ScenarioId;
   /** Rejected commands to start from, as a restored save carries them. */
   rejectedCommands?: number;
+  /** Optional adapted study schedule; defaults to classic PD-101. */
+  schedule?: AdaptedProtocolDriftSchedule;
 }
 
 /** A running Protocol Drift simulation. */
@@ -169,6 +173,11 @@ const NOTICEABLE_EVENTS: ReadonlySet<SimEventKind> = new Set([
 class Engine implements ProtocolDriftEngine {
   private seed: number;
   private scenario: ScenarioId;
+  private schedule: AdaptedProtocolDriftSchedule =
+    adaptUsdmScheduleToProtocolDrift(null, { source: "pd-101" });
+  private studyId: string = STUDY_ID;
+  private studyTitle: string =
+    "Phase II Orthostatic Vital Signs Study (Classic PD-101)";
   /** Where this seed puts the study's beats (#2275). */
   private plan: StudyPlan = studyPlan(DEFAULT_SEED);
   private fsm: SimulationState = "BRIEF";
@@ -220,10 +229,15 @@ class Engine implements ProtocolDriftEngine {
   private log: PDCommand[] = [];
   private events: PDWorkerEvent[] = [];
 
-  constructor(seed: number, scenario: ScenarioId, rejectedCommands = 0) {
+  constructor(
+    seed: number,
+    scenario: ScenarioId,
+    rejectedCommands = 0,
+    schedule?: AdaptedProtocolDriftSchedule
+  ) {
     this.seed = seed;
     this.scenario = scenario;
-    this.reset(seed, scenario, rejectedCommands);
+    this.reset(seed, scenario, rejectedCommands, schedule);
   }
 
   // -------------------------------------------------------------------------
@@ -233,11 +247,16 @@ class Engine implements ProtocolDriftEngine {
   private reset(
     seed: number,
     scenario: ScenarioId,
-    rejectedCommands?: number
+    rejectedCommands?: number,
+    schedule?: AdaptedProtocolDriftSchedule
   ): void {
     Object.assign(this, new Engine.Blank());
     this.seed = seed;
     this.scenario = scenario;
+    this.schedule =
+      schedule ?? adaptUsdmScheduleToProtocolDrift(null, { source: "pd-101" });
+    this.studyId = this.schedule.studyId || STUDY_ID;
+    this.studyTitle = this.schedule.studyTitle || this.studyId;
     this.rejectedCount = rejectionCount(rejectedCommands);
     this.plan = studyPlan(seed);
     for (const id of SITE_IDS) {
@@ -287,7 +306,13 @@ class Engine implements ProtocolDriftEngine {
     }
     const waves: WaveIndex[] = scenario === "tracer" ? [1] : [1, 2, 3];
     for (const w of waves) {
-      const end = WAVE_ENDS[w];
+      const adaptedWave =
+        this.schedule.source === "workspace"
+          ? this.schedule.waves.find((item) => item.wave === w)
+          : undefined;
+      const end = adaptedWave
+        ? { day: adaptedWave.releaseDay, hour: 23, minute: 59 }
+        : WAVE_ENDS[w];
       this.queue.push(
         minuteAt(end.day, end.hour, end.minute),
         EVENT_PRIORITY.RECONCILIATION,
@@ -296,8 +321,12 @@ class Engine implements ProtocolDriftEngine {
       );
     }
     if (scenario === "full") {
+      const amendmentDay =
+        this.schedule.source === "workspace"
+          ? this.schedule.amendmentDay
+          : AMENDMENT_NOTICE.day;
       this.queue.push(
-        minuteAt(AMENDMENT_NOTICE.day, AMENDMENT_NOTICE.hour),
+        minuteAt(amendmentDay, AMENDMENT_NOTICE.hour),
         EVENT_PRIORITY.SITE_ACTIVATION,
         "AMENDMENT_NOTICE",
         "AMENDMENT-01"
@@ -402,6 +431,9 @@ class Engine implements ProtocolDriftEngine {
     return clone({
       seed: this.seed,
       scenario: this.scenario,
+      studyId: this.studyId,
+      studyTitle: this.studyTitle,
+      schedule: this.schedule,
       minute: this.minute,
       fsmState: this.fsm,
       speed: this.speed,
@@ -483,7 +515,8 @@ class Engine implements ProtocolDriftEngine {
         this.reset(
           command.seed,
           command.scenario ?? this.scenario,
-          command.rejectedCommands
+          command.rejectedCommands,
+          command.schedule
         );
         return;
       case "ACCEPT_BRIEF":
@@ -703,7 +736,7 @@ class Engine implements ProtocolDriftEngine {
     this.compiled = compileGraph(clamped);
     this.appendAudit({
       type: "REVISION_PUBLISHED",
-      subjectId: STUDY_ID,
+      subjectId: this.studyId,
       visit: "",
       variable: "pipeline",
       oldValue: null,
@@ -747,7 +780,7 @@ class Engine implements ProtocolDriftEngine {
         this.amendmentAnnounced = true;
         this.appendAudit({
           type: "AMENDMENT_ANNOUNCED",
-          subjectId: STUDY_ID,
+          subjectId: this.studyId,
           visit: "",
           variable: "protocol",
           oldValue: "v1",
@@ -1138,7 +1171,7 @@ class Engine implements ProtocolDriftEngine {
       const version = (this.keyVersions.get(key) ?? 0) + 1;
       const record: SDTMVitalSignRecord = {
         recordId: `vs:${rev.subjectId}:${seq}:v${version}`,
-        STUDYID: STUDY_ID,
+        STUDYID: this.studyId,
         DOMAIN: "VS",
         USUBJID: rev.subjectId,
         VSSEQ: seq,
@@ -1273,7 +1306,7 @@ class Engine implements ProtocolDriftEngine {
         this.mh.filter((r) => r.submissionId === rev.submissionId).length + 1;
       const record: SDTMMedicalHistoryRecord = {
         recordId: `mh:${rev.subjectId}:${seq}:v${version}`,
-        STUDYID: STUDY_ID,
+        STUDYID: this.studyId,
         DOMAIN: "MH",
         USUBJID: rev.subjectId,
         MHSEQ: seq,
@@ -1388,7 +1421,7 @@ class Engine implements ProtocolDriftEngine {
       this.events.push({ type: "DERIVATION_STALE", rowIds: staleIds });
       this.appendAudit({
         type: "DERIVATION_STALE",
-        subjectId: STUDY_ID,
+        subjectId: this.studyId,
         visit: "",
         variable: "ADVS",
         oldValue: null,
@@ -1419,7 +1452,7 @@ class Engine implements ProtocolDriftEngine {
     this.syncAnalysis();
     this.appendAudit({
       type: "DERIVATIONS_REPLAYED",
-      subjectId: STUDY_ID,
+      subjectId: this.studyId,
       visit: "",
       variable: "ADVS",
       oldValue: null,
@@ -1881,7 +1914,7 @@ class Engine implements ProtocolDriftEngine {
     this.lastLockAudit = result;
     this.appendAudit({
       type: "LOCK_GATE_EVALUATED",
-      subjectId: STUDY_ID,
+      subjectId: this.studyId,
       visit: "",
       variable: "lock",
       oldValue: null,
@@ -1906,7 +1939,7 @@ class Engine implements ProtocolDriftEngine {
     this.to("LOCKED");
     this.appendAudit({
       type: "DATABASE_LOCKED",
-      subjectId: STUDY_ID,
+      subjectId: this.studyId,
       visit: "",
       variable: "lock",
       oldValue: null,
@@ -2061,6 +2094,7 @@ export function createProtocolDriftEngine(
   return new Engine(
     opts.seed ?? DEFAULT_SEED,
     opts.scenario ?? "full",
-    opts.rejectedCommands ?? 0
+    opts.rejectedCommands ?? 0,
+    opts.schedule
   );
 }

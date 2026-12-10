@@ -9,13 +9,13 @@
  * loads this same module on demand and runs it on the main thread.
  */
 import {
-  DEFAULT_PORTFOLIO_SEED,
-  buildWarehouse,
-  generatePortfolio,
   operationsDashboard,
   type OperationsDashboard,
-  type Warehouse,
 } from "@/lib/clinical-platform";
+import {
+  getOrBuildPlatformWarehouse,
+  type PlatformWarehouseCache,
+} from "../study-context";
 import type { OperationsRequest } from "./protocol";
 
 /** Answers dashboard requests over one warehouse. */
@@ -23,14 +23,12 @@ interface OperationsSession {
   handle(request: OperationsRequest): Promise<OperationsDashboard>;
 }
 
-/** Creates a session; the warehouse is built on the first request. */
+/** Creates a session; the warehouse is built on the first request and rebuilt when the active study changes. */
 export function createOperationsSession(): OperationsSession {
-  let warehouse: Warehouse | null = null;
+  const cache: PlatformWarehouseCache = { key: null, warehouse: null };
   return {
     async handle(request) {
-      warehouse ??= buildWarehouse(
-        generatePortfolio({ seed: DEFAULT_PORTFOLIO_SEED })
-      );
+      const { warehouse } = getOrBuildPlatformWarehouse(cache, request.study);
       return operationsDashboard(warehouse, request.scope);
     },
   };

@@ -6,13 +6,22 @@
  * on the main thread.
  */
 import type { WorkbenchLoad } from "@/lib/clinical-platform";
+import type { PlatformStudyInput } from "../study-context";
 import { createWorkerRpcClient } from "../worker-rpc";
-import type { SqlDataRequest, SqlDataResponse } from "./protocol";
+import type {
+  SqlDataRequest,
+  SqlDataResponse,
+  SqlSchemaResult,
+} from "./protocol";
 
-/** Asynchronous handle to the warehouse load. */
+type SqlDataResult = WorkbenchLoad | SqlSchemaResult;
+
+/** Asynchronous handle to the warehouse load and schema metadata. */
 interface SqlDataClient {
   /** The gold tables as CSV and the statements that load them. */
-  load(): Promise<WorkbenchLoad>;
+  load(study?: PlatformStudyInput | null): Promise<WorkbenchLoad>;
+  /** Updated table schema and queries for a non-default workspace study. */
+  schema(study?: PlatformStudyInput | null): Promise<SqlSchemaResult>;
   /** Releases the worker and rejects every pending request. */
   dispose(): void;
 }
@@ -21,7 +30,7 @@ interface SqlDataClient {
 export function createSqlDataClient(): SqlDataClient {
   const rpc = createWorkerRpcClient<
     SqlDataRequest,
-    WorkbenchLoad,
+    SqlDataResult,
     SqlDataResponse
   >({
     createWorker: () =>
@@ -29,19 +38,38 @@ export function createSqlDataClient(): SqlDataClient {
     loadSession: () =>
       import("./sql-data-session").then((module) => {
         const session = module.createSqlDataSession();
-        return () => session.load();
+        return (request) => {
+          if (request.type === "schema" && session.schema) {
+            return session.schema(request.study);
+          }
+          return session.load(request.study);
+        };
       }),
     workerErrorMessage: "The data worker failed.",
     disposedErrorMessage: "The workbench was closed.",
-    parseResponse: (response) =>
-      response.ok
-        ? { id: response.id, ok: true, result: response.load }
-        : response,
+    parseResponse: (response) => {
+      if (!response.ok) return response;
+      if ("schema" in response) {
+        return { id: response.id, ok: true, result: response.schema };
+      }
+      return { id: response.id, ok: true, result: response.load };
+    },
   });
 
   return {
-    load() {
-      return rpc.send((id) => ({ id, type: "load" }));
+    load(study) {
+      return rpc.send((id) => ({
+        id,
+        type: "load",
+        ...(study ? { study } : {}),
+      })) as Promise<WorkbenchLoad>;
+    },
+    schema(study) {
+      return rpc.send((id) => ({
+        id,
+        type: "schema",
+        ...(study ? { study } : {}),
+      })) as Promise<SqlSchemaResult>;
     },
     dispose() {
       rpc.dispose();

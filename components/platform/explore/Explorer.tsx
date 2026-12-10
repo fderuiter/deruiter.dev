@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import type { StudyRepositoryClient } from "@/components/clinical/study-repository-client";
 import {
   decodeExploration,
   encodeExploration,
   type Exploration,
   type ExplorationResult,
 } from "@/lib/clinical-platform";
+import { PlatformStudyBar, usePlatformActiveStudy } from "../PlatformStudyBar";
 import { createExploreClient } from "./explore-client";
 import { ExplorerView, type HistoryMode } from "./ExplorerView";
 
@@ -51,7 +53,13 @@ function writeHash(hash: string, mode: HistoryMode): void {
  * portfolio; nothing is fetched, nothing is stored on a server and no
  * database is woken (ADR 0066).
  */
-export function Explorer() {
+export function Explorer({
+  repository,
+}: {
+  readonly repository?: StudyRepositoryClient;
+} = {}) {
+  const { studyInput, studyKey, fallbackNotice } =
+    usePlatformActiveStudy(repository);
   const hash = useSyncExternalStore(subscribe, clientHash, serverHash);
   const decoded = useMemo(
     () => (hash.replace(/^#/, "") === "" ? null : decodeExploration(hash)),
@@ -59,6 +67,7 @@ export function Explorer() {
   );
   const exploration = decoded?.ok ? decoded.exploration : START;
   const key = encodeExploration(exploration);
+  const requestKey = `${key}|${studyKey}`;
   const [client] = useState(createExploreClient);
   const [answer, setAnswer] = useState<{
     key: string;
@@ -72,14 +81,14 @@ export function Explorer() {
     // An answer for an exploration the visitor has already changed is
     // dropped: the cleanup marks it stale before the next request goes.
     let live = true;
-    client.explore(exploration).then(
+    client.explore(exploration, studyInput).then(
       (result) => {
-        if (live) setAnswer({ key, result, error: null });
+        if (live) setAnswer({ key: requestKey, result, error: null });
       },
       (error: unknown) => {
         if (live) {
           setAnswer((previous) => ({
-            key,
+            key: requestKey,
             result: previous?.result ?? null,
             error: error instanceof Error ? error.message : String(error),
           }));
@@ -90,17 +99,23 @@ export function Explorer() {
       live = false;
     };
     // `exploration` is memoized on the hash, so it changes with `key`.
-  }, [client, exploration, key]);
+  }, [client, exploration, requestKey, studyInput]);
 
   return (
-    <ExplorerView
-      exploration={exploration}
-      result={answer?.result ?? null}
-      busy={answer === null || answer.key !== key}
-      error={answer?.key === key ? answer.error : null}
-      linkError={decoded !== null && !decoded.ok ? decoded.error : null}
-      hash={key}
-      onChange={(next, mode) => writeHash(encodeExploration(next), mode)}
-    />
+    <div className="min-w-0">
+      <PlatformStudyBar
+        fallbackNotice={fallbackNotice}
+        repository={repository}
+      />
+      <ExplorerView
+        exploration={exploration}
+        result={answer?.result ?? null}
+        busy={answer === null || answer.key !== requestKey}
+        error={answer?.key === requestKey ? answer.error : null}
+        linkError={decoded !== null && !decoded.ok ? decoded.error : null}
+        hash={key}
+        onChange={(next, mode) => writeHash(encodeExploration(next), mode)}
+      />
+    </div>
   );
 }

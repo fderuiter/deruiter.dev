@@ -1,7 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { StudyRepositoryBar } from "@/components/clinical/StudyRepositoryBar";
+import type { StudyRepositoryClient } from "@/components/clinical/study-repository-client";
+import { useStudyRepository } from "@/components/clinical/useStudyRepository";
+import {
+  resolvePlatformStudy,
+  toPlatformStudyInput,
+} from "@/components/platform/study-context";
 import { IntentLink } from "@/components/ui/IntentLink";
 import {
   AI_GOVERNANCE_PAGE_COPY,
@@ -28,11 +34,36 @@ import {
   type FailureModeCategory,
   type ProposalProvenanceTier,
 } from "@/lib/clinical-ai-governance";
+import { importStudyFromUsdm, validateStudyCompliance } from "@/lib/crf";
+import { runPipeline, type ConformanceRuleResult } from "@/lib/study-data";
 import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 interface AiGovernanceWorkspaceProps {
   readonly evidence: AiGovernanceWorkspaceEvidence;
+  readonly repository?: StudyRepositoryClient;
 }
+
+type ActiveStudyGovernanceEvaluation =
+  | { readonly kind: "default" }
+  | { readonly kind: "fallback"; readonly notice: string }
+  | {
+      readonly kind: "custom";
+      readonly studyId: string;
+      readonly protocolCode: string;
+      readonly title: string;
+      readonly revisionId: string;
+      readonly revisionSha256: string;
+      readonly seed: number;
+      readonly subjectCount: number;
+      readonly status: "pass" | "warning" | "failed";
+      readonly localPassed: number;
+      readonly localWarnings: number;
+      readonly localErrors: number;
+      readonly totalRules: number;
+      readonly ruleFindings: readonly ConformanceRuleResult[];
+      readonly crfErrors: number;
+      readonly crfWarnings: number;
+    };
 
 const LINK =
   "underline decoration-zinc-600 underline-offset-4 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400";
@@ -86,7 +117,91 @@ function initialWeightsMap(): Record<string, number> {
  */
 export function AiGovernanceWorkspace({
   evidence,
+  repository,
 }: AiGovernanceWorkspaceProps) {
+  const { snapshot } = useStudyRepository(repository);
+  const activeEvaluation = useMemo<ActiveStudyGovernanceEvaluation>(() => {
+    const activeRecord = snapshot.activeRecord;
+    const input = toPlatformStudyInput(activeRecord);
+    if (!activeRecord || !input) {
+      return { kind: "default" };
+    }
+    if (
+      activeRecord.studyId === evidence.studyId &&
+      activeRecord.workspace.revision.id === "R1"
+    ) {
+      return { kind: "default" };
+    }
+    const resolved = resolvePlatformStudy(input, evidence.seed);
+    if (
+      resolved.isDefault ||
+      !resolved.studyDefinition ||
+      resolved.fallbackNotice !== null
+    ) {
+      return {
+        kind: "fallback",
+        notice:
+          resolved.fallbackNotice ??
+          `Study ${activeRecord.protocolCode} (${activeRecord.workspace.revision.id}) could not be evaluated; falling back to ${evidence.studyId} reference evidence.`,
+      };
+    }
+
+    const subjectCount = 24;
+    const run = runPipeline(resolved.studyDefinition, {
+      seed: resolved.seed,
+      nSubjects: subjectCount,
+    });
+    const localPassed = run.conformance.ruleResults.filter(
+      (r) => r.status === "pass"
+    ).length;
+    const localWarnings = run.conformance.ruleResults.filter(
+      (r) => r.status === "warning"
+    ).length;
+    const localErrors = run.conformance.ruleResults.filter(
+      (r) => r.status === "error"
+    ).length;
+    const ruleFindings = run.conformance.ruleResults
+      .filter((r) => r.status !== "pass")
+      .slice(0, 6);
+
+    let crfErrors = 0;
+    let crfWarnings = 0;
+    try {
+      const crfProtocol = importStudyFromUsdm(activeRecord.workspace.usdm, {
+        selection: activeRecord.workspace.selection,
+      });
+      const violations = validateStudyCompliance(crfProtocol);
+      crfErrors = violations.filter((v) => v.severity === "error").length;
+      crfWarnings = violations.filter((v) => v.severity === "warning").length;
+    } catch {
+      // Minimal USDM documents without CRF forms still run pipeline conformance.
+    }
+
+    return {
+      kind: "custom",
+      studyId: resolved.studyDefinition.studyId,
+      protocolCode: activeRecord.protocolCode,
+      title: activeRecord.title,
+      revisionId: activeRecord.workspace.revision.id,
+      revisionSha256: activeRecord.workspace.revision.sha256,
+      seed: resolved.seed,
+      subjectCount,
+      status: run.conformance.status,
+      localPassed,
+      localWarnings,
+      localErrors,
+      totalRules: run.conformance.ruleResults.length,
+      ruleFindings,
+      crfErrors,
+      crfWarnings,
+    };
+  }, [evidence.seed, evidence.studyId, snapshot.activeRecord]);
+
+  const isCustomActiveStudy = activeEvaluation.kind === "custom";
+  const activeStudyLabel = isCustomActiveStudy
+    ? `${activeEvaluation.protocolCode} (${activeEvaluation.revisionId})`
+    : evidence.studyId;
+
   const sections = AI_GOVERNANCE_PAGE_COPY.sections;
   const sec1 = sections[0]!;
   const sec2 = sections[1]!;
@@ -151,7 +266,103 @@ export function AiGovernanceWorkspace({
 
   return (
     <div>
-      <StudyRepositoryBar compact allowCreateBlank={false} className="mb-8" />
+      <StudyRepositoryBar
+        compact
+        allowCreateBlank={false}
+        className="mb-6"
+        repository={repository}
+      />
+      {activeEvaluation.kind === "fallback" ? (
+        <p
+          role="alert"
+          className="mb-8 border-l-2 border-amber-500 bg-amber-500/10 px-3 py-2 text-sm text-amber-200"
+        >
+          {activeEvaluation.notice}
+        </p>
+      ) : null}
+      {activeEvaluation.kind === "custom" ? (
+        <section
+          aria-label="Active workspace study local conformance evaluation"
+          className="mb-8 border border-amber-500/30 bg-[#13151a] p-5"
+        >
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="font-mono text-xs uppercase tracking-[0.16em] text-amber-400">
+                Active workspace study · Live local evaluation
+              </p>
+              <h2 className="mt-1 break-words text-lg font-semibold text-white">
+                {activeEvaluation.protocolCode} — {activeEvaluation.title}
+              </h2>
+            </div>
+            <span className="border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 font-mono text-xs text-emerald-300">
+              {activeEvaluation.revisionId} · sha256{" "}
+              {activeEvaluation.revisionSha256.slice(0, 12)}
+            </span>
+          </div>
+          <p className="mt-2 max-w-3xl text-sm text-slate-300">
+            Local conformance rules and CRF CDASH/SDTM checks are evaluated
+            deterministically in the browser for this active revision (seed{" "}
+            <span className="font-mono text-slate-200">
+              {activeEvaluation.seed}
+            </span>
+            , {activeEvaluation.subjectCount} synthetic subjects). Pre-recorded
+            external CDISC CORE findings and eCTD package locks below remain{" "}
+            <span className="font-mono text-amber-200">
+              {evidence.studyId} R1 reference baselines
+            </span>{" "}
+            because the Python CDISC CORE engine runs offline in CI rather than
+            in the browser.
+          </p>
+          <dl className="mt-4 grid min-w-0 gap-3 sm:grid-cols-3">
+            <div className="min-w-0 border border-white/[0.08] bg-[#0d0e11] p-3">
+              <dt className="font-mono text-xs text-slate-400">
+                Local conformance rules ({activeEvaluation.totalRules} checked)
+              </dt>
+              <dd className="mt-1 font-mono text-base font-semibold tabular-nums text-emerald-300">
+                {activeEvaluation.localPassed} passed ·{" "}
+                <span className="text-amber-300">
+                  {activeEvaluation.localWarnings} warnings
+                </span>{" "}
+                ·{" "}
+                <span className="text-rose-300">
+                  {activeEvaluation.localErrors} errors
+                </span>
+              </dd>
+            </div>
+            <div className="min-w-0 border border-white/[0.08] bg-[#0d0e11] p-3">
+              <dt className="font-mono text-xs text-slate-400">
+                Local CRF CDASH/SDTM linter
+              </dt>
+              <dd className="mt-1 font-mono text-base font-semibold tabular-nums text-white">
+                {activeEvaluation.crfErrors} errors ·{" "}
+                <span className="text-amber-300">
+                  {activeEvaluation.crfWarnings} warnings
+                </span>
+              </dd>
+            </div>
+            <div className="min-w-0 border border-white/[0.08] bg-[#0d0e11] p-3">
+              <dt className="font-mono text-xs text-slate-400">
+                External CDISC CORE engine
+              </dt>
+              <dd className="mt-1 font-mono text-xs text-amber-200">
+                {evidence.studyId} R1 reference baseline (recorded offline)
+              </dd>
+            </div>
+          </dl>
+          {activeEvaluation.ruleFindings.length > 0 ? (
+            <ul className="mt-3 space-y-1 border-t border-white/[0.08] pt-3 font-mono text-xs text-slate-300">
+              {activeEvaluation.ruleFindings.map((finding) => (
+                <li key={`${finding.ruleId}-${finding.dataset}`}>
+                  <span className="text-amber-300">{finding.ruleId}</span> (
+                  {finding.dataset}, {finding.status}, {finding.findingCount}{" "}
+                  {finding.findingCount === 1 ? "finding" : "findings"}):{" "}
+                  {finding.citation}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+      ) : null}
       {/* ================================================================= */}
       {/* Section 1: Failure modes and mitigations                          */}
       {/* ================================================================= */}
@@ -196,7 +407,11 @@ export function AiGovernanceWorkspace({
 
         <p aria-live="polite" className="mt-4 font-mono text-xs text-slate-300">
           Showing {visibleFailures.length} of {evidence.failureModes.length}{" "}
-          failure modes evaluated on synthetic study {evidence.studyId}.
+          failure modes evaluated on synthetic study {evidence.studyId}
+          {isCustomActiveStudy
+            ? ` (active workspace study: ${activeStudyLabel})`
+            : ""}
+          .
         </p>
 
         <ul className="mt-6 grid min-w-0 gap-4 lg:grid-cols-2">
@@ -591,13 +806,23 @@ export function AiGovernanceWorkspace({
 
         {/* Scenario switcher */}
         <div className="mt-8">
-          <h3 className="text-lg font-semibold tracking-[-0.02em]">
-            Compare clean baseline and injected defect runs
-          </h3>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <h3 className="text-lg font-semibold tracking-[-0.02em]">
+              Compare clean baseline and injected defect runs
+            </h3>
+            {isCustomActiveStudy ? (
+              <span className="border border-amber-500/50 bg-amber-500/10 px-2 py-0.5 font-mono text-xs text-amber-200">
+                {evidence.studyId} R1 reference baseline
+              </span>
+            ) : null}
+          </div>
           <p className="mt-2 max-w-3xl text-sm text-slate-300">
             Switch between the clean {evidence.studyId} run and deterministic
             fault-injection scenarios to inspect how conformance counts, input
             locks and eCTD package SHA-256 digests respond.
+            {isCustomActiveStudy
+              ? ` Recorded CDISC CORE outputs and SHA-256 digests below are pre-recorded ${evidence.studyId} R1 reference baselines while ${activeStudyLabel} is evaluated locally above.`
+              : ""}
           </p>
 
           <div
@@ -666,6 +891,9 @@ export function AiGovernanceWorkspace({
               <div className="min-w-0 border border-white/[0.08] bg-[#0d0e11] p-3.5">
                 <dt className="font-mono text-xs text-slate-400">
                   CDISC CORE passed / reported
+                  {isCustomActiveStudy
+                    ? ` (${evidence.studyId} reference baseline)`
+                    : ""}
                 </dt>
                 <dd className="mt-1 font-mono text-xl font-semibold tabular-nums text-emerald-300">
                   {activeScenario.corePassed}{" "}
@@ -705,6 +933,9 @@ export function AiGovernanceWorkspace({
               <div className="min-w-0 border border-white/[0.08] bg-[#0d0e11] p-3.5">
                 <dt className="font-mono text-xs text-amber-400">
                   Recorded CORE input SHA-256 lock
+                  {isCustomActiveStudy
+                    ? ` (${evidence.studyId} reference baseline)`
+                    : ""}
                 </dt>
                 <dd className="mt-1 break-all font-mono text-xs text-slate-200">
                   {activeScenario.inputSha256}
@@ -729,7 +960,11 @@ export function AiGovernanceWorkspace({
               >
                 <table className="w-full border-collapse text-left text-xs">
                   <caption className="border-b border-white/[0.08] bg-[#181b21] px-3.5 py-2.5 text-left font-mono text-xs font-semibold text-white">
-                    Recorded CDISC CORE findings (top 5 for active run)
+                    Recorded CDISC CORE findings (top 5 for{" "}
+                    {isCustomActiveStudy
+                      ? `${evidence.studyId} R1 reference baseline`
+                      : "active run"}
+                    )
                   </caption>
                   <thead>
                     <tr className="border-b border-white/[0.12] font-mono text-slate-300">

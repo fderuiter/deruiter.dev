@@ -1,0 +1,241 @@
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createStudyRepositoryClient } from "@/components/clinical/study-repository-client";
+import { Explorer } from "@/components/platform/explore/Explorer";
+import { GovernanceWorkspace } from "@/components/platform/governance/GovernanceWorkspace";
+import * as governanceSession from "@/components/platform/governance/governance-session";
+import { OperationsDashboard } from "@/components/platform/operations/OperationsDashboard";
+import { PortfolioDashboard } from "@/components/platform/portfolio/PortfolioDashboard";
+import { SqlWorkbench } from "@/components/platform/sql/SqlWorkbench";
+import * as sqlDataSession from "@/components/platform/sql/sql-data-session";
+import {
+  resolvePlatformStudy,
+  toPlatformStudyInput,
+} from "@/components/platform/study-context";
+import {
+  DEFAULT_PORTFOLIO_SEED,
+  buildWarehouse,
+  dataContracts,
+  dataProducts,
+  generatePortfolio,
+  workbenchQueries,
+  workbenchSchema,
+} from "@/lib/clinical-platform";
+import {
+  DEFAULT_SEED,
+  DEMO_301_STUDY,
+  prepareStudyHandoff,
+  runPipeline,
+} from "@/lib/study-data";
+import { TAVR_SAVR_USDM } from "@/lib/study-workspace";
+import { resetMockStorage } from "./helpers/storage-mock";
+
+describe("Clinical Data Platform active study propagation", () => {
+  beforeEach(() => {
+    vi.stubGlobal("Worker", undefined);
+    resetMockStorage("localStorage");
+    resetMockStorage("sessionStorage");
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    cleanup();
+  });
+
+  it("replaces the default DEMO-301 slot via fromStudyDefinition when studyDefinition is supplied", () => {
+    const { definition } = prepareStudyHandoff(TAVR_SAVR_USDM);
+    const portfolio = generatePortfolio({
+      seed: DEFAULT_PORTFOLIO_SEED,
+      studyDefinition: definition,
+    });
+    const ids = portfolio.studies.map((s) => s.id);
+    expect(ids).toContain(definition.studyId);
+    expect(ids).not.toContain("DEMO-301");
+    expect(ids).toContain("DEMO-302");
+  });
+
+  it("keeps DEMO-301 R1 on the fast path, derives deterministic seeds per revision, and falls back on invalid drafts", async () => {
+    const repository = createStudyRepositoryClient();
+    await repository.initialize();
+
+    const defaultInput = toPlatformStudyInput(
+      repository.getSnapshot().activeRecord
+    );
+    const defaultResolved = resolvePlatformStudy(defaultInput);
+    expect(defaultResolved.isDefault).toBe(true);
+    expect(defaultResolved.fallbackNotice).toBeNull();
+
+    await repository.activateOrImportUsdm("DEV-2026-VALVE-RCT", TAVR_SAVR_USDM);
+    const customInput = toPlatformStudyInput(
+      repository.getSnapshot().activeRecord
+    );
+    const resolvedA = resolvePlatformStudy(customInput);
+    const resolvedB = resolvePlatformStudy(customInput);
+    expect(resolvedA.isDefault).toBe(false);
+    expect(resolvedA.studyDefinition?.studyId).toBe("DEV-2026-VALVE-RCT");
+    expect(resolvedA.seed).toBe(resolvedB.seed);
+    expect(resolvedA.cacheKey).toBe(resolvedB.cacheKey);
+
+    const changedRevision = resolvePlatformStudy({
+      ...customInput!,
+      revisionSha256: "ffffffffffffffffffffffffffffffff",
+    });
+    expect(changedRevision.seed).not.toBe(resolvedA.seed);
+
+    const brokenResolved = resolvePlatformStudy({
+      ...customInput!,
+      usdm: { study: { versions: [] } },
+    });
+    expect(brokenResolved.isDefault).toBe(true);
+    expect(brokenResolved.fallbackNotice).toMatch(/DEMO-301/);
+
+    repository.dispose();
+  });
+
+  it("propagates an active workspace study into PortfolioDashboard and falls back with an alert on invalid drafts", async () => {
+    const repository = createStudyRepositoryClient();
+    await repository.initialize();
+    await repository.activateOrImportUsdm("DEV-2026-VALVE-RCT", TAVR_SAVR_USDM);
+
+    render(<PortfolioDashboard repository={repository} />);
+    await waitFor(
+      () => {
+        expect(
+          screen.getAllByText(/DEV-2026-VALVE-RCT/).length
+        ).toBeGreaterThan(0);
+      },
+      { timeout: 10000 }
+    );
+
+    // Verify accessible fallback alert when an active workspace draft is invalid.
+    const baseSnapshot = repository.getSnapshot();
+    const brokenRecord = {
+      ...baseSnapshot.activeRecord!,
+      studyId: "BROKEN-STUDY-99",
+      protocolCode: "BROKEN-STUDY-99",
+      workspace: {
+        ...baseSnapshot.activeRecord!.workspace,
+        revision: {
+          ...baseSnapshot.activeRecord!.workspace.revision,
+          id: "R2",
+        },
+        usdm: { study: { versions: [] } } as unknown as typeof TAVR_SAVR_USDM,
+      },
+    };
+    const brokenSnapshot = {
+      ...baseSnapshot,
+      activeStudyId: brokenRecord.studyId,
+      activeRecord: brokenRecord,
+    };
+    const brokenRepo = {
+      ...repository,
+      getSnapshot: () => brokenSnapshot,
+      subscribe: () => () => {},
+      initialize: async () => brokenSnapshot,
+    };
+
+    cleanup();
+    render(<PortfolioDashboard repository={brokenRepo} />);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/DEMO-301/);
+
+    repository.dispose();
+  });
+
+  it("propagates an active workspace study into OperationsDashboard and Explorer", async () => {
+    const repository = createStudyRepositoryClient();
+    await repository.initialize();
+    await repository.activateOrImportUsdm("DEV-2026-VALVE-RCT", TAVR_SAVR_USDM);
+
+    const { unmount } = render(<OperationsDashboard repository={repository} />);
+    await waitFor(
+      () => {
+        expect(
+          screen.getAllByText(/DEV-2026-VALVE-RCT/).length
+        ).toBeGreaterThan(0);
+      },
+      { timeout: 10000 }
+    );
+    unmount();
+
+    render(<Explorer repository={repository} />);
+    await waitFor(
+      () => {
+        expect(
+          screen.getAllByText(/DEV-2026-VALVE-RCT/).length
+        ).toBeGreaterThan(0);
+      },
+      { timeout: 10000 }
+    );
+
+    repository.dispose();
+  });
+
+  it("keeps SqlWorkbench on the DEMO-301 R1 fast path with zero worker calls and refreshes schema on custom studies", async () => {
+    const warehouse = buildWarehouse(
+      generatePortfolio({ seed: DEFAULT_PORTFOLIO_SEED })
+    );
+    const run = runPipeline(DEMO_301_STUDY, {
+      seed: DEFAULT_SEED,
+      nSubjects: 24,
+    });
+    const tables = workbenchSchema(
+      dataProducts(run),
+      dataContracts(run),
+      warehouse
+    );
+    const queries = workbenchQueries(warehouse.asOf);
+
+    const sessionSpy = vi.spyOn(sqlDataSession, "createSqlDataSession");
+    const repository = createStudyRepositoryClient();
+    await repository.initialize();
+
+    render(
+      <SqlWorkbench tables={tables} queries={queries} repository={repository} />
+    );
+
+    // Default DEMO-301 R1 fast path does not invoke the SQL data session.
+    expect(sessionSpy).not.toHaveBeenCalled();
+
+    // Switching to a custom study triggers dynamic schema refresh via the session.
+    await repository.activateOrImportUsdm("DEV-2026-VALVE-RCT", TAVR_SAVR_USDM);
+    await waitFor(
+      () => {
+        expect(sessionSpy).toHaveBeenCalledTimes(1);
+      },
+      { timeout: 10000 }
+    );
+
+    repository.dispose();
+  });
+
+  it("keeps GovernanceWorkspace on the DEMO-301 R1 build-time snapshot fast path and rebuilds for custom studies", async () => {
+    const initialContent = governanceSession.buildGovernanceContent();
+    const sessionSpy = vi.spyOn(governanceSession, "createGovernanceSession");
+
+    const repository = createStudyRepositoryClient();
+    await repository.initialize();
+
+    render(
+      <GovernanceWorkspace
+        initialContent={initialContent}
+        repository={repository}
+      />
+    );
+
+    expect(screen.getByText(/Data catalog/i)).toBeTruthy();
+    expect(sessionSpy).not.toHaveBeenCalled();
+
+    await repository.activateOrImportUsdm("DEV-2026-VALVE-RCT", TAVR_SAVR_USDM);
+    await waitFor(
+      () => {
+        expect(sessionSpy).toHaveBeenCalledTimes(1);
+      },
+      { timeout: 10000 }
+    );
+
+    repository.dispose();
+  });
+});

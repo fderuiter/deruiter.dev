@@ -5,25 +5,49 @@ import type { StudyRepositoryClient } from "@/components/clinical/study-reposito
 import { useStudyRepository } from "@/components/clinical/useStudyRepository";
 import {
   adaptUsdmScheduleToProtocolDrift,
+  validateUsdmForProtocolDrift,
   type ProtocolDriftScheduleSource,
 } from "@/lib/protocol-drift";
 import { DEMO_301_USDM } from "@/lib/study-data/presets";
 
 export function ProtocolDriftWorkspaceBar({
   repository,
+  source: controlledSource,
+  onSourceChange,
 }: {
   readonly repository?: StudyRepositoryClient;
+  readonly source?: ProtocolDriftScheduleSource;
+  readonly onSourceChange?: (next: ProtocolDriftScheduleSource) => void;
 }) {
-  const [source, setSource] =
+  const [uncontrolledSource, setUncontrolledSource] =
     useState<ProtocolDriftScheduleSource>("workspace");
+  const source = controlledSource ?? uncontrolledSource;
+  const setSource = onSourceChange ?? setUncontrolledSource;
   const { snapshot } = useStudyRepository(repository);
 
-  const activeUsdm = snapshot.activeRecord?.workspace.usdm ?? DEMO_301_USDM;
-  const revision = snapshot.activeRecord?.workspace.revision ?? null;
+  const activeRecord = snapshot.activeRecord;
+  const activeUsdm = activeRecord?.workspace.usdm ?? DEMO_301_USDM;
+  const revision = activeRecord?.workspace.revision ?? null;
+
+  const validation = useMemo(
+    () =>
+      activeRecord
+        ? validateUsdmForProtocolDrift(activeRecord.workspace.usdm)
+        : { valid: true, reason: null },
+    [activeRecord]
+  );
+
+  const fallbackNotice =
+    source === "workspace" && !validation.valid && activeRecord
+      ? `Study ${activeRecord.protocolCode} (${activeRecord.workspace.revision.id}) cannot run in the Pipeline Simulator: ${validation.reason} Falling back to the classic PD-101 preset.`
+      : null;
 
   const workspaceSchedule = useMemo(
-    () => adaptUsdmScheduleToProtocolDrift(activeUsdm, { source: "workspace" }),
-    [activeUsdm]
+    () =>
+      validation.valid
+        ? adaptUsdmScheduleToProtocolDrift(activeUsdm, { source: "workspace" })
+        : adaptUsdmScheduleToProtocolDrift(null, { source: "pd-101" }),
+    [activeUsdm, validation.valid]
   );
   const activeSchedule = useMemo(
     () =>
@@ -38,6 +62,14 @@ export function ProtocolDriftWorkspaceBar({
       aria-label="Active USDM schedule adapter"
       className="min-w-0 rounded-lg border border-zinc-800 bg-[#13151a] p-3.5 text-xs text-[#f4f4f6]"
     >
+      {fallbackNotice ? (
+        <p
+          role="alert"
+          className="mb-3 rounded border-l-2 border-amber-500 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
+        >
+          {fallbackNotice}
+        </p>
+      ) : null}
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="font-mono text-[11px] uppercase tracking-wider text-slate-400">

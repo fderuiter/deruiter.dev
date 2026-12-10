@@ -11,6 +11,7 @@ import type {
   PortfolioForecast,
 } from "@/lib/clinical-platform";
 import { createWorkerRpcClient } from "../worker-rpc";
+import type { PlatformStudyInput } from "../study-context";
 import type {
   PortfolioRequest,
   PortfolioResponse,
@@ -20,11 +21,12 @@ import type {
 /** Asynchronous handle to the dashboard engine. */
 interface PortfolioClient {
   /** The portfolio dashboard. */
-  dashboard(): Promise<PortfolioDashboard>;
+  dashboard(study?: PlatformStudyInput | null): Promise<PortfolioDashboard>;
   /** One study's enrollment forecast, with sites added by a what-if or without. */
   forecast(
     studyId: string,
-    whatIf: EnrollmentWhatIf | null
+    whatIf: EnrollmentWhatIf | null,
+    study?: PlatformStudyInput | null
   ): Promise<PortfolioForecast>;
   /** Releases the worker and rejects every pending request. */
   dispose(): void;
@@ -49,18 +51,20 @@ export function createPortfolioClient(): PortfolioClient {
   });
 
   return {
-    dashboard() {
+    dashboard(study) {
       return rpc.send((id) => ({
         id,
         type: "dashboard",
+        ...(study ? { study } : {}),
       })) as Promise<PortfolioDashboard>;
     },
-    forecast(studyId, whatIf) {
+    forecast(studyId, whatIf, study) {
       return rpc.send((id) => ({
         id,
         type: "forecast",
         studyId,
         whatIf,
+        ...(study ? { study } : {}),
       })) as Promise<PortfolioForecast>;
     },
     dispose() {

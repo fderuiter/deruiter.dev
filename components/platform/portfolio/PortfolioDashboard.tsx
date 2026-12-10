@@ -1,7 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import type { PortfolioDashboard as Dashboard } from "@/lib/clinical-platform";
+import { useCallback, useEffect, useState } from "react";
+import type { StudyRepositoryClient } from "@/components/clinical/study-repository-client";
+import type {
+  EnrollmentWhatIf,
+  PortfolioDashboard as Dashboard,
+} from "@/lib/clinical-platform";
+import { PlatformStudyBar, usePlatformActiveStudy } from "../PlatformStudyBar";
 import { createPortfolioClient } from "./portfolio-client";
 import { PortfolioView } from "./PortfolioView";
 
@@ -10,16 +15,27 @@ import { PortfolioView } from "./PortfolioView";
  * the synthetic portfolio; nothing is fetched and no database is woken
  * (ADR 0066).
  */
-export function PortfolioDashboard() {
+export function PortfolioDashboard({
+  repository,
+}: {
+  readonly repository?: StudyRepositoryClient;
+} = {}) {
+  const { studyInput, studyKey, fallbackNotice } =
+    usePlatformActiveStudy(repository);
   const [client] = useState(createPortfolioClient);
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => () => client.dispose(), [client]);
+
   useEffect(() => {
     let live = true;
-    client.dashboard().then(
+    client.dashboard(studyInput).then(
       (result) => {
-        if (live) setDashboard(result);
+        if (live) {
+          setDashboard(result);
+          setError(null);
+        }
       },
       (failure: unknown) => {
         if (live) {
@@ -31,12 +47,21 @@ export function PortfolioDashboard() {
     );
     return () => {
       live = false;
-      client.dispose();
     };
-  }, [client]);
+  }, [client, studyInput, studyKey]);
+
+  const onWhatIf = useCallback(
+    (studyId: string, whatIf: EnrollmentWhatIf | null) =>
+      client.forecast(studyId, whatIf, studyInput),
+    [client, studyInput]
+  );
 
   return (
     <div className="min-w-0">
+      <PlatformStudyBar
+        fallbackNotice={fallbackNotice}
+        repository={repository}
+      />
       <p role="status" className="sr-only">
         {dashboard === null
           ? error === null
@@ -65,7 +90,7 @@ export function PortfolioDashboard() {
           </div>
         )
       ) : (
-        <PortfolioView dashboard={dashboard} onWhatIf={client.forecast} />
+        <PortfolioView dashboard={dashboard} onWhatIf={onWhatIf} />
       )}
     </div>
   );

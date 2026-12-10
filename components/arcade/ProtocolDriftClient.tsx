@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
 import { DesktopOnlyGate } from "@/components/arcade/DesktopOnlyGate";
@@ -9,7 +9,16 @@ import {
   useCabinetAutoPause,
   useTouchDevice,
 } from "@/components/arcade/mobile";
+import type { StudyRepositoryClient } from "@/components/clinical/study-repository-client";
+import { useStudyRepository } from "@/components/clinical/useStudyRepository";
 import { requestProtocolDriftAutoPause } from "@/components/protocol-drift/auto-pause";
+import { ProtocolDriftWorkspaceBar } from "@/components/protocol-drift/ProtocolDriftWorkspaceBar";
+import {
+  adaptUsdmScheduleToProtocolDrift,
+  validateUsdmForProtocolDrift,
+  type ProtocolDriftScheduleSource,
+} from "@/lib/protocol-drift";
+import { DEMO_301_USDM } from "@/lib/study-data/presets";
 import {
   getClinicalGlossaryEntry,
   type ClinicalGlossaryId,
@@ -50,12 +59,36 @@ const DynamicProtocolDrift = dynamic(ProtocolDriftLoader, {
 interface ProtocolDriftClientProps {
   /** The clinical journey strip, rendered below the page heading (#3195). */
   readonly journey?: React.ReactNode;
+  /** When true, mounts the workspace schedule bar and feeds the active USDM schedule into the engine. */
+  readonly enableWorkspaceSchedule?: boolean;
+  /** Optional study repository client override for tests. */
+  readonly repository?: StudyRepositoryClient;
 }
 
 export const ProtocolDriftClient: React.FC<ProtocolDriftClientProps> = ({
   journey,
+  enableWorkspaceSchedule = false,
+  repository,
 }) => {
   const isTouch = useTouchDevice();
+  const [source, setSource] =
+    useState<ProtocolDriftScheduleSource>("workspace");
+  const { snapshot } = useStudyRepository(repository);
+
+  const activeSchedule = useMemo(() => {
+    if (!enableWorkspaceSchedule) return undefined;
+    if (source === "pd-101") {
+      return adaptUsdmScheduleToProtocolDrift(null, { source: "pd-101" });
+    }
+    const activeRecord = snapshot.activeRecord;
+    const activeUsdm = activeRecord?.workspace.usdm ?? DEMO_301_USDM;
+    if (activeRecord && !validateUsdmForProtocolDrift(activeUsdm).valid) {
+      return adaptUsdmScheduleToProtocolDrift(null, { source: "pd-101" });
+    }
+    return adaptUsdmScheduleToProtocolDrift(activeUsdm, {
+      source: "workspace",
+    });
+  }, [enableWorkspaceSchedule, snapshot.activeRecord, source]);
   // A hidden tab, pagehide or (on touch) a window blur pauses a running clock.
   useCabinetAutoPause(requestProtocolDriftAutoPause, {
     pauseOnBlur: isTouch,
@@ -101,7 +134,18 @@ export const ProtocolDriftClient: React.FC<ProtocolDriftClientProps> = ({
           </details>
         </div>
 
-        {journey ? <div className="mb-8 min-w-0">{journey}</div> : null}
+        {journey || enableWorkspaceSchedule ? (
+          <div className="mb-8 min-w-0 space-y-4">
+            {journey}
+            {enableWorkspaceSchedule ? (
+              <ProtocolDriftWorkspaceBar
+                repository={repository}
+                source={source}
+                onSourceChange={setSource}
+              />
+            ) : null}
+          </div>
+        ) : null}
 
         <DesktopOnlyGate gameId="protocol-drift">
           <div
@@ -112,7 +156,7 @@ export const ProtocolDriftClient: React.FC<ProtocolDriftClientProps> = ({
             }
           >
             <CabinetTouchContext.Provider value={isTouch}>
-              <DynamicProtocolDrift />
+              <DynamicProtocolDrift schedule={activeSchedule} />
             </CabinetTouchContext.Provider>
           </div>
         </DesktopOnlyGate>

@@ -84,9 +84,17 @@ function ModalShell({
 export function BriefingModal() {
   const acceptBrief = useProtocolDriftStore((s) => s.acceptBrief);
   const restoreSave = useProtocolDriftStore((s) => s.restoreSave);
+  const view = useProtocolDriftStore((s) => s.view);
   const [scenario, setScenario] = useState<ScenarioId>("full");
   const [saved, setSaved] = useState<ProtocolDriftSaveFile | null>(null);
   const id = useId();
+  const activeStudyId = view?.studyId ?? STUDY_ID;
+  const activeStudyTitle = view?.studyTitle ?? null;
+  const schedule = view?.schedule ?? null;
+  const finalDay =
+    schedule?.source === "workspace"
+      ? (schedule.waves[2]?.releaseDay ?? 28)
+      : 28;
 
   useEffect(() => {
     let cancelled = false;
@@ -99,14 +107,29 @@ export function BriefingModal() {
   }, []);
   return (
     <ModalShell
-      title={`Trial Briefing: Study ${STUDY_ID}`}
+      title={`Trial Briefing: Study ${activeStudyId}`}
       labelledBy={`${id}-title`}
       holdEscape
     >
       <p className="mb-2 text-zinc-300">
-        Study {STUDY_ID} is a fictional trial. Follow four steps to carry site
-        data through a protocol change and reach Database Lock:
+        Study {activeStudyId}
+        {activeStudyTitle && schedule?.source === "workspace"
+          ? ` (${activeStudyTitle})`
+          : ""}{" "}
+        is a fictional trial. Follow four steps to carry site data through a
+        protocol change and reach Database Lock:
       </p>
+      {schedule && schedule.source === "workspace" ? (
+        <ul className="mb-3 space-y-1 border-l-2 border-emerald-500/60 pl-3 text-[11px] text-zinc-300">
+          {schedule.waves.map((wave) => (
+            <li key={wave.wave}>
+              Wave {wave.wave} (Day {wave.releaseDay}):{" "}
+              {wave.encounterNames.join(" · ")}
+            </li>
+          ))}
+          <li>Protocol Amendment 01 memo: Day {schedule.amendmentDay}</li>
+        </ul>
+      ) : null}
       <ol className="mb-3 list-decimal space-y-1 pl-5 text-zinc-200">
         <li>Place the parts onto the lane from the toolbox.</li>
         <li>Connect them in order and run Local Test, then Publish.</li>
@@ -128,8 +151,8 @@ export function BriefingModal() {
             className="mt-0.5"
           />
           <span>
-            Full study: three sites, 28 days, amendment and Database Lock (110
-            VS rows).
+            Full study: three sites, {finalDay} days, amendment and Database
+            Lock (110 VS rows).
           </span>
         </label>
         <label className="flex items-start gap-2">
@@ -172,11 +195,15 @@ export function WaveReviewModal({ summary }: { summary: WaveSummary }) {
   const togglePause = useProtocolDriftStore((s) => s.togglePause);
   const command = useProtocolDriftStore((s) => s.command);
   const scenario = useProtocolDriftStore((s) => s.scenario);
+  const view = useProtocolDriftStore((s) => s.view);
   const init = useProtocolDriftStore((s) => s.init);
   const requestLock = useProtocolDriftStore((s) => s.requestLock);
   const id = useId();
   const tracer = scenario === "tracer";
   const last = tracer || summary.waveIndex === 3;
+  const activeWave = view?.schedule.waves.find(
+    (wave) => wave.wave === summary.waveIndex
+  );
   const pauseAndInspect = () => {
     dismiss();
     void command({ type: "SET_PAUSED", isPaused: true });
@@ -196,6 +223,12 @@ export function WaveReviewModal({ summary }: { summary: WaveSummary }) {
       labelledBy={`${id}-title`}
       onEscape={last ? pauseAndInspect : dismiss}
     >
+      {activeWave && view?.schedule.source === "workspace" ? (
+        <p className="mb-3 text-[11px] text-zinc-300">
+          {view.studyId} · Day {activeWave.releaseDay} ·{" "}
+          {activeWave.encounterNames.join(" · ")}
+        </p>
+      ) : null}
       <dl className="mb-3 grid grid-cols-2 gap-x-4 gap-y-1">
         <dt>Confirmed records</dt>
         <dd
@@ -295,7 +328,10 @@ export function WaveReviewModal({ summary }: { summary: WaveSummary }) {
 /** Sponsor Amendment 01 memo; arrives with the clock auto-paused. */
 export function AmendmentMemoModal() {
   const dismiss = useProtocolDriftStore((s) => s.dismissMemo);
+  const view = useProtocolDriftStore((s) => s.view);
   const id = useId();
+  const amendmentDay =
+    view?.schedule.source === "workspace" ? view.schedule.amendmentDay : 20;
   return (
     <ModalShell
       title="Sponsor Memo: Protocol Amendment 01"
@@ -303,9 +339,10 @@ export function AmendmentMemoModal() {
       onEscape={dismiss}
     >
       <p className="mb-2 text-zinc-300">
-        Trial Day 20, 08:00. Because of potential drug-induced orthostatic
-        hypotension, the protocol now requires both sitting and standing vital
-        signs at every visit assessed after a site&apos;s IRB activation.
+        Trial Day {amendmentDay}, 08:00. Because of potential drug-induced
+        orthostatic hypotension, the protocol now requires both sitting and
+        standing vital signs at every visit assessed after a site&apos;s IRB
+        activation.
       </p>
       <ul className="mb-3 space-y-1 text-zinc-200">
         <li>Site A activates v2 on Day 22.</li>
@@ -443,7 +480,7 @@ export function LockReviewModal({
   };
   return (
     <ModalShell
-      title={`Dual Database Lock Audit Gate (Study ${STUDY_ID})`}
+      title={`Dual Database Lock Audit Gate (Study ${view?.studyId ?? STUDY_ID})`}
       labelledBy={`${id}-title`}
       wide
       onEscape={() => void back()}

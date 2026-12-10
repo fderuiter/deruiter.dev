@@ -14,6 +14,7 @@ import {
   type RandomizationClient,
 } from "./randomization-client";
 import { BUTTON, MONO } from "./RandomizationStageEditors";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 const MAX_BYTES = RANDOMIZATION_RESOURCE_LIMITS.maxImportBytes;
 
@@ -140,11 +141,10 @@ function ReportView({ report }: { readonly report: VerificationReport }) {
               </p>
             )}
             {regeneration.diffs.length > 0 && (
-              <div
+              <ScrollableRegion
                 className="max-h-[24rem] overflow-auto rounded border border-white/[0.08] focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400"
                 role="region"
                 aria-label="Row differences"
-                tabIndex={0}
               >
                 <table className="w-full min-w-0 text-left text-sm">
                   <caption className="sr-only">
@@ -190,7 +190,7 @@ function ReportView({ report }: { readonly report: VerificationReport }) {
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </ScrollableRegion>
             )}
             {regeneration.diffCount > regeneration.diffs.length && (
               <p className="text-slate-400">

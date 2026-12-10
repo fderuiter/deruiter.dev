@@ -13,6 +13,7 @@ import {
 } from "@/lib/clinical-platform";
 import { RbqmRiskView } from "../RbqmRiskView";
 import { ReportView } from "../ReportView";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 const ISSUES_URL = "https://github.com/fderuiter/deruiter.dev/issues";
 
@@ -326,9 +327,8 @@ function Milestones({
         Planned against actual dates from the CTMS, as recorded in
         gold.fct_milestone, in the study&apos;s own vocabulary.
       </p>
-      <div
+      <ScrollableRegion
         className="mt-4 overflow-auto border border-white/[0.08]"
-        tabIndex={0}
         role="region"
         aria-label={`${studyId} milestones`}
       >
@@ -374,7 +374,7 @@ function Milestones({
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollableRegion>
     </section>
   );
 }

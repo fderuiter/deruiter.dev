@@ -8,6 +8,7 @@
 
 import React, { useEffect, useId, useRef, useState } from "react";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import {
   BREAK_SECONDS,
   LEAVE_SECONDS,
@@ -109,9 +110,10 @@ export function BrothersDialog({ state, onDecide }: BrothersDialogProps) {
 
   return (
     <div className="absolute inset-0 z-40 flex items-center justify-center bg-[rgba(13,14,17,0.72)] p-3">
-      <div
+      <KeyboardRegion
         ref={dialogRef}
         role="dialog"
+        tabIndex={undefined}
         aria-modal="true"
         aria-labelledby="fbb-brothers-title"
         aria-describedby="fbb-brothers-body"
@@ -210,7 +212,7 @@ export function BrothersDialog({ state, onDecide }: BrothersDialogProps) {
             </button>
           </div>
         )}
-      </div>
+      </KeyboardRegion>
     </div>
   );
 }

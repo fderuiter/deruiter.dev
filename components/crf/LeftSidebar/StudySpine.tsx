@@ -17,6 +17,8 @@ import {
   IconGitFork,
 } from "@tabler/icons-react";
 import { StudyProtocol, CRFForm } from "@/lib/crf/types";
+import { DialogScrim } from "@/components/ui/DialogScrim";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import {
   formatVisitWindow,
   StudyProtocolEngine,
@@ -372,9 +374,11 @@ export const StudySpine: React.FC<StudySpineProps> = ({
                   className="rounded-xl border studio-border-default studio-surface-subtle overflow-hidden"
                 >
                   {/* Epoch Header */}
-                  <div
+                  <button
+                    type="button"
+                    aria-expanded={!isEpochCollapsed}
                     onClick={() => toggleEpochCollapse(epoch.id)}
-                    className="flex items-center justify-between px-2.5 py-2 studio-surface-subtle studio-hover-surface cursor-pointer border-b studio-border-subtle transition-colors"
+                    className="w-full text-left flex items-center justify-between px-2.5 py-2 studio-surface-subtle studio-hover-surface cursor-pointer border-b studio-border-subtle transition-colors"
                   >
                     <div className="flex items-center gap-1.5 min-w-0">
                       {isEpochCollapsed ? (
@@ -390,7 +394,7 @@ export const StudySpine: React.FC<StudySpineProps> = ({
                       {epochVisits.length}{" "}
                       {epochVisits.length === 1 ? "visit" : "visits"}
                     </span>
-                  </div>
+                  </button>
 
                   {/* Visits in Epoch */}
                   {!isEpochCollapsed && (
@@ -425,7 +429,21 @@ export const StudySpine: React.FC<StudySpineProps> = ({
                               }`}
                             >
                               {/* Visit Row */}
-                              <div
+                              <KeyboardRegion
+                                role="group"
+                                aria-label={visit.name}
+                                onKeyDown={(e) => {
+                                  if (
+                                    e.target === e.currentTarget &&
+                                    (e.key === "Enter" || e.key === " ")
+                                  ) {
+                                    e.preventDefault();
+                                    onSelectVisit(visit.id);
+                                    if (assignedForms[0]) {
+                                      onSelectForm(assignedForms[0].id);
+                                    }
+                                  }
+                                }}
                                 onClick={() => {
                                   onSelectVisit(visit.id);
                                   if (assignedForms[0]) {
@@ -497,7 +515,7 @@ export const StudySpine: React.FC<StudySpineProps> = ({
                                     <IconTrash className="w-3.5 h-3.5" />
                                   </TooltipButton>
                                 )}
-                              </div>
+                              </KeyboardRegion>
 
                               {/* Assigned Forms Sub-Tree */}
                               {!isVisitCollapsed && (
@@ -511,12 +529,26 @@ export const StudySpine: React.FC<StudySpineProps> = ({
                                       const isFormActive =
                                         form.id === activeFormId;
                                       return (
-                                        <div
+                                        <KeyboardRegion
                                           key={form.id}
+                                          role="group"
+                                          aria-label={form.name}
                                           draggable
                                           onDragStart={(e) =>
                                             handleDragStartForm(e, form.id)
                                           }
+                                          onKeyDown={(e) => {
+                                            if (
+                                              e.target === e.currentTarget &&
+                                              (e.key === "Enter" ||
+                                                e.key === " ")
+                                            ) {
+                                              e.preventDefault();
+                                              e.stopPropagation();
+                                              onSelectVisit(visit.id);
+                                              onSelectForm(form.id);
+                                            }
+                                          }}
                                           onClick={(e) => {
                                             e.stopPropagation();
                                             onSelectVisit(visit.id);
@@ -555,7 +587,7 @@ export const StudySpine: React.FC<StudySpineProps> = ({
                                               <IconLayersSubtract className="w-3 h-3" />
                                             </TooltipButton>
                                           </div>
-                                        </div>
+                                        </KeyboardRegion>
                                       );
                                     })
                                   )}
@@ -799,17 +831,17 @@ export const StudySpine: React.FC<StudySpineProps> = ({
 
       {/* Confirmation Dialog Previewing Affected Visits & Arms */}
       {formPendingDeletion && formDeletionPreview && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="delete-form-dialog-title"
+        <DialogScrim
           className="fixed inset-0 z-50 flex items-center justify-center p-4 studio-surface-scrim backdrop-blur-xs animate-in fade-in duration-150"
-          onClick={() => setFormPendingDeletion(null)}
+          onDismiss={() => setFormPendingDeletion(null)}
+          dismissLabel="Cancel delete form"
         >
           <div
             ref={deleteFormDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-form-dialog-title"
             className="w-full max-w-md studio-surface-elevated border studio-border-default rounded-2xl p-5 shadow-2xl space-y-4"
-            onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-1">
@@ -907,7 +939,7 @@ export const StudySpine: React.FC<StudySpineProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </DialogScrim>
       )}
     </div>
   );

@@ -33,6 +33,7 @@ import { DynamicTabletOrientationHint as TabletOrientationHint } from "@/compone
 import { useGameFullscreen as useFullscreen } from "@/components/arcade/CabinetFullscreen";
 import { useCabinetTouch } from "@/components/arcade/mobile";
 import { useCabinetTutorial } from "@/components/arcade/tutorial";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import {
   IconBulb,
   IconChevronDown,
@@ -284,7 +285,7 @@ export const QuasiPerfectPuzzler: React.FC = () => {
     }
   };
 
-  const containerRef = useRef<HTMLElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const levelHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const [levelIndexOpen, setLevelIndexOpen] = useState<boolean>(false);
   const [modeRulesOpen, setModeRulesOpen] = useState<boolean>(false);
@@ -514,8 +515,9 @@ export const QuasiPerfectPuzzler: React.FC = () => {
     "qp-btn-quiet qp-focus min-h-[40px] flex items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-bold transition-colors active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed";
 
   return (
-    <section
+    <KeyboardRegion
       ref={containerRef}
+      role="region"
       aria-labelledby="quasi-puzzler-heading"
       tabIndex={0}
       data-keyboard-boundary="true"
@@ -820,10 +822,11 @@ export const QuasiPerfectPuzzler: React.FC = () => {
             </div>
 
             {/* Level drawer: the chapter map and the mode rules, over the board */}
-            <div
+            <KeyboardRegion
               id="quasi-level-index"
               data-testid="quasi-level-index"
               role="region"
+              tabIndex={undefined}
               aria-label="Level map"
               style={
                 inCabinet
@@ -913,7 +916,7 @@ export const QuasiPerfectPuzzler: React.FC = () => {
                   {modeRulesOpen ? "Show fewer rules" : "Read all mode rules"}
                 </button>
               </div>
-            </div>
+            </KeyboardRegion>
           </>
         )}
       </div>
@@ -1281,6 +1284,6 @@ export const QuasiPerfectPuzzler: React.FC = () => {
             )}
         </>
       )}
-    </section>
+    </KeyboardRegion>
   );
 };

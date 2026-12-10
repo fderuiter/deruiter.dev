@@ -9,6 +9,7 @@ import {
   IconX,
 } from "@tabler/icons-react";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
+import { DialogScrim } from "@/components/ui/DialogScrim";
 import type { StudyProtocol } from "@/lib/crf/types";
 import {
   listLibraryEntries,
@@ -207,9 +208,10 @@ export const LibraryUpgradeModal: React.FC<LibraryUpgradeModalProps> = ({
     preview?.changes.filter((c) => c.kind !== "conflict") ?? [];
 
   return (
-    <div
+    <DialogScrim
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 studio-surface-scrim"
-      onClick={onClose}
+      onDismiss={onClose}
+      dismissLabel="Close library upgrade"
     >
       <div
         ref={containerRef}
@@ -218,7 +220,6 @@ export const LibraryUpgradeModal: React.FC<LibraryUpgradeModalProps> = ({
         aria-labelledby="library-upgrade-title"
         aria-describedby="library-upgrade-description"
         data-library-upgrade=""
-        onClick={(event) => event.stopPropagation()}
         className="@container w-full max-w-3xl min-w-0 bg-[var(--crf-bg,#0d0e11)] text-[var(--crf-text,#f4f4f6)] border border-[var(--crf-border,#27272a)] rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
       >
         <div className="p-4 sm:p-5 border-b border-[var(--crf-border,#27272a)] bg-[var(--crf-surface-1,#13151a)] flex items-start justify-between gap-3">
@@ -558,6 +559,6 @@ export const LibraryUpgradeModal: React.FC<LibraryUpgradeModalProps> = ({
           </div>
         )}
       </div>
-    </div>
+    </DialogScrim>
   );
 };

@@ -868,7 +868,7 @@ export function useStudyDirectorWorldSession(
   // energy every step is refused, so that card's Go home takes focus; any
   // other card, the car's included, leaves the keys on the floor to walk
   // away with, and is the first stop on Tab from it.
-  const outcomeRef = useRef<HTMLElement>(null);
+  const outcomeRef = useRef<HTMLDivElement>(null);
   const goHomeRef = useRef<HTMLButtonElement>(null);
   const focusedOutcome = useRef<InteractionOutcome | null>(null);
   const blocking = team.blocking;

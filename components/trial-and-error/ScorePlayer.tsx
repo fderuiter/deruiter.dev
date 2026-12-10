@@ -22,6 +22,7 @@ import {
 } from "@/components/trial-and-error/scoring-stage";
 import { CardFlip } from "@/components/trial-and-error/cards/CardFlip";
 import { SUIT_BORDER } from "@/components/trial-and-error/cards/CardFace";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 
 /** Total budget for a hand's steps at 1×, before the closing hold. */
 const STEP_BUDGET_MS = 3300;
@@ -304,7 +305,9 @@ export function ScorePlayer({
   }, [steps, shown]);
 
   return (
-    <div
+    <KeyboardRegion
+      role={undefined}
+      tabIndex={undefined}
       className={`relative h-full ${fire ? LOUD_PRESETS.scorePlate : ""}`}
       onClick={onSkip}
       data-testid="score-player"
@@ -382,7 +385,7 @@ export function ScorePlayer({
           </span>
         </p>
       </div>
-    </div>
+    </KeyboardRegion>
   );
 }
 

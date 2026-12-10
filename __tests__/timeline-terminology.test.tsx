@@ -25,13 +25,7 @@ global.IntersectionObserver = class {
 // Mock framer-motion with full proxy and hooks support to prevent transition freezes in jsdom tests
 vi.mock("framer-motion", async (importOriginal) => {
   const actual = await importOriginal<typeof import("framer-motion")>();
-  const Component = ({
-    children,
-    className,
-    style,
-    onClick,
-    ...props
-  }: any) => {
+  const Component = ({ children, className, style, ...props }: any) => {
     // filter out motion-specific properties that react 19 warns about
     const {
       initial: _initial,
@@ -41,7 +35,7 @@ vi.mock("framer-motion", async (importOriginal) => {
       ...rest
     } = props;
     return (
-      <div className={className} style={style} onClick={onClick} {...rest}>
+      <div className={className} style={style} {...rest}>
         {children}
       </div>
     );

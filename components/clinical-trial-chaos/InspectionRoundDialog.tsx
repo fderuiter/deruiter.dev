@@ -7,6 +7,7 @@ import {
   IconFileSearch,
 } from "@tabler/icons-react";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import {
   getCurrentInspectionQuestion,
   getInspectionAnswer,
@@ -153,9 +154,10 @@ export function InspectionRoundDialog({
       data-cc-modal="true"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4 backdrop-blur-sm"
     >
-      <div
+      <KeyboardRegion
         ref={dialogRef}
         role="dialog"
+        tabIndex={undefined}
         aria-modal="true"
         aria-labelledby="cc-inspection-title"
         aria-describedby="cc-inspection-prompt"
@@ -322,7 +324,7 @@ export function InspectionRoundDialog({
         <p className="sr-only" aria-live="polite" aria-atomic="true">
           {liveText}
         </p>
-      </div>
+      </KeyboardRegion>
     </div>
   );
 }

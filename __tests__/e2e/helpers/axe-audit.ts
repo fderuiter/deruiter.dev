@@ -7,10 +7,20 @@ import { settleFooterTicker } from "./footer-ticker";
 
 /**
  * The zero-tolerance axe scan shared by the accessibility specs (AGENTS.md
- * section 10): WCAG 2.1 A and AA plus best practice, failing on any
+ * section 10): WCAG 2.2 A and AA plus best practice, failing on any
  * critical, serious or moderate violation. Results are written under
  * playwright-report/accessibility-results for the CI report.
  */
+
+/** Shared WCAG 2.2 AA + best-practice axe-core tag list. */
+export const WCAG_22_AA_TAGS = [
+  "wcag2a",
+  "wcag2aa",
+  "wcag21a",
+  "wcag21aa",
+  "wcag22aa",
+  "best-practice",
+] as const;
 
 /**
  * Helper to save scan results to JSON files for CI reporting and trend tracking.
@@ -87,7 +97,7 @@ function formatViolationsForLog(
 }
 
 /**
- * Common helper to execute AxeBuilder audit with strict WCAG 2.1 AA rules and zero tolerance.
+ * Common helper to execute AxeBuilder audit with strict WCAG 2.2 AA rules and zero tolerance.
  */
 export async function auditAndAssert(
   page: Page,
@@ -103,13 +113,7 @@ export async function auditAndAssert(
     );
   }
 
-  let builder = new AxeBuilder({ page }).withTags([
-    "wcag2a",
-    "wcag2aa",
-    "wcag21a",
-    "wcag21aa",
-    "best-practice",
-  ]);
+  let builder = new AxeBuilder({ page }).withTags([...WCAG_22_AA_TAGS]);
 
   for (const selector of options.exclude ?? []) {
     builder = builder.exclude(selector);

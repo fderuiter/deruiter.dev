@@ -25,6 +25,7 @@ import {
   type LeanDiagnostic,
   type LeanSimulationResult,
 } from "./leanSimulation";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 interface LeanIdeInspectorProps {
   level: PuzzlerLevelDef;
@@ -251,10 +252,9 @@ export const LeanIdeInspector: React.FC<LeanIdeInspectorProps> = ({
           )}
 
           {/* Syntax Highlighted Lean 4 Script & Line Diagnostics */}
-          <div
+          <ScrollableRegion
             role="region"
             aria-label="Generated Lean source"
-            tabIndex={0}
             className="relative rounded-xl border border-zinc-800 bg-zinc-900/90 p-3.5 overflow-x-auto"
           >
             <div className="flex items-center justify-between text-[10px] text-zinc-400 mb-2 border-b border-zinc-800/80 pb-1.5">
@@ -343,7 +343,7 @@ export const LeanIdeInspector: React.FC<LeanIdeInspectorProps> = ({
                 );
               })}
             </pre>
-          </div>
+          </ScrollableRegion>
         </div>
       )}
 

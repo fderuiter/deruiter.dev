@@ -13,6 +13,7 @@ import type {
   WorkbenchResult,
   WorkbenchResultColumn,
 } from "@/lib/clinical-platform";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 const PAGE_SIZES = [50, 100, 250, 500] as const;
 type PageSize = (typeof PAGE_SIZES)[number];
@@ -379,10 +380,9 @@ function ResultGridContent({ result }: { result: WorkbenchResult }) {
         Activate any cell to copy its value to the clipboard.
       </span>
 
-      <div
+      <ScrollableRegion
         role="region"
         aria-label="Query result"
-        tabIndex={0}
         className="max-h-[32rem] min-w-0 overflow-auto border border-white/[0.08] focus-visible:outline-2 focus-visible:outline-amber-400"
       >
         <table className="min-w-full border-collapse text-left text-xs">
@@ -484,7 +484,7 @@ function ResultGridContent({ result }: { result: WorkbenchResult }) {
             )}
           </tbody>
         </table>
-      </div>
+      </ScrollableRegion>
 
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 flex-wrap items-center gap-3">

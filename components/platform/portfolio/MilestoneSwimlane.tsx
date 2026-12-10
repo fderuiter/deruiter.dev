@@ -14,6 +14,7 @@ import type {
   PortfolioMilestoneStatus,
   PortfolioSwimlane,
 } from "@/lib/clinical-platform";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 
 /**
  * Status marks. The colours are the site's semantic status tokens, kept
@@ -303,7 +304,7 @@ export function MilestoneSwimlane({
         {label}
       </figcaption>
       <Legend />
-      <div
+      <KeyboardRegion
         role="group"
         tabIndex={0}
         aria-label={`${label} Use the arrow keys to read each milestone: up and down for studies, left and right for milestones.`}
@@ -501,7 +502,7 @@ export function MilestoneSwimlane({
         <p className="sr-only" aria-live="polite">
           {announced}
         </p>
-      </div>
+      </KeyboardRegion>
     </figure>
   );
 }

@@ -14,6 +14,7 @@ import {
 import { useProtocolDriftStore } from "./store";
 import { TouchSheet } from "./TouchSheet";
 import { useCabinetTouch } from "@/components/arcade/mobile/CabinetTouchContext";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 const BADGE: Record<
   EpistemicStatus,
@@ -668,12 +669,10 @@ export function Inspector() {
   // The three panes, shared by the docked inspector and the touch sheet.
   const panes = (
     <div className="grid min-h-0 flex-1 grid-cols-[30fr_40fr_30fr] divide-x divide-zinc-800">
-      <div
+      <ScrollableRegion
         data-testid="pane-form"
         aria-label="Form View"
         role="region"
-        // Focusable so a keyboard can scroll a long pane (#2276).
-        tabIndex={0}
         className="min-h-0 min-w-0 overflow-y-auto outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-amber-500"
       >
         <FormPane
@@ -681,13 +680,11 @@ export function Inspector() {
           issue={issue}
           submissionId={selection.submissionId}
         />
-      </div>
-      <div
+      </ScrollableRegion>
+      <ScrollableRegion
         data-testid="pane-trace"
         aria-label="Pipeline Trace"
         role="region"
-        // Focusable so a keyboard can scroll a long pane (#2276).
-        tabIndex={0}
         className="min-h-0 min-w-0 overflow-y-auto outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-amber-500"
       >
         <TracePane
@@ -701,17 +698,15 @@ export function Inspector() {
             })
           }
         />
-      </div>
-      <div
+      </ScrollableRegion>
+      <ScrollableRegion
         data-testid="pane-review"
         aria-label="Review and Query"
         role="region"
-        // Focusable so a keyboard can scroll a long pane (#2276).
-        tabIndex={0}
         className="min-h-0 min-w-0 overflow-y-auto outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-amber-500"
       >
         <ReviewPane view={view} issue={issue} />
-      </div>
+      </ScrollableRegion>
     </div>
   );
 

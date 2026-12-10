@@ -456,10 +456,11 @@ export const AstStepDebugger: React.FC<AstStepDebuggerProps> = ({
           {trace.steps.map((step, sIdx) => {
             const isActive = sIdx === activeStepIndex;
             return (
-              <div
+              <button
                 key={step.nodeId}
+                type="button"
                 onClick={() => setRawStepIndex(sIdx)}
-                className={`p-2.5 rounded-xl border text-xs font-mono cursor-pointer transition-all ${
+                className={`w-full text-left p-2.5 rounded-xl border text-xs font-mono cursor-pointer transition-all ${
                   isActive
                     ? "studio-surface-card studio-border-cyan ring-1 studio-ring-cyan shadow-md"
                     : "studio-surface-subtle studio-border-default studio-hover-border-strong"
@@ -487,7 +488,7 @@ export const AstStepDebugger: React.FC<AstStepDebuggerProps> = ({
                       : RESULT_LABEL[step.result]}
                   </span>
                 </div>
-              </div>
+              </button>
             );
           })}
         </div>

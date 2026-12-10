@@ -8,6 +8,7 @@ import {
   IconTrash,
 } from "@tabler/icons-react";
 import { TooltipButton } from "@/components/ui/Tooltip";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 interface FreeSurferTerminalProps {
   logs: TerminalLog[];
@@ -116,12 +117,11 @@ export const FreeSurferTerminal: React.FC<FreeSurferTerminalProps> = ({
       </div>
 
       {/* Log Output Screen */}
-      <div
+      <ScrollableRegion
         ref={logContainerRef}
         data-testid="terminal-log-container"
         role="log"
         aria-label="FreeSurfer terminal output"
-        tabIndex={0}
         className="flex-1 p-3 overflow-y-auto font-mono text-xs space-y-1.5 scrollbar-thin scrollbar-thumb-zinc-800 min-w-0"
       >
         {logs.map((log) => (
@@ -158,7 +158,7 @@ export const FreeSurferTerminal: React.FC<FreeSurferTerminalProps> = ({
             )}
           </div>
         ))}
-      </div>
+      </ScrollableRegion>
 
       {/* CLI Input Prompt */}
       <form

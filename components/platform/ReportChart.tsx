@@ -10,6 +10,7 @@ import {
 import { useResizeObserver } from "@/hooks/useResizeObserver";
 import { clamp } from "@/lib/game-utils";
 import type { ReportData, ReportScale } from "@/lib/clinical-platform";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 
 /**
  * Series colours, in fixed order, and dash patterns for lines. The colours
@@ -159,7 +160,7 @@ function BarChart({ report, label }: { report: ReportData; label: string }) {
   const zero = fraction(scale, 0);
   const { active, setActive, announced, onKeyDown } = useActiveGroup(report);
   return (
-    <div
+    <KeyboardRegion
       role="group"
       tabIndex={0}
       aria-label={`${label}. ${KEYS_HINT}`}
@@ -242,7 +243,7 @@ function BarChart({ report, label }: { report: ReportData; label: string }) {
       <p className="sr-only" aria-live="polite">
         {announced}
       </p>
-    </div>
+    </KeyboardRegion>
   );
 }
 
@@ -294,7 +295,7 @@ function LineChart({ report, label }: { report: ReportData; label: string }) {
     setActive(clamp(index, 0, count - 1));
   };
   return (
-    <div
+    <KeyboardRegion
       role="group"
       tabIndex={0}
       aria-label={`${label}. ${KEYS_HINT}`}
@@ -404,7 +405,7 @@ function LineChart({ report, label }: { report: ReportData; label: string }) {
       <p className="sr-only" aria-live="polite">
         {announced}
       </p>
-    </div>
+    </KeyboardRegion>
   );
 }
 

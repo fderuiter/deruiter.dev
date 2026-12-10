@@ -85,9 +85,10 @@ One line per rule. The reasons, examples and incident history behind each sectio
 - Keep `openapi.json` at the root and human-readable docs in `docs/` and `adr/`.
 - Before publishing a branch, run `npm run quality` and `npm test`.
 
-### 10. Continuous Accessibility (a11y) & WCAG 2.1 Conformance
+### 10. Continuous Accessibility (a11y) & WCAG 2.2 Conformance
 
-- Keep every public page, modal, drawer and form at WCAG 2.1 AA with zero Critical, Serious or Moderate axe violations.
+- Keep every public page, modal, drawer and form at WCAG 2.2 AA with zero Critical, Serious or Moderate axe violations.
+- Enforce static JSX accessibility via `eslint-plugin-jsx-a11y` recommended rules (`npm run lint`) and runtime `axe-core` (`WCAG_22_AA_TAGS`, including `wcag22aa`), `PUBLIC_ROUTE_REGISTRY` coverage, launched `ARCADE_REGISTRY` cabinets, and `shiftTabUnderNavbar` focus clearance (`npm run audit:a11y`).
 - Keep the visible-on-focus `<SkipToContent />` link to `<main id="main-content" tabIndex={-1}>` and the `A11yProvider` announcer in `app/layout.tsx`.
 - Build modals on `ModalContainer` (a native `<dialog>` opened with `showModal()`, which makes the page inert); trap focus with `useFocusTrap` in bespoke overlays and mobile drawers. Close on Escape and restore focus to the trigger.
 - Give canvas experiences accessible descriptions and keyboard controls.

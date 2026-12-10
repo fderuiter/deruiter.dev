@@ -112,11 +112,13 @@ export function ModalContainer({
   const pressStartedOnBackdropRef = useRef<boolean | null>(null);
   const onCloseRef = useRef(onClose);
   const closeOnEscapeRef = useRef(closeOnEscape);
+  const closeOnBackdropClickRef = useRef(closeOnBackdropClick);
 
   useEffect(() => {
     onCloseRef.current = onClose;
     closeOnEscapeRef.current = closeOnEscape;
-  }, [onClose, closeOnEscape]);
+    closeOnBackdropClickRef.current = closeOnBackdropClick;
+  }, [onClose, closeOnEscape, closeOnBackdropClick]);
 
   // Declared after useFocusTrap, so the trap records the trigger before
   // showModal() moves focus into the dialog.
@@ -193,14 +195,37 @@ export function ModalContainer({
       else if (dialog.isConnected) open();
     };
 
+    const handleBackdropMouseDown = (event: MouseEvent) => {
+      pressStartedOnBackdropRef.current = event.target === event.currentTarget;
+    };
+
+    const handleBackdropClick = (event: MouseEvent) => {
+      const pressStartedOnBackdrop =
+        pressStartedOnBackdropRef.current !== false;
+      pressStartedOnBackdropRef.current = null;
+      if (
+        closeOnBackdropClickRef.current &&
+        event.target === event.currentTarget &&
+        pressStartedOnBackdrop
+      ) {
+        event.preventDefault();
+        requestClose();
+      }
+    };
+
     dialog.addEventListener("cancel", handleCancel);
     dialog.addEventListener("close", handleClose);
+    dialog.addEventListener("mousedown", handleBackdropMouseDown);
+    dialog.addEventListener("click", handleBackdropClick);
+    dialog.setAttribute("role", "dialog");
     open();
 
     return () => {
       closingOnUnmount = true;
       dialog.removeEventListener("cancel", handleCancel);
       dialog.removeEventListener("close", handleClose);
+      dialog.removeEventListener("mousedown", handleBackdropMouseDown);
+      dialog.removeEventListener("click", handleBackdropClick);
       if (!dialog.isConnected || !dialog.open) return;
       if (typeof dialog.close === "function") dialog.close();
       else dialog.removeAttribute("open");
@@ -209,33 +234,13 @@ export function ModalContainer({
 
   if (!isOpen) return null;
 
-  const handleBackdropMouseDown = (e: React.MouseEvent<HTMLDialogElement>) => {
-    pressStartedOnBackdropRef.current = e.target === e.currentTarget;
-  };
-
-  const handleBackdropClick = (e: React.MouseEvent<HTMLDialogElement>) => {
-    const pressStartedOnBackdrop = pressStartedOnBackdropRef.current !== false;
-    pressStartedOnBackdropRef.current = null;
-    if (
-      closeOnBackdropClick &&
-      e.target === e.currentTarget &&
-      pressStartedOnBackdrop
-    ) {
-      e.preventDefault();
-      onClose();
-    }
-  };
-
   return (
     <dialog
       ref={containerRef}
-      role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
       aria-label={ariaLabel}
       aria-describedby={ariaDescribedBy}
-      onMouseDown={handleBackdropMouseDown}
-      onClick={handleBackdropClick}
       className={cn(
         // The dialog itself is the full-viewport scrim, so clicks on it are
         // backdrop clicks and the panel centres inside it. The UA box (margin,

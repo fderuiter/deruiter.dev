@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { DialogScrim } from "@/components/ui/DialogScrim";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import {
   IconSearch,
   IconX,
@@ -260,18 +262,19 @@ export const StudyOmnibar: React.FC<StudyOmnibarProps> = ({
   let flatCursor = -1;
 
   return (
-    <div
+    <DialogScrim
       className="fixed inset-0 z-50 flex items-start justify-center pt-14 sm:pt-20 px-4 studio-surface-scrim"
-      onClick={onClose}
+      onDismiss={onClose}
+      dismissLabel="Close study search"
     >
-      <div
+      <KeyboardRegion
         ref={dialogRef}
         role="dialog"
+        tabIndex={-1}
         aria-modal="true"
         aria-labelledby="study-omnibar-title"
         aria-describedby="study-omnibar-hint"
         data-testid="study-omnibar"
-        onClick={(e) => e.stopPropagation()}
         onKeyDown={handleKeyDown}
         className="w-full max-w-2xl min-w-0 studio-surface-elevated border studio-border-default rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[82dvh]"
       >
@@ -392,9 +395,16 @@ export const StudyOmnibar: React.FC<StudyOmnibarProps> = ({
                         key={entry.id}
                         id={optionId(entry)}
                         role="option"
+                        tabIndex={-1}
                         aria-selected={selected}
                         data-category={entry.category}
                         onClick={() => run(entry)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            run(entry);
+                          }
+                        }}
                         onMouseMove={() => {
                           if (!selected) setActiveIndex(position);
                         }}
@@ -450,7 +460,7 @@ export const StudyOmnibar: React.FC<StudyOmnibarProps> = ({
             {flat.length} shown
           </span>
         </div>
-      </div>
-    </div>
+      </KeyboardRegion>
+    </DialogScrim>
   );
 };

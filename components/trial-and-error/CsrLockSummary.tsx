@@ -1,5 +1,6 @@
 import React from "react";
 import type { CsrLockView } from "@/lib/trial-and-error";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 interface CsrLockSummaryProps {
   lock: NonNullable<CsrLockView["lock"]>;
@@ -70,11 +71,10 @@ export function CsrLockSummary({
           Audit summary and campaign record
         </summary>
         {/* Scrolls sideways at 320px, so it takes focus for keyboard users. */}
-        <div
+        <ScrollableRegion
           className="mt-2 overflow-x-auto"
           role="region"
           aria-label="Audit summary"
-          tabIndex={0}
         >
           <table className="w-full min-w-[18rem] border-collapse text-left tabular-nums">
             <caption className="sr-only">
@@ -110,7 +110,7 @@ export function CsrLockSummary({
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollableRegion>
         <dl
           className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 tabular-nums"
           data-testid="csr-campaign"

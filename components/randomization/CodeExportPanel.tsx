@@ -19,6 +19,7 @@ import { copyToClipboard } from "@/lib/clipboard";
 import { downloadFile } from "@/lib/download";
 import { useAnnouncer } from "@/components/providers/A11yProvider";
 import { BUTTON } from "./RandomizationStageEditors";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 /** Why the code actions are unavailable, in words. */
 function refusalText(code: RandomizationCodeRefusal): string {
@@ -344,13 +345,13 @@ export function CodeExportPanel({
         </p>
       )}
       {shown && (
-        <pre
-          tabIndex={0}
+        <ScrollableRegion
+          as="pre"
           aria-label={`${shown.scriptFile} preview`}
           className="max-h-80 min-w-0 overflow-auto rounded border border-white/[0.08] bg-[#0d0e11] p-3 font-mono text-xs text-slate-200"
         >
           {shown.script}
-        </pre>
+        </ScrollableRegion>
       )}
     </section>
   );

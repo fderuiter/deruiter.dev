@@ -10,6 +10,7 @@ import {
   type FormUse,
 } from "@/lib/crf";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
+import { DialogScrim } from "@/components/ui/DialogScrim";
 
 interface FormVariantModalProps {
   study: StudyProtocol;
@@ -116,9 +117,10 @@ export const FormVariantModal: React.FC<FormVariantModalProps> = ({
   const showError = selected.length > 0 || variantName.trim() === "";
 
   return (
-    <div
+    <DialogScrim
       className="fixed inset-0 z-50 flex items-center justify-center p-4 studio-surface-scrim"
-      onClick={onCancel}
+      onDismiss={onCancel}
+      dismissLabel="Cancel form variant"
     >
       <div
         ref={dialogRef}
@@ -128,7 +130,6 @@ export const FormVariantModal: React.FC<FormVariantModalProps> = ({
         aria-describedby={descId}
         data-testid="form-variant-dialog"
         className="w-full max-w-lg max-h-[90dvh] overflow-y-auto studio-surface-elevated border studio-border-default rounded-2xl p-5 shadow-2xl space-y-4"
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">
           <div className="space-y-1 min-w-0">
@@ -306,6 +307,6 @@ export const FormVariantModal: React.FC<FormVariantModalProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </DialogScrim>
   );
 };

@@ -543,7 +543,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
           ))}
         </select>
         {/* Left Side: the seven modes, grouped into three stages */}
-        <nav
+        <div
           role="tablist"
           aria-label="Studio Mode Navigation"
           data-tour="modes"
@@ -608,7 +608,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
               })}
             </div>
           ))}
-        </nav>
+        </div>
 
         {/* The one step to take next, so the stages read as a path. It is
             each stage's only primary action, at every width (#3395); in the

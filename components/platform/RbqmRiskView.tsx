@@ -7,6 +7,7 @@ import type {
   QtlStatus,
   RiskSignalLogEntry,
 } from "@/lib/clinical-platform";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 const ISSUES_URL = "https://github.com/fderuiter/deruiter.dev/issues";
 
@@ -124,9 +125,8 @@ function Qtls({ risk, narrowed }: { risk: OperationsRisk; narrowed: boolean }) {
         {narrowed &&
           " A limit applies to the whole study, so these are not narrowed to the scope."}
       </p>
-      <div
+      <ScrollableRegion
         className={`${REGION} mt-4`}
-        tabIndex={0}
         role="region"
         aria-label="Quality tolerance limits"
       >
@@ -184,7 +184,7 @@ function Qtls({ risk, narrowed }: { risk: OperationsRisk; narrowed: boolean }) {
             })}
           </tbody>
         </table>
-      </div>
+      </ScrollableRegion>
       <details className="mt-2 border border-white/[0.08] bg-[#13151a]">
         <summary className="cursor-pointer px-3 py-2 text-xs text-slate-300 marker:text-slate-500">
           Why each limit, and the planned response
@@ -262,9 +262,8 @@ function Kris({
           No site in scope has been activated, so there is nothing to assess.
         </p>
       ) : (
-        <div
+        <ScrollableRegion
           className={`${REGION} mt-4 max-h-[36rem]`}
-          tabIndex={0}
           role="region"
           aria-label="Key risk indicators by site"
         >
@@ -306,7 +305,7 @@ function Kris({
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollableRegion>
       )}
       <details className="mt-2 border border-white/[0.08] bg-[#13151a]">
         <summary className="cursor-pointer px-3 py-2 text-xs text-slate-300 marker:text-slate-500">
@@ -420,9 +419,8 @@ function Csm({ risk }: { risk: OperationsRisk }) {
           <summary className="cursor-pointer px-3 py-2 text-xs text-slate-300 marker:text-slate-500">
             Every test at every site
           </summary>
-          <div
+          <ScrollableRegion
             className={`${REGION} m-3 max-h-[32rem]`}
-            tabIndex={0}
             role="region"
             aria-label="Central monitoring q-values by site"
           >
@@ -484,7 +482,7 @@ function Csm({ risk }: { risk: OperationsRisk }) {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollableRegion>
         </details>
       )}
       <details className="mt-2 border border-white/[0.08] bg-[#13151a]">
@@ -530,9 +528,8 @@ function SignalLog({ risk }: { risk: OperationsRisk }) {
           No signals in scope at the data cut.
         </p>
       ) : (
-        <div
+        <ScrollableRegion
           className={`${REGION} mt-4`}
-          tabIndex={0}
           role="region"
           aria-label="Risk signal log"
         >
@@ -593,7 +590,7 @@ function SignalLog({ risk }: { risk: OperationsRisk }) {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollableRegion>
       )}
     </section>
   );

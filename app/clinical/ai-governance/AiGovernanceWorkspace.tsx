@@ -28,6 +28,7 @@ import {
   type FailureModeCategory,
   type ProposalProvenanceTier,
 } from "@/lib/clinical-ai-governance";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 interface AiGovernanceWorkspaceProps {
   readonly evidence: AiGovernanceWorkspaceEvidence;
@@ -465,10 +466,9 @@ export function AiGovernanceWorkspace({
             </button>
           </div>
 
-          <div
+          <ScrollableRegion
             role="region"
             aria-label="Safeguard crosswalk table"
-            tabIndex={0}
             className="mt-5 min-w-0 overflow-x-auto border border-white/[0.08] bg-[#0d0e11] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-amber-400"
           >
             <table className="w-full border-collapse text-left text-sm">
@@ -528,7 +528,7 @@ export function AiGovernanceWorkspace({
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollableRegion>
         </div>
       </section>
 
@@ -722,10 +722,9 @@ export function AiGovernanceWorkspace({
 
             {/* Recorded CORE findings sample */}
             <div className="mt-6 grid min-w-0 gap-6 lg:grid-cols-2">
-              <div
+              <ScrollableRegion
                 role="region"
                 aria-label="Recorded CDISC CORE findings table"
-                tabIndex={0}
                 className="min-w-0 overflow-x-auto border border-white/[0.08] bg-[#0d0e11] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-amber-400"
               >
                 <table className="w-full border-collapse text-left text-xs">
@@ -778,13 +777,12 @@ export function AiGovernanceWorkspace({
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </ScrollableRegion>
 
               {/* Package SHA-256 artifact digests */}
-              <div
+              <ScrollableRegion
                 role="region"
                 aria-label="Selected eCTD module 5 file digests table"
-                tabIndex={0}
                 className="min-w-0 overflow-x-auto border border-white/[0.08] bg-[#0d0e11] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-amber-400"
               >
                 <table className="w-full border-collapse text-left text-xs">
@@ -830,7 +828,7 @@ export function AiGovernanceWorkspace({
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </ScrollableRegion>
             </div>
           </div>
         </div>
@@ -1238,10 +1236,9 @@ export function AiGovernanceWorkspace({
           </div>
 
           {/* Sensitivity rankings */}
-          <div
+          <ScrollableRegion
             role="region"
             aria-label="Fictional vendor weight sensitivity table"
-            tabIndex={0}
             className="mt-6 min-w-0 overflow-x-auto border border-white/[0.08] bg-[#0d0e11] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-amber-400"
           >
             <table className="w-full border-collapse text-left text-xs">
@@ -1286,7 +1283,7 @@ export function AiGovernanceWorkspace({
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollableRegion>
         </div>
       </section>
     </div>

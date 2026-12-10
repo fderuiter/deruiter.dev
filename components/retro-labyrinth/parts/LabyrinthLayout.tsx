@@ -43,6 +43,7 @@ import { RoomHud } from "@/components/retro-labyrinth/parts/RoomHud";
 import { RoomStatusCards } from "@/components/retro-labyrinth/parts/RoomStatusCards";
 import { RoomTelemetry } from "@/components/retro-labyrinth/parts/RoomTelemetry";
 import { TimesheetCard } from "@/components/retro-labyrinth/parts/TimesheetCard";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import { useOptionalLabyrinthSession } from "@/components/retro-labyrinth/RetroLabyrinthSession";
 import {
   EXIT_X,
@@ -256,7 +257,7 @@ export function LabyrinthLayout({
   const closeOptionsRef = useRef<HTMLButtonElement>(null);
   // The touch options sheet is a modal dialog: focus stays inside it while it is open
   // and returns to the Options key when it closes.
-  const optionsSheetRef = useFocusTrap<HTMLElement>(
+  const optionsSheetRef = useFocusTrap<HTMLDivElement>(
     touchCabinet && optionsOpen,
     {
       initialFocusRef: closeOptionsRef,
@@ -1007,10 +1008,11 @@ export function LabyrinthLayout({
             {/* Billable Hours Timesheet Modal (Room 4) */}
             <TimesheetCard onSubmitted={refocus} />
             {touchCabinet && optionsOpen && (
-              <section
+              <KeyboardRegion
                 ref={optionsSheetRef}
                 id="labyrinth-options-sheet"
                 role="dialog"
+                tabIndex={undefined}
                 aria-modal="true"
                 aria-labelledby="labyrinth-options-title"
                 data-testid="labyrinth-options-sheet"
@@ -1041,7 +1043,7 @@ export function LabyrinthLayout({
                   </button>
                 </div>
                 {optionsContent}
-              </section>
+              </KeyboardRegion>
             )}
           </>
         )}
@@ -1187,8 +1189,9 @@ export function LabyrinthLayout({
         </details>
       )}
       {/* Main Focusable Game Container */}
-      <div
+      <KeyboardRegion
         ref={containerRef}
+        role={undefined}
         tabIndex={0}
         onFocus={handleFocus}
         onBlur={handleBlur}
@@ -1243,7 +1246,7 @@ export function LabyrinthLayout({
           canvasFrameNode
         )}
         {!touchCabinet && footerNode}
-      </div>
+      </KeyboardRegion>
 
       {/* CRT Calibration Modal */}
       <CRTCalibrationModal

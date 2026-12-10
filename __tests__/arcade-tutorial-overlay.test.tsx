@@ -20,6 +20,7 @@ import {
   useTutorialRun,
   type TutorialRun,
 } from "@/components/arcade/tutorial";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import {
   arcadeTutorialsSlice,
   read,
@@ -79,7 +80,12 @@ function Game() {
     probe.game = { active: tutorial.active, stepId: tutorial.stepId };
   });
   return (
-    <div data-keyboard-boundary="true" tabIndex={0} data-testid="game">
+    <KeyboardRegion
+      role={undefined}
+      data-keyboard-boundary="true"
+      tabIndex={0}
+      data-testid="game"
+    >
       <button
         type="button"
         data-tutorial-target="controls"
@@ -90,7 +96,7 @@ function Game() {
       <button type="button" onClick={() => tutorial.signal("jump")}>
         Jump
       </button>
-    </div>
+    </KeyboardRegion>
   );
 }
 

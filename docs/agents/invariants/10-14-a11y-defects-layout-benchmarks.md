@@ -2,9 +2,10 @@
 
 The full text of [AGENTS.md](../../../AGENTS.md) sections 10 to 14, with the reasons behind each rule. AGENTS.md keeps one line per rule; this page keeps why. Section numbers match AGENTS.md.
 
-## 10. Continuous Accessibility (a11y) & WCAG 2.1 Conformance
+## 10. Continuous Accessibility (a11y) & WCAG 2.2 Conformance
 
-- All public pages, interactive modals, drawers, and forms must maintain strict WCAG 2.1 Level AA compliance with zero Critical, Serious, or Moderate axe-core violations.
+- All public pages, interactive modals, drawers, and forms must maintain strict WCAG 2.2 Level AA compliance with zero Critical, Serious, or Moderate axe-core violations.
+- Static ESLint checks (`eslint-plugin-jsx-a11y` recommended rules under `npm run lint`) and runtime Playwright audits (`WCAG_22_AA_TAGS` across `PUBLIC_ROUTE_REGISTRY`, launched `ARCADE_REGISTRY` cabinets, and `shiftTabUnderNavbar` focus-clearance checks under `npm run audit:a11y`) enforce WCAG 2.2 AA continuously without rule overrides.
 - Root layout (`app/layout.tsx`) must provide a visible-on-focus `<SkipToContent />` link targeting `<main id="main-content" tabIndex={-1}>`, alongside the global screen reader live announcer provider (`A11yProvider`).
 - Modals built on `ModalContainer` render a native `<dialog>` and open it with `showModal()` (#3975). The browser puts it in the top layer and makes the rest of the page inert, so no z-index workaround is needed. `ModalContainer` still runs `useFocusTrap` for the shared trap stack, Escape ownership, focus restoration and Tab wrapping (a native modal alone lets Tab leave for the browser's own controls), and turns the native `cancel` event into a single `onClose` call while React keeps owning visibility.
 - Bespoke overlays and mobile navigation drawers that are not yet on `ModalContainer` enforce focus trapping with `useFocusTrap`, with Escape dismissal and focus restoration to the originating trigger.

@@ -4,6 +4,8 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { IconShoppingCart } from "@tabler/icons-react";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 /** One line of the Market, with its purchase state worked out by the game. */
 export interface MarketRow {
@@ -70,9 +72,10 @@ export function DarknetMarket({
   };
 
   return (
-    <div
+    <KeyboardRegion
       ref={dialogRef}
       role="dialog"
+      tabIndex={undefined}
       aria-modal="true"
       aria-labelledby={titleId}
       onKeyDown={onKeyDown}
@@ -87,11 +90,9 @@ export function DarknetMarket({
       </div>
 
       <div className="relative w-full flex-1 min-h-0 my-1">
-        <div
+        <ScrollableRegion
           ref={listRef}
-          role="region"
           aria-label="Market items"
-          tabIndex={0}
           onScroll={measure}
           className="w-full h-full grid grid-cols-1 content-start gap-1 overflow-y-auto pr-1 [@media(pointer:coarse)_and_(orientation:landscape)]:grid-cols-2"
         >
@@ -121,7 +122,7 @@ export function DarknetMarket({
               </button>
             </div>
           ))}
-        </div>
+        </ScrollableRegion>
         {moreBelow && (
           <div
             aria-hidden="true"
@@ -141,6 +142,6 @@ export function DarknetMarket({
       >
         Close Darknet Market
       </button>
-    </div>
+    </KeyboardRegion>
   );
 }

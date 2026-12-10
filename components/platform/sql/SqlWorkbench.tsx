@@ -43,6 +43,7 @@ import {
 import { ResultGrid } from "./ResultGrid";
 import { createSqlDataClient } from "./sql-data-client";
 import type { SqlEngine, SqlEngineStep, SqlRunFailure } from "./sql-engine";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 /** Maximum execution log entries kept in browser storage. */
 const MAX_EXECUTION_LOG = 200;
@@ -421,13 +422,13 @@ function Dialects({ query }: { query: WorkbenchQuery }) {
                 </span>
               )}
             </figcaption>
-            <pre
-              tabIndex={0}
+            <ScrollableRegion
+              as="pre"
               aria-label={`${DIALECT_LABELS[dialect]} SQL`}
               className="mt-1 max-h-80 overflow-auto border border-white/[0.06] bg-[#0d0e11] p-2 font-mono text-[11px] leading-relaxed text-slate-200 focus-visible:outline-2 focus-visible:outline-amber-400"
             >
               {dialects[dialect]}
-            </pre>
+            </ScrollableRegion>
           </figure>
         ))}
       </div>
@@ -1676,14 +1677,14 @@ export function SqlWorkbench({
             </div>
           )}
           {activeOutcome?.kind === "plan" && (
-            <pre
+            <ScrollableRegion
+              as="pre"
               role="region"
               aria-label="Query plan"
-              tabIndex={0}
               className="mt-3 max-h-[32rem] overflow-auto border border-white/[0.08] bg-[#13151a] p-3 font-mono text-[11px] leading-snug text-slate-200 focus-visible:outline-2 focus-visible:outline-amber-400"
             >
               {activeOutcome.plan}
-            </pre>
+            </ScrollableRegion>
           )}
           {!activeOutcome && !running && (
             <p className="mt-2 text-sm text-slate-400">
@@ -1756,13 +1757,13 @@ export function SqlWorkbench({
                       <p className="mt-1 font-mono text-[11px] text-slate-400">
                         {entry.ranAt.replace("T", " ").slice(0, 19)} UTC
                       </p>
-                      <pre
-                        tabIndex={0}
+                      <ScrollableRegion
+                        as="pre"
                         aria-label={`Logged SQL for ${entry.tabTitle}`}
                         className="mt-2 max-h-24 overflow-auto whitespace-pre-wrap break-words border border-white/[0.06] bg-[#13151a] p-2 font-mono text-[11px] text-slate-300 focus-visible:outline-2 focus-visible:outline-amber-400"
                       >
                         {entry.sql}
-                      </pre>
+                      </ScrollableRegion>
                       {entry.message && (
                         <p className="mt-1 break-words font-mono text-[11px] text-red-200">
                           {entry.message}

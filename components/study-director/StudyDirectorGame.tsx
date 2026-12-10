@@ -32,6 +32,8 @@ import {
 } from "@/components/study-director/useStudyDirectorSession";
 
 import { TooltipButton } from "@/components/ui/Tooltip";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 const StudyDirectorWorld = dynamic(
   () =>
     import("@/components/study-director-world/StudyDirectorWorld").then(
@@ -82,14 +84,12 @@ const TouchScroll: React.FC<{ label: string; children: React.ReactNode }> = ({
   label,
   children,
 }) => (
-  <div
-    role="region"
+  <ScrollableRegion
     aria-label={label}
-    tabIndex={0}
     className="sd-touch sd-touch-scroll w-full"
   >
     {children}
-  </div>
+  </ScrollableRegion>
 );
 
 /**
@@ -371,8 +371,9 @@ export const StudyDirectorGame: React.FC<{ officeFirst?: boolean }> = ({
     };
     const tabLabel = DESK_TABS.find((t) => t.id === deskTab)?.label ?? "";
     return (
-      <div
+      <KeyboardRegion
         ref={rootRef}
+        role={undefined}
         tabIndex={0}
         data-keyboard-boundary="true"
         // An open result strip takes the first Escape from the desk's own
@@ -389,10 +390,8 @@ export const StudyDirectorGame: React.FC<{ officeFirst?: boolean }> = ({
           <ShortcutSheet onClose={() => setShowShortcuts(false)} />
         ) : null}
         {report ? (
-          <div
-            role="region"
+          <ScrollableRegion
             aria-label="Study report"
-            tabIndex={0}
             className="sd-touch-scroll"
           >
             <ReportView
@@ -403,7 +402,7 @@ export const StudyDirectorGame: React.FC<{ officeFirst?: boolean }> = ({
                 <SharePanel report={report} news={news} office={fromWorld} />
               }
             />
-          </div>
+          </ScrollableRegion>
         ) : (
           <>
             <StatusBar state={state} />
@@ -427,10 +426,8 @@ export const StudyDirectorGame: React.FC<{ officeFirst?: boolean }> = ({
                 </button>
               ))}
             </nav>
-            <div
-              role="region"
+            <ScrollableRegion
               aria-label={`${tabLabel} section`}
-              tabIndex={0}
               data-testid="desk-section"
               className="sd-desk-scroll"
             >
@@ -441,7 +438,7 @@ export const StudyDirectorGame: React.FC<{ officeFirst?: boolean }> = ({
                 />
               ) : null}
               {sections[deskTab]}
-            </div>
+            </ScrollableRegion>
             {running ? (
               <div className="sd-desk-actions" data-testid="desk-actions">
                 {actions}
@@ -449,13 +446,14 @@ export const StudyDirectorGame: React.FC<{ officeFirst?: boolean }> = ({
             ) : null}
           </>
         )}
-      </div>
+      </KeyboardRegion>
     );
   }
 
   return (
-    <div
+    <KeyboardRegion
       ref={rootRef}
+      role={undefined}
       tabIndex={0}
       data-keyboard-boundary="true"
       data-sd-desk=""
@@ -525,6 +523,6 @@ export const StudyDirectorGame: React.FC<{ officeFirst?: boolean }> = ({
           />
         </>
       )}
-    </div>
+    </KeyboardRegion>
   );
 };

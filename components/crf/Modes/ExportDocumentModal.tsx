@@ -410,9 +410,9 @@ export const ExportDocumentModal: React.FC<ExportDocumentModalProps> = ({
 
         {/* 1. Document Mode Selection */}
         <div className="space-y-2">
-          <label className="text-xs font-bold studio-fg-secondary font-mono uppercase">
+          <p className="text-xs font-bold studio-fg-secondary font-mono uppercase">
             1. Document Mode
-          </label>
+          </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <button
               type="button"
@@ -457,9 +457,9 @@ export const ExportDocumentModal: React.FC<ExportDocumentModalProps> = ({
 
         {/* 2. Export Scope Selection */}
         <div className="space-y-2">
-          <label className="text-xs font-bold studio-fg-secondary font-mono uppercase">
+          <p className="text-xs font-bold studio-fg-secondary font-mono uppercase">
             2. Export Scope
-          </label>
+          </p>
           <div className="grid grid-cols-3 gap-2">
             <button
               type="button"
@@ -523,10 +523,10 @@ export const ExportDocumentModal: React.FC<ExportDocumentModalProps> = ({
 
         {/* 3. Document Sections & Options */}
         <div className="space-y-2">
-          <label className="text-xs font-bold studio-fg-secondary font-mono uppercase flex items-center gap-1">
+          <p className="text-xs font-bold studio-fg-secondary font-mono uppercase flex items-center gap-1">
             <IconListCheck className="w-3.5 h-3.5 studio-fg-cyan" />
             <span>3. Document Structure &amp; Appendices</span>
-          </label>
+          </p>
           <div className="p-3.5 studio-surface-subtle border studio-border-default rounded-xl space-y-2.5">
             <label className="flex items-center gap-2.5 text-xs font-mono studio-fg-secondary cursor-pointer">
               <input

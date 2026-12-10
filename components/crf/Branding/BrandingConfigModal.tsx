@@ -148,10 +148,10 @@ export const BrandingConfigModal: React.FC<BrandingConfigModalProps> = ({
         {/* Quick Palette Presets */}
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <label className="text-xs font-bold studio-fg-secondary font-mono uppercase tracking-wider flex items-center gap-1.5">
+            <p className="text-xs font-bold studio-fg-secondary font-mono uppercase tracking-wider flex items-center gap-1.5">
               <IconSparkles className="w-3.5 h-3.5 studio-fg-cyan" />
               <span>Clinical Palette Presets</span>
-            </label>
+            </p>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
             {BRANDING_PRESETS.map((preset) => (
@@ -189,10 +189,14 @@ export const BrandingConfigModal: React.FC<BrandingConfigModalProps> = ({
           <div className="space-y-4">
             {/* Organization / Sponsor Name */}
             <div className="space-y-1.5">
-              <label className="text-xs font-bold studio-fg-secondary font-mono uppercase">
+              <label
+                htmlFor="branding-org-name"
+                className="text-xs font-bold studio-fg-secondary font-mono uppercase"
+              >
                 Organization / Sponsor Name
               </label>
               <input
+                id="branding-org-name"
                 type="text"
                 value={branding.organizationName}
                 onChange={(e) =>
@@ -269,11 +273,15 @@ export const BrandingConfigModal: React.FC<BrandingConfigModalProps> = ({
             {/* Color Controls */}
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <label className="text-xs font-bold studio-fg-secondary font-mono uppercase">
+                <label
+                  htmlFor="branding-primary-color"
+                  className="text-xs font-bold studio-fg-secondary font-mono uppercase"
+                >
                   Primary Brand Color
                 </label>
                 <div className="flex items-center gap-2 studio-surface-input border studio-border-default rounded-xl p-1.5">
                   <input
+                    id="branding-primary-color"
                     type="color"
                     value={branding.primaryColor}
                     onChange={(e) =>
@@ -299,11 +307,15 @@ export const BrandingConfigModal: React.FC<BrandingConfigModalProps> = ({
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs font-bold studio-fg-secondary font-mono uppercase">
+                <label
+                  htmlFor="branding-accent-color"
+                  className="text-xs font-bold studio-fg-secondary font-mono uppercase"
+                >
                   Accent Highlight Color
                 </label>
                 <div className="flex items-center gap-2 studio-surface-input border studio-border-default rounded-xl p-1.5">
                   <input
+                    id="branding-accent-color"
                     type="color"
                     value={branding.accentColor}
                     onChange={(e) =>
@@ -332,10 +344,14 @@ export const BrandingConfigModal: React.FC<BrandingConfigModalProps> = ({
             {/* Running Headers & Footers */}
             <div className="space-y-3 pt-2">
               <div className="space-y-1.5">
-                <label className="text-xs font-bold studio-fg-secondary font-mono uppercase">
+                <label
+                  htmlFor="branding-header-text"
+                  className="text-xs font-bold studio-fg-secondary font-mono uppercase"
+                >
                   Header Running Text
                 </label>
                 <input
+                  id="branding-header-text"
                   type="text"
                   value={branding.headerText || ""}
                   onChange={(e) =>
@@ -350,10 +366,14 @@ export const BrandingConfigModal: React.FC<BrandingConfigModalProps> = ({
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs font-bold studio-fg-secondary font-mono uppercase">
+                <label
+                  htmlFor="branding-footer-text"
+                  className="text-xs font-bold studio-fg-secondary font-mono uppercase"
+                >
                   Footer Running Text
                 </label>
                 <input
+                  id="branding-footer-text"
                   type="text"
                   value={branding.footerText || ""}
                   onChange={(e) =>
@@ -373,10 +393,14 @@ export const BrandingConfigModal: React.FC<BrandingConfigModalProps> = ({
           <div className="space-y-4 flex flex-col justify-between">
             {/* Confidentiality Notice */}
             <div className="space-y-1.5">
-              <label className="text-xs font-bold studio-fg-secondary font-mono uppercase">
+              <label
+                htmlFor="branding-confidentiality-notice"
+                className="text-xs font-bold studio-fg-secondary font-mono uppercase"
+              >
                 Confidentiality Disclaimer
               </label>
               <textarea
+                id="branding-confidentiality-notice"
                 rows={3}
                 value={branding.confidentialityNotice || ""}
                 onChange={(e) =>

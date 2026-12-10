@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ADRG_PATH, CSDRG_PATH } from "@/lib/study-data";
 import { BUTTON_SECONDARY } from "./ui";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 interface ReviewerGuidePanelProps {
   readonly guides: {
@@ -54,10 +55,9 @@ export function ReviewerGuidePanel({ guides }: ReviewerGuidePanelProps) {
         ))}
       </div>
       {/* Wide tables scroll inside the region, not the page. */}
-      <div
+      <ScrollableRegion
         role="region"
         aria-label={`${guide.label} reviewer guide`}
-        tabIndex={0}
         className="min-w-0 max-w-full overflow-x-auto border border-white/[0.08] bg-[#0d0e11] p-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-amber-400 sm:p-6"
       >
         <div
@@ -66,7 +66,7 @@ export function ReviewerGuidePanel({ guides }: ReviewerGuidePanelProps) {
           // every value it interpolates.
           dangerouslySetInnerHTML={{ __html: guides[current] }}
         />
-      </div>
+      </ScrollableRegion>
     </div>
   );
 }

@@ -17,6 +17,7 @@ import {
 } from "@tabler/icons-react";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { CopyButton } from "@/components/ui/CopyButton";
+import { DialogScrim } from "@/components/ui/DialogScrim";
 import { StudyProtocol, StudyBaseline } from "@/lib/crf/types";
 import {
   listStudyBaselines,
@@ -320,16 +321,16 @@ export const BaselineCompareModal: React.FC<BaselineCompareModalProps> = ({
     ) || [];
 
   return (
-    <div
+    <DialogScrim
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 studio-surface-scrim backdrop-blur-sm animate-in fade-in duration-150"
-      onClick={onClose}
+      onDismiss={onClose}
+      dismissLabel="Close baseline comparison"
     >
       <div
         ref={containerRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="baseline-compare-modal-title"
-        onClick={(e) => e.stopPropagation()}
         className="w-full max-w-3xl studio-surface-elevated border studio-border-default rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh] studio-border-cyan studio-fg-primary"
       >
         {/* Header */}
@@ -591,6 +592,6 @@ export const BaselineCompareModal: React.FC<BaselineCompareModalProps> = ({
           )}
         </div>
       </div>
-    </div>
+    </DialogScrim>
   );
 };

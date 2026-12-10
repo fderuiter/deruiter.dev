@@ -3,6 +3,7 @@
 import { useId, useRef } from "react";
 import type { KeyboardEvent } from "react";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import {
   CLASS_UNLOCK_MILESTONES,
   CYBERDECK_CLASSES,
@@ -51,9 +52,10 @@ export function ClassSelect({
   };
 
   return (
-    <div
+    <KeyboardRegion
       ref={dialogRef}
       role="dialog"
+      tabIndex={undefined}
       aria-modal="true"
       aria-labelledby={titleId}
       onKeyDown={onKeyDown}
@@ -127,6 +129,6 @@ export function ClassSelect({
           Confirm Loadout & Hack
         </button>
       </div>
-    </div>
+    </KeyboardRegion>
   );
 }

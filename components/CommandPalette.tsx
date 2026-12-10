@@ -10,6 +10,7 @@ import React, {
   useCallback,
 } from "react";
 import { createPortal } from "react-dom";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 import { getNavGroupForHref } from "@/lib/navigation";
 import { logger } from "@/lib/logger";
 import { apiClient } from "@/lib/api-client";
@@ -1100,11 +1101,18 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                           }}
                           id={`palette-option-${item.id}`}
                           role="option"
+                          tabIndex={-1}
                           aria-selected={isActive}
                           aria-describedby={
                             isActive ? "palette-preview-pane" : undefined
                           }
                           onClick={() => handleSelectItem(item)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              handleSelectItem(item);
+                            }
+                          }}
                           onMouseEnter={() => handleItemHover(index)}
                           className={`flex items-center gap-3.5 px-3.5 py-3 rounded-xl cursor-pointer select-none transition-all duration-200 border ${
                             isActive
@@ -1232,10 +1240,9 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
               </div>
 
               {/* Right: Contextual Preview Pane (Desktop >= 768px) */}
-              <div
+              <ScrollableRegion
                 id="palette-preview-pane"
                 aria-live="polite"
-                tabIndex={0}
                 aria-label="Selected result preview"
                 className="hidden md:flex md:col-span-5 flex-col justify-between p-4 bg-zinc-950/60 min-h-0 overflow-y-auto max-h-[380px] scrollbar-none"
               >
@@ -1355,7 +1362,7 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                     </p>
                   </div>
                 )}
-              </div>
+              </ScrollableRegion>
             </div>
 
             {/* Modal Bottom Footer bar */}

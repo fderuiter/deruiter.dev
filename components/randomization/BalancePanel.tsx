@@ -7,6 +7,7 @@ import {
   type RandomizationRequest,
 } from "@/lib/randomization";
 import { MONO } from "./RandomizationStageEditors";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 function signed(value: number): string {
   const rounded = Math.round(value * 10) / 10;
@@ -32,11 +33,10 @@ function BalanceTable({
   readonly showPartial: boolean;
 }) {
   return (
-    <div
+    <ScrollableRegion
       className="max-h-[28rem] overflow-auto rounded border border-white/[0.08] focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400"
       role="region"
       aria-label={caption}
-      tabIndex={0}
     >
       <table className="w-full min-w-0 text-left text-sm">
         <caption className="px-3 py-2 text-left text-sm font-medium text-[#f4f4f6]">
@@ -81,7 +81,7 @@ function BalanceTable({
           ))}
         </tbody>
       </table>
-    </div>
+    </ScrollableRegion>
   );
 }
 

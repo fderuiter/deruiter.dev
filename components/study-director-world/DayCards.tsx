@@ -12,6 +12,7 @@ import {
   type SiteVisitReport,
 } from "@/lib/study-director-world";
 import { OverlayButton } from "./TeamPieces";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 
 type Tone = "neutral" | "good" | "bad";
 interface ToneLine {
@@ -313,15 +314,17 @@ export const OvernightCard: React.FC<{
   visit?: SiteVisitReport | null;
 }> = ({ report, nextDay, onNextDay, onCloseout, closeoutLabel, visit }) => {
   const primary = useRef<HTMLButtonElement>(null);
-  const card = useRef<HTMLElement>(null);
+  const card = useRef<HTMLDivElement>(null);
   useEffect(() => {
     primary.current?.focus({ preventScroll: true });
     revealInView(card.current);
   }, []);
   const { changes, steady } = changesFirst(report.lines);
   return (
-    <section
+    <KeyboardRegion
       ref={card}
+      role="region"
+      tabIndex={undefined}
       aria-labelledby="sd-world-report"
       data-testid="world-overnight"
       onKeyDown={(e) => {
@@ -380,6 +383,6 @@ export const OvernightCard: React.FC<{
           </>
         )}
       </div>
-    </section>
+    </KeyboardRegion>
   );
 };

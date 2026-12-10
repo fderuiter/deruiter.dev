@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import type { AmbientEvent } from "@/lib/patrol";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import {
   IconRadio,
   IconMapPin,
@@ -56,8 +57,9 @@ export const AmbientEventToast: React.FC<AmbientEventToastProps> = ({
   };
 
   return (
-    <div
+    <KeyboardRegion
       role="region"
+      tabIndex={undefined}
       aria-label={`Patrol Encounter: ${event.title}`}
       data-testid="ambient-event-toast"
       onKeyDown={handleKeyDown}
@@ -168,6 +170,6 @@ export const AmbientEventToast: React.FC<AmbientEventToastProps> = ({
           </p>
         </div>
       )}
-    </div>
+    </KeyboardRegion>
   );
 };

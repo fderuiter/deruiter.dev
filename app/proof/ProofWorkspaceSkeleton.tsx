@@ -3,6 +3,7 @@
 import React from "react";
 import { IconCpu, IconLink, IconPlus, IconDownload } from "@tabler/icons-react";
 import { FieldManualButton } from "@/components/FieldManualButton";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 export function ProofWorkspaceSkeleton() {
   return (
@@ -124,8 +125,7 @@ export function ProofWorkspaceSkeleton() {
               </div>
 
               {/* SVG Canvas Area placeholder */}
-              <div
-                tabIndex={0}
+              <ScrollableRegion
                 role="region"
                 aria-label="Proof workspace canvas skeleton"
                 className="relative w-full min-h-[760px] md:min-h-[520px] md:h-[520px] bg-gradient-to-b from-slate-950/60 via-slate-900 to-slate-950 select-none overflow-hidden"
@@ -159,7 +159,7 @@ export function ProofWorkspaceSkeleton() {
                     <span>Loading Workspace Canvas...</span>
                   </div>
                 </div>
-              </div>
+              </ScrollableRegion>
 
               {/* Floating Rule Palette Dock placeholder */}
               <div className="p-3 bg-slate-950/90 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 h-[57px]">

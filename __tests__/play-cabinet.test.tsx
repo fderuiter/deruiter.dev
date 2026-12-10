@@ -14,6 +14,7 @@ import {
   cleanup,
 } from "@testing-library/react";
 import { PlayCabinet } from "../components/arcade/PlayCabinet";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 
 // Mock hooks
 const mockAnnounce = vi.fn();
@@ -196,7 +197,12 @@ describe("PlayCabinet - Viewport Budgeting & Responsive Container Suite", () => 
     function GameWithStartButton() {
       const [started, setStarted] = React.useState(false);
       return (
-        <div data-keyboard-boundary="true" tabIndex={0} data-testid="game">
+        <KeyboardRegion
+          role={undefined}
+          data-keyboard-boundary="true"
+          tabIndex={0}
+          data-testid="game"
+        >
           {started ? (
             <span>Running</span>
           ) : (
@@ -204,7 +210,7 @@ describe("PlayCabinet - Viewport Budgeting & Responsive Container Suite", () => 
               Start
             </button>
           )}
-        </div>
+        </KeyboardRegion>
       );
     }
 
@@ -311,7 +317,8 @@ describe("PlayCabinet - Viewport Budgeting & Responsive Container Suite", () => 
     function GameWithDialog({ closesOnEscape }: { closesOnEscape: boolean }) {
       const [open, setOpen] = React.useState(true);
       return (
-        <div
+        <KeyboardRegion
+          role={undefined}
           data-keyboard-boundary="true"
           tabIndex={0}
           data-testid="game"
@@ -324,7 +331,7 @@ describe("PlayCabinet - Viewport Budgeting & Responsive Container Suite", () => 
               <button type="button">Option 1</button>
             </div>
           )}
-        </div>
+        </KeyboardRegion>
       );
     }
 
@@ -412,13 +419,14 @@ describe("PlayCabinet fullscreenKey (#1963)", () => {
         importComponent={() => Promise.resolve({})}
         fullscreenKey={fullscreenKey}
       >
-        <div
+        <KeyboardRegion
+          role={undefined}
           tabIndex={0}
           data-testid="work-key"
           onKeyDown={(event) => onKey(event.key, event.shiftKey)}
         >
           Work
-        </div>
+        </KeyboardRegion>
       </PlayCabinet>
     );
     await act(async () => {

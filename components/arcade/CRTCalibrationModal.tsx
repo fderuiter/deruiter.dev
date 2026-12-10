@@ -124,10 +124,10 @@ export const CRTCalibrationModal: React.FC<CRTCalibrationModalProps> = ({
 
       {/* 1-Click Curated Presets */}
       <div className="mb-6">
-        <label className="block text-xs font-semibold text-zinc-300 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+        <p className="block text-xs font-semibold text-zinc-300 uppercase tracking-wider mb-2 flex items-center gap-1.5">
           <IconSparkles className="w-3.5 h-3.5 text-amber-400" />
           Display Archetype Presets
-        </label>
+        </p>
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
           {(Object.keys(CRT_PRESETS) as CRTPresetId[]).map((presetId) => {
             const preset = CRT_PRESETS[presetId];

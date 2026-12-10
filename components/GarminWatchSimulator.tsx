@@ -3,6 +3,7 @@
 import React from "react";
 import { IconPlayerPlay } from "@tabler/icons-react";
 import { ResultCard } from "@/components/arcade/ResultCard";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import {
   WatchGlass,
   WatchHardware,
@@ -409,9 +410,9 @@ export const GarminWatchSimulator: React.FC<GarminWatchSimulatorProps> = ({
       <div className="garmin-layout mx-auto grid w-full max-w-6xl gap-5 @3xl:grid-cols-[minmax(0,1fr)_18rem] @5xl:grid-cols-[minmax(0,1fr)_21rem] @3xl:items-start">
         <div className="garmin-play flex min-w-0 flex-col items-center">
           {/* Watch: keyboard boundary around the hardware render. */}
-          <div
+          <KeyboardRegion
             ref={containerRef}
-            tabIndex={0}
+            role={undefined}
             onFocus={() => setIsFocused(true)}
             onBlur={() => {
               setIsFocused(false);
@@ -602,7 +603,7 @@ export const GarminWatchSimulator: React.FC<GarminWatchSimulatorProps> = ({
                 );
               })}
             </div>
-          </div>
+          </KeyboardRegion>
 
           {touchCabinet ? (
             // The touch cabinet's dock: hold to jog, sprint and jump (#2122).

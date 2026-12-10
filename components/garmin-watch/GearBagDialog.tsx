@@ -3,6 +3,8 @@
 import React, { useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
+import { DialogScrim } from "@/components/ui/DialogScrim";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import { GEAR_ITEM_EFFECTS, bagCheck, restDayTargets } from "@/lib/garmin/bag";
 import {
   BAG_SIZE,
@@ -77,15 +79,15 @@ export function GearBagDialog({
       : ((document.fullscreenElement as HTMLElement | null) ?? document.body);
   if (!host) return null;
   return createPortal(
-    <div
+    <DialogScrim
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      onDismiss={onClose}
+      dismissLabel="Close gear bag"
     >
-      <div
+      <KeyboardRegion
         ref={dialogRef}
         role="dialog"
+        tabIndex={-1}
         aria-modal="true"
         aria-labelledby={headingId}
         data-testid="gear-bag-dialog"
@@ -185,8 +187,8 @@ export function GearBagDialog({
         >
           Close
         </button>
-      </div>
-    </div>,
+      </KeyboardRegion>
+    </DialogScrim>,
     host
   );
 }

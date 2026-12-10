@@ -17,6 +17,7 @@ import { playMemeSound } from "@/lib/meme-audio";
 import { useAudio } from "@/components/providers/AudioProvider";
 import { FieldManualButton } from "@/components/FieldManualButton";
 import { CopyButton } from "@/components/ui/CopyButton";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import {
   IconSparkles,
   IconTrophy,
@@ -343,8 +344,9 @@ export const MemeVaultClient: React.FC = () => {
             {/* The play area takes focus during the tutorial's practice
                 steps: keys 1 to 8 press the pads, Enter or Space starts
                 Echo, and ? opens the manual (#3450). */}
-            <div
+            <KeyboardRegion
               ref={playAreaRef}
+              role={undefined}
               className="min-w-0 focus:outline-none"
               tabIndex={-1}
               data-keyboard-boundary="true"
@@ -380,7 +382,7 @@ export const MemeVaultClient: React.FC = () => {
                 missedId={echo.missedId}
                 onPress={handlePadPress}
               />
-            </div>
+            </KeyboardRegion>
             <div className="min-w-0">
               <Oscilloscope
                 analyser={analyser}

@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useCallback, useId } from "react";
+import React, { useCallback, useEffect, useId, useRef } from "react";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import {
   IconAlertTriangle,
   IconCheck,
@@ -194,10 +195,18 @@ export function ProofNodeBody({
     </button>
   );
 
+  const editInputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (isEditing && isSandbox) {
+      editInputRef.current?.focus();
+    }
+  }, [isEditing, isSandbox]);
+
   const counterexamplePanel = isPopoverOpen && currentFallacy && (
-    <div
+    <KeyboardRegion
       id={panelId}
       role="region"
+      tabIndex={undefined}
       aria-label={`Counterexample diagnostics for Node ${node.id}`}
       className={
         isFlow
@@ -430,74 +439,82 @@ export function ProofNodeBody({
           )}
         </div>
       )}
-    </div>
+    </KeyboardRegion>
   );
 
   return (
     <>
       {isEditing && isSandbox ? (
-        <form
-          onSubmit={(e) => onSubmitEdit(e, node.id)}
+        <KeyboardRegion
+          role="group"
+          tabIndex={undefined}
+          aria-label={`Edit Node ${node.id}`}
           onPointerDown={isFlow ? (e) => e.stopPropagation() : undefined}
           onClick={isFlow ? (e) => e.stopPropagation() : undefined}
-          className={isFlow ? "nodrag nopan space-y-1.5 pr-2" : "space-y-2"}
         >
-          <div
-            className={`${
-              isFlow ? "text-[10px]" : "text-xs"
-            } font-mono font-bold text-brand-cyan`}
+          <form
+            onSubmit={(e) => onSubmitEdit(e, node.id)}
+            className={isFlow ? "nodrag nopan space-y-1.5 pr-2" : "space-y-2"}
           >
-            Edit Node {node.id}
-          </div>
-          <input
-            type="text"
-            value={editingFormula}
-            onChange={(e) => onChangeEditingFormula(e.target.value)}
-            aria-label={`Edit formula for Node ${node.id}`}
-            autoFocus
-            className={
-              isFlow
-                ? "w-full min-w-0 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-[12px] font-mono text-white focus:outline-none focus:border-brand-cyan"
-                : "w-full min-w-0 min-h-11 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono text-white focus:outline-none focus:border-brand-cyan"
-            }
-          />
-          {editingError && (
-            <p
-              role="alert"
+            <div
               className={`${
                 isFlow ? "text-[10px]" : "text-xs"
-              } font-mono text-rose-300`}
+              } font-mono font-bold text-brand-cyan`}
             >
-              {editingError}
-            </p>
-          )}
-          <div className={`flex items-center ${isFlow ? "gap-1.5" : "gap-2"}`}>
-            <button
-              type="submit"
-              aria-label={`Save Node ${node.id}`}
+              Edit Node {node.id}
+            </div>
+            <input
+              ref={editInputRef}
+              type="text"
+              value={editingFormula}
+              onChange={(e) => onChangeEditingFormula(e.target.value)}
+              aria-label={`Edit formula for Node ${node.id}`}
               className={
                 isFlow
-                  ? "px-2 py-1 rounded bg-brand-cyan text-slate-950 text-[10px] font-mono font-bold inline-flex items-center gap-1 cursor-pointer"
-                  : "min-h-11 px-3 py-2 rounded-lg bg-brand-cyan text-slate-950 text-xs font-mono font-bold inline-flex items-center gap-1 cursor-pointer"
+                  ? "w-full min-w-0 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-[12px] font-mono text-white focus:outline-none focus:border-brand-cyan"
+                  : "w-full min-w-0 min-h-11 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono text-white focus:outline-none focus:border-brand-cyan"
               }
+            />
+            {editingError && (
+              <p
+                role="alert"
+                className={`${
+                  isFlow ? "text-[10px]" : "text-xs"
+                } font-mono text-rose-300`}
+              >
+                {editingError}
+              </p>
+            )}
+            <div
+              className={`flex items-center ${isFlow ? "gap-1.5" : "gap-2"}`}
             >
-              <IconCheck className={isFlow ? "w-3 h-3" : "w-3.5 h-3.5"} />
-              <span>Save</span>
-            </button>
-            <button
-              type="button"
-              onClick={onCancelEdit}
-              aria-label={`Cancel editing Node ${node.id}`}
-              className={
-                isFlow
-                  ? "px-2 py-1 rounded bg-slate-800 text-slate-200 text-[10px] font-mono cursor-pointer"
-                  : "min-h-11 px-3 py-2 rounded-lg bg-slate-800 text-slate-200 text-xs font-mono cursor-pointer"
-              }
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
+              <button
+                type="submit"
+                aria-label={`Save Node ${node.id}`}
+                className={
+                  isFlow
+                    ? "px-2 py-1 rounded bg-brand-cyan text-slate-950 text-[10px] font-mono font-bold inline-flex items-center gap-1 cursor-pointer"
+                    : "min-h-11 px-3 py-2 rounded-lg bg-brand-cyan text-slate-950 text-xs font-mono font-bold inline-flex items-center gap-1 cursor-pointer"
+                }
+              >
+                <IconCheck className={isFlow ? "w-3 h-3" : "w-3.5 h-3.5"} />
+                <span>Save</span>
+              </button>
+              <button
+                type="button"
+                onClick={onCancelEdit}
+                aria-label={`Cancel editing Node ${node.id}`}
+                className={
+                  isFlow
+                    ? "px-2 py-1 rounded bg-slate-800 text-slate-200 text-[10px] font-mono cursor-pointer"
+                    : "min-h-11 px-3 py-2 rounded-lg bg-slate-800 text-slate-200 text-xs font-mono cursor-pointer"
+                }
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        </KeyboardRegion>
       ) : trailingAction ? (
         <div className="flex items-start justify-between gap-2.5 min-w-0">
           {mainNodeButton}
@@ -559,7 +576,10 @@ export function ProofNodeBody({
 
       {/* Sandbox Node Edit / Delete Actions */}
       {isSandbox && !isEditing && (
-        <div
+        <KeyboardRegion
+          role="group"
+          tabIndex={undefined}
+          aria-label={`Node ${node.id} actions`}
           onPointerDown={isFlow ? (e) => e.stopPropagation() : undefined}
           onClick={isFlow ? (e) => e.stopPropagation() : undefined}
           className={
@@ -596,7 +616,7 @@ export function ProofNodeBody({
               <IconTrash className={isFlow ? "w-3.5 h-3.5" : "w-4 h-4"} />
             </button>
           )}
-        </div>
+        </KeyboardRegion>
       )}
     </>
   );

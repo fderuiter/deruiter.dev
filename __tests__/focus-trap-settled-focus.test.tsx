@@ -8,6 +8,7 @@ import {
   fireEvent,
 } from "@testing-library/react";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 
 /**
  * A dialog whose preferred control changes after a choice, like the Study
@@ -30,7 +31,12 @@ function Steps() {
   });
   return (
     <div>
-      <div ref={playfield} tabIndex={0} data-testid="playfield" />
+      <KeyboardRegion
+        ref={playfield}
+        role={undefined}
+        tabIndex={0}
+        data-testid="playfield"
+      />
       <button onClick={() => setOpen(true)}>Open</button>
       <button>Elsewhere</button>
       {open ? (

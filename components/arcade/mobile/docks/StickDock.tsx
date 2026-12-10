@@ -9,6 +9,7 @@ import {
   useDockHeight,
   useDockSize,
 } from "./dock-kit";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 /** The stick's diameter for each dock size, in px. */
 const STICK_PX: Readonly<Record<DockSize, number>> = {
@@ -82,9 +83,8 @@ export function StickDock<A extends string>({
       data-dock-size={size}
       className={`flex items-center justify-center ${className}`}
     >
-      <div
+      <ScrollableRegion
         role="group"
-        tabIndex={0}
         aria-label={dockActionLabel(map, action)}
         aria-roledescription="stick"
         aria-describedby={hintId}
@@ -105,7 +105,7 @@ export function StickDock<A extends string>({
         <span id={hintId} hidden>
           Drag to steer, or use the arrow keys.
         </span>
-      </div>
+      </ScrollableRegion>
     </div>
   );
 }

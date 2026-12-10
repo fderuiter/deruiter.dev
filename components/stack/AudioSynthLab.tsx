@@ -107,9 +107,9 @@ export const AudioSynthLab: React.FC = () => {
       {/* Profile & Panning Controls */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 my-5">
         <div className="space-y-2">
-          <label className="text-[11px] font-mono uppercase tracking-wider text-zinc-400 block font-semibold">
+          <p className="text-[11px] font-mono uppercase tracking-wider text-zinc-400 block font-semibold">
             Synthesizer Timbre Profile
-          </label>
+          </p>
           <div className="grid grid-cols-3 gap-2">
             {(["8-bit", "90s-retro", "ambient"] as AudioProfile[]).map((p) => (
               <button

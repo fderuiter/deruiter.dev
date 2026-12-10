@@ -557,10 +557,14 @@ export const VisitMatrixEditor: React.FC<VisitMatrixEditorProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs font-mono">
               <div>
-                <label className="block text-[10px] studio-fg-muted mb-1">
+                <label
+                  htmlFor="visit-forecast-start-date"
+                  className="block text-[10px] studio-fg-muted mb-1"
+                >
                   Study / FSI Start Date
                 </label>
                 <input
+                  id="visit-forecast-start-date"
                   type="date"
                   value={forecastParams.startDate}
                   onChange={(e) =>
@@ -575,10 +579,14 @@ export const VisitMatrixEditor: React.FC<VisitMatrixEditorProps> = ({
               </div>
 
               <div>
-                <label className="block text-[10px] studio-fg-muted mb-1">
+                <label
+                  htmlFor="visit-forecast-cohort-size"
+                  className="block text-[10px] studio-fg-muted mb-1"
+                >
                   Planned Cohort Size
                 </label>
                 <input
+                  id="visit-forecast-cohort-size"
                   type="number"
                   min={1}
                   value={forecastParams.cohortSize}
@@ -593,10 +601,14 @@ export const VisitMatrixEditor: React.FC<VisitMatrixEditorProps> = ({
               </div>
 
               <div>
-                <label className="block text-[10px] studio-fg-muted mb-1">
+                <label
+                  htmlFor="visit-forecast-enrollment-days"
+                  className="block text-[10px] studio-fg-muted mb-1"
+                >
                   Enrollment Window (Days)
                 </label>
                 <input
+                  id="visit-forecast-enrollment-days"
                   type="number"
                   min={0}
                   value={forecastParams.enrollmentDurationDays}
@@ -611,10 +623,14 @@ export const VisitMatrixEditor: React.FC<VisitMatrixEditorProps> = ({
               </div>
 
               <div>
-                <label className="block text-[10px] studio-fg-muted mb-1">
+                <label
+                  htmlFor="visit-forecast-attrition-rate"
+                  className="block text-[10px] studio-fg-muted mb-1"
+                >
                   Expected Attrition (%)
                 </label>
                 <input
+                  id="visit-forecast-attrition-rate"
                   type="number"
                   min={0}
                   max={100}
@@ -812,12 +828,14 @@ export const VisitMatrixEditor: React.FC<VisitMatrixEditorProps> = ({
                       form.id
                     );
                     return (
-                      <div
+                      <button
                         key={form.id}
+                        type="button"
+                        aria-pressed={isAssigned}
                         onClick={() =>
                           handleToggleFormAtVisit(currentCardVisit.id, form.id)
                         }
-                        className={`flex items-center justify-between p-3 rounded-xl border cursor-pointer transition-all ${
+                        className={`w-full text-left flex items-center justify-between p-3 rounded-xl border cursor-pointer transition-all ${
                           isAssigned
                             ? "studio-bg-cyan studio-border-cyan studio-fg-primary"
                             : "studio-surface-subtle studio-border-default studio-fg-muted studio-hover-subtle"
@@ -846,7 +864,7 @@ export const VisitMatrixEditor: React.FC<VisitMatrixEditorProps> = ({
                         >
                           <IconCheck className="w-3.5 h-3.5 stroke-[3]" />
                         </div>
-                      </div>
+                      </button>
                     );
                   })}
                 </div>
@@ -1073,10 +1091,14 @@ export const VisitMatrixEditor: React.FC<VisitMatrixEditorProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
                   <div>
-                    <label className="block text-[10px] font-mono studio-fg-muted mb-1">
+                    <label
+                      htmlFor={`visit-name-${v.id}`}
+                      className="block text-[10px] font-mono studio-fg-muted mb-1"
+                    >
                       Visit Name
                     </label>
                     <input
+                      id={`visit-name-${v.id}`}
                       type="text"
                       value={v.name}
                       onChange={(e) =>
@@ -1086,10 +1108,14 @@ export const VisitMatrixEditor: React.FC<VisitMatrixEditorProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-mono studio-fg-muted mb-1">
+                    <label
+                      htmlFor={`visit-target-day-${v.id}`}
+                      className="block text-[10px] font-mono studio-fg-muted mb-1"
+                    >
                       Target Day Offset
                     </label>
                     <input
+                      id={`visit-target-day-${v.id}`}
                       type="number"
                       value={v.targetDay}
                       onChange={(e) =>
@@ -1101,10 +1127,14 @@ export const VisitMatrixEditor: React.FC<VisitMatrixEditorProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-mono studio-fg-muted mb-1">
+                    <label
+                      htmlFor={`visit-window-before-${v.id}`}
+                      className="block text-[10px] font-mono studio-fg-muted mb-1"
+                    >
                       Window Before (- Days)
                     </label>
                     <input
+                      id={`visit-window-before-${v.id}`}
                       type="number"
                       value={v.windowBefore}
                       onChange={(e) =>
@@ -1116,10 +1146,14 @@ export const VisitMatrixEditor: React.FC<VisitMatrixEditorProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-mono studio-fg-muted mb-1">
+                    <label
+                      htmlFor={`visit-window-after-${v.id}`}
+                      className="block text-[10px] font-mono studio-fg-muted mb-1"
+                    >
                       Window After (+ Days)
                     </label>
                     <input
+                      id={`visit-window-after-${v.id}`}
                       type="number"
                       value={v.windowAfter}
                       onChange={(e) =>

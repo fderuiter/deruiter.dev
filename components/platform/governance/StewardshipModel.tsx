@@ -5,6 +5,7 @@ import {
   STEWARDSHIP_ROLES,
 } from "@/lib/clinical-platform";
 import { RACI_LABEL, policyAnchor } from "./labels";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 const POLICY_TITLE = Object.fromEntries(
   GOVERNANCE_POLICIES.map((p) => [p.id, p.title])
@@ -95,9 +96,8 @@ export function StewardshipModel() {
           Each decision has exactly one accountable role and at least one
           responsible role, and applies one of the policies below.
         </p>
-        <div
+        <ScrollableRegion
           className="mt-4 overflow-x-auto border border-white/[0.08]"
-          tabIndex={0}
           role="region"
           aria-label="Decisions and stewardship roles"
         >
@@ -180,7 +180,7 @@ export function StewardshipModel() {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollableRegion>
       </div>
     </div>
   );

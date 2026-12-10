@@ -161,9 +161,9 @@ export const PretextBenchmarkLab: React.FC = () => {
       {/* Controls & Dataset Selector */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 my-5">
         <div className="md:col-span-2 space-y-2">
-          <label className="text-[11px] font-mono uppercase tracking-wider text-zinc-400 block font-semibold">
+          <p className="text-[11px] font-mono uppercase tracking-wider text-zinc-400 block font-semibold">
             Select Test Text Payload
-          </label>
+          </p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             {DATASETS.map((dataset, idx) => (
               <button

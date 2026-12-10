@@ -412,7 +412,10 @@ export const FieldPropertiesTab: React.FC<FieldPropertiesTabProps> = ({
       {/* Variable Name & Display Label */}
       <div>
         <div className="flex items-center justify-between mb-1">
-          <label className="block text-[11px] font-mono studio-fg-muted">
+          <label
+            htmlFor="field-prop-variable-name"
+            className="block text-[11px] font-mono studio-fg-muted"
+          >
             CDASH / SDTM Variable Name <span className="studio-fg-cyan">*</span>
           </label>
           <span className="text-[10px] font-mono studio-fg-muted">
@@ -420,6 +423,7 @@ export const FieldPropertiesTab: React.FC<FieldPropertiesTabProps> = ({
           </span>
         </div>
         <input
+          id="field-prop-variable-name"
           type="text"
           maxLength={8}
           value={variableNameDraft}
@@ -456,10 +460,14 @@ export const FieldPropertiesTab: React.FC<FieldPropertiesTabProps> = ({
       </div>
 
       <div>
-        <label className="block text-[11px] font-mono studio-fg-muted mb-1">
+        <label
+          htmlFor="field-prop-label"
+          className="block text-[11px] font-mono studio-fg-muted mb-1"
+        >
           Question Text / Form Label <span className="studio-fg-cyan">*</span>
         </label>
         <input
+          id="field-prop-label"
           type="text"
           value={field.label}
           onChange={(e) => onUpdateField({ label: e.target.value })}
@@ -470,10 +478,14 @@ export const FieldPropertiesTab: React.FC<FieldPropertiesTabProps> = ({
       </div>
 
       <div>
-        <label className="block text-[11px] font-mono studio-fg-muted mb-1">
+        <label
+          htmlFor="field-prop-description"
+          className="block text-[11px] font-mono studio-fg-muted mb-1"
+        >
           Instruction / Clinical Description
         </label>
         <textarea
+          id="field-prop-description"
           rows={2}
           value={field.description || ""}
           onChange={(e) => onUpdateField({ description: e.target.value })}
@@ -485,10 +497,14 @@ export const FieldPropertiesTab: React.FC<FieldPropertiesTabProps> = ({
       {/* Data Type & Grid Width */}
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label className="block text-[11px] font-mono studio-fg-muted mb-1">
+          <label
+            htmlFor="field-prop-data-type"
+            className="block text-[11px] font-mono studio-fg-muted mb-1"
+          >
             Data Type
           </label>
           <select
+            id="field-prop-data-type"
             value={field.dataType}
             onChange={(e) => {
               const nextType = e.target.value as ClinicalDataType;
@@ -549,9 +565,9 @@ export const FieldPropertiesTab: React.FC<FieldPropertiesTabProps> = ({
       {/* 3-Tier Missing Data Engine */}
       <div className="p-3 rounded-xl studio-surface-subtle border studio-border-default space-y-2.5">
         <div className="flex items-center justify-between">
-          <label className="text-[11px] font-mono studio-fg-secondary font-bold uppercase">
+          <p className="text-[11px] font-mono studio-fg-secondary font-bold uppercase">
             3-Tier Missing Data Engine
-          </label>
+          </p>
           <span className="text-[10px] font-mono studio-fg-cyan">
             {field.requirementTier ||
               (field.required ? "hard_stop" : "optional")}
@@ -646,15 +662,13 @@ export const FieldPropertiesTab: React.FC<FieldPropertiesTabProps> = ({
           </div>
           <div className="space-y-2">
             <label className="flex items-center justify-between cursor-pointer p-1.5 rounded-lg studio-surface-subtle border studio-border-default studio-hover-border-strong">
-              <div>
-                <span className="text-xs studio-fg-primary block font-medium">
-                  Allow Partial Dates
-                </span>
-                <span className="text-[10px] studio-fg-muted">
+              <span className="text-xs studio-fg-primary block font-medium">
+                Allow Partial Dates
+                <span className="block text-[10px] font-normal studio-fg-muted">
                   Permit missing/unknown day or month (e.g. 2026-08-UNK,
                   2026-UNK-UNK)
                 </span>
-              </div>
+              </span>
               <input
                 type="checkbox"
                 checked={
@@ -670,14 +684,12 @@ export const FieldPropertiesTab: React.FC<FieldPropertiesTabProps> = ({
             </label>
 
             <label className="flex items-center justify-between cursor-pointer p-1.5 rounded-lg studio-surface-subtle border studio-border-default studio-hover-border-strong">
-              <div>
-                <span className="text-xs studio-fg-primary block font-medium">
-                  Prevent Future Dates
-                </span>
-                <span className="text-[10px] studio-fg-muted">
+              <span className="text-xs studio-fg-primary block font-medium">
+                Prevent Future Dates
+                <span className="block text-[10px] font-normal studio-fg-muted">
                   Enforce boundary check against current UTC timestamp
                 </span>
-              </div>
+              </span>
               <input
                 type="checkbox"
                 checked={field.preventFutureDate ?? false}
@@ -698,15 +710,13 @@ export const FieldPropertiesTab: React.FC<FieldPropertiesTabProps> = ({
         </div>
         <div className="space-y-2">
           <label className="flex items-center justify-between cursor-pointer p-1.5 rounded-lg studio-surface-subtle border studio-border-default studio-hover-border-strong">
-            <div>
-              <span className="text-xs studio-fg-primary block font-medium">
-                Allow CDISC Null Flavors
-              </span>
-              <span className="text-[10px] studio-fg-muted">
+            <span className="text-xs studio-fg-primary block font-medium">
+              Allow CDISC Null Flavors
+              <span className="block text-[10px] font-normal studio-fg-muted">
                 Attach compact ND (Not Done), NA (Not Applicable), UNK (Unknown)
                 badges
               </span>
-            </div>
+            </span>
             <input
               type="checkbox"
               checked={field.allowNullFlavor ?? false}
@@ -718,14 +728,12 @@ export const FieldPropertiesTab: React.FC<FieldPropertiesTabProps> = ({
           </label>
 
           <label className="flex items-center justify-between cursor-pointer p-1.5 rounded-lg studio-surface-subtle border studio-border-default studio-hover-border-strong">
-            <div>
-              <span className="text-xs studio-fg-primary block font-medium">
-                Requires SDV (CRA Monitor)
-              </span>
-              <span className="text-[10px] studio-fg-muted">
+            <span className="text-xs studio-fg-primary block font-medium">
+              Requires SDV (CRA Monitor)
+              <span className="block text-[10px] font-normal studio-fg-muted">
                 Flag variable for mandatory Source Document Verification audit
               </span>
-            </div>
+            </span>
             <input
               type="checkbox"
               checked={field.requiresSdv ?? false}
@@ -735,14 +743,12 @@ export const FieldPropertiesTab: React.FC<FieldPropertiesTabProps> = ({
           </label>
 
           <label className="flex items-center justify-between cursor-pointer p-1.5 rounded-lg studio-surface-subtle border studio-border-default studio-hover-border-strong">
-            <div>
-              <span className="text-xs studio-fg-primary block font-medium">
-                Blinded Variable
-              </span>
-              <span className="text-[10px] studio-fg-muted">
+            <span className="text-xs studio-fg-primary block font-medium">
+              Blinded Variable
+              <span className="block text-[10px] font-normal studio-fg-muted">
                 Mask observation from sponsor roles until database lock
               </span>
-            </div>
+            </span>
             <input
               type="checkbox"
               checked={field.isBlinded ?? false}
@@ -763,10 +769,14 @@ export const FieldPropertiesTab: React.FC<FieldPropertiesTabProps> = ({
           </div>
           <div className="grid grid-cols-3 gap-2">
             <div>
-              <label className="block text-[10px] font-mono studio-fg-muted mb-1">
+              <label
+                htmlFor="field-prop-unit"
+                className="block text-[10px] font-mono studio-fg-muted mb-1"
+              >
                 Unit
               </label>
               <input
+                id="field-prop-unit"
                 type="text"
                 value={field.unit || ""}
                 onChange={(e) => onUpdateField({ unit: e.target.value })}
@@ -775,10 +785,14 @@ export const FieldPropertiesTab: React.FC<FieldPropertiesTabProps> = ({
               />
             </div>
             <div>
-              <label className="block text-[10px] font-mono studio-fg-muted mb-1">
+              <label
+                htmlFor="field-prop-min-value"
+                className="block text-[10px] font-mono studio-fg-muted mb-1"
+              >
                 Min Value
               </label>
               <input
+                id="field-prop-min-value"
                 type="number"
                 value={field.minValue !== undefined ? field.minValue : ""}
                 onChange={(e) =>
@@ -794,10 +808,14 @@ export const FieldPropertiesTab: React.FC<FieldPropertiesTabProps> = ({
               />
             </div>
             <div>
-              <label className="block text-[10px] font-mono studio-fg-muted mb-1">
+              <label
+                htmlFor="field-prop-max-value"
+                className="block text-[10px] font-mono studio-fg-muted mb-1"
+              >
                 Max Value
               </label>
               <input
+                id="field-prop-max-value"
                 type="number"
                 value={field.maxValue !== undefined ? field.maxValue : ""}
                 onChange={(e) =>
@@ -857,10 +875,14 @@ export const FieldPropertiesTab: React.FC<FieldPropertiesTabProps> = ({
           {/* STANDARD CODELIST SELECTOR */}
           {optionMode === "standard" && (
             <div className="space-y-2 p-2.5 rounded-xl studio-surface-subtle border studio-border-default">
-              <label className="block text-[10px] font-mono studio-fg-muted">
+              <label
+                htmlFor="field-prop-codelist"
+                className="block text-[10px] font-mono studio-fg-muted"
+              >
                 Select Controlled Codelist Library
               </label>
               <select
+                id="field-prop-codelist"
                 value={field.codelistId || ""}
                 onChange={(e) => {
                   onUpdateField({
@@ -1114,10 +1136,14 @@ export const FieldPropertiesTab: React.FC<FieldPropertiesTabProps> = ({
       {field.dataType === "vas_scale" && (
         <div className="grid grid-cols-2 gap-2 pt-2 border-t studio-border-default">
           <div>
-            <label className="block text-[10px] font-mono studio-fg-muted mb-1">
+            <label
+              htmlFor="field-prop-scale-min"
+              className="block text-[10px] font-mono studio-fg-muted mb-1"
+            >
               Min Label (0mm)
             </label>
             <input
+              id="field-prop-scale-min"
               type="text"
               value={field.scaleMinLabel || ""}
               onChange={(e) => onUpdateField({ scaleMinLabel: e.target.value })}
@@ -1126,10 +1152,14 @@ export const FieldPropertiesTab: React.FC<FieldPropertiesTabProps> = ({
             />
           </div>
           <div>
-            <label className="block text-[10px] font-mono studio-fg-muted mb-1">
+            <label
+              htmlFor="field-prop-scale-max"
+              className="block text-[10px] font-mono studio-fg-muted mb-1"
+            >
               Max Label (100mm)
             </label>
             <input
+              id="field-prop-scale-max"
               type="text"
               value={field.scaleMaxLabel || ""}
               onChange={(e) => onUpdateField({ scaleMaxLabel: e.target.value })}

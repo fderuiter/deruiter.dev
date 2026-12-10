@@ -2,6 +2,7 @@
 
 import React, { useState, useRef, useCallback, useMemo } from "react";
 import { useAnimationFrame } from "@/hooks/useAnimationFrame";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import {
   IconRadio,
   IconCheck,
@@ -465,11 +466,11 @@ export const MountainMap: React.FC<MountainMapProps> = ({
   );
 
   return (
-    <div
+    <KeyboardRegion
+      role={undefined}
       className="flex flex-col gap-4 p-4 sm:p-6 bg-zinc-900/50 rounded-2xl border border-zinc-800/90 shadow-2xl relative"
       data-testid="patrol-mountain-map"
       onKeyDown={handleKeyDown}
-      tabIndex={0}
       aria-label="Welch Village Interactive Mountain Map"
     >
       <style>{`
@@ -2221,6 +2222,6 @@ export const MountainMap: React.FC<MountainMapProps> = ({
           </button>
         </div>
       </ModalContainer>
-    </div>
+    </KeyboardRegion>
   );
 };

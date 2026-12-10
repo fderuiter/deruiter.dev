@@ -113,6 +113,7 @@ import {
 } from "@/components/trial-and-error/LoudLayer";
 import { cueForStep, type TeCue } from "@/components/trial-and-error/teAudio";
 import { useTrialAndErrorSession } from "@/components/trial-and-error/useTrialAndErrorSession";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 import {
   useTeMusic,
   useTeSound,
@@ -556,10 +557,16 @@ export function CardTable({
   const [handSheetOpen, setHandSheetOpen] = useState(false);
   /** The relic waiting for a sale to be confirmed, in the shop. */
   const [sellRelicId, setSellRelicId] = useState<string | null>(null);
+  const sellConfirmButtonRef = useRef<HTMLButtonElement>(null);
   const shopView = runView.shop;
   const sellingRelic = shopView
     ? (view.relics.find((r) => r.id === sellRelicId) ?? null)
     : null;
+  useEffect(() => {
+    if (sellingRelic) {
+      sellConfirmButtonRef.current?.focus();
+    }
+  }, [sellingRelic]);
   /** The face-down output the firewall dialog is asking about. */
   const [peekId, setPeekId] = useState<string | null>(null);
   const [amendingId, setAmendingId] = useState<string | null>(null);
@@ -1673,9 +1680,9 @@ export function CardTable({
               </span>
             </p>
             <div className="mt-1 flex min-w-0 flex-wrap items-start gap-2 lg:flex-col lg:flex-nowrap">
-              <ul
+              <ScrollableRegion
+                as="ul"
                 aria-label={`Relic rack: ${view.relics.length} of ${view.relicSlots} slots filled.${view.relics.length === 0 ? " Relics arrive with the Procurement Shop and Boss rewards." : ""}${shopView && view.relics.length > 0 ? " Press S on a relic to sell it." : ""}`}
-                tabIndex={0}
                 className="flex min-w-0 flex-wrap gap-1 outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
                 data-testid="relic-rack"
               >
@@ -1751,7 +1758,7 @@ export function CardTable({
                     </li>
                   );
                 })}
-              </ul>
+              </ScrollableRegion>
               {sellingRelic && shopView && (
                 <div
                   role="group"
@@ -1764,8 +1771,8 @@ export function CardTable({
                     {shopView.relicSellValues[sellingRelic.id]}k?
                   </span>
                   <button
+                    ref={sellConfirmButtonRef}
                     type="button"
-                    autoFocus
                     onClick={() => {
                       setSellRelicId(null);
                       send({ type: "SELL_RELIC", relicId: sellingRelic.id });

@@ -3,6 +3,8 @@
 import React from "react";
 import { useCabinetTouch } from "@/components/arcade/mobile/CabinetTouchContext";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
+import { DialogScrim } from "@/components/ui/DialogScrim";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 
 /** Every key the desk answers to, in the order a day is played. */
 const SHORTCUTS: Array<{ keys: string[]; action: string }> = [
@@ -27,18 +29,18 @@ export const ShortcutSheet: React.FC<{ onClose: () => void }> = ({
     onEscape: onClose,
   });
   return (
-    <div
+    <DialogScrim
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
-      onClick={onClose}
+      onDismiss={onClose}
+      dismissLabel="Close keyboard shortcuts"
     >
-      <div
+      <KeyboardRegion
         ref={trapRef}
         role="dialog"
         // A tap on its text focuses the sheet, so Escape stays with it (#2076).
         tabIndex={-1}
         aria-modal="true"
         aria-labelledby="sd-shortcuts-title"
-        onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
           if (e.key === "?") {
             e.preventDefault();
@@ -92,7 +94,7 @@ export const ShortcutSheet: React.FC<{ onClose: () => void }> = ({
             </div>
           ))}
         </dl>
-      </div>
-    </div>
+      </KeyboardRegion>
+    </DialogScrim>
   );
 };

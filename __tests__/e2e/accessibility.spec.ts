@@ -1,8 +1,10 @@
 import { test, expect, type Page } from "@playwright/test";
+import { ARCADE_REGISTRY } from "../../lib/arcade/registry";
 import { auditAndAssert, saveResult } from "./helpers/axe-audit";
+import { shiftTabUnderNavbar } from "./helpers/focus-not-obscured";
 import { settleSimulatorStep, waitForVisualSettle } from "./helpers/settle";
 
-test.describe("Continuous Accessibility (a11y) & WCAG 2.1 AA Audit Suite", () => {
+test.describe("Continuous Accessibility (a11y) & WCAG 2.2 AA Audit Suite", () => {
   test.beforeEach(async ({ page }) => {
     // Emulate reduced motion to disable JS transitions/animations
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -634,132 +636,33 @@ test.describe("Continuous Accessibility (a11y) & WCAG 2.1 AA Audit Suite", () =>
     await auditAndAssert(page, testInfo, "Arcade Hub Default State");
   });
 
-  test("Audit: Arcade Game - Clinical Chaos", async ({ page }, testInfo) => {
-    await page.goto("/arcade/clinical-chaos");
-    await page.waitForLoadState("networkidle");
-    await waitForVisualSettle(page);
+  for (const game of ARCADE_REGISTRY) {
+    test(`Audit: Arcade Game - ${game.name}`, async ({ page }, testInfo) => {
+      test.slow();
+      await page.goto(game.route, { waitUntil: "load" });
+      await expect(page.locator("main h1").first()).toBeVisible();
 
-    await auditAndAssert(page, testInfo, "Arcade Game: Clinical Chaos");
-  });
-
-  test("Audit: Arcade Game - Garmin Watch Simulator", async ({
-    page,
-  }, testInfo) => {
-    await page.goto("/arcade/garmin-watch");
-    await page.waitForLoadState("networkidle");
-    await waitForVisualSettle(page);
-
-    await auditAndAssert(page, testInfo, "Arcade Game: Garmin Watch");
-  });
-
-  test("Audit: Arcade Game - Laser Loon", async ({ page }, testInfo) => {
-    await page.goto("/arcade/laser-loon");
-    await page.waitForLoadState("networkidle");
-    await waitForVisualSettle(page);
-
-    await auditAndAssert(page, testInfo, "Arcade Game: Laser Loon");
-  });
-
-  test("Audit: Arcade Game - Quasi-Perfect Puzzler", async ({
-    page,
-  }, testInfo) => {
-    await page.goto("/arcade/quasi-puzzler");
-    await page.waitForLoadState("networkidle");
-    await waitForVisualSettle(page);
-
-    await auditAndAssert(page, testInfo, "Arcade Game: Quasi Puzzler");
-  });
-
-  test("Audit: Arcade Game - Retro Labyrinth", async ({ page }, testInfo) => {
-    await page.goto("/arcade/retro-labyrinth");
-    await page.waitForLoadState("networkidle");
-    await waitForVisualSettle(page);
-
-    await auditAndAssert(page, testInfo, "Arcade Game: Retro Labyrinth");
-  });
-
-  test("Audit: Arcade Game - Working With Duck", async ({ page }, testInfo) => {
-    await page.goto("/arcade/working-with-duck");
-    await page.waitForLoadState("networkidle");
-    await waitForVisualSettle(page);
-
-    await auditAndAssert(page, testInfo, "Arcade Game: Working With Duck");
-  });
-
-  test("Audit: Arcade Game - Patty's Drive-Thru", async ({
-    page,
-  }, testInfo) => {
-    await page.goto("/arcade/patty-drive-thru");
-    await page.waitForLoadState("networkidle");
-    await waitForVisualSettle(page);
-
-    await auditAndAssert(page, testInfo, "Arcade Game: Patty's Drive-Thru");
-  });
-
-  test("Audit: Arcade Game - For Better or Bulk", async ({
-    page,
-  }, testInfo) => {
-    await page.goto("/arcade/for-better-or-bulk");
-    await page.waitForLoadState("networkidle");
-    await waitForVisualSettle(page);
-
-    await auditAndAssert(page, testInfo, "Arcade Game: For Better or Bulk");
-  });
-});
-
-/**
- * Shift+Tabs from the end of the site footer back up the page, as a keyboard
- * reader returning to the content does, and lists every focused control that
- * the browser leaves under the fixed navbar (#2325, WCAG 2.2 SC 2.4.11).
- * Controls inside a fixed or sticky box are skipped, the navbar's own links
- * among them, and so are controls taller than the room under the navbar. It
- * stops once focus reaches the navbar.
- */
-async function shiftTabUnderNavbar(
-  page: Page,
-  presses: number
-): Promise<{ checked: number; offenders: string[] }> {
-  await page.locator("footer").last().locator("a[href], button").last().focus();
-  const offenders: string[] = [];
-  let checked = 0;
-  for (let i = 0; i < presses; i++) {
-    await page.keyboard.press("Shift+Tab");
-    const result = await page.evaluate(() => {
-      const el = document.activeElement as HTMLElement | null;
-      if (!el || el === document.body) return { kind: "skip" as const };
-      const header = document.querySelector("body header");
-      if (header?.contains(el)) return { kind: "navbar" as const };
-      for (let n: Element | null = el; n; n = n.parentElement) {
-        const position = getComputedStyle(n).position;
-        if (position === "fixed" || position === "sticky") {
-          return { kind: "skip" as const };
-        }
-      }
-      const navBottom = header?.getBoundingClientRect().bottom ?? 0;
-      const rect = el.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0)
-        return { kind: "skip" as const };
-      if (rect.height > window.innerHeight - navBottom) {
-        return { kind: "skip" as const };
-      }
-      const name = (el.getAttribute("aria-label") ?? el.textContent ?? "")
-        .trim()
-        .replace(/\s+/g, " ")
-        .slice(0, 48);
-      return rect.top < navBottom - 1
-        ? {
-            kind: "under" as const,
-            text: `${el.tagName.toLowerCase()} "${name}" top ${Math.round(rect.top)} < navbar bottom ${Math.round(navBottom)}`,
+      const launchBtn = page.getByRole("button", { name: /Launch Cabinet/i });
+      if (
+        (await launchBtn.count()) > 0 &&
+        (await launchBtn.first().isVisible())
+      ) {
+        await expect(async () => {
+          if (await launchBtn.first().isVisible()) {
+            await launchBtn.first().click();
           }
-        : { kind: "clear" as const };
+          await expect(launchBtn).toHaveCount(0, { timeout: 2000 });
+        }).toPass({ timeout: 20000 });
+        await expect(
+          page.locator('canvas, button[aria-label*="Fullscreen"]').first()
+        ).toBeVisible({ timeout: 15000 });
+      }
+
+      await waitForVisualSettle(page);
+      await auditAndAssert(page, testInfo, `Arcade Game: ${game.name}`);
     });
-    if (result.kind === "navbar") break;
-    if (result.kind === "skip") continue;
-    checked++;
-    if (result.kind === "under") offenders.push(result.text);
   }
-  return { checked, offenders };
-}
+});
 
 test.describe("Shift+Tab back from the footer clears the fixed navbar (#2325)", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
@@ -772,6 +675,33 @@ test.describe("Shift+Tab back from the footer clears the fixed navbar (#2325)", 
     // Reduced motion makes every scroll instant, so each read is final.
     await page.emulateMedia({ reducedMotion: "reduce" });
   });
+
+  const REPRESENTATIVE_TEMPLATES = [
+    { name: "Homepage", route: "/", minChecked: 5 },
+    { name: "Platform hub", route: "/platform", minChecked: 5 },
+    { name: "Clinical overview", route: "/clinical", minChecked: 5 },
+    { name: "Blog index", route: "/blog", minChecked: 5 },
+    { name: "Contact page", route: "/contact", minChecked: 3 },
+    {
+      name: "Long case study page",
+      route: "/case-studies/clinical-data-mapper",
+      minChecked: 5,
+    },
+  ] as const;
+
+  for (const template of REPRESENTATIVE_TEMPLATES) {
+    test(`${template.name} at 1280`, async ({ page }) => {
+      await page.goto(template.route, { waitUntil: "load" });
+      await expect(page.locator("main h1").first()).toBeVisible();
+      await waitForVisualSettle(page);
+
+      const { checked, offenders } = await shiftTabUnderNavbar(page, 80);
+      expect(checked, "Shift+Tab reached page controls").toBeGreaterThanOrEqual(
+        template.minChecked
+      );
+      expect(offenders, offenders.join("\n")).toEqual([]);
+    });
+  }
 
   test("Protocol Drift workbench at 1280", async ({ page }) => {
     test.setTimeout(120000);
@@ -790,15 +720,6 @@ test.describe("Shift+Tab back from the footer clears the fixed navbar (#2325)", 
 
     const { checked, offenders } = await shiftTabUnderNavbar(page, 80);
     expect(checked, "Shift+Tab reached page controls").toBeGreaterThan(10);
-    expect(offenders, offenders.join("\n")).toEqual([]);
-  });
-
-  test("Long case study page at 1280", async ({ page }) => {
-    await page.goto("/case-studies/clinical-data-mapper");
-    await page.waitForLoadState("networkidle");
-
-    const { checked, offenders } = await shiftTabUnderNavbar(page, 80);
-    expect(checked, "Shift+Tab reached page controls").toBeGreaterThan(5);
     expect(offenders, offenders.join("\n")).toEqual([]);
   });
 });

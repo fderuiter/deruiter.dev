@@ -19,6 +19,7 @@ import {
   IconFileCode,
 } from "@tabler/icons-react";
 import { CopyButton } from "@/components/ui/CopyButton";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import { usePersistentState } from "@/hooks/usePersistentState";
 import { useStudioHashParams } from "@/hooks/useStudioHashParams";
 import {
@@ -1334,8 +1335,9 @@ export const SandboxTerminal: React.FC<SandboxTerminalProps> = ({
       </div>
 
       {/* Terminal Main Window Frame */}
-      <div
+      <KeyboardRegion
         role="region"
+        tabIndex={undefined}
         aria-label="Interactive Terminal Sandbox"
         aria-busy={isExecuting || isTyping}
         onClick={handleTerminalClick}
@@ -1526,7 +1528,7 @@ export const SandboxTerminal: React.FC<SandboxTerminalProps> = ({
             <IconCornerDownLeft className="w-4 h-4" />
           </TooltipButton>
         </div>
-      </div>
+      </KeyboardRegion>
     </div>
   );
 };

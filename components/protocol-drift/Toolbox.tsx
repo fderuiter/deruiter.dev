@@ -9,6 +9,7 @@ import { useProtocolDriftStore } from "./store";
 import { useChipPickContext, type ChipPick } from "./chip-pick";
 
 import { TooltipButton } from "@/components/ui/Tooltip";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 const TOOLBOX_ORDER: ChipKind[] = [
   "SourceIngest",
   "ExtractField",
@@ -60,7 +61,8 @@ export function Toolbox({
   const pick = useChipPickContext();
 
   const nav = (
-    <nav
+    <ScrollableRegion
+      as="nav"
       ref={navRef}
       aria-label="Chip toolbox"
       // A scrollable strip on touch needs a keyboard stop of its own (axe).
@@ -99,7 +101,7 @@ export function Toolbox({
           pick={touch ? pick : null}
         />
       ))}
-    </nav>
+    </ScrollableRegion>
   );
 
   if (!touch) return nav;

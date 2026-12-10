@@ -19,6 +19,8 @@ import {
   type PortfolioForecast,
 } from "@/lib/clinical-platform";
 import { plural } from "./MilestoneSwimlane";
+import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 /** The id of a study's forecast, for links from the risk heatmap. */
 export function forecastAnchor(studyId: string): string {
@@ -209,7 +211,7 @@ function ForecastCurve({
   };
 
   return (
-    <div
+    <KeyboardRegion
       role="group"
       tabIndex={0}
       aria-label={`${label}. Use the arrow keys to read each week.`}
@@ -377,7 +379,7 @@ function ForecastCurve({
       <p className="sr-only" aria-live="polite">
         {announced}
       </p>
-    </div>
+    </KeyboardRegion>
   );
 }
 
@@ -398,10 +400,8 @@ function CurveTable({
       <summary className="cursor-pointer px-4 py-3 text-sm text-slate-200">
         Weekly completion as a table
       </summary>
-      <div
+      <ScrollableRegion
         className="max-h-80 overflow-auto border-t border-white/[0.08]"
-        tabIndex={0}
-        role="region"
         aria-label={`Weekly completion of ${baseline.studyId}`}
       >
         <table className="w-full border-collapse text-left text-xs">
@@ -450,7 +450,7 @@ function CurveTable({
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollableRegion>
     </details>
   );
 }

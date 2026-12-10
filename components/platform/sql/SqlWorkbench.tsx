@@ -466,6 +466,9 @@ export function SqlWorkbench({
     queries: readonly WorkbenchQuery[];
   } | null>(null);
   const loadedStudyKeyRef = useRef<string | null>(null);
+  const startGenerationRef = useRef(0);
+  const startingStudyKeyRef = useRef<string | null>(null);
+  const previousStudyKeyRef = useRef(studyKey);
 
   const activeTables =
     !isDefault && dynamicSchema?.key === studyKey
@@ -610,6 +613,8 @@ export function SqlWorkbench({
     mounted.current = true;
     return () => {
       mounted.current = false;
+      startGenerationRef.current += 1;
+      startingStudyKeyRef.current = null;
       engine.current?.dispose();
       engine.current = null;
       data.dispose();
@@ -617,19 +622,32 @@ export function SqlWorkbench({
   }, [data]);
 
   useEffect(() => {
-    if (
-      engine.current !== null &&
-      loadedStudyKeyRef.current !== null &&
-      loadedStudyKeyRef.current !== studyKey
-    ) {
-      engine.current.dispose();
-      engine.current = null;
-      loadedStudyKeyRef.current = null;
-      setEngineState({ status: "idle" });
-      setWorkspaceNotice({
-        kind: "info",
-        text: "Active study changed. Start the SQL engine again to load the updated gold tables.",
-      });
+    const studyChanged = previousStudyKeyRef.current !== studyKey;
+    previousStudyKeyRef.current = studyKey;
+    if (studyChanged) {
+      startGenerationRef.current += 1;
+      const hadActiveEngine =
+        engine.current !== null &&
+        loadedStudyKeyRef.current !== null &&
+        loadedStudyKeyRef.current !== studyKey;
+      const hadPendingStart =
+        startingStudyKeyRef.current !== null &&
+        startingStudyKeyRef.current !== studyKey;
+      if (hadActiveEngine || hadPendingStart) {
+        engine.current?.dispose();
+        engine.current = null;
+        loadedStudyKeyRef.current = null;
+        startingStudyKeyRef.current = null;
+        setEngineState({ status: "idle" });
+        setWorkspaceNotice({
+          kind: "info",
+          text: "Active study changed. Start the SQL engine again to load the updated gold tables.",
+        });
+      } else {
+        setEngineState((prev) =>
+          prev.status === "failed" ? { status: "idle" } : prev
+        );
+      }
     }
     if (isDefault || studyInput === null) {
       return;
@@ -759,27 +777,44 @@ export function SqlWorkbench({
   }, [activeTab.id, executionLog, hydrated, namedQueries, storage, tabs]);
 
   const start = async () => {
+    const generation = startGenerationRef.current + 1;
+    startGenerationRef.current = generation;
+    const requestedStudyKey = studyKey;
+    const requestedStudyInput = studyInput;
+    startingStudyKeyRef.current = requestedStudyKey;
+    const isCurrentStart = () =>
+      mounted.current && startGenerationRef.current === generation;
+
+    if (engine.current !== null) {
+      engine.current.dispose();
+      engine.current = null;
+      loadedStudyKeyRef.current = null;
+    }
+
     setEngineState({ status: "starting", step: "data" });
     try {
       const [load, module] = await Promise.all([
-        data.load(studyInput),
+        data.load(requestedStudyInput),
         import("./sql-engine"),
       ]);
+      if (!isCurrentStart()) {
+        return;
+      }
       const currentDatasets = datasetsRef.current;
       const datasetLoads = currentDatasets.map(workbenchDatasetLoad);
       const started = await module.startSqlEngine(
         load,
         (step) => {
-          if (mounted.current) setEngineState({ status: "starting", step });
+          if (isCurrentStart()) {
+            setEngineState({ status: "starting", step });
+          }
         },
         datasetLoads
       );
-      if (!mounted.current) {
+      if (!isCurrentStart()) {
         started.dispose();
         return;
       }
-      engine.current = started;
-      loadedStudyKeyRef.current = studyKey;
       if (Array.isArray(started.datasets) && started.datasets.length > 0) {
         const merged = mergeWorkbenchHydratedDatasets(
           currentDatasets,
@@ -789,7 +824,11 @@ export function SqlWorkbench({
         setDatasets(merged);
         for (const ds of merged) {
           const saved = await storage.putDataset(ds);
-          if (mounted.current && saved.ok) {
+          if (!isCurrentStart()) {
+            started.dispose();
+            return;
+          }
+          if (saved.ok) {
             setStorageInfo({
               backend: saved.backend,
               bytesUsed: saved.bytesUsed,
@@ -798,11 +837,17 @@ export function SqlWorkbench({
           }
         }
       }
-      if (mounted.current) {
-        setEngineState({ status: "ready", version: started.version });
+      if (!isCurrentStart()) {
+        started.dispose();
+        return;
       }
+      engine.current = started;
+      loadedStudyKeyRef.current = requestedStudyKey;
+      startingStudyKeyRef.current = null;
+      setEngineState({ status: "ready", version: started.version });
     } catch (error) {
-      if (mounted.current) {
+      if (isCurrentStart()) {
+        startingStudyKeyRef.current = null;
         setEngineState({
           status: "failed",
           message: error instanceof Error ? error.message : String(error),
@@ -1346,8 +1391,8 @@ export function SqlWorkbench({
             {engineState.status === "ready" ? (
               <p role="status" className="mt-2 text-sm text-emerald-300">
                 {datasets.length === 0
-                  ? `DuckDB ${engineState.version} is running with ${tables.length} gold tables, read-only.`
-                  : `DuckDB ${engineState.version} is running with ${tables.length} gold tables, read-only. ${datasets.length} uploaded in uploads.*.`}
+                  ? `DuckDB ${engineState.version} is running with ${activeTables.length} gold tables, read-only.`
+                  : `DuckDB ${engineState.version} is running with ${activeTables.length} gold tables, read-only. ${datasets.length} uploaded in uploads.*.`}
               </p>
             ) : (
               <>

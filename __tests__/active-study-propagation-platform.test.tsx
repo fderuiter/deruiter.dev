@@ -1,4 +1,10 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createStudyRepositoryClient } from "@/components/clinical/study-repository-client";
 import { Explorer } from "@/components/platform/explore/Explorer";
@@ -7,7 +13,9 @@ import * as governanceSession from "@/components/platform/governance/governance-
 import { OperationsDashboard } from "@/components/platform/operations/OperationsDashboard";
 import { PortfolioDashboard } from "@/components/platform/portfolio/PortfolioDashboard";
 import { SqlWorkbench } from "@/components/platform/sql/SqlWorkbench";
+import * as sqlDataClient from "@/components/platform/sql/sql-data-client";
 import * as sqlDataSession from "@/components/platform/sql/sql-data-session";
+import * as sqlEngine from "@/components/platform/sql/sql-engine";
 import {
   resolvePlatformStudy,
   toPlatformStudyInput,
@@ -207,6 +215,140 @@ describe("Clinical Data Platform active study propagation", () => {
       },
       { timeout: 10000 }
     );
+
+    repository.dispose();
+  });
+
+  it("discards and disposes an in-flight SQL startup when switching from study A to study B", async () => {
+    const warehouse = buildWarehouse(
+      generatePortfolio({ seed: DEFAULT_PORTFOLIO_SEED })
+    );
+    const run = runPipeline(DEMO_301_STUDY, {
+      seed: DEFAULT_SEED,
+      nSubjects: 24,
+    });
+    const tables = workbenchSchema(
+      dataProducts(run),
+      dataContracts(run),
+      warehouse
+    );
+    const queries = workbenchQueries(warehouse.asOf);
+
+    const createDeferred = <T,>() => {
+      let resolve!: (value: T) => void;
+      let reject!: (reason?: unknown) => void;
+      const promise = new Promise<T>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      return { promise, resolve, reject };
+    };
+
+    // Case 1: Study switches A -> B while startSqlEngine is pending.
+    const deferredEngineA = createDeferred<sqlEngine.SqlEngine>();
+    let capturedOnStep: ((step: sqlEngine.SqlEngineStep) => void) | undefined;
+    const startEngineSpy = vi
+      .spyOn(sqlEngine, "startSqlEngine")
+      .mockImplementation((_load, onStep) => {
+        capturedOnStep = onStep;
+        return deferredEngineA.promise;
+      });
+
+    const repository = createStudyRepositoryClient();
+    await repository.initialize();
+
+    render(
+      <SqlWorkbench tables={tables} queries={queries} repository={repository} />
+    );
+
+    const startButton = screen.getByRole("button", {
+      name: /Start SQL engine/i,
+    });
+    fireEvent.click(startButton);
+
+    await waitFor(
+      () => {
+        expect(startEngineSpy).toHaveBeenCalledTimes(1);
+      },
+      { timeout: 10000 }
+    );
+
+    // Switch active study from A (DEMO-301) to B (DEV-2026-VALVE-RCT) while startup is pending.
+    await repository.activateOrImportUsdm("DEV-2026-VALVE-RCT", TAVR_SAVR_USDM);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Active study changed\. Start the SQL engine again/i)
+      ).toBeTruthy();
+    });
+
+    // Stale progress updates from study A must not re-enter starting state.
+    capturedOnStep?.("lock");
+    expect(screen.queryByText(/Locking the read-only/i)).toBeNull();
+
+    // Resolving study A's engine must immediately dispose it and never mark B ready or queryable.
+    const mockEngineA: sqlEngine.SqlEngine = {
+      version: "v1.4.3-study-a",
+      datasets: [],
+      run: vi.fn(),
+      reloadDatasets: vi.fn(),
+      cancel: vi.fn(),
+      dispose: vi.fn(),
+    };
+    deferredEngineA.resolve(mockEngineA);
+    await waitFor(() => {
+      expect(mockEngineA.dispose).toHaveBeenCalledTimes(1);
+    });
+
+    expect(screen.queryByText(/v1\.4\.3-study-a/)).toBeNull();
+    expect(
+      screen
+        .getByRole("button", { name: /Start SQL engine/i })
+        .hasAttribute("disabled")
+    ).toBe(false);
+    expect(
+      screen.getByRole("button", { name: /^Run$/i }).hasAttribute("disabled")
+    ).toBe(true);
+    expect(mockEngineA.run).not.toHaveBeenCalled();
+
+    // Case 2: Study switches B -> A while data.load is pending and then rejects.
+    cleanup();
+    startEngineSpy.mockClear();
+    const deferredLoadB = createDeferred<never>();
+    vi.spyOn(sqlDataClient, "createSqlDataClient").mockReturnValue({
+      load: () => deferredLoadB.promise,
+      schema: async () => ({ tables, queries }),
+      dispose: vi.fn(),
+    });
+
+    render(
+      <SqlWorkbench tables={tables} queries={queries} repository={repository} />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Start SQL engine/i }));
+    expect(screen.getByText(/Building the synthetic warehouse/i)).toBeTruthy();
+
+    await repository.selectStudy("DEMO-301");
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Active study changed\. Start the SQL engine again/i)
+      ).toBeTruthy();
+    });
+
+    deferredLoadB.reject(new Error("Obsolete study B load failure"));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(startEngineSpy).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Obsolete study B load failure/)).toBeNull();
+    expect(
+      screen
+        .getByRole("button", { name: /Start SQL engine/i })
+        .hasAttribute("disabled")
+    ).toBe(false);
+    expect(
+      screen.getByRole("button", { name: /^Run$/i }).hasAttribute("disabled")
+    ).toBe(true);
 
     repository.dispose();
   });

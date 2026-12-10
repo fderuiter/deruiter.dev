@@ -104,7 +104,7 @@ export const FormCanvas: React.FC<FormCanvasProps> = ({
   const { announce } = useAnnouncer();
   const pendingFocusRef = useRef<{
     fieldId: string;
-    direction: "up" | "down";
+    direction: "up" | "down" | "section";
   } | null>(null);
 
   useEffect(() => {
@@ -112,8 +112,22 @@ export const FormCanvas: React.FC<FormCanvasProps> = ({
     const { fieldId, direction } = pendingFocusRef.current;
     pendingFocusRef.current = null;
 
-    const fieldEl = document.querySelector(`[data-field-id="${fieldId}"]`);
+    const fieldEl = document.querySelector<HTMLElement>(
+      `[data-field-id="${fieldId}"]`
+    );
     if (!fieldEl) return;
+
+    if (direction === "section") {
+      const moveSectionBtn = fieldEl.querySelector<HTMLButtonElement>(
+        'button[aria-label="Move to Section"]'
+      );
+      if (moveSectionBtn && !moveSectionBtn.disabled) {
+        moveSectionBtn.focus();
+      } else {
+        fieldEl.focus();
+      }
+      return;
+    }
 
     const preferredAction = direction === "up" ? "move-up" : "move-down";
     const fallbackAction = direction === "up" ? "move-down" : "move-up";
@@ -210,6 +224,70 @@ export const FormCanvas: React.FC<FormCanvasProps> = ({
 
     announce(
       `Moved to ${targetIndex + 1} of ${targetSec.fields.length}`,
+      "polite"
+    );
+  };
+
+  const transferFieldAcrossSections = (
+    sourceSectionId: string,
+    sourceFieldId: string,
+    targetSectionId: string,
+    targetIndex: number
+  ) => {
+    const sourceSec = form.sections.find((s) => s.id === sourceSectionId);
+    const movedField = sourceSec?.fields.find((f) => f.id === sourceFieldId);
+    if (!movedField) return null;
+
+    const updatedSections = form.sections.map((section) => {
+      let fields = [...section.fields];
+
+      // Remove from source
+      if (section.id === sourceSectionId) {
+        fields = fields.filter((f) => f.id !== sourceFieldId);
+      }
+
+      // Insert into target
+      if (section.id === targetSectionId) {
+        const adjustedIndex =
+          section.id === sourceSectionId &&
+          sourceSec &&
+          sourceSec.fields.findIndex((f) => f.id === sourceFieldId) <
+            targetIndex
+            ? Math.max(0, targetIndex - 1)
+            : targetIndex;
+
+        fields.splice(adjustedIndex, 0, movedField);
+      }
+
+      return { ...section, fields };
+    });
+
+    return { movedField, updatedSections };
+  };
+
+  // Single-pointer & keyboard cross-section field transfer
+  const handleMoveFieldToSection = (
+    sourceSectionId: string,
+    fieldId: string,
+    targetSectionId: string,
+    targetIndex?: number
+  ) => {
+    const targetSec = form.sections.find((s) => s.id === targetSectionId);
+    if (!targetSec) return;
+    const insertIndex = targetIndex ?? targetSec.fields.length;
+    const result = transferFieldAcrossSections(
+      sourceSectionId,
+      fieldId,
+      targetSectionId,
+      insertIndex
+    );
+    if (!result) return;
+
+    pendingFocusRef.current = { fieldId, direction: "section" };
+    onUpdateFormMeta({ sections: result.updatedSections });
+    onSelectField?.(fieldId);
+    announce(
+      `Moved ${result.movedField.label} to ${targetSec.title}`,
       "polite"
     );
   };
@@ -326,41 +404,20 @@ export const FormCanvas: React.FC<FormCanvasProps> = ({
     const { sectionId: sourceSectionId, fieldId: sourceFieldId } =
       draggedFieldInfo;
 
-    // Find source field
-    const sourceSec = form.sections.find((s) => s.id === sourceSectionId);
-    const draggedField = sourceSec?.fields.find((f) => f.id === sourceFieldId);
+    const transfer = transferFieldAcrossSections(
+      sourceSectionId,
+      sourceFieldId,
+      targetSectionId,
+      targetIndex
+    );
 
-    if (!draggedField) {
+    if (!transfer) {
       setDraggedFieldInfo(null);
       setDropTargetInfo(null);
       return;
     }
 
-    const updatedSections = form.sections.map((section) => {
-      let fields = [...section.fields];
-
-      // Remove from source
-      if (section.id === sourceSectionId) {
-        fields = fields.filter((f) => f.id !== sourceFieldId);
-      }
-
-      // Insert into target
-      if (section.id === targetSectionId) {
-        const adjustedIndex =
-          section.id === sourceSectionId &&
-          sourceSec &&
-          sourceSec.fields.findIndex((f) => f.id === sourceFieldId) <
-            targetIndex
-            ? Math.max(0, targetIndex - 1)
-            : targetIndex;
-
-        fields.splice(adjustedIndex, 0, draggedField);
-      }
-
-      return { ...section, fields };
-    });
-
-    onUpdateFormMeta({ sections: updatedSections });
+    onUpdateFormMeta({ sections: transfer.updatedSections });
     setDraggedFieldInfo(null);
     setDropTargetInfo(null);
   };
@@ -814,6 +871,20 @@ export const FormCanvas: React.FC<FormCanvasProps> = ({
                           }
                           onMoveDown={() =>
                             handleMoveField(section.id, fIdx, "down")
+                          }
+                          sections={form.sections.map((s) => ({
+                            id: s.id,
+                            title: s.title,
+                            fieldCount: s.fields.length,
+                          }))}
+                          currentSectionId={section.id}
+                          onMoveToSection={(targetSectionId, targetIndex) =>
+                            handleMoveFieldToSection(
+                              section.id,
+                              field.id,
+                              targetSectionId,
+                              targetIndex
+                            )
                           }
                           onUpdateField={(updates) => {
                             if (

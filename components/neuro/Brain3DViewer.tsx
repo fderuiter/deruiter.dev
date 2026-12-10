@@ -38,6 +38,11 @@ import {
   IconRefresh,
 } from "@tabler/icons-react";
 import { TooltipButton } from "@/components/ui/Tooltip";
+import { DirectionalControlPad } from "@/components/ui/DirectionalControlPad";
+import { useDirectionalKeyboard } from "@/hooks/useDirectionalKeyboard";
+
+const DEFAULT_ORBIT_ROTATION = { x: 0.2, y: -0.4 };
+const ORBIT_STEP_RAD = Math.PI / 12;
 
 interface Brain3DViewerProps {
   surfaceMode: SurfaceMode;
@@ -174,7 +179,32 @@ export const Brain3DViewer: React.FC<Brain3DViewerProps> = ({
   const isDraggingRef = useRef(false);
   const dragStartRef = useRef({ x: 0, y: 0 });
   const prevMouseRef = useRef({ x: 0, y: 0 });
-  const rotationRef = useRef({ x: 0.2, y: -0.4 });
+  const rotationRef = useRef({ ...DEFAULT_ORBIT_ROTATION });
+
+  const orbitBy = useCallback((dx: number, dy: number) => {
+    setIsRotating(false);
+    rotationRef.current.y += dx;
+    rotationRef.current.x += dy;
+  }, []);
+
+  const resetOrbit = useCallback(() => {
+    rotationRef.current = { ...DEFAULT_ORBIT_ROTATION };
+  }, []);
+
+  const { onKeyDown: handleOrbitKeyDown, announcePolite } =
+    useDirectionalKeyboard({
+      step: ORBIT_STEP_RAD,
+      shiftMultiplier: 3,
+      onStep: (dx, dy) => {
+        orbitBy(dx, dy);
+        const dir = dx > 0 ? "right" : dx < 0 ? "left" : dy > 0 ? "down" : "up";
+        return `Rotated 3D brain view ${dir}`;
+      },
+      onReset: () => {
+        resetOrbit();
+        return "Reset 3D brain view";
+      },
+    });
 
   // Frame Throttling Refs for 3D Mesh Hover Raycasting
   const hoverRafIdRef = useRef<number | null>(null);
@@ -937,7 +967,8 @@ export const Brain3DViewer: React.FC<Brain3DViewerProps> = ({
         ref={containerRef}
         role="img"
         tabIndex={0}
-        aria-label="Interactive 3D Cortical Surface Visualizer. Touch or drag to orbit brain mesh, click surface to synchronize 2D slice crosshairs."
+        aria-label="Interactive 3D Cortical Surface Visualizer. Touch or drag to orbit brain mesh, use Arrow keys or the orbit control pad to rotate, press Home to reset view, and click surface to synchronize 2D slice crosshairs."
+        onKeyDown={handleOrbitKeyDown}
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
@@ -946,8 +977,48 @@ export const Brain3DViewer: React.FC<Brain3DViewerProps> = ({
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
         style={{ touchAction: "none" }}
-        className="w-full flex-1 cursor-grab active:cursor-grabbing"
+        className="w-full flex-1 cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-cyan"
       />
+
+      {/* Single-pointer & keyboard 3D orbit controls (WCAG 2.5.7) */}
+      {!webglError && (
+        <div className="absolute bottom-3 right-3 z-20">
+          <DirectionalControlPad
+            compact
+            data-testid="brain-3d-orbit-pad"
+            label="3D brain orbit controls"
+            upLabel="Orbit brain up"
+            downLabel="Orbit brain down"
+            leftLabel="Orbit brain left"
+            rightLabel="Orbit brain right"
+            onUp={() => {
+              orbitBy(0, -ORBIT_STEP_RAD);
+              announcePolite("Rotated 3D brain view up");
+            }}
+            onDown={() => {
+              orbitBy(0, ORBIT_STEP_RAD);
+              announcePolite("Rotated 3D brain view down");
+            }}
+            onLeft={() => {
+              orbitBy(-ORBIT_STEP_RAD, 0);
+              announcePolite("Rotated 3D brain view left");
+            }}
+            onRight={() => {
+              orbitBy(ORBIT_STEP_RAD, 0);
+              announcePolite("Rotated 3D brain view right");
+            }}
+            centerAction={{
+              label: "Reset 3D view",
+              tooltip: "Reset 3D view (Home)",
+              icon: <IconRefresh className="w-3.5 h-3.5" aria-hidden="true" />,
+              onClick: () => {
+                resetOrbit();
+                announcePolite("Reset 3D brain view");
+              },
+            }}
+          />
+        </div>
+      )}
 
       {/* Floating Visual Progress HUD Overlay */}
       <ProgressHUD />

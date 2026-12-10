@@ -15,11 +15,13 @@ import {
   IconArrowDown,
   IconDots,
   IconTable,
+  IconFolderSymlink,
 } from "@tabler/icons-react";
 import { CRFField, CodelistDefinition } from "@/lib/crf/types";
 
 import { TooltipButton } from "@/components/ui/Tooltip";
 import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
+import { MoveTransferMenu } from "@/components/ui/MoveTransferMenu";
 interface FieldRendererProps {
   field: CRFField;
   isSelected: boolean;
@@ -30,6 +32,9 @@ interface FieldRendererProps {
   onMoveDown?: () => void;
   canMoveUp?: boolean;
   canMoveDown?: boolean;
+  sections?: ReadonlyArray<{ id: string; title: string; fieldCount: number }>;
+  currentSectionId?: string;
+  onMoveToSection?: (targetSectionId: string, targetIndex?: number) => void;
   onUpdateField?: (updates: Partial<CRFField>) => void;
   onDragStart?: (e: React.DragEvent) => void;
   onDragOver?: (e: React.DragEvent) => void;
@@ -47,6 +52,9 @@ export const FieldRenderer: React.FC<FieldRendererProps> = ({
   onMoveDown,
   canMoveUp,
   canMoveDown,
+  sections,
+  currentSectionId,
+  onMoveToSection,
   onUpdateField,
   onDragStart,
   onDragOver,
@@ -298,6 +306,24 @@ export const FieldRenderer: React.FC<FieldRendererProps> = ({
               >
                 <IconArrowDown className="w-3.5 h-3.5" />
               </TooltipButton>
+            )}
+            {onMoveToSection && sections && sections.length > 1 && (
+              <MoveTransferMenu
+                triggerLabel="Move to Section"
+                triggerTooltip="Move field to another section"
+                triggerIcon={<IconFolderSymlink className="w-3.5 h-3.5" />}
+                triggerClassName="p-1 studio-hover-surface studio-fg-muted studio-hover-fg-cyan"
+                menuLabel={`Move ${field.label} to section`}
+                restoreFocusOnSelect={false}
+                items={sections
+                  .filter((s) => s.id !== currentSectionId)
+                  .map((s) => ({
+                    id: s.id,
+                    label: s.title,
+                    description: `${s.fieldCount} ${s.fieldCount === 1 ? "field" : "fields"}`,
+                  }))}
+                onSelect={(targetSectionId) => onMoveToSection(targetSectionId)}
+              />
             )}
             <TooltipButton
               type="button"

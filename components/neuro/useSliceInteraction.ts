@@ -20,6 +20,7 @@ import {
   pixelToVoxel,
   scrollCrosshair,
   sliceIndex,
+  stepCrosshairInPlane,
 } from "./slice-geometry";
 
 /** The canvas a pointer is over: its bitmap size and where it sits. */
@@ -207,5 +208,42 @@ export function useSliceInteraction({
     return true;
   };
 
-  return { hoverIntensity, press, drag, hover, release, scroll, stepKey };
+  const stepInPlane = (
+    plane: SlicePlane,
+    dx: number,
+    dy: number,
+    stepCount = 1
+  ): VoxelCoord => {
+    const next = stepCrosshairInPlane(
+      crosshair,
+      plane,
+      dx,
+      dy,
+      volume.dimensions,
+      stepCount
+    );
+    onCrosshairChange(next);
+    return next;
+  };
+
+  const applyToolAtCrosshair = (): boolean => {
+    if (toolMode === "inspect") return false;
+    activeStrokeEditsRef.current = [];
+    activeStrokeKindRef.current = null;
+    applyTool(crosshair);
+    release();
+    return true;
+  };
+
+  return {
+    hoverIntensity,
+    press,
+    drag,
+    hover,
+    release,
+    scroll,
+    stepKey,
+    stepInPlane,
+    applyToolAtCrosshair,
+  };
 }

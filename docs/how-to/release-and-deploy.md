@@ -126,8 +126,17 @@ protection rule, which was deleted, so
 `gh api repos/fderuiter/deruiter.dev/branches/main/protection` now returns
 `404 Branch not protected`. That is expected.
 
-- Pull requests are required. No approving reviewer is required for this
-  solo repository, and review threads must be resolved before merging.
+- Pull requests are required, and review threads must be resolved before
+  merging. Since 2026-12-10 a pull request the owner did not open needs one
+  approval from a code owner (`.github/CODEOWNERS` assigns everything to
+  `@fderuiter`), and a new push dismisses that approval, so the latest commit
+  is always the approved one. Bot pull requests (Stitch, Dependabot) with
+  auto-merge on merge once approved and green. Agents never submit approving
+  reviews: they act through the owner's account, so their approval would
+  count as the owner's.
+- GitHub does not let the owner approve their own pull requests, so the
+  owner's pull requests merge through the [owner bypass](#owner-merge-override)
+  once CI is green. Auto-merge ignores bypasses and does not fire on them.
 - Two checks are required, both bound to the GitHub Actions app
   (integration ID `15368`):
   - **Merge Gate (Required Checks Summary)** summarizes every `ci.yml` job;
@@ -150,7 +159,12 @@ protection rule, which was deleted, so
   (`strict_required_status_checks_policy: false`) to avoid repeating the
   full browser pipeline after every unrelated `main` merge. The merge lane
   gives the same guarantee: the slot holder merges `main` in before it goes
-  ready.
+  ready. Turning it on would
+  also dismiss the owner's approval each time `main` moves. Merge queues are
+  offered only to organization-owned repositories, and the CI run on every
+  `main` push catches drift. "Require approval of the most recent push" is
+  off as well: agents push review fixes to bot branches through the owner's
+  account, and the owner could then never approve those pull requests.
 - The repository admin role may bypass the ruleset only through a pull
   request (`bypass_mode: pull_request`); see
   [Owner Merge Override](#owner-merge-override). Nobody can push to `main`
@@ -175,7 +189,9 @@ pending-CI verification.
 ### Owner Merge Override
 
 CI runs on GitHub's shared free queue and can be slow. The repository owner
-may merge a pull request before Merge Gate finishes, and nobody else can.
+may merge a pull request before Merge Gate finishes, and nobody else can. The
+bypass is also how the owner's own pull requests merge, since they cannot
+collect a code-owner approval; wait for a green Merge Gate first.
 The `main v2` ruleset lists the repository admin role as a bypass actor in
 pull-request mode, so on a pull request the owner sees **Merge without
 waiting for requirements to be met (bypass rules)**. Everyone else, and

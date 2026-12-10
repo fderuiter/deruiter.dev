@@ -412,7 +412,7 @@ export const GarminWatchSimulator: React.FC<GarminWatchSimulatorProps> = ({
           {/* Watch: keyboard boundary around the hardware render. */}
           <KeyboardRegion
             ref={containerRef}
-            role={undefined}
+            tabIndex={0}
             onFocus={() => setIsFocused(true)}
             onBlur={() => {
               setIsFocused(false);

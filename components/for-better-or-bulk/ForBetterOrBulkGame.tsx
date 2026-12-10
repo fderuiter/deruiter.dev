@@ -694,7 +694,7 @@ export function ForBetterOrBulkGame({
   return (
     <KeyboardRegion
       ref={boundaryRef}
-      role={undefined}
+      tabIndex={0}
       data-keyboard-boundary="true"
       data-fbb-cabinet=""
       data-fbb-loud={loud ? "on" : "off"}

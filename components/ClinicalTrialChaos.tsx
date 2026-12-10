@@ -1065,7 +1065,7 @@ export const ClinicalTrialChaos: React.FC = () => {
   return (
     <KeyboardRegion
       ref={containerRef}
-      role={undefined}
+      tabIndex={0}
       data-keyboard-boundary="true"
       data-escape-docks={escapeHandledHere ? "true" : undefined}
       onKeyDown={handleKeyDown}

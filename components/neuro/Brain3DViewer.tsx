@@ -936,6 +936,7 @@ export const Brain3DViewer: React.FC<Brain3DViewerProps> = ({
       <KeyboardRegion
         ref={containerRef}
         role="img"
+        tabIndex={0}
         aria-label="Interactive 3D Cortical Surface Visualizer. Touch or drag to orbit brain mesh, click surface to synchronize 2D slice crosshairs."
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}

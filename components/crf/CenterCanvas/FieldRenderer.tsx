@@ -114,6 +114,7 @@ export const FieldRenderer: React.FC<FieldRendererProps> = ({
     <KeyboardRegion
       data-field-id={field.id}
       role="group"
+      tabIndex={0}
       aria-label={`Field ${field.variableName}: ${field.label}`}
       aria-current={isSelected ? "true" : undefined}
       draggable

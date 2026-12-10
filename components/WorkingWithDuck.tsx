@@ -2628,7 +2628,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
   return (
     <KeyboardRegion
       ref={containerRef}
-      role={undefined}
+      tabIndex={0}
       data-keyboard-boundary="true"
       className={`relative w-full max-w-5xl mx-auto select-none font-sans outline-none ${
         isFullscreen

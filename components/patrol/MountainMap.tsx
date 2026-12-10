@@ -467,7 +467,7 @@ export const MountainMap: React.FC<MountainMapProps> = ({
 
   return (
     <KeyboardRegion
-      role={undefined}
+      tabIndex={0}
       className="flex flex-col gap-4 p-4 sm:p-6 bg-zinc-900/50 rounded-2xl border border-zinc-800/90 shadow-2xl relative"
       data-testid="patrol-mountain-map"
       onKeyDown={handleKeyDown}

@@ -224,7 +224,8 @@ export const LaserLoon: React.FC = () => {
     initialScreenShake,
   });
 
-  // Use h2 so the story headline never skips heading levels after the page h1 (#2081).
+  // Neither the desktop nor touch launched cabinet has an h2/h3 above the
+  // story, so use h2 to avoid skipping heading levels after the page h1 (#2081).
   const HeadlineTag = "h2";
 
   if (!isMounted) {
@@ -389,7 +390,7 @@ export const LaserLoon: React.FC = () => {
       {/* Main Interactive Game Container */}
       <KeyboardRegion
         ref={containerRef}
-        role={undefined}
+        tabIndex={0}
         onFocus={() => setIsFocused(true)}
         onBlur={() => setIsFocused(false)}
         onKeyDown={handleKeyDown}

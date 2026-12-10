@@ -303,7 +303,7 @@ describe("CRF Studio header", () => {
     ).toBeNull();
 
     press("StudioHeader.onSelectPreset", ["custom_blank"]);
-    fireEvent.click(screen.getByRole("dialog", { name: /Unsaved Changes/ }));
+    fireEvent.click(screen.getByTestId("dialog-scrim"));
     expect(
       screen.queryByRole("dialog", { name: /Unsaved Changes/ })
     ).toBeNull();
@@ -485,7 +485,7 @@ describe("CRF Studio designer", () => {
     expect(dialog()).toBeNull();
 
     press("FormCanvas.onDeleteField", [section, "f_height"]);
-    fireEvent.click(dialog()!);
+    fireEvent.click(screen.getByTestId("dialog-scrim"));
     expect(dialog()).toBeNull();
 
     press("FormCanvas.onDeleteField", [section, "f_height"]);

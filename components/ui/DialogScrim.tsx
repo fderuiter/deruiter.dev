@@ -17,7 +17,7 @@ interface DialogScrimProps extends Omit<
  */
 export function DialogScrim({
   onDismiss,
-  dismissLabel = "Close dialog",
+  dismissLabel,
   className = "",
   children,
   ...props
@@ -27,7 +27,9 @@ export function DialogScrim({
       <button
         type="button"
         tabIndex={-1}
-        aria-label={dismissLabel}
+        aria-hidden="true"
+        data-testid="dialog-scrim"
+        data-dismiss-label={dismissLabel}
         onClick={onDismiss}
         className="fixed inset-0 z-0 cursor-default bg-transparent border-0 p-0"
       />

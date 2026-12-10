@@ -285,7 +285,7 @@ export const QuasiPerfectPuzzler: React.FC = () => {
     }
   };
 
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const containerRef = useRef<HTMLElement | null>(null);
   const levelHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const [levelIndexOpen, setLevelIndexOpen] = useState<boolean>(false);
   const [modeRulesOpen, setModeRulesOpen] = useState<boolean>(false);
@@ -516,8 +516,8 @@ export const QuasiPerfectPuzzler: React.FC = () => {
 
   return (
     <KeyboardRegion
+      as="section"
       ref={containerRef}
-      role="region"
       aria-labelledby="quasi-puzzler-heading"
       tabIndex={0}
       data-keyboard-boundary="true"

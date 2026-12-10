@@ -1711,7 +1711,7 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
         {isWarmingUp ? (
           /* CRT Warming up / Booting Screen */
           <KeyboardRegion
-            role={undefined}
+            tabIndex={0}
             onKeyDown={(e) => {
               if (e.key === "Escape") {
                 e.stopPropagation();

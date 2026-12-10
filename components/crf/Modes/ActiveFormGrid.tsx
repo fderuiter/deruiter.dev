@@ -880,7 +880,7 @@ export const ActiveFormGrid: React.FC<ActiveFormGridProps> = ({
   return (
     <KeyboardRegion
       ref={gridRef}
-      role={undefined}
+      tabIndex={0}
       onKeyDown={handleKeyDown}
       onPaste={handlePaste}
       aria-label="Active Form Grid"

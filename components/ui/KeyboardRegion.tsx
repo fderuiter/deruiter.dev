@@ -2,8 +2,12 @@
 
 import type { ComponentPropsWithoutRef, Ref } from "react";
 
-interface KeyboardRegionProps extends ComponentPropsWithoutRef<"div"> {
-  ref?: Ref<HTMLDivElement>;
+interface KeyboardRegionProps extends Omit<
+  ComponentPropsWithoutRef<"div">,
+  "ref"
+> {
+  ref?: Ref<HTMLElement>;
+  as?: "div" | "section";
 }
 
 /**
@@ -12,13 +16,31 @@ interface KeyboardRegionProps extends ComponentPropsWithoutRef<"div"> {
  */
 export function KeyboardRegion({
   ref,
-  role = "region",
-  tabIndex = 0,
+  as = "div",
+  role,
+  tabIndex,
   children,
   ...props
 }: KeyboardRegionProps) {
+  if (as === "section") {
+    return (
+      <section
+        ref={ref as Ref<HTMLElement>}
+        role={role}
+        tabIndex={tabIndex}
+        {...(props as ComponentPropsWithoutRef<"section">)}
+      >
+        {children}
+      </section>
+    );
+  }
   return (
-    <div ref={ref} role={role} tabIndex={tabIndex} {...props}>
+    <div
+      ref={ref as Ref<HTMLDivElement>}
+      role={role}
+      tabIndex={tabIndex}
+      {...props}
+    >
       {children}
     </div>
   );

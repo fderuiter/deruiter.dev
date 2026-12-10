@@ -108,12 +108,12 @@ export function ReportView({
       </header>
 
       {spec.visual !== "table" && (
-        <section aria-label="Chart" className="mt-5">
+        <section aria-label={`${spec.title} chart`} className="mt-5">
           <ReportChart report={report} />
         </section>
       )}
 
-      <section aria-labelledby={tableId} className="mt-6">
+      <section aria-label={`${spec.title} data section`} className="mt-6">
         <h3 id={tableId} className="text-sm font-semibold text-slate-200">
           {spec.visual === "table" ? "Data" : "Data table"}
         </h3>
@@ -192,7 +192,7 @@ export function ReportView({
       </section>
 
       <section
-        aria-label="How these numbers are calculated"
+        aria-label={`How ${spec.title} numbers are calculated`}
         className="mt-6 space-y-2"
       >
         {report.calculations.map((calc) => (

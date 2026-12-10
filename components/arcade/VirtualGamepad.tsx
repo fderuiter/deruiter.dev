@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { getMatchMediaMatches } from "@/hooks/useMediaQuery";
-import { triggerHaptic } from "@/lib/haptics";
+import { TouchButton } from "@/components/arcade/mobile";
 import {
   IconArrowUp,
   IconArrowDown,
@@ -23,23 +23,6 @@ export const VirtualDPad: React.FC<VirtualDPadProps> = ({
   onDirectionRelease,
   className = "",
 }) => {
-  const handlePress = (
-    e: React.SyntheticEvent,
-    direction: "up" | "down" | "left" | "right"
-  ) => {
-    if (e.cancelable) e.preventDefault();
-    triggerHaptic(15);
-    onDirectionPress?.(direction);
-  };
-
-  const handleRelease = (
-    e: React.SyntheticEvent,
-    direction: "up" | "down" | "left" | "right"
-  ) => {
-    if (e.cancelable) e.preventDefault();
-    onDirectionRelease?.(direction);
-  };
-
   return (
     <div
       role="group"
@@ -47,79 +30,47 @@ export const VirtualDPad: React.FC<VirtualDPadProps> = ({
       className={`relative w-32 h-32 grid grid-cols-3 grid-rows-3 gap-1 p-1 rounded-2xl bg-zinc-900/70 border border-zinc-800/80 backdrop-blur-md shadow-lg select-none touch-none ${className}`}
     >
       <div />
-      <button
-        type="button"
-        aria-label="Move Up"
-        onTouchStart={(e) => handlePress(e, "up")}
-        onTouchEnd={(e) => handleRelease(e, "up")}
-        onTouchCancel={(e) => handleRelease(e, "up")}
-        onMouseDown={(e) => handlePress(e, "up")}
-        onMouseUp={(e) => handleRelease(e, "up")}
-        onMouseLeave={(e) => handleRelease(e, "up")}
-        onPointerDown={(e) => handlePress(e, "up")}
-        onPointerUp={(e) => handleRelease(e, "up")}
-        onPointerLeave={(e) => handleRelease(e, "up")}
-        onPointerCancel={(e) => handleRelease(e, "up")}
+      <TouchButton
+        label="Move Up"
+        hapticDuration={15}
+        onPress={() => onDirectionPress?.("up")}
+        onRelease={() => onDirectionRelease?.("up")}
         className="flex items-center justify-center rounded-xl bg-zinc-800/80 active:bg-brand-cyan/40 active:text-brand-cyan border border-zinc-700 text-zinc-300 active:scale-95 transition-transform"
       >
         <IconArrowUp className="w-5 h-5" />
-      </button>
+      </TouchButton>
       <div />
-      <button
-        type="button"
-        aria-label="Move Left"
-        onTouchStart={(e) => handlePress(e, "left")}
-        onTouchEnd={(e) => handleRelease(e, "left")}
-        onTouchCancel={(e) => handleRelease(e, "left")}
-        onMouseDown={(e) => handlePress(e, "left")}
-        onMouseUp={(e) => handleRelease(e, "left")}
-        onMouseLeave={(e) => handleRelease(e, "left")}
-        onPointerDown={(e) => handlePress(e, "left")}
-        onPointerUp={(e) => handleRelease(e, "left")}
-        onPointerLeave={(e) => handleRelease(e, "left")}
-        onPointerCancel={(e) => handleRelease(e, "left")}
+      <TouchButton
+        label="Move Left"
+        hapticDuration={15}
+        onPress={() => onDirectionPress?.("left")}
+        onRelease={() => onDirectionRelease?.("left")}
         className="flex items-center justify-center rounded-xl bg-zinc-800/80 active:bg-brand-cyan/40 active:text-brand-cyan border border-zinc-700 text-zinc-300 active:scale-95 transition-transform"
       >
         <IconArrowLeft className="w-5 h-5" />
-      </button>
+      </TouchButton>
       <div className="flex items-center justify-center rounded-lg bg-zinc-950/60 border border-zinc-800">
         <div className="w-2 h-2 rounded-full bg-zinc-600" />
       </div>
-      <button
-        type="button"
-        aria-label="Move Right"
-        onTouchStart={(e) => handlePress(e, "right")}
-        onTouchEnd={(e) => handleRelease(e, "right")}
-        onTouchCancel={(e) => handleRelease(e, "right")}
-        onMouseDown={(e) => handlePress(e, "right")}
-        onMouseUp={(e) => handleRelease(e, "right")}
-        onMouseLeave={(e) => handleRelease(e, "right")}
-        onPointerDown={(e) => handlePress(e, "right")}
-        onPointerUp={(e) => handleRelease(e, "right")}
-        onPointerLeave={(e) => handleRelease(e, "right")}
-        onPointerCancel={(e) => handleRelease(e, "right")}
+      <TouchButton
+        label="Move Right"
+        hapticDuration={15}
+        onPress={() => onDirectionPress?.("right")}
+        onRelease={() => onDirectionRelease?.("right")}
         className="flex items-center justify-center rounded-xl bg-zinc-800/80 active:bg-brand-cyan/40 active:text-brand-cyan border border-zinc-700 text-zinc-300 active:scale-95 transition-transform"
       >
         <IconArrowRight className="w-5 h-5" />
-      </button>
+      </TouchButton>
       <div />
-      <button
-        type="button"
-        aria-label="Move Down"
-        onTouchStart={(e) => handlePress(e, "down")}
-        onTouchEnd={(e) => handleRelease(e, "down")}
-        onTouchCancel={(e) => handleRelease(e, "down")}
-        onMouseDown={(e) => handlePress(e, "down")}
-        onMouseUp={(e) => handleRelease(e, "down")}
-        onMouseLeave={(e) => handleRelease(e, "down")}
-        onPointerDown={(e) => handlePress(e, "down")}
-        onPointerUp={(e) => handleRelease(e, "down")}
-        onPointerLeave={(e) => handleRelease(e, "down")}
-        onPointerCancel={(e) => handleRelease(e, "down")}
+      <TouchButton
+        label="Move Down"
+        hapticDuration={15}
+        onPress={() => onDirectionPress?.("down")}
+        onRelease={() => onDirectionRelease?.("down")}
         className="flex items-center justify-center rounded-xl bg-zinc-800/80 active:bg-brand-cyan/40 active:text-brand-cyan border border-zinc-700 text-zinc-300 active:scale-95 transition-transform"
       >
         <IconArrowDown className="w-5 h-5" />
-      </button>
+      </TouchButton>
       <div />
     </div>
   );
@@ -180,19 +131,6 @@ export const VirtualGamepad: React.FC<VirtualGamepadProps> = ({
     return null;
   }
 
-  const handleAction = (e: React.SyntheticEvent, callback?: () => void) => {
-    if (e.cancelable) e.preventDefault();
-    callback?.();
-  };
-
-  const handleActionPress = (
-    e: React.SyntheticEvent,
-    callback?: () => void
-  ) => {
-    triggerHaptic(15);
-    handleAction(e, callback);
-  };
-
   return (
     <div
       role="group"
@@ -228,47 +166,33 @@ export const VirtualGamepad: React.FC<VirtualGamepadProps> = ({
       {/* Action Buttons on Right */}
       <div className="flex items-center gap-3">
         {onActionBPress && (
-          <button
-            type="button"
-            aria-label={actionBLabel}
-            onTouchStart={(e) => handleActionPress(e, onActionBPress)}
-            onTouchEnd={(e) => handleAction(e, onActionBRelease)}
-            onTouchCancel={(e) => handleAction(e, onActionBRelease)}
-            onMouseDown={(e) => handleActionPress(e, onActionBPress)}
-            onMouseUp={(e) => handleAction(e, onActionBRelease)}
-            onMouseLeave={(e) => handleAction(e, onActionBRelease)}
-            onPointerDown={(e) => handleActionPress(e, onActionBPress)}
-            onPointerUp={(e) => handleAction(e, onActionBRelease)}
-            onPointerLeave={(e) => handleAction(e, onActionBRelease)}
+          <TouchButton
+            label={actionBLabel}
+            hapticDuration={15}
+            onPress={onActionBPress}
+            onRelease={onActionBRelease}
             className="flex flex-col items-center justify-center w-14 h-14 rounded-2xl bg-rose-500/20 active:bg-rose-500/40 border border-rose-500/40 text-rose-300 active:scale-95 transition-transform shadow-lg"
           >
             <IconFlask className="w-5 h-5 mb-0.5" />
             <span className="text-[9px] font-mono font-bold uppercase">
               {actionBLabel}
             </span>
-          </button>
+          </TouchButton>
         )}
 
         {onActionAPress && (
-          <button
-            type="button"
-            aria-label={actionALabel}
-            onTouchStart={(e) => handleActionPress(e, onActionAPress)}
-            onTouchEnd={(e) => handleAction(e, onActionARelease)}
-            onTouchCancel={(e) => handleAction(e, onActionARelease)}
-            onMouseDown={(e) => handleActionPress(e, onActionAPress)}
-            onMouseUp={(e) => handleAction(e, onActionARelease)}
-            onMouseLeave={(e) => handleAction(e, onActionARelease)}
-            onPointerDown={(e) => handleActionPress(e, onActionAPress)}
-            onPointerUp={(e) => handleAction(e, onActionARelease)}
-            onPointerLeave={(e) => handleAction(e, onActionARelease)}
+          <TouchButton
+            label={actionALabel}
+            hapticDuration={15}
+            onPress={onActionAPress}
+            onRelease={onActionARelease}
             className="flex flex-col items-center justify-center w-16 h-16 rounded-2xl bg-brand-cyan/20 active:bg-brand-cyan/40 border border-brand-cyan/40 text-brand-cyan active:scale-95 transition-transform shadow-lg"
           >
             <IconSword className="w-6 h-6 mb-0.5" />
             <span className="text-[10px] font-mono font-bold uppercase">
               {actionALabel}
             </span>
-          </button>
+          </TouchButton>
         )}
       </div>
     </div>

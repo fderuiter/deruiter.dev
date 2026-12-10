@@ -1,8 +1,9 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AiGovernanceWorkspace } from "@/app/clinical/ai-governance/AiGovernanceWorkspace";
 import { loadAiGovernanceEvidence } from "@/app/clinical/ai-governance/evidence";
 import { createStudyRepositoryClient } from "@/components/clinical/study-repository-client";
+import * as crf from "@/lib/crf";
 import { TAVR_SAVR_USDM } from "@/lib/study-workspace";
 import { resetMockStorage } from "./helpers/storage-mock";
 
@@ -13,6 +14,7 @@ describe("AI Governance active study propagation", () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     cleanup();
   });
 
@@ -55,6 +57,42 @@ describe("AI Governance active study propagation", () => {
     expect(
       screen.getAllByText(/DEMO-301 R1 reference baseline/i).length
     ).toBeGreaterThan(0);
+
+    repository.dispose();
+  });
+
+  it("reports CRF evaluation as unavailable when CRF import or validation throws while keeping pipeline conformance results visible", async () => {
+    const evidence = await loadAiGovernanceEvidence();
+    const repository = createStudyRepositoryClient();
+    await repository.initialize();
+    await repository.activateOrImportUsdm("DEV-2026-VALVE-RCT", TAVR_SAVR_USDM);
+
+    vi.spyOn(crf, "importStudyFromUsdm").mockImplementation(() => {
+      throw new Error("Unsupported CRF form schedule");
+    });
+
+    render(
+      <AiGovernanceWorkspace evidence={evidence} repository={repository} />
+    );
+
+    const evalRegion = await screen.findByRole("region", {
+      name: "Active workspace study local conformance evaluation",
+    });
+    expect(evalRegion.textContent).toMatch(/DEV-2026-VALVE-RCT/);
+    // Pipeline conformance results remain visible.
+    expect(evalRegion.textContent).toMatch(/Local conformance rules/i);
+    expect(evalRegion.textContent).toMatch(/\d+ passed/i);
+    // CRF panel reports unavailable rather than zero counts or claiming CRF checks were evaluated.
+    expect(evalRegion.textContent).toMatch(
+      /Evaluation unavailable \(Unsupported CRF form schedule\)/i
+    );
+    expect(evalRegion.textContent).toMatch(
+      /CRF CDASH\/SDTM evaluation was unavailable for this revision/i
+    );
+    expect(evalRegion.textContent).not.toMatch(
+      /Local conformance rules and CRF CDASH\/SDTM checks are evaluated/i
+    );
+    expect(evalRegion.textContent).not.toMatch(/0 errors · 0 warnings/i);
 
     repository.dispose();
   });

@@ -12,6 +12,8 @@ import { GovernanceWorkspace } from "@/components/platform/governance/Governance
 import * as governanceSession from "@/components/platform/governance/governance-session";
 import { OperationsDashboard } from "@/components/platform/operations/OperationsDashboard";
 import { PortfolioDashboard } from "@/components/platform/portfolio/PortfolioDashboard";
+import * as portfolioClient from "@/components/platform/portfolio/portfolio-client";
+import * as portfolioSession from "@/components/platform/portfolio/portfolio-session";
 import { SqlWorkbench } from "@/components/platform/sql/SqlWorkbench";
 import * as sqlDataClient from "@/components/platform/sql/sql-data-client";
 import * as sqlDataSession from "@/components/platform/sql/sql-data-session";
@@ -148,6 +150,131 @@ describe("Clinical Data Platform active study propagation", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toMatch(/DEMO-301/);
+
+    repository.dispose();
+  });
+
+  it("hides study A forecast controls during a delayed switch to study B and binds forecasts to B once loaded", async () => {
+    const repository = createStudyRepositoryClient();
+    await repository.initialize();
+
+    const session = portfolioSession.createPortfolioSession();
+    type PortfolioDashboardResult = Awaited<
+      ReturnType<
+        ReturnType<typeof portfolioClient.createPortfolioClient>["dashboard"]
+      >
+    >;
+    type PortfolioForecastResult = Awaited<
+      ReturnType<
+        ReturnType<typeof portfolioClient.createPortfolioClient>["forecast"]
+      >
+    >;
+
+    const dashboardA = (await session.handle({
+      id: 1,
+      type: "dashboard",
+    })) as PortfolioDashboardResult;
+
+    const createDeferred = <T,>() => {
+      let resolve!: (value: T) => void;
+      let reject!: (reason?: unknown) => void;
+      const promise = new Promise<T>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      return { promise, resolve, reject };
+    };
+
+    const deferredDashboardB = createDeferred<PortfolioDashboardResult>();
+
+    const dashboardSpy = vi.fn(
+      (
+        study?: Parameters<
+          ReturnType<typeof portfolioClient.createPortfolioClient>["dashboard"]
+        >[0]
+      ) => {
+        if (study?.studyId === "DEV-2026-VALVE-RCT") {
+          return deferredDashboardB.promise;
+        }
+        return Promise.resolve(dashboardA);
+      }
+    );
+    const forecastSpy = vi.fn(
+      async (
+        studyId: string,
+        whatIf: {
+          readonly countryCode: string;
+          readonly sites: number;
+          readonly activationDelayDays: number;
+        } | null,
+        study?: Parameters<
+          ReturnType<typeof portfolioClient.createPortfolioClient>["forecast"]
+        >[2]
+      ) =>
+        (await session.handle({
+          id: 99,
+          type: "forecast",
+          studyId,
+          whatIf,
+          ...(study ? { study } : {}),
+        })) as PortfolioForecastResult
+    );
+
+    vi.spyOn(portfolioClient, "createPortfolioClient").mockReturnValue({
+      dashboard: dashboardSpy,
+      forecast: forecastSpy,
+      dispose: vi.fn(),
+    });
+
+    render(<PortfolioDashboard repository={repository} />);
+
+    await waitFor(() => {
+      expect(
+        screen.getAllByRole("button", { name: /Run the what-if/i }).length
+      ).toBeGreaterThan(0);
+    });
+    expect(screen.getAllByText(/DEMO-301/).length).toBeGreaterThan(0);
+
+    // Switch from study A (DEMO-301) to study B (DEV-2026-VALVE-RCT) while B's dashboard is pending.
+    await repository.activateOrImportUsdm("DEV-2026-VALVE-RCT", TAVR_SAVR_USDM);
+    const studyBInput = toPlatformStudyInput(
+      repository.getSnapshot().activeRecord
+    );
+
+    // Controls from A must be hidden while B is loading so they cannot submit against B.
+    await waitFor(() => {
+      expect(screen.getByTestId("portfolio-loading")).toBeTruthy();
+      expect(
+        screen.queryAllByRole("button", { name: /Run the what-if/i })
+      ).toHaveLength(0);
+    });
+    expect(forecastSpy).not.toHaveBeenCalled();
+
+    // Resolve B's dashboard and confirm forecasts now execute against B's study input.
+    const dashboardB = (await session.handle({
+      id: 2,
+      type: "dashboard",
+      ...(studyBInput ? { study: studyBInput } : {}),
+    })) as PortfolioDashboardResult;
+    deferredDashboardB.resolve(dashboardB);
+
+    await waitFor(() => {
+      expect(screen.queryByTestId("portfolio-loading")).toBeNull();
+      expect(
+        screen.getAllByRole("button", { name: /Run the what-if/i }).length
+      ).toBeGreaterThan(0);
+    });
+
+    const firstWhatIfButton = screen.getAllByRole("button", {
+      name: /Run the what-if/i,
+    })[0]!;
+    fireEvent.click(firstWhatIfButton);
+
+    await waitFor(() => {
+      expect(forecastSpy).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(/What-if applied\./i)).toBeTruthy();
+    });
+    expect(forecastSpy.mock.calls[0]?.[2]?.studyId).toBe("DEV-2026-VALVE-RCT");
 
     repository.dispose();
   });

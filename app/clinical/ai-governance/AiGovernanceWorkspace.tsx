@@ -43,6 +43,17 @@ interface AiGovernanceWorkspaceProps {
   readonly repository?: StudyRepositoryClient;
 }
 
+type CrfComplianceEvaluation =
+  | {
+      readonly status: "evaluated";
+      readonly errors: number;
+      readonly warnings: number;
+    }
+  | {
+      readonly status: "unavailable";
+      readonly reason: string;
+    };
+
 type ActiveStudyGovernanceEvaluation =
   | { readonly kind: "default" }
   | { readonly kind: "fallback"; readonly notice: string }
@@ -61,8 +72,7 @@ type ActiveStudyGovernanceEvaluation =
       readonly localErrors: number;
       readonly totalRules: number;
       readonly ruleFindings: readonly ConformanceRuleResult[];
-      readonly crfErrors: number;
-      readonly crfWarnings: number;
+      readonly crfEvaluation: CrfComplianceEvaluation;
     };
 
 const LINK =
@@ -164,17 +174,27 @@ export function AiGovernanceWorkspace({
       .filter((r) => r.status !== "pass")
       .slice(0, 6);
 
-    let crfErrors = 0;
-    let crfWarnings = 0;
+    let crfEvaluation: CrfComplianceEvaluation;
     try {
       const crfProtocol = importStudyFromUsdm(activeRecord.workspace.usdm, {
         selection: activeRecord.workspace.selection,
       });
       const violations = validateStudyCompliance(crfProtocol);
-      crfErrors = violations.filter((v) => v.severity === "error").length;
-      crfWarnings = violations.filter((v) => v.severity === "warning").length;
-    } catch {
-      // Minimal USDM documents without CRF forms still run pipeline conformance.
+      crfEvaluation = {
+        status: "evaluated",
+        errors: violations.filter((v) => v.severity === "error").length,
+        warnings: violations.filter((v) => v.severity === "warning").length,
+      };
+    } catch (failure: unknown) {
+      // Minimal or incompatible USDM documents still run pipeline conformance;
+      // surface CRF evaluation as unavailable rather than reporting zero findings.
+      crfEvaluation = {
+        status: "unavailable",
+        reason:
+          failure instanceof Error && failure.message.trim().length > 0
+            ? failure.message
+            : "CRF import or validation failed for this revision.",
+      };
     }
 
     return {
@@ -192,8 +212,7 @@ export function AiGovernanceWorkspace({
       localErrors,
       totalRules: run.conformance.ruleResults.length,
       ruleFindings,
-      crfErrors,
-      crfWarnings,
+      crfEvaluation,
     };
   }, [evidence.seed, evidence.studyId, snapshot.activeRecord]);
 
@@ -300,13 +319,28 @@ export function AiGovernanceWorkspace({
             </span>
           </div>
           <p className="mt-2 max-w-3xl text-sm text-slate-300">
-            Local conformance rules and CRF CDASH/SDTM checks are evaluated
-            deterministically in the browser for this active revision (seed{" "}
-            <span className="font-mono text-slate-200">
-              {activeEvaluation.seed}
-            </span>
-            , {activeEvaluation.subjectCount} synthetic subjects). Pre-recorded
-            external CDISC CORE findings and eCTD package locks below remain{" "}
+            {activeEvaluation.crfEvaluation.status === "evaluated" ? (
+              <>
+                Local conformance rules and CRF CDASH/SDTM checks are evaluated
+                deterministically in the browser for this active revision (seed{" "}
+                <span className="font-mono text-slate-200">
+                  {activeEvaluation.seed}
+                </span>
+                , {activeEvaluation.subjectCount} synthetic subjects).
+              </>
+            ) : (
+              <>
+                Local conformance rules are evaluated deterministically in the
+                browser for this active revision (seed{" "}
+                <span className="font-mono text-slate-200">
+                  {activeEvaluation.seed}
+                </span>
+                , {activeEvaluation.subjectCount} synthetic subjects); CRF
+                CDASH/SDTM evaluation was unavailable for this revision.
+              </>
+            )}{" "}
+            Pre-recorded external CDISC CORE findings and eCTD package locks
+            below remain{" "}
             <span className="font-mono text-amber-200">
               {evidence.studyId} R1 reference baselines
             </span>{" "}
@@ -333,12 +367,19 @@ export function AiGovernanceWorkspace({
               <dt className="font-mono text-xs text-slate-400">
                 Local CRF CDASH/SDTM linter
               </dt>
-              <dd className="mt-1 font-mono text-base font-semibold tabular-nums text-white">
-                {activeEvaluation.crfErrors} errors ·{" "}
-                <span className="text-amber-300">
-                  {activeEvaluation.crfWarnings} warnings
-                </span>
-              </dd>
+              {activeEvaluation.crfEvaluation.status === "evaluated" ? (
+                <dd className="mt-1 font-mono text-base font-semibold tabular-nums text-white">
+                  {activeEvaluation.crfEvaluation.errors} errors ·{" "}
+                  <span className="text-amber-300">
+                    {activeEvaluation.crfEvaluation.warnings} warnings
+                  </span>
+                </dd>
+              ) : (
+                <dd className="mt-1 break-words font-mono text-xs text-amber-200">
+                  Evaluation unavailable (
+                  {activeEvaluation.crfEvaluation.reason})
+                </dd>
+              )}
             </div>
             <div className="min-w-0 border border-white/[0.08] bg-[#0d0e11] p-3">
               <dt className="font-mono text-xs text-slate-400">

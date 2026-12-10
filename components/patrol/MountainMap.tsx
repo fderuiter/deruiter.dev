@@ -749,8 +749,8 @@ export const MountainMap: React.FC<MountainMapProps> = ({
               announcePolite("Panned mountain map east");
             }}
             centerAction={{
-              label: "Reset map camera",
-              tooltip: "Reset map camera (Home)",
+              label: "Center map camera",
+              tooltip: "Center map camera (Home)",
               icon: <IconFocus2 className="w-3.5 h-3.5" aria-hidden="true" />,
               onClick: () => {
                 resetCamera();

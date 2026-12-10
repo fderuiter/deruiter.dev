@@ -538,5 +538,13 @@ describe("Patrol Shift: MountainMap directional panning and keyboard reset", () 
       "Reset mountain map camera",
       "polite"
     );
+
+    // Pan west and recenter via pad center button
+    fireEvent.click(screen.getByRole("button", { name: "Pan map west" }));
+    expect(rootG?.getAttribute("transform")).toContain("translate(80, 0)");
+    fireEvent.click(screen.getByRole("button", { name: "Center map camera" }));
+    expect(rootG?.getAttribute("transform")).toContain(
+      "translate(0, 0) scale(1)"
+    );
   });
 });

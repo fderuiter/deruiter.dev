@@ -38,6 +38,20 @@ function dispatch(el: Element | null, type: string) {
   });
 }
 
+function dispatchPointer(el: Element | null, type: string, pointerId = 1) {
+  expect(el).not.toBeNull();
+  act(() => {
+    el?.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        pointerId,
+        pointerType: "touch",
+      })
+    );
+  });
+}
+
 describe("Centralized haptics (#1130)", () => {
   let container: HTMLDivElement;
   let root: Root;
@@ -126,28 +140,30 @@ describe("Centralized haptics (#1130)", () => {
     });
 
     const left = container.querySelector('button[aria-label="Move Left"]');
-    dispatch(left, "touchstart");
+    dispatchPointer(left, "pointerdown", 1);
     expect(onDirectionPress).toHaveBeenCalledWith("left");
     expect(mockTriggerHaptic).toHaveBeenCalledTimes(1);
     expect(mockTriggerHaptic).toHaveBeenLastCalledWith(15);
 
-    dispatch(left, "touchend");
+    dispatchPointer(left, "pointerup", 1);
     expect(onDirectionRelease).toHaveBeenCalledWith("left");
     expect(mockTriggerHaptic).toHaveBeenCalledTimes(1);
 
     const attack = container.querySelector('button[aria-label="Attack"]');
-    dispatch(attack, "touchstart");
+    dispatchPointer(attack, "pointerdown", 2);
     expect(onActionAPress).toHaveBeenCalledTimes(1);
     expect(mockTriggerHaptic).toHaveBeenCalledTimes(2);
-    dispatch(attack, "touchend");
+    expect(mockTriggerHaptic).toHaveBeenLastCalledWith(15);
+    dispatchPointer(attack, "pointercancel", 2);
     expect(onActionARelease).toHaveBeenCalledTimes(1);
     expect(mockTriggerHaptic).toHaveBeenCalledTimes(2);
 
     const potion = container.querySelector('button[aria-label="Potion"]');
-    dispatch(potion, "touchstart");
+    dispatchPointer(potion, "pointerdown", 3);
     expect(onActionBPress).toHaveBeenCalledTimes(1);
     expect(mockTriggerHaptic).toHaveBeenCalledTimes(3);
-    dispatch(potion, "touchend");
+    expect(mockTriggerHaptic).toHaveBeenLastCalledWith(15);
+    dispatchPointer(potion, "lostpointercapture", 3);
     expect(onActionBRelease).toHaveBeenCalledTimes(1);
     expect(mockTriggerHaptic).toHaveBeenCalledTimes(3);
 

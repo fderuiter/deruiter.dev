@@ -470,6 +470,57 @@ describe("arcade mobile kit", () => {
       });
       expect(vibrate).toHaveBeenCalledWith(10);
     });
+
+    it("supports custom hapticDuration and never vibrates on release or cancel", () => {
+      const vibrate = vi.fn();
+      Object.defineProperty(navigator, "vibrate", {
+        configurable: true,
+        value: vibrate,
+      });
+      render(
+        <TouchButton
+          label="Pulse"
+          hapticDuration={20}
+          onPress={vi.fn()}
+          onRelease={vi.fn()}
+        />
+      );
+      const button = screen.getByRole("button", { name: "Pulse" });
+      fireEvent.pointerDown(button, { pointerId: 1, pointerType: "touch" });
+      expect(vibrate).toHaveBeenCalledTimes(1);
+      expect(vibrate).toHaveBeenCalledWith(20);
+      fireEvent.pointerUp(button, { pointerId: 1, pointerType: "touch" });
+      expect(vibrate).toHaveBeenCalledTimes(1);
+      fireEvent.pointerDown(button, { pointerId: 2, pointerType: "touch" });
+      expect(vibrate).toHaveBeenCalledTimes(2);
+      fireEvent.pointerCancel(button, { pointerId: 2, pointerType: "touch" });
+      expect(vibrate).toHaveBeenCalledTimes(2);
+    });
+
+    it("releases active pointer captures on pointerup, pointercancel, and unmount", () => {
+      const { unmount } = render(
+        <TouchButton label="Capture" onPress={vi.fn()} onRelease={vi.fn()} />
+      );
+      const button = screen.getByRole("button", { name: "Capture" });
+      const setPointerCapture = vi.fn();
+      const releasePointerCapture = vi.fn();
+      const hasPointerCapture = vi.fn().mockReturnValue(true);
+      button.setPointerCapture = setPointerCapture;
+      button.releasePointerCapture = releasePointerCapture;
+      button.hasPointerCapture = hasPointerCapture;
+
+      fireEvent.pointerDown(button, { pointerId: 11, pointerType: "touch" });
+      fireEvent.pointerUp(button, { pointerId: 11, pointerType: "touch" });
+      expect(releasePointerCapture).toHaveBeenCalledWith(11);
+
+      fireEvent.pointerDown(button, { pointerId: 12, pointerType: "touch" });
+      fireEvent.pointerCancel(button, { pointerId: 12, pointerType: "touch" });
+      expect(releasePointerCapture).toHaveBeenCalledWith(12);
+
+      fireEvent.pointerDown(button, { pointerId: 13, pointerType: "touch" });
+      unmount();
+      expect(releasePointerCapture).toHaveBeenCalledWith(13);
+    });
   });
 
   describe("RotateDevicePrompt", () => {

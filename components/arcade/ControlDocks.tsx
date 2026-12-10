@@ -17,6 +17,7 @@ import {
 import { useAudio } from "@/components/providers/AudioProvider";
 import { triggerHaptic } from "@/lib/haptics";
 import { getMatchMediaMatches } from "@/hooks/useMediaQuery";
+import { TouchButton } from "@/components/arcade/mobile";
 
 function useIsTouchDevice(): boolean {
   const [isTouch, setIsTouch] = useState<boolean>(false);
@@ -79,118 +80,18 @@ export const DpadActionDock: React.FC<DpadActionDockProps> = ({
 }) => {
   const isTouch = useIsTouchDevice();
   const audio = useAudio();
-  const activePointersRef = React.useRef<Map<number, HTMLElement>>(new Map());
 
-  useEffect(() => {
-    const activePointers = activePointersRef.current;
-    return () => {
-      activePointers.forEach((target, pointerId) => {
-        if (
-          "releasePointerCapture" in target &&
-          typeof target.releasePointerCapture === "function"
-        ) {
-          try {
-            if (target.hasPointerCapture?.(pointerId)) {
-              target.releasePointerCapture(pointerId);
-            }
-          } catch {
-            // Ignore capture release errors on unmounted targets
-          }
-        }
-      });
-      activePointers.clear();
-    };
-  }, []);
-
-  const handleDirPress = (
-    e: React.PointerEvent<HTMLButtonElement>,
-    dir: "up" | "down" | "left" | "right"
-  ) => {
-    if (e.cancelable) e.preventDefault();
-    const target = e.currentTarget;
-    if (
-      target &&
-      "setPointerCapture" in target &&
-      typeof target.setPointerCapture === "function"
-    ) {
-      try {
-        target.setPointerCapture(e.pointerId);
-        activePointersRef.current.set(e.pointerId, target);
-      } catch {
-        // Safe catch for synthetic/mock pointer events or unattached elements
-      }
-    }
-    triggerHaptic(15);
+  const handleDirPress = (dir: "up" | "down" | "left" | "right") => {
     audio.playHover();
     onDirectionPress?.(dir);
   };
 
-  const handleDirRelease = (
-    e: React.PointerEvent<HTMLButtonElement>,
-    dir: "up" | "down" | "left" | "right"
-  ) => {
-    if (e.cancelable) e.preventDefault();
-    const target = e.currentTarget;
-    if (
-      target &&
-      "releasePointerCapture" in target &&
-      typeof target.releasePointerCapture === "function"
-    ) {
-      try {
-        if (target.hasPointerCapture?.(e.pointerId)) {
-          target.releasePointerCapture(e.pointerId);
-        }
-      } catch {
-        // Safe catch
-      }
-    }
-    activePointersRef.current.delete(e.pointerId);
+  const handleDirRelease = (dir: "up" | "down" | "left" | "right") => {
     onDirectionRelease?.(dir);
   };
 
-  const handleActionDown = (
-    e: React.PointerEvent<HTMLButtonElement>,
-    callback?: () => void
-  ) => {
-    if (e.cancelable) e.preventDefault();
-    const target = e.currentTarget;
-    if (
-      target &&
-      "setPointerCapture" in target &&
-      typeof target.setPointerCapture === "function"
-    ) {
-      try {
-        target.setPointerCapture(e.pointerId);
-        activePointersRef.current.set(e.pointerId, target);
-      } catch {
-        // Safe catch
-      }
-    }
-    triggerHaptic(20);
+  const handleActionPress = (callback?: () => void) => {
     audio.playSubmit();
-    callback?.();
-  };
-
-  const handleActionUp = (
-    e: React.PointerEvent<HTMLButtonElement>,
-    callback?: () => void
-  ) => {
-    if (e.cancelable) e.preventDefault();
-    const target = e.currentTarget;
-    if (
-      target &&
-      "releasePointerCapture" in target &&
-      typeof target.releasePointerCapture === "function"
-    ) {
-      try {
-        if (target.hasPointerCapture?.(e.pointerId)) {
-          target.releasePointerCapture(e.pointerId);
-        }
-      } catch {
-        // Safe catch
-      }
-    }
-    activePointersRef.current.delete(e.pointerId);
     callback?.();
   };
 
@@ -205,57 +106,49 @@ export const DpadActionDock: React.FC<DpadActionDockProps> = ({
       {/* 4-Way D-Pad */}
       <div className="relative shrink-0 grid grid-cols-[repeat(3,48px)] grid-rows-[repeat(3,48px)] gap-1 p-1 rounded-2xl bg-zinc-900/90 border border-zinc-800 shadow-inner">
         <div />
-        <button
-          type="button"
-          aria-label="Move Up"
-          onPointerDown={(e) => handleDirPress(e, "up")}
-          onPointerUp={(e) => handleDirRelease(e, "up")}
-          onPointerCancel={(e) => handleDirRelease(e, "up")}
-          onLostPointerCapture={(e) => handleDirRelease(e, "up")}
+        <TouchButton
+          label="Move Up"
+          hapticDuration={15}
+          onPress={() => handleDirPress("up")}
+          onRelease={() => handleDirRelease("up")}
           className="min-w-[48px] min-h-[48px] flex items-center justify-center rounded-xl bg-zinc-800/90 hover:bg-zinc-700 active:bg-cyan-500/30 active:text-cyan-300 border border-zinc-700 text-zinc-200 active:scale-95 transition-transform focus-visible:ring-2 focus-visible:ring-cyan-400 focus-visible:outline-none"
         >
           <IconArrowUp className="w-6 h-6" />
-        </button>
+        </TouchButton>
         <div />
 
-        <button
-          type="button"
-          aria-label="Move Left"
-          onPointerDown={(e) => handleDirPress(e, "left")}
-          onPointerUp={(e) => handleDirRelease(e, "left")}
-          onPointerCancel={(e) => handleDirRelease(e, "left")}
-          onLostPointerCapture={(e) => handleDirRelease(e, "left")}
+        <TouchButton
+          label="Move Left"
+          hapticDuration={15}
+          onPress={() => handleDirPress("left")}
+          onRelease={() => handleDirRelease("left")}
           className="min-w-[48px] min-h-[48px] flex items-center justify-center rounded-xl bg-zinc-800/90 hover:bg-zinc-700 active:bg-cyan-500/30 active:text-cyan-300 border border-zinc-700 text-zinc-200 active:scale-95 transition-transform focus-visible:ring-2 focus-visible:ring-cyan-400 focus-visible:outline-none"
         >
           <IconArrowLeft className="w-6 h-6" />
-        </button>
+        </TouchButton>
         <div className="flex items-center justify-center rounded-lg bg-zinc-950 border border-zinc-800">
           <div className="w-2.5 h-2.5 rounded-full bg-zinc-600" />
         </div>
-        <button
-          type="button"
-          aria-label="Move Right"
-          onPointerDown={(e) => handleDirPress(e, "right")}
-          onPointerUp={(e) => handleDirRelease(e, "right")}
-          onPointerCancel={(e) => handleDirRelease(e, "right")}
-          onLostPointerCapture={(e) => handleDirRelease(e, "right")}
+        <TouchButton
+          label="Move Right"
+          hapticDuration={15}
+          onPress={() => handleDirPress("right")}
+          onRelease={() => handleDirRelease("right")}
           className="min-w-[48px] min-h-[48px] flex items-center justify-center rounded-xl bg-zinc-800/90 hover:bg-zinc-700 active:bg-cyan-500/30 active:text-cyan-300 border border-zinc-700 text-zinc-200 active:scale-95 transition-transform focus-visible:ring-2 focus-visible:ring-cyan-400 focus-visible:outline-none"
         >
           <IconArrowRight className="w-6 h-6" />
-        </button>
+        </TouchButton>
 
         <div />
-        <button
-          type="button"
-          aria-label="Move Down"
-          onPointerDown={(e) => handleDirPress(e, "down")}
-          onPointerUp={(e) => handleDirRelease(e, "down")}
-          onPointerCancel={(e) => handleDirRelease(e, "down")}
-          onLostPointerCapture={(e) => handleDirRelease(e, "down")}
+        <TouchButton
+          label="Move Down"
+          hapticDuration={15}
+          onPress={() => handleDirPress("down")}
+          onRelease={() => handleDirRelease("down")}
           className="min-w-[48px] min-h-[48px] flex items-center justify-center rounded-xl bg-zinc-800/90 hover:bg-zinc-700 active:bg-cyan-500/30 active:text-cyan-300 border border-zinc-700 text-zinc-200 active:scale-95 transition-transform focus-visible:ring-2 focus-visible:ring-cyan-400 focus-visible:outline-none"
         >
           <IconArrowDown className="w-6 h-6" />
-        </button>
+        </TouchButton>
         <div />
       </div>
 
@@ -292,37 +185,33 @@ export const DpadActionDock: React.FC<DpadActionDockProps> = ({
       {/* Right Action Buttons */}
       <div className="flex items-center gap-3">
         {onActionBPress && (
-          <button
-            type="button"
-            aria-label={actionBLabel}
-            onPointerDown={(e) => handleActionDown(e, onActionBPress)}
-            onPointerUp={(e) => handleActionUp(e, onActionBRelease)}
-            onPointerCancel={(e) => handleActionUp(e, onActionBRelease)}
-            onLostPointerCapture={(e) => handleActionUp(e, onActionBRelease)}
+          <TouchButton
+            label={actionBLabel}
+            hapticDuration={20}
+            onPress={() => handleActionPress(onActionBPress)}
+            onRelease={onActionBRelease}
             className="min-w-[52px] min-h-[52px] w-14 h-14 rounded-2xl bg-rose-500/20 active:bg-rose-500/40 border border-rose-500/40 text-rose-300 active:scale-95 transition-transform shadow-lg flex flex-col items-center justify-center focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:outline-none"
           >
             <IconFlask className="w-5 h-5 mb-0.5" />
             <span className="text-[9px] font-mono font-bold uppercase">
               {actionBLabel}
             </span>
-          </button>
+          </TouchButton>
         )}
 
         {onActionAPress && (
-          <button
-            type="button"
-            aria-label={actionALabel}
-            onPointerDown={(e) => handleActionDown(e, onActionAPress)}
-            onPointerUp={(e) => handleActionUp(e, onActionARelease)}
-            onPointerCancel={(e) => handleActionUp(e, onActionARelease)}
-            onLostPointerCapture={(e) => handleActionUp(e, onActionARelease)}
+          <TouchButton
+            label={actionALabel}
+            hapticDuration={20}
+            onPress={() => handleActionPress(onActionAPress)}
+            onRelease={onActionARelease}
             className="min-w-[56px] min-h-[56px] w-16 h-16 rounded-2xl bg-cyan-500/20 active:bg-cyan-500/40 border border-cyan-500/40 text-cyan-300 active:scale-95 transition-transform shadow-lg flex flex-col items-center justify-center focus-visible:ring-2 focus-visible:ring-cyan-400 focus-visible:outline-none"
           >
             <IconSword className="w-6 h-6 mb-0.5" />
             <span className="text-[10px] font-mono font-bold uppercase">
               {actionALabel}
             </span>
-          </button>
+          </TouchButton>
         )}
       </div>
     </div>
@@ -367,9 +256,7 @@ export const TwinStickAimDock: React.FC<TwinStickAimDockProps> = ({
   const isTouch = useIsTouchDevice();
   const audio = useAudio();
 
-  const handleAction = (e: React.SyntheticEvent, callback?: () => void) => {
-    if (e.cancelable) e.preventDefault();
-    triggerHaptic(20);
+  const handleActionPress = (callback?: () => void) => {
     audio.playSubmit();
     callback?.();
   };
@@ -422,13 +309,12 @@ export const TwinStickAimDock: React.FC<TwinStickAimDockProps> = ({
       {/* Action Buttons: Loon Tremolo & Primary Fire */}
       <div className="flex items-center gap-3">
         {onTremoloPress && (
-          <button
-            type="button"
-            aria-label="Loon Tremolo"
+          <TouchButton
+            label="Loon Tremolo"
             disabled={!isTremoloReady}
-            onPointerDown={(e) => handleAction(e, onTremoloPress)}
-            onPointerUp={(e) => handleAction(e, onTremoloRelease)}
-            onPointerCancel={(e) => handleAction(e, onTremoloRelease)}
+            hapticDuration={20}
+            onPress={() => handleActionPress(onTremoloPress)}
+            onRelease={onTremoloRelease}
             className={`min-w-[52px] min-h-[52px] w-14 h-14 rounded-2xl border flex flex-col items-center justify-center transition-all shadow-lg focus-visible:ring-2 focus-visible:ring-cyan-400 focus-visible:outline-none ${
               isTremoloReady
                 ? "bg-cyan-500/30 border-cyan-400 text-cyan-200 motion-safe:animate-pulse shadow-[0_0_15px_rgba(6,182,212,0.5)] active:scale-95 cursor-pointer"
@@ -439,23 +325,22 @@ export const TwinStickAimDock: React.FC<TwinStickAimDockProps> = ({
             <span className="text-[9px] font-mono font-bold uppercase">
               Tremolo
             </span>
-          </button>
+          </TouchButton>
         )}
 
         {onFirePress && (
-          <button
-            type="button"
-            aria-label="Primary Fire"
-            onPointerDown={(e) => handleAction(e, onFirePress)}
-            onPointerUp={(e) => handleAction(e, onFireRelease)}
-            onPointerCancel={(e) => handleAction(e, onFireRelease)}
+          <TouchButton
+            label="Primary Fire"
+            hapticDuration={20}
+            onPress={() => handleActionPress(onFirePress)}
+            onRelease={onFireRelease}
             className="min-w-[56px] min-h-[56px] w-16 h-16 rounded-2xl bg-red-500/20 active:bg-red-500/40 border border-red-500/50 text-red-300 active:scale-95 transition-transform shadow-lg flex flex-col items-center justify-center focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:outline-none"
           >
             <IconCrosshair className="w-6 h-6 mb-0.5" />
             <span className="text-[10px] font-mono font-bold uppercase">
               Fire
             </span>
-          </button>
+          </TouchButton>
         )}
       </div>
     </div>
@@ -486,15 +371,12 @@ export const BezelClusterDock: React.FC<BezelClusterDockProps> = ({
   const isTouch = useIsTouchDevice();
   const audio = useAudio();
 
-  const handlePress = (e: React.SyntheticEvent, btn: BezelButtonId) => {
-    if (e.cancelable) e.preventDefault();
-    triggerHaptic(20);
+  const handlePress = (btn: BezelButtonId) => {
     audio.playNote(btn === "start" ? 440 : 330, 0.05);
     onButtonPress?.(btn);
   };
 
-  const handleRelease = (e: React.SyntheticEvent, btn: BezelButtonId) => {
-    if (e.cancelable) e.preventDefault();
+  const handleRelease = (btn: BezelButtonId) => {
     onButtonRelease?.(btn);
   };
 
@@ -545,13 +427,12 @@ export const BezelClusterDock: React.FC<BezelClusterDockProps> = ({
       className={`select-none touch-none w-full max-w-xl flex items-center justify-center flex-wrap gap-2 p-3 bg-zinc-950/80 border border-zinc-800/80 rounded-2xl backdrop-blur-md shadow-2xl ${className}`}
     >
       {buttons.map((b) => (
-        <button
+        <TouchButton
           key={b.id}
-          type="button"
-          aria-label={b.label}
-          onPointerDown={(e) => handlePress(e, b.id)}
-          onPointerUp={(e) => handleRelease(e, b.id)}
-          onPointerCancel={(e) => handleRelease(e, b.id)}
+          label={b.label}
+          hapticDuration={20}
+          onPress={() => handlePress(b.id)}
+          onRelease={() => handleRelease(b.id)}
           className={`min-w-[48px] min-h-[48px] px-3.5 py-2.5 rounded-xl border bg-zinc-900/90 active:scale-95 transition-all flex items-center gap-1.5 font-mono text-xs font-bold focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:outline-none ${b.color} ${
             activeButton === b.id
               ? "ring-2 ring-amber-400 scale-95 bg-zinc-800"
@@ -560,7 +441,7 @@ export const BezelClusterDock: React.FC<BezelClusterDockProps> = ({
         >
           {b.icon}
           <span className="hidden sm:inline">{b.label}</span>
-        </button>
+        </TouchButton>
       ))}
     </div>
   );

@@ -27,10 +27,24 @@ export interface TouchButtonProps extends Omit<
   action?: string;
   /** Short vibration on press. Defaults to true. */
   haptic?: boolean;
+  /** Vibration duration in milliseconds when haptic is enabled. Defaults to 10. */
+  hapticDuration?: number;
 }
 
 /** The id the keyboard holds the button under, next to pointer ids. */
 const KEYBOARD_HOLD = "keyboard";
+
+function releaseCapture(target: HTMLButtonElement | null, pointerId: number) {
+  if (target && typeof target.releasePointerCapture === "function") {
+    try {
+      if (target.hasPointerCapture?.(pointerId)) {
+        target.releasePointerCapture(pointerId);
+      }
+    } catch {
+      // Ignore capture release errors on detached or synthetic targets.
+    }
+  }
+}
 
 /**
  * A press-and-hold control for a touch cabinet. It keeps the set of pointers
@@ -48,12 +62,14 @@ export const TouchButton: React.FC<TouchButtonProps> = ({
   onRelease,
   action,
   haptic = true,
+  hapticDuration = 10,
   disabled = false,
   className = "",
   style,
   children,
   ...rest
 }) => {
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
   const heldRef = useRef<Set<number | string>>(new Set());
   const sink = useActionSink();
   // The release handler is read through a ref so the unmount cleanup below
@@ -68,10 +84,16 @@ export const TouchButton: React.FC<TouchButtonProps> = ({
   }, [onRelease, action, sink]);
 
   // A button that leaves the screen while held must not leave the game
-  // thinking the control is still down.
+  // thinking the control is still down, and must release active captures.
   useEffect(() => {
     const held = heldRef.current;
+    const button = buttonRef.current;
     return () => {
+      for (const id of held) {
+        if (typeof id === "number") {
+          releaseCapture(button, id);
+        }
+      }
       if (held.size === 0) return;
       held.clear();
       onReleaseRef.current?.();
@@ -87,7 +109,7 @@ export const TouchButton: React.FC<TouchButtonProps> = ({
     const first = held.size === 0;
     held.add(id);
     if (first) {
-      if (haptic) triggerHaptic(10);
+      if (haptic) triggerHaptic(hapticDuration);
       if (action && sink) sink(touchActionInput(action, "down"));
       onPress?.();
     }
@@ -105,6 +127,12 @@ export const TouchButton: React.FC<TouchButtonProps> = ({
     const release = () => {
       const held = heldRef.current;
       if (held.size === 0) return;
+      const button = buttonRef.current;
+      for (const id of held) {
+        if (typeof id === "number") {
+          releaseCapture(button, id);
+        }
+      }
       held.clear();
       onReleaseRef.current?.();
     };
@@ -123,12 +151,14 @@ export const TouchButton: React.FC<TouchButtonProps> = ({
 
   return (
     <button
+      ref={buttonRef}
       type="button"
       {...rest}
       disabled={disabled}
       aria-label={label}
       data-touch-button=""
       onPointerDown={(event) => {
+        if (disabled) return;
         if (event.pointerType === "mouse" && event.button !== 0) return;
         try {
           event.currentTarget.setPointerCapture(event.pointerId);
@@ -137,8 +167,14 @@ export const TouchButton: React.FC<TouchButtonProps> = ({
         }
         hold(event.pointerId);
       }}
-      onPointerUp={(event) => letGo(event.pointerId)}
-      onPointerCancel={(event) => letGo(event.pointerId)}
+      onPointerUp={(event) => {
+        releaseCapture(event.currentTarget, event.pointerId);
+        letGo(event.pointerId);
+      }}
+      onPointerCancel={(event) => {
+        releaseCapture(event.currentTarget, event.pointerId);
+        letGo(event.pointerId);
+      }}
       onLostPointerCapture={(event) => letGo(event.pointerId)}
       // A tap must not move focus: a focus change from a mousedown would blur
       // the button a finger is still holding (see the window release below).

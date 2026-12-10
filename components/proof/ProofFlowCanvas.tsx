@@ -482,6 +482,26 @@ function ProofFlowCanvasInner({
       },
     });
 
+  const selectedNode = useMemo(() => {
+    const selectedId =
+      selectedNodeIds.length > 0
+        ? selectedNodeIds[selectedNodeIds.length - 1]
+        : null;
+    if (!selectedId) return null;
+    return activeTheorem.nodes.find((n) => n.id === selectedId) ?? null;
+  }, [activeTheorem.nodes, selectedNodeIds]);
+
+  const handleNudgeSelectedNode = useCallback(
+    (dx: number, dy: number) => {
+      if (!selectedNode || editingNodeId !== null) return;
+      const message = nudgeNode(selectedNode.id, dx, dy);
+      if (message) {
+        announcePolite(message);
+      }
+    },
+    [selectedNode, editingNodeId, nudgeNode, announcePolite]
+  );
+
   useEffect(() => {
     if (!keyboardPanRef) return;
     keyboardPanRef.current = handleDirectionalKeyDown;
@@ -539,8 +559,8 @@ function ProofFlowCanvasInner({
         />
       </ReactFlow>
 
-      {/* Single-pointer & keyboard directional pan controls (WCAG 2.5.7) */}
-      <div className="absolute bottom-3 left-3 z-20">
+      {/* Single-pointer & keyboard directional pan and selected-node nudge controls (WCAG 2.5.7) */}
+      <div className="absolute bottom-3 left-3 z-20 flex flex-wrap items-end gap-2">
         <DirectionalControlPad
           compact
           data-testid="proof-pan-control-pad"
@@ -575,6 +595,31 @@ function ProofFlowCanvasInner({
             },
           }}
         />
+
+        {selectedNode && (
+          <div className="flex flex-col items-center gap-1">
+            <span
+              aria-hidden="true"
+              className="rounded-md border border-brand-cyan/30 bg-zinc-950/90 px-2 py-0.5 text-[10px] font-mono text-brand-cyan shadow"
+            >
+              Move Node {selectedNode.id}
+            </span>
+            <DirectionalControlPad
+              compact
+              data-testid="proof-node-nudge-pad"
+              label={`Move Node ${selectedNode.id} controls`}
+              upLabel={`Move Node ${selectedNode.id} up`}
+              downLabel={`Move Node ${selectedNode.id} down`}
+              leftLabel={`Move Node ${selectedNode.id} left`}
+              rightLabel={`Move Node ${selectedNode.id} right`}
+              disabled={editingNodeId !== null}
+              onUp={() => handleNudgeSelectedNode(0, -NODE_NUDGE_STEP_PX)}
+              onDown={() => handleNudgeSelectedNode(0, NODE_NUDGE_STEP_PX)}
+              onLeft={() => handleNudgeSelectedNode(-NODE_NUDGE_STEP_PX, 0)}
+              onRight={() => handleNudgeSelectedNode(NODE_NUDGE_STEP_PX, 0)}
+            />
+          </div>
+        )}
       </div>
 
       {/* Internal XYFlow Drag Alignment Guides */}

@@ -145,6 +145,7 @@ export function useDirectionalKeyboard({
         if (isInteractiveDescendant(event.target, event.currentTarget)) return;
         event.preventDefault();
         if (stopPropagation) event.stopPropagation();
+        if (event.repeat) return;
         const message = onPrimaryAction(event);
         if (typeof message === "string" && message.length > 0) {
           announcePolite(message);

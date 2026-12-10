@@ -164,6 +164,77 @@ describe("useDirectionalKeyboard", () => {
     fireEvent.keyDown(childButton, { key: "Enter" });
     expect(onPrimaryAction).not.toHaveBeenCalled();
   });
+
+  it("consumes repeated Enter and Space keydowns without re-invoking onPrimaryAction while preserving arrow key repeat", () => {
+    const announcer = new LiveAnnouncer();
+    const onStep = vi.fn();
+    const onPrimaryAction = vi.fn(() => "Primary triggered");
+
+    render(
+      <A11yProvider announcer={announcer}>
+        <KeyboardHarness onStep={onStep} onPrimaryAction={onPrimaryAction} />
+      </A11yProvider>
+    );
+
+    const surface = screen.getByTestId("keyboard-surface");
+
+    // Initial Enter triggers once; repeated Enter events are consumed without re-invoking
+    const initialEnter = new KeyboardEvent("keydown", {
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+      repeat: false,
+    });
+    surface.dispatchEvent(initialEnter);
+    expect(initialEnter.defaultPrevented).toBe(true);
+    expect(onPrimaryAction).toHaveBeenCalledTimes(1);
+
+    const repeatedEnter = new KeyboardEvent("keydown", {
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+      repeat: true,
+    });
+    surface.dispatchEvent(repeatedEnter);
+    expect(repeatedEnter.defaultPrevented).toBe(true);
+    expect(onPrimaryAction).toHaveBeenCalledTimes(1);
+
+    // Second deliberate Enter triggers again
+    const secondEnter = new KeyboardEvent("keydown", {
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+      repeat: false,
+    });
+    surface.dispatchEvent(secondEnter);
+    expect(onPrimaryAction).toHaveBeenCalledTimes(2);
+
+    // Initial Space triggers once; repeated Space events are consumed without re-invoking
+    const initialSpace = new KeyboardEvent("keydown", {
+      key: " ",
+      bubbles: true,
+      cancelable: true,
+      repeat: false,
+    });
+    surface.dispatchEvent(initialSpace);
+    expect(initialSpace.defaultPrevented).toBe(true);
+    expect(onPrimaryAction).toHaveBeenCalledTimes(3);
+
+    const repeatedSpace = new KeyboardEvent("keydown", {
+      key: " ",
+      bubbles: true,
+      cancelable: true,
+      repeat: true,
+    });
+    surface.dispatchEvent(repeatedSpace);
+    expect(repeatedSpace.defaultPrevented).toBe(true);
+    expect(onPrimaryAction).toHaveBeenCalledTimes(3);
+
+    // Directional movement preserves key repeat
+    fireEvent.keyDown(surface, { key: "ArrowRight", repeat: false });
+    fireEvent.keyDown(surface, { key: "ArrowRight", repeat: true });
+    expect(onStep).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("MoveTransferMenu", () => {

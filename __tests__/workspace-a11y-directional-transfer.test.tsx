@@ -42,7 +42,10 @@ vi.mock("@xyflow/react", async () => {
       nodes?: Array<{
         id: string;
         position: { x: number; y: number };
-        data: { node: { id: string; label: string } };
+        data: {
+          node: { id: string; label: string };
+          onNodeClick?: (id: string) => void;
+        };
       }>;
       children?: React.ReactNode;
       nodesFocusable?: boolean;
@@ -60,7 +63,11 @@ vi.mock("@xyflow/react", async () => {
             data-id={n.id}
             data-pos={`${n.position.x},${n.position.y}`}
           >
-            <button type="button" data-proof-node-id={n.id}>
+            <button
+              type="button"
+              data-proof-node-id={n.id}
+              onClick={() => n.data.onNodeClick?.(n.id)}
+            >
               Node {n.id} {n.data.node.label}
             </button>
           </div>
@@ -366,6 +373,101 @@ describe("Proof Workspace: directional panning, reset, and keyboard node nudging
     fireEvent.keyDown(nodeAButton, { key: "ArrowDown", shiftKey: true });
     expect(onCommitNodeMove).toHaveBeenLastCalledWith("A", 120, 180);
   });
+
+  it("allows selecting and nudging a proof node in all four directions using pointer clicks alone and persists its position", () => {
+    const announcer = new LiveAnnouncer();
+    const announceSpy = vi.spyOn(announcer, "announce");
+    const onCommitNodeMove = vi.fn();
+
+    function StatefulProofHarness() {
+      const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
+      const [nodes, setNodes] = React.useState(theorem.nodes);
+
+      const handleCommitNodeMove = (nodeId: string, x: number, y: number) => {
+        onCommitNodeMove(nodeId, x, y);
+        setNodes((prev) =>
+          prev.map((n) => (n.id === nodeId ? { ...n, x, y } : n))
+        );
+      };
+
+      return (
+        <A11yProvider announcer={announcer}>
+          <ProofFlowCanvas
+            activeTheorem={{ ...theorem, nodes }}
+            edges={[]}
+            nodeOffsets={{}}
+            selectedNodeIds={selectedIds}
+            inspectedNodeId=""
+            isSnappingEnabled
+            activeGuides={[]}
+            dragConnection={null}
+            containerWidth={800}
+            activePopoverNodeId={null}
+            onTogglePopover={vi.fn()}
+            onClosePopover={vi.fn()}
+            onRegisterPopoverToggle={vi.fn()}
+            editingNodeId={null}
+            editingFormula=""
+            editingError={null}
+            onBeginEdit={vi.fn()}
+            onChangeEditingFormula={vi.fn()}
+            onSubmitEdit={vi.fn()}
+            onCancelEdit={vi.fn()}
+            handleNodeClick={(id) => setSelectedIds([id])}
+            onCommitNodeMove={handleCommitNodeMove}
+          />
+        </A11yProvider>
+      );
+    }
+
+    const { container } = render(<StatefulProofHarness />);
+
+    // Node nudge pad is hidden until a node is selected
+    expect(screen.queryByTestId("proof-node-nudge-pad")).toBeNull();
+
+    // Select Node A using a pointer click
+    fireEvent.click(screen.getByRole("button", { name: /Node A P/ }));
+    expect(screen.getByTestId("proof-node-nudge-pad")).toBeDefined();
+
+    const getNodeAPos = () =>
+      container
+        .querySelector('.react-flow__node[data-id="A"]')
+        ?.getAttribute("data-pos");
+    expect(getNodeAPos()).toBe("100,120");
+
+    // Move right (+20, 0) -> (120, 120)
+    fireEvent.click(screen.getByRole("button", { name: "Move Node A right" }));
+    expect(onCommitNodeMove).toHaveBeenLastCalledWith("A", 120, 120);
+    expect(getNodeAPos()).toBe("120,120");
+    expect(announceSpy).toHaveBeenLastCalledWith(
+      "Moved Node A to 120, 120",
+      "polite"
+    );
+
+    // Move down (0, +20) -> (120, 140)
+    fireEvent.click(screen.getByRole("button", { name: "Move Node A down" }));
+    expect(onCommitNodeMove).toHaveBeenLastCalledWith("A", 120, 140);
+    expect(getNodeAPos()).toBe("120,140");
+
+    // Move left (-20, 0) -> (100, 140)
+    fireEvent.click(screen.getByRole("button", { name: "Move Node A left" }));
+    expect(onCommitNodeMove).toHaveBeenLastCalledWith("A", 100, 140);
+    expect(getNodeAPos()).toBe("100,140");
+
+    // Move up (0, -20) -> (100, 120)
+    fireEvent.click(screen.getByRole("button", { name: "Move Node A up" }));
+    expect(onCommitNodeMove).toHaveBeenLastCalledWith("A", 100, 120);
+    expect(getNodeAPos()).toBe("100,120");
+
+    // Move right once more and verify position persists after selecting another node
+    fireEvent.click(screen.getByRole("button", { name: "Move Node A right" }));
+    expect(getNodeAPos()).toBe("120,120");
+    fireEvent.click(screen.getByRole("button", { name: /Node B Q/ }));
+    expect(getNodeAPos()).toBe("120,120");
+    expect(
+      screen.getByRole("button", { name: "Move Node B right" })
+    ).toBeDefined();
+  });
 });
 
 describe("NeuroRecon Studio: in-plane crosshair stepping and tool application", () => {
@@ -490,6 +592,88 @@ describe("NeuroRecon Studio: in-plane crosshair stepping and tool application", 
 
     fireEvent.keyDown(axialCanvas, { key: " " });
     expect(onSelectROISeed).toHaveBeenCalledWith({ x: 40, y: 40, z: 40 });
+  });
+
+  it("runs the active slice tool once on initial Enter/Space press, ignores held repeats, and runs again on a deliberate second press", () => {
+    const volume = generateSyntheticVolume();
+    const announcer = new LiveAnnouncer();
+    const onCrosshairChange = vi.fn();
+    const onAddControlPoint = vi.fn();
+    const onApplyVoxelEdits = vi.fn();
+    const onCommitStroke = vi.fn();
+    const onSelectROISeed = vi.fn();
+
+    render(
+      <A11yProvider announcer={announcer}>
+        <MultiPlanarSliceViewer
+          volume={volume}
+          crosshair={{ x: 40, y: 40, z: 40 }}
+          targetPlane="axial"
+          toolMode="control_point"
+          brushRadius={1}
+          showPialContour
+          showWmContour
+          controlPoints={[]}
+          onCrosshairChange={onCrosshairChange}
+          onAddControlPoint={onAddControlPoint}
+          onApplyVoxelEdits={onApplyVoxelEdits}
+          onCommitStroke={onCommitStroke}
+          onSelectROISeed={onSelectROISeed}
+        />
+      </A11yProvider>
+    );
+
+    const axialCanvas = screen.getByLabelText(/^2D Axial MRI Slice View/);
+
+    // Initial Enter press runs once
+    fireEvent.keyDown(axialCanvas, { key: "Enter", repeat: false });
+    expect(onAddControlPoint).toHaveBeenCalledTimes(1);
+
+    // Held repeated Enter events are consumed without re-running the tool
+    const repeatedEnter = new KeyboardEvent("keydown", {
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+      repeat: true,
+    });
+    axialCanvas.dispatchEvent(repeatedEnter);
+    expect(repeatedEnter.defaultPrevented).toBe(true);
+    fireEvent.keyDown(axialCanvas, { key: "Enter", repeat: true });
+    expect(onAddControlPoint).toHaveBeenCalledTimes(1);
+
+    // Second deliberate Enter press runs the tool again
+    fireEvent.keyDown(axialCanvas, { key: "Enter", repeat: false });
+    expect(onAddControlPoint).toHaveBeenCalledTimes(2);
+
+    // Same for Space: initial runs, repeat is consumed without running, second deliberate press runs
+    fireEvent.keyDown(axialCanvas, { key: " ", repeat: false });
+    expect(onAddControlPoint).toHaveBeenCalledTimes(3);
+
+    const repeatedSpace = new KeyboardEvent("keydown", {
+      key: " ",
+      bubbles: true,
+      cancelable: true,
+      repeat: true,
+    });
+    axialCanvas.dispatchEvent(repeatedSpace);
+    expect(repeatedSpace.defaultPrevented).toBe(true);
+    expect(onAddControlPoint).toHaveBeenCalledTimes(3);
+
+    fireEvent.keyDown(axialCanvas, { key: " ", repeat: false });
+    expect(onAddControlPoint).toHaveBeenCalledTimes(4);
+
+    // Directional Shift+Arrow movement still repeats while held
+    fireEvent.keyDown(axialCanvas, {
+      key: "ArrowRight",
+      shiftKey: true,
+      repeat: false,
+    });
+    fireEvent.keyDown(axialCanvas, {
+      key: "ArrowRight",
+      shiftKey: true,
+      repeat: true,
+    });
+    expect(onCrosshairChange).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -1,0 +1,129 @@
+name: README Maintenance
+
+# #4285: keeps the README's outside world honest. The offline checks
+# (prose, anchors, image paths, commands) run on every pull request in the
+# Static Gate (`npm run lint:readme` in ci.yml); this workflow holds the two
+# jobs that need the network:
+#
+# - links: once a week and on demand, fetches every external README link
+#   and fails on a 404, 410 or no answer. Rate limits only warn.
+# - screenshots: on demand only, captures the README screenshots from the
+#   live site with scripts/capture-readme-assets.ts and records any change
+#   on a pull request through scripts/open-bot-pr.sh (the same path
+#   standards-watch.yml uses). It never runs on a schedule, so it never
+#   opens a pull request nobody asked for.
+
+on:
+  schedule:
+    - cron: "23 8 * * 3"
+  workflow_dispatch:
+    inputs:
+      refresh_screenshots:
+        description: "Capture fresh README screenshots from https://deruiter.dev and open a pull request"
+        type: boolean
+        default: false
+
+concurrency:
+  group: readme-maintenance
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  links:
+    name: README External Links
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: "npm"
+          cache-dependency-path: "package-lock.json"
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Check README Links
+        run: npm run lint:readme -- --external
+
+  screenshots:
+    name: Refresh README Screenshots
+    # Dispatched from another branch it would record that branch's
+    # workflow against main, so it does nothing there.
+    if: github.event_name == 'workflow_dispatch' && inputs.refresh_screenshots && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: "npm"
+          cache-dependency-path: "package-lock.json"
+
+      - name: Install Dependencies and Chromium
+        run: |
+          npm ci
+          npx --no-install playwright install --with-deps chromium
+
+      - name: Capture Screenshots From the Live Site
+        run: npx --no-install tsx scripts/capture-readme-assets.ts
+
+      - name: Upload Screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: readme-assets
+          path: docs/assets/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Mint GitHub App Token
+        id: app-token
+        if: vars.BOT_PR_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.BOT_PR_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_PR_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+
+      - name: Open a Pull Request When a Screenshot Changed
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          BOT_PR_USING_APP_TOKEN: ${{ steps.app-token.outputs.token != '' }}
+        run: |
+          body="$RUNNER_TEMP/pr-body.md"
+          {
+            echo "Fresh README screenshots captured from https://deruiter.dev by \`scripts/capture-readme-assets.ts\`."
+            echo
+            echo "Compare each image in the diff view before merging. Refs #4285."
+          } > "$body"
+          gh auth setup-git --hostname github.com --force
+          scripts/open-bot-pr.sh docs/readme-screens- \
+            "docs(readme): refresh screenshots from the live site" \
+            "$body" "README screenshots need a refresh" \
+            docs/assets/screens/*.webp docs/assets/social-preview.png

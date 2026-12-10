@@ -201,6 +201,24 @@ jobs:
       - name: Lint Documentation
         run: npm run lint:docs
 
+      # #4285: README prose (no dash punctuation or filler words), anchors,
+      # image paths, alt text and `npm run` commands. External links are
+      # checked weekly by readme-maintenance.yml so this stays offline.
+      - name: Lint README
+        run: npm run lint:readme
+
+      # #4285: the README's quick start is `./scripts/setup.sh`. A dry run
+      # proves it still parses and passes its toolchain stages. Exit 2 means
+      # "done with manual steps pending" (no DATABASE_URL), which is expected.
+      - name: Dry-Run the README Quick Start
+        run: |
+          status=0
+          ./scripts/setup.sh --dry-run --non-interactive > "$RUNNER_TEMP/setup-dry-run.log" 2>&1 || status=$?
+          if [ "$status" -ne 0 ] && [ "$status" -ne 2 ]; then
+            cat "$RUNNER_TEMP/setup-dry-run.log"
+            exit "$status"
+          fi
+
       # ESLint and Prettier caches only skip work on files whose inputs are
       # unchanged; they can never hide a new lint or formatting error. The
       # ESLint config here is not type-aware, so each file's result depends on

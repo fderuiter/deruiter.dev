@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-labelledby="t d">
+  <title id="t">deruiter.dev</title>
+  <desc id="d">deruiter.dev: clinical data tools, logic studios and an arcade that run in your browser. A pipeline runs from USDM to SDTM to ADaM to tables.</desc>
+  <style>
+    .bg{fill:#ffffff}.panel{fill:#f6f7f9}.edge{stroke:#d4d7dd}.grid{stroke:#13151a;stroke-opacity:.05}
+    .ink{fill:#13151a}.muted{fill:#52525b}.faint{fill:#62626b}
+    .amber{fill:#b45309}.emerald{fill:#047857}.steel{fill:#475569}
+    .s-amber{stroke:#b45309}.s-emerald{stroke:#047857}.s-steel{stroke:#64748b}.s-faint{stroke:#a1a1aa}
+    @media (prefers-color-scheme: dark){
+      .bg{fill:#0d0e11}.panel{fill:#13151a}.edge{stroke:#2a2d35}.grid{stroke:#ffffff;stroke-opacity:.045}
+      .ink{fill:#f4f4f6}.muted{fill:#a1a1aa}.faint{fill:#8b8b94}
+      .amber{fill:#f59e0b}.emerald{fill:#10b981}.steel{fill:#94a3b8}
+      .s-amber{stroke:#f59e0b}.s-emerald{stroke:#10b981}.s-steel{stroke:#94a3b8}.s-faint{stroke:#3f3f46}
+    }
+    .sans{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+    .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
+  </style>
+  <defs>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path class="grid" d="M32 0H0V32" fill="none" stroke="#ffffff" stroke-opacity="0.045"/>
+    </pattern>
+  </defs>
+  <rect class="bg edge" x="0.5" y="0.5" width="1279" height="319" rx="14" fill="#0d0e11" stroke="#2a2d35"/>
+  <rect x="1" y="1" width="1278" height="318" rx="14" fill="url(#grid)"/>
+
+  <g class="mono" font-family="ui-monospace, Menlo, Consolas, monospace">
+    <circle class="amber" cx="64" cy="68" r="5" fill="#f59e0b"/>
+    <text class="ink" x="80" y="73" font-size="15" letter-spacing="2.5" font-weight="700" fill="#f4f4f6">FRED DE RUITER</text>
+    <text class="faint" x="262" y="73" font-size="13" letter-spacing="1.5" fill="#8b8b94">/ PORTFOLIO SOURCE</text>
+  </g>
+
+  <text class="sans ink" x="58" y="160" font-family="Helvetica, Arial, sans-serif" font-size="76" font-weight="800" letter-spacing="-2.6" fill="#f4f4f6">deruiter<tspan class="amber" fill="#f59e0b">.</tspan>dev</text>
+
+  <g class="sans muted" font-family="Helvetica, Arial, sans-serif" font-size="21" fill="#a1a1aa">
+    <text x="62" y="204">Clinical data tools, logic studios and an arcade.</text>
+    <text x="62" y="234">They run in your browser on synthetic data.</text>
+  </g>
+
+  <g class="mono" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="12" letter-spacing="1.2">
+    <rect class="panel edge" x="62" y="258" width="132" height="28" rx="6" fill="#13151a" stroke="#2a2d35"/>
+    <circle class="emerald" cx="78" cy="272" r="4" fill="#10b981"/>
+    <text class="ink" x="90" y="276" fill="#f4f4f6">IN-BROWSER</text>
+    <rect class="panel edge" x="204" y="258" width="160" height="28" rx="6" fill="#13151a" stroke="#2a2d35"/>
+    <circle class="amber" cx="220" cy="272" r="4" fill="#f59e0b"/>
+    <text class="ink" x="232" y="276" fill="#f4f4f6">SYNTHETIC DATA</text>
+    <rect class="panel edge" x="374" y="258" width="174" height="28" rx="6" fill="#13151a" stroke="#2a2d35"/>
+    <circle class="steel" cx="390" cy="272" r="4" fill="#94a3b8"/>
+    <text class="ink" x="402" y="276" fill="#f4f4f6">WEEKLY RELEASES</text>
+  </g>
+
+  <g class="mono" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="13" font-weight="700" letter-spacing="1">
+    <path class="s-faint" d="M850 112 H1200" stroke="#3f3f46" stroke-width="2" stroke-dasharray="4 6"/>
+    <path class="s-amber" d="M850 112 H1060" stroke="#f59e0b" stroke-width="2"/>
+    <rect class="panel s-amber" x="806" y="94" width="88" height="36" rx="8" fill="#13151a" stroke="#f59e0b"/>
+    <text class="ink" x="850" y="117" text-anchor="middle" fill="#f4f4f6">USDM</text>
+    <rect class="panel s-amber" x="916" y="94" width="84" height="36" rx="8" fill="#13151a" stroke="#f59e0b"/>
+    <text class="ink" x="958" y="117" text-anchor="middle" fill="#f4f4f6">SDTM</text>
+    <rect class="panel s-amber" x="1022" y="94" width="84" height="36" rx="8" fill="#13151a" stroke="#f59e0b"/>
+    <text class="ink" x="1064" y="117" text-anchor="middle" fill="#f4f4f6">ADaM</text>
+    <rect class="panel s-emerald" x="1128" y="94" width="96" height="36" rx="8" fill="#13151a" stroke="#10b981"/>
+    <text class="ink" x="1176" y="117" text-anchor="middle" fill="#f4f4f6">TABLES</text>
+    <text class="faint" x="806" y="158" font-size="11" font-weight="400" letter-spacing="1.5" fill="#8b8b94">ONE SYNTHETIC STUDY, TRACED END TO END</text>
+  </g>
+
+  <g fill="none" stroke-width="1.5">
+    <path class="s-faint" d="M906 214 L866 250 M906 214 L946 250" stroke="#3f3f46"/>
+  </g>
+  <g class="mono" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="13">
+    <rect class="panel s-emerald" x="870" y="190" width="72" height="30" rx="7" fill="#13151a" stroke="#10b981"/>
+    <text class="ink" x="906" y="210" text-anchor="middle" fill="#f4f4f6">P &#8594; Q</text>
+    <rect class="panel edge" x="838" y="246" width="56" height="28" rx="7" fill="#13151a" stroke="#2a2d35"/>
+    <text class="ink" x="866" y="265" text-anchor="middle" fill="#f4f4f6">P</text>
+    <rect class="panel edge" x="918" y="246" width="56" height="28" rx="7" fill="#13151a" stroke="#2a2d35"/>
+    <text class="ink" x="946" y="265" text-anchor="middle" fill="#f4f4f6">Q</text>
+    <text class="faint" x="906" y="300" text-anchor="middle" font-size="11" letter-spacing="1.5" fill="#8b8b94">PROOFS</text>
+    <text class="faint" x="1150" y="300" text-anchor="middle" font-size="11" letter-spacing="1.5" fill="#8b8b94">ARCADE</text>
+  </g>
+  <g transform="translate(1080 196)">
+    <rect class="panel s-steel" x="0" y="22" width="66" height="22" rx="4" fill="#13151a" stroke="#94a3b8"/>
+    <rect class="panel s-steel" x="22" y="0" width="22" height="66" rx="4" fill="#13151a" stroke="#94a3b8"/>
+    <rect class="panel" x="23" y="23" width="20" height="20" fill="#13151a"/>
+    <circle class="panel s-amber" cx="102" cy="42" r="12" fill="#13151a" stroke="#f59e0b" stroke-width="2"/>
+    <circle class="panel s-emerald" cx="130" cy="22" r="12" fill="#13151a" stroke="#10b981" stroke-width="2"/>
+  </g>
+</svg>

@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="560" viewBox="0 0 1280 560" role="img" aria-labelledby="t d">
+  <title id="t">How deruiter.dev fits together</title>
+  <desc id="d">Four zones. In your browser: Next.js 16 and React 19 pages, Canvas 2D and Three.js studios and games, Web Workers for the study data pipeline, the pipeline simulator and randomization, and DuckDB-WASM for SQL. On Vercel: static pages refreshed daily, API routes validated by Zod and described in openapi.json, and one daily maintenance cron. Behind it: Neon Postgres through Prisma, Upstash Redis, Clerk, Resend and Sentry. On GitHub: Actions runs CI, CDISC CORE and the weekly release train, which asks Vercel to build the release.</desc>
+  <style>
+    .bg{fill:#ffffff}.panel{fill:#f6f7f9}.edge{stroke:#d4d7dd}.grid{stroke:#13151a;stroke-opacity:.05}
+    .ink{fill:#13151a}.muted{fill:#52525b}.faint{fill:#62626b}
+    .amber{fill:#b45309}.emerald{fill:#047857}.steel{fill:#475569}
+    .s-amber{stroke:#b45309}.s-emerald{stroke:#047857}.s-steel{stroke:#64748b}.s-faint{stroke:#a1a1aa}
+    @media (prefers-color-scheme: dark){
+      .bg{fill:#0d0e11}.panel{fill:#13151a}.edge{stroke:#2a2d35}.grid{stroke:#ffffff;stroke-opacity:.045}
+      .ink{fill:#f4f4f6}.muted{fill:#a1a1aa}.faint{fill:#8b8b94}
+      .amber{fill:#f59e0b}.emerald{fill:#10b981}.steel{fill:#94a3b8}
+      .s-amber{stroke:#f59e0b}.s-emerald{stroke:#10b981}.s-steel{stroke:#94a3b8}.s-faint{stroke:#3f3f46}
+    }
+    .sans{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+    .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
+  </style>
+  <defs>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path class="grid" d="M32 0H0V32" fill="none" stroke="#ffffff" stroke-opacity="0.045"/>
+    </pattern>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="steel" d="M0 0L10 5L0 10z" fill="#94a3b8"/>
+    </marker>
+  </defs>
+  <rect class="bg edge" x="0.5" y="0.5" width="1279" height="559" rx="14" fill="#0d0e11" stroke="#2a2d35"/>
+  <rect x="1" y="1" width="1278" height="558" rx="14" fill="url(#grid)"/>
+  <text class="mono emerald" x="48" y="54" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="12" letter-spacing="1.6" font-weight="700" fill="#10b981">01 / IN YOUR BROWSER</text>
+  <rect class="panel edge" x="48" y="72" width="344" height="304" rx="10" fill="#13151a" stroke="#2a2d35"/>
+  <circle class="emerald" cx="74" cy="105" r="4" fill="#10b981"/>
+  <text class="sans ink" x="88" y="110" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#f4f4f6">Next.js 16 and React 19</text>
+  <text class="sans muted" x="88" y="132" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#a1a1aa">Tailwind v4, Pretext text layout</text>
+  <circle class="emerald" cx="74" cy="173" r="4" fill="#10b981"/>
+  <text class="sans ink" x="88" y="178" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#f4f4f6">Canvas 2D and Three.js</text>
+  <text class="sans muted" x="88" y="200" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#a1a1aa">studios, the brain viewer, 12 games</text>
+  <circle class="emerald" cx="74" cy="241" r="4" fill="#10b981"/>
+  <text class="sans ink" x="88" y="246" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#f4f4f6">Web Workers</text>
+  <text class="sans muted" x="88" y="268" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#a1a1aa">pipeline, simulator, randomization</text>
+  <circle class="emerald" cx="74" cy="309" r="4" fill="#10b981"/>
+  <text class="sans ink" x="88" y="314" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#f4f4f6">DuckDB-WASM</text>
+  <text class="sans muted" x="88" y="336" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#a1a1aa">read-only SQL over the warehouse</text>
+  <text class="mono amber" x="468" y="54" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="12" letter-spacing="1.6" font-weight="700" fill="#f59e0b">02 / ON VERCEL</text>
+  <rect class="panel edge" x="468" y="72" width="344" height="304" rx="10" fill="#13151a" stroke="#2a2d35"/>
+  <circle class="amber" cx="494" cy="105" r="4" fill="#f59e0b"/>
+  <text class="sans ink" x="508" y="110" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#f4f4f6">Static pages</text>
+  <text class="sans muted" x="508" y="132" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#a1a1aa">regenerated daily, no DB per visit</text>
+  <circle class="amber" cx="494" cy="173" r="4" fill="#f59e0b"/>
+  <text class="sans ink" x="508" y="178" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#f4f4f6">API routes</text>
+  <text class="sans muted" x="508" y="200" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#a1a1aa">Zod schemas, described in openapi.json</text>
+  <circle class="amber" cx="494" cy="241" r="4" fill="#f59e0b"/>
+  <text class="sans ink" x="508" y="246" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#f4f4f6">Daily maintenance cron</text>
+  <text class="sans muted" x="508" y="268" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#a1a1aa">one job, under 8 seconds</text>
+  <circle class="amber" cx="494" cy="309" r="4" fill="#f59e0b"/>
+  <text class="sans ink" x="508" y="314" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#f4f4f6">Edge proxy and static CSP</text>
+  <text class="sans muted" x="508" y="336" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#a1a1aa">headers and redirects</text>
+  <text class="mono steel" x="888" y="54" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="12" letter-spacing="1.6" font-weight="700" fill="#94a3b8">03 / BEHIND IT</text>
+  <rect class="panel edge" x="888" y="72" width="344" height="304" rx="10" fill="#13151a" stroke="#2a2d35"/>
+  <circle class="steel" cx="914" cy="105" r="4" fill="#94a3b8"/>
+  <text class="sans ink" x="928" y="110" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#f4f4f6">Neon Postgres</text>
+  <text class="sans muted" x="928" y="132" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#a1a1aa">through Prisma 7</text>
+  <circle class="steel" cx="914" cy="173" r="4" fill="#94a3b8"/>
+  <text class="sans ink" x="928" y="178" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#f4f4f6">Upstash Redis</text>
+  <text class="sans muted" x="928" y="200" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#a1a1aa">read-through cache, rate limits</text>
+  <circle class="steel" cx="914" cy="241" r="4" fill="#94a3b8"/>
+  <text class="sans ink" x="928" y="246" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#f4f4f6">Clerk and Resend</text>
+  <text class="sans muted" x="928" y="268" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#a1a1aa">admin sign-in, contact email</text>
+  <circle class="steel" cx="914" cy="309" r="4" fill="#94a3b8"/>
+  <text class="sans ink" x="928" y="314" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#f4f4f6">Sentry</text>
+  <text class="sans muted" x="928" y="336" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#a1a1aa">errors, sampled traces</text>
+  <path class="s-steel" d="M396 224 H462" stroke="#94a3b8" stroke-width="1.5" fill="none" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+  <path class="s-steel" d="M816 224 H882" stroke="#94a3b8" stroke-width="1.5" fill="none" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+  <text class="mono steel" x="48" y="430" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="12" letter-spacing="1.6" font-weight="700" fill="#94a3b8">04 / ON GITHUB</text>
+  <rect class="panel edge" x="48" y="448" width="1184" height="72" rx="10" fill="#13151a" stroke="#2a2d35"/>
+  <text class="sans ink" x="72" y="480" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#f4f4f6">Pull request</text>
+  <text class="sans muted" x="72" y="502" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#a1a1aa">CI Merge Gate</text>
+  <path class="s-amber" d="M286 486 H342" stroke="#f59e0b" stroke-width="1.5" fill="none" marker-end="url(#arrow)"/>
+  <text class="sans ink" x="368" y="480" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#f4f4f6">main</text>
+  <text class="sans muted" x="368" y="502" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#a1a1aa">no deploy on merge</text>
+  <path class="s-amber" d="M582 486 H638" stroke="#f59e0b" stroke-width="1.5" fill="none" marker-end="url(#arrow)"/>
+  <text class="sans ink" x="664" y="480" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#f4f4f6">Weekly train</text>
+  <text class="sans muted" x="664" y="502" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#a1a1aa">tests the candidate</text>
+  <path class="s-amber" d="M878 486 H934" stroke="#f59e0b" stroke-width="1.5" fill="none" marker-end="url(#arrow)"/>
+  <text class="sans ink" x="960" y="480" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#f4f4f6">GitHub Release</text>
+  <text class="sans muted" x="960" y="502" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#a1a1aa">then a Vercel deploy hook</text>
+</svg>

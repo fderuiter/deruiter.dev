@@ -16,7 +16,7 @@ export interface MoveTransferMenuItem {
   readonly disabled?: boolean;
 }
 
-export interface MoveTransferMenuProps {
+interface MoveTransferMenuProps {
   /** Accessible label for the trigger button. */
   readonly triggerLabel: string;
   /** Optional tooltip shown on hover/focus of the trigger button. */

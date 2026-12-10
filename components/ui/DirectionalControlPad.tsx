@@ -9,7 +9,7 @@ import {
 } from "@tabler/icons-react";
 import { TooltipButton } from "@/components/ui/Tooltip";
 
-export interface DirectionalControlPadCenterAction {
+interface DirectionalControlPadCenterAction {
   /** Accessible label for the center action button. */
   readonly label: string;
   /** Optional tooltip text; defaults to `label`. */
@@ -22,7 +22,7 @@ export interface DirectionalControlPadCenterAction {
   readonly disabled?: boolean;
 }
 
-export interface DirectionalControlPadProps {
+interface DirectionalControlPadProps {
   /** Accessible group label describing what this pad controls. */
   readonly label: string;
   /** Handler invoked when the Up button is activated. */

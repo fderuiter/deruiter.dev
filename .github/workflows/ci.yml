@@ -168,20 +168,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: "npm"
-          cache-dependency-path: "package-lock.json"
-
-      - name: Install Dependencies
-        run: npm ci
-
-      - name: Generate Theme and Prisma Schema (Pre-build steps)
-        run: |
-          npx --no-install tsx scripts/generate-theme.ts
-          npx --no-install prisma generate
+      - name: Setup Node Workspace
+        uses: ./.github/actions/setup-node-workspace
 
       - name: Replay Migrations on Disposable CI Database
         run: npm run migration:replay
@@ -307,20 +295,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: "npm"
-          cache-dependency-path: "package-lock.json"
-
-      - name: Install Dependencies
-        run: npm ci
-
-      - name: Generate Theme and Prisma Schema (Pre-build steps)
-        run: |
-          npx --no-install tsx scripts/generate-theme.ts
-          npx --no-install prisma generate
+      - name: Setup Node Workspace
+        uses: ./.github/actions/setup-node-workspace
 
       - name: Run Logic Tests (Vitest shard)
         # test:ci:shard is `vitest run --coverage --reporter=blob` with the
@@ -376,15 +352,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: "npm"
-          cache-dependency-path: "package-lock.json"
-
-      - name: Install Dependencies
-        run: npm ci
+      - name: Setup Node Workspace
+        uses: ./.github/actions/setup-node-workspace
 
       - name: Download Vitest Blob Reports
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -421,20 +390,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: "npm"
-          cache-dependency-path: "package-lock.json"
-
-      - name: Install Dependencies
-        run: npm ci
-
-      - name: Generate Theme and Prisma Schema (Pre-build steps)
-        run: |
-          npx --no-install tsx scripts/generate-theme.ts
-          npx --no-install prisma generate
+      - name: Setup Node Workspace
+        uses: ./.github/actions/setup-node-workspace
 
       # #4013: the exported Python and R randomization scripts run here
       # against every reference plan in RANDOMIZATION_PARITY_PROFILES and
@@ -513,15 +470,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: "npm"
-          cache-dependency-path: "package-lock.json"
-
-      - name: Install Dependencies
-        run: npm ci
+      - name: Setup Node Workspace
+        uses: ./.github/actions/setup-node-workspace
 
       - name: Execute Security Audit Gate
         if: github.event_name != 'pull_request' || needs.changes.outputs.run_security_audit == 'true'
@@ -570,20 +520,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: "npm"
-          cache-dependency-path: "package-lock.json"
-
-      - name: Install Dependencies
-        run: npm ci
-
-      - name: Generate Theme and Prisma Schema (Pre-build steps)
-        run: |
-          npx --no-install tsx scripts/generate-theme.ts
-          npx --no-install prisma generate
+      - name: Setup Node Workspace
+        uses: ./.github/actions/setup-node-workspace
 
       # Restore only. cache-warm saves this key from every main push, so a PR
       # starts from a recent main webpack cache; PR-scoped entries would be
@@ -668,20 +606,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: "npm"
-          cache-dependency-path: "package-lock.json"
-
-      - name: Install Dependencies
-        run: npm ci
-
-      - name: Generate Theme and Prisma Schema (Pre-build steps)
-        run: |
-          npx --no-install tsx scripts/generate-theme.ts
-          npx --no-install prisma generate
+      - name: Setup Node Workspace
+        uses: ./.github/actions/setup-node-workspace
 
       - name: Download Production Build Artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -741,20 +667,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: "npm"
-          cache-dependency-path: "package-lock.json"
-
-      - name: Install Dependencies
-        run: npm ci
-
-      - name: Generate Theme and Prisma Schema (Pre-build steps)
-        run: |
-          npx --no-install tsx scripts/generate-theme.ts
-          npx --no-install prisma generate
+      - name: Setup Node Workspace
+        uses: ./.github/actions/setup-node-workspace
 
       - name: Download Production Build Artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -804,20 +718,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: "npm"
-          cache-dependency-path: "package-lock.json"
-
-      - name: Install Dependencies
-        run: npm ci
-
-      - name: Generate Theme and Prisma Schema (Pre-build steps)
-        run: |
-          npx --no-install tsx scripts/generate-theme.ts
-          npx --no-install prisma generate
+      - name: Setup Node Workspace
+        uses: ./.github/actions/setup-node-workspace
 
       # Both land under the gitignored playwright-report/ directory.
       - name: Download Playwright Blob Reports
@@ -962,20 +864,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: "npm"
-          cache-dependency-path: "package-lock.json"
-
-      - name: Install Dependencies
-        run: npm ci
-
-      - name: Generate Theme and Prisma Schema (Pre-build steps)
-        run: |
-          npx --no-install tsx scripts/generate-theme.ts
-          npx --no-install prisma generate
+      - name: Setup Node Workspace
+        uses: ./.github/actions/setup-node-workspace
 
       - name: Download Production Build Artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -1092,20 +982,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: "npm"
-          cache-dependency-path: "package-lock.json"
-
-      - name: Install Dependencies
-        run: npm ci
-
-      - name: Generate Theme and Prisma Schema (Pre-build steps)
-        run: |
-          npx --no-install tsx scripts/generate-theme.ts
-          npx --no-install prisma generate
+      - name: Setup Node Workspace
+        uses: ./.github/actions/setup-node-workspace
 
       - name: Build Production
         run: npm run build
@@ -1138,15 +1016,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: "npm"
-          cache-dependency-path: "package-lock.json"
-
-      - name: Install Dependencies
-        run: npm ci
+      - name: Setup Node Workspace
+        uses: ./.github/actions/setup-node-workspace
 
       - name: Restore Next.js Cache
         id: nextjs-cache
@@ -1156,12 +1027,6 @@ jobs:
           key: nextjs-${{ hashFiles('package-lock.json') }}-${{ hashFiles('app/**', 'assets/**', 'components/**', 'hooks/**', 'lib/**', 'prisma/**', 'public/**', 'types/**', '*.config.*', 'instrumentation*.ts', 'openapi.json', 'package.json', 'proxy.ts', 'tsconfig.json', 'typedoc.json', 'scripts/build-provenance.js', 'scripts/build-standalone-engine.ts', 'scripts/build.js', 'scripts/check-migration-integrity.js', 'scripts/check-migrations.js', 'scripts/compile-docs.ts', 'scripts/generate-llms-txt.ts', 'scripts/generate-openapi.ts', 'scripts/generate-theme.ts', 'scripts/vercel-preview-preflight.js', 'scripts/vercel-production-preflight.js', 'scripts/vercel-shaped-build.sh', 'scripts/verify-terms.ts') }}
           restore-keys: |
             nextjs-${{ hashFiles('package-lock.json') }}-
-
-      - name: Generate Theme and Prisma Schema (Pre-build steps)
-        if: steps.nextjs-cache.outputs.cache-hit != 'true'
-        run: |
-          npx --no-install tsx scripts/generate-theme.ts
-          npx --no-install prisma generate
 
       - name: Build Production (Warm Next.js Cache)
         if: steps.nextjs-cache.outputs.cache-hit != 'true'

@@ -233,4 +233,45 @@ describe("CI Workflow Dual Caching and Isolation Suite", () => {
       }
     );
   });
+
+  describe("Shared setup-node-workspace composite action", () => {
+    const actionPath = path.join(
+      process.cwd(),
+      ".github/actions/setup-node-workspace/action.yml"
+    );
+
+    it("exists and caches node_modules and oss-credits by lockfile hash with npm ci --ignore-scripts fallback", () => {
+      expect(fs.existsSync(actionPath)).toBe(true);
+      const actionContent = fs.readFileSync(actionPath, "utf8");
+      expect(actionContent).toContain("node-version:");
+      expect(actionContent).toContain("install-mode:");
+      expect(actionContent).toContain("cache-oss-credits:");
+      expect(actionContent).toContain(
+        "key: node-modules-${{ runner.os }}-node${{ inputs.node-version }}-${{ hashFiles('package-lock.json') }}"
+      );
+      expect(actionContent).toContain("run: npm ci --ignore-scripts");
+      expect(actionContent).toContain(
+        "lib/oss-credits/internal/credits.generated.json"
+      );
+      expect(actionContent).toContain(
+        "lib/oss-credits/internal/registry-facts.generated.json"
+      );
+      expect(actionContent).toContain("public/third-party-notices.txt");
+      expect(actionContent).toContain(
+        "npx --no-install tsx scripts/oss-credits.ts"
+      );
+      expect(actionContent).toContain("npx --no-install prisma generate");
+      expect(actionContent).toContain(
+        "npx --no-install tsx scripts/generate-theme.ts"
+      );
+    });
+
+    it("replaces duplicated npm ci setup across full-install jobs in ci.yml", () => {
+      expect(content).not.toMatch(/^\s+run:\s*npm ci\s*$/m);
+      const usages = content.match(
+        /uses:\s*\.\/\.github\/actions\/setup-node-workspace/g
+      );
+      expect(usages?.length).toBeGreaterThanOrEqual(11);
+    });
+  });
 });

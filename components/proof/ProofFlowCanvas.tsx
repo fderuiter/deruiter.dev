@@ -528,7 +528,7 @@ function ProofFlowCanvasInner({
         onConnect={handleConnect}
         nodesDraggable
         nodesConnectable
-        nodesFocusable
+        nodesFocusable={false}
         edgesFocusable={false}
         elementsSelectable
         nodeDragThreshold={4}

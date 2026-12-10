@@ -340,7 +340,8 @@ describe("Proof Workspace: directional panning, reset, and keyboard node nudging
     );
 
     const flowEl = screen.getByTestId("mock-react-flow");
-    expect(flowEl.getAttribute("data-nodes-focusable")).toBe("true");
+    // ProofNodeCard renders its own native focusable button; keep ReactFlow wrapper non-focusable to avoid duplicate tab stops.
+    expect(flowEl.getAttribute("data-nodes-focusable")).toBe("false");
     expect(flowEl.getAttribute("data-elements-selectable")).toBe("true");
 
     // Pan right via DirectionalControlPad

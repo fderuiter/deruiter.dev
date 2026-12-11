@@ -132,6 +132,12 @@ const nextConfig: NextConfig = {
     // and the whole build from ~9.8 GB to ~7.0 GB, for a slightly slower
     // compile. Remove it only with a fresh memory measurement.
     webpackMemoryOptimizations: true,
+    // Runs the server, edge and client compiles one at a time, each in its
+    // own process under the build's heap cap, so the build's peak is the
+    // largest compile rather than all three together. Next turns this on by
+    // itself only without a custom webpack config, and this file and Sentry
+    // both add one. It is what leaves room for Sentry's source maps.
+    webpackBuildWorker: true,
   },
   images: {
     formats: ["image/avif", "image/webp"],
@@ -250,12 +256,16 @@ export default withSentryConfig(withSerwist(nextConfig), {
   org: process.env.SENTRY_ORG || "dummy-org",
   project: process.env.SENTRY_PROJECT || "dummy-project",
   widenClientFileUpload: true,
-  // Generating source maps for Sentry pushed the webpack compile past its
-  // heap cap on Vercel's 8 GB build machine (2026-10-28): with maps the
-  // compile ran out of heap at 3584 MB, without them it finished with room
-  // to spare. Errors still reach Sentry; their stack traces show minified
-  // frames until maps come back with build headroom to pay for them.
+  // Source maps were off from 2026-10-28 because generating them took the
+  // single-process webpack compile past its 3584 MB heap cap on Vercel's
+  // 8 GB build machine. With `experimental.webpackBuildWorker` above, each
+  // compile has the cap to itself. The upload runs only when SENTRY_ORG,
+  // SENTRY_PROJECT and SENTRY_AUTH_TOKEN are set (production preflight).
+  // Browser maps are hidden (no sourceMappingURL comment) and deleted at the
+  // end of the client compile, uploaded or not, so `/_next/static` never
+  // serves them. That is Sentry's default; it is written out so it can't
+  // quietly change.
   sourcemaps: {
-    disable: true,
+    deleteSourcemapsAfterUpload: true,
   },
 });

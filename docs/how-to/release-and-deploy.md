@@ -340,7 +340,7 @@ them.
 | `NEXT_PUBLIC_SENTRY_DSN` | Optional | Production | The only DSN. Server, edge and browser all read it. Unset means events are dropped. |
 | `SENTRY_ORG` | Optional | Production | Source-map upload only. |
 | `SENTRY_PROJECT` | Optional | Production | Source-map upload only. |
-| `SENTRY_AUTH_TOKEN` | Optional | Production | Source-map upload only, which is off while source maps are disabled ([Build Memory](#build-memory)). Read by the Sentry build plugin, not by `lib/env.ts`. |
+| `SENTRY_AUTH_TOKEN` | Optional | Production | Source-map upload only. Without it the build still makes source maps but uploads none, so stack traces stay minified. Read by the Sentry build plugin, not by `lib/env.ts`. |
 
 ### Vercel Blob, cron and GitHub
 
@@ -479,16 +479,24 @@ during the webpack compile. After `experimental.webpackMemoryOptimizations`
 local builds didn't catch either failure, because they ran with more memory
 and a 4096 MB heap cap.
 
-Three settings now keep the build inside the machine:
+Four settings now keep the build inside the machine:
 
 - `scripts/build.js` sets the heap cap itself (`BUILD_HEAP_MB`, 3584 MB). It
   replaces any heap flag in an inherited `NODE_OPTIONS`, spelled with dashes
   or underscores, so Vercel, CI and a laptop compile under the same limit. The build log prints
   the value as `Node heap cap for this build`.
 - `next.config.ts` keeps `experimental.webpackMemoryOptimizations` on.
-- Sentry source maps are off (`sourcemaps.disable` in `next.config.ts`).
-  Generating them took the compile past the cap. Errors still reach Sentry,
-  but their stack traces show minified frames.
+- `next.config.ts` turns on `experimental.webpackBuildWorker`. Next runs the
+  server, edge and client compiles one after another, each in its own
+  process under the heap cap, instead of all three in one process. Next only
+  does this by itself when there's no custom webpack config, and this app has
+  one.
+- Sentry source maps were off from 2026-10-28 until the build workers
+  (`sourcemaps.disable` in `next.config.ts`), because generating them in the
+  single-process compile took it past the cap. They are on again, and CI's
+  Vercel-shaped build below measures the build with them. Browser maps are
+  hidden and deleted at the end of the client compile, so `/_next/static`
+  never serves them.
 
 On Vercel the build skips the TypeDoc reference (`npm run compile-docs`). The
 site never serves it, CI's drift check verifies it on the same commit, and it

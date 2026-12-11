@@ -151,10 +151,17 @@ export class SubscribeNewsletterHandler implements SubscribeNewsletterSpec {
         subject: template.subject,
         html: template.html,
         text: template.text,
+        priority: "standard",
         tags: [{ name: "category", value: "newsletter-confirmation" }],
       });
 
       if (!sent.success) {
+        if (sent.error.code === "EMAIL_QUOTA_EXCEEDED") {
+          return createFailure("EMAIL_QUOTA_EXCEEDED", sent.error.message, {
+            recoverable: true,
+            details: sent.error.details,
+          });
+        }
         return createFailure("EMAIL_DELIVERY_FAILED", sent.error.message, {
           recoverable: true,
           details: sent.error,

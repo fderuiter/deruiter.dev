@@ -17,6 +17,7 @@ export interface SubscribeNewsletterData {
 
 export const SubscribeNewsletterErrorCode = z.enum([
   "INVALID_NEWSLETTER_INPUT",
+  "EMAIL_QUOTA_EXCEEDED",
   "EMAIL_DELIVERY_FAILED",
   "STORAGE_UNAVAILABLE",
 ]);

@@ -9,13 +9,14 @@ import {
 import {
   SendContactInquiryHandler,
   getConnectionHashFromRequest,
+  getSecondsUntilNextUtcDay,
 } from "@/lib/services";
 import {
   createApiHandler,
   openApiRef,
   zodIssueDetails,
 } from "@/lib/route-wrapper";
-import { checkSubmissionAttemptRateLimit } from "@/lib/moderation";
+import { checkDistributedRateLimit } from "@/lib/rate-limit";
 import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
@@ -25,13 +26,26 @@ export const POST = createApiHandler(
     try {
       const connectionHash = await getConnectionHashFromRequest(req);
 
-      // 1. Anonymous Connection-Hash Rate Limiting (5 attempts per 10 minutes)
-      const rateLimitCheck = checkSubmissionAttemptRateLimit(
-        connectionHash,
-        5,
-        600000
-      );
-      if (rateLimitCheck.isRateLimited) {
+      // 1. Distributed Connection-Hash Rate Limiting (5 attempts per 10 minutes)
+      const rateLimitCheck = await checkDistributedRateLimit({
+        namespace: "ratelimit:contact",
+        identifier: connectionHash,
+        maxAttempts: 5,
+        windowMs: 600_000,
+      });
+      if (rateLimitCheck.status === "unavailable") {
+        return NextResponse.json(
+          {
+            error:
+              "Rate limiting service is temporarily unavailable. Please try again later.",
+          },
+          {
+            status: 503,
+            headers: rateLimitCheck.headers,
+          }
+        );
+      }
+      if (rateLimitCheck.status === "rate_limited") {
         return NextResponse.json(
           {
             error:
@@ -39,11 +53,7 @@ export const POST = createApiHandler(
           },
           {
             status: 429,
-            headers: {
-              "Retry-After": "600",
-              "X-RateLimit-Limit": "5",
-              "X-RateLimit-Remaining": "0",
-            },
+            headers: rateLimitCheck.headers,
           }
         );
       }
@@ -68,6 +78,28 @@ export const POST = createApiHandler(
       });
 
       if (!result.success) {
+        if (result.error.code === "EMAIL_QUOTA_EXCEEDED") {
+          const details = result.error.details as
+            { retryAfterSeconds?: number } | undefined;
+          const retryAfter =
+            typeof details?.retryAfterSeconds === "number" &&
+            details.retryAfterSeconds > 0
+              ? details.retryAfterSeconds
+              : getSecondsUntilNextUtcDay();
+          return NextResponse.json(
+            {
+              error:
+                "Email delivery is temporarily at daily capacity. Please try again later.",
+            },
+            {
+              status: 503,
+              headers: {
+                "Retry-After": String(retryAfter),
+              },
+            }
+          );
+        }
+
         return NextResponse.json(
           {
             // An unknown-eligibility failure (#3806) is internal detail; the
@@ -151,6 +183,11 @@ export const POST = createApiHandler(
         },
         500: {
           description: "Unable to deliver contact inquiry",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
+        503: {
+          description:
+            "Rate limiting service unavailable or daily email quota exceeded",
           schema: openApiRef("ErrorResponse", ErrorResponseSchema),
         },
       },

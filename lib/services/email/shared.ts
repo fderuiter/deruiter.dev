@@ -3,10 +3,15 @@ import { Resend } from "resend";
 import { z } from "zod";
 import { env, getEnv } from "@/lib/env";
 import { logger } from "@/lib/logger";
+import { getScopedRedisKey } from "@/lib/redis";
+import { RedisTimeoutError, withRedisTimeout } from "@/lib/redis-timeout";
 import { type OutboundEmailStatus, type SuppressionReason } from "@/lib/db";
 import type { ServiceResult } from "../service-result";
 
 export type { OutboundEmailStatus, SuppressionReason };
+
+export const EmailPrioritySchema = z.enum(["critical", "standard"]);
+export type EmailPriority = z.infer<typeof EmailPrioritySchema>;
 
 export interface RawEmailOptions {
   to: string | string[];
@@ -18,6 +23,7 @@ export interface RawEmailOptions {
   tags?: Array<{ name: string; value: string }>;
   headers?: Record<string, string>;
   skipQueue?: boolean;
+  priority?: EmailPriority;
 }
 
 export interface EmailQueueEntryState {
@@ -72,6 +78,200 @@ export const MAX_RETRY_BATCH_SIZE = 20;
 export const EMAIL_RETRY_BATCH_SIZE = 15;
 export const EMAIL_RETRY_CONCURRENCY = 5;
 export const EMAIL_PROVIDER_TIMEOUT_MS = 8_000;
+export const EMAIL_DAILY_QUOTA_LIMIT = 100;
+export const EMAIL_QUOTA_STANDARD_SOFT_CAP = 80;
+export const EMAIL_QUOTA_CRITICAL_HARD_CAP = 95;
+export const EMAIL_QUOTA_TTL_SECONDS = 26 * 60 * 60;
+export const EMAIL_QUOTA_TIMEOUT_MS = 1500;
+export const EMAIL_PRIORITY_HEADER = "X-Email-Priority";
+export const EMAIL_QUOTA_DEFERRED_REASON =
+  "EMAIL_QUOTA_EXCEEDED: daily outbound email quota cap reached";
+export const EMAIL_QUOTA_UNAVAILABLE_REASON =
+  "EMAIL_QUOTA_UNAVAILABLE: daily email quota check failed (Redis unavailable)";
+
+export interface EmailQuotaRedisPort {
+  pipeline(): {
+    incr(key: string): unknown;
+    expire(key: string, seconds: number): unknown;
+    exec(): Promise<unknown[]>;
+  };
+  decr(key: string): Promise<number>;
+}
+
+export type DailyEmailQuotaReservation =
+  | {
+      status: "allowed";
+      count: number;
+      cap: number;
+      quotaKey: string;
+    }
+  | {
+      status: "exceeded";
+      cap: number;
+      retryAfterSeconds: number;
+      nextUtcMidnight: Date;
+      quotaKey: string;
+    }
+  | {
+      status: "unavailable";
+      cap: number;
+      retryAfterSeconds: number;
+      quotaKey: string;
+    };
+
+/**
+ * Returns the daily outbound email cap for a given priority tier.
+ */
+export function getEmailQuotaCap(priority: EmailPriority): number {
+  return priority === "critical"
+    ? EMAIL_QUOTA_CRITICAL_HARD_CAP
+    : EMAIL_QUOTA_STANDARD_SOFT_CAP;
+}
+
+/**
+ * Returns the environment-scoped Upstash Redis UTC daily quota key (`email:quota:YYYY-MM-DD`).
+ */
+export function getUtcEmailQuotaKey(now: Date = new Date()): string {
+  const utcDate = now.toISOString().slice(0, 10);
+  return getScopedRedisKey(`email:quota:${utcDate}`);
+}
+
+/**
+ * Returns the next UTC midnight boundary after `now`.
+ */
+export function getNextUtcMidnight(now: Date = new Date()): Date {
+  return new Date(
+    Date.UTC(
+      now.getUTCFullYear(),
+      now.getUTCMonth(),
+      now.getUTCDate() + 1,
+      0,
+      0,
+      0,
+      0
+    )
+  );
+}
+
+/**
+ * Returns the number of seconds remaining until the next UTC day boundary.
+ */
+export function getSecondsUntilNextUtcDay(now: Date = new Date()): number {
+  const nextUtcMidnightMs = getNextUtcMidnight(now).getTime();
+  return Math.max(1, Math.ceil((nextUtcMidnightMs - now.getTime()) / 1000));
+}
+
+/**
+ * Extracts persisted email priority metadata from queued headers, defaulting to `"standard"`.
+ */
+export function extractQueuedPriority(
+  headers?: Record<string, string>
+): EmailPriority {
+  if (!headers) return "standard";
+  const parsed = EmailPrioritySchema.safeParse(headers[EMAIL_PRIORITY_HEADER]);
+  return parsed.success ? parsed.data : "standard";
+}
+
+/**
+ * Removes internal queue metadata headers before transmitting an email to Resend.
+ */
+export function stripInternalEmailHeaders(
+  headers?: Record<string, string>
+): Record<string, string> | undefined {
+  if (!headers) return undefined;
+  if (!(EMAIL_PRIORITY_HEADER in headers)) return headers;
+  const remaining: Record<string, string> = {};
+  for (const [key, value] of Object.entries(headers)) {
+    if (key !== EMAIL_PRIORITY_HEADER) {
+      remaining[key] = value;
+    }
+  }
+  return Object.keys(remaining).length > 0 ? remaining : undefined;
+}
+
+/**
+ * Atomically reserves one outbound email slot against the daily UTC Redis quota.
+ * Rolls back via best-effort `DECR` when the priority tier's cap is exceeded so
+ * rejected `standard` sends preserve `critical` headroom.
+ */
+export async function reserveDailyEmailQuota(params: {
+  priority: EmailPriority;
+  now: Date;
+  redisClient: EmailQuotaRedisPort;
+  timeoutMs: number;
+  logContext: string;
+}): Promise<DailyEmailQuotaReservation> {
+  const { priority, now, redisClient, timeoutMs, logContext } = params;
+  const cap = getEmailQuotaCap(priority);
+  const quotaKey = getUtcEmailQuotaKey(now);
+  const nextUtcMidnight = getNextUtcMidnight(now);
+  const retryAfterSeconds = getSecondsUntilNextUtcDay(now);
+
+  let quotaCount: number | null = null;
+  try {
+    const pipeline = redisClient.pipeline();
+    pipeline.incr(quotaKey);
+    pipeline.expire(quotaKey, EMAIL_QUOTA_TTL_SECONDS);
+    const pipelineResults = await withRedisTimeout(
+      pipeline.exec(),
+      timeoutMs,
+      "Email daily quota Redis pipeline timeout"
+    );
+    const parsedCount = Number(pipelineResults?.[0]);
+    if (Number.isFinite(parsedCount)) {
+      quotaCount = parsedCount;
+    }
+  } catch (quotaErr) {
+    if (quotaErr instanceof RedisTimeoutError) {
+      logger.warn(
+        `${logContext}: Redis daily quota check timed out for ${quotaKey}:`,
+        quotaErr,
+        { skipTelemetry: true }
+      );
+    } else {
+      logger.error(
+        `${logContext}: Redis daily quota check failed for ${quotaKey}:`,
+        quotaErr
+      );
+    }
+  }
+
+  if (quotaCount === null) {
+    return {
+      status: "unavailable",
+      cap,
+      retryAfterSeconds: 60,
+      quotaKey,
+    };
+  }
+
+  if (quotaCount > cap) {
+    try {
+      await withRedisTimeout(
+        redisClient.decr(quotaKey),
+        timeoutMs,
+        "Email daily quota rollback timeout"
+      );
+    } catch {
+      // Best-effort rollback so rejected standard sends preserve critical headroom.
+    }
+
+    return {
+      status: "exceeded",
+      cap,
+      retryAfterSeconds,
+      nextUtcMidnight,
+      quotaKey,
+    };
+  }
+
+  return {
+    status: "allowed",
+    count: quotaCount,
+    cap,
+    quotaKey,
+  };
+}
 
 let resendClient: Resend | null = null;
 

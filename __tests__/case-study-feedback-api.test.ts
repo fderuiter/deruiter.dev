@@ -37,6 +37,9 @@ const storedReactions: MockReactionRow[] = [];
 
 vi.mock("@/lib/db", () => ({
   prisma: {
+    caseStudy: {
+      findUnique: vi.fn(),
+    },
     caseStudyFeedback: {
       findFirst: vi.fn(),
       findMany: vi.fn(),
@@ -56,6 +59,39 @@ describe("Case Study Feedback & Reaction API Routes", () => {
     resetSubmissionAttemptRateLimit();
     storedFeedback.length = 0;
     storedReactions.length = 0;
+
+    vi.mocked(prisma.caseStudy.findUnique).mockImplementation((async (args: {
+      where: { slug: string };
+    }) => {
+      const slug = args.where.slug;
+      if (
+        slug === "imednet-python-sdk" ||
+        slug.startsWith("test-study-") ||
+        slug.startsWith("replay-study-")
+      ) {
+        return {
+          id: `cs-${slug}`,
+          slug,
+          title: `Case Study ${slug}`,
+          subtitle: "Subtitle",
+          category: "Architecture",
+          summary: "Summary",
+          tags: "[]",
+          heroImage: null,
+          repoUrl: null,
+          liveUrl: null,
+          published: true,
+          featured: false,
+          readTime: "5 min",
+          sections: "{}",
+          commands: "{}",
+          playback: "{}",
+          createdAt: new Date("2026-01-01T00:00:00Z"),
+          updatedAt: new Date("2026-01-01T00:00:00Z"),
+        };
+      }
+      return null;
+    }) as never);
 
     vi.mocked(prisma.caseStudyFeedback.findFirst).mockImplementation(
       (async (args: {
@@ -274,6 +310,37 @@ describe("Case Study Feedback & Reaction API Routes", () => {
       expect(json.success).toBe(true);
       expect(json.feedback.caseStudySlug).toBe("imednet-python-sdk");
       expect(json.feedback.comments).toContain("Great breakdown");
+    });
+
+    it("returns 404 for unknown or unpublished caseStudySlug without writing to Postgres or dispatching email", async () => {
+      const emailSpy = vi
+        .spyOn(SendFeedbackNotificationHandler.prototype, "execute")
+        .mockResolvedValue(createSuccess({ id: "sim_1", simulated: true }));
+
+      const req = new NextRequest(
+        "http://localhost/api/case-studies/feedback",
+        {
+          method: "POST",
+          headers: {
+            "x-forwarded-for": "192.168.1.101",
+            "user-agent": "unknown-slug-agent",
+          },
+          body: JSON.stringify({
+            caseStudySlug: "non-existent-case-study-slug",
+            takeaways: ["Architecture & System Design"],
+            comments:
+              "Attempt to submit feedback against an unknown case study slug.",
+          }),
+        }
+      );
+
+      const res = await feedbackRoute.POST(req);
+      expect(res.status).toBe(404);
+      const json = await res.json();
+      expect(json.error).toContain("not found");
+      expect(prisma.caseStudyFeedback.findFirst).not.toHaveBeenCalled();
+      expect(prisma.caseStudyFeedback.create).not.toHaveBeenCalled();
+      expect(emailSpy).not.toHaveBeenCalled();
     });
 
     it("should prevent duplicate submissions from same connection hash with 429", async () => {

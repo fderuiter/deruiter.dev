@@ -59,6 +59,12 @@ export const POST = createApiHandler(
       });
 
       if (!result.success) {
+        if (result.error.code === "CASE_STUDY_NOT_FOUND") {
+          return NextResponse.json(
+            { error: result.error.message },
+            { status: 404 }
+          );
+        }
         if (result.error.code === "RATE_LIMITED") {
           return NextResponse.json(
             { error: result.error.message },
@@ -153,6 +159,10 @@ export const POST = createApiHandler(
         400: {
           description: "Invalid JSON, header, or moderated feedback payload",
           schema: openApiRef("ValidationError", ValidationErrorSchema),
+        },
+        404: {
+          description: "Published case study not found for the supplied slug",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
         },
         429: {
           description: "Too many submission attempts",

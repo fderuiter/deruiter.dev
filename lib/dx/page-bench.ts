@@ -136,6 +136,17 @@ export function formatRatingColor(
   }
 }
 
+const TRANSIENT_NAVIGATION_ERRORS = [
+  "ERR_ABORTED",
+  "ERR_CONNECTION_RESET",
+  "ERR_CONNECTION_CLOSED",
+  "ERR_EMPTY_RESPONSE",
+] as const;
+
+export function isTransientNavigationError(message: string): boolean {
+  return TRANSIENT_NAVIGATION_ERRORS.some((token) => message.includes(token));
+}
+
 /**
  * Capture raw performance metrics for a single navigation via Playwright
  */
@@ -148,10 +159,7 @@ export async function measurePageRoute(
     await page.goto(url, { waitUntil: "load", timeout: 30000 });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    if (
-      message.includes("ERR_ABORTED") ||
-      message.includes("ERR_CONNECTION_RESET")
-    ) {
+    if (isTransientNavigationError(message)) {
       await page.waitForTimeout(300);
       await page.goto(url, { waitUntil: "load", timeout: 30000 });
     } else {
@@ -268,6 +276,39 @@ export interface RunOptions {
   }) => void;
 }
 
+export function buildBenchmarkContextOptions(
+  options: Pick<RunOptions, "device" | "isMobile"> = {}
+): {
+  viewport: { width: number; height: number };
+  isMobile?: boolean;
+  hasTouch?: boolean;
+  userAgent?: string;
+  serviceWorkers: "block";
+} {
+  const baseOptions =
+    options.device ||
+    (options.isMobile
+      ? {
+          viewport: { width: 390, height: 844 },
+          isMobile: true,
+          hasTouch: true,
+          userAgent:
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+        }
+      : {
+          viewport: { width: 1280, height: 800 },
+          isMobile: false,
+          hasTouch: false,
+        });
+
+  return {
+    ...baseOptions,
+    // Prevent production Serwist (/sw.js) registration, background precaching,
+    // and clients.claim() races across reused benchmark contexts.
+    serviceWorkers: "block",
+  };
+}
+
 /**
  * Execute Page Benchmark Suite across specified routes
  */
@@ -295,21 +336,10 @@ export async function runPageBenchmarks(
       ],
     });
 
-    const contextOptions =
-      options.device ||
-      (isMobile
-        ? {
-            viewport: { width: 390, height: 844 },
-            isMobile: true,
-            hasTouch: true,
-            userAgent:
-              "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
-          }
-        : {
-            viewport: { width: 1280, height: 800 },
-            isMobile: false,
-            hasTouch: false,
-          });
+    const contextOptions = buildBenchmarkContextOptions({
+      device: options.device,
+      isMobile,
+    });
 
     let currentContext = await browser.newContext(contextOptions);
     let routeIndex = 0;

@@ -1,7 +1,12 @@
 // @vitest-environment node
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+import { fromPartial } from "@total-typescript/shoehorn";
+import type { Page } from "@playwright/test";
 import {
+  buildBenchmarkContextOptions,
   calculateSummary,
+  isTransientNavigationError,
+  measurePageRoute,
   rateTtfb,
   rateFcp,
   rateLcp,
@@ -171,6 +176,86 @@ describe("Page Benchmark Suite Utilities & Statistical Aggregator", () => {
       expect(THROTTLED_MOBILE_PROFILE.uploadThroughput).toBe(
         Math.floor((750 * 1024) / 8)
       );
+    });
+  });
+
+  describe("Browser Context Isolation & Transient Navigation Handling", () => {
+    it("blocks service workers for desktop, mobile, and custom device benchmark contexts", () => {
+      expect(buildBenchmarkContextOptions()).toMatchObject({
+        viewport: { width: 1280, height: 800 },
+        isMobile: false,
+        hasTouch: false,
+        serviceWorkers: "block",
+      });
+      expect(buildBenchmarkContextOptions({ isMobile: true })).toMatchObject({
+        viewport: { width: 390, height: 844 },
+        isMobile: true,
+        hasTouch: true,
+        serviceWorkers: "block",
+      });
+      expect(
+        buildBenchmarkContextOptions({
+          device: { viewport: { width: 768, height: 1024 }, hasTouch: true },
+        })
+      ).toEqual({
+        viewport: { width: 768, height: 1024 },
+        hasTouch: true,
+        serviceWorkers: "block",
+      });
+    });
+
+    it("classifies transient local socket resets without masking timeouts", () => {
+      expect(isTransientNavigationError("net::ERR_ABORTED")).toBe(true);
+      expect(isTransientNavigationError("net::ERR_CONNECTION_RESET")).toBe(
+        true
+      );
+      expect(isTransientNavigationError("net::ERR_CONNECTION_CLOSED")).toBe(
+        true
+      );
+      expect(isTransientNavigationError("net::ERR_EMPTY_RESPONSE")).toBe(true);
+      expect(
+        isTransientNavigationError("page.goto: Timeout 30000ms exceeded.")
+      ).toBe(false);
+    });
+
+    it("retries once on transient local socket reset and rethrows non-transient errors immediately", async () => {
+      const sampleMetrics = {
+        ttfb: 10,
+        fcp: 120,
+        lcp: 140,
+        cls: 0,
+        domContentLoaded: 100,
+        loadDuration: 150,
+        transferSizeKb: 42,
+      };
+      const goto = vi
+        .fn()
+        .mockRejectedValueOnce(new Error("page.goto: net::ERR_EMPTY_RESPONSE"))
+        .mockResolvedValueOnce(null);
+      const waitForTimeout = vi.fn().mockResolvedValue(undefined);
+      const evaluate = vi.fn().mockResolvedValue(sampleMetrics);
+      const page = fromPartial<Page>({ goto, waitForTimeout, evaluate });
+
+      const result = await measurePageRoute(page, "http://localhost:3000/");
+      expect(result).toEqual(sampleMetrics);
+      expect(goto).toHaveBeenCalledTimes(2);
+      expect(waitForTimeout).toHaveBeenCalledWith(300);
+
+      const timeoutGoto = vi
+        .fn()
+        .mockRejectedValueOnce(
+          new Error("page.goto: Timeout 30000ms exceeded.")
+        );
+      const timeoutPage = fromPartial<Page>({
+        goto: timeoutGoto,
+        waitForTimeout: vi.fn(),
+        evaluate: vi.fn(),
+      });
+
+      await expect(
+        measurePageRoute(timeoutPage, "http://localhost:3000/")
+      ).rejects.toThrow("Timeout 30000ms exceeded.");
+      expect(timeoutGoto).toHaveBeenCalledTimes(1);
     });
   });
 });

@@ -262,3 +262,10 @@ export {
   buildRecordedSuggestionKey,
   loadRecordedSdtmSuggestions,
 } from "./internal/suggestions/recorded-suggestions";
+export {
+  buildAcceptedMappingTable,
+  countSuggestionReviewStatuses,
+  createSuggestionReviewState,
+  deriveSdtmFromAcceptedMappings,
+  suggestionReviewReducer,
+} from "./internal/suggestion-review";

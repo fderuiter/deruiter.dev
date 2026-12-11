@@ -180,6 +180,7 @@
       "lib/study-data/internal/sdtm/subject-elements.ts",
       "lib/study-data/internal/sdtm/trial-design.ts",
       "lib/study-data/internal/sdtm/units.ts",
+      "lib/study-data/internal/suggestion-review.ts",
       "lib/study-data/internal/suggestions/recorded-demo-301.json",
       "lib/study-data/internal/suggestions/recorded-suggestions.ts",
       "lib/study-data/internal/synth/generate-collected-data.ts",

@@ -239,6 +239,16 @@ describe("production deploy configuration", () => {
     );
   });
 
+  // Sentry source maps took the single-process compile past its heap cap on
+  // 2026-10-28. Build workers give each compile the cap to itself, and the
+  // browser maps must never be left in /_next/static for anyone to fetch.
+  it("keeps webpack build workers on and browser source maps out of the deploy", () => {
+    const config = read("next.config.ts");
+    expect(config).toMatch(/webpackBuildWorker:\s*true/);
+    expect(config).toMatch(/deleteSourcemapsAfterUpload:\s*true/);
+    expect(config).not.toMatch(/sourcemaps:\s*\{[^}]*disable:\s*true/);
+  });
+
   // Issue #995: bundling jsdom pulled @exodus/bytes (ESM-only) through
   // html-encoding-sniffer into a require() chain and every SSR page returned
   // 500 with ERR_REQUIRE_ESM. All four packages must stay external.

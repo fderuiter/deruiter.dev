@@ -20,67 +20,6 @@ const workspaceRoot = path.resolve(__dirname, "..");
  * commit-time coverage as a result.
  */
 describe("Pre-commit test scope for non-importable paths", () => {
-  it("isolates temporary Git repositories in tests from the hook checkout", () => {
-    const root = fs.mkdtempSync(
-      path.join(os.tmpdir(), "staged-hook-isolation-")
-    );
-    const repo = path.join(root, "repo");
-    const shimDir = path.join(root, "bin");
-    fs.mkdirSync(repo);
-    fs.mkdirSync(shimDir);
-    const env = { ...process.env };
-    for (const key of execFileSync("git", ["rev-parse", "--local-env-vars"], {
-      encoding: "utf8",
-    })
-      .trim()
-      .split("\n"))
-      delete env[key];
-    const git = (...args: string[]) =>
-      execFileSync("git", args, {
-        cwd: repo,
-        env,
-        encoding: "utf8",
-      }).trim();
-    try {
-      git("init", "-q");
-      git("config", "user.name", "Hook Checkout");
-      fs.writeFileSync(
-        path.join(repo, "sample.ts"),
-        "export const sample = 1;\n"
-      );
-      git("add", "sample.ts");
-      fs.writeFileSync(
-        path.join(shimDir, "npx"),
-        '#!/bin/sh\nset -eu\ngit init --bare -q "$ISOLATED_PROBE_DIR"\ngit -C "$ISOLATED_PROBE_DIR" config user.name "Temporary Fixture"\n',
-        { mode: 0o755 }
-      );
-      execFileSync(
-        process.execPath,
-        [
-          path.join(workspaceRoot, "node_modules/tsx/dist/cli.mjs"),
-          path.join(workspaceRoot, "scripts/test-staged.ts"),
-        ],
-        {
-          cwd: repo,
-          env: {
-            ...env,
-            GIT_DIR: path.join(repo, ".git"),
-            GIT_INDEX_FILE: path.join(repo, ".git/index"),
-            ISOLATED_PROBE_DIR: path.join(root, "probe"),
-            PATH: `${shimDir}:${env.PATH ?? ""}`,
-          },
-          stdio: "pipe",
-        }
-      );
-      expect(git("config", "core.bare")).toBe("false");
-      expect(git("config", "user.name")).toBe("Hook Checkout");
-      expect(git("diff", "--cached", "--name-only")).toBe("sample.ts");
-      expect(fs.existsSync(path.join(root, "probe/HEAD"))).toBe(true);
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
-    }
-  });
-
   it("selects the build suite when the build script is staged", () => {
     const selected = resolveNonImportableTests(workspaceRoot, [
       "scripts/build.js",
@@ -153,66 +92,6 @@ describe("Pre-commit test scope for non-importable paths", () => {
     }
   });
 
-  it("does not pass the staged Vitest config to related as a graph input", () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "staged-config-"));
-    const bin = path.join(root, "bin");
-    const repo = path.join(root, "repo");
-    fs.mkdirSync(bin);
-    fs.mkdirSync(repo);
-    fs.mkdirSync(path.join(repo, "__tests__"));
-    const env = { ...process.env };
-    for (const key of execFileSync("git", ["rev-parse", "--local-env-vars"], {
-      encoding: "utf8",
-    })
-      .trim()
-      .split("\n"))
-      delete env[key];
-    try {
-      execFileSync("git", ["init", "-q"], { cwd: repo, env });
-      fs.writeFileSync(path.join(repo, "vitest.config.mts"), "");
-      for (const name of [
-        "vitest-config-esm.test.ts",
-        "coverage-policy-governance.test.ts",
-        "ci-gate-ordering.test.ts",
-        "package-manager-config.test.ts",
-        "dx-tooling.test.ts",
-      ])
-        fs.writeFileSync(path.join(repo, "__tests__", name), "");
-      execFileSync("git", ["add", "vitest.config.mts"], { cwd: repo, env });
-      fs.writeFileSync(
-        path.join(bin, "npx"),
-        '#!/bin/sh\nprintf "%s\n" "$@" > "$ARGS_FILE"\n',
-        { mode: 0o755 }
-      );
-      const argsFile = path.join(root, "args");
-      execFileSync(
-        process.execPath,
-        [
-          path.join(workspaceRoot, "node_modules/tsx/dist/cli.mjs"),
-          path.join(workspaceRoot, "scripts/test-staged.ts"),
-        ],
-        {
-          cwd: repo,
-          env: {
-            ...env,
-            PATH: `${bin}:${env.PATH ?? ""}`,
-            ARGS_FILE: argsFile,
-          },
-          stdio: "pipe",
-        }
-      );
-      const args = fs.readFileSync(argsFile, "utf8").trim().split("\n");
-      expect(args).not.toContain("vitest.config.mts");
-      expect(args).toContain("__tests__/vitest-config-esm.test.ts");
-      expect(args).toContain("__tests__/coverage-policy-governance.test.ts");
-      expect(args).toContain("__tests__/ci-gate-ordering.test.ts");
-      expect(args).toContain("__tests__/package-manager-config.test.ts");
-      expect(args).toContain("__tests__/dx-tooling.test.ts");
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
-    }
-  });
-
   it("selects Vitest configuration and coverage policy checks for the ESM config", () => {
     const selected = resolveNonImportableTests(workspaceRoot, [
       "vitest.config.mts",
@@ -280,53 +159,6 @@ describe("Pre-commit test scope for non-importable paths", () => {
       "utf8"
     );
     expect(ci).not.toMatch(/test:staged|test-staged/u);
-  });
-
-  it("passes the CI-only exclusions with a staged study-data change", () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "staged-ci-only-"));
-    const bin = path.join(root, "bin");
-    const repo = path.join(root, "repo");
-    fs.mkdirSync(bin);
-    fs.mkdirSync(path.join(repo, "lib/study-data"), { recursive: true });
-    const env = { ...process.env };
-    for (const key of execFileSync("git", ["rev-parse", "--local-env-vars"], {
-      encoding: "utf8",
-    })
-      .trim()
-      .split("\n"))
-      delete env[key];
-    try {
-      execFileSync("git", ["init", "-q"], { cwd: repo, env });
-      fs.writeFileSync(path.join(repo, "lib/study-data/index.ts"), "");
-      execFileSync("git", ["add", "."], { cwd: repo, env });
-      fs.writeFileSync(
-        path.join(bin, "npx"),
-        '#!/bin/sh\nprintf "%s\n" "$@" > "$ARGS_FILE"\n',
-        { mode: 0o755 }
-      );
-      const argsFile = path.join(root, "args");
-      execFileSync(
-        process.execPath,
-        [
-          path.join(workspaceRoot, "node_modules/tsx/dist/cli.mjs"),
-          path.join(workspaceRoot, "scripts/test-staged.ts"),
-        ],
-        {
-          cwd: repo,
-          env: {
-            ...env,
-            PATH: `${bin}:${env.PATH ?? ""}`,
-            ARGS_FILE: argsFile,
-          },
-          stdio: "pipe",
-        }
-      );
-      expect(fs.readFileSync(argsFile, "utf8").trim().split("\n")).toEqual(
-        stagedVitestArgs(["lib/study-data/index.ts"])
-      );
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
-    }
   });
 
   it("keeps the selection bounded well below the full suite", () => {

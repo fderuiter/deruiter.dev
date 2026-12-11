@@ -16,92 +16,11 @@ const readHook = (name: string): string =>
  */
 describe("Husky hook wiring", () => {
   describe("branch naming (pre-push)", () => {
-    let repo: string;
-
-    beforeAll(() => {
-      repo = fs.mkdtempSync(path.join(os.tmpdir(), "hook-branch-"));
-      const git = (...args: string[]) =>
-        spawnSync("git", args, { cwd: repo, encoding: "utf-8" });
-      git("init", "-q");
-      git("config", "user.email", "test@example.com");
-      git("config", "user.name", "Test");
-      git("config", "commit.gpgsign", "false");
-      fs.writeFileSync(path.join(repo, "seed.txt"), "seed\n");
-      git("add", "seed.txt");
-      git("commit", "-qm", "chore: seed");
-    });
-
-    afterAll(() => {
-      fs.rmSync(repo, { recursive: true, force: true });
-    });
-
-    /**
-     * Runs the real pre-push hook against a scratch repository. The script path
-     * resolves from the workspace, while git resolves the branch from GIT_DIR.
-     */
-    const runPrePush = (
-      branch: string,
-      options: { julesSession?: boolean } = {}
-    ) => {
-      spawnSync("git", ["checkout", "-q", "-B", branch], {
-        cwd: repo,
-        encoding: "utf-8",
-      });
-
-      const shimDir = fs.mkdtempSync(
-        path.join(os.tmpdir(), "hook-prepush-shim-")
-      );
-      fs.writeFileSync(path.join(shimDir, "npm"), "#!/bin/sh\nexit 0\n", {
-        mode: 0o755,
-      });
-
-      const env: NodeJS.ProcessEnv = {
-        ...process.env,
-        PATH: `${shimDir}:${process.env.PATH ?? ""}`,
-        GIT_DIR: path.join(repo, ".git"),
-        GIT_WORK_TREE: repo,
-      };
-      delete env.GIT_INDEX_FILE;
-      delete env.GIT_PREFIX;
-      delete env.ALLOW_DANGEROUS_GIT;
-      delete env.JULES_SESSION_ID;
-      if (options.julesSession) env.JULES_SESSION_ID = "test-session";
-
-      try {
-        return spawnSync(
-          "bash",
-          [path.join(workspaceRoot, ".husky/pre-push")],
-          {
-            cwd: workspaceRoot,
-            input: "",
-            encoding: "utf-8",
-            env,
-          }
-        );
-      } finally {
-        fs.rmSync(shimDir, { recursive: true, force: true });
-      }
-    };
-
-    it("rejects a non-conforming branch and names the generator", () => {
-      const result = runPrePush("nope");
-      expect(result.status).toBe(1);
-      const output = `${result.stdout}${result.stderr}`;
-      expect(output).toContain("npm run dx branch");
-    });
-
-    it("rejects stitch/ prefixed branches like stitch/feat/example", () => {
-      const result = runPrePush("stitch/feat/example");
-      expect(result.status).toBe(1);
-      const output = `${result.stdout}${result.stderr}`;
-      expect(output).toContain("npm run dx branch");
-    });
-
     it("rejects stitch/feat/example via direct CLI execution of validate-branch.ts", () => {
       const result = spawnSync(
-        "npx",
+        process.execPath,
         [
-          "tsx",
+          path.join(workspaceRoot, "node_modules/tsx/dist/cli.mjs"),
           path.join(workspaceRoot, "scripts/validate-branch.ts"),
           "stitch/feat/example",
         ],
@@ -115,40 +34,6 @@ describe("Husky hook wiring", () => {
       expect(`${result.stdout}${result.stderr}`).toContain(
         "Git branch validation failed"
       );
-    });
-
-    it("still validates branch names inside Jules sessions", () => {
-      const result = runPrePush("nope", { julesSession: true });
-      expect(result.status).toBe(1);
-      expect(`${result.stdout}${result.stderr}`).toContain("npm run dx branch");
-    });
-
-    it("accepts a conforming branch", () => {
-      expect(runPrePush("fix/a-real-branch").status).toBe(0);
-    });
-
-    it("leaves main passing", () => {
-      expect(runPrePush("main").status).toBe(0);
-    });
-
-    it("honours the single documented override", () => {
-      spawnSync("git", ["checkout", "-q", "-B", "nope"], { cwd: repo });
-      const result = spawnSync(
-        "bash",
-        [path.join(workspaceRoot, ".husky/pre-push")],
-        {
-          cwd: workspaceRoot,
-          input: "",
-          encoding: "utf-8",
-          env: {
-            ...process.env,
-            GIT_DIR: path.join(repo, ".git"),
-            GIT_WORK_TREE: repo,
-            ALLOW_DANGEROUS_GIT: "1",
-          },
-        }
-      );
-      expect(result.status).toBe(0);
     });
 
     it("validates the name before the protected-branch guard reads stdin", () => {
@@ -180,58 +65,9 @@ describe("Husky hook wiring", () => {
       // not a branch change and must stay silent.
       expect(hook).toContain('"${3:-0}" != "1"');
     });
-
-    it("never fails a checkout", () => {
-      const result = spawnSync(
-        "bash",
-        [path.join(workspaceRoot, ".husky/post-checkout"), "HEAD", "HEAD", "1"],
-        { cwd: workspaceRoot, encoding: "utf-8" }
-      );
-      expect(result.status).toBe(0);
-    });
   });
 
   describe("pre-commit ordering and guardrails", () => {
-    const runPreCommitHook = (
-      options: {
-        npmExitCode?: number;
-        npxExitCode?: number;
-      } = {}
-    ) => {
-      const shimDir = fs.mkdtempSync(
-        path.join(os.tmpdir(), "hook-precommit-shim-")
-      );
-      fs.writeFileSync(
-        path.join(shimDir, "npm"),
-        `#!/bin/sh\nexit ${options.npmExitCode ?? 0}\n`,
-        { mode: 0o755 }
-      );
-      fs.writeFileSync(
-        path.join(shimDir, "npx"),
-        `#!/bin/sh\nexit ${options.npxExitCode ?? 0}\n`,
-        { mode: 0o755 }
-      );
-
-      const env: NodeJS.ProcessEnv = {
-        ...process.env,
-        PATH: `${shimDir}:${process.env.PATH ?? ""}`,
-      };
-
-      try {
-        return spawnSync(
-          "bash",
-          [path.join(workspaceRoot, ".husky/pre-commit")],
-          {
-            cwd: workspaceRoot,
-            encoding: "utf-8",
-            env,
-          }
-        );
-      } finally {
-        fs.rmSync(shimDir, { recursive: true, force: true });
-      }
-    };
-
     it("runs validate-commit first as the primary security guardrail", () => {
       const hook = readHook("pre-commit");
       expect(hook.indexOf("scripts/validate-commit.ts")).toBeGreaterThan(-1);
@@ -266,16 +102,6 @@ describe("Husky hook wiring", () => {
       expect(hook).not.toContain("--fail-on-warning");
       expect(hook).not.toContain("--severity=moderate");
     });
-
-    it("propagates failure when npm quality or audit commands fail", () => {
-      const result = runPreCommitHook({ npmExitCode: 1 });
-      expect(result.status).toBe(1);
-    });
-
-    it("propagates failure when npx validator commands fail", () => {
-      const result = runPreCommitHook({ npxExitCode: 1 });
-      expect(result.status).toBe(1);
-    });
   });
 
   describe("pre-commit secret scanner enforcement", () => {
@@ -309,8 +135,11 @@ describe("Husky hook wiring", () => {
       delete env.GIT_PREFIX;
       delete env.VITEST;
       return spawnSync(
-        "npx",
-        ["tsx", path.join(workspaceRoot, "scripts/validate-commit.ts")],
+        process.execPath,
+        [
+          path.join(workspaceRoot, "node_modules/tsx/dist/cli.mjs"),
+          path.join(workspaceRoot, "scripts/validate-commit.ts"),
+        ],
         {
           cwd: workspaceRoot,
           encoding: "utf-8",

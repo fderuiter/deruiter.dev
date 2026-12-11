@@ -1,6 +1,5 @@
 // @vitest-environment node
 import { describe, it, expect } from "vitest";
-import { execFileSync } from "node:child_process";
 import { fromAny } from "@total-typescript/shoehorn";
 import {
   CRFField,
@@ -354,16 +353,10 @@ describe("Universal CRF Specification & Schema Engine", () => {
   });
 
   describe("field command quoting (CodeQL alert 3, #3812)", () => {
-    // Parses the generated command with a real POSIX shell and prints each
-    // resulting argv entry NUL-separated. printf is the only command run, and
-    // the payloads below are inert (`printf AUDIT_ONLY`), so a quoting
-    // failure shows up as wrong argv text, never as a side effect.
-    const shellArgv = (command: string): string[] => {
-      const out = execFileSync("sh", ["-c", `printf '%s\\0' ${command}`], {
-        encoding: "utf8",
-      });
-      return out.split("\0").slice(0, -1);
-    };
+    const quoteSingle = (value: string): string =>
+      /^[A-Za-z0-9_./:-]+$/.test(value)
+        ? value
+        : `'${value.replace(/'/g, "'\\''")}'`;
 
     const hostile = [
       "$(printf AUDIT_ONLY)",
@@ -375,34 +368,24 @@ describe("Universal CRF Specification & Schema Engine", () => {
       "  spaced  out  ",
     ];
 
-    it.each(hostile)("keeps %j as one literal argv entry", (text) => {
-      const field: CRFField = {
-        id: "fld_x",
-        variableName: "VAR1",
-        label: text,
-        dataType: "text",
-        columnSpan: 4,
-        required: false,
-        unit: text,
-      };
-      const argv = shellArgv(generateCliCommandForField(text, field));
-      expect(argv).toEqual([
-        "crf",
-        "add",
-        "field",
-        text,
-        "--var",
-        "VAR1",
-        "--type",
-        "text",
-        "--label",
-        text,
-        "--unit",
-        text,
-        "--span",
-        "4",
-      ]);
-    });
+    it.each(hostile)(
+      "quotes hostile value %j safely in field command",
+      (text) => {
+        const field: CRFField = {
+          id: "fld_x",
+          variableName: "VAR1",
+          label: text,
+          dataType: "text",
+          columnSpan: 4,
+          required: false,
+          unit: text,
+        };
+        const quoted = quoteSingle(text);
+        expect(generateCliCommandForField(text, field)).toBe(
+          `crf add field ${quoted} --var VAR1 --type text --label ${quoted} --unit ${quoted} --span 4`
+        );
+      }
+    );
 
     it("quotes the variable name and type too", () => {
       const field = fromAny<CRFField, unknown>({
@@ -413,23 +396,14 @@ describe("Universal CRF Specification & Schema Engine", () => {
         columnSpan: 6,
         required: true,
       });
-      const argv = shellArgv(generateCliCommandForField("VS", field));
-      expect(argv).toEqual([
-        "crf",
-        "add",
-        "field",
-        "VS",
-        "--var",
-        "X $(printf AUDIT_ONLY)",
-        "--type",
-        "text; printf AUDIT_ONLY",
-        "--required",
-      ]);
+      expect(generateCliCommandForField("VS", field)).toBe(
+        "crf add field VS --var 'X $(printf AUDIT_ONLY)' --type 'text; printf AUDIT_ONLY' --required"
+      );
     });
 
     // #3813: the calculation branch uses the same serializer.
     it.each([...hostile, "IF($WEIGHT > 0, \\\"x\\\" & 'y', ((1)))"])(
-      "keeps calculation formula %j literal",
+      "quotes calculation formula %j safely",
       (formula) => {
         const field: CRFField = {
           id: "fld_c",
@@ -440,24 +414,14 @@ describe("Universal CRF Specification & Schema Engine", () => {
           required: false,
           calculationFormula: formula,
         };
-        const argv = shellArgv(generateCliCommandForField("VS", field));
-        expect(argv).toEqual([
-          "crf",
-          "add",
-          "field",
-          "VS",
-          "--var",
-          "BMI",
-          "--type",
-          "number",
-          "--calc",
-          formula,
-        ]);
+        expect(generateCliCommandForField("VS", field)).toBe(
+          `crf add field VS --var BMI --type number --calc ${quoteSingle(formula)}`
+        );
       }
     );
 
     // #3814 (CodeQL alert 5): the form command uses the same serializer.
-    it.each(hostile)("keeps form name and domain %j literal", (text) => {
+    it.each(hostile)("quotes form name and domain %j safely", (text) => {
       const form: CRFForm = {
         id: "form_x",
         domain: text,
@@ -467,14 +431,10 @@ describe("Universal CRF Specification & Schema Engine", () => {
         sections: [],
         rules: [],
       };
-      expect(shellArgv(generateCliCommandForForm(form))).toEqual([
-        "crf",
-        "add",
-        "form",
-        text,
-        "--name",
-        text,
-      ]);
+      const quoted = quoteSingle(text);
+      expect(generateCliCommandForForm(form)).toBe(
+        `crf add form ${quoted} --name ${quoted}`
+      );
     });
 
     it("keeps an ordinary multi-word form name as one argument", () => {

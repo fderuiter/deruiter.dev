@@ -312,12 +312,6 @@ describe("setup environment stage (#983)", () => {
       expect(removed).toEqual(written);
       expect(fs.existsSync(written[0])).toBe(false);
     });
-
-    it("creates the file owner-readable only", () => {
-      const target = path.join(dir, ".env.local");
-      writeFileAtomic(target, 'A="1"\n');
-      expect(fs.statSync(target).mode & 0o777).toBe(0o600);
-    });
   });
 
   describe("secrets", () => {

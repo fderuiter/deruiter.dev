@@ -357,21 +357,24 @@ describe("ci-input-parity DX Doctor check and auto-remediation", () => {
       dstScript
     );
 
-    const needs = Object.fromEntries(
-      [
-        "changes",
-        "static-gate",
-        "security-gate",
-        "unit-gate",
-        "unit-coverage",
-        "mutation-gate",
-        "build",
-        "heavy-gate",
-        "bench-gate",
-        "heavy-gate-report",
-        "device-gate",
-      ].map((job) => [job, { result: "success", outputs: {} }])
-    );
+    const needs = {
+      ...Object.fromEntries(
+        [
+          "changes",
+          "static-gate",
+          "security-gate",
+          "unit-gate",
+          "unit-coverage",
+          "mutation-gate",
+          "build",
+          "heavy-gate",
+          "bench-gate",
+          "heavy-gate-report",
+          "device-gate",
+        ].map((job) => [job, { result: "success", outputs: {} }])
+      ),
+      "docs-gate": { result: "skipped", outputs: {} },
+    };
 
     const output = execFileSync(process.execPath, [dstScript, "--merge-gate"], {
       cwd: sparseDir,

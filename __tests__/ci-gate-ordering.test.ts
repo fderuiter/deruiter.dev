@@ -314,6 +314,7 @@ describe("CI Gate Ordering", () => {
   describe("Merge Gate Dependency Ordering", () => {
     const GATES = [
       "changes",
+      "docs-gate",
       "static-gate",
       "unit-gate",
       "unit-coverage",
@@ -382,12 +383,6 @@ describe("CI Gate Ordering", () => {
     it("never downloads browsers or runs apt itself", () => {
       expect(block).not.toMatch(/playwright install/);
       expect(block).not.toMatch(/ms-playwright/);
-    });
-
-    // The Playwright image has no unzip, and the extract-zip remediation
-    // test runs the real binary, so the runner's copy is mounted in.
-    it("mounts the runner's unzip for the extract-zip remediation test", () => {
-      expect(block).toContain("- /usr/bin/unzip:/usr/local/bin/unzip:ro");
     });
   });
 

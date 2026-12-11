@@ -83,8 +83,13 @@ on:
 # #1389: `cancel-closed-pr-ci.yml` joins this group when a PR closes, so a
 # closed or merged PR's runs are cancelled too. Keep the two group strings
 # (and this workflow's name) in sync.
+# Non-promoting `labeled` events (any label other than `ci:full`, or `ci:full`
+# on a non-bot PR) are isolated into a run-scoped concurrency group so applying
+# a triage label never cancels an in-flight PR run, while every active PR run
+# stays in `ci-CI Pipeline-<pr_number>` so `cancel-closed-pr-ci.yml` still
+# cancels it when the PR closes.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ (github.event_name == 'pull_request' && github.event.action == 'labeled' && !(github.event.label.name == 'ci:full' && (startsWith(github.head_ref, 'stitch/') || startsWith(github.head_ref, 'jules/')))) && format('ci-ignored-label-{0}', github.run_id) || format('ci-{0}-{1}', github.workflow, github.event.pull_request.number || github.ref) }}
   cancel-in-progress: true
 
 permissions: {}
@@ -95,6 +100,7 @@ jobs:
   # failure here makes Merge Gate require every gate.
   changes:
     name: Change Detection & Run Policy
+    if: github.event_name != 'pull_request' || github.event.action != 'labeled' || (github.event.label.name == 'ci:full' && (startsWith(github.head_ref, 'stitch/') || startsWith(github.head_ref, 'jules/')))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # #3185: pull-requests read lets the policy read the live draft flag.
@@ -106,6 +112,9 @@ jobs:
       bot_pr: ${{ steps.policy.outputs.bot_pr }}
       promoted: ${{ steps.policy.outputs.promoted }}
       draft: ${{ steps.policy.outputs.draft }}
+      run_docs: ${{ steps.policy.outputs.run_docs }}
+      run_static: ${{ steps.policy.outputs.run_static }}
+      run_security: ${{ steps.policy.outputs.run_security }}
       run_unit: ${{ steps.policy.outputs.run_unit }}
       run_browser: ${{ steps.policy.outputs.run_browser }}
       run_security_audit: ${{ steps.policy.outputs.run_security_audit }}
@@ -138,10 +147,42 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
 
+  # Docs-only fast path: runs on ubuntu-slim without Postgres or a full build
+  # when `changes` classifies a pull request as non-code (`app_changed == false`).
+  docs-gate:
+    name: Docs Gate (Drift, Markdown, README)
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.run_docs == 'true'
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node Workspace
+        uses: ./.github/actions/setup-node-workspace
+
+      - name: Check Documentation Drift
+        run: npm run check-docs-drift
+
+      - name: Lint Documentation
+        run: npm run lint:docs
+
+      - name: Lint README
+        run: npm run lint:readme
+
   # #1768: the static slice of the old Fast Gate. It never needs a built app
-  # or a browser and runs on every trigger.
+  # or a browser and runs on every code PR and non-PR trigger (pure docs PRs
+  # take the `docs-gate` fast path instead).
   static-gate:
     name: Static Gate (Drift, Docs, Typecheck, Lint, Invariants)
+    needs: changes
+    if: needs.changes.outputs.run_static == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -277,13 +318,6 @@ jobs:
     container:
       image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
       options: --user 1001 --ipc=host
-      # The image ships no unzip, which
-      # `__tests__/extract-zip-remediation.test.ts` runs against a symlink
-      # archive. The hosted runner's Info-ZIP is mounted rather than
-      # installed with apt; both are Ubuntu noble, so the binary and its one
-      # library (libbz2, a dpkg dependency) match.
-      volumes:
-        - /usr/bin/unzip:/usr/local/bin/unzip:ro
     strategy:
       fail-fast: false
       matrix:
@@ -459,6 +493,7 @@ jobs:
   security-gate:
     name: Security Gate (Vulnerability Audit)
     needs: [changes]
+    if: needs.changes.outputs.run_security == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -914,6 +949,7 @@ jobs:
     needs:
       [
         changes,
+        docs-gate,
         static-gate,
         unit-gate,
         unit-coverage,
@@ -925,7 +961,7 @@ jobs:
         heavy-gate-report,
         device-gate,
       ]
-    if: always()
+    if: always() && (github.event_name != 'pull_request' || github.event.action != 'labeled' || (github.event.label.name == 'ci:full' && (startsWith(github.head_ref, 'stitch/') || startsWith(github.head_ref, 'jules/'))))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -1033,6 +1069,9 @@ jobs:
         run: npm run build
         env:
           DATABASE_URL: "postgresql://dummy:dummy@127.0.0.1:59999/dummy"
+          # Align with scripts/vercel-shaped-build.sh (VERCEL=1, VERCEL_ENV unset)
+          # so main warms the exact .next/cache that PR builds restore.
+          VERCEL: "1"
 
       - name: Save Next.js Cache
         if: steps.nextjs-cache.outputs.cache-hit != 'true'

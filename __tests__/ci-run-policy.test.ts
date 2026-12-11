@@ -131,9 +131,12 @@ describe("CI run policy (#1773)", () => {
         ...overrides,
       });
 
-    it("runs every gate for a ready code PR", () => {
+    it("runs every code gate and skips docs-gate for a ready code PR", () => {
       expect(pr()).toMatchObject({
         appChanged: true,
+        runDocs: false,
+        runStatic: true,
+        runSecurity: true,
         runUnit: true,
         runBrowser: true,
         botPr: false,
@@ -141,10 +144,17 @@ describe("CI run policy (#1773)", () => {
       });
     });
 
-    it("skips only the browser gates for a docs-only PR", () => {
+    it("runs only docs-gate for a docs-only PR, skipping static, security, unit, and browser gates", () => {
       expect(
         pr({ changedFiles: ["README.md", "docs/how-to/x.md"] })
-      ).toMatchObject({ appChanged: false, runUnit: true, runBrowser: false });
+      ).toMatchObject({
+        appChanged: false,
+        runDocs: true,
+        runStatic: false,
+        runSecurity: false,
+        runUnit: false,
+        runBrowser: false,
+      });
     });
 
     it("runs the browser gates when one changed file is code", () => {
@@ -168,16 +178,34 @@ describe("CI run policy (#1773)", () => {
     it("runs quick checks only on a draft (#2541)", () => {
       expect(pr({ draft: true })).toMatchObject({
         draft: true,
+        runDocs: false,
+        runStatic: true,
+        runSecurity: true,
         runUnit: false,
         runBrowser: false,
       });
       expect(pr({ draft: true }).reason).toContain("draft PR");
     });
 
-    it("runs quick checks only for an unpromoted bot PR", () => {
+    it("runs lightweight static-gate only for an unpromoted bot code PR (skipping security-gate)", () => {
       expect(pr({ headRef: "stitch/feat/x" })).toMatchObject({
         botPr: true,
         promoted: false,
+        runDocs: false,
+        runStatic: true,
+        runSecurity: false,
+        runUnit: false,
+        runBrowser: false,
+      });
+      expect(
+        pr({ headRef: "jules/docs-update", changedFiles: ["README.md"] })
+      ).toMatchObject({
+        appChanged: false,
+        botPr: true,
+        promoted: false,
+        runDocs: true,
+        runStatic: false,
+        runSecurity: false,
         runUnit: false,
         runBrowser: false,
       });
@@ -189,6 +217,9 @@ describe("CI run policy (#1773)", () => {
       ).toMatchObject({
         botPr: true,
         promoted: true,
+        runDocs: false,
+        runStatic: true,
+        runSecurity: true,
         runUnit: true,
         runBrowser: true,
       });
@@ -554,8 +585,9 @@ describe("CI run policy (#1773)", () => {
         "utf-8"
       );
       const start = ci.indexOf("\n  changes:\n");
-      const end = ci.indexOf("\n  static-gate:\n");
+      const end = ci.indexOf("\n  docs-gate:\n");
       expect(start).toBeGreaterThan(-1);
+      expect(end).toBeGreaterThan(start);
       const job = ci.slice(start, end);
       expect(job).toMatch(
         /^ {4}permissions:\n {6}contents: read\n {6}pull-requests: read$/m
@@ -566,17 +598,21 @@ describe("CI run policy (#1773)", () => {
       expect(job).toContain("GITHUB_TOKEN: ${{ github.token }}");
     });
 
-    it("keeps one concurrency group per PR, so the newest run still supersedes", () => {
+    it("keeps one concurrency group per active PR and isolates ignored labeled runs", () => {
       // Splitting the group by event action would leave the stale push run
       // alive beside the ready run, and would stop cancel-closed-pr-ci.yml,
       // which joins this exact group, from cancelling a closed PR's runs.
+      // Only non-promoting `labeled` events are isolated so triage labels
+      // never cancel an in-flight PR run.
       const ci = fs.readFileSync(
         path.resolve(process.cwd(), ".github/workflows/ci.yml"),
         "utf-8"
       );
       expect(ci).toContain(
-        "  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: true"
+        "format('ci-{0}-{1}', github.workflow, github.event.pull_request.number || github.ref)"
       );
+      expect(ci).toContain("format('ci-ignored-label-{0}', github.run_id)");
+      expect(ci).toMatch(/^\s+cancel-in-progress: true$/m);
     });
   });
 
@@ -668,6 +704,7 @@ describe("CI run policy (#1773)", () => {
  */
 describe("Merge Gate verdict from the run-scope table (#3601)", () => {
   const ALWAYS = ["changes", "static-gate", "security-gate"];
+  const DOCS = ["docs-gate"];
   const UNIT = ["unit-gate", "unit-coverage", "mutation-gate"];
   const BROWSER = [
     "build",
@@ -676,7 +713,8 @@ describe("Merge Gate verdict from the run-scope table (#3601)", () => {
     "heavy-gate-report",
     "device-gate",
   ];
-  const ALL = [...ALWAYS, ...UNIT, ...BROWSER];
+  const CODE_ONLY = ["static-gate", "security-gate", ...UNIT, ...BROWSER];
+  const ALL = ["changes", ...DOCS, ...CODE_ONLY];
 
   const needsFor = (
     results: Record<string, string>,
@@ -701,16 +739,16 @@ describe("Merge Gate verdict from the run-scope table (#3601)", () => {
   const skipped = (jobs: string[]) =>
     Object.fromEntries(jobs.map((job) => [job, "skipped"]));
 
-  it("covers exactly the eleven gate jobs, once each", () => {
+  it("covers exactly the twelve gate jobs, once each", () => {
     const jobs = MERGE_GATE_JOBS.map((row) => row.job);
     expect(new Set(jobs).size).toBe(jobs.length);
     expect([...jobs].sort()).toEqual([...ALL].sort());
   });
 
-  it("passes a ready code PR whose every gate succeeded", () => {
+  it("passes a ready code PR whose code gates succeeded and docs-gate was skipped", () => {
     const verdict = evaluateMergeGate({
       eventName: "pull_request",
-      needs: needsFor({}, CODE_PR),
+      needs: needsFor(skipped(DOCS), CODE_PR),
     });
     expect(verdict.passed).toBe(true);
     expect(verdict.lines.some((line) => line.startsWith("::error::"))).toBe(
@@ -719,13 +757,13 @@ describe("Merge Gate verdict from the run-scope table (#3601)", () => {
   });
 
   it.each(
-    ALL.flatMap((job) =>
+    ["changes", ...CODE_ONLY].flatMap((job) =>
       ["failure", "cancelled", "skipped"].map((r) => [job, r])
     )
   )("fails a code PR when %s reports %s", (job, result) => {
     const verdict = evaluateMergeGate({
       eventName: "pull_request",
-      needs: needsFor({ [job]: result }, CODE_PR),
+      needs: needsFor({ ...skipped(DOCS), [job]: result }, CODE_PR),
     });
     expect(verdict.passed).toBe(false);
     expect(verdict.lines).toContain(
@@ -734,7 +772,7 @@ describe("Merge Gate verdict from the run-scope table (#3601)", () => {
   });
 
   it("fails closed when a gate is missing from needs", () => {
-    const needs = needsFor({}, CODE_PR);
+    const needs = needsFor(skipped(DOCS), CODE_PR);
     delete (needs as Record<string, unknown>)["device-gate"];
     const verdict = evaluateMergeGate({ eventName: "pull_request", needs });
     expect(verdict.passed).toBe(false);
@@ -743,26 +781,26 @@ describe("Merge Gate verdict from the run-scope table (#3601)", () => {
     );
   });
 
-  it("accepts skipped browser gates on a docs-only PR, and nothing else", () => {
+  it("accepts skipped code gates on a docs-only PR when docs-gate succeeded, and requires docs-gate", () => {
     expect(
       evaluateMergeGate({
         eventName: "pull_request",
-        needs: needsFor(skipped(BROWSER), DOCS_PR),
+        needs: needsFor(skipped(CODE_ONLY), DOCS_PR),
       }).passed
     ).toBe(true);
     expect(
       evaluateMergeGate({
         eventName: "pull_request",
-        needs: needsFor({ ...skipped(BROWSER), build: "failure" }, DOCS_PR),
+        needs: needsFor(
+          { ...skipped(CODE_ONLY), "docs-gate": "skipped" },
+          DOCS_PR
+        ),
       }).passed
     ).toBe(false);
     expect(
       evaluateMergeGate({
         eventName: "pull_request",
-        needs: needsFor(
-          { ...skipped(BROWSER), "unit-gate": "skipped" },
-          DOCS_PR
-        ),
+        needs: needsFor({ ...skipped(CODE_ONLY), build: "failure" }, DOCS_PR),
       }).passed
     ).toBe(false);
   });
@@ -771,7 +809,7 @@ describe("Merge Gate verdict from the run-scope table (#3601)", () => {
     expect(
       evaluateMergeGate({
         eventName: "pull_request",
-        needs: needsFor({ ...skipped(BROWSER), changes: "failure" }, DOCS_PR),
+        needs: needsFor({ ...skipped(CODE_ONLY), changes: "failure" }, DOCS_PR),
       }).passed
     ).toBe(false);
   });
@@ -799,23 +837,33 @@ describe("Merge Gate verdict from the run-scope table (#3601)", () => {
     expect(
       evaluateMergeGate({
         eventName: "pull_request",
-        needs: needsFor({}, { ...CODE_PR, bot_pr: "true", promoted: "true" }),
+        needs: needsFor(skipped(DOCS), {
+          ...CODE_PR,
+          bot_pr: "true",
+          promoted: "true",
+        }),
       }).passed
     ).toBe(true);
   });
 
-  it("on push requires the static, security and unit gates and ignores the browser gates", () => {
+  it("on push requires the static, security and unit gates and ignores docs-gate and the browser gates", () => {
     expect(
       evaluateMergeGate({
         eventName: "push",
-        needs: needsFor({ ...skipped(BROWSER), build: "failure" }),
+        needs: needsFor({
+          ...skipped([...DOCS, ...BROWSER]),
+          build: "failure",
+        }),
       }).passed
     ).toBe(true);
     for (const job of [...ALWAYS, ...UNIT]) {
       expect(
         evaluateMergeGate({
           eventName: "push",
-          needs: needsFor({ ...skipped(BROWSER), [job]: "skipped" }),
+          needs: needsFor({
+            ...skipped([...DOCS, ...BROWSER]),
+            [job]: "skipped",
+          }),
         }).passed,
         job
       ).toBe(false);

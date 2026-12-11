@@ -213,7 +213,7 @@ describe("markdown link integrity checking (ADR 0023)", () => {
     );
   });
 
-  it("scans .agents/skills and symlinked .claude/skills directories by default while skipping worktrees", () => {
+  it("scans .agents/skills directories by default while skipping worktrees", () => {
     const root = createFullWorkspaceFixture();
     const canonicalSkillDir = path.join(
       root,
@@ -222,11 +222,9 @@ describe("markdown link integrity checking (ADR 0023)", () => {
       "demo-skill"
     );
     const referencesDir = path.join(canonicalSkillDir, "references");
-    const claudeSkillsDir = path.join(root, ".claude", "skills");
     const worktreeDir = path.join(root, ".agents", "worktrees", "wt-1");
 
     fs.mkdirSync(referencesDir, { recursive: true });
-    fs.mkdirSync(claudeSkillsDir, { recursive: true });
     fs.mkdirSync(worktreeDir, { recursive: true });
 
     fs.writeFileSync(
@@ -245,26 +243,14 @@ describe("markdown link integrity checking (ADR 0023)", () => {
       "utf8"
     );
 
-    fs.symlinkSync(
-      "../../.agents/skills/demo-skill",
-      path.join(claudeSkillsDir, "demo-skill"),
-      "dir"
-    );
-
-    const files = listMarkdownFiles([".agents", ".claude/skills"], root);
+    const files = listMarkdownFiles([".agents"], root);
     expect(files).toContain(path.join(canonicalSkillDir, "SKILL.md"));
-    expect(files).toContain(
-      path.join(claudeSkillsDir, "demo-skill", "SKILL.md")
-    );
     expect(files).not.toContain(path.join(worktreeDir, "STALE.md"));
 
     const result = checkMarkdownLinkIntegrity(root);
     expect(result.status).toBe("fail");
     expect(result.details).toContain(
       ".agents/skills/demo-skill/SKILL.md: broken link to 'missing.md'"
-    );
-    expect(result.details).toContain(
-      ".claude/skills/demo-skill/SKILL.md: broken link to 'missing.md'"
     );
   });
 

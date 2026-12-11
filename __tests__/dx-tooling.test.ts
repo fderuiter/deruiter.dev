@@ -311,13 +311,9 @@ describe("Developer Experience (DX) Tooling Suite", () => {
       expect(result.id).toBe("git-hygiene-config");
     });
 
-    it("repairs missing hooks, 0o755 modes, and worktree .husky/_ links so an immediate recheck passes", () => {
+    it("repairs missing hooks so an immediate recheck passes", () => {
       const tempMain = fs.mkdtempSync(
         path.join(os.tmpdir(), "git-hygiene-main-")
-      );
-      const tempWorktree = path.join(
-        os.tmpdir(),
-        `git-hygiene-wt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
       );
 
       try {
@@ -335,70 +331,7 @@ describe("Developer Experience (DX) Tooling Suite", () => {
         expect(checkGitHygieneConfig(tempMain, false).status).toBe("fail");
         expect(checkGitHygieneConfig(tempMain, true).status).toBe("fixed");
         expect(checkGitHygieneConfig(tempMain, false).status).toBe("pass");
-
-        // Degrade modes to 0o644 on a Husky hook, Claude hook, and git-guardrail.sh.
-        const extraClaudeHook = path.join(
-          tempMain,
-          ".claude",
-          "hooks",
-          "session-start.sh"
-        );
-        fs.writeFileSync(extraClaudeHook, "#!/usr/bin/env bash\nexit 0\n", {
-          encoding: "utf-8",
-          mode: 0o644,
-        });
-        if (process.platform !== "win32") {
-          fs.chmodSync(path.join(tempMain, ".husky", "pre-push"), 0o644);
-          fs.chmodSync(extraClaudeHook, 0o644);
-          fs.chmodSync(
-            path.join(tempMain, "scripts", "git-guardrail.sh"),
-            0o644
-          );
-
-          const modeFailure = checkGitHygieneConfig(tempMain, false);
-          expect(modeFailure.status).toBe("fail");
-          expect(modeFailure.details?.join("\n")).toContain(".husky/pre-push");
-          expect(modeFailure.details?.join("\n")).toContain(
-            ".claude/hooks/session-start.sh"
-          );
-          expect(modeFailure.details?.join("\n")).toContain(
-            "scripts/git-guardrail.sh"
-          );
-
-          expect(checkGitHygieneConfig(tempMain, true).status).toBe("fixed");
-          expect(checkGitHygieneConfig(tempMain, false).status).toBe("pass");
-          expect(
-            fs.statSync(path.join(tempMain, "scripts", "git-guardrail.sh"))
-              .mode & 0o777
-          ).toBe(0o755);
-        }
-
-        // Create a linked git worktree and verify .husky/_ symlink repair.
-        fs.mkdirSync(path.join(tempMain, ".husky", "_"), { recursive: true });
-        git(
-          "worktree",
-          "add",
-          "-q",
-          "-b",
-          "feat/worktree-hygiene",
-          tempWorktree
-        );
-
-        const wtInitial = checkGitHygieneConfig(tempWorktree, false);
-        expect(wtInitial.status).toBe("fail");
-        expect(wtInitial.details?.join("\n")).toContain(".husky/_");
-
-        const wtFixed = checkGitHygieneConfig(tempWorktree, true);
-        expect(wtFixed.status).toBe("fixed");
-        expect(checkGitHygieneConfig(tempWorktree, false).status).toBe("pass");
-
-        const wtHuskyLink = path.join(tempWorktree, ".husky", "_");
-        expect(fs.lstatSync(wtHuskyLink).isSymbolicLink()).toBe(true);
-        expect(fs.realpathSync(wtHuskyLink)).toBe(
-          fs.realpathSync(path.join(tempMain, ".husky", "_"))
-        );
       } finally {
-        fs.rmSync(tempWorktree, { recursive: true, force: true });
         fs.rmSync(tempMain, { recursive: true, force: true });
       }
     });

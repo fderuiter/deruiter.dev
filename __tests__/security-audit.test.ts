@@ -668,7 +668,7 @@ describe("Security Audit Script", () => {
       );
       expect(exitSpy).toHaveBeenCalledWith(0);
       expect(vi.mocked(spawnSync)).toHaveBeenCalledWith(
-        process.platform === "win32" ? "npm.cmd" : "npm",
+        expect.stringMatching(/^npm(\.cmd)?$/),
         ["audit", "--package-lock-only", "--json"],
         expect.objectContaining({ shell: false })
       );

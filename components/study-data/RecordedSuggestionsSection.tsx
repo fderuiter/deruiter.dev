@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useMemo, useReducer, useState, useSyncExternalStore } from "react";
 import { useStudyRepository } from "@/components/clinical/useStudyRepository";
 import {
   DEMO_STUDY_ID,
@@ -8,11 +8,39 @@ import {
   subscribeSelectedStudy,
   type ClinicalStudyId,
 } from "@/lib/clinical-study-context";
-import { loadRecordedSdtmSuggestions } from "@/lib/study-data";
-import { EYEBROW, FOCUS, HEADING, PANEL, TABLE_SCROLL } from "./ui";
+import {
+  DEFAULT_SEED,
+  DEMO_301_STUDY,
+  buildAcceptedMappingTable,
+  countSuggestionReviewStatuses,
+  createSuggestionReviewState,
+  deriveSdtmFromAcceptedMappings,
+  loadRecordedSdtmSuggestions,
+  runPipeline,
+  suggestionReviewReducer,
+  type RecordedSdtmSuggestionSet,
+  type SuggestionReviewStatus,
+} from "@/lib/study-data";
 import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
+import { SuggestionReviewQueue } from "./SuggestionReviewQueue";
+import { EYEBROW, FOCUS, HEADING, PANEL, SELECTED, TABLE_SCROLL } from "./ui";
 
 const getServerSnapshot = (): ClinicalStudyId => DEMO_STUDY_ID;
+const PREVIEW_SUBJECT_COUNT = 10;
+
+const ROW_STATUS_STYLE: Readonly<Record<SuggestionReviewStatus, string>> = {
+  pending: "border-slate-500/40 bg-slate-500/10 text-slate-300",
+  accepted: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300",
+  edited: "border-amber-500/50 bg-amber-500/10 text-amber-300",
+  rejected: "border-rose-400/50 bg-rose-500/10 text-rose-300",
+};
+
+const ROW_STATUS_LABEL: Readonly<Record<SuggestionReviewStatus, string>> = {
+  pending: "Pending",
+  accepted: "Accepted",
+  edited: "Edited",
+  rejected: "Rejected",
+};
 
 function formatSuggesterMeta(method: string, version: string): string {
   return `${method} · v${version}`;
@@ -32,10 +60,321 @@ function SyntheticBadge({ compact = false }: { readonly compact?: boolean }) {
   );
 }
 
+function RecordedSuggestionsSession({
+  suggestionSet,
+}: {
+  readonly suggestionSet: RecordedSdtmSuggestionSet;
+}) {
+  const [reviewState, dispatch] = useReducer(
+    suggestionReviewReducer,
+    suggestionSet,
+    createSuggestionReviewState
+  );
+  const [selectedKey, setSelectedKey] = useState<string>(
+    () => suggestionSet.suggestions[0]?.key ?? ""
+  );
+
+  const counts = useMemo(
+    () => countSuggestionReviewStatuses(reviewState),
+    [reviewState]
+  );
+  const acceptedMappings = useMemo(
+    () => buildAcceptedMappingTable(reviewState),
+    [reviewState]
+  );
+
+  const collectedDatasets = useMemo(() => {
+    if (
+      acceptedMappings.length === 0 ||
+      suggestionSet.studyId !== DEMO_301_STUDY.studyId
+    ) {
+      return [];
+    }
+    const sampleRun = runPipeline(DEMO_301_STUDY, {
+      seed: DEFAULT_SEED,
+      nSubjects: PREVIEW_SUBJECT_COUNT,
+    });
+    return sampleRun.datasets.filter(
+      (dataset) => dataset.layer === "collected"
+    );
+  }, [acceptedMappings.length, suggestionSet.studyId]);
+
+  const derivedSdtmDatasets = useMemo(
+    () => deriveSdtmFromAcceptedMappings(collectedDatasets, acceptedMappings),
+    [acceptedMappings, collectedDatasets]
+  );
+
+  return (
+    <div className={`${PANEL} mt-6 space-y-6 p-4 sm:p-5`}>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 text-xs text-slate-300">
+        <span className="min-w-0 break-words font-mono text-slate-200">
+          {suggestionSet.suggestions.length} raw columns ·{" "}
+          {suggestionSet.studyId}
+        </span>
+        <div
+          data-testid="review-status-counts"
+          className="flex min-w-0 flex-wrap items-center gap-2 font-mono text-[11px]"
+        >
+          <span className="border border-slate-500/40 bg-slate-500/10 px-2 py-0.5 text-slate-200">
+            Pending: {counts.pending}
+          </span>
+          <span className="border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-emerald-300">
+            Accepted: {counts.accepted}
+          </span>
+          <span className="border border-amber-500/50 bg-amber-500/10 px-2 py-0.5 text-amber-300">
+            Edited: {counts.edited}
+          </span>
+          <span className="border border-rose-400/50 bg-rose-500/10 px-2 py-0.5 text-rose-300">
+            Rejected: {counts.rejected}
+          </span>
+        </div>
+      </div>
+
+      <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
+        <ScrollableRegion
+          role="region"
+          aria-label={`${suggestionSet.studyId} raw column suggestions table`}
+          className={`${TABLE_SCROLL} max-h-[38rem] ${FOCUS}`}
+        >
+          <table className="w-full border-collapse text-left text-sm">
+            <caption className="px-4 pb-2 pt-3 text-left text-sm font-semibold text-white">
+              Recorded SDTM mapping suggestions for {suggestionSet.studyId}
+            </caption>
+            <thead>
+              <tr className="border-y border-white/[0.12] bg-[#13151a] text-xs text-slate-300">
+                <th scope="col" className="px-3 py-2.5 font-medium">
+                  Raw column &amp; suggester
+                </th>
+                <th scope="col" className="px-3 py-2.5 font-medium">
+                  Domain
+                </th>
+                <th scope="col" className="px-3 py-2.5 font-medium">
+                  Suggested variable
+                </th>
+                <th scope="col" className="px-3 py-2.5 font-medium">
+                  Review
+                </th>
+                <th scope="col" className="px-3 py-2.5 font-medium">
+                  Origin
+                </th>
+                <th scope="col" className="px-3 py-2.5 font-medium">
+                  Deterministic key
+                </th>
+                <th scope="col" className="px-3 py-2.5 font-medium">
+                  Source label
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-white/[0.04] text-slate-100">
+              {suggestionSet.suggestions.map((item) => {
+                const entry = reviewState.entries[item.key];
+                const status = entry?.status ?? "pending";
+                const isSelected = selectedKey === item.key;
+                return (
+                  <tr
+                    key={item.key}
+                    onClick={() => setSelectedKey(item.key)}
+                    className={`cursor-pointer align-top ${
+                      isSelected ? SELECTED : "hover:bg-white/[0.02]"
+                    }`}
+                  >
+                    <th
+                      scope="row"
+                      className="min-w-0 px-3 py-2.5 text-left font-normal"
+                    >
+                      <span className="block font-mono text-xs font-semibold text-white">
+                        {item.rawColumn}
+                      </span>
+                      <span className="mt-1 block break-words font-mono text-[11px] text-slate-400">
+                        {formatSuggesterMeta(
+                          item.method,
+                          item.suggesterVersion
+                        )}
+                      </span>
+                    </th>
+                    <td className="whitespace-nowrap px-3 py-2.5 font-mono text-xs text-emerald-300">
+                      {entry?.targetDomain ?? item.domain}
+                      {entry && entry.targetDomain !== item.domain ? (
+                        <span className="mt-0.5 block text-[10px] text-slate-400">
+                          was {item.domain}
+                        </span>
+                      ) : null}
+                    </td>
+                    <td className="min-w-0 px-3 py-2.5">
+                      <span className="block font-mono text-xs text-amber-200">
+                        {entry?.targetVariable ?? item.suggestedVariable}
+                      </span>
+                      {entry &&
+                      entry.targetVariable !== item.suggestedVariable ? (
+                        <span className="mt-0.5 block font-mono text-[10px] text-slate-400">
+                          was {item.suggestedVariable}
+                        </span>
+                      ) : null}
+                      <span className="mt-1 block max-w-xs break-words text-xs text-slate-400">
+                        {item.rationale}
+                      </span>
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5">
+                      <span
+                        className={`inline-block border px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] ${ROW_STATUS_STYLE[status]}`}
+                      >
+                        {ROW_STATUS_LABEL[status]}
+                      </span>
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5 font-mono text-xs text-slate-300">
+                      {item.suggestedOrigin}
+                    </td>
+                    <td className="min-w-0 max-w-[16rem] break-all px-3 py-2.5 font-mono text-[11px] text-slate-300">
+                      {item.key}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5">
+                      <SyntheticBadge compact />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </ScrollableRegion>
+
+        <SuggestionReviewQueue
+          state={reviewState}
+          counts={counts}
+          selectedKey={selectedKey}
+          onSelectKey={setSelectedKey}
+          onDispatch={dispatch}
+        />
+      </div>
+
+      <div className="grid min-w-0 gap-6 border-t border-white/[0.08] pt-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
+        <div
+          data-testid="accepted-mapping-summary"
+          className="min-w-0 space-y-2"
+        >
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-white">
+              Accepted mapping table ({acceptedMappings.length})
+            </h3>
+            <span className="font-mono text-[11px] text-slate-400">
+              Accepted + edited only
+            </span>
+          </div>
+          {acceptedMappings.length === 0 ? (
+            <p className="border border-white/[0.08] bg-[#0d0e11] p-3 text-xs text-slate-300">
+              No mappings approved yet. Pending and rejected suggestions are
+              excluded from the accepted mapping table.
+            </p>
+          ) : (
+            <div className={`${TABLE_SCROLL} max-h-[14rem]`}>
+              <table className="w-full border-collapse text-left text-xs">
+                <caption className="sr-only">
+                  Accepted SDTM mapping table
+                </caption>
+                <thead>
+                  <tr className="border-y border-white/[0.12] bg-[#13151a] text-slate-300">
+                    <th scope="col" className="px-3 py-2 font-medium">
+                      Raw column
+                    </th>
+                    <th scope="col" className="px-3 py-2 font-medium">
+                      Target
+                    </th>
+                    <th scope="col" className="px-3 py-2 font-medium">
+                      Status
+                    </th>
+                    <th scope="col" className="px-3 py-2 font-medium">
+                      Reason
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/[0.04] text-slate-100">
+                  {acceptedMappings.map((row) => (
+                    <tr key={row.key}>
+                      <th
+                        scope="row"
+                        className="px-3 py-2 font-mono font-normal text-white"
+                      >
+                        {row.rawColumn}
+                      </th>
+                      <td className="px-3 py-2 font-mono text-emerald-300">
+                        {row.targetDomain}.{row.targetVariable}
+                      </td>
+                      <td className="px-3 py-2 font-mono uppercase text-slate-200">
+                        {row.reviewStatus}
+                      </td>
+                      <td className="min-w-0 break-words px-3 py-2 text-slate-300">
+                        {row.reason ?? "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        <div data-testid="derived-sdtm-preview" className="min-w-0 space-y-2">
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-white">
+              Derived SDTM preview ({derivedSdtmDatasets.length} domains)
+            </h3>
+            <span className="font-mono text-[11px] text-slate-400">
+              Synthetic {PREVIEW_SUBJECT_COUNT}-subject sample
+            </span>
+          </div>
+          {derivedSdtmDatasets.length === 0 ? (
+            <p className="border border-white/[0.08] bg-[#0d0e11] p-3 text-xs text-slate-300">
+              0 derived SDTM datasets. Accept or edit a suggestion to include
+              its mapped column in derived SDTM output.
+            </p>
+          ) : (
+            <ul className="space-y-2">
+              {derivedSdtmDatasets.map((dataset) => (
+                <li
+                  key={dataset.name}
+                  className="min-w-0 border border-white/[0.08] bg-[#0d0e11] p-3"
+                >
+                  <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-xs font-semibold text-emerald-300">
+                      {dataset.name}
+                    </span>
+                    <span className="font-mono text-[11px] text-slate-400">
+                      {dataset.variables.length} vars · {dataset.rowCount} rows
+                    </span>
+                  </div>
+                  <p className="mt-1 break-words font-mono text-[11px] text-amber-200">
+                    {dataset.variables.map((v) => v.name).join(", ")}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+
+      <footer
+        data-testid="recorded-suggestions-footer"
+        className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-3 text-xs text-slate-300"
+      >
+        <span className="min-w-0 break-words font-mono text-slate-200">
+          {formatSuggesterMeta(
+            suggestionSet.method,
+            suggestionSet.suggesterVersion
+          )}
+        </span>
+        <span className="min-w-0 break-words text-amber-200">
+          {suggestionSet.syntheticNotice}
+        </span>
+      </footer>
+    </div>
+  );
+}
+
 /**
  * Renders one recorded, synthetic SDTM mapping suggestion per raw collected
- * column for the study selected in `StudyPicker` (#3531). Reads only committed
- * static fixtures via `lib/study-data` with no model or network calls.
+ * column for the study selected in `StudyPicker` (#3531) alongside the
+ * keyboard-accessible review queue and accepted-mapping SDTM preview (#3532).
+ * Reads only committed static fixtures via `lib/study-data` with no model or
+ * network calls.
  */
 export function RecordedSuggestionsSection() {
   const tabSelectedStudy = useSyncExternalStore(
@@ -67,110 +406,16 @@ export function RecordedSuggestionsSection() {
         One committed suggestion per raw collected column in{" "}
         <span className="font-mono text-slate-100">{selectedStudy}</span>, keyed
         deterministically by study, raw column, suggested variable and suggester
-        version. No runtime model or network request runs here.
+        version. Review each row in the session queue; only accepted and edited
+        mappings enter derived SDTM output. No runtime model or network request
+        runs here.
       </p>
 
       {suggestionSet ? (
-        <div className={`${PANEL} mt-6 p-4 sm:p-5`}>
-          <div className="mb-4 flex min-w-0 flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
-            <span className="min-w-0 break-words font-mono text-slate-200">
-              {suggestionSet.suggestions.length} raw columns ·{" "}
-              {suggestionSet.studyId}
-            </span>
-          </div>
-
-          <ScrollableRegion
-            role="region"
-            aria-label={`${suggestionSet.studyId} raw column suggestions table`}
-            className={`${TABLE_SCROLL} max-h-[32rem] ${FOCUS}`}
-          >
-            <table className="w-full border-collapse text-left text-sm">
-              <caption className="px-4 pb-2 pt-3 text-left text-sm font-semibold text-white">
-                Recorded SDTM mapping suggestions for {suggestionSet.studyId}
-              </caption>
-              <thead>
-                <tr className="border-y border-white/[0.12] bg-[#13151a] text-xs text-slate-300">
-                  <th scope="col" className="px-3 py-2.5 font-medium">
-                    Raw column &amp; suggester
-                  </th>
-                  <th scope="col" className="px-3 py-2.5 font-medium">
-                    Domain
-                  </th>
-                  <th scope="col" className="px-3 py-2.5 font-medium">
-                    Suggested variable
-                  </th>
-                  <th scope="col" className="px-3 py-2.5 font-medium">
-                    Origin
-                  </th>
-                  <th scope="col" className="px-3 py-2.5 font-medium">
-                    Deterministic key
-                  </th>
-                  <th scope="col" className="px-3 py-2.5 font-medium">
-                    Source label
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/[0.04] text-slate-100">
-                {suggestionSet.suggestions.map((item) => (
-                  <tr
-                    key={item.key}
-                    className="align-top hover:bg-white/[0.02]"
-                  >
-                    <th
-                      scope="row"
-                      className="min-w-0 px-3 py-2.5 text-left font-normal"
-                    >
-                      <span className="block font-mono text-xs font-semibold text-white">
-                        {item.rawColumn}
-                      </span>
-                      <span className="mt-1 block break-words font-mono text-[11px] text-slate-400">
-                        {formatSuggesterMeta(
-                          item.method,
-                          item.suggesterVersion
-                        )}
-                      </span>
-                    </th>
-                    <td className="whitespace-nowrap px-3 py-2.5 font-mono text-xs text-emerald-300">
-                      {item.domain}
-                    </td>
-                    <td className="min-w-0 px-3 py-2.5">
-                      <span className="block font-mono text-xs text-amber-200">
-                        {item.suggestedVariable}
-                      </span>
-                      <span className="mt-1 block max-w-xs break-words text-xs text-slate-400">
-                        {item.rationale}
-                      </span>
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-2.5 font-mono text-xs text-slate-300">
-                      {item.suggestedOrigin}
-                    </td>
-                    <td className="min-w-0 max-w-[16rem] break-all px-3 py-2.5 font-mono text-[11px] text-slate-300">
-                      {item.key}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-2.5">
-                      <SyntheticBadge compact />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </ScrollableRegion>
-
-          <footer
-            data-testid="recorded-suggestions-footer"
-            className="mt-4 flex min-w-0 flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-3 text-xs text-slate-300"
-          >
-            <span className="min-w-0 break-words font-mono text-slate-200">
-              {formatSuggesterMeta(
-                suggestionSet.method,
-                suggestionSet.suggesterVersion
-              )}
-            </span>
-            <span className="min-w-0 break-words text-amber-200">
-              {suggestionSet.syntheticNotice}
-            </span>
-          </footer>
-        </div>
+        <RecordedSuggestionsSession
+          key={suggestionSet.studyId}
+          suggestionSet={suggestionSet}
+        />
       ) : (
         <p className="mt-6 border border-white/[0.08] bg-[#13151a] p-4 text-sm text-slate-300">
           No recorded mapping suggestions are committed for {selectedStudy}.

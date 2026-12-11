@@ -1719,3 +1719,129 @@ export interface RecordedSdtmSuggestionSet {
   /** One suggestion per raw collected column in the study. */
   readonly suggestions: readonly RecordedSdtmSuggestion[];
 }
+
+// ---------------------------------------------------------------------------
+// Recorded SDTM suggestion review & derivation (#3532)
+// ---------------------------------------------------------------------------
+
+/** Review state of one recorded SDTM mapping suggestion. */
+export type SuggestionReviewStatus =
+  "pending" | "accepted" | "edited" | "rejected";
+
+/** Review decision record for one recorded SDTM mapping suggestion. */
+export interface SuggestionReviewEntry {
+  /** Deterministic suggestion key built by `buildRecordedSuggestionKey`. */
+  readonly key: string;
+  /** Current review status for this suggestion. */
+  readonly status: SuggestionReviewStatus;
+  /** Effective target SDTM domain (edited domain when `edited`, otherwise suggested domain). */
+  readonly targetDomain: string;
+  /** Effective target SDTM variable (edited variable when `edited`, otherwise suggested variable). */
+  readonly targetVariable: string;
+  /** Trimmed audit reason provided on edit or reject, or `null` when none was supplied. */
+  readonly reason: string | null;
+}
+
+/** Machine-readable validation error code for a suggestion review transition. */
+export type SuggestionReviewErrorCode =
+  | "UNKNOWN_SUGGESTION_KEY"
+  | "REASON_REQUIRED"
+  | "TARGET_DOMAIN_REQUIRED"
+  | "TARGET_VARIABLE_REQUIRED";
+
+/** Validation error produced when a review transition cannot be applied. */
+export interface SuggestionReviewError {
+  /** Machine-readable validation error code. */
+  readonly code: SuggestionReviewErrorCode;
+  /** Deterministic suggestion key that failed validation. */
+  readonly key: string;
+  /** Human-readable error message for inline form feedback and screen readers. */
+  readonly message: string;
+}
+
+/**
+ * In-memory review state for a recorded SDTM suggestion set.
+ * Original `suggestions` are never mutated; review decisions are keyed by
+ * deterministic suggestion key in `entries`.
+ */
+export interface SuggestionReviewState {
+  /** Study identifier for the suggestion set under review. */
+  readonly studyId: string;
+  /** Immutable recorded suggestions in deterministic fixture order. */
+  readonly suggestions: readonly RecordedSdtmSuggestion[];
+  /** Review entries indexed by deterministic suggestion key. */
+  readonly entries: Readonly<Record<string, SuggestionReviewEntry>>;
+  /** Validation error from the most recent rejected action, or `null`. */
+  readonly lastError: SuggestionReviewError | null;
+}
+
+/** Action accepted by `suggestionReviewReducer`. */
+export type SuggestionReviewAction =
+  | {
+      readonly type: "accept";
+      readonly key: string;
+      readonly reason?: string;
+    }
+  | {
+      readonly type: "edit";
+      readonly key: string;
+      readonly targetDomain: string;
+      readonly targetVariable: string;
+      readonly reason: string;
+    }
+  | {
+      readonly type: "reject";
+      readonly key: string;
+      readonly reason: string;
+    }
+  | {
+      readonly type: "reset";
+      readonly key: string;
+    }
+  | {
+      readonly type: "clearError";
+    };
+
+/** Live counts of recorded suggestions grouped by review status. */
+export interface SuggestionReviewCounts {
+  /** Total number of recorded suggestions in the study set. */
+  readonly total: number;
+  /** Suggestions still awaiting review; excluded from derived output. */
+  readonly pending: number;
+  /** Suggestions accepted without edits; included in derived output. */
+  readonly accepted: number;
+  /** Suggestions edited for target domain or variable; included in derived output. */
+  readonly edited: number;
+  /** Suggestions rejected with a reason; excluded from derived output. */
+  readonly rejected: number;
+  /** Combined count of `accepted` and `edited` suggestions feeding derived output. */
+  readonly approved: number;
+}
+
+/** One approved row in the accepted SDTM mapping table. */
+export interface AcceptedMappingRow {
+  /** Deterministic suggestion key built by `buildRecordedSuggestionKey`. */
+  readonly key: string;
+  /** Study identifier, for example `DEMO-301`. */
+  readonly studyId: string;
+  /** Table-qualified raw collected column, for example `DM.CONSENTDTC`. */
+  readonly rawColumn: string;
+  /** Collected dataset abbreviation, for example `DM`. */
+  readonly sourceDataset: string;
+  /** Raw column name within `sourceDataset`, for example `CONSENTDTC`. */
+  readonly sourceColumn: string;
+  /** Approved target SDTM domain (edited or originally suggested). */
+  readonly targetDomain: string;
+  /** Approved target SDTM variable (edited or originally suggested). */
+  readonly targetVariable: string;
+  /** Suggested Define-XML origin for the target mapping. */
+  readonly origin: VariableOrigin;
+  /** Review status that admitted this mapping (`accepted` or `edited`). */
+  readonly reviewStatus: "accepted" | "edited";
+  /** Trimmed audit reason when edited (or supplied), or `null`. */
+  readonly reason: string | null;
+  /** Method label from the recorded suggestion. */
+  readonly method: string;
+  /** Suggester version from the recorded suggestion. */
+  readonly suggesterVersion: string;
+}

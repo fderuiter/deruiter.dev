@@ -1,0 +1,88 @@
+name: Setup Node Workspace
+description: >-
+  Configures Node.js, restores cached node_modules by OS, architecture, resolved
+  Node version/ABI, and lockfile hash, falls back to SKIP_OSS_CREDITS=1 npm ci
+  on cache miss (preserving repository and allowlisted tool lifecycle scripts),
+  restores or regenerates oss-credits outputs keyed on all generator sources,
+  and generates Prisma client and design theme artifacts.
+
+inputs:
+  node-version:
+    description: "Node.js version to configure"
+    required: false
+    default: "24"
+  install-mode:
+    description: "Dependency installation mode ('full' or 'none')"
+    required: false
+    default: "full"
+  cache-oss-credits:
+    description: "Restore and cache generated oss-credits outputs across jobs ('true' or 'false')"
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Node.js
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - name: Resolve Node Runtime Identity
+      id: node-runtime
+      if: inputs.install-mode == 'full'
+      shell: bash
+      run: |
+        node -p "'version=' + process.version" >> "$GITHUB_OUTPUT"
+        node -p "'abi=' + process.versions.modules" >> "$GITHUB_OUTPUT"
+
+    - name: Restore node_modules Cache
+      id: node-modules-cache
+      if: inputs.install-mode == 'full'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: node_modules
+        key: node-modules-${{ runner.os }}-${{ runner.arch }}-${{ steps.node-runtime.outputs.version }}-abi${{ steps.node-runtime.outputs.abi }}-${{ hashFiles('package-lock.json') }}
+
+    - name: Setup Node.js (npm Cache Fallback)
+      if: inputs.install-mode == 'full' && steps.node-modules-cache.outputs.cache-hit != 'true'
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: ${{ inputs.node-version }}
+        cache: "npm"
+        cache-dependency-path: "package-lock.json"
+
+    - name: Install Dependencies (Cache Miss Fallback)
+      if: inputs.install-mode == 'full' && steps.node-modules-cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        SKIP_OSS_CREDITS: "1"
+      run: npm ci
+
+    - name: Verify Repository Install Policy (Warm Cache Hit)
+      if: inputs.install-mode == 'full' && steps.node-modules-cache.outputs.cache-hit == 'true'
+      shell: bash
+      run: node scripts/enforce-npm.js
+
+    - name: Restore OSS Credits Cache
+      id: oss-credits-cache
+      if: inputs.install-mode == 'full' && inputs.cache-oss-credits == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          lib/oss-credits/internal/credits.generated.json
+          lib/oss-credits/internal/registry-facts.generated.json
+          public/third-party-notices.txt
+        key: oss-credits-${{ hashFiles('package-lock.json', 'package.json', 'scripts/oss-credits.ts', 'scripts/oss-credits-fetch.ts', 'lib/oss-credits/**/*.ts', 'lib/clinical-standards/profile.ts') }}
+
+    - name: Generate OSS Credits
+      if: inputs.install-mode == 'full' && (inputs.cache-oss-credits != 'true' || steps.oss-credits-cache.outputs.cache-hit != 'true')
+      shell: bash
+      run: npx --no-install tsx scripts/oss-credits.ts
+
+    - name: Generate Prisma Client and Design Theme
+      if: inputs.install-mode == 'full'
+      shell: bash
+      run: |
+        npx --no-install prisma generate
+        npx --no-install tsx scripts/generate-theme.ts

@@ -323,3 +323,121 @@ describe("GitHub Actions Least-Privilege & Expression Hardening", () => {
     );
   });
 });
+
+interface CompositeActionDocument {
+  name?: string;
+  inputs?: Record<string, { default?: string }>;
+  runs?: {
+    using?: string;
+    steps?: WorkflowStep[];
+  };
+}
+
+describe("GitHub Composite Actions SHA Pinning & Hardening", () => {
+  const actionsDir = path.join(process.cwd(), ".github/actions");
+
+  const compositeActionFiles = fs.existsSync(actionsDir)
+    ? fs
+        .readdirSync(actionsDir, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .flatMap((entry) => {
+          const dir = path.join(actionsDir, entry.name);
+          return ["action.yml", "action.yaml"]
+            .filter((file) => fs.existsSync(path.join(dir, file)))
+            .map((file) => `${entry.name}/${file}`);
+        })
+        .sort()
+    : [];
+
+  const parseAction = (relPath: string): CompositeActionDocument => {
+    const content = fs.readFileSync(path.join(actionsDir, relPath), "utf8");
+    return yaml
+      .parseDocument(content, {
+        strict: true,
+        uniqueKeys: true,
+      })
+      .toJS() as CompositeActionDocument;
+  };
+
+  it("discovers composite actions under .github/actions", () => {
+    expect(compositeActionFiles).toContain("setup-node-workspace/action.yml");
+  });
+
+  it.each(compositeActionFiles)(
+    "%s parses cleanly under strict YAML rules as a composite action",
+    (relPath) => {
+      const doc = parseAction(relPath);
+      expect(doc.runs?.using).toBe("composite");
+      expect(Array.isArray(doc.runs?.steps)).toBe(true);
+      expect(doc.runs?.steps?.length).toBeGreaterThan(0);
+    }
+  );
+
+  it.each(compositeActionFiles)(
+    "%s pins all external actions to full 40-character commit SHAs with inline comments",
+    (relPath) => {
+      const content = fs.readFileSync(path.join(actionsDir, relPath), "utf8");
+      const unpinnedActions: string[] = [];
+
+      for (const rawLine of content.split("\n")) {
+        const line = rawLine.trim();
+        if (line.startsWith("uses:")) {
+          const usesValue = line.substring(5).trim();
+          if (usesValue.startsWith("./")) continue;
+
+          const shaMatch = usesValue.match(
+            /^[\w\-./]+@([a-f0-9]{40})(?:\s+#\s*\S+)?$/i
+          );
+          if (!shaMatch) {
+            unpinnedActions.push(usesValue);
+          }
+        }
+      }
+
+      expect(unpinnedActions).toEqual([]);
+    }
+  );
+
+  it.each(compositeActionFiles)(
+    "%s disables credential persistence on any checkout and keys npm setup-node cache to package-lock.json",
+    (relPath) => {
+      const doc = parseAction(relPath);
+      for (const step of doc.runs?.steps ?? []) {
+        if (step.uses?.startsWith("actions/checkout@")) {
+          expect(
+            step.with?.["persist-credentials"],
+            `${relPath} -> ${step.name ?? "checkout"}`
+          ).toBe(false);
+        }
+        if (
+          step.uses?.startsWith("actions/setup-node@") &&
+          step.with?.cache === "npm"
+        ) {
+          expect(
+            step.with?.["cache-dependency-path"],
+            `${relPath} -> ${step.name ?? "setup-node"}`
+          ).toBe("package-lock.json");
+        }
+      }
+    }
+  );
+
+  it.each(compositeActionFiles)(
+    "%s never interpolates ${{ }} expressions directly inside run: shell scripts",
+    (relPath) => {
+      const doc = parseAction(relPath);
+      const unsafeExpressions: string[] = [];
+
+      for (const step of doc.runs?.steps ?? []) {
+        if (!step.run) continue;
+        for (const match of step.run.matchAll(/\$\{\{([\s\S]*?)\}\}/g)) {
+          unsafeExpressions.push(
+            `${step.name ?? "run"}: \${{ ${match[1].trim()} }}`
+          );
+        }
+      }
+
+      expect(unsafeExpressions).toEqual([]);
+    }
+  );
+});

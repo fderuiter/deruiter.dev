@@ -36,14 +36,39 @@ describe("CI Workflow Toolchain Pinning", () => {
     .readdirSync(workflowDir)
     .filter((file) => file.endsWith(".yml") || file.endsWith(".yaml"));
 
+  const actionsDir = path.join(process.cwd(), ".github/actions");
+  const compositeActionFiles = fs.existsSync(actionsDir)
+    ? fs
+        .readdirSync(actionsDir, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .flatMap((entry) => {
+          const dir = path.join(actionsDir, entry.name);
+          return ["action.yml", "action.yaml"]
+            .filter((file) => fs.existsSync(path.join(dir, file)))
+            .map((file) => `.github/actions/${entry.name}/${file}`);
+        })
+        .sort()
+    : [];
+
+  const ciYamlFiles = [
+    ...workflowFiles.map((file) => `.github/workflows/${file}`),
+    ...compositeActionFiles,
+  ];
+
   it("finds workflow files to inspect", () => {
     expect(workflowFiles.length).toBeGreaterThan(0);
+    expect(compositeActionFiles).toContain(
+      ".github/actions/setup-node-workspace/action.yml"
+    );
   });
 
-  it.each(workflowFiles)(
+  it.each(ciYamlFiles)(
     "%s invokes project binaries through npm or npx, never bare",
-    (file) => {
-      const content = fs.readFileSync(path.join(workflowDir, file), "utf8");
+    (relPath) => {
+      const content = fs.readFileSync(
+        path.join(process.cwd(), relPath),
+        "utf8"
+      );
       const offenders: string[] = [];
 
       let insideRunBlock = false;
@@ -92,10 +117,13 @@ describe("CI Workflow Toolchain Pinning", () => {
     }
   );
 
-  it.each(workflowFiles)(
+  it.each(ciYamlFiles)(
     "%s passes --no-install to every executed npx command so workflows never fetch unpinned packages",
-    (file) => {
-      const content = fs.readFileSync(path.join(workflowDir, file), "utf8");
+    (relPath) => {
+      const content = fs.readFileSync(
+        path.join(process.cwd(), relPath),
+        "utf8"
+      );
       const unpinnedNpx: string[] = [];
 
       let insideRunBlock = false;

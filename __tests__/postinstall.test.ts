@@ -3,7 +3,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { shouldSkipPostinstall } from "../scripts/postinstall.mjs";
+import {
+  OSS_CREDITS_OUTPUTS,
+  shouldSkipOssCredits,
+  shouldSkipPostinstall,
+} from "../scripts/postinstall.mjs";
 
 const tempDirs: string[] = [];
 
@@ -16,6 +20,17 @@ function makeFakeRoot(withBins: readonly string[]): string {
     fs.writeFileSync(path.join(binDir, name), "#!/bin/sh\n");
   }
   return root;
+}
+
+function writeOssCreditsOutputs(
+  root: string,
+  outputs: readonly string[] = OSS_CREDITS_OUTPUTS
+): void {
+  for (const rel of outputs) {
+    const file = path.join(root, rel);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, "{}\n");
+  }
 }
 
 afterEach(() => {
@@ -79,5 +94,41 @@ describe("production-safe postinstall and prisma.config.ts", () => {
     expect(source).not.toMatch(/\bdotenv\b/);
     expect(source).toContain("process.loadEnvFile");
     expect(source).toContain("fs.existsSync");
+  });
+
+  it("does not skip oss-credits by default during local installs", () => {
+    const root = makeFakeRoot(["prisma", "tsx"]);
+    writeOssCreditsOutputs(root);
+    expect(shouldSkipOssCredits({ root, env: {} })).toBe(false);
+  });
+
+  it("skips oss-credits when SKIP_OSS_CREDITS is enabled", () => {
+    const root = makeFakeRoot(["prisma", "tsx"]);
+    expect(shouldSkipOssCredits({ root, env: { SKIP_OSS_CREDITS: "1" } })).toBe(
+      true
+    );
+    expect(
+      shouldSkipOssCredits({ root, env: { SKIP_OSS_CREDITS: "true" } })
+    ).toBe(true);
+  });
+
+  it("skips oss-credits when OSS_CREDITS_CACHED is enabled and all generated files exist, but fails safe if any file is missing", () => {
+    const root = makeFakeRoot(["prisma", "tsx"]);
+    expect(
+      shouldSkipOssCredits({ root, env: { OSS_CREDITS_CACHED: "true" } })
+    ).toBe(false);
+
+    writeOssCreditsOutputs(root, OSS_CREDITS_OUTPUTS.slice(0, 2));
+    expect(
+      shouldSkipOssCredits({ root, env: { OSS_CREDITS_CACHED: "true" } })
+    ).toBe(false);
+
+    writeOssCreditsOutputs(root);
+    expect(
+      shouldSkipOssCredits({ root, env: { OSS_CREDITS_CACHED: "true" } })
+    ).toBe(true);
+    expect(
+      shouldSkipOssCredits({ root, env: { OSS_CREDITS_CACHED: "1" } })
+    ).toBe(true);
   });
 });

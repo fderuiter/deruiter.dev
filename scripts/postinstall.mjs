@@ -13,6 +13,16 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
+export const OSS_CREDITS_OUTPUTS = [
+  "lib/oss-credits/internal/credits.generated.json",
+  "lib/oss-credits/internal/registry-facts.generated.json",
+  "public/third-party-notices.txt",
+];
+
+function isTruthyFlag(value) {
+  return value === "1" || value === "true";
+}
+
 /**
  * True when npm is omitting devDependencies or required local dev binaries
  * (`prisma`, `tsx`) are not installed.
@@ -38,8 +48,30 @@ export function shouldSkipPostinstall(options = {}) {
   return !fs.existsSync(prismaBin) || !fs.existsSync(tsxBin);
 }
 
-export function runPostinstall(root = ROOT) {
-  if (shouldSkipPostinstall({ root })) {
+/**
+ * True when OSS credits generation can be skipped cleanly during postinstall:
+ * either explicitly disabled (`SKIP_OSS_CREDITS=1|true`), or marked cached
+ * (`OSS_CREDITS_CACHED=1|true`) with all generated outputs present on disk.
+ *
+ * @param {{ env?: Record<string, string | undefined>; root?: string }} [options]
+ */
+export function shouldSkipOssCredits(options = {}) {
+  const env = options.env ?? process.env;
+  const root = options.root ?? ROOT;
+
+  if (isTruthyFlag(env.SKIP_OSS_CREDITS)) {
+    return true;
+  }
+  if (!isTruthyFlag(env.OSS_CREDITS_CACHED)) {
+    return false;
+  }
+  return OSS_CREDITS_OUTPUTS.every((rel) =>
+    fs.existsSync(path.join(root, rel))
+  );
+}
+
+export function runPostinstall(root = ROOT, env = process.env) {
+  if (shouldSkipPostinstall({ root, env })) {
     console.log(
       "postinstall: dev dependencies omitted or absent; skipping prisma generate and oss-credits."
     );
@@ -52,6 +84,12 @@ export function runPostinstall(root = ROOT) {
     cwd: root,
     stdio: "inherit",
   });
+  if (shouldSkipOssCredits({ root, env })) {
+    console.log(
+      "postinstall: cached oss-credits outputs present; skipping oss-credits fetch."
+    );
+    return;
+  }
   execFileSync(
     process.execPath,
     ["--import", "tsx", path.join(root, "scripts", "oss-credits.ts")],

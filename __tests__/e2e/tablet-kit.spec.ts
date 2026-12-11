@@ -13,7 +13,7 @@ import {
 const UNGATED_ROUTE = "/arcade/trial-and-error";
 const GATED_ROUTE = "/arcade/retro-labyrinth";
 const IMMERSIVE = '[data-arcade-cabinet][data-immersive="true"]';
-const NOTICE = '[data-testid="desktop-only-notice"]';
+const NOTICE = '#main-content [data-testid="desktop-only-notice"]';
 const SHOT_DIR = path.join(process.cwd(), "test-results", "tablet-kit");
 // Blocking impacts for the cabinet scan (AGENTS invariant 10).
 const BLOCKING = new Set(["critical", "serious", "moderate"]);
@@ -111,10 +111,10 @@ test.describe("Tablet arcade kit (iPad projects)", () => {
     page,
   }) => {
     await page.goto(GATED_ROUTE);
-    await expect(page.locator(NOTICE)).toBeHidden();
     await expect(
       page.getByRole("button", { name: /Launch Cabinet/i })
     ).toBeVisible();
+    await expect(page.locator(NOTICE)).toBeHidden();
 
     await page.goto("/arcade");
     await expect(page.locator("[data-phone-readiness]").first()).toBeHidden();

@@ -7,7 +7,7 @@ import { waitForAnimationFrames } from "./helpers/settle";
 // These run only in the iPad projects in playwright.config.ts.
 const ROUTE = "/arcade/for-better-or-bulk";
 const IMMERSIVE = '[data-arcade-cabinet][data-immersive="true"]';
-const NOTICE = '[data-testid="desktop-only-notice"]';
+const NOTICE = '#main-content [data-testid="desktop-only-notice"]';
 const ROOT = '[data-testid="fbb-game"]';
 const DOCK = '[data-testid="fbb-touch-dock"]';
 const CANVAS = '[data-testid="fbb-canvas"]';

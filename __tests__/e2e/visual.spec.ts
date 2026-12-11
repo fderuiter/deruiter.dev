@@ -202,6 +202,7 @@ test.describe("Visual Regression & Drift Detection", () => {
     await page.setViewportSize({ width: 320, height: 568 });
     await page.goto("/");
     await page.waitForLoadState("domcontentloaded");
+    await page.waitForSelector("main h1", { timeout: 15000 });
     await page.evaluate(() => {
       document.documentElement.style.fontSize = "200%";
     });
@@ -229,6 +230,7 @@ test.describe("Visual Regression & Drift Detection", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/");
     await page.waitForLoadState("domcontentloaded");
+    await page.waitForSelector("main h1", { timeout: 15000 });
     await page.evaluate(() => {
       document.documentElement.style.fontSize = "200%";
     });

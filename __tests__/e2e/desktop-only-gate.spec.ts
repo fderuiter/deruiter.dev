@@ -27,7 +27,9 @@ test.describe("Desktop-only arcade gate", () => {
       }) => {
         test.skip(browserName === "firefox", "isMobile is unsupported");
         await page.goto(route);
-        await expect(page.getByTestId("desktop-only-notice")).toBeVisible();
+        await expect(
+          page.locator("#main-content").getByTestId("desktop-only-notice")
+        ).toBeVisible();
         await expect(
           page.getByRole("button", { name: /Launch Cabinet/i })
         ).toBeHidden();
@@ -41,7 +43,9 @@ test.describe("Desktop-only arcade gate", () => {
     }) => {
       test.skip(browserName === "firefox", "isMobile is unsupported");
       await page.goto("/arcade/garmin-watch");
-      const notice = page.getByTestId("desktop-only-notice");
+      const notice = page
+        .locator("#main-content")
+        .getByTestId("desktop-only-notice");
       await expect(notice.getByRole("img")).toBeVisible();
       await expect(
         notice.getByRole("button", { name: /Save link for later/i })
@@ -109,7 +113,9 @@ test.describe("Desktop-only arcade gate", () => {
       await expect(
         page.getByRole("button", { name: /Launch Cabinet/i })
       ).toBeVisible();
-      await expect(page.getByTestId("desktop-only-notice")).toHaveCount(0);
+      await expect(
+        page.locator("#main-content").getByTestId("desktop-only-notice")
+      ).toHaveCount(0);
     });
   });
 
@@ -127,10 +133,12 @@ test.describe("Desktop-only arcade gate", () => {
     }) => {
       test.skip(browserName === "firefox", "isMobile is unsupported");
       await page.goto("/arcade/retro-labyrinth");
-      await expect(page.getByTestId("desktop-only-notice")).toBeHidden();
       await expect(
         page.getByRole("button", { name: /Launch Cabinet/i })
       ).toBeVisible();
+      await expect(
+        page.locator("#main-content").getByTestId("desktop-only-notice")
+      ).toBeHidden();
     });
 
     test("the arcade hub shows no phone badges on an iPad", async ({
@@ -155,7 +163,9 @@ test.describe("Desktop-only arcade gate", () => {
       await expect(
         page.getByRole("button", { name: /Launch Cabinet/i })
       ).toBeVisible();
-      await expect(page.getByTestId("desktop-only-notice")).toBeHidden();
+      await expect(
+        page.locator("#main-content").getByTestId("desktop-only-notice")
+      ).toBeHidden();
     });
 
     test("the arcade hub shows no phone badges", async ({ page }) => {

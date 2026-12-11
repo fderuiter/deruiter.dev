@@ -9,7 +9,7 @@ import { waitForAnimationFrames } from "./helpers/settle";
 // plays by touch alone.
 const ROUTE = "/arcade/garmin-watch";
 const IMMERSIVE = '[data-arcade-cabinet][data-immersive="true"]';
-const NOTICE = '[data-testid="desktop-only-notice"]';
+const NOTICE = '#main-content [data-testid="desktop-only-notice"]';
 const ROOT = ".garmin-sim.garmin-touch";
 const LAYOUT = `${ROOT} .garmin-layout`;
 const DOCK = '[data-testid="garmin-touch-dock"]';

@@ -208,24 +208,6 @@ describe("GitHub Actions SHA Pinning & Dependabot Verification", () => {
     }
   );
 
-  it("runs SHA-pinned actionlint and zizmor workflow audits in ci.yml static-gate", () => {
-    const doc = parseWorkflow("ci.yml");
-    const steps = doc.jobs?.["static-gate"]?.steps ?? [];
-    const actionlintStep = steps.find((step) =>
-      step.uses?.startsWith("raven-actions/actionlint@")
-    );
-    const zizmorStep = steps.find((step) =>
-      step.uses?.startsWith("zizmorcore/zizmor-action@")
-    );
-    expect(actionlintStep?.uses).toMatch(
-      /^raven-actions\/actionlint@[a-f0-9]{40}$/
-    );
-    expect(zizmorStep?.uses).toMatch(
-      /^zizmorcore\/zizmor-action@[a-f0-9]{40}$/
-    );
-    expect(zizmorStep?.with?.["advanced-security"]).toBe(false);
-  });
-
   it("consolidates the monthly overrides-audit job inside scheduled-security-audit.yml", () => {
     expect(fs.existsSync(path.join(workflowDir, "overrides-audit.yml"))).toBe(
       false

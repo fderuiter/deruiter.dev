@@ -285,12 +285,15 @@ describe("CI support scripts (#1767)", () => {
       expect(new Set(incremental).size).toBe(incremental.length);
     });
 
-    it("runs one weekly job per layer", () => {
+    it("runs one weekly job per layer with bounded heap and concurrency", () => {
       const weekly = fs.readFileSync(
         path.join(process.cwd(), ".github/workflows/mutation-weekly.yml"),
         "utf8"
       );
       const { layers } = load("");
+      expect(weekly).toMatch(/^permissions: \{\}$/m);
+      expect(weekly).toContain('NODE_OPTIONS: "--max-old-space-size=4096"');
+      expect(weekly).toContain('STRYKER_CONCURRENCY: "2"');
       expect(weekly).toContain(`layer: [${layers.join(", ")}]`);
       expect(weekly).toContain("STRYKER_STUDY_DATA_LAYER: ${{ matrix.layer }}");
       expect(weekly).toContain("fail-fast: false");

@@ -5,6 +5,9 @@ on:
     # Daily at 06:00 UTC. Continuous vulnerability monitoring for production
     # dependencies during dormant development periods without active PRs.
     - cron: "0 6 * * *"
+    # Monthly on the 3rd at 06:17 UTC (#3671): re-audit every npm override in
+    # package.json to detect pins that upstream releases made removable.
+    - cron: "17 6 3 * *"
   workflow_dispatch:
 
 concurrency:
@@ -17,7 +20,7 @@ permissions:
 jobs:
   scheduled-security-audit:
     name: Scheduled Vulnerability Audit
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || github.event.schedule == '0 6 * * *')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -60,6 +63,7 @@ jobs:
 
       - name: Check requirements.txt matches the CORE constraints
         run: |
+          set -euo pipefail
           diff -u \
             <(grep -vE '^(#|$)' scripts/study-data-core-constraints.txt) \
             <(grep -vE '^(#|$)' scripts/requirements.txt)
@@ -69,6 +73,7 @@ jobs:
         env:
           PYTHON: ${{ steps.python.outputs.python-path }}
         run: |
+          set -euo pipefail
           "$PYTHON" -m venv "$RUNNER_TEMP/pip-audit-venv"
           "$RUNNER_TEMP/pip-audit-venv/bin/pip" install --quiet "pip-audit==2.10.1"
           "$RUNNER_TEMP/pip-audit-venv/bin/pip-audit" \
@@ -93,3 +98,80 @@ jobs:
       - name: Fail Workflow On Audit Failure
         if: steps.audit.outcome == 'failure' || steps.pip_audit.outcome == 'failure' || steps.license_audit.outcome == 'failure'
         run: exit 1
+
+  # #3671: once a month (and on workflow_dispatch), re-audit every npm override
+  # in package.json. Each pin is removed in a scratch copy, the lockfile
+  # regenerated and npm audit run; a pin whose removal adds no vulnerable copy,
+  # and that SECURITY.md keeps for no other reason, can go. When one can, open
+  # an issue (or comment on the open one) with the report.
+  overrides-audit:
+    name: npm Overrides Re-audit
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || github.event.schedule == '17 6 3 * *')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: "npm"
+          cache-dependency-path: "package-lock.json"
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Re-audit the Overrides
+        run: |
+          set -euo pipefail
+          npm run audit:overrides -- \
+            --summary "$RUNNER_TEMP/overrides.md" \
+            --json "$RUNNER_TEMP/overrides.json"
+
+      - name: Publish Job Summary
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ -f "$RUNNER_TEMP/overrides.md" ]; then
+            cat "$RUNNER_TEMP/overrides.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Open or Update the Re-audit Issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          count="$(node -e '
+            const results = require(process.argv[1]);
+            const open = ["no-effect", "no-new-advisory", "error"];
+            console.log(results.filter((r) => open.includes(r.status)).length);
+          ' "$RUNNER_TEMP/overrides.json")"
+          if [ "$count" = "0" ]; then
+            echo "Every override is still needed or kept for a documented reason."
+            exit 0
+          fi
+          title="npm overrides re-audit: pins to drop or check"
+          body="$RUNNER_TEMP/issue.md"
+          {
+            cat "$RUNNER_TEMP/overrides.md"
+            echo
+            echo "Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo
+            echo "Drop each pin marked drop or review in package.json and its SECURITY.md row, or record in SECURITY.md why it stays (#3671)."
+          } > "$body"
+          existing="$(gh issue list --state open --search "\"$title\" in:title" \
+            --json number --jq '.[0].number // empty')"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body-file "$body"
+          else
+            gh issue create --title "$title" --label needs-triage --body-file "$body"
+          fi

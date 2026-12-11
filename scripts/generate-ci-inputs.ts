@@ -31,7 +31,6 @@ export const STATIC_SECURITY_AUDIT_INPUTS = [
   ".github/dependabot.yml",
   ".github/workflows/ci.yml",
   ".github/workflows/neon-backup.yml",
-  ".github/workflows/overrides-audit.yml",
   ".github/workflows/scheduled-security-audit.yml",
   ".github/workflows/study-data-core.yml",
   "SECURITY.md",

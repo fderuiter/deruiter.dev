@@ -3424,8 +3424,8 @@ describe("GitHub Actions workflow security and determinism hardening", () => {
   const readWorkflow = (name: string) =>
     fs.readFileSync(path.join(workflowDir, name), "utf8");
 
-  it("enforces explicit checkout credential policy, concurrency controls, and lockfile-pinned npm caching across all 14 workflows", () => {
-    expect(workflowFiles).toHaveLength(14);
+  it("enforces explicit checkout credential policy, concurrency controls, and lockfile-pinned npm caching across all 13 workflows", () => {
+    expect(workflowFiles).toHaveLength(13);
 
     for (const file of workflowFiles) {
       const content = readWorkflow(file);
@@ -3525,11 +3525,7 @@ describe("GitHub Actions workflow security and determinism hardening", () => {
       /^ {4}permissions:\n {6}contents: read\n {6}issues: write$/m
     );
 
-    for (const file of [
-      "overrides-audit.yml",
-      "cdisc-library-sync.yml",
-      "standards-watch.yml",
-    ]) {
+    for (const file of ["cdisc-library-sync.yml", "standards-watch.yml"]) {
       const wf = readWorkflow(file);
       const header = wf.slice(0, wf.indexOf("\njobs:\n"));
       expect(header, file).toMatch(/^permissions:\n {2}contents: read$/m);
@@ -3548,6 +3544,7 @@ describe("GitHub Actions workflow security and determinism hardening", () => {
     expect(issueHygiene).toMatch(/^ {4}permissions:\n/m);
 
     const weeklyTrain = readWorkflow("weekly-train.yml");
+    expect(weeklyTrain).toMatch(/^permissions: \{\}$/m);
     expect(weeklyTrain).not.toMatch(/run:.*\$\{\{/);
     expect(weeklyTrain).toContain("MATRIX_SHARD: ${{ matrix.shard }}");
     const trainJobsBlock = weeklyTrain.slice(weeklyTrain.indexOf("\njobs:"));

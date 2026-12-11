@@ -3468,10 +3468,20 @@ describe("GitHub Actions workflow security and determinism hardening", () => {
       ci.indexOf("  unit-gate:")
     );
     expect(staticGate).not.toMatch(/uses: actions\/cache@/);
+    expect(staticGate).not.toMatch(/uses: actions\/cache\/save@/);
     expect(staticGate).toMatch(
       /id: eslint-cache\n\s+if: github\.event_name != 'workflow_dispatch'\n\s+uses: actions\/cache\/restore@/
     );
-    expect(staticGate).toMatch(
+
+    const cacheWarm = ci.slice(ci.indexOf("  cache-warm:"));
+    expect(cacheWarm).not.toMatch(/uses: actions\/cache@/);
+    expect(cacheWarm).toMatch(
+      /if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/
+    );
+    expect(cacheWarm).toMatch(
+      /id: eslint-cache\n\s+uses: actions\/cache\/restore@/
+    );
+    expect(cacheWarm).toMatch(
       /if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main' && steps\.eslint-cache\.outputs\.cache-hit != 'true'\n\s+uses: actions\/cache\/save@/
     );
 

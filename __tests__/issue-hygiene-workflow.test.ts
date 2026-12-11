@@ -45,4 +45,9 @@ describe("issue-hygiene.yml", () => {
     expect(workflow).toContain("permissions: {}");
     expect(workflow).toMatch(/permissions:\n\s+issues: write/);
   });
+
+  it("runs on ubuntu-slim and triggers only on opened issues", () => {
+    expect(workflow).toContain("runs-on: ubuntu-slim");
+    expect(workflow).toMatch(/issues:\n\s+types: \[opened\]/);
+  });
 });

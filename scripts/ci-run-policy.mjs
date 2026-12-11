@@ -11,12 +11,15 @@
  *   `security-gate`, `unit-gate`, `unit-coverage`, `mutation-gate`, and the
  *   browser gates.
  * - `run_static`: `static-gate` (Postgres migration replay, typecheck, lint,
- *   verify). On for code PRs (including drafts and unpromoted bot PRs) and
- *   non-PR triggers.
- * - `run_security`: `security-gate`. Off for pure docs PRs and unpromoted bot
- *   PRs (which run lightweight `static-gate` only until `ci:full` is applied).
- * - `run_unit`: the Vitest shards and the Stryker gate. Off for drafts,
- *   unpromoted bot PRs, and pure docs PRs.
+ *   verify). On for code PRs (including drafts and unpromoted bot PRs); off on
+ *   `push: main` (PRs already gate merge).
+ * - `run_security`: `security-gate`. Off for pure docs PRs, unpromoted bot
+ *   PRs (which run lightweight `static-gate` only until `ci:full` is applied),
+ *   and `push: main` (daily `scheduled-security-audit.yml` audits `main`).
+ * - `run_unit`: the Vitest shards and merged coverage floor enforcement. Off
+ *   for drafts, unpromoted bot PRs, pure docs PRs, and `push: main`.
+ * - `run_mutation`: the Stryker mutation gate. On for ready code PRs,
+ *   `push: main` (saves the incremental baseline), and `workflow_dispatch`.
  * - `run_browser`: the build, the Playwright shards, the device gate and the
  *   Web Vitals bench.
  *
@@ -145,6 +148,7 @@ export function isBotBranch(headRef) {
  * @property {boolean} runStatic
  * @property {boolean} runSecurity
  * @property {boolean} runUnit
+ * @property {boolean} runMutation
  * @property {boolean} runBrowser
  * @property {boolean} runSecurityAudit
  * @property {boolean} strykerForce
@@ -272,22 +276,25 @@ export function arcadeDeviceGrep(files) {
 export function computeRunPolicy(input) {
   const { eventName } = input;
   if (eventName !== "pull_request") {
-    // push to main and workflow_dispatch: static, security, unit and mutation
-    // gates run; docs-gate and browser gates are pull_request only.
+    // push to main and workflow_dispatch: only mutation-gate runs (saving the
+    // Stryker incremental baseline on main, alongside non-gating cache-warm).
+    // PRs already pass Merge Gate before squash-merge, and weekly-train.yml
+    // re-verifies main HEAD before release.
     return {
       appChanged: true,
       botPr: false,
       promoted: false,
       draft: false,
       runDocs: false,
-      runStatic: true,
-      runSecurity: true,
-      runUnit: true,
+      runStatic: false,
+      runSecurity: false,
+      runUnit: false,
+      runMutation: true,
       runBrowser: false,
-      runSecurityAudit: true,
+      runSecurityAudit: false,
       strykerForce: false,
       arcadeDeviceGrep: "",
-      reason: `${eventName}: static, security, unit and mutation gates run; docs-gate and browser gates are pull_request only.`,
+      reason: `${eventName}: mutation-gate baseline refresh only (plus cache-warm on main); PR gates are pull_request only.`,
     };
   }
 
@@ -308,6 +315,7 @@ export function computeRunPolicy(input) {
   const runStatic = appChanged;
   const runSecurity = appChanged && !(botPr && !promoted);
   const runUnit = !quickOnly && appChanged;
+  const runMutation = !quickOnly && appChanged;
   const runBrowser = !quickOnly && appChanged;
   const runSecurityAudit =
     !Array.isArray(files) ||
@@ -342,6 +350,7 @@ export function computeRunPolicy(input) {
     runStatic,
     runSecurity,
     runUnit,
+    runMutation,
     runBrowser,
     runSecurityAudit,
     strykerForce,
@@ -424,7 +433,7 @@ export const GATE_SCOPE = Object.freeze({
 /**
  * @typedef {object} MergeGateJob
  * @property {string} job Job id in `.github/workflows/ci.yml`.
- * @property {"run_docs" | "run_static" | "run_security" | "run_unit" | "run_browser" | null} runFlag
+ * @property {"run_docs" | "run_static" | "run_security" | "run_unit" | "run_mutation" | "run_browser" | null} runFlag
  *   The `changes` output the job's own `if:` reads, or null when it runs on
  *   every non-ignored trigger.
  * @property {string} pullRequest Its `GATE_SCOPE` on `pull_request`.
@@ -471,23 +480,23 @@ export const MERGE_GATE_JOBS = Object.freeze([
     job: "static-gate",
     runFlag: "run_static",
     pullRequest: skippableWhenDocsOnly,
-    push: required,
+    push: GATE_SCOPE.ABSENT,
   }),
   Object.freeze({
     job: "unit-gate",
     runFlag: "run_unit",
     pullRequest: skippableWhenDocsOnly,
-    push: required,
+    push: GATE_SCOPE.ABSENT,
   }),
   Object.freeze({
     job: "unit-coverage",
     runFlag: "run_unit",
     pullRequest: skippableWhenDocsOnly,
-    push: required,
+    push: GATE_SCOPE.ABSENT,
   }),
   Object.freeze({
     job: "mutation-gate",
-    runFlag: "run_unit",
+    runFlag: "run_mutation",
     pullRequest: skippableWhenDocsOnly,
     push: required,
   }),
@@ -495,7 +504,7 @@ export const MERGE_GATE_JOBS = Object.freeze([
     job: "security-gate",
     runFlag: "run_security",
     pullRequest: skippableWhenDocsOnly,
-    push: required,
+    push: GATE_SCOPE.ABSENT,
   }),
   browserGate("build"),
   browserGate("heavy-gate"),
@@ -649,6 +658,7 @@ export function formatOutputs(policy) {
     `run_static=${flag(policy.runStatic)}`,
     `run_security=${flag(policy.runSecurity)}`,
     `run_unit=${flag(policy.runUnit)}`,
+    `run_mutation=${flag(policy.runMutation)}`,
     `run_browser=${flag(policy.runBrowser)}`,
     `run_security_audit=${flag(policy.runSecurityAudit)}`,
     `stryker_force=${flag(policy.strykerForce)}`,

@@ -87,10 +87,12 @@ on:
 # on a non-bot PR) are isolated into a run-scoped concurrency group so applying
 # a triage label never cancels an in-flight PR run, while every active PR run
 # stays in `ci-CI Pipeline-<pr_number>` so `cancel-closed-pr-ci.yml` still
-# cancels it when the PR closes.
+# cancels it when the PR closes. Only `pull_request` runs supersede in-flight
+# runs; `push` to `main` only warms `.next/cache` and saves the Stryker
+# incremental baseline, so it is never cancelled mid-write.
 concurrency:
   group: ${{ (github.event_name == 'pull_request' && github.event.action == 'labeled' && !(github.event.label.name == 'ci:full' && (startsWith(github.head_ref, 'stitch/') || startsWith(github.head_ref, 'jules/')))) && format('ci-ignored-label-{0}', github.run_id) || format('ci-{0}-{1}', github.workflow, github.event.pull_request.number || github.ref) }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions: {}
 
@@ -101,7 +103,7 @@ jobs:
   changes:
     name: Change Detection & Run Policy
     if: github.event_name != 'pull_request' || github.event.action != 'labeled' || (github.event.label.name == 'ci:full' && (startsWith(github.head_ref, 'stitch/') || startsWith(github.head_ref, 'jules/')))
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     # #3185: pull-requests read lets the policy read the live draft flag.
     permissions:
@@ -116,6 +118,7 @@ jobs:
       run_static: ${{ steps.policy.outputs.run_static }}
       run_security: ${{ steps.policy.outputs.run_security }}
       run_unit: ${{ steps.policy.outputs.run_unit }}
+      run_mutation: ${{ steps.policy.outputs.run_mutation }}
       run_browser: ${{ steps.policy.outputs.run_browser }}
       run_security_audit: ${{ steps.policy.outputs.run_security_audit }}
       stryker_force: ${{ steps.policy.outputs.stryker_force }}
@@ -182,7 +185,7 @@ jobs:
   static-gate:
     name: Static Gate (Drift, Docs, Typecheck, Lint, Invariants)
     needs: changes
-    if: needs.changes.outputs.run_static == 'true'
+    if: github.event_name == 'pull_request' && needs.changes.outputs.run_static == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -296,14 +299,14 @@ jobs:
       - name: Verify ADR Invariants (Without Benchmark Evidence)
         run: npm run verify -- --skip-benchmark-evidence
 
-  # #1768 / #1775: Vitest with coverage, split three ways. Each shard writes a
+  # #1768 / #1775: Vitest with coverage, split two ways. Each shard writes a
   # blob; unit-coverage merges them and enforces vitest.config.mts thresholds
   # on the combined result. Property fuzzing (`__tests__/property-fuzz.test.ts`)
   # runs inside this suite.
   unit-gate:
-    name: Unit Gate (Vitest shard ${{ matrix.shard }}/3)
+    name: Unit Gate (Vitest shard ${{ matrix.shard }}/2)
     needs: changes
-    if: needs.changes.outputs.run_unit == 'true'
+    if: github.event_name == 'pull_request' && needs.changes.outputs.run_unit == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -319,9 +322,9 @@ jobs:
       image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
       options: --user 1001 --ipc=host
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2]
 
     steps:
       - name: Checkout Code
@@ -335,7 +338,7 @@ jobs:
       - name: Run Logic Tests (Vitest shard)
         # test:ci:shard is `vitest run --coverage --reporter=blob` with the
         # coverage thresholds deferred to unit-coverage's merged run.
-        run: npm run test:ci:shard -- --shard=${{ matrix.shard }}/3
+        run: npm run test:ci:shard -- --shard=${{ matrix.shard }}/2
         env:
           # Unit tests mock @/lib/db, but several suites bypass the mock and
           # import the real client whenever DATABASE_URL names something other
@@ -358,14 +361,13 @@ jobs:
 
   # #1775: one coverage verdict for the whole suite. Merging the shards'
   # blobs reapplies the thresholds from vitest.config.mts to the combined
-  # coverage, exactly as the unsharded `npm run test:ci` did.
-  # `!cancelled()`, not `always()` (#2524): it still reports thresholds after
-  # a shard fails, but a superseded run's cancelled shards upload no blobs,
-  # and merging nothing failed with ENOENT as a red check on the PR.
+  # coverage, exactly as the unsharded `npm run test:ci` did. Gated on
+  # `success()` so a failed or cancelled shard never spends minutes trying
+  # to merge missing blobs.
   unit-coverage:
     name: Unit Gate (Merged Coverage Thresholds)
     needs: [changes, unit-gate]
-    if: ${{ !cancelled() && needs.changes.outputs.run_unit == 'true' }}
+    if: ${{ success() && github.event_name == 'pull_request' && needs.changes.outputs.run_unit == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -412,7 +414,7 @@ jobs:
   mutation-gate:
     name: Mutation Gate (Stryker)
     needs: changes
-    if: needs.changes.outputs.run_unit == 'true'
+    if: needs.changes.outputs.run_mutation == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -435,6 +437,7 @@ jobs:
       # missing, so the check can't pass by skipping. SAS and Stata need a
       # licensed runtime (#4014) and aren't run.
       - name: Install R for Randomization Code Parity
+        if: github.event_name == 'pull_request'
         timeout-minutes: 5
         run: |
           set -euo pipefail
@@ -454,6 +457,7 @@ jobs:
           Rscript --version
 
       - name: Randomization Code Parity (Python and R)
+        if: github.event_name == 'pull_request'
         timeout-minutes: 5
         run: npx --no-install tsx scripts/randomization-code-parity.ts --languages python,r --require python,r
 
@@ -493,7 +497,7 @@ jobs:
   security-gate:
     name: Security Gate (Vulnerability Audit)
     needs: [changes]
-    if: needs.changes.outputs.run_security == 'true'
+    if: github.event_name == 'pull_request' && needs.changes.outputs.run_security == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -631,7 +635,7 @@ jobs:
       image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
       options: --user 1001 --ipc=host
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
         shard: [1, 2, 3]
 
@@ -662,7 +666,7 @@ jobs:
           name: playwright-blob-${{ matrix.shard }}
           path: blob-report/
           if-no-files-found: error
-          retention-days: 3
+          retention-days: 1
 
       - name: Upload Accessibility Scan Results
         if: ${{ !cancelled() }}
@@ -671,7 +675,7 @@ jobs:
           name: playwright-a11y-${{ matrix.shard }}
           path: playwright-report/accessibility-results/
           if-no-files-found: ignore
-          retention-days: 3
+          retention-days: 1
 
   # #1770: the Web Vitals SLA on its own runner, against the same build the
   # shards test. `--assert` still proves a clean, fresh, owned production
@@ -716,12 +720,6 @@ jobs:
           DATABASE_URL: "postgresql://dummy:dummy@127.0.0.1:59999/dummy"
           CRON_SECRET: "ci_placeholder_cron_secret"
 
-      # The full verify, benchmark evidence included, on the runner that just
-      # wrote that evidence: it is at most 15 minutes old by construction, and
-      # no shard's duration or another job's queue time can age it out.
-      - name: Verify ADR Invariants & Doctor Health Diagnostics
-        run: npm run verify
-
       - name: Upload Benchmark Evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -734,14 +732,14 @@ jobs:
 
   # #1770: merges the shard reports so the accessibility report and the
   # health dashboard read one result, lists tests that passed only on retry,
-  # and re-runs the doctor over the merged accessibility scans (the full
-  # verify, with benchmark evidence, runs in bench-gate). It fails unless
-  # every shard and the bench succeeded. Like unit-coverage it skips a
-  # cancelled run, which has no shard reports to merge (#2524).
+  # and runs the single full `npm run verify` once both `heavy-gate` and
+  # `bench-gate` succeed (verifying benchmark evidence and merged accessibility
+  # scans together). Gated on `success()` so failed or cancelled upstream jobs
+  # never trigger spurious post-failure report crashes.
   heavy-gate-report:
     name: Heavy Gate (Merged Report, Accessibility, Verify)
     needs: [changes, build, heavy-gate, bench-gate]
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.outputs.run_browser == 'true' }}
+    if: ${{ success() && github.event_name == 'pull_request' && needs.changes.outputs.run_browser == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -771,6 +769,12 @@ jobs:
           path: playwright-report/accessibility-results
           merge-multiple: true
 
+      - name: Download Benchmark Evidence
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bench-evidence
+          path: .benchmark-results
+
       - name: Merge Playwright Shard Reports
         id: merge
         run: npx --no-install playwright merge-reports --reporter=json playwright-report/blob-shards
@@ -780,11 +784,11 @@ jobs:
       - name: Report Tests That Passed Only on Retry
         run: node scripts/report-playwright-flaky.js playwright-report/merged-report.json
 
-      # The doctor's a11y-audit-integrity check fails on any WCAG violation
-      # in playwright-report/accessibility-results/, which now holds every
-      # shard's scans. Benchmark evidence was verified in bench-gate.
-      - name: Verify Accessibility Scan Integrity (Doctor, All Shards)
-        run: npm run verify -- --skip-benchmark-evidence
+      # Single full verify after both heavy-gate and bench-gate succeed:
+      # validates both the merged accessibility scans across all shards and
+      # the fresh benchmark evidence uploaded by bench-gate.
+      - name: Verify ADR Invariants, Accessibility & Benchmark Evidence
+        run: npm run verify
 
       - name: Generate Centralized Health Dashboard
         if: always()
@@ -872,7 +876,7 @@ jobs:
   # which took longer than the timeout as one job with the config's two
   # workers. Every selected test still runs; each shard runs a quarter.
   device-gate:
-    name: Device Coverage Gate (Tablet Safari, Mobile Safari, Mobile Chrome, shard ${{ matrix.shard }}/4)
+    name: Device Coverage Gate (Tablet Safari, Mobile Safari, Mobile Chrome, shard ${{ matrix.shard }}/2)
     needs: [changes, static-gate, build]
     if: github.event_name == 'pull_request' && needs.changes.outputs.run_browser == 'true'
     runs-on: ubuntu-latest
@@ -889,9 +893,9 @@ jobs:
       options: --user 1001 --ipc=host
 
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2]
 
     steps:
       - name: Checkout Code
@@ -912,7 +916,7 @@ jobs:
           npx --no-install playwright test __tests__/e2e/visual.spec.ts __tests__/e2e/touch-controls.spec.ts \
             __tests__/e2e/randomization-cross-engine.spec.ts \
             --project="Tablet Safari" --project="Mobile Safari" --project="Mobile Chrome" \
-            --shard=${{ matrix.shard }}/4 --pass-with-no-tests
+            --shard=${{ matrix.shard }}/2 --pass-with-no-tests
         env:
           DATABASE_URL: "postgresql://dummy:dummy@127.0.0.1:59999/dummy"
           CRON_SECRET: "ci_placeholder_cron_secret"
@@ -922,7 +926,7 @@ jobs:
         run: |
           npx --no-install playwright test \
             --project="iPad*" --project="Phone*" \
-            --grep "$ARCADE_DEVICE_GREP" --shard=${{ matrix.shard }}/4 --pass-with-no-tests
+            --grep "$ARCADE_DEVICE_GREP" --shard=${{ matrix.shard }}/2 --pass-with-no-tests
         env:
           ARCADE_DEVICE_GREP: ${{ needs.changes.outputs.arcade_device_grep }}
           DATABASE_URL: "postgresql://dummy:dummy@127.0.0.1:59999/dummy"
@@ -962,7 +966,7 @@ jobs:
         device-gate,
       ]
     if: always() && (github.event_name != 'pull_request' || github.event.action != 'labeled' || (github.event.label.name == 'ci:full' && (startsWith(github.head_ref, 'stitch/') || startsWith(github.head_ref, 'jules/'))))
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
       contents: read

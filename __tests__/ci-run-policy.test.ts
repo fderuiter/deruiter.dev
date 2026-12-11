@@ -237,10 +237,14 @@ describe("CI run policy (#1773)", () => {
     });
 
     it.each(["push", "workflow_dispatch"])(
-      "runs the unit and mutation gates and no PR browser gates on %s",
+      "runs only mutation-gate baseline refresh and skips PR gates on %s",
       (eventName) => {
         expect(computeRunPolicy({ eventName })).toMatchObject({
-          runUnit: true,
+          runDocs: false,
+          runStatic: false,
+          runSecurity: false,
+          runUnit: false,
+          runMutation: true,
           runBrowser: false,
           botPr: false,
         });
@@ -612,7 +616,9 @@ describe("CI run policy (#1773)", () => {
         "format('ci-{0}-{1}', github.workflow, github.event.pull_request.number || github.ref)"
       );
       expect(ci).toContain("format('ci-ignored-label-{0}', github.run_id)");
-      expect(ci).toMatch(/^\s+cancel-in-progress: true$/m);
+      expect(ci).toMatch(
+        /^\s+cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}$/m
+      );
     });
   });
 
@@ -663,7 +669,7 @@ describe("CI run policy (#1773)", () => {
       expect(formatOutputs(policy)).toContain("run_security_audit=true");
     });
 
-    it("fails safe to running the security audit when changed files are unknown or empty, and always on push", () => {
+    it("fails safe to running the security audit when changed files are unknown or empty, and skips on push: main", () => {
       expect(
         computeRunPolicy({
           eventName: "pull_request",
@@ -682,7 +688,7 @@ describe("CI run policy (#1773)", () => {
         computeRunPolicy({
           eventName: "push",
         }).runSecurityAudit
-      ).toBe(true);
+      ).toBe(false);
     });
 
     it("includes 100% of transitive modules imported by the audit scripts (0 omitted imports)", async () => {
@@ -703,7 +709,6 @@ describe("CI run policy (#1773)", () => {
  * GitHub passes it (`toJSON(needs)`), job by job.
  */
 describe("Merge Gate verdict from the run-scope table (#3601)", () => {
-  const ALWAYS = ["changes", "static-gate", "security-gate"];
   const DOCS = ["docs-gate"];
   const UNIT = ["unit-gate", "unit-coverage", "mutation-gate"];
   const BROWSER = [
@@ -846,22 +851,30 @@ describe("Merge Gate verdict from the run-scope table (#3601)", () => {
     ).toBe(true);
   });
 
-  it("on push requires the static, security and unit gates and ignores docs-gate and the browser gates", () => {
+  it("on push requires changes and mutation-gate and ignores PR-only gates", () => {
+    const PR_ONLY_GATES = [
+      ...DOCS,
+      "static-gate",
+      "security-gate",
+      "unit-gate",
+      "unit-coverage",
+      ...BROWSER,
+    ];
     expect(
       evaluateMergeGate({
         eventName: "push",
         needs: needsFor({
-          ...skipped([...DOCS, ...BROWSER]),
+          ...skipped(PR_ONLY_GATES),
           build: "failure",
         }),
       }).passed
     ).toBe(true);
-    for (const job of [...ALWAYS, ...UNIT]) {
+    for (const job of ["changes", "mutation-gate"]) {
       expect(
         evaluateMergeGate({
           eventName: "push",
           needs: needsFor({
-            ...skipped([...DOCS, ...BROWSER]),
+            ...skipped(PR_ONLY_GATES),
             [job]: "skipped",
           }),
         }).passed,

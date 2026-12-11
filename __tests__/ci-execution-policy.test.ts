@@ -178,12 +178,13 @@ describe("CI Execution Policy", () => {
       expect(timeout).toBeGreaterThan(0);
     });
 
-    // #2722: a PR touching the shared tablet kit selects every game's arcade
-    // device specs, which outran the timeout as a single job.
-    it("shards both Playwright steps across the same four-way matrix", () => {
-      expect(block).toMatch(/fail-fast: false/);
-      expect(block).toMatch(/shard: \[1, 2, 3, 4\]/);
-      const shardFlags = block.match(/--shard=\$\{\{ matrix\.shard \}\}\/4/g);
+    // #2722 / Step 3: shard both Playwright steps across a two-way matrix
+    // with fail-fast enabled to keep full non-Chromium coverage without
+    // paying for four separate container startups.
+    it("shards both Playwright steps across the same two-way matrix with fail-fast", () => {
+      expect(block).toMatch(/fail-fast: true/);
+      expect(block).toMatch(/shard: \[1, 2\]/);
+      const shardFlags = block.match(/--shard=\$\{\{ matrix\.shard \}\}\/2/g);
       expect(shardFlags).toHaveLength(2);
     });
   });
@@ -225,10 +226,10 @@ describe("CI Execution Policy", () => {
       }
     });
 
-    it("static-gate runs when run_static is true, needs changes, and owns the drift, docs, typecheck and lint checks", () => {
+    it("static-gate runs on pull_request when run_static is true, needs changes, and owns the drift, docs, typecheck and lint checks", () => {
       const block = jobBlock("static-gate");
       expect(field(block, "if")).toBe(
-        "needs.changes.outputs.run_static == 'true'"
+        "github.event_name == 'pull_request' && needs.changes.outputs.run_static == 'true'"
       );
       expect(needsList(block)).toEqual(["changes"]);
       for (const command of [
@@ -246,15 +247,18 @@ describe("CI Execution Policy", () => {
       expect(block).toMatch(/services:\s*\n\s+postgres:/);
     });
 
-    it("unit-gate and mutation-gate run whenever the policy allows unit work", () => {
-      for (const job of ["unit-gate", "mutation-gate"]) {
-        const block = jobBlock(job);
-        expect(needsList(block)).toEqual(["changes"]);
-        expect(field(block, "if")).toBe(
-          "needs.changes.outputs.run_unit == 'true'"
-        );
-      }
-      expect(jobBlock("mutation-gate")).toContain("npm run test:mutation");
+    it("unit-gate runs on pull_request when run_unit is true and mutation-gate runs when run_mutation is true", () => {
+      const unitBlock = jobBlock("unit-gate");
+      expect(needsList(unitBlock)).toEqual(["changes"]);
+      expect(field(unitBlock, "if")).toBe(
+        "github.event_name == 'pull_request' && needs.changes.outputs.run_unit == 'true'"
+      );
+      const mutationBlock = jobBlock("mutation-gate");
+      expect(needsList(mutationBlock)).toEqual(["changes"]);
+      expect(field(mutationBlock, "if")).toBe(
+        "needs.changes.outputs.run_mutation == 'true'"
+      );
+      expect(mutationBlock).toContain("npm run test:mutation");
     });
 
     it("#4013: runs Python and R randomization code parity once, and requires both runtimes", () => {
@@ -449,7 +453,13 @@ describe("CI Execution Policy", () => {
       for (const row of MERGE_GATE_JOBS) {
         if (row.pullRequest === GATE_SCOPE.SKIPPABLE_WHEN_DOCS_ONLY) {
           expect(
-            ["run_static", "run_security", "run_unit", "run_browser"],
+            [
+              "run_static",
+              "run_security",
+              "run_unit",
+              "run_mutation",
+              "run_browser",
+            ],
             row.job
           ).toContain(row.runFlag);
         }
@@ -827,29 +837,36 @@ describe("CI Execution Policy", () => {
     });
 
     describe("push", () => {
-      it("exits 0 when the push gates succeed even though the browser gates are skipped", () => {
-        expect(
-          runScript({ event: "push", results: BROWSER_SKIPPED }).status
-        ).toBe(0);
+      const PUSH_SUCCESS = {
+        ...ALL_SUCCESS,
+        ...Object.fromEntries(
+          [
+            ...DOCS_GATES,
+            "static-gate",
+            "security-gate",
+            "unit-gate",
+            "unit-coverage",
+            ...BROWSER_GATES,
+          ].map((gate) => [gate, "skipped"])
+        ),
+      } as ResultsMap;
+
+      it("exits 0 when changes and mutation-gate succeed even though PR-only gates are skipped", () => {
+        expect(runScript({ event: "push", results: PUSH_SUCCESS }).status).toBe(
+          0
+        );
       });
 
-      const pushRequiredJobs: Gate[] = [
-        "changes",
-        "static-gate",
-        "unit-gate",
-        "unit-coverage",
-        "mutation-gate",
-        "security-gate",
-      ];
+      const pushRequiredJobs: Gate[] = ["changes", "mutation-gate"];
 
       it.each(
         pushRequiredJobs.flatMap((job) =>
           FAILURE_MODES.map((mode) => [job, mode])
         )
       )(
-        "exits 1 (never 0) when %s reports %s, regardless of the browser gates",
+        "exits 1 (never 0) when %s reports %s, regardless of PR-only gates",
         (job, result) => {
-          const results = { ...BROWSER_SKIPPED, [job]: result } as ResultsMap;
+          const results = { ...PUSH_SUCCESS, [job]: result } as ResultsMap;
           expect(runScript({ event: "push", results }).status).toBe(1);
         }
       );
@@ -912,12 +929,12 @@ describe("CI Execution Policy", () => {
   });
 
   describe("main-push confirmation stays bounded", () => {
-    it("static-gate and security-gate run on push via run_static/run_security while skipping docs-only PRs (and unpromoted bot PRs for security-gate)", () => {
+    it("static-gate and security-gate run on pull_request via run_static/run_security and do not duplicate work on push: main", () => {
       expect(field(jobBlock("static-gate"), "if")).toBe(
-        "needs.changes.outputs.run_static == 'true'"
+        "github.event_name == 'pull_request' && needs.changes.outputs.run_static == 'true'"
       );
       expect(field(jobBlock("security-gate"), "if")).toBe(
-        "needs.changes.outputs.run_security == 'true'"
+        "github.event_name == 'pull_request' && needs.changes.outputs.run_security == 'true'"
       );
     });
 
@@ -962,11 +979,9 @@ describe("CI Execution Policy", () => {
   });
 
   /**
-   * ADR 0039 (Correction 2026-09-18): `cancel-in-progress` was
-   * `${{ github.event_name == 'pull_request' }}`, which evaluates false on
-   * `main` pushes. Superseding is strictly cheaper than letting a stale run
-   * finish, because GitHub bills a cancelled job's elapsed time rather than
-   * its full cap.
+   * Step 3 concurrency policy: `pull_request` runs cancel superseded in-flight
+   * runs, while `push: main` (which only warms `.next/cache` and saves the
+   * Stryker incremental baseline) is never cancelled mid-write.
    */
   describe("redundant runs supersede rather than accumulate", () => {
     const concurrency = ci.slice(
@@ -974,9 +989,10 @@ describe("CI Execution Policy", () => {
       ci.indexOf("\npermissions:")
     );
 
-    it("cancels superseded runs on every event, including main pushes", () => {
-      expect(concurrency).toMatch(/^\s+cancel-in-progress: true$/m);
-      expect(concurrency).not.toMatch(/^\s+cancel-in-progress:.*pull_request/m);
+    it("cancels superseded pull_request runs while preserving main cache-warm and baseline writes", () => {
+      expect(concurrency).toMatch(
+        /^\s+cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}$/m
+      );
     });
 
     it("keys the concurrency group per active pull request or per ref while isolating ignored labeled runs", () => {
@@ -995,7 +1011,7 @@ describe("CI Execution Policy", () => {
    * standard hosted runner.
    */
   describe("every job bounds its own cost", () => {
-    const SLIM_JOBS = new Set(["docs-gate"]);
+    const SLIM_JOBS = new Set(["changes", "docs-gate", "merge-gate"]);
 
     it.each(jobNames)(
       "%s declares timeout-minutes on a standard hosted runner",

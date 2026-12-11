@@ -86,11 +86,11 @@ describe("CI Gate Ordering", () => {
     expect(verify).toBeGreaterThan(build);
 
     const verifyJob = jobRunning("npm run verify");
-    expect(verifyJob).toBe("bench-gate");
+    expect(verifyJob).toBe("heavy-gate-report");
     expect(ancestorsOf(verifyJob!).has("build")).toBe(true);
   });
 
-  it("produces benchmark evidence before the invariant verification reads it", () => {
+  it("produces benchmark evidence before the single full invariant verification reads it", () => {
     const bench = stepIndex("npm run bench:pages -- --assert");
     const verify = exactLineIndex("run: npm run verify");
 
@@ -99,14 +99,16 @@ describe("CI Gate Ordering", () => {
 
     const benchJob = jobRunning("npm run bench:pages -- --assert");
     expect(benchJob).toBe("bench-gate");
-    // Same job, so the evidence verify reads was written on this runner
-    // moments earlier; no shard or queue time can age it past 15 minutes.
-    expect(jobRunning("npm run verify")).toBe(benchJob);
-    const block = jobBlock("bench-gate");
-    expect(block.indexOf("run: npm run verify")).toBeGreaterThan(
-      block.indexOf("npm run bench:pages -- --assert")
-    );
+    // bench-gate uploads bench-evidence and heavy-gate-report runs the single
+    // full `npm run verify` after both heavy-gate and bench-gate succeed.
+    expect(jobBlock("bench-gate")).not.toMatch(/^\s+run: npm run verify\s*$/m);
+    expect(jobRunning("npm run verify")).toBe("heavy-gate-report");
     expect(ancestorsOf("heavy-gate-report").has("bench-gate")).toBe(true);
+    expect(ancestorsOf("heavy-gate-report").has("heavy-gate")).toBe(true);
+    const reportBlock = jobBlock("heavy-gate-report");
+    expect(reportBlock.indexOf("run: npm run verify")).toBeGreaterThan(
+      reportBlock.indexOf("name: bench-evidence")
+    );
   });
 
   it("keeps the quality script ordered the same way as CI", () => {
@@ -243,12 +245,12 @@ describe("CI Gate Ordering", () => {
   describe("sharded chromium Playwright (#1770)", () => {
     const heavy = jobBlock("heavy-gate");
 
-    it("runs the same chromium project in three shards with blob reports", () => {
+    it("runs the same chromium project in three shards with blob reports and fail-fast", () => {
       expect(heavy).toMatch(/shard: \[1, 2, 3\]/);
       expect(heavy).toMatch(
         /playwright test --project=chromium --shard=\$\{\{ matrix\.shard \}\}\/3 --reporter=github,blob/
       );
-      expect(heavy).toMatch(/fail-fast: false/);
+      expect(heavy).toMatch(/fail-fast: true/);
     });
 
     it("keeps the configured workers and retries rather than overriding them", () => {
@@ -261,17 +263,15 @@ describe("CI Gate Ordering", () => {
       expect(config).toContain("workers: process.env.CI ? 2 : undefined");
     });
 
-    it("merges every shard before the accessibility report and the doctor's scan check", () => {
+    it("merges every shard before the accessibility report and the single full verify check", () => {
       const report = jobBlock("heavy-gate-report");
       expect(needsOf("heavy-gate-report")).toEqual(
         expect.arrayContaining(["heavy-gate", "bench-gate", "build"])
       );
-      expect(report).toMatch(/if: \$\{\{ !cancelled\(\) &&/);
+      expect(report).toMatch(/if: \$\{\{ success\(\) &&/);
       const merge = report.indexOf("playwright merge-reports");
       const flaky = report.indexOf("report-playwright-flaky.js");
-      const verify = report.indexOf(
-        "run: npm run verify -- --skip-benchmark-evidence"
-      );
+      const verify = report.indexOf("run: npm run verify");
       const a11y = report.indexOf("generate-accessibility-report.js");
       expect(merge).toBeGreaterThan(-1);
       expect(flaky).toBeGreaterThan(merge);
@@ -395,11 +395,12 @@ describe("CI Gate Ordering", () => {
       fs.readFileSync(path.join(process.cwd(), "package.json"), "utf8")
     ) as { scripts: Record<string, string> };
 
-    it("shards the suite three ways with blob reports and coverage", () => {
+    it("shards the suite two ways with blob reports, coverage, and fail-fast", () => {
       const block = jobBlock("unit-gate");
-      expect(block).toMatch(/shard: \[1, 2, 3\]/);
+      expect(block).toMatch(/fail-fast: true/);
+      expect(block).toMatch(/shard: \[1, 2\]/);
       expect(block).toContain(
-        "run: npm run test:ci:shard -- --shard=${{ matrix.shard }}/3"
+        "run: npm run test:ci:shard -- --shard=${{ matrix.shard }}/2"
       );
       expect(pkg.scripts["test:ci:shard"]).toBe(
         "VITEST_COVERAGE_THRESHOLDS=deferred-to-merge vitest run --coverage --reporter=blob --reporter=github-actions --reporter=dot"
@@ -436,7 +437,7 @@ describe("CI Gate Ordering", () => {
     it("merges the shards and enforces thresholds without deferring them", () => {
       const block = jobBlock("unit-coverage");
       expect(needsOf("unit-coverage")).toContain("unit-gate");
-      expect(block).toMatch(/if: \$\{\{ !cancelled\(\) &&/);
+      expect(block).toMatch(/if: \$\{\{ success\(\) &&/);
       expect(block).toContain("run: npm run test:ci:merge");
       expect(block).not.toContain("VITEST_COVERAGE_THRESHOLDS");
       expect(pkg.scripts["test:ci:merge"]).toBe(

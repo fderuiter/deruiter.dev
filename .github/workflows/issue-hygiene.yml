@@ -1,6 +1,6 @@
 name: Issue Hygiene
 
-# Report-first hygiene for new and edited issues. An open issue without an
+# Report-first hygiene for new issues. An open issue without an
 # "acceptance" section gets the `needs-info` label and one comment that points
 # at docs/how-to/issue-governance.md. The job never closes, reopens,
 # prioritises or touches release holds. Structural issues (`type:epic`,
@@ -14,7 +14,7 @@ name: Issue Hygiene
 
 on:
   issues:
-    types: [opened, edited]
+    types: [opened]
   workflow_dispatch:
     inputs:
       issue_number:
@@ -27,7 +27,7 @@ permissions: {}
 jobs:
   check-acceptance:
     name: Check acceptance section
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 2
     permissions:
       issues: write
@@ -43,6 +43,10 @@ jobs:
       - name: Check the issue and act if allowed
         run: |
           set -euo pipefail
+          if ! [[ "$ISSUE_NUMBER" =~ ^[0-9]+$ ]]; then
+            echo "::error::Invalid issue number: must be a positive integer."
+            exit 1
+          fi
           marker='<!-- issue-hygiene:acceptance -->'
           json=$(gh issue view "$ISSUE_NUMBER" --repo "$REPO" --json body,state,comments,labels)
 

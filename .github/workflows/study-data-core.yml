@@ -171,6 +171,7 @@ jobs:
         env:
           PYTHON: ${{ steps.python.outputs.python-path }}
         run: |
+          set -euo pipefail
           git clone --quiet --depth 1 --branch "$CORE_TAG" \
             https://github.com/cdisc-org/cdisc-rules-engine.git "$RUNNER_TEMP/core"
           actual="$(git -C "$RUNNER_TEMP/core" rev-parse HEAD)"
@@ -185,6 +186,7 @@ jobs:
 
       - name: Export Pipeline Outputs
         run: |
+          set -euo pipefail
           # CORE refuses a Define-XML that cites a CT release its cache lacks,
           # so validate against the newest cached SDTM CT release.
           ct="$(ls "$RUNNER_TEMP/core/resources/cache" | sed -n 's/^sdtmct-\(.*\)\.pkl$/\1/p' | sort | tail -n 1)"
@@ -217,6 +219,7 @@ jobs:
       - name: Check the Recorded Findings Are Current
         if: ${{ !cancelled() && steps.reconcile.conclusion != 'skipped' }}
         run: |
+          set -euo pipefail
           npx --no-install tsx scripts/study-data-core.ts record \
             "$RUNNER_TEMP/core-in" "$RUNNER_TEMP/core-reports" \
             --core-tag "$CORE_TAG" --core-commit "$CORE_COMMIT" \

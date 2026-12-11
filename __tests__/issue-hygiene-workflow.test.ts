@@ -46,8 +46,9 @@ describe("issue-hygiene.yml", () => {
     expect(workflow).toMatch(/permissions:\n\s+issues: write/);
   });
 
-  it("runs on ubuntu-slim and triggers only on opened issues", () => {
+  it("runs on ubuntu-slim, triggers only on opened issues, and validates ISSUE_NUMBER strictly", () => {
     expect(workflow).toContain("runs-on: ubuntu-slim");
     expect(workflow).toMatch(/issues:\n\s+types: \[opened\]/);
+    expect(workflow).toContain('[[ "$ISSUE_NUMBER" =~ ^[0-9]+$ ]]');
   });
 });

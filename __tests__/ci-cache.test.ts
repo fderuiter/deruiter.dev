@@ -163,13 +163,15 @@ describe("CI Workflow Dual Caching and Isolation Suite", () => {
       );
     });
 
-    it("saves only the Next.js cache, through the shipped build entrypoint with VERCEL=1", () => {
+    it("saves the Next.js cache (with VERCEL=1) and refreshes main's ESLint/Prettier incremental cache without browser caching", () => {
       const saves = [...block.matchAll(/uses: actions\/cache\/save@/g)];
-      expect(saves).toHaveLength(1);
+      expect(saves).toHaveLength(2);
       expect(block).toMatch(/run: npm run build\n/);
       expect(block).toContain('VERCEL: "1"');
       expect(block).not.toContain("VERCEL_ENV:");
       expect(block).toContain("path: ${{ github.workspace }}/.next/cache");
+      expect(block).toContain(".eslintcache");
+      expect(block).toContain(".prettiercache");
     });
   });
 
@@ -205,15 +207,16 @@ describe("CI Workflow Dual Caching and Isolation Suite", () => {
           section.includes(".prettiercache")
       );
 
-    it("restores lint/prettier caches on PRs and saves only from main pushes", () => {
-      expect(staticSections).toHaveLength(2);
+    it("restores lint/prettier caches on PRs (static-gate) and saves only from main pushes (cache-warm)", () => {
+      // static-gate: restore; cache-warm: restore + save.
+      expect(staticSections).toHaveLength(3);
       const restores = staticSections.filter((s) =>
         /uses: actions\/cache\/restore@[0-9a-f]{40}/.test(s)
       );
       const saves = staticSections.filter((s) =>
         /uses: actions\/cache\/save@[0-9a-f]{40}/.test(s)
       );
-      expect(restores).toHaveLength(1);
+      expect(restores).toHaveLength(2);
       expect(saves).toHaveLength(1);
       expect(restores[0]).toContain(
         "if: github.event_name != 'workflow_dispatch'"

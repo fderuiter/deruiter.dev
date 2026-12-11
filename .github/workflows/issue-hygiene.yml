@@ -43,6 +43,10 @@ jobs:
       - name: Check the issue and act if allowed
         run: |
           set -euo pipefail
+          if ! [[ "$ISSUE_NUMBER" =~ ^[0-9]+$ ]]; then
+            echo "::error::Invalid issue number: must be a positive integer."
+            exit 1
+          fi
           marker='<!-- issue-hygiene:acceptance -->'
           json=$(gh issue view "$ISSUE_NUMBER" --repo "$REPO" --json body,state,comments,labels)
 

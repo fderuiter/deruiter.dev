@@ -140,9 +140,14 @@ describe("production deploy configuration", () => {
     expect(train).toContain('- cron: "0 1 * * 1"');
     expect(train.match(/- cron:/g)).toHaveLength(1);
     expect(train).toMatch(/workflow_dispatch:/);
+    // Least privilege (#4291): nothing at the top, and each job asks only
+    // for what it uses. The gate reads checks and opens holds; only the
+    // release jobs can write contents.
+    expect(train).toMatch(/^permissions: \{\}$/m);
     expect(train).toMatch(
-      /permissions:\s*\n\s*contents: write\s*\n\s*checks: read\s*\n\s*issues: write\s*\n/
+      /\n {2}gate:\n[\s\S]*?permissions:\s*\n\s*contents: read\s*\n\s*checks: read\s*\n\s*issues: write\s*\n/
     );
+    expect(train).toMatch(/permissions:\s*\n\s*contents: write\s*\n/);
     expect(train).toMatch(/timeout-minutes: \d+/);
 
     expect(train).toContain('"$EVENT" = "schedule" ] && [ "$SWITCH" != "on" ]');

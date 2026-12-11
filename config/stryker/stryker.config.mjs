@@ -1,5 +1,16 @@
 import os from "node:os";
 
+function resolveStrykerConcurrency() {
+  const raw = process.env.STRYKER_CONCURRENCY;
+  if (raw) {
+    const parsed = Number.parseInt(raw, 10);
+    if (Number.isInteger(parsed) && parsed >= 1) {
+      return parsed;
+    }
+  }
+  return Math.max(1, Math.min(4, os.cpus().length));
+}
+
 // @ts-check
 /** @type {import('@stryker-mutator/api/core').PartialStrykerOptions} */
 // Every path here is relative to the repository root, where
@@ -59,7 +70,7 @@ const config = {
     low: 80,
     break: 80,
   },
-  concurrency: Math.max(1, Math.min(4, os.cpus().length)),
+  concurrency: resolveStrykerConcurrency(),
   timeoutMS: 2000,
   timeoutFactor: 1.5,
   tempDirName: ".stryker-tmp",

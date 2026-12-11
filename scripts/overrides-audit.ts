@@ -20,7 +20,7 @@
  *
  * It reads the registry and writes only into temporary folders, never the
  * checkout. Without `--check`, it reports and does not fail:
- * `.github/workflows/overrides-audit.yml` runs it monthly and opens an issue
+ * `.github/workflows/scheduled-security-audit.yml` (`overrides-audit` job) runs it monthly and opens an issue
  * when a pin can go. With `--check`, it exits `1` when any pin is removable
  * (`no-effect`, `no-new-advisory`) or errored (`error`).
  *

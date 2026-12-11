@@ -656,7 +656,6 @@ describe("CI run policy (#1773)", () => {
       ".github/dependabot.yml",
       ".github/workflows/ci.yml",
       ".github/workflows/scheduled-security-audit.yml",
-      ".github/workflows/overrides-audit.yml",
       ".github/workflows/study-data-core.yml",
       ".github/workflows/neon-backup.yml",
     ])("runs live npm vulnerability auditing when %s changes", (file) => {

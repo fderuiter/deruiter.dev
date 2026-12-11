@@ -72,10 +72,7 @@ concurrency:
   group: weekly-train
   cancel-in-progress: false
 
-permissions:
-  contents: write
-  checks: read
-  issues: write
+permissions: {}
 
 jobs:
   gate:
@@ -203,9 +200,9 @@ jobs:
           OWNER: ${{ github.repository_owner }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          set -uo pipefail
-          report=$(node --no-warnings scripts/check-migration-safety.ts "$LIVE" "$CANDIDATE")
-          status=$?
+          set -euo pipefail
+          status=0
+          report=$(node --no-warnings scripts/check-migration-safety.ts "$LIVE" "$CANDIDATE") || status=$?
           echo "$report"
           if [ "$status" -eq 1 ]; then
             body=$(printf 'The weekly train found destructive migrations between the live commit and `%s`, so nothing shipped.\n\n```\n%s\n```\n\nRun: %s\n\nReview them, release by hand from the Vercel Dashboard, then close this issue so the train resumes.\n' "$CANDIDATE" "$report" "$RUN_URL")
@@ -250,6 +247,7 @@ jobs:
 
       - name: Generate Theme and Prisma Schema (Pre-build steps)
         run: |
+          set -euo pipefail
           npx --no-install tsx scripts/generate-theme.ts
           npx --no-install prisma generate
 
@@ -326,6 +324,7 @@ jobs:
 
       - name: Generate Theme and Prisma Schema (Pre-build steps)
         run: |
+          set -euo pipefail
           npx --no-install tsx scripts/generate-theme.ts
           npx --no-install prisma generate
 
@@ -390,6 +389,7 @@ jobs:
 
       - name: Generate Theme and Prisma Schema (Pre-build steps)
         run: |
+          set -euo pipefail
           npx --no-install tsx scripts/generate-theme.ts
           npx --no-install prisma generate
 
@@ -426,6 +426,7 @@ jobs:
           RC_BROWSER_RESULT: ${{ needs.rc-browser.result }}
           RC_BUILD_RESULT: ${{ needs.rc-build.result }}
         run: |
+          set -euo pipefail
           echo "# 🛡️ Release Candidate Browser & Accessibility Report" >> "$GITHUB_STEP_SUMMARY"
           echo "### Candidate: ${CANDIDATE}" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
@@ -557,7 +558,9 @@ jobs:
 
           section() {
             local lines
-            lines=$(grep ${3:-} -E "$2" <<< "$subjects" | sed 's/^/- /' || true)
+            local -a grep_args=(-E)
+            if [ -n "${3:-}" ]; then grep_args+=("$3"); fi
+            lines=$(grep "${grep_args[@]}" "$2" <<< "$subjects" | sed 's/^/- /' || true)
             if [ -n "$lines" ]; then printf '## %s\n\n%s\n\n' "$1" "$lines"; fi
           }
           {

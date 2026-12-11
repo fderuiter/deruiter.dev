@@ -170,8 +170,9 @@ describe("GitHub Actions SHA Pinning & Dependabot Verification", () => {
     }
   );
 
-  it("scopes every weekly-train.yml job to explicit least-privilege permissions", () => {
+  it("scopes every weekly-train.yml job to explicit least-privilege permissions with empty top-level permissions", () => {
     const doc = parseWorkflow("weekly-train.yml");
+    expect(doc.permissions).toEqual({});
     expect(doc.jobs?.gate?.permissions).toEqual({
       contents: "read",
       checks: "read",
@@ -197,7 +198,6 @@ describe("GitHub Actions SHA Pinning & Dependabot Verification", () => {
 
   it.each([
     "cdisc-library-sync.yml",
-    "overrides-audit.yml",
     "scheduled-security-audit.yml",
     "standards-watch.yml",
   ])(
@@ -207,6 +207,39 @@ describe("GitHub Actions SHA Pinning & Dependabot Verification", () => {
       expect(doc.permissions).toEqual({ contents: "read" });
     }
   );
+
+  it("runs SHA-pinned actionlint and zizmor workflow audits in ci.yml static-gate", () => {
+    const doc = parseWorkflow("ci.yml");
+    const steps = doc.jobs?.["static-gate"]?.steps ?? [];
+    const actionlintStep = steps.find((step) =>
+      step.uses?.startsWith("raven-actions/actionlint@")
+    );
+    const zizmorStep = steps.find((step) =>
+      step.uses?.startsWith("zizmorcore/zizmor-action@")
+    );
+    expect(actionlintStep?.uses).toMatch(
+      /^raven-actions\/actionlint@[a-f0-9]{40}$/
+    );
+    expect(zizmorStep?.uses).toMatch(
+      /^zizmorcore\/zizmor-action@[a-f0-9]{40}$/
+    );
+    expect(zizmorStep?.with?.["advanced-security"]).toBe(false);
+  });
+
+  it("consolidates the monthly overrides-audit job inside scheduled-security-audit.yml", () => {
+    expect(fs.existsSync(path.join(workflowDir, "overrides-audit.yml"))).toBe(
+      false
+    );
+    const doc = parseWorkflow("scheduled-security-audit.yml");
+    expect(doc.jobs?.["scheduled-security-audit"]?.permissions).toEqual({
+      contents: "read",
+      issues: "write",
+    });
+    expect(doc.jobs?.["overrides-audit"]?.permissions).toEqual({
+      contents: "read",
+      issues: "write",
+    });
+  });
 
   it("has dependabot.yml configured for github-actions with weekly schedule", () => {
     expect(fs.existsSync(dependabotPath)).toBe(true);

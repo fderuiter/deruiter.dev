@@ -318,13 +318,6 @@ jobs:
     container:
       image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
       options: --user 1001 --ipc=host
-      # The image ships no unzip, which
-      # `__tests__/extract-zip-remediation.test.ts` runs against a symlink
-      # archive. The hosted runner's Info-ZIP is mounted rather than
-      # installed with apt; both are Ubuntu noble, so the binary and its one
-      # library (libbz2, a dpkg dependency) match.
-      volumes:
-        - /usr/bin/unzip:/usr/local/bin/unzip:ro
     strategy:
       fail-fast: false
       matrix:

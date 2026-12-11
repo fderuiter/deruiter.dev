@@ -206,11 +206,12 @@ MIIEowIBAAKCAQEA0G...
         ".github/workflows/ci.yml",
       ];
 
-      const tsxBin = path.join(
+      const tsxCli = path.join(
         workspaceRoot,
         "node_modules",
-        ".bin",
-        process.platform === "win32" ? "tsx.cmd" : "tsx"
+        "tsx",
+        "dist",
+        "cli.mjs"
       );
 
       for (const payload of [
@@ -267,12 +268,11 @@ MIIEowIBAAKCAQEA0G...
           delete env.VITEST;
 
           const commitResult = spawnSync(
-            tsxBin,
-            [path.join(workspaceRoot, "scripts/validate-commit.ts")],
+            process.execPath,
+            [tsxCli, path.join(workspaceRoot, "scripts/validate-commit.ts")],
             {
               cwd: workspaceRoot,
               encoding: "utf-8",
-              shell: process.platform === "win32",
               env,
             }
           );

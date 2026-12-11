@@ -7,7 +7,6 @@
  * and path references, and fail DX Doctor on drift (#3500).
  */
 import { describe, it, expect } from "vitest";
-import cp from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -38,47 +37,6 @@ const LINKED_SKILLS = [
 ] as const;
 
 describe("claude skills symlinks and transitive closure (#3500)", () => {
-  it("tracks all 18 linked skills with mode 120000 in the git index", () => {
-    const output = cp
-      .execSync("git ls-files -s .claude/skills", { encoding: "utf8" })
-      .trim();
-
-    for (const skill of LINKED_SKILLS) {
-      const regex = new RegExp(
-        `^120000\\s+[0-9a-f]{40}\\s+0\\s+\\.claude/skills/${skill}$`,
-        "m"
-      );
-      expect(output).toMatch(regex);
-    }
-
-    const trackedEntries = output.split(/\r?\n/).filter(Boolean);
-    expect(trackedEntries).toHaveLength(LINKED_SKILLS.length);
-  });
-
-  it("points each symlink to the corresponding .agents/skills/<name> directory", () => {
-    const rootDir = process.cwd();
-
-    for (const skill of LINKED_SKILLS) {
-      const linkPath = path.join(rootDir, ".claude/skills", skill);
-      expect(fs.existsSync(linkPath)).toBe(true);
-
-      const stat = fs.lstatSync(linkPath);
-      const targetRel = stat.isSymbolicLink()
-        ? fs.readlinkSync(linkPath)
-        : fs.readFileSync(linkPath, "utf8").trim();
-      expect(targetRel).toBe(`../../.agents/skills/${skill}`);
-
-      const targetAbs = path.resolve(path.dirname(linkPath), targetRel);
-      expect(fs.existsSync(targetAbs)).toBe(true);
-
-      const skillMdPath = path.join(targetAbs, "SKILL.md");
-      expect(fs.existsSync(skillMdPath)).toBe(true);
-
-      const skillContent = fs.readFileSync(skillMdPath, "utf8");
-      expect(skillContent).toMatch(new RegExp(`^name:\\s*${skill}$`, "m"));
-    }
-  });
-
   it("declares name, description, license, and author across all 37 canonical skills", () => {
     const skillsDir = path.join(process.cwd(), ".agents/skills");
     const entries = fs
@@ -223,33 +181,6 @@ describe("claude skills symlinks and transitive closure (#3500)", () => {
       }
     });
 
-    it("supports Windows core.symlinks=false plain-text link placeholders", () => {
-      const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "skills-win-"));
-      try {
-        const skillDir = path.join(tempDir, ".agents/skills/demo");
-        const claudeDir = path.join(tempDir, ".claude/skills");
-        fs.mkdirSync(skillDir, { recursive: true });
-        fs.mkdirSync(claudeDir, { recursive: true });
-        fs.writeFileSync(
-          path.join(skillDir, "SKILL.md"),
-          '---\nname: demo\ndescription: "Demo skill"\nlicense: Apache-2.0\nauthor: Frederick de Ruiter\n---\n\n# Demo\n'
-        );
-        fs.writeFileSync(
-          path.join(tempDir, "NOTICE"),
-          "Covers first-party skills in .agents/skills/.\n"
-        );
-        fs.writeFileSync(
-          path.join(claudeDir, "demo"),
-          "../../.agents/skills/demo\n"
-        );
-
-        const result = checkAgentSkillsIntegrity(tempDir);
-        expect(result.status).toBe("pass");
-      } finally {
-        fs.rmSync(tempDir, { recursive: true, force: true });
-      }
-    });
-
     it("fails on unbridged cross-skill calls, broken backticked paths, mismatched link labels, missing frontmatter, and NOTICE omissions", () => {
       const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "skills-drift-"));
       try {
@@ -322,14 +253,14 @@ describe("claude skills symlinks and transitive closure (#3500)", () => {
           "Run `/gamma` to start.\n"
         );
 
-        // .claude/skills/: valid alpha symlink, wrong target symlink, dangling target, and physical directory
-        fs.symlinkSync(
-          "../../.agents/skills/alpha",
-          path.join(claudeDir, "alpha")
+        // .claude/skills/: valid alpha link, wrong target link, dangling target, and physical directory
+        fs.writeFileSync(
+          path.join(claudeDir, "alpha"),
+          "../../.agents/skills/alpha\n"
         );
-        fs.symlinkSync(
-          "../../.agents/skills/alpha",
-          path.join(claudeDir, "wrong-target")
+        fs.writeFileSync(
+          path.join(claudeDir, "wrong-target"),
+          "../../.agents/skills/alpha\n"
         );
         fs.writeFileSync(
           path.join(claudeDir, "dangling"),

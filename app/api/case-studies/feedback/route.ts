@@ -17,7 +17,7 @@ import {
   serviceFailureResponse,
   zodIssueDetails,
 } from "@/lib/route-wrapper";
-import { checkSubmissionAttemptRateLimit } from "@/lib/moderation";
+import { checkDistributedRateLimit } from "@/lib/rate-limit";
 import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
@@ -42,11 +42,31 @@ export const POST = createApiHandler(
 
       const connectionHash = await getConnectionHashFromRequest(req);
 
-      const rateLimitCheck = checkSubmissionAttemptRateLimit(connectionHash);
-      if (rateLimitCheck.isRateLimited) {
+      const rateLimitCheck = await checkDistributedRateLimit({
+        namespace: "ratelimit:case-study-feedback",
+        identifier: connectionHash,
+        maxAttempts: 10,
+        windowMs: 60_000,
+      });
+      if (rateLimitCheck.status === "unavailable") {
+        return NextResponse.json(
+          {
+            error:
+              "Rate limiting service is temporarily unavailable. Please try again later.",
+          },
+          {
+            status: 503,
+            headers: rateLimitCheck.headers,
+          }
+        );
+      }
+      if (rateLimitCheck.status === "rate_limited") {
         return NextResponse.json(
           { error: "Too many submission attempts. Please try again later." },
-          { status: 429 }
+          {
+            status: 429,
+            headers: rateLimitCheck.headers,
+          }
         );
       }
 
@@ -59,6 +79,12 @@ export const POST = createApiHandler(
       });
 
       if (!result.success) {
+        if (result.error.code === "CASE_STUDY_NOT_FOUND") {
+          return NextResponse.json(
+            { error: result.error.message },
+            { status: 404 }
+          );
+        }
         if (result.error.code === "RATE_LIMITED") {
           return NextResponse.json(
             { error: result.error.message },
@@ -153,6 +179,10 @@ export const POST = createApiHandler(
         400: {
           description: "Invalid JSON, header, or moderated feedback payload",
           schema: openApiRef("ValidationError", ValidationErrorSchema),
+        },
+        404: {
+          description: "Published case study not found for the supplied slug",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
         },
         429: {
           description: "Too many submission attempts",

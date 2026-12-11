@@ -50,6 +50,7 @@ export class SendFeedbackNotificationHandler implements SendFeedbackNotification
         subject: template.subject,
         html: template.html,
         text: template.text,
+        priority: "standard",
         tags: [
           { name: "category", value: "case-study-feedback" },
           { name: "case-study", value: parsed.data.caseStudySlug },

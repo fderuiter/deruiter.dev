@@ -1103,8 +1103,32 @@ describe("feedback with Neon up/down", () => {
     });
   });
 
+  const stubPublishedStudy = (slug: string) => {
+    m.prisma.caseStudy.findUnique.mockResolvedValueOnce({
+      id: `cs-${slug}`,
+      slug,
+      title: `Study ${slug}`,
+      subtitle: "Subtitle",
+      category: "Architecture",
+      summary: "Summary",
+      tags: "[]",
+      heroImage: null,
+      repoUrl: null,
+      liveUrl: null,
+      published: true,
+      featured: false,
+      readTime: "5 min",
+      sections: "{}",
+      commands: "{}",
+      playback: "{}",
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+      updatedAt: new Date("2026-01-01T00:00:00Z"),
+    });
+  };
+
   it("rate-limits a second submission within the hour", async () => {
     const { CaseStudyService } = await load();
+    stubPublishedStudy("s");
     m.prisma.caseStudyFeedback.findFirst.mockResolvedValueOnce({ id: "x" });
 
     const result = await CaseStudyService.submitFeedback(
@@ -1121,6 +1145,7 @@ describe("feedback with Neon up/down", () => {
 
   it("persists a first submission", async () => {
     const { CaseStudyService } = await load();
+    stubPublishedStudy("s");
     m.prisma.caseStudyFeedback.findFirst.mockResolvedValueOnce(null);
     m.prisma.caseStudyFeedback.create.mockResolvedValueOnce({
       id: "new",
@@ -1145,6 +1170,7 @@ describe("feedback with Neon up/down", () => {
 
   it("returns the stored row for a replayed operation key without inserting (#3807)", async () => {
     const { CaseStudyService } = await load();
+    stubPublishedStudy("s");
     m.prisma.caseStudyFeedback.findFirst.mockResolvedValueOnce({
       id: "first",
       caseStudySlug: "s",
@@ -1173,6 +1199,7 @@ describe("feedback with Neon up/down", () => {
 
   it("returns the winner when a concurrent replay inserts the key first (#3807)", async () => {
     const { CaseStudyService } = await load();
+    stubPublishedStudy("s");
     m.prisma.caseStudyFeedback.findFirst
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(null)
@@ -1206,6 +1233,7 @@ describe("feedback with Neon up/down", () => {
 
   it("Neon down: returns STORAGE_UNAVAILABLE instead of storing feedback in memory", async () => {
     const { CaseStudyService } = await load("production-runtime");
+    stubPublishedStudy("mem");
     const err = neonDown();
     m.prisma.caseStudyFeedback.findFirst.mockRejectedValue(err);
     m.prisma.caseStudyFeedback.findMany.mockRejectedValue(err);

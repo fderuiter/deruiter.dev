@@ -92,6 +92,7 @@ export function mapServiceErrorToHttpStatus(
     normalized === "QUEUE_LEASE_FAILED" ||
     normalized === "FLUSH_FAILED" ||
     normalized === "PROVIDER_UNAVAILABLE" ||
+    normalized === "EMAIL_QUOTA_EXCEEDED" ||
     normalized.startsWith("STORAGE_") ||
     normalized.startsWith("DATABASE_") ||
     normalized.startsWith("REDIS_")

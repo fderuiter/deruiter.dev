@@ -29,6 +29,7 @@ export interface SubmitCaseStudyFeedbackData {
 
 export const SubmitCaseStudyFeedbackErrorCode = z.enum([
   "INVALID_FEEDBACK_INPUT",
+  "CASE_STUDY_NOT_FOUND",
   "RATE_LIMITED",
   "STORAGE_UNAVAILABLE",
 ]);

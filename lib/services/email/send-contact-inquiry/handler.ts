@@ -70,6 +70,7 @@ export class SendContactInquiryHandler implements SendContactInquirySpec {
           subject: adminTemplate.subject,
           html: adminTemplate.html,
           text: adminTemplate.text,
+          priority: "critical",
           tags: [
             { name: "category", value: "contact-inquiry" },
             { name: "intent", value: submission.intent },
@@ -81,6 +82,7 @@ export class SendContactInquiryHandler implements SendContactInquirySpec {
           subject: confirmationTemplate.subject,
           html: confirmationTemplate.html,
           text: confirmationTemplate.text,
+          priority: "standard",
           tags: [{ name: "category", value: "contact-confirmation" }],
         }),
       ]);
@@ -91,10 +93,13 @@ export class SendContactInquiryHandler implements SendContactInquirySpec {
           adminResult.error.message,
           {
             recoverable: adminResult.error.recoverable,
-            details: {
-              adminError: adminResult.error,
-              confirmationResult,
-            },
+            details:
+              adminResult.error.code === "EMAIL_QUOTA_EXCEEDED"
+                ? adminResult.error.details
+                : {
+                    adminError: adminResult.error,
+                    confirmationResult,
+                  },
           }
         );
       }

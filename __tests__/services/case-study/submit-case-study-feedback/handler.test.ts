@@ -1,10 +1,17 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
-import { SubmitCaseStudyFeedbackHandler } from "@/lib/services";
+import { SubmitCaseStudyFeedbackHandler, createSuccess } from "@/lib/services";
 
 describe("SubmitCaseStudyFeedbackHandler (Logic Test)", () => {
   it("persists feedback entry and returns STORAGE_UNAVAILABLE instead of fake success on DB outage", async () => {
+    const publishedStudyLookup = {
+      execute: vi
+        .fn()
+        .mockResolvedValue(createSuccess({ slug: "crf-studio" } as never)),
+    };
+
     const okHandler = new SubmitCaseStudyFeedbackHandler({
+      getCaseStudyBySlug: publishedStudyLookup,
       feedback: {
         findFirst: vi.fn().mockResolvedValue(null),
         create: vi.fn().mockResolvedValue({
@@ -24,6 +31,7 @@ describe("SubmitCaseStudyFeedbackHandler (Logic Test)", () => {
     expect(ok.success).toBe(true);
 
     const outageHandler = new SubmitCaseStudyFeedbackHandler({
+      getCaseStudyBySlug: publishedStudyLookup,
       feedback: {
         findFirst: vi.fn().mockRejectedValue(new Error("Postgres unreachable")),
         create: vi.fn(),

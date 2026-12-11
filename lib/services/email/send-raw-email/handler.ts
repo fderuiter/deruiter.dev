@@ -1,5 +1,7 @@
 import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
+import { isRedisConfigured, redis } from "@/lib/redis";
+import { RedisTimeoutError, withRedisTimeout } from "@/lib/redis-timeout";
 import { generateId } from "@/lib/utils";
 import { createFailure, createSuccess } from "../../service-result";
 import {
@@ -16,8 +18,14 @@ import {
   DEFAULT_FROM_EMAIL,
   ELIGIBILITY_DEFERRED_REASON,
   EMAIL_PROVIDER_TIMEOUT_MS,
+  EMAIL_QUOTA_DEFERRED_REASON,
+  EMAIL_QUOTA_TIMEOUT_MS,
+  EMAIL_QUOTA_TTL_SECONDS,
   getEffectiveResendApiKey,
+  getEmailQuotaCap,
   getResendClient,
+  getSecondsUntilNextUtcDay,
+  getUtcEmailQuotaKey,
   isRetryableEmailError,
   shouldSimulateEmailDelivery,
   type ResendTransportPort,
@@ -29,6 +37,15 @@ import {
   type SendRawEmailSpec,
 } from "./spec";
 
+export interface EmailQuotaRedisPort {
+  pipeline(): {
+    incr(key: string): unknown;
+    expire(key: string, seconds: number): unknown;
+    exec(): Promise<unknown[]>;
+  };
+  decr(key: string): Promise<number>;
+}
+
 export interface SendRawEmailDeps {
   eligibilityHandler?: CheckRecipientEligibilitySpec;
   enqueueHandler?: EnqueueEmailSpec;
@@ -36,6 +53,10 @@ export interface SendRawEmailDeps {
   getClient?: () => ResendTransportPort | null;
   getApiKey?: () => string | undefined;
   timeoutMs?: number;
+  redisClient?: EmailQuotaRedisPort;
+  isRedisConfigured?: () => boolean;
+  quotaTimeoutMs?: number;
+  now?: () => Date;
 }
 
 async function withProviderTimeout<T>(
@@ -68,6 +89,10 @@ export class SendRawEmailHandler implements SendRawEmailSpec {
   private readonly resolveClient: () => ResendTransportPort | null;
   private readonly resolveApiKey: () => string | undefined;
   private readonly timeoutMs: number;
+  private readonly redisClient: EmailQuotaRedisPort;
+  private readonly isRedisConfiguredFn: () => boolean;
+  private readonly quotaTimeoutMs: number;
+  private readonly nowFn: () => Date;
 
   constructor(deps?: SendRawEmailDeps) {
     this.eligibilityHandler =
@@ -78,6 +103,11 @@ export class SendRawEmailHandler implements SendRawEmailSpec {
     this.resolveClient = deps?.getClient ?? getResendClient;
     this.resolveApiKey = deps?.getApiKey ?? getEffectiveResendApiKey;
     this.timeoutMs = deps?.timeoutMs ?? EMAIL_PROVIDER_TIMEOUT_MS;
+    this.redisClient =
+      deps?.redisClient ?? (redis as unknown as EmailQuotaRedisPort);
+    this.isRedisConfiguredFn = deps?.isRedisConfigured ?? isRedisConfigured;
+    this.quotaTimeoutMs = deps?.quotaTimeoutMs ?? EMAIL_QUOTA_TIMEOUT_MS;
+    this.nowFn = deps?.now ?? (() => new Date());
   }
 
   async execute(input: SendRawEmailInput): Promise<SendRawEmailResult> {
@@ -173,6 +203,117 @@ export class SendRawEmailHandler implements SendRawEmailSpec {
         return createFailure("TRANSPORT_UNCONFIGURED", errorMsg, {
           recoverable: true,
         });
+      }
+
+      if (this.isRedisConfiguredFn()) {
+        const priority = options.priority ?? "standard";
+        const cap = getEmailQuotaCap(priority);
+        const now = this.nowFn();
+        const quotaKey = getUtcEmailQuotaKey(now);
+        const retryAfterSeconds = getSecondsUntilNextUtcDay(now);
+
+        let quotaCount: number | null = null;
+        try {
+          const pipeline = this.redisClient.pipeline();
+          pipeline.incr(quotaKey);
+          pipeline.expire(quotaKey, EMAIL_QUOTA_TTL_SECONDS);
+          const pipelineResults = await withRedisTimeout(
+            pipeline.exec(),
+            this.quotaTimeoutMs,
+            "Email daily quota Redis pipeline timeout"
+          );
+          const parsedCount = Number(pipelineResults?.[0]);
+          if (Number.isFinite(parsedCount)) {
+            quotaCount = parsedCount;
+          }
+        } catch (quotaErr) {
+          if (quotaErr instanceof RedisTimeoutError) {
+            logger.warn(
+              `SendRawEmailHandler: Redis daily quota check timed out for ${quotaKey}:`,
+              quotaErr,
+              { skipTelemetry: true }
+            );
+          } else {
+            logger.error(
+              `SendRawEmailHandler: Redis daily quota check failed for ${quotaKey}:`,
+              quotaErr
+            );
+          }
+        }
+
+        if (quotaCount === null) {
+          if (!options.skipQueue) {
+            const queued = await this.enqueueHandler.execute({
+              options,
+              mode: "retry",
+              fromAddress,
+              errorReason: "Daily email quota check failed (Redis unavailable)",
+            });
+            if (queued.success) {
+              return createSuccess({
+                id: queued.data.queueId,
+                queued: true,
+                deferred: true,
+                queueId: queued.data.queueId,
+              });
+            }
+          }
+          return createFailure(
+            "EMAIL_QUOTA_EXCEEDED",
+            "Daily outbound email quota verification is temporarily unavailable.",
+            {
+              recoverable: true,
+              details: {
+                priority,
+                cap,
+                retryAfterSeconds: 60,
+                reason: "quota_store_unavailable",
+              },
+            }
+          );
+        }
+
+        if (quotaCount > cap) {
+          try {
+            await withRedisTimeout(
+              this.redisClient.decr(quotaKey),
+              this.quotaTimeoutMs,
+              "Email daily quota rollback timeout"
+            );
+          } catch {
+            // Best-effort rollback so rejected standard sends preserve critical headroom.
+          }
+
+          if (!options.skipQueue) {
+            const queued = await this.enqueueHandler.execute({
+              options,
+              mode: "retry",
+              fromAddress,
+              errorReason: EMAIL_QUOTA_DEFERRED_REASON,
+            });
+            if (queued.success) {
+              return createSuccess({
+                id: queued.data.queueId,
+                queued: true,
+                deferred: true,
+                queueId: queued.data.queueId,
+              });
+            }
+          }
+
+          return createFailure(
+            "EMAIL_QUOTA_EXCEEDED",
+            `Daily outbound email quota cap (${cap}) reached for ${priority} priority.`,
+            {
+              recoverable: true,
+              details: {
+                priority,
+                cap,
+                retryAfterSeconds,
+              },
+            }
+          );
+        }
       }
 
       try {

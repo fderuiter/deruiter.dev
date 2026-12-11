@@ -1,5 +1,7 @@
 import { prisma } from "@/lib/db";
 import { createFailure, createSuccess } from "@/lib/services/service-result";
+import { GetCaseStudyBySlugHandler } from "../get-case-study-by-slug/handler";
+import type { GetCaseStudyBySlugSpec } from "../get-case-study-by-slug/spec";
 import { isPrismaUniqueViolation } from "../shared";
 import {
   SubmitCaseStudyFeedbackInputSchema,
@@ -38,15 +40,19 @@ export interface SubmitCaseStudyFeedbackPrismaPort {
 
 export interface SubmitCaseStudyFeedbackDeps {
   feedback?: SubmitCaseStudyFeedbackPrismaPort;
+  getCaseStudyBySlug?: GetCaseStudyBySlugSpec;
 }
 
 export class SubmitCaseStudyFeedbackHandler implements SubmitCaseStudyFeedbackSpec {
   private readonly feedback: SubmitCaseStudyFeedbackPrismaPort;
+  private readonly getCaseStudyBySlug: GetCaseStudyBySlugSpec;
 
   constructor(deps: SubmitCaseStudyFeedbackDeps = {}) {
     this.feedback =
       deps.feedback ??
       (prisma.caseStudyFeedback as unknown as SubmitCaseStudyFeedbackPrismaPort);
+    this.getCaseStudyBySlug =
+      deps.getCaseStudyBySlug ?? new GetCaseStudyBySlugHandler();
   }
 
   async execute(
@@ -88,6 +94,22 @@ export class SubmitCaseStudyFeedbackHandler implements SubmitCaseStudyFeedbackSp
         : Promise.resolve(null);
 
     try {
+      const caseStudyResult = await this.getCaseStudyBySlug.execute({
+        slug: caseStudySlug,
+      });
+      if (!caseStudyResult.success || !caseStudyResult.data) {
+        return createFailure(
+          "CASE_STUDY_NOT_FOUND",
+          `Published case study "${caseStudySlug}" was not found.`,
+          {
+            recoverable: false,
+            ...(caseStudyResult.success
+              ? {}
+              : { details: caseStudyResult.error }),
+          }
+        );
+      }
+
       const replay = await findReplay();
       if (replay) return accepted(replay, true);
 

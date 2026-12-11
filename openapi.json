@@ -917,6 +917,16 @@
               }
             }
           },
+          "404": {
+            "description": "Published case study not found for the supplied slug",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too many submission attempts",
             "content": {
@@ -1133,6 +1143,16 @@
           },
           "500": {
             "description": "Unable to deliver contact inquiry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Rate limiting service unavailable or daily email quota exceeded",
             "content": {
               "application/json": {
                 "schema": {

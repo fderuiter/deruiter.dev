@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { ServiceResult } from "../../service-result";
-import type { RawEmailOptions } from "../shared";
+import { EmailPrioritySchema, type RawEmailOptions } from "../shared";
 
 export const SendRawEmailInputSchema = z.object({
   to: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]),
@@ -12,6 +12,7 @@ export const SendRawEmailInputSchema = z.object({
   tags: z.array(z.object({ name: z.string(), value: z.string() })).optional(),
   headers: z.record(z.string(), z.string()).optional(),
   skipQueue: z.boolean().optional(),
+  priority: EmailPrioritySchema.optional(),
 });
 
 export type SendRawEmailInput = RawEmailOptions;
@@ -20,6 +21,7 @@ export const SendRawEmailErrorCode = z.enum([
   "INVALID_INPUT",
   "RECIPIENT_SUPPRESSED",
   "RECIPIENT_ELIGIBILITY_UNKNOWN",
+  "EMAIL_QUOTA_EXCEEDED",
   "TRANSPORT_UNCONFIGURED",
   "PROVIDER_REJECTED",
   "STORAGE_UNAVAILABLE",

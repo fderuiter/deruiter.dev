@@ -3,10 +3,14 @@ import { Resend } from "resend";
 import { z } from "zod";
 import { env, getEnv } from "@/lib/env";
 import { logger } from "@/lib/logger";
+import { getScopedRedisKey } from "@/lib/redis";
 import { type OutboundEmailStatus, type SuppressionReason } from "@/lib/db";
 import type { ServiceResult } from "../service-result";
 
 export type { OutboundEmailStatus, SuppressionReason };
+
+export const EmailPrioritySchema = z.enum(["critical", "standard"]);
+export type EmailPriority = z.infer<typeof EmailPrioritySchema>;
 
 export interface RawEmailOptions {
   to: string | string[];
@@ -18,6 +22,7 @@ export interface RawEmailOptions {
   tags?: Array<{ name: string; value: string }>;
   headers?: Record<string, string>;
   skipQueue?: boolean;
+  priority?: EmailPriority;
 }
 
 export interface EmailQueueEntryState {
@@ -72,6 +77,46 @@ export const MAX_RETRY_BATCH_SIZE = 20;
 export const EMAIL_RETRY_BATCH_SIZE = 15;
 export const EMAIL_RETRY_CONCURRENCY = 5;
 export const EMAIL_PROVIDER_TIMEOUT_MS = 8_000;
+export const EMAIL_DAILY_QUOTA_LIMIT = 100;
+export const EMAIL_QUOTA_STANDARD_SOFT_CAP = 80;
+export const EMAIL_QUOTA_CRITICAL_HARD_CAP = 95;
+export const EMAIL_QUOTA_TTL_SECONDS = 26 * 60 * 60;
+export const EMAIL_QUOTA_TIMEOUT_MS = 1500;
+export const EMAIL_QUOTA_DEFERRED_REASON =
+  "EMAIL_QUOTA_EXCEEDED: daily outbound email quota cap reached";
+
+/**
+ * Returns the daily outbound email cap for a given priority tier.
+ */
+export function getEmailQuotaCap(priority: EmailPriority): number {
+  return priority === "critical"
+    ? EMAIL_QUOTA_CRITICAL_HARD_CAP
+    : EMAIL_QUOTA_STANDARD_SOFT_CAP;
+}
+
+/**
+ * Returns the environment-scoped Upstash Redis UTC daily quota key (`email:quota:YYYY-MM-DD`).
+ */
+export function getUtcEmailQuotaKey(now: Date = new Date()): string {
+  const utcDate = now.toISOString().slice(0, 10);
+  return getScopedRedisKey(`email:quota:${utcDate}`);
+}
+
+/**
+ * Returns the number of seconds remaining until the next UTC day boundary.
+ */
+export function getSecondsUntilNextUtcDay(now: Date = new Date()): number {
+  const nextUtcMidnightMs = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate() + 1,
+    0,
+    0,
+    0,
+    0
+  );
+  return Math.max(1, Math.ceil((nextUtcMidnightMs - now.getTime()) / 1000));
+}
 
 let resendClient: Resend | null = null;
 

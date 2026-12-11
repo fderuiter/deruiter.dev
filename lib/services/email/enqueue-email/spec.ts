@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { ServiceResult } from "../../service-result";
-import type { RawEmailOptions } from "../shared";
+import { EmailPrioritySchema, type RawEmailOptions } from "../shared";
 
 export const EnqueueEmailInputSchema = z.object({
   options: z.object({
@@ -13,6 +13,7 @@ export const EnqueueEmailInputSchema = z.object({
     tags: z.array(z.object({ name: z.string(), value: z.string() })).optional(),
     headers: z.record(z.string(), z.string()).optional(),
     skipQueue: z.boolean().optional(),
+    priority: EmailPrioritySchema.optional(),
   }),
   mode: z.enum(["pending", "retry"]).default("pending"),
   fromAddress: z.string().optional(),

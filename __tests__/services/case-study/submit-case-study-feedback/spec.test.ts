@@ -27,6 +27,7 @@ describe("SubmitCaseStudyFeedbackInputSchema (Contract Test)", () => {
     expect(parsed.success).toBe(false);
     expect(SubmitCaseStudyFeedbackErrorCode.options).toEqual([
       "INVALID_FEEDBACK_INPUT",
+      "CASE_STUDY_NOT_FOUND",
       "RATE_LIMITED",
       "STORAGE_UNAVAILABLE",
     ]);

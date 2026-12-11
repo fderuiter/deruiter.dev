@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { fromPartial } from "@total-typescript/shoehorn";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
 import {
@@ -7,9 +8,14 @@ import {
 } from "@/lib/rate-limit";
 import { resetSubmissionAttemptRateLimit } from "@/lib/moderation";
 import {
+  EMAIL_PRIORITY_HEADER,
   EMAIL_QUOTA_CRITICAL_HARD_CAP,
+  EMAIL_QUOTA_DEFERRED_REASON,
   EMAIL_QUOTA_STANDARD_SOFT_CAP,
   EMAIL_QUOTA_TTL_SECONDS,
+  EMAIL_QUOTA_UNAVAILABLE_REASON,
+  EnqueueEmailHandler,
+  ProcessRetryQueueHandler,
   SendContactInquiryHandler,
   SendFeedbackNotificationHandler,
   SendRawEmailHandler,
@@ -17,9 +23,12 @@ import {
   SubmitCaseStudyFeedbackHandler,
   createFailure,
   createSuccess,
+  getNextUtcMidnight,
   getUtcEmailQuotaKey,
   resetResendClient,
   type EmailQuotaRedisPort,
+  type LeasedQueueRow,
+  type ProcessRetryQueuePrismaPort,
 } from "@/lib/services";
 import { POST as contactPOST } from "@/app/api/contact/route";
 import { POST as newsletterPOST } from "@/app/api/newsletter/route";
@@ -147,7 +156,7 @@ describe("Distributed Rate Limits, Slug Validation, and Daily Email Quota Guard"
       );
     });
 
-    it("returns HTTP 429 with standard headers across contact, newsletter, and feedback routes when Redis limit is exceeded", async () => {
+    it("returns HTTP 429 with standard headers across contact and newsletter routes when Redis limit is exceeded", async () => {
       vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://redis.upstash.io");
       vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "live_token");
 
@@ -195,6 +204,18 @@ describe("Distributed Rate Limits, Slug Validation, and Daily Email Quota Guard"
       expect(newsletterRes.headers.get("Retry-After")).toBeTruthy();
       expect(newsletterRes.headers.get("X-RateLimit-Limit")).toBe("5");
       expect(newsletterRes.headers.get("X-RateLimit-Remaining")).toBe("0");
+    });
+
+    it("keeps /api/case-studies/feedback on in-memory rate limiting without calling Upstash (ADR 0036)", async () => {
+      vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://redis.upstash.io");
+      vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "live_token");
+      vi.stubEnv("VERCEL_ENV", "production");
+      mockRatelimitLimit.mockRejectedValue(
+        new Error("Upstash should not be called by feedback route")
+      );
+      vi.spyOn(prisma.caseStudy, "findUnique").mockResolvedValueOnce(
+        null as never
+      );
 
       const feedbackRes = await feedbackPOST(
         new NextRequest("http://localhost:3000/api/case-studies/feedback", {
@@ -204,19 +225,17 @@ describe("Distributed Rate Limits, Slug Validation, and Daily Email Quota Guard"
             "x-forwarded-for": "198.51.100.12",
           },
           body: JSON.stringify({
-            caseStudySlug: "imednet-python-sdk",
+            caseStudySlug: "unknown-slug",
             takeaways: ["Architecture & System Design"],
-            comments: "Testing distributed rate limit headers on feedback.",
+            comments: "Verifying feedback route uses in-memory limiter.",
           }),
         })
       );
-      expect(feedbackRes.status).toBe(429);
-      expect(feedbackRes.headers.get("Retry-After")).toBeTruthy();
-      expect(feedbackRes.headers.get("X-RateLimit-Limit")).toBe("5");
-      expect(feedbackRes.headers.get("X-RateLimit-Remaining")).toBe("0");
+      expect(feedbackRes.status).toBe(404);
+      expect(mockRatelimitLimit).not.toHaveBeenCalled();
     });
 
-    it("fails closed with HTTP 503 on production Redis errors across all three routes", async () => {
+    it("fails closed with HTTP 503 on production Redis errors across contact and newsletter routes", async () => {
       vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://redis.upstash.io");
       vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "live_token");
       vi.stubEnv("VERCEL_ENV", "production");
@@ -257,23 +276,27 @@ describe("Distributed Rate Limits, Slug Validation, and Daily Email Quota Guard"
       );
       expect(newsletterRes.status).toBe(503);
       expect(newsletterRes.headers.get("Retry-After")).toBe("60");
+    });
 
-      const feedbackRes = await feedbackPOST(
-        new NextRequest("http://localhost:3000/api/case-studies/feedback", {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "x-forwarded-for": "198.51.100.22",
-          },
-          body: JSON.stringify({
-            caseStudySlug: "imednet-python-sdk",
-            takeaways: ["Architecture & System Design"],
-            comments: "Checking fail-closed behavior on feedback route.",
-          }),
-        })
+    it("falls back to in-memory limiter on Vercel preview deployments even when NODE_ENV is production", async () => {
+      vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://redis.upstash.io");
+      vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "live_token");
+      vi.stubEnv("VERCEL_ENV", "preview");
+      vi.stubEnv("NODE_ENV", "production");
+
+      mockRatelimitLimit.mockRejectedValueOnce(
+        new Error("Preview Redis transient outage")
       );
-      expect(feedbackRes.status).toBe(503);
-      expect(feedbackRes.headers.get("Retry-After")).toBe("60");
+
+      const result = await checkDistributedRateLimit({
+        namespace: "ratelimit:contact",
+        identifier: "hash_preview_fallback",
+        maxAttempts: 5,
+        windowMs: 600_000,
+      });
+
+      expect(result.status).toBe("allowed");
+      expect(result.source).toBe("memory");
     });
 
     it("falls back to in-memory checkSubmissionAttemptRateLimit when Redis is not configured", async () => {
@@ -580,6 +603,284 @@ describe("Distributed Rate Limits, Slug Validation, and Daily Email Quota Guard"
         expect(result.error.code).toBe("EMAIL_QUOTA_EXCEEDED");
       }
       expect(mockTransportSend).not.toHaveBeenCalled();
+    });
+
+    it("enforces quota and persisted priority when draining deferred rows via ProcessRetryQueueHandler", async () => {
+      const storedRows: LeasedQueueRow[] = [];
+      const scheduleRetrySpy = vi.fn().mockResolvedValue(true);
+      const mockTransportSend = vi.fn().mockResolvedValue({
+        data: { id: "resend_retry_ok" },
+        error: null,
+      });
+
+      const enqueueHandler = new EnqueueEmailHandler({
+        prisma: {
+          outboundEmailQueue: {
+            create: vi.fn(async ({ data }) => {
+              const id = `q_${storedRows.length + 1}`;
+              storedRows.push({
+                id,
+                to: data.to,
+                from: data.from,
+                replyTo: data.replyTo ?? null,
+                subject: data.subject,
+                html: data.html,
+                text: data.text ?? null,
+                tags: data.tags ?? null,
+                headers: data.headers ?? null,
+                attempts: data.attempts,
+                status: data.status,
+                nextRetryAt: data.nextRetryAt,
+                lastError: data.lastError ?? null,
+                dueAt: data.nextRetryAt,
+              });
+              return { id };
+            }),
+          },
+        },
+        scheduleRetry: scheduleRetrySpy,
+      });
+
+      // Day 1 is already at standard soft cap (80), below critical hard cap (95).
+      const quotaStore = createInMemoryQuotaRedis(0);
+      quotaStore.counts.set(
+        getUtcEmailQuotaKey(fixedNow),
+        EMAIL_QUOTA_STANDARD_SOFT_CAP
+      );
+
+      const sendRawHandler = new SendRawEmailHandler({
+        eligibilityHandler: {
+          execute: vi
+            .fn()
+            .mockResolvedValue(createSuccess({ status: "eligible" })),
+        },
+        enqueueHandler,
+        getApiKey: () => "re_test_live_key",
+        getClient: () => ({ emails: { send: mockTransportSend } }),
+        redisClient: quotaStore.redis,
+        isRedisConfigured: () => true,
+        now: () => fixedNow,
+      });
+
+      // 1. Standard email is deferred with nextRetryAt = next UTC midnight, no immediate QStash schedule
+      const deferredStandard = await sendRawHandler.execute({
+        to: "reader@example.com",
+        subject: "Deferred Standard",
+        html: "<p>Wait until tomorrow</p>",
+        headers: { "List-Unsubscribe": "<https://deruiter.dev/unsub>" },
+        priority: "standard",
+      });
+      expect(deferredStandard.success).toBe(true);
+      expect(storedRows).toHaveLength(1);
+      expect(storedRows[0].nextRetryAt).toEqual(getNextUtcMidnight(fixedNow));
+      expect(storedRows[0].headers).toEqual({
+        "List-Unsubscribe": "<https://deruiter.dev/unsub>",
+        [EMAIL_PRIORITY_HEADER]: "standard",
+      });
+      expect(scheduleRetrySpy).not.toHaveBeenCalled();
+
+      // 2. Also enqueue a critical email (e.g. after a transient provider error) to verify priority persistence
+      await enqueueHandler.execute({
+        options: {
+          to: "admin@example.com",
+          subject: "Queued Critical Lead",
+          html: "<p>Important</p>",
+          headers: { "X-Custom": "keep-me" },
+          priority: "critical",
+        },
+        mode: "retry",
+        errorReason: "503 transient",
+      });
+      expect(storedRows).toHaveLength(2);
+      expect(storedRows[1].headers).toEqual({
+        "X-Custom": "keep-me",
+        [EMAIL_PRIORITY_HEADER]: "critical",
+      });
+
+      const updateSpy = vi.fn(
+        async ({
+          where,
+          data,
+        }: {
+          where: { id: string };
+          data: Partial<LeasedQueueRow>;
+        }) => {
+          const row = storedRows.find((r) => r.id === where.id);
+          if (row) {
+            Object.assign(row, data);
+          }
+          return row;
+        }
+      );
+
+      const retryHandler = new ProcessRetryQueueHandler({
+        prisma: fromPartial<ProcessRetryQueuePrismaPort>({
+          $queryRaw: vi.fn(async () => [...storedRows]),
+          outboundEmailQueue: {
+            update: updateSpy,
+            findUnique: vi.fn(),
+          },
+          suppressionList: {
+            findMany: vi.fn().mockResolvedValue([]),
+          },
+        }),
+        eligibilityHandler: {
+          execute: vi
+            .fn()
+            .mockResolvedValue(createSuccess({ status: "eligible" })),
+        },
+        getApiKey: () => "re_test_live_key",
+        getClient: () => ({ emails: { send: mockTransportSend } }),
+        redisClient: quotaStore.redis,
+        isRedisConfigured: () => true,
+      });
+
+      // 3. Draining on day 1: standard row MUST remain deferred until next UTC midnight;
+      //    critical row MUST succeed using reserved headroom and strip X-Email-Priority header.
+      const day1Drain = await retryHandler.execute({ now: fixedNow });
+      expect(day1Drain.success).toBe(true);
+      if (day1Drain.success) {
+        expect(day1Drain.data.deferred).toBe(1);
+        expect(day1Drain.data.succeeded).toBe(1);
+        expect(day1Drain.data.failed).toBe(0);
+      }
+      expect(storedRows[0].status).toBe("RETRYING");
+      expect(storedRows[0].attempts).toBe(1);
+      expect(storedRows[0].nextRetryAt).toEqual(getNextUtcMidnight(fixedNow));
+      expect(storedRows[0].lastError).toBe(EMAIL_QUOTA_DEFERRED_REASON);
+
+      expect(storedRows[1].status).toBe("DELIVERED");
+      expect(mockTransportSend).toHaveBeenCalledTimes(1);
+      expect(mockTransportSend).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: "admin@example.com",
+          headers: { "X-Custom": "keep-me" },
+        }),
+        { idempotencyKey: "portfolio-email-q_2" }
+      );
+
+      // 4. Draining on next UTC day delivers the previously deferred standard email cleanly
+      const nextUtcDay = new Date("2026-12-12T00:00:01.000Z");
+      const day2RetryHandler = new ProcessRetryQueueHandler({
+        prisma: fromPartial<ProcessRetryQueuePrismaPort>({
+          $queryRaw: vi.fn(async () => [storedRows[0]]),
+          outboundEmailQueue: {
+            update: updateSpy,
+            findUnique: vi.fn(),
+          },
+          suppressionList: {
+            findMany: vi.fn().mockResolvedValue([]),
+          },
+        }),
+        eligibilityHandler: {
+          execute: vi
+            .fn()
+            .mockResolvedValue(createSuccess({ status: "eligible" })),
+        },
+        getApiKey: () => "re_test_live_key",
+        getClient: () => ({ emails: { send: mockTransportSend } }),
+        redisClient: quotaStore.redis,
+        isRedisConfigured: () => true,
+      });
+
+      const day2Drain = await day2RetryHandler.execute({ now: nextUtcDay });
+      expect(day2Drain.success).toBe(true);
+      if (day2Drain.success) {
+        expect(day2Drain.data.succeeded).toBe(1);
+        expect(day2Drain.data.deferred).toBe(0);
+      }
+      expect(storedRows[0].status).toBe("DELIVERED");
+      expect(mockTransportSend).toHaveBeenCalledTimes(2);
+      expect(mockTransportSend).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          to: "reader@example.com",
+          headers: { "List-Unsubscribe": "<https://deruiter.dev/unsub>" },
+        }),
+        { idempotencyKey: "portfolio-email-q_1" }
+      );
+    });
+
+    it("fails closed in ProcessRetryQueueHandler when Redis is configured but unavailable", async () => {
+      const failingRedis: EmailQuotaRedisPort = {
+        pipeline() {
+          return {
+            incr() {
+              return this;
+            },
+            expire() {
+              return this;
+            },
+            exec: vi.fn().mockRejectedValue(new Error("Upstash unreachable")),
+          };
+        },
+        decr: vi.fn(),
+      };
+      const mockTransportSend = vi.fn();
+      const updateSpy = vi.fn().mockResolvedValue({});
+
+      const row: LeasedQueueRow = {
+        id: "q_unavailable",
+        to: "visitor@example.com",
+        from: "noreply@deruiter.dev",
+        replyTo: null,
+        subject: "Outage Retry",
+        html: "<p>Hold</p>",
+        text: null,
+        tags: null,
+        headers: { [EMAIL_PRIORITY_HEADER]: "standard" },
+        attempts: 2,
+        status: "RETRYING",
+        nextRetryAt: fixedNow,
+        lastError: null,
+        dueAt: fixedNow,
+      };
+
+      const retryHandler = new ProcessRetryQueueHandler({
+        prisma: {
+          $queryRaw: vi.fn().mockResolvedValue([row]),
+          outboundEmailQueue: {
+            update: updateSpy,
+            findUnique: vi.fn(),
+          },
+          suppressionList: {
+            findMany: vi.fn().mockResolvedValue([]),
+          },
+        },
+        eligibilityHandler: {
+          execute: vi
+            .fn()
+            .mockResolvedValue(createSuccess({ status: "eligible" })),
+        },
+        getApiKey: () => "re_test_live_key",
+        getClient: () => ({ emails: { send: mockTransportSend } }),
+        redisClient: failingRedis,
+        isRedisConfigured: () => true,
+      });
+
+      const result = await retryHandler.execute({
+        now: fixedNow,
+        queueId: "q_unavailable",
+      });
+
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.deferred).toBe(1);
+        expect(result.data.succeeded).toBe(0);
+        expect(result.data.entryState).toEqual({
+          status: "RETRYING",
+          attempts: 2,
+        });
+      }
+      expect(mockTransportSend).not.toHaveBeenCalled();
+      expect(updateSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: "q_unavailable" },
+          data: expect.objectContaining({
+            status: "RETRYING",
+            lastError: EMAIL_QUOTA_UNAVAILABLE_REASON,
+          }),
+        })
+      );
     });
   });
 

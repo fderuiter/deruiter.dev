@@ -1,7 +1,6 @@
 import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
 import { isRedisConfigured, redis } from "@/lib/redis";
-import { RedisTimeoutError, withRedisTimeout } from "@/lib/redis-timeout";
 import { generateId } from "@/lib/utils";
 import { createFailure, createSuccess } from "../../service-result";
 import {
@@ -20,14 +19,13 @@ import {
   EMAIL_PROVIDER_TIMEOUT_MS,
   EMAIL_QUOTA_DEFERRED_REASON,
   EMAIL_QUOTA_TIMEOUT_MS,
-  EMAIL_QUOTA_TTL_SECONDS,
+  EMAIL_QUOTA_UNAVAILABLE_REASON,
   getEffectiveResendApiKey,
-  getEmailQuotaCap,
   getResendClient,
-  getSecondsUntilNextUtcDay,
-  getUtcEmailQuotaKey,
   isRetryableEmailError,
+  reserveDailyEmailQuota,
   shouldSimulateEmailDelivery,
+  type EmailQuotaRedisPort,
   type ResendTransportPort,
 } from "../shared";
 import {
@@ -36,15 +34,6 @@ import {
   type SendRawEmailResult,
   type SendRawEmailSpec,
 } from "./spec";
-
-export interface EmailQuotaRedisPort {
-  pipeline(): {
-    incr(key: string): unknown;
-    expire(key: string, seconds: number): unknown;
-    exec(): Promise<unknown[]>;
-  };
-  decr(key: string): Promise<number>;
-}
 
 export interface SendRawEmailDeps {
   eligibilityHandler?: CheckRecipientEligibilitySpec;
@@ -207,47 +196,21 @@ export class SendRawEmailHandler implements SendRawEmailSpec {
 
       if (this.isRedisConfiguredFn()) {
         const priority = options.priority ?? "standard";
-        const cap = getEmailQuotaCap(priority);
-        const now = this.nowFn();
-        const quotaKey = getUtcEmailQuotaKey(now);
-        const retryAfterSeconds = getSecondsUntilNextUtcDay(now);
+        const quota = await reserveDailyEmailQuota({
+          priority,
+          now: this.nowFn(),
+          redisClient: this.redisClient,
+          timeoutMs: this.quotaTimeoutMs,
+          logContext: "SendRawEmailHandler",
+        });
 
-        let quotaCount: number | null = null;
-        try {
-          const pipeline = this.redisClient.pipeline();
-          pipeline.incr(quotaKey);
-          pipeline.expire(quotaKey, EMAIL_QUOTA_TTL_SECONDS);
-          const pipelineResults = await withRedisTimeout(
-            pipeline.exec(),
-            this.quotaTimeoutMs,
-            "Email daily quota Redis pipeline timeout"
-          );
-          const parsedCount = Number(pipelineResults?.[0]);
-          if (Number.isFinite(parsedCount)) {
-            quotaCount = parsedCount;
-          }
-        } catch (quotaErr) {
-          if (quotaErr instanceof RedisTimeoutError) {
-            logger.warn(
-              `SendRawEmailHandler: Redis daily quota check timed out for ${quotaKey}:`,
-              quotaErr,
-              { skipTelemetry: true }
-            );
-          } else {
-            logger.error(
-              `SendRawEmailHandler: Redis daily quota check failed for ${quotaKey}:`,
-              quotaErr
-            );
-          }
-        }
-
-        if (quotaCount === null) {
+        if (quota.status === "unavailable") {
           if (!options.skipQueue) {
             const queued = await this.enqueueHandler.execute({
               options,
               mode: "retry",
               fromAddress,
-              errorReason: "Daily email quota check failed (Redis unavailable)",
+              errorReason: EMAIL_QUOTA_UNAVAILABLE_REASON,
             });
             if (queued.success) {
               return createSuccess({
@@ -265,31 +228,22 @@ export class SendRawEmailHandler implements SendRawEmailSpec {
               recoverable: true,
               details: {
                 priority,
-                cap,
-                retryAfterSeconds: 60,
+                cap: quota.cap,
+                retryAfterSeconds: quota.retryAfterSeconds,
                 reason: "quota_store_unavailable",
               },
             }
           );
         }
 
-        if (quotaCount > cap) {
-          try {
-            await withRedisTimeout(
-              this.redisClient.decr(quotaKey),
-              this.quotaTimeoutMs,
-              "Email daily quota rollback timeout"
-            );
-          } catch {
-            // Best-effort rollback so rejected standard sends preserve critical headroom.
-          }
-
+        if (quota.status === "exceeded") {
           if (!options.skipQueue) {
             const queued = await this.enqueueHandler.execute({
               options,
               mode: "retry",
               fromAddress,
               errorReason: EMAIL_QUOTA_DEFERRED_REASON,
+              nextRetryAt: quota.nextUtcMidnight,
             });
             if (queued.success) {
               return createSuccess({
@@ -303,13 +257,13 @@ export class SendRawEmailHandler implements SendRawEmailSpec {
 
           return createFailure(
             "EMAIL_QUOTA_EXCEEDED",
-            `Daily outbound email quota cap (${cap}) reached for ${priority} priority.`,
+            `Daily outbound email quota cap (${quota.cap}) reached for ${priority} priority.`,
             {
               recoverable: true,
               details: {
                 priority,
-                cap,
-                retryAfterSeconds,
+                cap: quota.cap,
+                retryAfterSeconds: quota.retryAfterSeconds,
               },
             }
           );

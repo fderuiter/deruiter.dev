@@ -6,6 +6,7 @@ import { createFailure, createSuccess } from "../../service-result";
 import {
   BASE_RETRY_DELAY_MS,
   DEFAULT_FROM_EMAIL,
+  EMAIL_PRIORITY_HEADER,
   type OutboundEmailStatus,
 } from "../shared";
 import {
@@ -60,13 +61,20 @@ export class EnqueueEmailHandler implements EnqueueEmailSpec {
       );
     }
 
-    const { options, mode, fromAddress, errorReason } = parsed.data;
+    const { options, mode, fromAddress, errorReason, nextRetryAt } =
+      parsed.data;
     const to = Array.isArray(options.to) ? options.to.join(", ") : options.to;
     const from =
       fromAddress ||
       options.from ||
       env.RESEND_FROM_EMAIL ||
       DEFAULT_FROM_EMAIL;
+    const persistedHeaders = options.priority
+      ? {
+          ...(options.headers ?? {}),
+          [EMAIL_PRIORITY_HEADER]: options.priority,
+        }
+      : (options.headers ?? undefined);
 
     try {
       if (mode === "retry") {
@@ -79,14 +87,17 @@ export class EnqueueEmailHandler implements EnqueueEmailSpec {
             html: options.html,
             text: options.text,
             tags: options.tags ?? undefined,
-            headers: options.headers ?? undefined,
+            headers: persistedHeaders,
             attempts: 1,
             status: "RETRYING",
-            nextRetryAt: new Date(Date.now() + BASE_RETRY_DELAY_MS),
+            nextRetryAt:
+              nextRetryAt ?? new Date(Date.now() + BASE_RETRY_DELAY_MS),
             lastError: errorReason || "Initial dispatch failed",
           },
         });
-        await this.scheduleRetryFn(entry.id, 1);
+        if (!nextRetryAt) {
+          await this.scheduleRetryFn(entry.id, 1);
+        }
         return createSuccess({ queueId: entry.id });
       }
 
@@ -99,10 +110,10 @@ export class EnqueueEmailHandler implements EnqueueEmailSpec {
           html: options.html,
           text: options.text,
           tags: options.tags ?? undefined,
-          headers: options.headers ?? undefined,
+          headers: persistedHeaders,
           attempts: 0,
           status: "PENDING",
-          nextRetryAt: new Date(),
+          nextRetryAt: nextRetryAt ?? new Date(),
         },
       });
       return createSuccess({ queueId: entry.id });

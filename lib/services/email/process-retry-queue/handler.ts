@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { clamp } from "@/lib/game-utils";
 import { logger } from "@/lib/logger";
+import { isRedisConfigured, redis } from "@/lib/redis";
 import { createFailure, createSuccess } from "../../service-result";
 import type { CheckRecipientEligibilitySpec } from "../check-recipient-eligibility/spec";
 import {
@@ -10,7 +11,11 @@ import {
 import type { GetSuppressedEmailsSpec } from "../get-suppressed-emails/spec";
 import {
   ELIGIBILITY_DEFERRED_REASON,
+  EMAIL_QUOTA_DEFERRED_REASON,
+  EMAIL_QUOTA_TIMEOUT_MS,
+  EMAIL_QUOTA_UNAVAILABLE_REASON,
   EMAIL_RETRY_CONCURRENCY,
+  extractQueuedPriority,
   getEffectiveResendApiKey,
   getResendClient,
   getRetryDelayMs,
@@ -18,9 +23,13 @@ import {
   MAX_RETRY_BATCH_SIZE,
   parseQueuedHeaders,
   parseQueuedTags,
+  reserveDailyEmailQuota,
   RETRY_LEASE_MS,
   shouldSimulateEmailDelivery,
+  stripInternalEmailHeaders,
+  type EmailPriority,
   type EmailQueueEntryState,
+  type EmailQuotaRedisPort,
   type OutboundEmailStatus,
   type RawEmailOptions,
   type RecipientEligibility,
@@ -79,11 +88,15 @@ export interface ProcessRetryQueueDeps {
   concurrency?: number;
   getClient?: () => ResendTransportPort | null;
   getApiKey?: () => string | undefined;
+  redisClient?: EmailQuotaRedisPort;
+  isRedisConfigured?: () => boolean;
+  quotaTimeoutMs?: number;
 }
 
 interface PreparedQueueItem {
   item: LeasedQueueRow;
   rawOptions: RawEmailOptions;
+  priority: EmailPriority;
   toRecipients: string[];
   normalizedRecipients: string[];
 }
@@ -95,6 +108,9 @@ export class ProcessRetryQueueHandler implements ProcessRetryQueueSpec {
   private readonly concurrency: number;
   private readonly resolveClient: () => ResendTransportPort | null;
   private readonly resolveApiKey: () => string | undefined;
+  private readonly redisClient: EmailQuotaRedisPort;
+  private readonly isRedisConfiguredFn: () => boolean;
+  private readonly quotaTimeoutMs: number;
 
   constructor(deps?: ProcessRetryQueueDeps) {
     this.db =
@@ -112,6 +128,10 @@ export class ProcessRetryQueueHandler implements ProcessRetryQueueSpec {
     );
     this.resolveClient = deps?.getClient ?? getResendClient;
     this.resolveApiKey = deps?.getApiKey ?? getEffectiveResendApiKey;
+    this.redisClient =
+      deps?.redisClient ?? (redis as unknown as EmailQuotaRedisPort);
+    this.isRedisConfiguredFn = deps?.isRedisConfigured ?? isRedisConfigured;
+    this.quotaTimeoutMs = deps?.quotaTimeoutMs ?? EMAIL_QUOTA_TIMEOUT_MS;
   }
 
   async execute(
@@ -179,6 +199,8 @@ export class ProcessRetryQueueHandler implements ProcessRetryQueueSpec {
 
     if (items.length > 0) {
       const preparedItems: PreparedQueueItem[] = items.map((item) => {
+        const parsedHeaders = parseQueuedHeaders(item.headers);
+        const priority = extractQueuedPriority(parsedHeaders);
         const rawOptions: RawEmailOptions = {
           to: item.to.includes(",")
             ? item.to.split(",").map((s) => s.trim())
@@ -189,8 +211,9 @@ export class ProcessRetryQueueHandler implements ProcessRetryQueueSpec {
           html: item.html,
           text: item.text || undefined,
           tags: parseQueuedTags(item.tags),
-          headers: parseQueuedHeaders(item.headers),
+          headers: stripInternalEmailHeaders(parsedHeaders),
           skipQueue: true,
+          priority,
         };
         const toRecipients = Array.isArray(rawOptions.to)
           ? rawOptions.to
@@ -198,7 +221,13 @@ export class ProcessRetryQueueHandler implements ProcessRetryQueueSpec {
         const normalizedRecipients = toRecipients
           .map((recipient) => recipient.toLowerCase().trim())
           .filter(Boolean);
-        return { item, rawOptions, toRecipients, normalizedRecipients };
+        return {
+          item,
+          rawOptions,
+          priority,
+          toRecipients,
+          normalizedRecipients,
+        };
       });
 
       const eligibilityByItem = new Map<string, RecipientEligibility>();
@@ -279,6 +308,7 @@ export class ProcessRetryQueueHandler implements ProcessRetryQueueSpec {
       const processItem = async ({
         item,
         rawOptions,
+        priority,
       }: PreparedQueueItem): Promise<void> => {
         try {
           const eligibility = eligibilityByItem.get(item.id) ?? {
@@ -337,6 +367,58 @@ export class ProcessRetryQueueHandler implements ProcessRetryQueueSpec {
             }
             succeeded++;
             return;
+          }
+
+          if (this.isRedisConfiguredFn()) {
+            const quota = await reserveDailyEmailQuota({
+              priority,
+              now,
+              redisClient: this.redisClient,
+              timeoutMs: this.quotaTimeoutMs,
+              logContext: "ProcessRetryQueueHandler",
+            });
+
+            if (quota.status === "exceeded") {
+              await this.db.outboundEmailQueue.update({
+                where: { id: item.id },
+                data: {
+                  status: "RETRYING",
+                  nextRetryAt: quota.nextUtcMidnight,
+                  lastError: EMAIL_QUOTA_DEFERRED_REASON,
+                },
+              });
+              if (targetedQueueId && item.id === targetedQueueId) {
+                trackedEntryState = {
+                  status: "RETRYING",
+                  attempts: item.attempts,
+                };
+              }
+              deferred++;
+              return;
+            }
+
+            if (quota.status === "unavailable") {
+              const delay = getRetryDelayMs(
+                item.id,
+                Math.max(1, item.attempts)
+              );
+              await this.db.outboundEmailQueue.update({
+                where: { id: item.id },
+                data: {
+                  status: "RETRYING",
+                  nextRetryAt: new Date(now.getTime() + delay),
+                  lastError: EMAIL_QUOTA_UNAVAILABLE_REASON,
+                },
+              });
+              if (targetedQueueId && item.id === targetedQueueId) {
+                trackedEntryState = {
+                  status: "RETRYING",
+                  attempts: item.attempts,
+                };
+              }
+              deferred++;
+              return;
+            }
           }
 
           let sendError: string | null = null;

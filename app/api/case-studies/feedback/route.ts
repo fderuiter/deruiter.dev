@@ -17,7 +17,7 @@ import {
   serviceFailureResponse,
   zodIssueDetails,
 } from "@/lib/route-wrapper";
-import { checkDistributedRateLimit } from "@/lib/rate-limit";
+import { checkSubmissionAttemptRateLimit } from "@/lib/moderation";
 import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
@@ -42,31 +42,11 @@ export const POST = createApiHandler(
 
       const connectionHash = await getConnectionHashFromRequest(req);
 
-      const rateLimitCheck = await checkDistributedRateLimit({
-        namespace: "ratelimit:case-study-feedback",
-        identifier: connectionHash,
-        maxAttempts: 10,
-        windowMs: 60_000,
-      });
-      if (rateLimitCheck.status === "unavailable") {
-        return NextResponse.json(
-          {
-            error:
-              "Rate limiting service is temporarily unavailable. Please try again later.",
-          },
-          {
-            status: 503,
-            headers: rateLimitCheck.headers,
-          }
-        );
-      }
-      if (rateLimitCheck.status === "rate_limited") {
+      const rateLimitCheck = checkSubmissionAttemptRateLimit(connectionHash);
+      if (rateLimitCheck.isRateLimited) {
         return NextResponse.json(
           { error: "Too many submission attempts. Please try again later." },
-          {
-            status: 429,
-            headers: rateLimitCheck.headers,
-          }
+          { status: 429 }
         );
       }
 

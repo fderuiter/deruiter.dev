@@ -18,6 +18,7 @@ export const EnqueueEmailInputSchema = z.object({
   mode: z.enum(["pending", "retry"]).default("pending"),
   fromAddress: z.string().optional(),
   errorReason: z.string().optional(),
+  nextRetryAt: z.date().optional(),
 });
 
 export interface EnqueueEmailInput {
@@ -25,6 +26,7 @@ export interface EnqueueEmailInput {
   mode?: "pending" | "retry";
   fromAddress?: string;
   errorReason?: string;
+  nextRetryAt?: Date;
 }
 
 export const EnqueueEmailErrorCode = z.enum([

@@ -196,10 +196,7 @@ export async function checkDistributedRateLimit(
       source: "redis",
     };
   } catch (err) {
-    const currentEnv = getEnv();
-    const isProduction =
-      currentEnv.VERCEL_ENV === "production" ||
-      currentEnv.NODE_ENV === "production";
+    const isProduction = getEnv().VERCEL_ENV === "production";
 
     const logMessage = `Distributed rate limit Redis check failed for ${namespace}:`;
     if (err instanceof RedisTimeoutError) {

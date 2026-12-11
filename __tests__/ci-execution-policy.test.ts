@@ -101,6 +101,9 @@ describe("CI Execution Policy", () => {
     '--project="Mobile Chrome"',
   ];
 
+  const LABELED_GUARD =
+    "github.event_name != 'pull_request' || github.event.action != 'labeled' || (github.event.label.name == 'ci:full' && (startsWith(github.head_ref, 'stitch/') || startsWith(github.head_ref, 'jules/')))";
+
   const BROWSER_GATE_IF =
     "github.event_name == 'pull_request' && needs.changes.outputs.run_browser == 'true'";
 
@@ -203,10 +206,31 @@ describe("CI Execution Policy", () => {
       expect(jobNames).not.toContain("fast-gate");
     });
 
-    it("static-gate runs every trigger, needs nothing, and owns the drift, docs, typecheck and lint checks", () => {
+    it("docs-gate runs on ubuntu-slim without Postgres for docs-only PRs", () => {
+      const block = jobBlock("docs-gate");
+      expect(block).not.toBe("");
+      expect(field(block, "runs-on")).toBe("ubuntu-slim");
+      expect(needsList(block)).toEqual(["changes"]);
+      expect(field(block, "if")).toBe(
+        "github.event_name == 'pull_request' && needs.changes.outputs.run_docs == 'true'"
+      );
+      expect(block).not.toMatch(/services:/);
+      expect(block).not.toContain("npm run build");
+      for (const command of [
+        "npm run check-docs-drift",
+        "npm run lint:docs",
+        "npm run lint:readme",
+      ]) {
+        expect(block, command).toContain(command);
+      }
+    });
+
+    it("static-gate runs when run_static is true, needs changes, and owns the drift, docs, typecheck and lint checks", () => {
       const block = jobBlock("static-gate");
-      expect(field(block, "if")).toBeUndefined();
-      expect(needsList(block)).toEqual([]);
+      expect(field(block, "if")).toBe(
+        "needs.changes.outputs.run_static == 'true'"
+      );
+      expect(needsList(block)).toEqual(["changes"]);
       for (const command of [
         "npm run migration:replay",
         "npm run check:migrations:drift",
@@ -356,6 +380,7 @@ describe("CI Execution Policy", () => {
   /** Every job merge-gate must wait for, in `needs:` order. */
   const GATES = [
     "changes",
+    "docs-gate",
     "static-gate",
     "unit-gate",
     "unit-coverage",
@@ -368,6 +393,7 @@ describe("CI Execution Policy", () => {
     "device-gate",
   ] as const;
   type Gate = (typeof GATES)[number];
+  const DOCS_GATES: Gate[] = ["docs-gate"];
   const BROWSER_GATES: Gate[] = [
     "build",
     "heavy-gate",
@@ -375,8 +401,13 @@ describe("CI Execution Policy", () => {
     "heavy-gate-report",
     "device-gate",
   ];
-  const ALWAYS_ON_PR: Gate[] = ["changes", "static-gate", "security-gate"];
   const UNIT_GATES: Gate[] = ["unit-gate", "unit-coverage", "mutation-gate"];
+  const CODE_GATES: Gate[] = [
+    "static-gate",
+    "security-gate",
+    ...UNIT_GATES,
+    ...BROWSER_GATES,
+  ];
 
   /**
    * #3601: `MERGE_GATE_JOBS` in scripts/ci-run-policy.mjs is the one place
@@ -404,7 +435,7 @@ describe("CI Execution Policy", () => {
       (job, row) => {
         const condition = field(jobBlock(job), "if");
         if (row.runFlag === null) {
-          expect(condition).toBeUndefined();
+          expect(condition).toBe(LABELED_GUARD);
         } else {
           expect(condition).toContain(
             `needs.changes.outputs.${row.runFlag} == 'true'`
@@ -417,7 +448,17 @@ describe("CI Execution Policy", () => {
     it("lets a job be skipped only where its own if: can skip it", () => {
       for (const row of MERGE_GATE_JOBS) {
         if (row.pullRequest === GATE_SCOPE.SKIPPABLE_WHEN_DOCS_ONLY) {
-          expect(row.runFlag, row.job).toBe("run_browser");
+          expect(
+            ["run_static", "run_security", "run_unit", "run_browser"],
+            row.job
+          ).toContain(row.runFlag);
+        }
+        if (row.pullRequest === GATE_SCOPE.REQUIRED_WHEN_DOCS_ONLY) {
+          expect(row.runFlag, row.job).toBe("run_docs");
+          expect(field(jobBlock(row.job), "if"), row.job).toContain(
+            "github.event_name == 'pull_request'"
+          );
+          expect(row.push, row.job).toBe(GATE_SCOPE.ABSENT);
         }
         if (row.runFlag === "run_browser") {
           expect(field(jobBlock(row.job), "if"), row.job).toContain(
@@ -445,8 +486,8 @@ describe("CI Execution Policy", () => {
       expect(needsList(block).sort()).toEqual([...GATES].sort());
     });
 
-    it("runs with if: always(), unconditionally for every trigger (no event carve-out)", () => {
-      expect(field(block, "if")).toBe("always()");
+    it("runs with if: always() gated only by the non-promoting labeled trigger guard (no other event carve-out)", () => {
+      expect(field(block, "if")).toBe(`always() && (${LABELED_GUARD})`);
     });
 
     it("hands GitHub's whole needs context to the run policy instead of restating each result (#3601)", () => {
@@ -578,25 +619,38 @@ describe("CI Execution Policy", () => {
 
     const FAILURE_MODES = ["failure", "cancelled", "skipped"] as const;
 
+    const CODE_PR_SUCCESS = {
+      ...ALL_SUCCESS,
+      "docs-gate": "skipped",
+    } as ResultsMap;
+
     const BROWSER_SKIPPED = {
       ...ALL_SUCCESS,
-      ...Object.fromEntries(BROWSER_GATES.map((gate) => [gate, "skipped"])),
+      ...Object.fromEntries(
+        [...DOCS_GATES, ...BROWSER_GATES].map((gate) => [gate, "skipped"])
+      ),
+    } as ResultsMap;
+
+    const DOCS_ONLY_SUCCESS = {
+      ...ALL_SUCCESS,
+      ...Object.fromEntries(CODE_GATES.map((gate) => [gate, "skipped"])),
     } as ResultsMap;
 
     describe("pull_request: code change", () => {
-      it("exits 0 when every required predecessor succeeded", () => {
+      it("exits 0 when every required predecessor succeeded and docs-gate was skipped", () => {
         expect(
-          runScript({ event: "pull_request", results: ALL_SUCCESS }).status
+          runScript({ event: "pull_request", results: CODE_PR_SUCCESS }).status
         ).toBe(0);
       });
 
-      it.each(GATES.flatMap((job) => FAILURE_MODES.map((mode) => [job, mode])))(
-        "exits 1 (never 0) when %s reports %s",
-        (job, result) => {
-          const results = { ...ALL_SUCCESS, [job]: result } as ResultsMap;
-          expect(runScript({ event: "pull_request", results }).status).toBe(1);
-        }
-      );
+      it.each(
+        (["changes", ...CODE_GATES] as Gate[]).flatMap((job) =>
+          FAILURE_MODES.map((mode) => [job, mode])
+        )
+      )("exits 1 (never 0) when %s reports %s", (job, result) => {
+        const results = { ...CODE_PR_SUCCESS, [job]: result } as ResultsMap;
+        expect(runScript({ event: "pull_request", results }).status).toBe(1);
+      });
 
       it.each([
         ["no NEEDS_JSON at all", undefined],
@@ -612,21 +666,21 @@ describe("CI Execution Policy", () => {
     });
 
     describe("pull_request: docs-only change (#1773)", () => {
-      it("exits 0 when the browser gates were skipped by the docs-only policy", () => {
+      it("exits 0 when docs-gate succeeded and code gates were skipped by the docs-only policy", () => {
         expect(
           runScript({
             event: "pull_request",
-            results: BROWSER_SKIPPED,
+            results: DOCS_ONLY_SUCCESS,
             appChanged: "false",
           }).status
         ).toBe(0);
       });
 
-      it.each(BROWSER_GATES)(
+      it.each(CODE_GATES)(
         "still exits 1 when %s failed on a docs-only change",
         (job) => {
           const results = {
-            ...BROWSER_SKIPPED,
+            ...DOCS_ONLY_SUCCESS,
             [job]: "failure",
           } as ResultsMap;
           expect(
@@ -636,11 +690,14 @@ describe("CI Execution Policy", () => {
         }
       );
 
-      it.each([...ALWAYS_ON_PR, ...UNIT_GATES])(
+      it.each(["changes", "docs-gate"] as Gate[])(
         "still requires %s on a docs-only change",
         (job) => {
           for (const mode of FAILURE_MODES) {
-            const results = { ...BROWSER_SKIPPED, [job]: mode } as ResultsMap;
+            const results = {
+              ...DOCS_ONLY_SUCCESS,
+              [job]: mode,
+            } as ResultsMap;
             expect(
               runScript({ event: "pull_request", results, appChanged: "false" })
                 .status
@@ -650,18 +707,24 @@ describe("CI Execution Policy", () => {
       );
 
       it.each(["failure", "cancelled", "skipped"])(
-        "requires every browser gate when the changes job itself reported %s",
+        "requires every code gate when the changes job itself reported %s",
         (mode) => {
           // Outputs of a failed job are empty, but even a stale "false"
           // must not excuse a skipped gate.
-          const results = { ...BROWSER_SKIPPED, changes: mode } as ResultsMap;
+          const results = {
+            ...DOCS_ONLY_SUCCESS,
+            changes: mode,
+          } as ResultsMap;
           expect(
             runScript({ event: "pull_request", results, appChanged: "false" })
               .status
           ).toBe(1);
           const unknown = runScript({
             event: "pull_request",
-            results: { ...BROWSER_SKIPPED, changes: "success" } as ResultsMap,
+            results: {
+              ...DOCS_ONLY_SUCCESS,
+              changes: "success",
+            } as ResultsMap,
             appChanged: "",
           });
           expect(unknown.status).toBe(1);
@@ -698,9 +761,12 @@ describe("CI Execution Policy", () => {
 
     describe("pull_request: bot branch (#1773)", () => {
       const QUICK_ONLY = {
-        ...ALL_SUCCESS,
+        ...CODE_PR_SUCCESS,
         ...Object.fromEntries(
-          [...UNIT_GATES, ...BROWSER_GATES].map((gate) => [gate, "skipped"])
+          ["security-gate", ...UNIT_GATES, ...BROWSER_GATES].map((gate) => [
+            gate,
+            "skipped",
+          ])
         ),
       } as ResultsMap;
 
@@ -720,7 +786,7 @@ describe("CI Execution Policy", () => {
         expect(
           runScript({
             event: "pull_request",
-            results: ALL_SUCCESS,
+            results: CODE_PR_SUCCESS,
             botPr: "true",
           }).status
         ).toBe(1);
@@ -730,7 +796,7 @@ describe("CI Execution Policy", () => {
         expect(
           runScript({
             event: "pull_request",
-            results: QUICK_ONLY,
+            results: DOCS_ONLY_SUCCESS,
             botPr: "true",
             appChanged: "false",
           }).status
@@ -741,7 +807,7 @@ describe("CI Execution Policy", () => {
         expect(
           runScript({
             event: "pull_request",
-            results: ALL_SUCCESS,
+            results: CODE_PR_SUCCESS,
             botPr: "true",
             promoted: "true",
           }).status
@@ -752,7 +818,7 @@ describe("CI Execution Policy", () => {
         expect(
           runScript({
             event: "pull_request",
-            results: { ...ALL_SUCCESS, "unit-gate": "skipped" },
+            results: { ...CODE_PR_SUCCESS, "unit-gate": "skipped" },
             botPr: "true",
             promoted: "true",
           }).status
@@ -846,9 +912,13 @@ describe("CI Execution Policy", () => {
   });
 
   describe("main-push confirmation stays bounded", () => {
-    it("static-gate and security-gate remain unconditional (the direct-push safety net)", () => {
-      expect(field(jobBlock("static-gate"), "if")).toBeUndefined();
-      expect(field(jobBlock("security-gate"), "if")).toBeUndefined();
+    it("static-gate and security-gate run on push via run_static/run_security while skipping docs-only PRs (and unpromoted bot PRs for security-gate)", () => {
+      expect(field(jobBlock("static-gate"), "if")).toBe(
+        "needs.changes.outputs.run_static == 'true'"
+      );
+      expect(field(jobBlock("security-gate"), "if")).toBe(
+        "needs.changes.outputs.run_security == 'true'"
+      );
     });
 
     it("security-gate scopes only the live npm audit and overrides steps on pull_request while keeping licenses and secrets unconditional", () => {
@@ -905,13 +975,16 @@ describe("CI Execution Policy", () => {
     );
 
     it("cancels superseded runs on every event, including main pushes", () => {
-      expect(concurrency).toContain("cancel-in-progress: true");
-      expect(concurrency).not.toContain("github.event_name == 'pull_request'");
+      expect(concurrency).toMatch(/^\s+cancel-in-progress: true$/m);
+      expect(concurrency).not.toMatch(/^\s+cancel-in-progress:.*pull_request/m);
     });
 
-    it("keys the concurrency group per pull request or per ref", () => {
+    it("keys the concurrency group per active pull request or per ref while isolating ignored labeled runs", () => {
       expect(concurrency).toContain(
-        "group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}"
+        "format('ci-{0}-{1}', github.workflow, github.event.pull_request.number || github.ref)"
+      );
+      expect(concurrency).toContain(
+        "format('ci-ignored-label-{0}', github.run_id)"
       );
     });
   });
@@ -922,13 +995,17 @@ describe("CI Execution Policy", () => {
    * standard hosted runner.
    */
   describe("every job bounds its own cost", () => {
+    const SLIM_JOBS = new Set(["docs-gate"]);
+
     it.each(jobNames)(
-      "%s declares timeout-minutes on ubuntu-latest",
+      "%s declares timeout-minutes on a standard hosted runner",
       (name) => {
         const timeout = field(jobBlock(name), "timeout-minutes");
         expect(timeout).toBeDefined();
         expect(Number(timeout)).toBeGreaterThan(0);
-        expect(field(jobBlock(name), "runs-on")).toBe("ubuntu-latest");
+        expect(field(jobBlock(name), "runs-on")).toBe(
+          SLIM_JOBS.has(name) ? "ubuntu-slim" : "ubuntu-latest"
+        );
       }
     );
   });

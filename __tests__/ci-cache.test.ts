@@ -163,10 +163,12 @@ describe("CI Workflow Dual Caching and Isolation Suite", () => {
       );
     });
 
-    it("saves only the Next.js cache, through the shipped build entrypoint", () => {
+    it("saves only the Next.js cache, through the shipped build entrypoint with VERCEL=1", () => {
       const saves = [...block.matchAll(/uses: actions\/cache\/save@/g)];
       expect(saves).toHaveLength(1);
       expect(block).toMatch(/run: npm run build\n/);
+      expect(block).toContain('VERCEL: "1"');
+      expect(block).not.toContain("VERCEL_ENV:");
       expect(block).toContain("path: ${{ github.workspace }}/.next/cache");
     });
   });

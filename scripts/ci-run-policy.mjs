@@ -6,8 +6,17 @@
  * installed, so it has no dependencies. It decides, for one workflow run,
  * which gate groups execute:
  *
- * - `run_unit`: the Vitest shards and the Stryker gate. Off for drafts and
- *   unpromoted bot PRs, which run only the static and security gates.
+ * - `run_docs`: the `docs-gate` fast path on `ubuntu-slim`. On only for
+ *   docs-only pull requests (`app_changed == false`), skipping `static-gate`,
+ *   `security-gate`, `unit-gate`, `unit-coverage`, `mutation-gate`, and the
+ *   browser gates.
+ * - `run_static`: `static-gate` (Postgres migration replay, typecheck, lint,
+ *   verify). On for code PRs (including drafts and unpromoted bot PRs) and
+ *   non-PR triggers.
+ * - `run_security`: `security-gate`. Off for pure docs PRs and unpromoted bot
+ *   PRs (which run lightweight `static-gate` only until `ci:full` is applied).
+ * - `run_unit`: the Vitest shards and the Stryker gate. Off for drafts,
+ *   unpromoted bot PRs, and pure docs PRs.
  * - `run_browser`: the build, the Playwright shards, the device gate and the
  *   Web Vitals bench.
  *
@@ -132,6 +141,9 @@ export function isBotBranch(headRef) {
  * @property {boolean} botPr
  * @property {boolean} promoted
  * @property {boolean} draft
+ * @property {boolean} runDocs
+ * @property {boolean} runStatic
+ * @property {boolean} runSecurity
  * @property {boolean} runUnit
  * @property {boolean} runBrowser
  * @property {boolean} runSecurityAudit
@@ -260,19 +272,22 @@ export function arcadeDeviceGrep(files) {
 export function computeRunPolicy(input) {
   const { eventName } = input;
   if (eventName !== "pull_request") {
-    // push to main and workflow_dispatch: the unit and mutation gates run,
-    // the browser gates follow their own event conditions in ci.yml.
+    // push to main and workflow_dispatch: static, security, unit and mutation
+    // gates run; docs-gate and browser gates are pull_request only.
     return {
       appChanged: true,
       botPr: false,
       promoted: false,
       draft: false,
+      runDocs: false,
+      runStatic: true,
+      runSecurity: true,
       runUnit: true,
       runBrowser: false,
       runSecurityAudit: true,
       strykerForce: false,
       arcadeDeviceGrep: "",
-      reason: `${eventName}: unit and mutation gates run; browser gates are pull_request only.`,
+      reason: `${eventName}: static, security, unit and mutation gates run; docs-gate and browser gates are pull_request only.`,
     };
   }
 
@@ -289,7 +304,10 @@ export function computeRunPolicy(input) {
   // before every push, and on the 20-job free runner pool the draft's unit
   // shards only delay the one ready PR in the merge lane.
   const quickOnly = (botPr && !promoted) || draft;
-  const runUnit = !quickOnly;
+  const runDocs = !appChanged;
+  const runStatic = appChanged;
+  const runSecurity = appChanged && !(botPr && !promoted);
+  const runUnit = !quickOnly && appChanged;
   const runBrowser = !quickOnly && appChanged;
   const runSecurityAudit =
     !Array.isArray(files) ||
@@ -301,12 +319,16 @@ export function computeRunPolicy(input) {
 
   let reason;
   if (botPr && !promoted) {
-    reason = `bot PR (${input.headRef}): static and security checks only until a maintainer applies '${FULL_SUITE_LABEL}'.`;
+    reason = appChanged
+      ? `bot PR (${input.headRef}): static checks only until a maintainer applies '${FULL_SUITE_LABEL}'.`
+      : `bot PR (${input.headRef}): docs-gate only until a maintainer applies '${FULL_SUITE_LABEL}'.`;
   } else if (draft) {
-    reason =
-      "draft PR: static and security checks only; every gate runs once the PR is marked ready.";
+    reason = appChanged
+      ? "draft PR: static and security checks only; every gate runs once the PR is marked ready."
+      : "draft PR: docs-gate only; merge gate passes once the PR is marked ready.";
   } else if (!appChanged) {
-    reason = "docs-only PR: build, Playwright, device and bench gates skipped.";
+    reason =
+      "docs-only PR: docs-gate fast path only; static, security, unit and browser gates skipped.";
   } else {
     reason = "code change: every gate runs.";
   }
@@ -316,6 +338,9 @@ export function computeRunPolicy(input) {
     botPr,
     promoted,
     draft,
+    runDocs,
+    runStatic,
+    runSecurity,
     runUnit,
     runBrowser,
     runSecurityAudit,
@@ -382,6 +407,8 @@ export async function readLiveDraft({
  * How Merge Gate treats one gate job's result for an event (#3601).
  *
  * - `required`: only `success` passes.
+ * - `required-when-docs-only`: only `success` passes when `changes` succeeded
+ *   and reported a docs-only change; otherwise `skipped` (or `success`) passes.
  * - `skippable-when-docs-only`: `success` passes; `skipped` also passes, but
  *   only when `changes` itself succeeded and reported a docs-only change.
  *   Otherwise the job is required.
@@ -389,6 +416,7 @@ export async function readLiveDraft({
  */
 export const GATE_SCOPE = Object.freeze({
   REQUIRED: "required",
+  REQUIRED_WHEN_DOCS_ONLY: "required-when-docs-only",
   SKIPPABLE_WHEN_DOCS_ONLY: "skippable-when-docs-only",
   ABSENT: "absent",
 });
@@ -396,18 +424,20 @@ export const GATE_SCOPE = Object.freeze({
 /**
  * @typedef {object} MergeGateJob
  * @property {string} job Job id in `.github/workflows/ci.yml`.
- * @property {"run_unit" | "run_browser" | null} runFlag The `changes`
- *   output the job's own `if:` reads, or null when it runs on every trigger.
+ * @property {"run_docs" | "run_static" | "run_security" | "run_unit" | "run_browser" | null} runFlag
+ *   The `changes` output the job's own `if:` reads, or null when it runs on
+ *   every non-ignored trigger.
  * @property {string} pullRequest Its `GATE_SCOPE` on `pull_request`.
  * @property {string} push Its `GATE_SCOPE` on `push` to `main`.
  */
 
 const required = GATE_SCOPE.REQUIRED;
+const skippableWhenDocsOnly = GATE_SCOPE.SKIPPABLE_WHEN_DOCS_ONLY;
 const browserGate = (job) =>
   Object.freeze({
     job,
     runFlag: "run_browser",
-    pullRequest: GATE_SCOPE.SKIPPABLE_WHEN_DOCS_ONLY,
+    pullRequest: skippableWhenDocsOnly,
     push: GATE_SCOPE.ABSENT,
   });
 
@@ -418,8 +448,9 @@ const browserGate = (job) =>
  * `__tests__/ci-execution-policy.test.ts` fails when ci.yml's `needs:` list
  * or a job's `if:` drifts from it.
  *
- * The unit gates are required on every pull request even though drafts and
- * unpromoted bot PRs skip them: those PRs fail Merge Gate on their own.
+ * Code gates are skippable on a pull request only when `changes` succeeded and
+ * classified the PR as docs-only (in which case `docs-gate` is required).
+ * Drafts and unpromoted bot PRs fail Merge Gate on their own.
  *
  * @type {ReadonlyArray<Readonly<MergeGateJob>>}
  */
@@ -431,33 +462,39 @@ export const MERGE_GATE_JOBS = Object.freeze([
     push: required,
   }),
   Object.freeze({
+    job: "docs-gate",
+    runFlag: "run_docs",
+    pullRequest: GATE_SCOPE.REQUIRED_WHEN_DOCS_ONLY,
+    push: GATE_SCOPE.ABSENT,
+  }),
+  Object.freeze({
     job: "static-gate",
-    runFlag: null,
-    pullRequest: required,
+    runFlag: "run_static",
+    pullRequest: skippableWhenDocsOnly,
     push: required,
   }),
   Object.freeze({
     job: "unit-gate",
     runFlag: "run_unit",
-    pullRequest: required,
+    pullRequest: skippableWhenDocsOnly,
     push: required,
   }),
   Object.freeze({
     job: "unit-coverage",
     runFlag: "run_unit",
-    pullRequest: required,
+    pullRequest: skippableWhenDocsOnly,
     push: required,
   }),
   Object.freeze({
     job: "mutation-gate",
     runFlag: "run_unit",
-    pullRequest: required,
+    pullRequest: skippableWhenDocsOnly,
     push: required,
   }),
   Object.freeze({
     job: "security-gate",
-    runFlag: null,
-    pullRequest: required,
+    runFlag: "run_security",
+    pullRequest: skippableWhenDocsOnly,
     push: required,
   }),
   browserGate("build"),
@@ -542,6 +579,18 @@ export function evaluateMergeGate({ eventName, needs }) {
     const result = needs?.[row.job]?.result ?? "missing";
     if (scope === GATE_SCOPE.ABSENT) {
       lines.push(`${row.job}: ${result} (not required for ${eventName})`);
+    } else if (scope === GATE_SCOPE.REQUIRED_WHEN_DOCS_ONLY) {
+      if (docsOnly) {
+        lines.push(`${row.job}: ${result} (docs-only fast path)`);
+        if (result !== "success") {
+          fail(`Required job '${row.job}' did not succeed (result: ${result})`);
+        }
+      } else {
+        lines.push(`${row.job}: ${result} (code change: skipped accepted)`);
+        if (result !== "success" && result !== "skipped") {
+          fail(`Job '${row.job}' did not succeed (result: ${result})`);
+        }
+      }
     } else if (scope === GATE_SCOPE.SKIPPABLE_WHEN_DOCS_ONLY && docsOnly) {
       lines.push(`${row.job}: ${result} (docs-only change: skipped accepted)`);
       if (result !== "success" && result !== "skipped") {
@@ -596,6 +645,9 @@ export function formatOutputs(policy) {
     `bot_pr=${flag(policy.botPr)}`,
     `promoted=${flag(policy.promoted)}`,
     `draft=${flag(policy.draft)}`,
+    `run_docs=${flag(policy.runDocs)}`,
+    `run_static=${flag(policy.runStatic)}`,
+    `run_security=${flag(policy.runSecurity)}`,
     `run_unit=${flag(policy.runUnit)}`,
     `run_browser=${flag(policy.runBrowser)}`,
     `run_security_audit=${flag(policy.runSecurityAudit)}`,

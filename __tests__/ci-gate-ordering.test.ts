@@ -314,6 +314,7 @@ describe("CI Gate Ordering", () => {
   describe("Merge Gate Dependency Ordering", () => {
     const GATES = [
       "changes",
+      "docs-gate",
       "static-gate",
       "unit-gate",
       "unit-coverage",

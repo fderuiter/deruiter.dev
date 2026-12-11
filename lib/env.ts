@@ -246,12 +246,11 @@ export function isProductionBuild(): boolean {
 }
 
 /**
- * When this build ran, as an ISO 8601 timestamp, or null outside a build.
- *
- * `next.config.ts` sets `BUILD_TIMESTAMP` in its `env` block, so Next inlines
- * the value into the bundle at build time. It is not a deployment variable and
- * is not in the schema. Tests and `next dev` see null.
+ * Explicit build timestamp override from `process.env.BUILD_TIMESTAMP`, or null
+ * when unset. `GET /api/version` falls back to `completedAt` in
+ * `.next/build-provenance.json` so `next.config.ts` never injects a dynamic
+ * timestamp that busts `.next/cache/webpack`.
  */
 export function buildTimestamp(): string | null {
-  return process.env.BUILD_TIMESTAMP ?? null;
+  return process.env.BUILD_TIMESTAMP || null;
 }

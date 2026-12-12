@@ -22,7 +22,7 @@ import {
   DEFAULT_SEED,
   type AdaptedProtocolDriftSchedule,
 } from "@/lib/protocol-drift";
-import { useWorkbenchKeys } from "./useWorkbenchKeys";
+import { useProtocolDriftActions } from "./actions";
 import { useCabinetTouch } from "@/components/arcade/mobile/CabinetTouchContext";
 import { useCabinetPause } from "@/components/arcade/pause";
 import { ChipPickContext, useChipPick } from "./chip-pick";
@@ -53,7 +53,7 @@ export function ProtocolDriftGame({ schedule }: ProtocolDriftGameProps = {}) {
   const [toolboxOpen, setToolboxOpen] = useState<boolean | null>(null);
   const [railOpen, setRailOpen] = useState<boolean | null>(null);
   const [debriefOpen, setDebriefOpen] = useState(true);
-  const workbenchKeys = useWorkbenchKeys();
+  const handleActionKey = useProtocolDriftActions();
   // A toolbox chip picked up on touch, waiting for a tap on the canvas (#2360).
   const chipPick = useChipPick();
   const { picked: pickedChip, cancel: cancelChipPick } = chipPick;
@@ -66,9 +66,9 @@ export function ProtocolDriftGame({ schedule }: ProtocolDriftGameProps = {}) {
         cancelChipPick();
         return;
       }
-      workbenchKeys(event);
+      handleActionKey(event);
     },
-    [cancelChipPick, pickedChip, workbenchKeys]
+    [cancelChipPick, handleActionKey, pickedChip]
   );
   // The touch cabinet (ADR 0061) lays the workbench out to fit its stage. Its
   // panels stay open, since there is no keyboard toggle to reopen them.

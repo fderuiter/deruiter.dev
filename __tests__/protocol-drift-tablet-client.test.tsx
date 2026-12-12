@@ -3,14 +3,15 @@ import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import React from "react";
 import fs from "node:fs";
 import path from "node:path";
-import { render, cleanup, screen } from "@testing-library/react";
-import {
-  PROTOCOL_DRIFT_AUTO_PAUSE_EVENT,
-  requestProtocolDriftAutoPause,
-} from "@/components/protocol-drift/auto-pause";
+import { act, render, cleanup, screen } from "@testing-library/react";
 import { useCabinetTouch } from "@/components/arcade/mobile/CabinetTouchContext";
+import { useCabinetPause, type PauseReason } from "@/components/arcade/pause";
 
 const touchState = vi.hoisted(() => ({ current: false }));
+const pauseEvents = vi.hoisted(() => ({
+  reasons: [] as PauseReason[],
+  suspends: 0,
+}));
 
 vi.mock("@/components/arcade/mobile", async (importOriginal) => {
   const actual =
@@ -25,10 +26,23 @@ vi.mock("next/dynamic", () => ({
   default: () =>
     function MockProtocolDriftGame() {
       const isTouch = useCabinetTouch();
+      const { paused, onPause, onSuspend } = useCabinetPause();
+      React.useEffect(
+        () => onPause((reason) => pauseEvents.reasons.push(reason)),
+        [onPause]
+      );
+      React.useEffect(
+        () =>
+          onSuspend(() => {
+            pauseEvents.suspends += 1;
+          }),
+        [onSuspend]
+      );
       return (
         <div
           data-testid="protocol-drift-workbench"
           data-touch={String(isTouch)}
+          data-paused={String(paused)}
         />
       );
     },
@@ -39,6 +53,8 @@ import { ProtocolDriftClient } from "@/components/arcade/ProtocolDriftClient";
 describe("ProtocolDriftClient direct workbench wiring (#3168)", () => {
   beforeEach(() => {
     touchState.current = false;
+    pauseEvents.reasons = [];
+    pauseEvents.suspends = 0;
   });
 
   afterEach(() => {
@@ -62,25 +78,36 @@ describe("ProtocolDriftClient direct workbench wiring (#3168)", () => {
     ).toBe("true");
   });
 
-  it("auto-pauses a running clock when the page hides or a touch window blurs", () => {
+  it("auto-pauses via CabinetPauseProvider when the page hides or a touch window blurs", () => {
     touchState.current = true;
-    const listener = vi.fn();
-    window.addEventListener(PROTOCOL_DRIFT_AUTO_PAUSE_EVENT, listener);
     render(<ProtocolDriftClient />);
 
-    window.dispatchEvent(new Event("pagehide"));
-    window.dispatchEvent(new Event("blur"));
-    window.removeEventListener(PROTOCOL_DRIFT_AUTO_PAUSE_EVENT, listener);
+    act(() => {
+      window.dispatchEvent(new Event("pagehide"));
+      window.dispatchEvent(new Event("blur"));
+    });
 
-    expect(listener).toHaveBeenCalledTimes(2);
+    expect(pauseEvents.reasons).toEqual(["hidden", "blur"]);
+    expect(pauseEvents.suspends).toBe(1);
+    expect(
+      screen.getByTestId("protocol-drift-workbench").getAttribute("data-paused")
+    ).toBe("true");
   });
 
-  it("the auto-pause request dispatches the event the workbench listens for", () => {
-    const listener = vi.fn();
-    window.addEventListener(PROTOCOL_DRIFT_AUTO_PAUSE_EVENT, listener);
-    requestProtocolDriftAutoPause();
-    window.removeEventListener(PROTOCOL_DRIFT_AUTO_PAUSE_EVENT, listener);
-    expect(listener).toHaveBeenCalledTimes(1);
+  it("ignores window blur on desktop while still pausing on pagehide", () => {
+    touchState.current = false;
+    render(<ProtocolDriftClient />);
+
+    act(() => {
+      window.dispatchEvent(new Event("blur"));
+    });
+    expect(pauseEvents.reasons).toEqual([]);
+
+    act(() => {
+      window.dispatchEvent(new Event("pagehide"));
+    });
+    expect(pauseEvents.reasons).toEqual(["hidden"]);
+    expect(pauseEvents.suspends).toBe(1);
   });
 });
 

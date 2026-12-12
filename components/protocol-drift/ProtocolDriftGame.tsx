@@ -11,8 +11,10 @@ import {
   LockReviewModal,
   WaveReviewModal,
 } from "./Modals";
-import { GateBadges, HeaderBar, SaveButtons } from "./HeaderBar";
-import { ObjectiveStrip } from "./ObjectiveStrip";
+import { HeaderBar } from "./HeaderBar";
+import { GateBadges } from "./parts/GateBadges";
+import { ObjectiveStrip } from "./parts/ObjectiveStrip";
+import { SaveButtons } from "./parts/SaveButtons";
 import { PipelineCanvas } from "./PipelineCanvas";
 import { PipelineTextView } from "./PipelineTextView";
 import { SiteRail } from "./SiteRail";
@@ -22,9 +24,9 @@ import {
   DEFAULT_SEED,
   type AdaptedProtocolDriftSchedule,
 } from "@/lib/protocol-drift";
-import { useWorkbenchKeys } from "./useWorkbenchKeys";
+import { useProtocolDriftActions } from "./actions";
 import { useCabinetTouch } from "@/components/arcade/mobile/CabinetTouchContext";
-import { PROTOCOL_DRIFT_AUTO_PAUSE_EVENT } from "./auto-pause";
+import { useCabinetPause } from "@/components/arcade/pause";
 import { ChipPickContext, useChipPick } from "./chip-pick";
 import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 
@@ -53,7 +55,7 @@ export function ProtocolDriftGame({ schedule }: ProtocolDriftGameProps = {}) {
   const [toolboxOpen, setToolboxOpen] = useState<boolean | null>(null);
   const [railOpen, setRailOpen] = useState<boolean | null>(null);
   const [debriefOpen, setDebriefOpen] = useState(true);
-  const workbenchKeys = useWorkbenchKeys();
+  const handleActionKey = useProtocolDriftActions();
   // A toolbox chip picked up on touch, waiting for a tap on the canvas (#2360).
   const chipPick = useChipPick();
   const { picked: pickedChip, cancel: cancelChipPick } = chipPick;
@@ -66,13 +68,14 @@ export function ProtocolDriftGame({ schedule }: ProtocolDriftGameProps = {}) {
         cancelChipPick();
         return;
       }
-      workbenchKeys(event);
+      handleActionKey(event);
     },
-    [cancelChipPick, pickedChip, workbenchKeys]
+    [cancelChipPick, handleActionKey, pickedChip]
   );
   // The touch cabinet (ADR 0061) lays the workbench out to fit its stage. Its
   // panels stay open, since there is no keyboard toggle to reopen them.
   const touch = useCabinetTouch();
+  const { paused: cabinetPaused, onPause: onCabinetPause } = useCabinetPause();
 
   const ready = useProtocolDriftStore((s) => s.ready);
   const inspectorExpanded = useProtocolDriftStore((s) => s.inspectorExpanded);
@@ -128,20 +131,17 @@ export function ProtocolDriftGame({ schedule }: ProtocolDriftGameProps = {}) {
     return () => observer.disconnect();
   }, []);
 
-  // The cabinet asks for a pause when the tab hides or the device turns. Only
-  // a running clock pauses; a paused or briefing game is left alone.
-  useEffect(() => {
-    const pauseIfRunning = () => {
-      const store = useProtocolDriftStore.getState();
-      if (store.snapshot?.fsmState === "RUNNING") void store.togglePause();
-    };
-    window.addEventListener(PROTOCOL_DRIFT_AUTO_PAUSE_EVENT, pauseIfRunning);
-    return () =>
-      window.removeEventListener(
-        PROTOCOL_DRIFT_AUTO_PAUSE_EVENT,
-        pauseIfRunning
-      );
-  }, []);
+  // The pause service asks for a pause when the tab hides, blurs, or an
+  // overlay opens (#3171). Only a running clock pauses; a paused or briefing
+  // game is left alone.
+  useEffect(
+    () =>
+      onCabinetPause(() => {
+        const store = useProtocolDriftStore.getState();
+        if (store.snapshot?.fsmState === "RUNNING") void store.togglePause();
+      }),
+    [onCabinetPause]
+  );
 
   useEffect(() => {
     if (!notice) return;
@@ -150,7 +150,7 @@ export function ProtocolDriftGame({ schedule }: ProtocolDriftGameProps = {}) {
   }, [notice, clearNotice]);
 
   useEffect(() => {
-    if (fsm !== "RUNNING") return;
+    if (fsm !== "RUNNING" || cabinetPaused) return;
     let last = performance.now();
     const handle = window.setInterval(() => {
       const now = performance.now();
@@ -159,7 +159,7 @@ export function ProtocolDriftGame({ schedule }: ProtocolDriftGameProps = {}) {
       void tick(elapsed);
     }, TICK_MS);
     return () => window.clearInterval(handle);
-  }, [fsm, tick]);
+  }, [fsm, cabinetPaused, tick]);
 
   const compactToolbox = !touch && !(toolboxOpen ?? roomy);
   const compactRail = !touch && !(railOpen ?? wide);

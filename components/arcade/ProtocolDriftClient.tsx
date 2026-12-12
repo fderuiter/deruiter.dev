@@ -9,9 +9,12 @@ import {
   useCabinetAutoPause,
   useTouchDevice,
 } from "@/components/arcade/mobile";
+import {
+  CabinetPauseProvider,
+  createPauseController,
+} from "@/components/arcade/pause";
 import type { StudyRepositoryClient } from "@/components/clinical/study-repository-client";
 import { useStudyRepository } from "@/components/clinical/useStudyRepository";
-import { requestProtocolDriftAutoPause } from "@/components/protocol-drift/auto-pause";
 import { ProtocolDriftWorkspaceBar } from "@/components/protocol-drift/ProtocolDriftWorkspaceBar";
 import {
   adaptUsdmScheduleToProtocolDrift,
@@ -71,6 +74,9 @@ export const ProtocolDriftClient: React.FC<ProtocolDriftClientProps> = ({
   repository,
 }) => {
   const isTouch = useTouchDevice();
+  const [pauseController] = useState(() =>
+    createPauseController({ gameId: "protocol-drift", view: "desktop" })
+  );
   const [source, setSource] =
     useState<ProtocolDriftScheduleSource>("workspace");
   const { snapshot } = useStudyRepository(repository);
@@ -90,9 +96,10 @@ export const ProtocolDriftClient: React.FC<ProtocolDriftClientProps> = ({
     });
   }, [enableWorkspaceSchedule, snapshot.activeRecord, source]);
   // A hidden tab, pagehide or (on touch) a window blur pauses a running clock.
-  useCabinetAutoPause(requestProtocolDriftAutoPause, {
+  useCabinetAutoPause(pauseController.pause, {
     pauseOnBlur: isTouch,
     pauseOnRotate: false,
+    onSuspend: pauseController.suspend,
   });
 
   return (
@@ -156,7 +163,9 @@ export const ProtocolDriftClient: React.FC<ProtocolDriftClientProps> = ({
             }
           >
             <CabinetTouchContext.Provider value={isTouch}>
-              <DynamicProtocolDrift schedule={activeSchedule} />
+              <CabinetPauseProvider controller={pauseController}>
+                <DynamicProtocolDrift schedule={activeSchedule} />
+              </CabinetPauseProvider>
             </CabinetTouchContext.Provider>
           </div>
         </DesktopOnlyGate>

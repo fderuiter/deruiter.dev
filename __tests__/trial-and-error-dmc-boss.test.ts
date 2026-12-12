@@ -1,9 +1,12 @@
 // @vitest-environment node
 import { describe, it, expect } from "vitest";
 import {
+  ACT_I_SHOP,
   DEMOGRAPHICS_SCENARIO,
   DMC_MILESTONE_SCENARIO,
   DMC_RELICS,
+  RELIC_RACK_FULL,
+  RunActionSchema,
   ScenarioSchema,
   UNBLINDING_RULE_ID,
   advanceRun,
@@ -11,8 +14,10 @@ import {
   carriedInventory,
   createRunState,
   createTableState,
+  deriveRunView,
   deriveTableView,
   type Act,
+  type Relic,
   type RunAction,
   type TableAction,
   type TableState,
@@ -233,7 +238,11 @@ describe("DMC milestone Boss Blind", () => {
     expect(state.lastEvent?.message).toMatch(
       /DMC Milestone Review defended\. Choose an SOP relic\.$/
     );
-    expect(view(state).reward).toEqual({ choices: DMC_RELICS, claimed: null });
+    expect(view(state).reward).toEqual({
+      choices: DMC_RELICS,
+      claimed: null,
+      rewardSkipped: false,
+    });
   });
 
   it("claims exactly one relic, and carries it forward", () => {
@@ -310,5 +319,145 @@ describe("DMC milestone Boss Blind", () => {
 
   it("is deterministic", () => {
     expect(run(DEFENDED)).toEqual(run(DEFENDED));
+  });
+});
+
+describe("DMC boss post-blind rack management and SKIP_REWARD", () => {
+  const act: Act = {
+    id: "dmc-rack-test-act",
+    title: "DMC rack test act",
+    blinds: [scenario, DEMOGRAPHICS_SCENARIO],
+    shop: ACT_I_SHOP,
+  };
+
+  const shopRelics: Relic[] = ACT_I_SHOP.entries
+    .filter(
+      (
+        e
+      ): e is Extract<(typeof ACT_I_SHOP.entries)[number], { kind: "RELIC" }> =>
+        e.kind === "RELIC"
+    )
+    .map((e) => e.relic);
+
+  const clearedRun = (relicCount: number, options?: { stake?: 1 | 5 }) => {
+    const base = createRunState(act, "rack-seed", options);
+    const cleared = (DEFENDED as RunAction[]).reduce(
+      (r, a) => advanceRun(act, r, a),
+      base
+    );
+    return {
+      ...cleared,
+      table: {
+        ...cleared.table,
+        relics: shopRelics.slice(0, relicCount),
+      },
+    };
+  };
+
+  it("exposes relicSellValues during BLIND_CLEARED so a 5/5 rack can sell and claim a boss SOP relic", () => {
+    const full = clearedRun(5);
+    const beforeView = deriveRunView(act, full);
+    expect(beforeView.phase).toBe("BLIND_CLEARED");
+    expect(beforeView.shop).toBeNull();
+    expect(beforeView.relicSellValues).not.toBeNull();
+    const toSell = full.table.relics[0];
+    expect(beforeView.relicSellValues![toSell.id]).toBeGreaterThan(0);
+
+    const refused = advanceRun(act, full, {
+      type: "CLAIM_RELIC",
+      relicId: "SOP-QC-12",
+    });
+    expect(refused.table.lastEvent?.kind).toBe("REFUSED");
+    expect(refused.table.lastEvent?.message).toBe(RELIC_RACK_FULL);
+
+    const budgetBefore = full.table.budget;
+    const sold = advanceRun(act, full, {
+      type: "SELL_RELIC",
+      relicId: toSell.id,
+    });
+    expect(sold.table.relics).toHaveLength(4);
+    expect(sold.table.budget).toBe(
+      budgetBefore + beforeView.relicSellValues![toSell.id]
+    );
+
+    const claimed = advanceRun(act, sold, {
+      type: "CLAIM_RELIC",
+      relicId: "SOP-QC-12",
+    });
+    expect(claimed.table.relics).toHaveLength(5);
+    expect(claimed.table.rewardClaimed).toBe("SOP-QC-12");
+
+    const cashed = advanceRun(act, claimed, { type: "CASH_OUT" });
+    expect(deriveRunView(act, cashed).phase).toBe("SHOP");
+    const next = advanceRun(act, cashed, { type: "NEXT_BLIND" });
+    expect(next.blindIndex).toBe(1);
+  });
+
+  it("respects Form 483 4-slot capacity: sells a relic from 4/4 to claim a boss SOP relic", () => {
+    const full = clearedRun(4, { stake: 5 });
+    const beforeView = deriveRunView(act, full);
+    expect(beforeView.phase).toBe("BLIND_CLEARED");
+    expect(beforeView.table.relicSlots).toBe(4);
+    expect(beforeView.relicSellValues).not.toBeNull();
+
+    const refused = advanceRun(act, full, {
+      type: "CLAIM_RELIC",
+      relicId: "SOP-STAT-03",
+    });
+    expect(refused.table.lastEvent?.kind).toBe("REFUSED");
+    expect(refused.table.lastEvent?.message).toContain("Form 483");
+
+    const sold = advanceRun(act, full, {
+      type: "SELL_RELIC",
+      relicId: full.table.relics[0].id,
+    });
+    expect(sold.table.relics).toHaveLength(3);
+
+    const claimed = advanceRun(act, sold, {
+      type: "CLAIM_RELIC",
+      relicId: "SOP-STAT-03",
+    });
+    expect(claimed.table.relics).toHaveLength(4);
+    expect(claimed.table.rewardClaimed).toBe("SOP-STAT-03");
+  });
+
+  it("allows SKIP_REWARD only after CLEARED, unblocks CASH_OUT and NEXT_BLIND, and defaults missing rewardSkipped to false", () => {
+    expect(RunActionSchema.parse({ type: "SKIP_REWARD" })).toEqual({
+      type: "SKIP_REWARD",
+    });
+
+    // Refused before CLEARED.
+    const early = run([{ type: "SKIP_REWARD" }], run(OPEN_REPORT));
+    expect(early.lastEvent?.kind).toBe("REFUSED");
+    expect(early.rewardSkipped).toBe(false);
+
+    // Saved-state replay compatibility when rewardSkipped is absent.
+    const full = clearedRun(5);
+    const legacyTable: TableState = { ...full.table };
+    delete legacyTable.rewardSkipped;
+    expect(deriveTableView(scenario, legacyTable).reward?.rewardSkipped).toBe(
+      false
+    );
+
+    const skipped = advanceRun(act, full, { type: "SKIP_REWARD" });
+    expect(skipped.table.rewardSkipped).toBe(true);
+    expect(skipped.table.lastEvent?.kind).toBe("REWARD_SKIPPED");
+    expect(deriveRunView(act, skipped).table.reward?.rewardSkipped).toBe(true);
+
+    // Cannot claim after skipping, and cannot skip twice.
+    const claimAfterSkip = advanceRun(act, skipped, {
+      type: "CLAIM_RELIC",
+      relicId: "SOP-QC-12",
+    });
+    expect(claimAfterSkip.table.lastEvent?.kind).toBe("REFUSED");
+    const skipTwice = advanceRun(act, skipped, { type: "SKIP_REWARD" });
+    expect(skipTwice.table.lastEvent?.kind).toBe("REFUSED");
+
+    // Both CASH_OUT and NEXT_BLIND succeed immediately after SKIP_REWARD.
+    const cashed = advanceRun(act, skipped, { type: "CASH_OUT" });
+    expect(deriveRunView(act, cashed).phase).toBe("SHOP");
+    const nextDirect = advanceRun(act, skipped, { type: "NEXT_BLIND" });
+    expect(nextDirect.blindIndex).toBe(1);
+    expect(nextDirect.table.relics).toHaveLength(5);
   });
 });

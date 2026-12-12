@@ -349,24 +349,42 @@ describe("Clinical Hold (#921)", () => {
   it("is a Clinical Hold when an inspection spends the last playable hours", () => {
     const state = run([{ type: "INSPECT_CARD", cardId: OVERVIEW }], IR, {
       ...createTableState(IR),
+      selected: [OVERVIEW],
       clock: 13,
     });
     expect(state.clock).toBe(11);
     expect(state.status).toBe("FAILED");
+    expect(state.inspecting).toBeNull();
+    expect(state.selected).toEqual([]);
+    expect(view(state).inspection).toBeNull();
+    expect(view(state).figureInspection).toBeNull();
     expect(state.lastEvent?.message).toContain(CLINICAL_HOLD);
   });
 
-  it("is a Clinical Hold when a trace spends them", () => {
+  it("is a Clinical Hold when a trace spends them, closing the Inspect drawer", () => {
     const flagged = run([
       { type: "INSPECT_CARD", cardId: OVERVIEW },
       { type: "INSPECT_CELL", row: 1, col: 1 },
     ]);
+    expect(flagged.inspecting).toBe(OVERVIEW);
     const traced = run([{ type: "TRACE_CELL", row: 1, col: 1 }], IR, {
       ...flagged,
+      selected: [OVERVIEW],
       clock: 12,
     });
     expect(traced.status).toBe("FAILED");
+    expect(traced.inspecting).toBeNull();
+    expect(traced.selected).toEqual([]);
+    expect(view(traced).inspection).toBeNull();
+    expect(view(traced).figureInspection).toBeNull();
     expect(traced.lastEvent?.message).toContain(CLINICAL_HOLD);
+    // Even if a stale state had inspecting set while FAILED, CLOSE_INSPECT works
+    // and deriveTableView hides the drawer.
+    const staleFailed: TableState = { ...traced, inspecting: OVERVIEW };
+    expect(view(staleFailed).inspection).toBeNull();
+    const closed = run([{ type: "CLOSE_INSPECT" }], IR, staleFailed);
+    expect(closed.inspecting).toBeNull();
+    expect(closed.lastEvent?.kind).toBe("INSPECT_CLOSED");
   });
 
   it("ends the run: a held Boss is a lost run, not a Blind retry", () => {

@@ -2112,6 +2112,7 @@ export const RunActionSchema = z.discriminatedUnion("type", [
     session: z.enum(["OPEN", "CLOSED"]),
   }),
   z.object({ type: z.literal("CLAIM_RELIC"), relicId: id }),
+  z.object({ type: z.literal("SKIP_REWARD") }),
   z.object({ type: z.literal("AMEND_PROTOCOL") }),
   z.object({ type: z.literal("NEXT_BLIND") }),
   z.object({ type: z.literal("CONTINUE_ENDLESS") }),

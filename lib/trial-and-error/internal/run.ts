@@ -629,6 +629,11 @@ export interface RunView {
   cashOut: CashOutReport | null;
   /** The shop visit, while the run is in it. */
   shop: ShopView | null;
+  /**
+   * What each relic in the rack sells for between Blinds, by id; null during
+   * a Blind or once the run is over.
+   */
+  relicSellValues: Record<string, number> | null;
   /** Endless post-marketing mode, when the plan offers it. */
   endless: EndlessView | null;
   /**
@@ -882,7 +887,11 @@ function cashOutRefusal(plan: RunPlan, run: RunState): string | null {
   const blind = actBlinds(plan, run)[run.blindIndex];
   if (run.table.status !== "CLEARED") return `Clear ${blind.blind.name} first.`;
   if (!nextStop(plan, run)) return `${plan.title} is complete.`;
-  if (dmcDefenseOf(blind) && !run.table.rewardClaimed) {
+  if (
+    dmcDefenseOf(blind) &&
+    !run.table.rewardClaimed &&
+    !run.table.rewardSkipped
+  ) {
     return "Choose an SOP relic first.";
   }
   if (run.cashOut) return "This Blind is already cashed out.";
@@ -1927,7 +1936,11 @@ export function advanceRun(
       if (run.table.status !== "CLEARED") {
         return refuse(`Clear ${blind.blind.name} first.`);
       }
-      if (dmcDefenseOf(blind) && !run.table.rewardClaimed) {
+      if (
+        dmcDefenseOf(blind) &&
+        !run.table.rewardClaimed &&
+        !run.table.rewardSkipped
+      ) {
         return refuse("Choose an SOP relic first.");
       }
       const stop = nextStop(plan, run);
@@ -2155,6 +2168,15 @@ export function deriveRunView(authored: RunPlan, run: RunState): RunView {
       cashOutRefusal(plan, run) === null ? payoutFor(plan, run) : null,
     cashOut: run.cashOut,
     shop: deriveShopView(plan, run),
+    relicSellValues:
+      phase === "BLIND_CLEARED" || phase === "SHOP"
+        ? Object.fromEntries(
+            run.table.relics.map((r) => [
+              r.id,
+              relicSellValue(plan, actAt(plan, run, run.actIndex), r.id),
+            ])
+          )
+        : null,
     endless: endless
       ? {
           title: endless.title,

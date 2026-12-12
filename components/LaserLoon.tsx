@@ -5,6 +5,11 @@ import {
   getMatchMediaMatches,
   usePrefersReducedMotion,
 } from "@/hooks/useMediaQuery";
+import { ActionSinkProvider, touchActionInput } from "@/lib/arcade";
+import {
+  LASER_LOON_ACTIONS,
+  type LaserLoonActionName,
+} from "@/components/laser-loon/actions";
 import { useCabinetTouch, useTouchHint } from "@/components/arcade/mobile";
 import { clamp } from "@/lib/game-utils";
 import {
@@ -212,11 +217,8 @@ export const LaserLoon: React.FC = () => {
     handleTouchMove,
     handleTouchStart,
     handleTouchEnd,
-    handleDockFirePress,
-    handleDockFireRelease,
     chooseMode,
-    handleKeyDown,
-    handleKeyUp,
+    handleAction,
   } = useLaserLoonSession({
     touch: cabinetTouch,
     touchHint,
@@ -393,8 +395,24 @@ export const LaserLoon: React.FC = () => {
         tabIndex={0}
         onFocus={() => setIsFocused(true)}
         onBlur={() => setIsFocused(false)}
-        onKeyDown={handleKeyDown}
-        onKeyUp={handleKeyUp}
+        onKeyDown={(e) => {
+          if (showMenu) return;
+          // The Flag Museum opened from M moves focus into itself a moment
+          // later. A press that lands before then still belongs to it: Escape
+          // or M closes the museum, and the cabinet must not take Escape as
+          // leaving the game.
+          if (showMuseum) {
+            if (e.key === "Escape" || e.key.toLowerCase() === "m") {
+              e.preventDefault();
+              e.stopPropagation();
+              setShowMuseum(false);
+            }
+            return;
+          }
+          if (e.key === "PageUp" || e.key === "PageDown") {
+            e.preventDefault();
+          }
+        }}
         data-keyboard-boundary="true"
         data-tutorial-target="arena"
         // A run in progress takes Escape for itself (it pauses), so the touch
@@ -1291,64 +1309,60 @@ export const LaserLoon: React.FC = () => {
       </KeyboardRegion>
 
       {/* Mobile/Tablet Touch Aim & Fire Dock */}
-      {touch ? (
-        <div
-          className="arcade-shooter-controls ll-dock-wrap"
-          data-tutorial-target="controls"
-        >
-          <LoonTouchControls
-            laserType={laserType}
-            energyPercent={mode === "sandbox" ? 100 : ultimateMeter}
-            tremoloReady={ultimateMeter >= 100 || mode === "sandbox"}
-            live={gameState === "playing" || mode === "sandbox"}
-            onSelectLaser={selectLaserType}
-            onFirePress={handleDockFirePress}
-            onFireRelease={handleDockFireRelease}
-            onTremolo={fireUltimateTremolo}
-          />
-        </div>
-      ) : (
-        <div
-          className="arcade-shooter-controls w-full max-w-3xl mt-3 flex justify-center"
-          data-tutorial-target="controls"
-        >
-          <TwinStickAimDock
-            onFirePress={() => {
-              isFiringRef.current = true;
-              fireWeapon();
-            }}
-            onFireRelease={() => {
-              isFiringRef.current = false;
-            }}
-            onTremoloPress={fireUltimateTremolo}
-            onWeaponSelect={(idx) => {
-              const types: LaserType[] = [
-                "ruby-laser",
-                "cyan-pulse",
-                "aurora-wave",
-                "ice-cannon",
-              ];
-              if (types[idx]) selectLaserType(types[idx]);
-            }}
-            selectedWeapon={
-              laserType === "ruby-laser"
-                ? 0
-                : laserType === "cyan-pulse"
-                  ? 1
-                  : laserType === "aurora-wave"
-                    ? 2
-                    : 3
-            }
-            weapons={[
-              { id: "ruby-laser", label: "Ruby", color: "red" },
-              { id: "cyan-pulse", label: "Pulse", color: "cyan" },
-              { id: "aurora-wave", label: "Aurora", color: "emerald" },
-              { id: "ice-cannon", label: "Cryo-Mortar", color: "amber" },
-            ]}
-            energyPercent={ultimateMeter}
-          />
-        </div>
-      )}
+      <ActionSinkProvider onAction={handleAction} actions={LASER_LOON_ACTIONS}>
+        {touch ? (
+          <div
+            className="arcade-shooter-controls ll-dock-wrap"
+            data-tutorial-target="controls"
+          >
+            <LoonTouchControls
+              laserType={laserType}
+              energyPercent={mode === "sandbox" ? 100 : ultimateMeter}
+              tremoloReady={ultimateMeter >= 100 || mode === "sandbox"}
+              live={gameState === "playing" || mode === "sandbox"}
+            />
+          </div>
+        ) : (
+          <div
+            className="arcade-shooter-controls w-full max-w-3xl mt-3 flex justify-center"
+            data-tutorial-target="controls"
+          >
+            <TwinStickAimDock
+              onFirePress={() => handleAction(touchActionInput("fire", "down"))}
+              onFireRelease={() => handleAction(touchActionInput("fire", "up"))}
+              onTremoloPress={() =>
+                handleAction(touchActionInput("tremolo", "down"))
+              }
+              onWeaponSelect={(idx) => {
+                const actions: readonly LaserLoonActionName[] = [
+                  "optic-1",
+                  "optic-2",
+                  "optic-3",
+                  "optic-4",
+                ];
+                const action = actions[idx];
+                if (action) handleAction(touchActionInput(action, "down"));
+              }}
+              selectedWeapon={
+                laserType === "ruby-laser"
+                  ? 0
+                  : laserType === "cyan-pulse"
+                    ? 1
+                    : laserType === "aurora-wave"
+                      ? 2
+                      : 3
+              }
+              weapons={[
+                { id: "ruby-laser", label: "Ruby", color: "red" },
+                { id: "cyan-pulse", label: "Pulse", color: "cyan" },
+                { id: "aurora-wave", label: "Aurora", color: "emerald" },
+                { id: "ice-cannon", label: "Cryo-Mortar", color: "amber" },
+              ]}
+              energyPercent={ultimateMeter}
+            />
+          </div>
+        )}
+      </ActionSinkProvider>
 
       {/* Footer Controls & Toggles */}
       {!touch && (

@@ -7,6 +7,7 @@ import { NextPrevNav } from "@/components/ui/NextPrevNav";
 import { getArcadeNeighbors } from "@/lib/arcade";
 import { LASER_LOON_TUTORIAL } from "@/lib/laser-loon";
 import { PlayCabinet } from "@/components/arcade/PlayCabinet";
+import { LASER_LOON_CONTROLS } from "@/components/laser-loon/actions";
 import { IntentLink } from "@/components/ui/IntentLink";
 import {
   IconCrosshair,
@@ -88,15 +89,9 @@ export const LaserLoonClient: React.FC = () => {
             subtitle="A Loon With a Legislative Agenda"
             icon={<IconCrosshair className="w-8 h-8 text-red-400" />}
             instructions="Fly Laser Loon toward the State Capitol, take on rival flags, and blast through red tape. There are ice weapons and boss battles. The flag committee did not request these features."
-            controls={[
-              { key: "WASD / Arrows", action: "Glide Loon" },
-              { key: "Click / Space", action: "Aim & Shoot" },
-              { key: "1 - 4", action: "Optic Arsenal" },
-              { key: "U", action: "Loon Tremolo" },
-              { key: "P", action: "Pause Game" },
-            ]}
+            controls={LASER_LOON_CONTROLS}
             importComponent={LaserLoonLoader}
-            // No game key is F (WASD, arrows, Space, Enter, 1-4, U, M, P,
+            // No game key is F (WASD, arrows, Space, Enter, 1-4, Q, U, M, P,
             // Escape), so the cabinet's F-for-fullscreen stays on (#2081).
             // The arena and its dock are built to fit the touch cabinet's
             // viewport, so the stage clips rather than scrolls (ADR 0061).

@@ -5,10 +5,11 @@ import { LaserLoon } from "@/components/LaserLoon";
 
 describe("LaserLoon Component Architecture & Functional Rules", () => {
   const componentPath = path.resolve(__dirname, "../components/LaserLoon.tsx");
-  // The session logic lives in its hook since #3436.
+  // The session logic lives in its hook since #3436 and the action map since #3445.
   const content = [
     componentPath,
     path.resolve(__dirname, "../components/laser-loon/useLaserLoonSession.ts"),
+    path.resolve(__dirname, "../components/laser-loon/actions.ts"),
   ]
     .map((file) => fs.readFileSync(file, "utf-8"))
     .join("\n");
@@ -41,11 +42,11 @@ describe("LaserLoon Component Architecture & Functional Rules", () => {
   });
 
   it("should intercept directional and game control keys", () => {
-    expect(content).toContain("handleKeyDown");
-    expect(content).toContain("e.preventDefault()");
+    expect(content).toContain("useActionInput");
+    expect(content).toContain("preventDefault: true");
     expect(content).toContain("ArrowUp");
     expect(content).toContain("ArrowDown");
-    expect(content).toContain('" "');
+    expect(content).toContain('"Space"');
   });
 
   it("should support mode switching between arcade survival and zero-g sandbox", () => {

@@ -3,19 +3,45 @@
 import React from "react";
 import { IconCrosshair, IconSparkles } from "@tabler/icons-react";
 import { TouchButton, TouchControlsGate } from "@/components/arcade/mobile";
+import type { LaserLoonActionName } from "@/components/laser-loon/actions";
 import type { LaserType } from "@/lib/laser-loon";
 
 /** The four optics in key order, as the dock lays them out. */
 const OPTICS: ReadonlyArray<{
   type: LaserType;
+  action: LaserLoonActionName;
   key: string;
   label: string;
   tone: string;
 }> = [
-  { type: "ruby-laser", key: "1", label: "Ruby", tone: "ll-tone-ruby" },
-  { type: "cyan-pulse", key: "2", label: "Pulse", tone: "ll-tone-pulse" },
-  { type: "aurora-wave", key: "3", label: "Aurora", tone: "ll-tone-aurora" },
-  { type: "ice-cannon", key: "4", label: "Cryo", tone: "ll-tone-cryo" },
+  {
+    type: "ruby-laser",
+    action: "optic-1",
+    key: "1",
+    label: "Ruby",
+    tone: "ll-tone-ruby",
+  },
+  {
+    type: "cyan-pulse",
+    action: "optic-2",
+    key: "2",
+    label: "Pulse",
+    tone: "ll-tone-pulse",
+  },
+  {
+    type: "aurora-wave",
+    action: "optic-3",
+    key: "3",
+    label: "Aurora",
+    tone: "ll-tone-aurora",
+  },
+  {
+    type: "ice-cannon",
+    action: "optic-4",
+    key: "4",
+    label: "Cryo",
+    tone: "ll-tone-cryo",
+  },
 ];
 
 interface LoonTouchControlsProps {
@@ -26,10 +52,6 @@ interface LoonTouchControlsProps {
   tremoloReady: boolean;
   /** True while a run is being played, so the Fire key shows it is live. */
   live: boolean;
-  onSelectLaser: (type: LaserType) => void;
-  onFirePress: () => void;
-  onFireRelease: () => void;
-  onTremolo: () => void;
 }
 
 /**
@@ -43,7 +65,9 @@ interface LoonTouchControlsProps {
  * finger moves. Every key is at least 56px, past the cabinet's 44px floor. The
  * controls hide while a keyboard is in use and return on the next touch.
  *
- * @param props - The game's state and handlers.
+ * Actions are dispatched to the nearest `ActionSinkProvider` (#3445).
+ *
+ * @param props - The game's state.
  * @returns The dock.
  */
 export const LoonTouchControls: React.FC<LoonTouchControlsProps> = ({
@@ -51,10 +75,6 @@ export const LoonTouchControls: React.FC<LoonTouchControlsProps> = ({
   energyPercent,
   tremoloReady,
   live,
-  onSelectLaser,
-  onFirePress,
-  onFireRelease,
-  onTremolo,
 }) => (
   <TouchControlsGate>
     <div
@@ -70,7 +90,7 @@ export const LoonTouchControls: React.FC<LoonTouchControlsProps> = ({
             label={`Optic ${optic.key}: ${optic.label}`}
             aria-pressed={laserType === optic.type}
             haptic={false}
-            onPress={() => onSelectLaser(optic.type)}
+            action={optic.action}
             className={`ll-key ll-optic ${optic.tone}`}
           >
             <span aria-hidden="true" className="ll-optic-key">
@@ -89,7 +109,7 @@ export const LoonTouchControls: React.FC<LoonTouchControlsProps> = ({
               : `Loon Tremolo, ${Math.round(energyPercent)} percent charged`
           }
           disabled={!tremoloReady}
-          onPress={onTremolo}
+          action="tremolo"
           data-ready={tremoloReady ? "true" : "false"}
           className="ll-key ll-tremolo"
         >
@@ -111,8 +131,7 @@ export const LoonTouchControls: React.FC<LoonTouchControlsProps> = ({
 
         <TouchButton
           label="Fire (hold)"
-          onPress={onFirePress}
-          onRelease={onFireRelease}
+          action="fire"
           data-live={live ? "true" : "false"}
           className="ll-key ll-fire"
         >

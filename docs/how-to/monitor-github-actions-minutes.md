@@ -160,15 +160,21 @@ a gate or lowering a threshold:
 | Code change, ready for review | Every gate | Green when every gate passes |
 | Docs-only change | Every gate except `build`, `heavy-gate`, `bench-gate`, `heavy-gate-report`, `device-gate` | Green when the rest pass |
 | Draft | Static and security gates only (#2541) | Red ("PR is a draft; mark it ready for review to run every gate") until marked ready, which re-runs everything |
-| Bot branch (`stitch/`, `jules/`) without `ci:full` | Static and security gates only | Red: "bot PR: full suite runs when marked ready" |
-| Bot branch with the `ci:full` label | Every gate the change needs | Green when they pass |
+| Bot branch (`stitch/`, `jules/`), draft | Static gate only | Red: "PR is a draft; mark it ready for review to run every gate" |
+| Bot branch, ready for review | Every gate the change needs; CI applies `ci:full` | Green when they pass |
 
 A change is docs-only when every changed file is on the explicit allowlist
 in `scripts/ci-run-policy.mjs`: Markdown outside the app source directories,
 `adr/`, `docs/`, `.github/ISSUE_TEMPLATE/`, `.agents/skills/`,
 `.claude/skills/`, and a few
-named files. Any other path counts as code. To promote a bot PR, a
-maintainer applies the `ci:full` label; the `labeled` trigger re-runs CI.
+named files. Any other path counts as code. A bot PR promotes itself once it
+is ready for review: `changes` runs it with every gate and the
+`label-ready-bot-pr` job applies the `ci:full` label. A label added with
+`GITHUB_TOKEN` starts no new workflow run, so the full suite runs once, not
+twice. A maintainer can still apply `ci:full` by hand (the `labeled` trigger
+re-runs CI), and the job leaves fork PRs, whose token is read-only, to a
+maintainer. To keep a bot PR on quick checks, convert it to a draft; removing
+the label alone does not, because the next push applies it again.
 Adding any label re-runs the whole workflow, because the new run cancels the
 one in progress, so open a pull request as a draft and add labels before
 marking it ready. The bot prefix list lives in `scripts/ci-run-policy.mjs`,
@@ -274,7 +280,8 @@ event exclusion), and its shell script dispatches explicitly on `github.event_na
   `unit-gate`, `unit-coverage` and `mutation-gate`, plus every browser gate
   (`build`, `heavy-gate`, `bench-gate`, `heavy-gate-report`,
   `device-gate`) unless the change is docs-only. It fails on a draft and on
-  a bot PR without the `ci:full` label.
+  an unpromoted bot PR (a bot PR is promoted by `ci:full` or by being ready
+  for review).
 - `push`: requires `changes`, `static-gate`, `unit-gate`, `unit-coverage`,
   `mutation-gate` and `security-gate` (the bounded main-push confirmation,
   since PR review already validated the browser gates).

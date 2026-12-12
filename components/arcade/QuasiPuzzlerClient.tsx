@@ -8,6 +8,7 @@ import { getArcadeNeighbors } from "@/lib/arcade";
 import { PlayCabinet } from "@/components/arcade/PlayCabinet";
 import { IntentLink } from "@/components/ui/IntentLink";
 import { QUASI_TUTORIAL } from "@/lib/quasi-perfect/tutorial";
+import { QUASI_PUZZLER_CONTROLS } from "@/components/QuasiPerfectPuzzler/actions";
 import {
   IconBrain,
   IconCpu,
@@ -82,13 +83,7 @@ export const QuasiPuzzlerClient: React.FC = () => {
             subtitle="Small Proofs, Limited Memory"
             icon={<IconBrain className="w-8 h-8 text-indigo-400" />}
             instructions="Apply tactics to a proof tree and work your way to a complete proof. You can skip a goal with “sorry,” but the score will notice."
-            controls={[
-              { key: "Click / Drag", action: "Apply Tactic" },
-              { key: "Ctrl/⌘ + Z / Y", action: "Undo / Redo" },
-              { key: "R / M", action: "Reset Level / Switch Mode" },
-              { key: "H / C / B", action: "Hints / IDE / Brief" },
-              { key: "sorry", action: "Admit Goal" },
-            ]}
+            controls={[...QUASI_PUZZLER_CONTROLS]}
             importComponent={QuasiPerfectPuzzlerLoader}
             mobileLayout="fit"
             tutorial={QUASI_TUTORIAL}

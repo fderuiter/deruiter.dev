@@ -2,18 +2,21 @@
  * Connects /platform/governance to the governance worker when a non-default
  * workspace study is active. Default DEMO-301 R1 never instantiates the worker.
  */
+import type { PlatformLineage } from "@/lib/clinical-platform";
 import type { PlatformStudyInput } from "../study-context";
 import { createWorkerRpcClient } from "../worker-rpc";
 import type {
   GovernanceContentPayload,
   GovernanceRequest,
   GovernanceResponse,
+  GovernanceResult,
 } from "./protocol";
 
 interface GovernanceClient {
   governance(
     study?: PlatformStudyInput | null
   ): Promise<GovernanceContentPayload>;
+  lineage(study?: PlatformStudyInput | null): Promise<PlatformLineage>;
   dispose(): void;
 }
 
@@ -21,7 +24,7 @@ interface GovernanceClient {
 export function createGovernanceClient(): GovernanceClient {
   const rpc = createWorkerRpcClient<
     GovernanceRequest,
-    GovernanceContentPayload,
+    GovernanceResult,
     GovernanceResponse
   >({
     createWorker: () =>
@@ -41,7 +44,14 @@ export function createGovernanceClient(): GovernanceClient {
         id,
         type: "governance",
         ...(study ? { study } : {}),
-      }));
+      })) as Promise<GovernanceContentPayload>;
+    },
+    lineage(study) {
+      return rpc.send((id) => ({
+        id,
+        type: "lineage",
+        ...(study ? { study } : {}),
+      })) as Promise<PlatformLineage>;
     },
     dispose() {
       rpc.dispose();

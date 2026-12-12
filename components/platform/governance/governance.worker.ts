@@ -6,15 +6,15 @@
 import { bindWorkerHost } from "../worker-host";
 import { createGovernanceSession } from "./governance-session";
 import type {
-  GovernanceContentPayload,
   GovernanceRequest,
   GovernanceResponse,
+  GovernanceResult,
 } from "./protocol";
 
 const session = createGovernanceSession();
 bindWorkerHost(
   (request: GovernanceRequest) => session.handle(request),
-  (id, result: GovernanceContentPayload): GovernanceResponse => ({
+  (id, result: GovernanceResult): GovernanceResponse => ({
     id,
     ok: true,
     result,

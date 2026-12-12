@@ -61,14 +61,22 @@ function rememberMode(mode: PlayMode): void {
 /** Opens the walkable office and remembers the choice. */
 function enterWorld(): void {
   rememberMode("world");
-  window.location.hash = "mode=world";
+  // Replace in place while keeping window.history.state (PlayCabinet's Back
+  // entry and Next.js router state): setting location.hash fires popstate and
+  // looks like Browser Back to the cabinet.
+  window.history.replaceState(
+    window.history.state,
+    "",
+    `${window.location.pathname}${window.location.search}#mode=world`
+  );
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
 }
 
 /** Returns to the classic desk, dropping the mode from the link. */
 function leaveWorld(): void {
   rememberMode("desk");
   window.history.replaceState(
-    null,
+    window.history.state,
     "",
     window.location.pathname + window.location.search
   );

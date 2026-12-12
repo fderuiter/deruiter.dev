@@ -166,4 +166,43 @@ describe("Study Director world entry points", () => {
     expect(window.location.hash).toBe("");
     expect(screen.getByTestId("study-briefing")).toBeTruthy();
   });
+
+  it("preserves PlayCabinet history.state without firing popstate when switching modes", async () => {
+    vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    globalThis.localStorage?.clear?.();
+    globalThis.localStorage?.setItem?.("study_director_world_intro_seen", "1");
+    const cabinetState = {
+      arcadeCabinet: "study-director",
+      arcadeCabinetLaunch: "study-director-test-1",
+    };
+    window.history.replaceState(cabinetState, "", "/");
+    const onPopState = vi.fn();
+    window.addEventListener("popstate", onPopState);
+    try {
+      render(<StudyDirectorGame />);
+      act(() => {
+        fireEvent.click(
+          screen.getByRole("button", { name: "Walk the office" })
+        );
+      });
+      expect(window.location.hash).toBe("#mode=world");
+      expect(window.history.state).toEqual(cabinetState);
+      expect(onPopState).not.toHaveBeenCalled();
+      expect(await screen.findByTestId("world-hud")).toBeTruthy();
+
+      act(() => {
+        fireEvent.click(
+          screen.getAllByRole("button", {
+            name: "Switch to the classic desk",
+          })[0]
+        );
+      });
+      expect(window.location.hash).toBe("");
+      expect(window.history.state).toEqual(cabinetState);
+      expect(onPopState).not.toHaveBeenCalled();
+      expect(screen.getByTestId("study-briefing")).toBeTruthy();
+    } finally {
+      window.removeEventListener("popstate", onPopState);
+    }
+  });
 });

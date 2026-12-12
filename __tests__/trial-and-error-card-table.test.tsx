@@ -821,28 +821,43 @@ describe("CardTable shells, seals and CPU (T&E-04)", () => {
   });
 
   it("draws CPU as pips that empty as they are spent, and says why a move is unaffordable", async () => {
-    const poor = {
+    const tight = {
       ...DEMOGRAPHICS_SCENARIO,
-      table: { ...DEMOGRAPHICS_SCENARIO.table, startingCpu: 2 },
+      table: { ...DEMOGRAPHICS_SCENARIO.table, startingCpu: 3 },
     };
-    render(<CardTable scenario={authored(poor)} />);
+    const first = render(<CardTable scenario={authored(tight)} />);
     const pips = () =>
       Array.from(
         screen
           .getByTestId("cpu-pips")
           .querySelectorAll<HTMLElement>("[data-pip]")
       ).map((p) => p.dataset.pip);
-    expect(pips()).toEqual(["on", "on"]);
+    expect(pips()).toEqual(["on", "on", "on"]);
     expect(screen.queryByTestId("cpu-note")).toBeNull();
     await openInspect(DRAFT_A);
     fireEvent.click(screen.getByRole("button", { name: /Close Inspect/ }));
     await waitFor(() => expect(drawer()).toBeNull());
-    expect(pips()).toEqual(["on", "spent"]);
+    expect(pips()).toEqual(["on", "on", "spent"]);
     expect(
       screen.getByTestId("cpu-pips").querySelectorAll(".te-pip-burst")
     ).toHaveLength(1);
+    // Spending down to 1 CPU via Inspect settles the Blind as FAILED instead of
+    // softlocking in REVIEWING with an open drawer.
+    act(() => card("C-T14.1.1-B").focus());
+    fireEvent.keyDown(card("C-T14.1.1-B"), { key: "i" });
+    expect(drawer()).toBeNull();
+    expect(pips()).toEqual(["on", "spent", "spent"]);
+    expect(lastAnnouncement()).toContain("no playable hands remain.");
+    first.unmount();
+
+    // When a Blind opens with 1 CPU, Play Hand's shortfall is said once, by
+    // the play blocker line.
+    const poor = {
+      ...DEMOGRAPHICS_SCENARIO,
+      table: { ...DEMOGRAPHICS_SCENARIO.table, startingCpu: 1 },
+    };
+    render(<CardTable scenario={authored(poor)} />);
     fireEvent.click(card(DRAFT_A));
-    // Play Hand's shortfall is said once, by the play blocker line.
     expect(screen.getByTestId("play-blocker").textContent).toBe(
       "Play Hand needs 2 CPU; 1 left."
     );
@@ -1124,6 +1139,45 @@ describe("CardTable DMC milestone Boss", () => {
     const relics = await screen.findByTestId("run-info-relics");
     expect(relics.textContent).toContain("1 of 5 slots");
     expect(relics.textContent).toContain("SOP-QC-12");
+  });
+
+  it("lets the player skip the SOP relic reward and sell relics during BLIND_CLEARED", () => {
+    const twoBlindAct: Act = {
+      id: "dmc-skip-ui-act",
+      title: "DMC skip UI act",
+      blinds: [boss, DEMOGRAPHICS_SCENARIO],
+      shop: ACT_I.shop,
+    };
+    render(<CardTable act={twoBlindAct} />);
+    fireEvent.click(screen.getByTestId("boss-intro-start"));
+    playCards("C-T14.1.1", "C-L16.2.4");
+    playCards("C-T14.1.2", "C-L16.1.1");
+    for (const id of ["C-T14.3.1-D", "C-T14.3.3-D", "C-T14.3.2.5-D"]) {
+      press(id, "s");
+    }
+    fireEvent.click(screen.getByTestId("session-toggle"));
+    playCards(
+      "C-T14.3.1-D",
+      "C-T14.3.3-D",
+      "C-T14.3.2.5-D",
+      "C-F14.3.3",
+      "C-F14.3.1"
+    );
+
+    const nextButton = () =>
+      screen.getByRole("button", { name: /^Next Blind$/ }) as HTMLButtonElement;
+    expect(nextButton().disabled).toBe(true);
+    expect(screen.queryByTestId("cash-out-button")).toBeNull();
+
+    const reward = screen.getByTestId("relic-reward");
+    const skipBtn = within(reward).getByTestId("pack-skip");
+    expect(skipBtn.textContent).toBe("Skip reward");
+    fireEvent.click(skipBtn);
+
+    expect(within(reward).getByText("SOP relic skipped")).toBeTruthy();
+    expect(within(reward).queryByTestId("pack-skip")).toBeNull();
+    expect(nextButton().disabled).toBe(false);
+    expect(screen.getByTestId("cash-out-button")).toBeTruthy();
   });
 });
 

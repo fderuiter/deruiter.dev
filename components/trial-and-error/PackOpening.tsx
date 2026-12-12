@@ -30,6 +30,8 @@ interface PackOpeningProps {
   onPick: (cardId: string) => void;
   /** Leaves the pack, forfeiting its remaining picks. Absent: no skipping. */
   onSkip?: () => void;
+  /** Label for the skip button when `onSkip` is provided. */
+  skipLabel?: string;
   /** Animate the tear and the flips. False under reduced motion. */
   animate: boolean;
   /** The table allows loud effects (≥768px, no reduced motion). */
@@ -51,7 +53,7 @@ const KIND_ACCENT: Record<string, string> = {
  * face down and flip one by one, then the player keeps up to `picksLeft`.
  * A card with a warning (a Site Activation's enrollment) asks for
  * confirmation first. Reduced motion shows every card face up at once. The
- * DMC milestone's relic reward reuses it with one pick and no skip.
+ * DMC milestone's relic reward reuses it with one pick and an optional skip.
  */
 export function PackOpening({
   title,
@@ -59,6 +61,7 @@ export function PackOpening({
   cards,
   onPick,
   onSkip,
+  skipLabel = "Skip the rest",
   animate,
   loud,
   testId = "pack-opening",
@@ -221,7 +224,7 @@ export function PackOpening({
           className="mt-3 min-h-[44px] border border-zinc-600 px-3 text-xs font-bold uppercase text-zinc-300 touch-manipulation hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 active:scale-[0.98]"
           data-testid="pack-skip"
         >
-          Skip the rest
+          {skipLabel}
         </button>
       )}
     </section>

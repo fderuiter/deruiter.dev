@@ -713,3 +713,85 @@ describe("score log (#1082)", () => {
     );
   });
 });
+
+describe("non-play CPU exhaustion settlement and terminal modal cleanup", () => {
+  it("settles to FAILED when INSPECT_CARD drops CPU below PLAY_HAND cost", () => {
+    const lowCpu: TableState = {
+      ...createTableState(scenario),
+      cpu: { available: 2, spent: 8 },
+      selected: [DRAFT_A],
+    };
+    const after = run([{ type: "INSPECT_CARD", cardId: DRAFT_A }], lowCpu);
+    expect(after.cpu.available).toBe(1);
+    expect(after.status).toBe("FAILED");
+    expect(after.inspecting).toBeNull();
+    expect(after.selected).toEqual([]);
+    expect(after.lastEvent?.message).toContain("no playable hands remain.");
+    expect(deriveTableView(scenario, after).inspection).toBeNull();
+  });
+
+  it("settles to FAILED when STRUCTURAL_QC drops CPU below PLAY_HAND cost", () => {
+    const dmc = DMC_MILESTONE_SCENARIO;
+    const lowCpu: TableState = {
+      ...createTableState(dmc),
+      cpu: { available: 2, spent: 8 },
+      selected: ["C-T14.1.1"],
+    };
+    const after = advanceTable(dmc, lowCpu, {
+      type: "STRUCTURAL_QC",
+      cardId: "C-T14.3.1-D",
+    });
+    expect(after.cpu.available).toBe(1);
+    expect(after.status).toBe("FAILED");
+    expect(after.inspecting).toBeNull();
+    expect(after.selected).toEqual([]);
+    expect(after.lastEvent?.message).toContain("no playable hands remain.");
+  });
+
+  it("settles to FAILED when RECOMPILE drops CPU to 1 or 0", () => {
+    const staleScenario = SPONSOR_SAFETY_SCENARIO;
+    const initial = createTableState(staleScenario);
+    const afterHand = run(
+      [
+        { type: "TOGGLE_SELECT", cardId: initial.hand[0] },
+        { type: "PLAY_HAND" },
+      ],
+      initial,
+      staleScenario
+    );
+    const staleCardId = deriveTableView(staleScenario, afterHand).hand.find(
+      (c) => c.stale
+    )?.card.id;
+    expect(staleCardId).toBeDefined();
+
+    for (const startCpu of [3, 2]) {
+      const lowCpu: TableState = {
+        ...afterHand,
+        cpu: { available: startCpu, spent: 10 - startCpu },
+        selected: [staleCardId!],
+      };
+      const after = advanceTable(staleScenario, lowCpu, {
+        type: "RECOMPILE",
+        cardId: staleCardId!,
+      });
+      expect(after.cpu.available).toBe(startCpu - 2);
+      expect(after.status).toBe("FAILED");
+      expect(after.inspecting).toBeNull();
+      expect(after.selected).toEqual([]);
+      expect(after.lastEvent?.message).toContain("no playable hands remain.");
+    }
+  });
+
+  it("accepts CLOSE_INSPECT outside REVIEWING and hides inspection views", () => {
+    const inspected = run([{ type: "INSPECT_CARD", cardId: DRAFT_A }]);
+    expect(inspected.inspecting).toBe(DRAFT_A);
+    const failedWithOpen: TableState = { ...inspected, status: "FAILED" };
+    expect(deriveTableView(scenario, failedWithOpen).inspection).toBeNull();
+    expect(
+      deriveTableView(scenario, failedWithOpen).figureInspection
+    ).toBeNull();
+    const closed = run([{ type: "CLOSE_INSPECT" }], failedWithOpen);
+    expect(closed.inspecting).toBeNull();
+    expect(closed.lastEvent?.kind).toBe("INSPECT_CLOSED");
+  });
+});

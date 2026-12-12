@@ -141,6 +141,7 @@ export interface TableEvent {
     | "UNBLINDED"
     | "SESSION_CHANGED"
     | "RELIC_CLAIMED"
+    | "REWARD_SKIPPED"
     | "AMENDED"
     | "CASHED_OUT"
     | "SHOP";
@@ -449,6 +450,8 @@ export interface TableState {
   redlinesFixed?: number;
   /** The relic taken as this Blind's encounter reward, once taken. */
   rewardClaimed: string | null;
+  /** The defended encounter's relic reward was skipped. Absent means false. */
+  rewardSkipped?: boolean;
   /** Trial sites the run has activated; each adds its Chips to every hand. */
   sites: Site[];
   /** Site enrollments that land after this Blind's first hand. */
@@ -531,6 +534,8 @@ export type TableAction =
   | { type: "SET_SESSION"; session: DmcSession }
   /** Takes one relic from a defended encounter's reward. */
   | { type: "CLAIM_RELIC"; relicId: string }
+  /** Forfeits a defended encounter's relic reward without taking one. */
+  | { type: "SKIP_REWARD" }
   /**
    * Files a formal protocol amendment against a locked CSR package: the lock
    * breaks, the lock hand is withdrawn and its outputs' reviews are
@@ -811,7 +816,11 @@ export interface TableView {
    */
   refusedHands: HandType[];
   /** A defended encounter's relic offer, or null. */
-  reward: { choices: Relic[]; claimed: string | null } | null;
+  reward: {
+    choices: Relic[];
+    claimed: string | null;
+    rewardSkipped: boolean;
+  } | null;
   /** SOP relics the run has earned. */
   relics: Relic[];
   relicSlots: number;
@@ -2636,6 +2645,7 @@ export function createTableState(
     compiledUnder: {},
     relics: [...(inventory.relics ?? [])],
     rewardClaimed: null,
+    rewardSkipped: false,
     sites: [...(inventory.sites ?? [])],
     enrollments: [...(inventory.enrollments ?? [])],
     opening: {
@@ -2892,7 +2902,7 @@ function clinicalHold(
   }
   const open = ir.questions.length - state.answered.length;
   return {
-    state: { ...state, status: "FAILED" },
+    state: { ...state, status: "FAILED", inspecting: null, selected: [] },
     outcome: `${CLINICAL_HOLD}: the ${ir.clockHours}-hour response window closed with ${open} of ${ir.questions.length} question${ir.questions.length === 1 ? "" : "s"} unanswered. The program cannot ${irLetter(ir).consequence}.`,
   };
 }
@@ -2918,6 +2928,8 @@ function settle(
       state: {
         ...state,
         status: "CLEARED",
+        inspecting: null,
+        selected: [],
         campaign: [...state.campaign, campaignRecord(scenario, state)],
       },
       outcome: state.lock
@@ -2934,20 +2946,20 @@ function settle(
   const limit = handLimit(scenario, state);
   if (limit !== null && state.handsPlayed >= limit) {
     return {
-      state: { ...state, status: "FAILED" },
+      state: { ...state, status: "FAILED", inspecting: null, selected: [] },
       outcome: `${scenario.blind.name} failed: the ${limit}-hand limit is used up${csr ? " and the CSR package never locked" : ""}.`,
     };
   }
   if (!canAfford(state.cpu, "PLAY_HAND") || state.hand.length === 0) {
     return {
-      state: { ...state, status: "FAILED" },
+      state: { ...state, status: "FAILED", inspecting: null, selected: [] },
       outcome: `${scenario.blind.name} failed: no playable hands remain.`,
     };
   }
   const stranded = strandedHands(scenario, state);
   if (stranded) {
     return {
-      state: { ...state, status: "FAILED" },
+      state: { ...state, status: "FAILED", inspecting: null, selected: [] },
       outcome: `${scenario.blind.name} failed: no ${stranded.map(handName).join(" or ")} can be formed from the cards left.`,
     };
   }
@@ -3144,6 +3156,9 @@ function applyTableAction(
       const taken = rewards.find((r) => r.id === state.rewardClaimed);
       return refuse(state, `You already took ${taken?.name ?? "a relic"}.`);
     }
+    if (state.rewardSkipped) {
+      return refuse(state, "You already skipped the SOP relic reward.");
+    }
     const relic = rewards.find((r) => r.id === action.relicId);
     if (!relic) return refuse(state, "That relic is not on offer.");
     if (state.relics.length >= RELIC_SLOTS) {
@@ -3157,6 +3172,28 @@ function applyTableAction(
         state,
         "RELIC_CLAIMED",
         `${relic.name} joins your relics: ${relic.description}`
+      ),
+    };
+  }
+  if (action.type === "SKIP_REWARD") {
+    const rewards = dmcDefenseOf(scenario)?.rewards ?? [];
+    if (state.status !== "CLEARED" || rewards.length === 0) {
+      return refuse(state, "No relic is on offer.");
+    }
+    if (state.rewardClaimed) {
+      const taken = rewards.find((r) => r.id === state.rewardClaimed);
+      return refuse(state, `You already took ${taken?.name ?? "a relic"}.`);
+    }
+    if (state.rewardSkipped) {
+      return refuse(state, "You already skipped the SOP relic reward.");
+    }
+    return {
+      ...state,
+      rewardSkipped: true,
+      lastEvent: nextEvent(
+        state,
+        "REWARD_SKIPPED",
+        "Skipped the SOP relic reward."
       ),
     };
   }
@@ -3182,6 +3219,14 @@ function applyTableAction(
         "AMENDED",
         `Protocol Amendment ${amendments} filed: ${lock.packageName} is unlocked and the lock hand withdrawn. ${lock.outputs.map((o) => o.name).join(", ")} must be validated again before the package can lock.`
       ),
+    };
+  }
+  if (action.type === "CLOSE_INSPECT") {
+    if (state.inspecting === null) return state;
+    return {
+      ...state,
+      inspecting: null,
+      lastEvent: nextEvent(state, "INSPECT_CLOSED", "Inspect closed."),
     };
   }
   if (state.lock) return refuse(state, LOCKED_ALERT);
@@ -3446,7 +3491,7 @@ function applyTableAction(
       }
       const late = clockRefusal(scenario, state, "INSPECT", "Inspect");
       if (late) return refuse(state, late);
-      const { state: held, outcome } = clinicalHold(
+      const { state: settled, outcome } = settle(
         scenario,
         tick(
           scenario,
@@ -3463,11 +3508,11 @@ function applyTableAction(
         )
       );
       return {
-        ...held,
+        ...settled,
         lastEvent: nextEvent(
           state,
           "INSPECT_OPENED",
-          `Inspecting ${label(card)} for ${CPU_COSTS.INSPECT} CPU${held.clock === null ? "" : ` and ${hoursTaken(scenario, held, "INSPECT")}`}.${outcome ? ` ${outcome}` : ""}`
+          `Inspecting ${label(card)} for ${CPU_COSTS.INSPECT} CPU${settled.clock === null ? "" : ` and ${hoursTaken(scenario, settled, "INSPECT")}`}.${outcome ? ` ${outcome}` : ""}`
         ),
       };
     }
@@ -3519,25 +3564,31 @@ function applyTableAction(
       }
       const late = clockRefusal(scenario, state, "INSPECT", "Structural QC");
       if (late) return refuse(state, late);
-      const { state: held, outcome } = clinicalHold(
+      const { state: settled, outcome } = settle(
         scenario,
-        tick(scenario, state, "INSPECT")
+        tick(
+          scenario,
+          {
+            ...state,
+            cpu: cpuReducer(state.cpu, { type: "SPEND", action: "INSPECT" }),
+            structuralQc: [...state.structuralQc, card.id],
+            accessLog: withAccess(
+              state,
+              "STRUCTURAL_QC",
+              card.id,
+              true,
+              `Structural QC of ${cardShortName(card)} across the firewall: ${summary}`
+            ),
+          },
+          "INSPECT"
+        )
       );
       return {
-        ...held,
-        cpu: cpuReducer(state.cpu, { type: "SPEND", action: "INSPECT" }),
-        structuralQc: [...state.structuralQc, card.id],
-        accessLog: withAccess(
-          state,
-          "STRUCTURAL_QC",
-          card.id,
-          true,
-          `Structural QC of ${cardShortName(card)} across the firewall: ${summary}`
-        ),
+        ...settled,
         lastEvent: nextEvent(
           state,
           "STRUCTURAL_QC",
-          `Structural QC of ${cardShortName(card)} for ${CPU_COSTS.INSPECT} CPU${held.clock === null ? "" : ` and ${hoursTaken(scenario, held, "INSPECT")}`}, no values read: ${summary}${outcome ? ` ${outcome}` : ""}`
+          `Structural QC of ${cardShortName(card)} for ${CPU_COSTS.INSPECT} CPU${settled.clock === null ? "" : ` and ${hoursTaken(scenario, settled, "INSPECT")}`}, no values read: ${summary}${outcome ? ` ${outcome}` : ""}`
         ),
       };
     }
@@ -3632,7 +3683,7 @@ function applyTableAction(
         compiledUnderOf(state, card) !== null
           ? ` under ${activeRulebook(scenario, state).id}`
           : "";
-      return {
+      const { state: settled, outcome } = settle(scenario, {
         ...state,
         cpu: cpuReducer(state.cpu, { type: "SPEND", action: "RECOMPILE" }),
         provenance: { ...state.provenance, [card.id]: snapshotRef(current) },
@@ -3656,10 +3707,13 @@ function applyTableAction(
           e.cardId === card.id ? { ...e, superseded: true } : e
         ),
         inspecting: state.inspecting === card.id ? null : state.inspecting,
+      });
+      return {
+        ...settled,
         lastEvent: nextEvent(
           state,
           "RECOMPILED",
-          `Recompiled ${label(card)} against ${current.id}${amended} for ${CPU_COSTS.RECOMPILE} CPU.${draft ? " Inspect it again to verify the rerun." : ""}`
+          `Recompiled ${label(card)} against ${current.id}${amended} for ${CPU_COSTS.RECOMPILE} CPU.${draft ? " Inspect it again to verify the rerun." : ""}${outcome ? ` ${outcome}` : ""}`
         ),
       };
     }
@@ -3849,15 +3903,6 @@ function applyTableAction(
       };
     }
 
-    case "CLOSE_INSPECT": {
-      if (state.inspecting === null) return state;
-      return {
-        ...state,
-        inspecting: null,
-        lastEvent: nextEvent(state, "INSPECT_CLOSED", "Inspect closed."),
-      };
-    }
-
     case "INSPECT_CELL":
     case "CORRECT_FINDING": {
       const card = state.inspecting
@@ -3989,17 +4034,26 @@ function applyTableAction(
         ? null
         : clockRefusal(scenario, state, "TRACE", "Trace");
       if (late) return refuse(state, late);
-      const { state: held, outcome } = traced
+      const { state: settled, outcome } = traced
         ? { state, outcome: "" }
-        : clinicalHold(scenario, tick(scenario, state, "TRACE"));
+        : settle(
+            scenario,
+            tick(
+              scenario,
+              {
+                ...state,
+                auditLog: [...state.auditLog, record],
+              },
+              "TRACE"
+            )
+          );
       const n = trace.matchedSubjectIds.length;
       return {
-        ...held,
-        auditLog: traced ? state.auditLog : [...state.auditLog, record],
+        ...settled,
         lastEvent: nextEvent(
           state,
           "TRACED",
-          `Traced ${where} of ${cardShortName(card)} to ${listing.number} on ${trace.snapshotId}: ${n} of ${trace.rows.length} subject row${trace.rows.length === 1 ? "" : "s"} counted${n > 0 ? ` (${trace.matchedSubjectIds.join(", ")})` : ""}.${traced || held.clock === null ? "" : ` Took ${hoursTaken(scenario, held, "TRACE")}.`}${outcome ? ` ${outcome}` : ""}`
+          `Traced ${where} of ${cardShortName(card)} to ${listing.number} on ${trace.snapshotId}: ${n} of ${trace.rows.length} subject row${trace.rows.length === 1 ? "" : "s"} counted${n > 0 ? ` (${trace.matchedSubjectIds.join(", ")})` : ""}.${traced || settled.clock === null ? "" : ` Took ${hoursTaken(scenario, settled, "TRACE")}.`}${outcome ? ` ${outcome}` : ""}`
         ),
       };
     }
@@ -4319,6 +4373,7 @@ export function deriveTableView(
     ? draftFor(scenario, state, inspectingCard)
     : undefined;
   if (
+    state.status === "REVIEWING" &&
     inspectingCard &&
     inspectingDraft &&
     state.inspections[inspectingCard.id]
@@ -4380,7 +4435,11 @@ export function deriveTableView(
   }
 
   let figureInspection: FigureInspectionView | null = null;
-  if (inspectingCard?.km && state.inspections[inspectingCard.id]) {
+  if (
+    state.status === "REVIEWING" &&
+    inspectingCard?.km &&
+    state.inspections[inspectingCard.id]
+  ) {
     const report = kmReportFor(scenario, state, inspectingCard) as KmReport;
     const resolvedFindingIds =
       state.inspections[inspectingCard.id].resolvedFindingIds;
@@ -4609,6 +4668,7 @@ export function deriveTableView(
         ? {
             choices: dmc.rewards,
             claimed: state.rewardClaimed,
+            rewardSkipped: state.rewardSkipped ?? false,
           }
         : null,
     relics: state.relics,

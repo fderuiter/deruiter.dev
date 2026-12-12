@@ -555,11 +555,12 @@ export function CardTable({
   const newRunShown = newRunOpen || challenge !== null;
   const runOrigin: RunOrigin = log.origin ?? { kind: "RANDOM" };
   const [handSheetOpen, setHandSheetOpen] = useState(false);
-  /** The relic waiting for a sale to be confirmed, in the shop. */
+  /** The relic waiting for a sale to be confirmed between Blinds. */
   const [sellRelicId, setSellRelicId] = useState<string | null>(null);
   const sellConfirmButtonRef = useRef<HTMLButtonElement>(null);
   const shopView = runView.shop;
-  const sellingRelic = shopView
+  const relicSellValues = runView.relicSellValues;
+  const sellingRelic = relicSellValues
     ? (view.relics.find((r) => r.id === sellRelicId) ?? null)
     : null;
   useEffect(() => {
@@ -1682,7 +1683,7 @@ export function CardTable({
             <div className="mt-1 flex min-w-0 flex-wrap items-start gap-2 lg:flex-col lg:flex-nowrap">
               <ScrollableRegion
                 as="ul"
-                aria-label={`Relic rack: ${view.relics.length} of ${view.relicSlots} slots filled.${view.relics.length === 0 ? " Relics arrive with the Procurement Shop and Boss rewards." : ""}${shopView && view.relics.length > 0 ? " Press S on a relic to sell it." : ""}`}
+                aria-label={`Relic rack: ${view.relics.length} of ${view.relicSlots} slots filled.${view.relics.length === 0 ? " Relics arrive with the Procurement Shop and Boss rewards." : ""}${relicSellValues && view.relics.length > 0 ? " Press S on a relic to sell it." : ""}`}
                 className="flex min-w-0 flex-wrap gap-1 outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
                 data-testid="relic-rack"
               >
@@ -1730,13 +1731,13 @@ export function CardTable({
                       className="min-w-0 basis-[7.5rem] grow"
                       data-testid="relic"
                     >
-                      {shopView ? (
+                      {relicSellValues ? (
                         <button
                           type="button"
                           // The name opens with the chip's own words, so
                           // speech input users can say what they see (axe
                           // label-content-name-mismatch).
-                          aria-label={`${chipLabel} ${phase}${chipLabel === relic.name ? "" : `, ${relic.name}`}: ${relic.description} Sells for $${shopView.relicSellValues[relic.id]}k. Press S or Enter to sell.`}
+                          aria-label={`${chipLabel} ${phase}${chipLabel === relic.name ? "" : `, ${relic.name}`}: ${relic.description} Sells for $${relicSellValues[relic.id]}k. Press S or Enter to sell.`}
                           onClick={() => setSellRelicId(relic.id)}
                           onKeyDown={(e) => {
                             if (e.key === "s" || e.key === "S") {
@@ -1759,7 +1760,7 @@ export function CardTable({
                   );
                 })}
               </ScrollableRegion>
-              {sellingRelic && shopView && (
+              {sellingRelic && relicSellValues && (
                 <div
                   role="group"
                   aria-label={`Sell ${sellingRelic.name}`}
@@ -1768,7 +1769,7 @@ export function CardTable({
                 >
                   <span className="min-w-0 break-words">
                     Sell {sellingRelic.name} for $
-                    {shopView.relicSellValues[sellingRelic.id]}k?
+                    {relicSellValues[sellingRelic.id]}k?
                   </span>
                   <button
                     ref={sellConfirmButtonRef}
@@ -2240,9 +2241,13 @@ export function CardTable({
                     title={
                       view.reward.claimed
                         ? "SOP relic claimed"
-                        : "Choose one SOP relic"
+                        : view.reward.rewardSkipped
+                          ? "SOP relic skipped"
+                          : "Choose one SOP relic"
                     }
-                    picksLeft={view.reward.claimed ? 0 : 1}
+                    picksLeft={
+                      view.reward.claimed || view.reward.rewardSkipped ? 0 : 1
+                    }
                     cards={view.reward.choices.map((relic): RevealCard => ({
                       id: relic.id,
                       kind: "Relic",
@@ -2253,12 +2258,16 @@ export function CardTable({
                         view.reward?.claimed != null &&
                         view.reward.claimed !== relic.id
                           ? "Another relic was taken."
-                          : view.relics.length >= view.relicSlots
-                            ? `The relic rack holds ${view.relicSlots}.`
-                            : null,
+                          : view.reward?.rewardSkipped
+                            ? "Reward skipped."
+                            : view.relics.length >= view.relicSlots
+                              ? `The relic rack holds ${view.relicSlots}. Sell a relic or skip.`
+                              : null,
                       warning: null,
                     }))}
                     onPick={(relicId) => send({ type: "CLAIM_RELIC", relicId })}
+                    onSkip={() => send({ type: "SKIP_REWARD" })}
+                    skipLabel="Skip reward"
                     animate={animateCards}
                     loud={loudEffectsEnabled}
                     testId="relic-reward"
@@ -2370,7 +2379,9 @@ export function CardTable({
                           );
                         }}
                         disabled={
-                          view.reward !== null && view.reward.claimed === null
+                          view.reward !== null &&
+                          view.reward.claimed === null &&
+                          !view.reward.rewardSkipped
                         }
                         aria-disabled={shopView?.opened ? true : undefined}
                         aria-describedby={
@@ -2546,9 +2557,13 @@ export function CardTable({
                   title={
                     view.reward.claimed
                       ? "SOP relic claimed"
-                      : "Choose one SOP relic"
+                      : view.reward.rewardSkipped
+                        ? "SOP relic skipped"
+                        : "Choose one SOP relic"
                   }
-                  picksLeft={view.reward.claimed ? 0 : 1}
+                  picksLeft={
+                    view.reward.claimed || view.reward.rewardSkipped ? 0 : 1
+                  }
                   cards={view.reward.choices.map((relic): RevealCard => ({
                     id: relic.id,
                     kind: "Relic",
@@ -2559,12 +2574,16 @@ export function CardTable({
                       view.reward?.claimed != null &&
                       view.reward.claimed !== relic.id
                         ? "Another relic was taken."
-                        : view.relics.length >= view.relicSlots
-                          ? `The relic rack holds ${view.relicSlots}.`
-                          : null,
+                        : view.reward?.rewardSkipped
+                          ? "Reward skipped."
+                          : view.relics.length >= view.relicSlots
+                            ? `The relic rack holds ${view.relicSlots}. Sell a relic or skip.`
+                            : null,
                     warning: null,
                   }))}
                   onPick={(relicId) => send({ type: "CLAIM_RELIC", relicId })}
+                  onSkip={() => send({ type: "SKIP_REWARD" })}
+                  skipLabel="Skip reward"
                   animate={animateCards}
                   loud={loudEffectsEnabled}
                   testId="relic-reward"

@@ -133,6 +133,15 @@ vi.mock("@/hooks/useTelemetry", () => ({
 
 import { LaserLoon } from "@/components/LaserLoon";
 import { WorkingWithDuck } from "@/components/WorkingWithDuck";
+import {
+  BACK_DOOR_BOUNDS,
+  BATHTUB_BOUNDS,
+  CANVAS_HEIGHT,
+  CANVAS_WIDTH,
+  DESK_BOUNDS,
+  createInitialDuckGameState,
+  type WorkingWithDuckState,
+} from "@/lib/working-with-duck-engine";
 import { ClinicalTrialChaos } from "@/components/ClinicalTrialChaos";
 
 describe("Canvas Pointer Events Migration & Cancellation Suite", () => {
@@ -321,6 +330,325 @@ describe("Canvas Pointer Events Migration & Cancellation Suite", () => {
           })
         );
       });
+    });
+
+    it("deduplicates pointerdown followed by compatibility mousedown into one discrete action (#3904)", async () => {
+      const running: WorkingWithDuckState = {
+        ...createInitialDuckGameState(1, "campaign"),
+        status: "running",
+        workProgress: 0,
+        targetWorkProgress: 100,
+        duck: {
+          ...createInitialDuckGameState(1, "campaign").duck,
+          state: "NO_TAKE_THROW",
+        },
+        totalScore: 0,
+      };
+      await act(async () => {
+        root.render(<WorkingWithDuck initialState={running} />);
+      });
+
+      const canvas = container.querySelector("canvas");
+      expect(canvas).not.toBeNull();
+      if (!canvas) return;
+
+      const toClient = (gx: number, gy: number) => ({
+        clientX: (gx / CANVAS_WIDTH) * 768,
+        clientY: (gy / CANVAS_HEIGHT) * 420,
+      });
+      const desk = toClient(
+        DESK_BOUNDS.x + DESK_BOUNDS.width / 2,
+        DESK_BOUNDS.y + DESK_BOUNDS.height / 2
+      );
+      const duckSpot = toClient(running.duck.x, running.duck.y);
+
+      const readScore = () =>
+        Number(
+          container.querySelector('[data-testid="duck-hud-score-value"]')
+            ?.textContent
+        );
+      const scoreBefore = readScore();
+
+      // Single physical click on NO_TAKE_THROW Duck emits pointerdown -> compatibility mousedown -> pointerup -> mouseup
+      await act(async () => {
+        canvas.dispatchEvent(
+          new PointerEvent("pointerdown", {
+            bubbles: true,
+            cancelable: true,
+            pointerId: 1,
+            pointerType: "mouse",
+            button: 0,
+            ...duckSpot,
+          })
+        );
+        canvas.dispatchEvent(
+          new MouseEvent("mousedown", {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+            ...duckSpot,
+          })
+        );
+        canvas.dispatchEvent(
+          new PointerEvent("pointerup", {
+            bubbles: true,
+            cancelable: true,
+            pointerId: 1,
+            pointerType: "mouse",
+            button: 0,
+            ...duckSpot,
+          })
+        );
+        canvas.dispatchEvent(
+          new MouseEvent("mouseup", {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+            ...duckSpot,
+          })
+        );
+      });
+
+      // Exactly one treat trade (+35), never double-fired (+70)
+      const scoreAfterTreat = readScore();
+      expect(scoreAfterTreat - scoreBefore).toBeGreaterThanOrEqual(35);
+      expect(scoreAfterTreat - scoreBefore).toBeLessThan(60);
+
+      // Desk click also advances work progress once
+      const readWork = () =>
+        Number(
+          container
+            .querySelector('[aria-label="Work Progress"]')
+            ?.getAttribute("aria-valuenow")
+        );
+      const workBefore = readWork();
+      await act(async () => {
+        canvas.dispatchEvent(
+          new PointerEvent("pointerdown", {
+            bubbles: true,
+            cancelable: true,
+            pointerId: 2,
+            pointerType: "mouse",
+            button: 0,
+            ...desk,
+          })
+        );
+        canvas.dispatchEvent(
+          new MouseEvent("mousedown", {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+            ...desk,
+          })
+        );
+        canvas.dispatchEvent(
+          new PointerEvent("pointerup", {
+            bubbles: true,
+            cancelable: true,
+            pointerId: 2,
+            pointerType: "mouse",
+            button: 0,
+            ...desk,
+          })
+        );
+      });
+      expect(readWork()).toBeGreaterThan(workBefore);
+    });
+
+    it("ignores secondary canvas contacts while a primary pointer drags Duck (#3904)", async () => {
+      const running: WorkingWithDuckState = {
+        ...createInitialDuckGameState(1, "campaign"),
+        status: "running",
+        bladder: 85,
+        totalScore: 0,
+      };
+      await act(async () => {
+        root.render(<WorkingWithDuck initialState={running} />);
+      });
+
+      const canvas = container.querySelector("canvas");
+      expect(canvas).not.toBeNull();
+      if (!canvas) return;
+
+      const toClient = (gx: number, gy: number) => ({
+        clientX: (gx / CANVAS_WIDTH) * 768,
+        clientY: (gy / CANVAS_HEIGHT) * 420,
+      });
+      const duckStart = toClient(running.duck.x, running.duck.y);
+      const backDoor = toClient(
+        BACK_DOOR_BOUNDS.x + BACK_DOOR_BOUNDS.width / 2,
+        BACK_DOOR_BOUNDS.y + BACK_DOOR_BOUNDS.height / 2
+      );
+      const tub = toClient(
+        BATHTUB_BOUNDS.x + BATHTUB_BOUNDS.width / 2,
+        BATHTUB_BOUNDS.y + BATHTUB_BOUNDS.height / 2
+      );
+
+      // Pointer 1 grabs Duck and moves to the Back Door
+      await act(async () => {
+        canvas.dispatchEvent(
+          new PointerEvent("pointerdown", {
+            bubbles: true,
+            pointerId: 1,
+            pointerType: "touch",
+            ...duckStart,
+          })
+        );
+        canvas.dispatchEvent(
+          new PointerEvent("pointermove", {
+            bubbles: true,
+            pointerId: 1,
+            pointerType: "touch",
+            ...backDoor,
+          })
+        );
+      });
+
+      // Secondary contact (pointer 2) tries to tap tub, drag elsewhere, and lift
+      await act(async () => {
+        canvas.dispatchEvent(
+          new PointerEvent("pointerdown", {
+            bubbles: true,
+            pointerId: 2,
+            pointerType: "touch",
+            ...tub,
+          })
+        );
+        canvas.dispatchEvent(
+          new PointerEvent("pointermove", {
+            bubbles: true,
+            pointerId: 2,
+            pointerType: "touch",
+            ...tub,
+          })
+        );
+        canvas.dispatchEvent(
+          new PointerEvent("pointerup", {
+            bubbles: true,
+            pointerId: 2,
+            pointerType: "touch",
+            ...tub,
+          })
+        );
+      });
+
+      // Secondary contact must NOT have entered bathtub or committed the drop
+      const scoreBeforeRelease = Number(
+        container.querySelector('[data-testid="duck-hud-score-value"]')
+          ?.textContent
+      );
+      expect(scoreBeforeRelease).toBeLessThan(75);
+      expect(
+        Number(
+          container
+            .querySelector('[aria-label="Duck Bladder Clock Meter"]')
+            ?.getAttribute("aria-valuenow")
+        )
+      ).toBeGreaterThanOrEqual(85);
+
+      // Owning pointer 1 lifts at the Back Door -> commits potty score (+75) and clears bladder
+      await act(async () => {
+        canvas.dispatchEvent(
+          new PointerEvent("pointerup", {
+            bubbles: true,
+            pointerId: 1,
+            pointerType: "touch",
+            ...backDoor,
+          })
+        );
+      });
+
+      const scoreAfterRelease = Number(
+        container.querySelector('[data-testid="duck-hud-score-value"]')
+          ?.textContent
+      );
+      expect(scoreAfterRelease - scoreBeforeRelease).toBeGreaterThanOrEqual(75);
+      expect(
+        Number(
+          container
+            .querySelector('[aria-label="Duck Bladder Clock Meter"]')
+            ?.getAttribute("aria-valuenow")
+        )
+      ).toBe(0);
+    });
+
+    it("cancels a drag over the Back Door on pointercancel and lostpointercapture without scoring (#3904)", async () => {
+      for (const cancelEventType of [
+        "pointercancel",
+        "lostpointercapture",
+      ] as const) {
+        const running: WorkingWithDuckState = {
+          ...createInitialDuckGameState(1, "campaign"),
+          status: "running",
+          bladder: 90,
+          totalScore: 0,
+        };
+        await act(async () => {
+          root.render(<WorkingWithDuck initialState={running} />);
+        });
+
+        const canvas = container.querySelector("canvas");
+        expect(canvas).not.toBeNull();
+        if (!canvas) return;
+
+        const toClient = (gx: number, gy: number) => ({
+          clientX: (gx / CANVAS_WIDTH) * 768,
+          clientY: (gy / CANVAS_HEIGHT) * 420,
+        });
+        const duckStart = toClient(running.duck.x, running.duck.y);
+        const backDoor = toClient(
+          BACK_DOOR_BOUNDS.x + BACK_DOOR_BOUNDS.width / 2,
+          BACK_DOOR_BOUNDS.y + BACK_DOOR_BOUNDS.height / 2
+        );
+
+        await act(async () => {
+          canvas.dispatchEvent(
+            new PointerEvent("pointerdown", {
+              bubbles: true,
+              pointerId: 7,
+              pointerType: "touch",
+              ...duckStart,
+            })
+          );
+          canvas.dispatchEvent(
+            new PointerEvent("pointermove", {
+              bubbles: true,
+              pointerId: 7,
+              pointerType: "touch",
+              ...backDoor,
+            })
+          );
+          canvas.dispatchEvent(
+            new PointerEvent(cancelEventType, {
+              bubbles: true,
+              pointerId: 7,
+              pointerType: "touch",
+            })
+          );
+        });
+
+        // Score did not receive +75 potty reward and bladder remains >= 90
+        expect(
+          Number(
+            container.querySelector('[data-testid="duck-hud-score-value"]')
+              ?.textContent
+          )
+        ).toBeLessThan(75);
+        expect(
+          Number(
+            container
+              .querySelector('[aria-label="Duck Bladder Clock Meter"]')
+              ?.getAttribute("aria-valuenow")
+          )
+        ).toBeGreaterThanOrEqual(90);
+        expect(mockReleasePointerCapture).toHaveBeenCalledWith(7);
+
+        await act(async () => {
+          root.unmount();
+        });
+        root = createRoot(container);
+        mockReleasePointerCapture.mockClear();
+      }
     });
   });
 

@@ -89,6 +89,13 @@ vi.mock("@/hooks/useTelemetry", () => ({
 }));
 
 import { WorkingWithDuck } from "@/components/WorkingWithDuck";
+import {
+  BACK_DOOR_BOUNDS,
+  CANVAS_HEIGHT,
+  CANVAS_WIDTH,
+  createInitialDuckGameState,
+  type WorkingWithDuckState,
+} from "@/lib/working-with-duck-engine";
 
 const storageStore: Record<string, string> = {};
 Object.defineProperty(globalThis, "localStorage", {
@@ -249,5 +256,161 @@ describe("Working With Duck - Mobile Layout & Touch Suite", () => {
         canvas.dispatchEvent(touchEvent);
       });
     }
+  });
+
+  it("falls back to legacy touch events when PointerEvent is unavailable and cancels without scoring (#3904)", async () => {
+    const originalPointerEvent = window.PointerEvent;
+    Object.defineProperty(window, "PointerEvent", {
+      value: undefined,
+      configurable: true,
+      writable: true,
+    });
+
+    try {
+      const running: WorkingWithDuckState = {
+        ...createInitialDuckGameState(1, "campaign"),
+        status: "running",
+        bladder: 80,
+        totalScore: 0,
+      };
+      await act(async () => {
+        root.render(<WorkingWithDuck initialState={running} />);
+      });
+
+      const canvas = container.querySelector("canvas");
+      expect(canvas).not.toBeNull();
+      if (!canvas) return;
+
+      const toClient = (gx: number, gy: number) => ({
+        clientX: (gx / CANVAS_WIDTH) * 360,
+        clientY: (gy / CANVAS_HEIGHT) * 225,
+      });
+      const duckPos = toClient(running.duck.x, running.duck.y);
+      const backDoorPos = toClient(
+        BACK_DOOR_BOUNDS.x + BACK_DOOR_BOUNDS.width / 2,
+        BACK_DOOR_BOUNDS.y + BACK_DOOR_BOUNDS.height / 2
+      );
+
+      // Legacy touch drag over Back Door followed by touchcancel must NOT score
+      await act(async () => {
+        const start = new Event("touchstart", { bubbles: true }) as any;
+        start.touches = [{ identifier: 1, ...duckPos }];
+        start.changedTouches = [{ identifier: 1, ...duckPos }];
+        canvas.dispatchEvent(start);
+
+        const move = new Event("touchmove", { bubbles: true }) as any;
+        move.touches = [{ identifier: 1, ...backDoorPos }];
+        move.changedTouches = [{ identifier: 1, ...backDoorPos }];
+        canvas.dispatchEvent(move);
+
+        const cancel = new Event("touchcancel", { bubbles: true }) as any;
+        cancel.touches = [];
+        cancel.changedTouches = [{ identifier: 1, ...backDoorPos }];
+        canvas.dispatchEvent(cancel);
+      });
+
+      expect(
+        Number(
+          container.querySelector('[data-testid="duck-hud-score-value"]')
+            ?.textContent
+        )
+      ).toBeLessThan(75);
+      expect(
+        Number(
+          container
+            .querySelector('[aria-label="Duck Bladder Clock Meter"]')
+            ?.getAttribute("aria-valuenow")
+        )
+      ).toBeGreaterThanOrEqual(80);
+
+      // Legacy touch drag over Back Door followed by touchend commits potty score (+75)
+      const scoreBeforeCommit = Number(
+        container.querySelector('[data-testid="duck-hud-score-value"]')
+          ?.textContent
+      );
+      await act(async () => {
+        const start = new Event("touchstart", { bubbles: true }) as any;
+        start.touches = [{ identifier: 2, ...backDoorPos }];
+        start.changedTouches = [{ identifier: 2, ...backDoorPos }];
+        canvas.dispatchEvent(start);
+
+        const end = new Event("touchend", { bubbles: true }) as any;
+        end.touches = [];
+        end.changedTouches = [{ identifier: 2, ...backDoorPos }];
+        canvas.dispatchEvent(end);
+      });
+
+      expect(
+        Number(
+          container.querySelector('[data-testid="duck-hud-score-value"]')
+            ?.textContent
+        ) - scoreBeforeCommit
+      ).toBeGreaterThanOrEqual(75);
+      expect(
+        Number(
+          container
+            .querySelector('[aria-label="Duck Bladder Clock Meter"]')
+            ?.getAttribute("aria-valuenow")
+        )
+      ).toBe(0);
+    } finally {
+      Object.defineProperty(window, "PointerEvent", {
+        value: originalPointerEvent,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
+
+  it("ignores compatibility touchstart and mousedown when PointerEvent is supported (#3904)", async () => {
+    const base = createInitialDuckGameState(1, "campaign");
+    const running: WorkingWithDuckState = {
+      ...base,
+      status: "running",
+      duck: { ...base.duck, state: "NO_TAKE_THROW" },
+      totalScore: 0,
+    };
+    await act(async () => {
+      root.render(<WorkingWithDuck initialState={running} />);
+    });
+
+    const canvas = container.querySelector("canvas");
+    expect(canvas).not.toBeNull();
+    if (!canvas) return;
+
+    const duckSpot = {
+      clientX: (running.duck.x / CANVAS_WIDTH) * 360,
+      clientY: (running.duck.y / CANVAS_HEIGHT) * 225,
+    };
+    const scoreBefore = Number(
+      container.querySelector('[data-testid="duck-hud-score-value"]')
+        ?.textContent
+    );
+
+    await act(async () => {
+      canvas.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          pointerId: 1,
+          pointerType: "touch",
+          ...duckSpot,
+        })
+      );
+      const compatTouch = new Event("touchstart", { bubbles: true }) as any;
+      compatTouch.touches = [{ identifier: 1, ...duckSpot }];
+      compatTouch.changedTouches = [{ identifier: 1, ...duckSpot }];
+      canvas.dispatchEvent(compatTouch);
+      canvas.dispatchEvent(
+        new MouseEvent("mousedown", { bubbles: true, button: 0, ...duckSpot })
+      );
+    });
+
+    const scoreAfter = Number(
+      container.querySelector('[data-testid="duck-hud-score-value"]')
+        ?.textContent
+    );
+    // One treat trade (+35), never duplicated (+70 or +105)
+    expect(scoreAfter - scoreBefore).toBeGreaterThanOrEqual(35);
+    expect(scoreAfter - scoreBefore).toBeLessThan(60);
   });
 });

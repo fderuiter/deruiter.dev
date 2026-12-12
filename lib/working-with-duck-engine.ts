@@ -3611,6 +3611,34 @@ export function releaseDuck(state: WorkingWithDuckState): WorkingWithDuckState {
 }
 
 /**
+ * Player Action: Cancel dragging Duck without committing drop destinations.
+ *
+ * Returns a dragged Duck to `"IDLE_ROAM"` at its current coordinates without
+ * triggering back-door potty scoring or bathtub entry.
+ *
+ * @param state - Current Working With Duck engine state.
+ * @returns Updated state with Duck back in `"IDLE_ROAM"`, or unchanged state if paused or not dragged.
+ */
+export function cancelDraggingDuck(
+  state: WorkingWithDuckState
+): WorkingWithDuckState {
+  if (isSprintPaused(state)) return state;
+  if (state.duck.state !== "DRAGGED") return state;
+
+  return {
+    ...state,
+    duck: {
+      ...state.duck,
+      state: "IDLE_ROAM",
+      targetX: state.duck.x,
+      targetY: state.duck.y,
+      stateTimer: 90,
+      maxStateTimer: 90,
+    },
+  };
+}
+
+/**
  * Dog Park Mini-Game Transitions & Logic
  */
 export function enterDogPark(

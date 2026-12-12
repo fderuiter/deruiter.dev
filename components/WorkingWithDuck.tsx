@@ -1,6 +1,12 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, {
+  useState,
+  useEffect,
+  useRef,
+  useCallback,
+  useSyncExternalStore,
+} from "react";
 import { IntentLink } from "@/components/ui/IntentLink";
 import { InteractiveCanvas } from "@/components/ui/InteractiveCanvas";
 import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
@@ -39,6 +45,15 @@ import {
   useDuckTouchBridge,
   type DuckCommand,
 } from "@/components/working-with-duck/touch-bridge";
+import {
+  MOUSE_POINTER_ID,
+  getAimPoint,
+  isOwnedGesture,
+  releaseCanvasPointerCapture,
+  supportsPointerEvents,
+  type ActiveCanvasGesture,
+  type CanvasInputSource,
+} from "@/components/working-with-duck/pointer-gesture";
 import { useCabinetTouch } from "@/components/arcade/mobile";
 import { fitRoomToStage } from "@/components/working-with-duck/room-fit";
 import {
@@ -77,6 +92,7 @@ import {
   startDraggingDuck,
   dragDuckTo,
   releaseDuck,
+  cancelDraggingDuck,
   activeCodeBurst,
   applySqueakyToy,
   applyKongToy,
@@ -941,6 +957,9 @@ const DOCK_CAPTION =
   "hidden xl:inline pr-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400";
 const DOCK_ICON = "hidden xl:block w-3.5 h-3.5";
 
+const noopSubscribe = () => () => {};
+const getPointerEventsServerSnapshot = () => false;
+
 export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
   initialState,
 }) => {
@@ -958,6 +977,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
     loadedEndlessBest,
     loadedHighScore,
     openManualsCountRef,
+    pendingDragCancelRef,
     pendingDragReleaseRef,
     rawSprintBests,
     removeInterruption,
@@ -982,10 +1002,14 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
   const fx = useArcadeFx();
   const { stageRef: fxStageRef, flashRef: fxFlashRef } = fx;
   const [dismissedTip, setDismissedTip] = useState<string | null>(null);
-  const isDraggingDuckStateRef = useRef(false);
-  const isThrowingParkBallRef = useRef(false);
-  const aimParkStartRef = useRef<{ x: number; y: number } | null>(null);
+  const activeGestureRef = useRef<ActiveCanvasGesture | null>(null);
+  const capturedPointerIdRef = useRef<number | null>(null);
   const [isMusicMuted, setIsMusicMuted] = useState(false);
+  const usePointerEvents = useSyncExternalStore(
+    noopSubscribe,
+    supportsPointerEvents,
+    getPointerEventsServerSnapshot
+  );
 
   const { announce } = useAnnouncer();
   // Inside the immersive touch cabinet the dock carries these controls, so the
@@ -1271,7 +1295,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
       drawCanvas(
         ctx,
         gameStateRef.current,
-        aimParkStartRef.current,
+        getAimPoint(activeGestureRef.current),
         scale,
         canvasTouchRef.current,
         halloweenRef.current
@@ -1553,7 +1577,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
           drawCanvas(
             ctx,
             gameStateRef.current,
-            aimParkStartRef.current,
+            getAimPoint(activeGestureRef.current),
             scale,
             canvasTouchRef.current,
             halloweenRef.current
@@ -1846,7 +1870,6 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
   // stopped (#1645).
   const endPointerDrag = useCallback(
     (state: WorkingWithDuckState): WorkingWithDuckState => {
-      isDraggingDuckStateRef.current = false;
       if (state.status === "paused") {
         pendingDragReleaseRef.current = true;
         return state;
@@ -1856,59 +1879,212 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
     [pendingDragReleaseRef]
   );
 
-  // Global Window Pointer Up & Cancel Handler (Prevents Drag Locking Off-Canvas)
-  useEffect(() => {
-    const handleGlobalPointerUp = () => {
+  // Cancels a pointer drag without committing drop destinations (back door or
+  // bathtub). While paused, defer non-committing cancellation until resume so
+  // cancelled drags clear cleanly without scoring (#3904).
+  const cancelPointerDrag = useCallback(
+    (state: WorkingWithDuckState): WorkingWithDuckState => {
+      if (state.status === "paused") {
+        pendingDragCancelRef.current = true;
+        pendingDragReleaseRef.current = false;
+        return state;
+      }
+      return cancelDraggingDuck(state);
+    },
+    [pendingDragCancelRef, pendingDragReleaseRef]
+  );
+
+  const completeActiveCanvasGesture = useCallback(
+    (source: CanvasInputSource, pointerId: number) => {
+      if (source === "pointer" && capturedPointerIdRef.current === pointerId) {
+        releaseCanvasPointerCapture(canvasRef.current, pointerId);
+        capturedPointerIdRef.current = null;
+      }
+
+      const current = activeGestureRef.current;
+      if (!isOwnedGesture(current, source, pointerId)) return;
+
+      activeGestureRef.current = null;
       const state = gameStateRef.current;
-      if (
-        state.inDogPark &&
-        isThrowingParkBallRef.current &&
-        aimParkStartRef.current
-      ) {
-        isThrowingParkBallRef.current = false;
-        const powerX = (aimParkStartRef.current.x - 90) * 0.08;
-        const powerY = (aimParkStartRef.current.y - 250) * 0.06;
-        applyTransition((state) => throwParkBall(state, powerX, powerY));
-        aimParkStartRef.current = null;
+
+      if (current.mode === "aim-park") {
+        if (state.inDogPark && state.status === "running") {
+          const powerX = (current.aimPoint.x - 90) * 0.08;
+          const powerY = (current.aimPoint.y - 250) * 0.06;
+          applyTransition((s) => throwParkBall(s, powerX, powerY));
+        }
         return;
       }
 
-      if (isDraggingDuckStateRef.current) {
-        applyTransition((state) => endPointerDrag(state));
+      if (current.mode === "drag-duck") {
+        applyTransition((s) => endPointerDrag(s));
+      }
+    },
+    [applyTransition, endPointerDrag, gameStateRef]
+  );
+
+  const cancelActiveCanvasGesture = useCallback(
+    (expectedSource?: CanvasInputSource, expectedPointerId?: number) => {
+      const current = activeGestureRef.current;
+      if (expectedSource !== undefined && expectedPointerId !== undefined) {
+        if (
+          expectedSource === "pointer" &&
+          capturedPointerIdRef.current === expectedPointerId
+        ) {
+          releaseCanvasPointerCapture(canvasRef.current, expectedPointerId);
+          capturedPointerIdRef.current = null;
+        }
+        if (!isOwnedGesture(current, expectedSource, expectedPointerId)) {
+          return;
+        }
+      } else if (capturedPointerIdRef.current !== null) {
+        releaseCanvasPointerCapture(
+          canvasRef.current,
+          capturedPointerIdRef.current
+        );
+        capturedPointerIdRef.current = null;
+      }
+
+      if (!current) return;
+      activeGestureRef.current = null;
+      if (current.source === "pointer") {
+        releaseCanvasPointerCapture(canvasRef.current, current.pointerId);
+        if (capturedPointerIdRef.current === current.pointerId) {
+          capturedPointerIdRef.current = null;
+        }
+      }
+
+      if (current.mode === "drag-duck") {
+        applyTransition((s) => cancelPointerDrag(s));
+      }
+    },
+    [applyTransition, cancelPointerDrag]
+  );
+
+  // Cancel any active canvas gesture when scene or session status transitions (#3904).
+  const lastGestureSceneStatusRef = useRef({
+    inDogPark: uiState.inDogPark,
+    inBathtub: uiState.inBathtub,
+    status: uiState.status,
+  });
+  useEffect(() => {
+    const prev = lastGestureSceneStatusRef.current;
+    if (
+      prev.inDogPark !== uiState.inDogPark ||
+      prev.inBathtub !== uiState.inBathtub ||
+      prev.status !== uiState.status
+    ) {
+      lastGestureSceneStatusRef.current = {
+        inDogPark: uiState.inDogPark,
+        inBathtub: uiState.inBathtub,
+        status: uiState.status,
+      };
+      cancelActiveCanvasGesture();
+    }
+  }, [
+    uiState.inDogPark,
+    uiState.inBathtub,
+    uiState.status,
+    cancelActiveCanvasGesture,
+  ]);
+
+  // Global Window Pointer / Legacy Fallback & Interruption Cancellation (#3904)
+  useEffect(() => {
+    const handleWindowPointerUp = (e: PointerEvent) => {
+      completeActiveCanvasGesture("pointer", e.pointerId);
+    };
+
+    const handleWindowPointerCancel = (e: PointerEvent) => {
+      cancelActiveCanvasGesture("pointer", e.pointerId);
+    };
+
+    const handleWindowMouseUp = () => {
+      completeActiveCanvasGesture("mouse", MOUSE_POINTER_ID);
+    };
+
+    const findMatchingChangedTouchId = (
+      e: TouchEvent,
+      gesture: ActiveCanvasGesture | null
+    ): number | null => {
+      if (!gesture || gesture.source !== "touch") return null;
+      const changed = e.changedTouches;
+      if (changed && changed.length > 0) {
+        for (let i = 0; i < changed.length; i++) {
+          const id = changed[i].identifier ?? 0;
+          if (id === gesture.pointerId) return id;
+        }
+        return null;
+      }
+      if (!e.touches || e.touches.length === 0) {
+        return gesture.pointerId;
+      }
+      return null;
+    };
+
+    const handleWindowTouchEnd = (e: TouchEvent) => {
+      const id = findMatchingChangedTouchId(e, activeGestureRef.current);
+      if (id !== null) completeActiveCanvasGesture("touch", id);
+    };
+
+    const handleWindowTouchCancel = (e: TouchEvent) => {
+      const id = findMatchingChangedTouchId(e, activeGestureRef.current);
+      if (id !== null) cancelActiveCanvasGesture("touch", id);
+    };
+
+    const handleWindowInterrupt = () => {
+      cancelActiveCanvasGesture();
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        cancelActiveCanvasGesture();
       }
     };
 
-    const handleGlobalPointerCancel = () => {
-      let needsUpdate = false;
-      applyTransition(
-        (state) => {
-          let next = state;
-          if (isThrowingParkBallRef.current) {
-            isThrowingParkBallRef.current = false;
-            aimParkStartRef.current = null;
-            needsUpdate = true;
-          }
-          if (isDraggingDuckStateRef.current) {
-            next = endPointerDrag(next);
-            needsUpdate = true;
-          }
-          return next;
-        },
-        () => needsUpdate
-      );
+    let lastIsPortrait = window.innerHeight > window.innerWidth;
+    const handleViewportResize = () => {
+      const isPortrait = window.innerHeight > window.innerWidth;
+      if (isPortrait !== lastIsPortrait) {
+        lastIsPortrait = isPortrait;
+        cancelActiveCanvasGesture();
+      }
     };
 
-    window.addEventListener("pointerup", handleGlobalPointerUp);
-    window.addEventListener("pointercancel", handleGlobalPointerCancel);
-    window.addEventListener("mouseup", handleGlobalPointerUp);
-    window.addEventListener("touchend", handleGlobalPointerUp);
+    if (usePointerEvents) {
+      window.addEventListener("pointerup", handleWindowPointerUp);
+      window.addEventListener("pointercancel", handleWindowPointerCancel);
+    } else {
+      window.addEventListener("mouseup", handleWindowMouseUp);
+      window.addEventListener("touchend", handleWindowTouchEnd);
+      window.addEventListener("touchcancel", handleWindowTouchCancel);
+    }
+    window.addEventListener("blur", handleWindowInterrupt);
+    window.addEventListener("orientationchange", handleWindowInterrupt);
+    window.addEventListener("resize", handleViewportResize);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    const screenOrientation = window.screen?.orientation;
+    screenOrientation?.addEventListener?.("change", handleWindowInterrupt);
+
     return () => {
-      window.removeEventListener("pointerup", handleGlobalPointerUp);
-      window.removeEventListener("pointercancel", handleGlobalPointerCancel);
-      window.removeEventListener("mouseup", handleGlobalPointerUp);
-      window.removeEventListener("touchend", handleGlobalPointerUp);
+      if (usePointerEvents) {
+        window.removeEventListener("pointerup", handleWindowPointerUp);
+        window.removeEventListener("pointercancel", handleWindowPointerCancel);
+      } else {
+        window.removeEventListener("mouseup", handleWindowMouseUp);
+        window.removeEventListener("touchend", handleWindowTouchEnd);
+        window.removeEventListener("touchcancel", handleWindowTouchCancel);
+      }
+      window.removeEventListener("blur", handleWindowInterrupt);
+      window.removeEventListener("orientationchange", handleWindowInterrupt);
+      window.removeEventListener("resize", handleViewportResize);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      screenOrientation?.removeEventListener?.("change", handleWindowInterrupt);
     };
-  }, [applyTransition, endPointerDrag, gameStateRef]);
+  }, [
+    usePointerEvents,
+    completeActiveCanvasGesture,
+    cancelActiveCanvasGesture,
+  ]);
 
   // Reactive metrics and status changes screen reader announcer
   const lastAnnouncedBladderRef = useRef(false);
@@ -2026,10 +2202,17 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
     }
   }, [uiState, announce]);
 
-  // Canvas Mouse Interactions
-  const handleCanvasMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const { x, y } = toGameCoordinates(e.clientX, e.clientY);
+  // Normalized Canvas Input Handlers (#3904)
+  const handleCanvasDown = (
+    source: CanvasInputSource,
+    pointerId: number,
+    clientX: number,
+    clientY: number
+  ) => {
+    // Secondary canvas contacts must not steal or disrupt an active gesture.
+    if (activeGestureRef.current !== null) return;
 
+    const { x, y } = toGameCoordinates(clientX, clientY);
     const state = gameStateRef.current;
 
     // The cabinet's Sprint 1 starts its clock on the first click (#2160).
@@ -2041,17 +2224,22 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
     // A paused sprint ignores the canvas (#1645).
     if (state.status === "paused") return;
 
-    // Bathtub Mode Mouse Scrubbing
+    // Bathtub Mode Scrubbing
     if (state.inBathtub) {
-      applyTransition((state) => scrubBathtub(state, x, y));
+      activeGestureRef.current = { pointerId, source, mode: "scrub-bath" };
+      applyTransition((s) => scrubBathtub(s, x, y));
       return;
     }
 
     // Dog Park Aiming & Throwing
     if (state.inDogPark) {
       if (state.parkState.status === "aim") {
-        aimParkStartRef.current = { x, y };
-        isThrowingParkBallRef.current = true;
+        activeGestureRef.current = {
+          pointerId,
+          source,
+          mode: "aim-park",
+          aimPoint: { x, y },
+        };
       }
       return;
     }
@@ -2064,16 +2252,16 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
         x <= 465 &&
         y <= 85
       ) {
-        applyTransition((state) => ({
-          ...state,
+        applyTransition((s) => ({
+          ...s,
           activeSurpriseEvent: null,
-          totalScore: state.totalScore + 200,
-          comboStreak: state.comboStreak + 1,
-          soundCueQueue: [...state.soundCueQueue, "combo-fanfare"],
+          totalScore: s.totalScore + 200,
+          comboStreak: s.comboStreak + 1,
+          soundCueQueue: [...s.soundCueQueue, "combo-fanfare"],
           floatingAlerts: [
-            ...state.floatingAlerts,
+            ...s.floatingAlerts,
             {
-              id: state.nextAlertId,
+              id: s.nextAlertId,
               x: 400,
               y: 80,
               text: "🐿️ Squirrel Watched! (+200 pts)",
@@ -2105,7 +2293,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
       y >= DESK_BOUNDS.y &&
       y <= DESK_BOUNDS.y + DESK_BOUNDS.height
     ) {
-      applyTransition((state) => activeCodeBurst(state));
+      applyTransition((s) => activeCodeBurst(s));
       return;
     }
 
@@ -2116,13 +2304,13 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
       y >= WATER_BOWL_BOUNDS.y &&
       y <= WATER_BOWL_BOUNDS.y + WATER_BOWL_BOUNDS.height
     ) {
-      applyTransition((state) => {
+      applyTransition((s) => {
         const res = dispatchCommand({
           type: "station",
-          state,
+          state: s,
           station: "water",
         });
-        return res.success ? res.data.state : state;
+        return res.success ? res.data.state : s;
       });
       return;
     }
@@ -2133,13 +2321,13 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
       y >= FOOD_BOWL_BOUNDS.y &&
       y <= FOOD_BOWL_BOUNDS.y + FOOD_BOWL_BOUNDS.height
     ) {
-      applyTransition((state) => {
+      applyTransition((s) => {
         const res = dispatchCommand({
           type: "station",
-          state,
+          state: s,
           station: "food",
         });
-        return res.success ? res.data.state : state;
+        return res.success ? res.data.state : s;
       });
       return;
     }
@@ -2150,7 +2338,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
       y >= BATHTUB_BOUNDS.y &&
       y <= BATHTUB_BOUNDS.y + BATHTUB_BOUNDS.height
     ) {
-      applyTransition((state) => enterBathtub(state));
+      applyTransition((s) => enterBathtub(s));
       return;
     }
 
@@ -2160,7 +2348,8 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
         (p) => Math.hypot(x - p.x, y - p.y) <= p.radius + 15
       );
       if (clickedPuddle) {
-        applyTransition((state) => mopIndoorPuddle(state, x, y));
+        activeGestureRef.current = { pointerId, source, mode: "scrub-puddle" };
+        applyTransition((s) => mopIndoorPuddle(s, x, y));
         return;
       }
     }
@@ -2172,55 +2361,121 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
         handleGiveTreat();
         return;
       }
-      applyTransition(
-        (state) => startDraggingDuck(state),
+      if (state.duck.state === "THE_FLOP") {
+        activeGestureRef.current = {
+          pointerId,
+          source,
+          mode: "scrub-belly",
+          lastPos: { x, y },
+        };
+        lastBellyScrubPosRef.current = { x, y };
+        return;
+      }
+      const next = applyTransition(
+        (s) => startDraggingDuck(s),
         () => false
       );
-      isDraggingDuckStateRef.current = true;
+      if (next.duck.state === "DRAGGED") {
+        activeGestureRef.current = { pointerId, source, mode: "drag-duck" };
+      }
       return;
     }
 
     // Use Selected Hotbar Item on Canvas click
     const before = gameStateRef.current;
-    const after = applyTransition((state) =>
-      applySelectedItemAt(duckService, state, x, y)
+    const after = applyTransition((s) =>
+      applySelectedItemAt(duckService, s, x, y)
     );
     if (after !== before)
       signalTutorial(WORKING_WITH_DUCK_TUTORIAL_SIGNALS.toy);
   };
 
-  const handleCanvasMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const { x, y } = toGameCoordinates(e.clientX, e.clientY);
-
+  const handleCanvasMove = (
+    source: CanvasInputSource,
+    pointerId: number,
+    clientX: number,
+    clientY: number,
+    allowHover: boolean
+  ) => {
+    const current = activeGestureRef.current;
     const state = gameStateRef.current;
-
     if (state.status === "paused") return;
 
-    // Bathtub Mode Scrubbing
+    if (current !== null) {
+      if (!isOwnedGesture(current, source, pointerId)) return;
+      const { x, y } = toGameCoordinates(clientX, clientY);
+
+      if (current.mode === "drag-duck") {
+        applyTransition(
+          (s) => dragDuckTo(s, x, y),
+          () => false
+        );
+        return;
+      }
+
+      if (current.mode === "aim-park") {
+        if (state.inDogPark && state.parkState.status === "aim") {
+          current.aimPoint = { x, y };
+        }
+        return;
+      }
+
+      if (current.mode === "scrub-bath") {
+        if (state.inBathtub) {
+          applyTransition((s) => scrubBathtub(s, x, y));
+        }
+        return;
+      }
+
+      if (current.mode === "scrub-puddle") {
+        if (state.indoorPuddles && state.indoorPuddles.length > 0) {
+          const overPuddle = state.indoorPuddles.some(
+            (p) => Math.hypot(x - p.x, y - p.y) <= p.radius + 15
+          );
+          if (overPuddle) {
+            applyTransition((s) => mopIndoorPuddle(s, x, y));
+          }
+        }
+        return;
+      }
+
+      if (current.mode === "scrub-belly") {
+        if (state.duck.state === "THE_FLOP") {
+          const movedDist = Math.hypot(
+            x - current.lastPos.x,
+            y - current.lastPos.y
+          );
+          if (movedDist > 12) {
+            current.lastPos = { x, y };
+            lastBellyScrubPosRef.current = { x, y };
+            applyTransition((s) => {
+              const res = dispatchCommand({ type: "pet", state: s, x, y });
+              return res.success ? res.data.state : s;
+            });
+          }
+        }
+        return;
+      }
+      return;
+    }
+
+    if (!allowHover) return;
+    const { x, y } = toGameCoordinates(clientX, clientY);
+
+    // Bathtub Mode Hover Scrubbing
     if (state.inBathtub) {
-      applyTransition((state) => scrubBathtub(state, x, y));
+      applyTransition((s) => scrubBathtub(s, x, y));
       return;
     }
 
     // Dog Park Mouse Steering during retrieval
     if (state.inDogPark) {
-      if (isThrowingParkBallRef.current) {
-        aimParkStartRef.current = { x, y };
-      } else if (state.parkState.status === "retrieving") {
+      if (state.parkState.status === "retrieving") {
         applyTransition(
-          (state) => steerParkDuck(state, y),
+          (s) => steerParkDuck(s, y),
           () => false
         );
       }
-      return;
-    }
-
-    // Dragging Duck
-    if (isDraggingDuckStateRef.current) {
-      applyTransition(
-        (state) => dragDuckTo(state, x, y),
-        () => false
-      );
       return;
     }
 
@@ -2230,7 +2485,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
         (p) => Math.hypot(x - p.x, y - p.y) <= p.radius + 15
       );
       if (hoveringPuddle) {
-        applyTransition((state) => mopIndoorPuddle(state, x, y));
+        applyTransition((s) => mopIndoorPuddle(s, x, y));
       }
     }
 
@@ -2242,150 +2497,155 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
       );
       if (movedDist > 12) {
         lastBellyScrubPosRef.current = { x, y };
-        applyTransition((state) => {
-          const res = dispatchCommand({ type: "pet", state, x, y });
-          return res.success ? res.data.state : state;
+        applyTransition((s) => {
+          const res = dispatchCommand({ type: "pet", state: s, x, y });
+          return res.success ? res.data.state : s;
         });
       }
     }
   };
 
-  const handleCanvasMouseUp = () => {
-    const state = gameStateRef.current;
-
-    if (
-      state.inDogPark &&
-      isThrowingParkBallRef.current &&
-      aimParkStartRef.current
-    ) {
-      isThrowingParkBallRef.current = false;
-      const powerX = (aimParkStartRef.current.x - 90) * 0.08;
-      const powerY = (aimParkStartRef.current.y - 250) * 0.06;
-      applyTransition((state) => throwParkBall(state, powerX, powerY));
-      aimParkStartRef.current = null;
-      return;
-    }
-
-    if (isDraggingDuckStateRef.current) {
-      applyTransition((state) => endPointerDrag(state));
-    }
-  };
-
-  const lastPointerTimeRef = useRef(0);
-
   const handleCanvasPointerDown = (
     e: React.PointerEvent<HTMLCanvasElement>
   ) => {
-    lastPointerTimeRef.current = Date.now();
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (activeGestureRef.current !== null) return;
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
+      capturedPointerIdRef.current = e.pointerId;
     } catch {
       // Ignored for environments without pointer capture mock
     }
-    const fakeMouseEvent = {
-      clientX: e.clientX,
-      clientY: e.clientY,
-    } as React.MouseEvent<HTMLCanvasElement>;
-    handleCanvasMouseDown(fakeMouseEvent);
+    handleCanvasDown("pointer", e.pointerId, e.clientX, e.clientY);
   };
 
   const handleCanvasPointerMove = (
     e: React.PointerEvent<HTMLCanvasElement>
   ) => {
-    const fakeMouseEvent = {
-      clientX: e.clientX,
-      clientY: e.clientY,
-    } as React.MouseEvent<HTMLCanvasElement>;
-    handleCanvasMouseMove(fakeMouseEvent);
+    handleCanvasMove(
+      "pointer",
+      e.pointerId,
+      e.clientX,
+      e.clientY,
+      e.pointerType === "mouse"
+    );
   };
 
   const handleCanvasPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
-      try {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      } catch {
-        // Ignored
-      }
-    }
-    handleCanvasMouseUp();
+    completeActiveCanvasGesture("pointer", e.pointerId);
   };
 
   const handleCanvasPointerCancel = (
     e: React.PointerEvent<HTMLCanvasElement>
   ) => {
-    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
-      try {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      } catch {
-        // Ignored
-      }
-    }
-    let needsUpdate = false;
-    applyTransition(
-      (state) => {
-        let next = state;
-        if (isDraggingDuckStateRef.current) {
-          next = endPointerDrag(next);
-          needsUpdate = true;
-        }
-        if (isThrowingParkBallRef.current) {
-          isThrowingParkBallRef.current = false;
-          aimParkStartRef.current = null;
-          needsUpdate = true;
-        }
-        return next;
-      },
-      () => needsUpdate
-    );
+    cancelActiveCanvasGesture("pointer", e.pointerId);
+  };
+
+  const handleCanvasLostPointerCapture = (
+    e: React.PointerEvent<HTMLCanvasElement>
+  ) => {
+    cancelActiveCanvasGesture("pointer", e.pointerId);
+  };
+
+  // Legacy Mouse & Touch Fallback (bound only when window.PointerEvent is absent)
+  const handleCanvasMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (e.button !== 0) return;
+    handleCanvasDown("mouse", MOUSE_POINTER_ID, e.clientX, e.clientY);
+  };
+
+  const handleCanvasMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    handleCanvasMove("mouse", MOUSE_POINTER_ID, e.clientX, e.clientY, true);
+  };
+
+  const handleCanvasMouseUp = () => {
+    completeActiveCanvasGesture("mouse", MOUSE_POINTER_ID);
   };
 
   const handleTouchStart = (e: React.TouchEvent<HTMLCanvasElement>) => {
-    if (Date.now() - lastPointerTimeRef.current < 100) return;
-    if (e.touches.length > 0) {
-      const touch = e.touches[0];
-      handleCanvasMouseDown({
-        clientX: touch.clientX,
-        clientY: touch.clientY,
-      } as unknown as React.MouseEvent<HTMLCanvasElement>);
-    }
+    const touch = e.changedTouches?.[0] ?? e.touches?.[0];
+    if (!touch) return;
+    handleCanvasDown(
+      "touch",
+      touch.identifier ?? 0,
+      touch.clientX,
+      touch.clientY
+    );
   };
 
   const handleTouchMove = (e: React.TouchEvent<HTMLCanvasElement>) => {
-    if (Date.now() - lastPointerTimeRef.current < 100) return;
-    if (e.touches.length > 0) {
-      const touch = e.touches[0];
-      handleCanvasMouseMove({
-        clientX: touch.clientX,
-        clientY: touch.clientY,
-      } as unknown as React.MouseEvent<HTMLCanvasElement>);
+    const current = activeGestureRef.current;
+    if (!current || current.source !== "touch") return;
+    let matched: React.Touch | undefined;
+    for (let i = 0; i < e.touches.length; i++) {
+      const t = e.touches[i];
+      if ((t.identifier ?? 0) === current.pointerId) {
+        matched = t;
+        break;
+      }
+    }
+    if (!matched) return;
+    handleCanvasMove(
+      "touch",
+      current.pointerId,
+      matched.clientX,
+      matched.clientY,
+      false
+    );
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLCanvasElement>) => {
+    const current = activeGestureRef.current;
+    if (!current || current.source !== "touch") return;
+    const changed = e.changedTouches;
+    if (changed && changed.length > 0) {
+      for (let i = 0; i < changed.length; i++) {
+        if ((changed[i].identifier ?? 0) === current.pointerId) {
+          completeActiveCanvasGesture("touch", current.pointerId);
+          return;
+        }
+      }
+      return;
+    }
+    if (!e.touches || e.touches.length === 0) {
+      completeActiveCanvasGesture("touch", current.pointerId);
     }
   };
 
-  const handleTouchEnd = () => {
-    if (Date.now() - lastPointerTimeRef.current < 100) return;
-    handleCanvasMouseUp();
+  const handleTouchCancel = (e: React.TouchEvent<HTMLCanvasElement>) => {
+    const current = activeGestureRef.current;
+    if (!current || current.source !== "touch") return;
+    const changed = e.changedTouches;
+    if (changed && changed.length > 0) {
+      for (let i = 0; i < changed.length; i++) {
+        if ((changed[i].identifier ?? 0) === current.pointerId) {
+          cancelActiveCanvasGesture("touch", current.pointerId);
+          return;
+        }
+      }
+      return;
+    }
+    if (!e.touches || e.touches.length === 0) {
+      cancelActiveCanvasGesture("touch", current.pointerId);
+    }
   };
 
-  const handleTouchCancel = () => {
-    if (Date.now() - lastPointerTimeRef.current < 100) return;
-    let needsUpdate = false;
-    applyTransition(
-      (state) => {
-        let next = state;
-        if (isDraggingDuckStateRef.current) {
-          next = endPointerDrag(next);
-          needsUpdate = true;
-        }
-        if (isThrowingParkBallRef.current) {
-          isThrowingParkBallRef.current = false;
-          aimParkStartRef.current = null;
-          needsUpdate = true;
-        }
-        return next;
-      },
-      () => needsUpdate
-    );
-  };
+  const canvasInputProps = usePointerEvents
+    ? {
+        onPointerDown: handleCanvasPointerDown,
+        onPointerMove: handleCanvasPointerMove,
+        onPointerUp: handleCanvasPointerUp,
+        onPointerCancel: handleCanvasPointerCancel,
+        onLostPointerCapture: handleCanvasLostPointerCapture,
+      }
+    : {
+        onMouseDown: handleCanvasMouseDown,
+        onMouseMove: handleCanvasMouseMove,
+        onMouseUp: handleCanvasMouseUp,
+        onTouchStart: handleTouchStart,
+        onTouchMove: handleTouchMove,
+        onTouchEnd: handleTouchEnd,
+        onTouchCancel: handleTouchCancel,
+      };
 
   const currentSprint =
     SPRINTS.find((s) => s.level === uiState.currentLevel) || SPRINTS[0];
@@ -2765,17 +3025,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
           ref={canvasRef}
           width={CANVAS_WIDTH}
           height={CANVAS_HEIGHT}
-          onPointerDown={handleCanvasPointerDown}
-          onPointerMove={handleCanvasPointerMove}
-          onPointerUp={handleCanvasPointerUp}
-          onPointerCancel={handleCanvasPointerCancel}
-          onMouseDown={handleCanvasMouseDown}
-          onMouseMove={handleCanvasMouseMove}
-          onMouseUp={handleCanvasMouseUp}
-          onTouchStart={handleTouchStart}
-          onTouchMove={handleTouchMove}
-          onTouchEnd={handleTouchEnd}
-          onTouchCancel={handleTouchCancel}
+          {...canvasInputProps}
           style={{ touchAction: "none" }}
           aria-label="Workspace Pet Companion Simulator. Focus this container to operate simulator. Press Tab to select items, Arrow keys to drag the duck around the canvas to guide actions like potty and bath, and Q, W, E, R to issue training commands."
           className={

@@ -72,16 +72,24 @@ export const TouchButton: React.FC<TouchButtonProps> = ({
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const heldRef = useRef<Set<number | string>>(new Set());
   const sink = useActionSink();
-  // The release handler is read through a ref so the unmount cleanup below
-  // sees the latest one without re-running on every render. An action-bound
-  // control releases its action the same way.
-  const onReleaseRef = useRef(onRelease);
-  useEffect(() => {
-    onReleaseRef.current = () => {
-      if (action && sink) sink(touchActionInput(action, "up"));
-      onRelease?.();
-    };
-  }, [onRelease, action, sink]);
+  // Snapshot the active press intent when the first pointer/key lands so
+  // changing `action` or `onRelease` under a held finger never fires or
+  // releases a newly swapped contextual command (#3904).
+  const pressedIntentRef = useRef<{
+    action: string | undefined;
+    onRelease: (() => void) | undefined;
+    sink: ReturnType<typeof useActionSink>;
+  } | null>(null);
+
+  const flushPressedIntent = () => {
+    const intent = pressedIntentRef.current;
+    pressedIntentRef.current = null;
+    if (!intent) return;
+    if (intent.action && intent.sink) {
+      intent.sink(touchActionInput(intent.action, "up"));
+    }
+    intent.onRelease?.();
+  };
 
   // A button that leaves the screen while held must not leave the game
   // thinking the control is still down, and must release active captures.
@@ -96,7 +104,7 @@ export const TouchButton: React.FC<TouchButtonProps> = ({
       }
       if (held.size === 0) return;
       held.clear();
-      onReleaseRef.current?.();
+      flushPressedIntent();
     };
   }, []);
 
@@ -109,6 +117,7 @@ export const TouchButton: React.FC<TouchButtonProps> = ({
     const first = held.size === 0;
     held.add(id);
     if (first) {
+      pressedIntentRef.current = { action, onRelease, sink };
       if (haptic) triggerHaptic(hapticDuration);
       if (action && sink) sink(touchActionInput(action, "down"));
       onPress?.();
@@ -118,7 +127,7 @@ export const TouchButton: React.FC<TouchButtonProps> = ({
   const letGo = (id: number | string) => {
     const held = heldRef.current;
     if (!held.delete(id)) return;
-    if (held.size === 0) onReleaseRef.current?.();
+    if (held.size === 0) flushPressedIntent();
   };
 
   // Holds end when the page stops being the thing the player is using, not
@@ -134,7 +143,7 @@ export const TouchButton: React.FC<TouchButtonProps> = ({
         }
       }
       held.clear();
-      onReleaseRef.current?.();
+      flushPressedIntent();
     };
     const hidden = () => {
       if (document.visibilityState === "hidden") release();

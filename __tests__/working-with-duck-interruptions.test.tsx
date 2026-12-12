@@ -90,6 +90,7 @@ vi.mock("@/hooks/useTelemetry", () => ({
 
 import { WorkingWithDuck } from "@/components/WorkingWithDuck";
 import {
+  BACK_DOOR_BOUNDS,
   createInitialDuckGameState,
   enterDogPark,
   enterBathtub,
@@ -1101,5 +1102,167 @@ describe("Working With Duck - Interruption Suspension (DUCK-01)", () => {
     // Resumes
     await advanceFrames(30, ts);
     expect(readWorkProgressPercent(container)).toBeGreaterThan(initialProgress);
+  });
+
+  it("cancels active Duck drag over the Back Door on window blur and orientationchange without scoring (#3904)", async () => {
+    for (const interruptEvent of ["blur", "orientationchange"] as const) {
+      const running = {
+        ...createInitialDuckGameState(1, "campaign"),
+        status: "running" as const,
+        bladder: 85,
+        totalScore: 0,
+      };
+      await act(async () => {
+        root.render(<WorkingWithDuck initialState={running} />);
+      });
+
+      const canvas = container.querySelector("canvas")!;
+      expect(canvas).not.toBeNull();
+      const backDoorX = BACK_DOOR_BOUNDS.x + BACK_DOOR_BOUNDS.width / 2;
+      const backDoorY = BACK_DOOR_BOUNDS.y + BACK_DOOR_BOUNDS.height / 2;
+
+      await act(async () => {
+        canvas.dispatchEvent(
+          new PointerEvent("pointerdown", {
+            bubbles: true,
+            pointerId: 3,
+            pointerType: "touch",
+            clientX: running.duck.x,
+            clientY: running.duck.y,
+          })
+        );
+        canvas.dispatchEvent(
+          new PointerEvent("pointermove", {
+            bubbles: true,
+            pointerId: 3,
+            pointerType: "touch",
+            clientX: backDoorX,
+            clientY: backDoorY,
+          })
+        );
+        window.dispatchEvent(new Event(interruptEvent));
+        // Stale pointerup after cancellation must not commit the drop
+        window.dispatchEvent(
+          new PointerEvent("pointerup", {
+            bubbles: true,
+            pointerId: 3,
+            pointerType: "touch",
+            clientX: backDoorX,
+            clientY: backDoorY,
+          })
+        );
+      });
+
+      expect(
+        container.querySelector('[data-testid="duck-hud-score-value"]')
+          ?.textContent
+      ).toBe("0");
+      expect(readBladderPercent(container)).toBe(85);
+
+      await act(async () => {
+        root.unmount();
+      });
+      root = createRoot(container);
+    }
+  });
+
+  it("clears a hidden-tab cancelled drag cleanly on resume without scoring while preserving nested manual pause (#3904)", async () => {
+    const running = {
+      ...createInitialDuckGameState(1, "campaign"),
+      status: "running" as const,
+      bladder: 88,
+      totalScore: 0,
+    };
+    await act(async () => {
+      root.render(<WorkingWithDuck initialState={running} />);
+    });
+
+    const canvas = container.querySelector("canvas")!;
+    const backDoorX = BACK_DOOR_BOUNDS.x + BACK_DOOR_BOUNDS.width / 2;
+    const backDoorY = BACK_DOOR_BOUNDS.y + BACK_DOOR_BOUNDS.height / 2;
+
+    // Grab Duck and hover over Back Door
+    await act(async () => {
+      canvas.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          pointerId: 9,
+          pointerType: "mouse",
+          button: 0,
+          clientX: running.duck.x,
+          clientY: running.duck.y,
+        })
+      );
+      canvas.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          pointerId: 9,
+          pointerType: "mouse",
+          clientX: backDoorX,
+          clientY: backDoorY,
+        })
+      );
+    });
+
+    // Manually pause, then hide tab (nested interruption reasons)
+    await act(async () => {
+      canvas.focus();
+      canvas.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "p", code: "KeyP", bubbles: true })
+      );
+    });
+    expect(
+      container.querySelector('[data-testid="duck-pause-overlay"]')
+    ).not.toBeNull();
+
+    const originalVisibility = Object.getOwnPropertyDescriptor(
+      document,
+      "visibilityState"
+    );
+    try {
+      Object.defineProperty(document, "visibilityState", {
+        value: "hidden",
+        configurable: true,
+      });
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+
+      // Returning to visible must NOT bypass manual pause
+      Object.defineProperty(document, "visibilityState", {
+        value: "visible",
+        configurable: true,
+      });
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      expect(
+        container.querySelector('[data-testid="duck-pause-overlay"]')
+      ).not.toBeNull();
+
+      // Explicit manual resume clears cancelled drag cleanly without scoring
+      const resumeBtn = container.querySelector(
+        '[data-testid="duck-pause-overlay"] button'
+      ) as HTMLElement;
+      await clickEl(resumeBtn);
+      expect(
+        container.querySelector('[data-testid="duck-pause-overlay"]')
+      ).toBeNull();
+
+      expect(
+        container.querySelector('[data-testid="duck-hud-score-value"]')
+          ?.textContent
+      ).toBe("0");
+      expect(readBladderPercent(container)).toBe(88);
+    } finally {
+      if (originalVisibility) {
+        Object.defineProperty(document, "visibilityState", originalVisibility);
+      } else {
+        Object.defineProperty(document, "visibilityState", {
+          value: "visible",
+          configurable: true,
+        });
+      }
+    }
   });
 });

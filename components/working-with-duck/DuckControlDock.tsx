@@ -119,7 +119,9 @@ export function DuckControlDock() {
         </div>
         <div className="flex flex-col justify-center gap-2">
           <TouchButton
+            key="park-space"
             label={jump}
+            data-intent={aiming ? "throw" : "jump"}
             disabled={paused}
             action="space"
             className={KEY}

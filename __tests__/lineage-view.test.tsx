@@ -536,4 +536,42 @@ describe("LineageView", () => {
     fireEvent.click(screen.getByRole("button", { name: "List view" }));
     expect(await axeViolations(container)).toEqual([]);
   }, 60_000);
+
+  it("includes every SVG node's visible text in order inside its accessible name (WCAG 2.5.3)", () => {
+    const { container } = render(<LineageView graph={fullGraph} />);
+
+    const assertVisibleTextInAccessibleName = () => {
+      const nodes = [
+        ...container.querySelectorAll<SVGGElement>(
+          'svg g[role="button"][data-lineage-node-id]'
+        ),
+      ];
+      expect(nodes.length).toBeGreaterThan(0);
+      for (const node of nodes) {
+        // Mirror axe-core visibleVirtual which joins sibling <text> contents
+        // with "" rather than inserting whitespace between SVG text nodes.
+        const visibleText = [...node.querySelectorAll("text")]
+          .map((t) => t.textContent ?? "")
+          .join("")
+          .replace(/\s+/g, " ")
+          .trim()
+          .toLowerCase();
+        const accessibleName = (node.getAttribute("aria-label") ?? "")
+          .replace(/,/g, "")
+          .replace(/\s+/g, " ")
+          .trim()
+          .toLowerCase();
+        expect(accessibleName).toContain(visibleText);
+      }
+    };
+
+    assertVisibleTextInAccessibleName();
+
+    // Select a node so Selected, Downstream, and Upstream subtitles are also verified
+    const firstNode = container.querySelector<SVGGElement>(
+      'svg g[role="button"][data-lineage-node-id]'
+    )!;
+    fireEvent.click(firstNode);
+    assertVisibleTextInAccessibleName();
+  });
 });

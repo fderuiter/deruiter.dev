@@ -67,7 +67,7 @@ interface StageColumnLayout {
   readonly y: number;
   readonly width: number;
   readonly height: number;
-  readonly maxIdChars: number;
+  readonly nodeWidth: number;
   readonly nodes: readonly PositionedNode[];
 }
 
@@ -86,16 +86,6 @@ function matchesSearch(node: LineageNode, normalizedQuery: string): boolean {
   return node.owners.some((owner) =>
     owner.toLowerCase().includes(normalizedQuery)
   );
-}
-
-function truncateText(text: string, maxChars: number): string {
-  if (text.length <= maxChars) {
-    return text;
-  }
-  if (maxChars <= 3) {
-    return text.slice(0, maxChars);
-  }
-  return `${text.slice(0, maxChars - 1)}…`;
 }
 
 function edgePath(from: PositionedNode, to: PositionedNode): string {
@@ -183,6 +173,7 @@ export function LineageView({
   const resultsId = useId();
   const svgTitleId = useId();
   const svgDescId = useId();
+  const svgClipPrefix = useId();
   const impactHeadingId = useId();
 
   const [query, setQuery] = useState("");
@@ -387,7 +378,6 @@ export function LineageView({
       }
       const bandColWidth = svgWidth / bandStages.length;
       const nodeWidth = Math.max(48, bandColWidth - COLUMN_PADDING_X * 2);
-      const maxIdChars = Math.max(12, Math.floor((nodeWidth - 16) / 6.4));
 
       let bandMaxRows = 1;
       for (const stage of bandStages) {
@@ -435,7 +425,7 @@ export function LineageView({
           y: bandTop,
           width: bandColWidth,
           height: bandHeight,
-          maxIdChars,
+          nodeWidth,
           nodes: positionedNodes,
         });
       });
@@ -795,6 +785,22 @@ export function LineageView({
                   Space to inspect downstream impact and accountable owners.
                 </desc>
 
+                <defs>
+                  {layout.columns.map((column) => (
+                    <clipPath
+                      key={column.stage}
+                      id={`${svgClipPrefix}-${column.stage}`}
+                    >
+                      <rect
+                        x={column.x + COLUMN_PADDING_X + 6}
+                        y={column.y}
+                        width={Math.max(0, column.nodeWidth - 12)}
+                        height={column.height}
+                      />
+                    </clipPath>
+                  ))}
+                </defs>
+
                 {/* Stage column headers and dividers */}
                 <g aria-hidden="true">
                   {layout.columns.map((column) => {
@@ -936,21 +942,30 @@ export function LineageView({
                         subFill = "#cbd5e1";
                       }
 
+                      const stageName = STAGE_LABEL[node.stage];
                       const subtitle =
                         stateText !== null
                           ? stateText
                           : node.label !== node.field
                             ? node.label
-                            : (node.type ?? STAGE_LABEL[node.stage]);
+                            : (node.type ?? stageName);
 
-                      const ariaLabel = [
-                        node.id,
-                        STAGE_LABEL[node.stage],
-                        node.label,
-                        stateText,
-                      ]
-                        .filter(Boolean)
-                        .join(", ");
+                      // Start the accessible name with the exact visible text
+                      // order (id, then subtitle) to satisfy WCAG 2.5.3 Label
+                      // in Name (`label-content-name-mismatch`).
+                      const ariaLabelParts = [node.id, subtitle];
+                      if (subtitle !== stageName) {
+                        ariaLabelParts.push(stageName);
+                      }
+                      if (
+                        stateText !== null &&
+                        node.label !== node.field &&
+                        node.label !== subtitle
+                      ) {
+                        ariaLabelParts.push(node.label);
+                      }
+                      const ariaLabel = ariaLabelParts.join(", ");
+                      const columnClipId = `${svgClipPrefix}-${column.stage}`;
 
                       return (
                         <g
@@ -971,7 +986,7 @@ export function LineageView({
                           onClick={() => selectAndInspect(node.id)}
                           className="cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400"
                         >
-                          <title>{`${node.id} (${STAGE_LABEL[node.stage]})`}</title>
+                          <title>{`${node.id} (${stageName})`}</title>
                           {isSelected && (
                             <rect
                               x={x - 3}
@@ -995,24 +1010,26 @@ export function LineageView({
                             stroke={stroke}
                             strokeWidth={strokeWidth}
                           />
-                          <text
-                            x={x + 8}
-                            y={y + 19}
-                            fill="#f4f4f6"
-                            fontSize={10.5}
-                            fontFamily="var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace"
-                            fontWeight={isSelected ? 600 : 500}
-                          >
-                            {truncateText(node.id, column.maxIdChars)}
-                          </text>
-                          <text
-                            x={x + 8}
-                            y={y + 36}
-                            fill={subFill}
-                            fontSize={10}
-                          >
-                            {truncateText(subtitle, column.maxIdChars + 2)}
-                          </text>
+                          <g clipPath={`url(#${columnClipId})`}>
+                            <text
+                              x={x + 8}
+                              y={y + 19}
+                              fill="#f4f4f6"
+                              fontSize={10.5}
+                              fontFamily="var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace"
+                              fontWeight={isSelected ? 600 : 500}
+                            >
+                              {`${node.id} `}
+                            </text>
+                            <text
+                              x={x + 8}
+                              y={y + 36}
+                              fill={subFill}
+                              fontSize={10}
+                            >
+                              {subtitle}
+                            </text>
+                          </g>
                         </g>
                       );
                     })

@@ -9,6 +9,7 @@ import {
 } from "@tabler/icons-react";
 import { STUDY_ID, trialDayOf, type SimSpeed } from "@/lib/protocol-drift";
 import { useCabinetTouch } from "@/components/arcade/mobile/CabinetTouchContext";
+import { useCabinetPause } from "@/components/arcade/pause";
 import { isTracerComplete, useProtocolDriftStore } from "./store";
 
 import { TooltipButton } from "@/components/ui/Tooltip";
@@ -137,6 +138,7 @@ export function HeaderBar() {
   const publish = useProtocolDriftStore((s) => s.publish);
   const requestLock = useProtocolDriftStore((s) => s.requestLock);
   const touch = useCabinetTouch();
+  const { resume: resumeCabinetPause } = useCabinetPause();
 
   const fsm = snapshot?.fsmState ?? "BRIEF";
   const running = fsm === "RUNNING";
@@ -225,7 +227,10 @@ export function HeaderBar() {
       >
         <button
           type="button"
-          onClick={() => void togglePause()}
+          onClick={() => {
+            if (!running) resumeCabinetPause();
+            void togglePause();
+          }}
           disabled={frozen || fsm === "BRIEF"}
           aria-label={running ? "Pause (Space)" : "Run (Space)"}
           aria-pressed={running}

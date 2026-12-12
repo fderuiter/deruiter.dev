@@ -21,8 +21,12 @@ import {
 } from "vitest";
 import { ProtocolDriftGame } from "@/components/protocol-drift/ProtocolDriftGame";
 import { useProtocolDriftStore } from "@/components/protocol-drift/store";
-import { PROTOCOL_DRIFT_AUTO_PAUSE_EVENT } from "@/components/protocol-drift/auto-pause";
 import { CabinetTouchContext } from "@/components/arcade/mobile/CabinetTouchContext";
+import {
+  CabinetPauseProvider,
+  createPauseController,
+  type PauseController,
+} from "@/components/arcade/pause";
 import { installFlowMocks } from "./protocol-drift/ui-helpers";
 
 vi.mock("@/lib/audio", () => ({
@@ -30,10 +34,18 @@ vi.mock("@/lib/audio", () => ({
 }));
 
 /** Renders the workbench inside the touch cabinet, or on desktop (#2045). */
-function renderGame(touch: boolean) {
+function renderGame(
+  touch: boolean,
+  pauseController: PauseController = createPauseController({
+    gameId: "protocol-drift",
+    view: touch ? "tablet" : "desktop",
+  })
+) {
   return render(
     <CabinetTouchContext.Provider value={touch}>
-      <ProtocolDriftGame />
+      <CabinetPauseProvider controller={pauseController}>
+        <ProtocolDriftGame />
+      </CabinetPauseProvider>
     </CabinetTouchContext.Provider>
   );
 }
@@ -47,14 +59,14 @@ async function click(name: RegExp | string) {
   });
 }
 
-async function openBriefing(touch: boolean) {
-  renderGame(touch);
+async function openBriefing(touch: boolean, pauseController?: PauseController) {
+  renderGame(touch, pauseController);
   await screen.findByRole("dialog", { name: /Trial Briefing/ });
 }
 
 /** Accepts the tracer assignment, so the workbench is in DRAFT. */
-async function startTracer(touch: boolean) {
-  await openBriefing(touch);
+async function startTracer(touch: boolean, pauseController?: PauseController) {
+  await openBriefing(touch, pauseController);
   await act(async () => {
     fireEvent.click(screen.getByLabelText(/Tracer bullet/));
   });
@@ -378,8 +390,12 @@ describe("Protocol Drift on the touch cabinet (#2045)", () => {
     expect(screen.getByRole("button", { name: /Expand \(I\)/ })).toBeTruthy();
   });
 
-  it("the clock pauses on the cabinet's auto-pause event while it runs", async () => {
-    await startTracer(true);
+  it("the clock pauses via CabinetPauseProvider while it runs", async () => {
+    const controller = createPauseController({
+      gameId: "protocol-drift",
+      view: "tablet",
+    });
+    await startTracer(true, controller);
     await loadTracerReference();
     await click("Run Local Test");
     await click("Publish Revision");
@@ -389,21 +405,25 @@ describe("Protocol Drift on the touch cabinet (#2045)", () => {
     });
     expect(useProtocolDriftStore.getState().snapshot?.fsmState).toBe("RUNNING");
     await act(async () => {
-      window.dispatchEvent(new Event(PROTOCOL_DRIFT_AUTO_PAUSE_EVENT));
+      controller.pause("hidden");
     });
     await vi.waitFor(() =>
       expect(useProtocolDriftStore.getState().snapshot?.fsmState).toBe("PAUSED")
     );
   });
 
-  it("the auto-pause event leaves a paused clock alone", async () => {
-    await startTracer(true);
+  it("CabinetPauseProvider pause leaves a paused clock alone", async () => {
+    const controller = createPauseController({
+      gameId: "protocol-drift",
+      view: "tablet",
+    });
+    await startTracer(true, controller);
     await loadTracerReference();
     await click("Run Local Test");
     await click("Publish Revision");
     expect(useProtocolDriftStore.getState().snapshot?.fsmState).toBe("PAUSED");
     await act(async () => {
-      window.dispatchEvent(new Event(PROTOCOL_DRIFT_AUTO_PAUSE_EVENT));
+      controller.pause("hidden");
     });
     expect(useProtocolDriftStore.getState().snapshot?.fsmState).toBe("PAUSED");
   });

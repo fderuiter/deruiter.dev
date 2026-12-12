@@ -11,8 +11,10 @@ import {
   LockReviewModal,
   WaveReviewModal,
 } from "./Modals";
-import { GateBadges, HeaderBar, SaveButtons } from "./HeaderBar";
-import { ObjectiveStrip } from "./ObjectiveStrip";
+import { HeaderBar } from "./HeaderBar";
+import { GateBadges } from "./parts/GateBadges";
+import { ObjectiveStrip } from "./parts/ObjectiveStrip";
+import { SaveButtons } from "./parts/SaveButtons";
 import { PipelineCanvas } from "./PipelineCanvas";
 import { PipelineTextView } from "./PipelineTextView";
 import { SiteRail } from "./SiteRail";

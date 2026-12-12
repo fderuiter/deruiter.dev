@@ -9,6 +9,7 @@ import { PlayCabinet } from "@/components/arcade/PlayCabinet";
 import { NextPrevNav } from "@/components/ui/NextPrevNav";
 import { getArcadeNeighbors } from "@/lib/arcade";
 import { requestFbbAutoPause } from "@/components/for-better-or-bulk/auto-pause";
+import { FOR_BETTER_OR_BULK_CONTROLS } from "@/components/for-better-or-bulk/actions";
 import {
   DEFAULT_SETUP,
   FOR_BETTER_OR_BULK_TUTORIAL,
@@ -79,13 +80,7 @@ export const ForBetterOrBulkClient: React.FC = () => (
             <IconRings className="h-8 w-8 text-amber-400" aria-hidden="true" />
           }
           instructions="Pick two website features and fill the cart within budget, then set up the venue before the 4:00 ceremony. Arrange roses at the rose table, grill the hot dogs and wings before they burn, carry chairs to the lawn and hang the lanterns. Fred's brothers will text."
-          controls={[
-            { key: "WASD / arrows", action: "Move Fred / Abbi" },
-            { key: "E or Space / Enter", action: "Pick up or put down" },
-            { key: "F / Shift (hold)", action: "Arrange, pluck or simplify" },
-            { key: "Tab", action: "Swap people (one player)" },
-            { key: "Esc", action: "Pause" },
-          ]}
+          controls={FOR_BETTER_OR_BULK_CONTROLS}
           importComponent={ForBetterOrBulkLoader}
           fullscreenKey={false}
           singleTitleScreen={false}

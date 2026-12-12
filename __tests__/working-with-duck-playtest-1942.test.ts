@@ -1,11 +1,14 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import {
+  BATHTUB_SCENE_GEOMETRY,
   createInitialDuckGameState,
   enterBathtub,
   enterDogPark,
   exitBathtub,
   exitDogPark,
+  rinseBathtub,
+  scrubBathtub,
   type WorkingWithDuckState,
 } from "@/lib/working-with-duck-engine";
 
@@ -52,25 +55,41 @@ describe("Working With Duck playtest fixes (#1942)", () => {
 
   it("a bath with no mud is a small treat, not +35 Good Boy", () => {
     const start = running({ naughtyVsGood: 15, isMuddy: false });
-    const tub = enterBathtub(start);
-    const rinsed = {
-      ...tub,
-      bathtubState: { ...tub.bathtubState, status: "clean" as const },
-    };
-    const done = exitBathtub(rinsed);
+    let state = enterBathtub(start);
+    const { x, y } = BATHTUB_SCENE_GEOMETRY.duck;
+    for (let i = 0; i < 9; i++) state = scrubBathtub(state, x, y);
+    for (let i = 0; i < 4; i++) state = rinseBathtub(state);
+    const done = exitBathtub(state);
     expect(done.naughtyVsGood).toBe(20);
     expect(done.totalScore - start.totalScore).toBe(20);
+    expect(done.calmBuffTimer).toBe(300);
   });
 
   it("washing off park mud keeps the full reward", () => {
     const start = running({ naughtyVsGood: 15, isMuddy: true });
-    const tub = enterBathtub(start);
-    const rinsed = {
-      ...tub,
-      bathtubState: { ...tub.bathtubState, status: "clean" as const },
-    };
-    const done = exitBathtub(rinsed);
+    let state = enterBathtub(start);
+    const { x, y } = BATHTUB_SCENE_GEOMETRY.duck;
+    for (let i = 0; i < 9; i++) state = scrubBathtub(state, x, y);
+    for (let i = 0; i < 4; i++) state = rinseBathtub(state);
+    const done = exitBathtub(state);
     expect(done.naughtyVsGood).toBe(50);
+    expect(done.totalScore - start.totalScore).toBe(120);
+    expect(done.calmBuffTimer).toBe(1200);
     expect(done.isMuddy).toBe(false);
+  });
+
+  it("leaving an unwashed bath early grants zero reward and keeps mud (#3903)", () => {
+    const start = running({
+      naughtyVsGood: 15,
+      isMuddy: true,
+      calmBuffTimer: 180,
+    });
+    const tub = enterBathtub(start);
+    const done = exitBathtub(tub);
+    expect(done.inBathtub).toBe(false);
+    expect(done.isMuddy).toBe(true);
+    expect(done.naughtyVsGood).toBe(15);
+    expect(done.totalScore).toBe(start.totalScore);
+    expect(done.calmBuffTimer).toBe(180);
   });
 });

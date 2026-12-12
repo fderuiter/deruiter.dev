@@ -8,8 +8,12 @@
  */
 import { clamp, gameFont } from "@/lib/game-utils";
 import {
+  BATHTUB_SCENE_GEOMETRY,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
+  getBathtubPhase,
+  isBathtubComplete,
+  type BathtubState,
   type WorkingWithDuckState,
 } from "@/lib/working-with-duck-engine";
 import {
@@ -23,15 +27,13 @@ import { prefersReducedMotion } from "./office-art";
 
 type Ctx = CanvasRenderingContext2D;
 
-/** The tub and its water, unchanged from the original bath minigame. */
-const TUB = { x: 200, y: 120, w: 400, h: 260, r: 40 };
-const WATER = { x: 220, y: 140, w: 360, h: 220, r: 30 };
-/** Duck sits in the middle of the tub, where the first bubbles spawn. */
-const DUCK_X = 400;
-const DUCK_Y = 240;
+const {
+  tub: TUB,
+  water: WATER,
+  duck: DUCK,
+  coat: COAT,
+} = BATHTUB_SCENE_GEOMETRY;
 const WALL_H = 104;
-/** Duck is drawn at this size in the tub so his face reads at game scale. */
-const DUCK_SCALE = 1.45;
 
 function ellipse(ctx: Ctx, x: number, y: number, rx: number, ry: number) {
   ctx.beginPath();
@@ -246,8 +248,8 @@ function paintWetDuck(
 ) {
   const coat = DUCK_WET_COAT;
   ctx.save();
-  ctx.translate(DUCK_X, DUCK_Y);
-  ctx.scale(DUCK_SCALE, DUCK_SCALE);
+  ctx.translate(DUCK.x, DUCK.y);
+  ctx.scale(DUCK.scale, DUCK.scale);
 
   // Ripple at the waterline
   ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
@@ -261,11 +263,27 @@ function paintWetDuck(
   ctx.strokeStyle = coat.outline;
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.ellipse(0, 22, 40, 34, 0, 0, Math.PI * 2);
+  ctx.ellipse(
+    COAT.body.x,
+    COAT.body.y,
+    COAT.body.rx,
+    COAT.body.ry,
+    0,
+    0,
+    Math.PI * 2
+  );
   ctx.fill();
   ctx.stroke();
   ctx.beginPath();
-  ctx.ellipse(0, 22, 40, 34, 0, 0, Math.PI * 2);
+  ctx.ellipse(
+    COAT.body.x,
+    COAT.body.y,
+    COAT.body.rx,
+    COAT.body.ry,
+    0,
+    0,
+    Math.PI * 2
+  );
   paintMudInPath(ctx, BODY_MUD, mud);
   // Chest, with clumped wet fur points
   ctx.fillStyle = coat.light;
@@ -337,10 +355,10 @@ function paintWetDuck(
   ctx.fillStyle = coat.base;
   ctx.strokeStyle = coat.outline;
   ctx.lineWidth = 1.5;
-  ellipse(ctx, 0, -22, 22, 20);
+  ellipse(ctx, COAT.head.x, COAT.head.y, COAT.head.rx, COAT.head.ry);
   ctx.fill();
   ctx.stroke();
-  ellipse(ctx, 0, -22, 22, 20);
+  ellipse(ctx, COAT.head.x, COAT.head.y, COAT.head.rx, COAT.head.ry);
   paintMudInPath(ctx, HEAD_MUD, mud);
   // Wet fur parted in clumps on the crown
   ctx.strokeStyle = coat.shade;
@@ -507,7 +525,10 @@ function paintBubbles(ctx: Ctx, state: WorkingWithDuckState) {
   }
 }
 
-function paintHud(ctx: Ctx, lather: number, rinse: number) {
+function paintHud(ctx: Ctx, bath: BathtubState) {
+  const lather = bath.soapLather;
+  const rinse = bath.rinseLevel;
+  const phase = getBathtubPhase(bath);
   const x = CANVAS_WIDTH / 2 - 180;
   const y = 12;
   const w = 360;
@@ -544,14 +565,14 @@ function paintHud(ctx: Ctx, lather: number, rinse: number) {
 
   ctx.textAlign = "center";
   ctx.font = gameFont(10, "bold");
-  if (lather < 100) {
+  if (phase === "soap" || phase === "scrub") {
     ctx.fillStyle = "#e0f2fe";
     ctx.fillText(
       "Scrub Duck with the cursor to lather",
       CANVAS_WIDTH / 2,
       y + 66
     );
-  } else if (rinse < 100) {
+  } else if (phase === "rinse") {
     ctx.fillStyle = "#e0f2fe";
     ctx.fillText(
       "Click 'Rinse Spray' below to rinse",
@@ -637,16 +658,18 @@ function paintRestingCone(ctx: Ctx) {
 export function drawBathtubScene(ctx: Ctx, state: WorkingWithDuckState) {
   const calm = prefersReducedMotion();
   const bath = state.bathtubState;
-  const rinsed = Math.min(100, bath.rinseLevel) / 100;
+  const phase = getBathtubPhase(bath);
+  const clean = isBathtubComplete(bath);
+  const canRinse = phase === "rinse" || clean;
+  const rinsed = canRinse ? Math.min(100, bath.rinseLevel) / 100 : 0;
   const mud = state.isMuddy ? 1 - rinsed : 0;
   const lather = (Math.min(100, bath.soapLather) / 100) * (1 - rinsed);
-  const clean = bath.status === "clean" || bath.rinseLevel >= 100;
 
   paintRoom(ctx);
   if (state.activeAccessory === "blue-cone") paintRestingCone(ctx);
   paintWater(ctx, state.ticks, calm);
   paintWetDuck(ctx, mud, lather, clean, state.ticks, calm);
-  paintSprayer(ctx, bath.soapLather >= 100 && bath.rinseLevel > 0 && !clean);
+  paintSprayer(ctx, phase === "rinse" && bath.rinseLevel > 0);
   paintBubbles(ctx, state);
-  paintHud(ctx, bath.soapLather, bath.rinseLevel);
+  paintHud(ctx, bath);
 }

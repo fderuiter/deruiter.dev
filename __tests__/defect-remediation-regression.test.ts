@@ -130,7 +130,13 @@ import {
   enterDogPark,
   exitDogPark,
   enterBathtub,
+  scrubBathtub,
+  rinseBathtub,
   exitBathtub,
+  BATHTUB_SCENE_GEOMETRY,
+  getBathtubPhase,
+  isBathtubComplete,
+  isPointOnBathtubCoat,
   BACK_DOOR_BOUNDS,
   endlessPace,
   type WorkingWithDuckState,
@@ -828,11 +834,11 @@ describe("Defect Remediation & Regression Verification Suite (Invariant #11)", (
         status: "running" as const,
         naughtyVsGood: 15,
       };
-      const tub = enterBathtub(state);
-      const done = exitBathtub({
-        ...tub,
-        bathtubState: { ...tub.bathtubState, status: "clean" as const },
-      });
+      let tub = enterBathtub(state);
+      const { x, y } = BATHTUB_SCENE_GEOMETRY.duck;
+      for (let i = 0; i < 9; i++) tub = scrubBathtub(tub, x, y);
+      for (let i = 0; i < 4; i++) tub = rinseBathtub(tub);
+      const done = exitBathtub(tub);
       expect(done.naughtyVsGood - state.naughtyVsGood).toBeLessThan(35);
     });
   });
@@ -4197,5 +4203,85 @@ describe("CRF EDC staged clinical import, Snapshot CSV & statistical export regr
     expect(sas).toContain("CARDS4;");
     const rCode = exportStudyToR(updatedStudy);
     expect(rCode).toContain('"UNK"');
+  });
+});
+
+describe("Working With Duck bathtub geometry, phase order, and completion rewards (#3903)", () => {
+  it("rejects off-coat scrubs, enforces lather-before-rinse, preserves mud and calm buff on early exit, and awards completion exactly once", () => {
+    const start = {
+      ...createInitialDuckGameState(1, "campaign"),
+      status: "running" as const,
+      isMuddy: true,
+      naughtyVsGood: 15,
+      calmBuffTimer: 320,
+    };
+
+    // Paused or non-running states cannot enter or act in the bathtub
+    const pausedStart = { ...start, status: "paused" as const };
+    expect(enterBathtub(pausedStart)).toBe(pausedStart);
+
+    // Enter while running
+    let state = enterBathtub(start);
+    expect(state.inBathtub).toBe(true);
+    expect(getBathtubPhase(state.bathtubState)).toBe("soap");
+    expect(isBathtubComplete(state.bathtubState)).toBe(false);
+
+    // Off-coat and non-finite scrubs add no progress
+    for (const [bx, by] of [
+      [0, 0],
+      [200, 150],
+      [Number.NaN, 240],
+      [400, Number.POSITIVE_INFINITY],
+    ] as const) {
+      expect(isPointOnBathtubCoat(bx, by)).toBe(false);
+      expect(scrubBathtub(state, bx, by)).toBe(state);
+    }
+
+    // Rinsing at zero or partial lather is a no-op
+    expect(rinseBathtub(state)).toBe(state);
+    const { x, y } = BATHTUB_SCENE_GEOMETRY.duck;
+    const partial = scrubBathtub(state, x, y);
+    expect(getBathtubPhase(partial.bathtubState)).toBe("scrub");
+    expect(rinseBathtub(partial)).toBe(partial);
+
+    // Early muddy exit retains mud, preserves existing calmBuffTimer, grants zero rewards
+    const leftEarly = exitBathtub(partial);
+    expect(leftEarly.inBathtub).toBe(false);
+    expect(leftEarly.isMuddy).toBe(true);
+    expect(leftEarly.calmBuffTimer).toBe(320);
+    expect(leftEarly.totalScore).toBe(start.totalScore);
+    expect(leftEarly.naughtyVsGood).toBe(15);
+    expect(leftEarly.bathtubState.status).toBe("idle");
+    // Repeated exit outside the tub is a no-op
+    expect(exitBathtub(leftEarly)).toBe(leftEarly);
+
+    // Re-enter and complete a valid bath (lather -> rinse -> clean -> exit)
+    state = enterBathtub(leftEarly);
+    for (let i = 0; i < 9; i++) state = scrubBathtub(state, x, y);
+    expect(state.bathtubState.soapLather).toBe(100);
+    expect(getBathtubPhase(state.bathtubState)).toBe("rinse");
+
+    // Paused actions mid-bath remain no-ops
+    const pausedInBath = { ...state, status: "paused" as const };
+    expect(scrubBathtub(pausedInBath, x, y)).toBe(pausedInBath);
+    expect(rinseBathtub(pausedInBath)).toBe(pausedInBath);
+    expect(exitBathtub(pausedInBath)).toBe(pausedInBath);
+
+    for (let i = 0; i < 4; i++) state = rinseBathtub(state);
+    expect(state.bathtubState.rinseLevel).toBe(100);
+    expect(getBathtubPhase(state.bathtubState)).toBe("clean");
+    expect(isBathtubComplete(state.bathtubState)).toBe(true);
+
+    const finished = exitBathtub(state);
+    expect(finished.inBathtub).toBe(false);
+    expect(finished.isMuddy).toBe(false);
+    expect(finished.totalScore - start.totalScore).toBe(120);
+    expect(finished.naughtyVsGood).toBe(50);
+    expect(finished.calmBuffTimer).toBe(1200);
+    expect(finished.bathtubState.status).toBe("idle");
+
+    // Repeated exit or stale rinse after completion cannot reward again
+    expect(exitBathtub(finished)).toBe(finished);
+    expect(rinseBathtub(finished)).toBe(finished);
   });
 });

@@ -4,8 +4,10 @@ import React from "react";
 import dynamic from "next/dynamic";
 import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
 import { NextPrevNav } from "@/components/ui/NextPrevNav";
+import { controlsFromActions } from "@/lib/arcade";
 import { CLINICAL_CHAOS_TUTORIAL } from "@/lib/clinical-trial-chaos";
 import { PlayCabinet } from "@/components/arcade/PlayCabinet";
+import { CLINICAL_CHAOS_ACTIONS } from "@/components/clinical-trial-chaos/actions";
 import { requestClinicalChaosAutoPause } from "@/components/clinical-trial-chaos/auto-pause";
 import { IntentLink } from "@/components/ui/IntentLink";
 import {
@@ -89,13 +91,7 @@ export const ClinicalChaosClient: React.FC = () => {
             subtitle="Clinical Data, Against the Clock"
             icon={<IconShieldCheck className="w-8 h-8 text-emerald-400" />}
             instructions="Sort clinical observations, fix data problems, and sign submissions before time runs out. A game inspired by clinical data work, with a considerably less patient auditor."
-            controls={[
-              { key: "Enter", action: "Next step (fix / route / sign)" },
-              { key: "1–8", action: "Pick answer / route to station" },
-              { key: "Q W E R", action: "Lifelines" },
-              { key: "← →", action: "Change subject" },
-              { key: "P", action: "Pause" },
-            ]}
+            controls={controlsFromActions(CLINICAL_CHAOS_ACTIONS)}
             importComponent={ClinicalTrialChaosLoader}
             // No game key is F (1 to 8, Q W E R, arrows, Enter, Space, P,
             // Escape), so the cabinet's F-for-fullscreen stays on (#2105).

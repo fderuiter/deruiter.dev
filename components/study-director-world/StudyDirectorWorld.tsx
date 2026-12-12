@@ -342,9 +342,9 @@ export const StudyDirectorWorld: React.FC<{
       aria-label={`${onSite ? `${map.name ?? "Site"} map` : "Office floor"}. Arrow keys or W A S D walk; E uses what you face; F asks how you are.`}
       aria-describedby="sd-world-room"
       data-keyboard-boundary="true"
-      // On the touch cabinet an open result card takes the first Escape from
-      // the game's own keys, instead of the cabinet closing (#2076).
-      data-escape-docks={touch && outcome ? "true" : undefined}
+      // An open result card takes the first Escape from the game's own keys,
+      // instead of the cabinet pausing or closing (#2076).
+      data-escape-docks={outcome ? "true" : undefined}
       data-testid="world-playfield"
       onKeyDown={onKeyDown}
       className="min-w-0 self-start outline-none focus-visible:ring-1 focus-visible:ring-amber-500"

@@ -140,7 +140,12 @@ function currentMode(officeFirst: boolean): PlayMode {
  * next visit still opens in the office.
  */
 function showCloseout(): void {
-  window.location.hash = "mode=desk";
+  window.history.replaceState(
+    window.history.state,
+    "",
+    `${window.location.pathname}${window.location.search}#mode=desk`
+  );
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
 }
 
 const DIFFICULTY_PATTERN = /(?:^#|&)difficulty=(calm|standard|rescue)(?:&|$)/;
@@ -288,7 +293,7 @@ export function useStudyDirectorSession(options: StudyDirectorSessionOptions) {
       // to the office the moment the study starts (#2251).
       const desk = DESK_PATTERN.test(window.location.hash) ? "#mode=desk" : "";
       window.history.replaceState(
-        null,
+        window.history.state,
         "",
         window.location.pathname + window.location.search + desk
       );

@@ -207,7 +207,7 @@ function sharedRun(): {
  */
 function dropSharedRun(): void {
   window.history.replaceState(
-    null,
+    window.history.state,
     "",
     `${window.location.pathname}${window.location.search}#mode=world`
   );

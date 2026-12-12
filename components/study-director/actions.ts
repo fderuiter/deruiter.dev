@@ -200,27 +200,81 @@ const SHORTCUT_CODES = new Set(
   actionKeyCodes(STUDY_DIRECTOR_ACTIONS.actions.shortcuts)
 );
 
+const LETTER_CODE_RE = /^Key([A-Z])$/;
+
+function letterForCode(code: string): string | null {
+  const match = LETTER_CODE_RE.exec(code);
+  return match ? match[1].toLowerCase() : null;
+}
+
+function letterForKeyEvent(
+  event: Pick<KeyboardEvent, "code" | "key">
+): string | null {
+  if (event.key) {
+    return /^[a-z]$/i.test(event.key) ? event.key.toLowerCase() : null;
+  }
+  return event.code ? letterForCode(event.code) : null;
+}
+
+const DESK_LETTER_MAP: ReadonlyMap<string, StudyDirectorDeskResolution> =
+  (() => {
+    const map = new Map<string, StudyDirectorDeskResolution>();
+    const register = (
+      name:
+        | "end-day"
+        | "skip-quiet-days"
+        | "toggle-document"
+        | "inbox-next"
+        | "inbox-prev",
+      resolution: StudyDirectorDeskResolution
+    ) => {
+      for (const code of actionKeyCodes(STUDY_DIRECTOR_ACTIONS.actions[name])) {
+        const letter = letterForCode(code);
+        if (letter) map.set(letter, resolution);
+      }
+    };
+    register("end-day", { action: "end-day" });
+    register("skip-quiet-days", { action: "skip-quiet-days" });
+    register("toggle-document", { action: "toggle-document" });
+    register("inbox-next", { action: "inbox-next", step: 1 });
+    register("inbox-prev", { action: "inbox-prev", step: -1 });
+    return map;
+  })();
+
+const DESK_OPTION_CODE_MAP: ReadonlyMap<string, StudyDirectorDeskResolution> =
+  (() => {
+    const map = new Map<string, StudyDirectorDeskResolution>();
+    const register = (
+      name: "option-1" | "option-2" | "option-3" | "option-4" | "option-5",
+      optionIndex: number
+    ) => {
+      for (const code of actionKeyCodes(STUDY_DIRECTOR_ACTIONS.actions[name])) {
+        map.set(code, { action: name, optionIndex });
+      }
+    };
+    register("option-1", 0);
+    register("option-2", 1);
+    register("option-3", 2);
+    register("option-4", 3);
+    register("option-5", 4);
+    return map;
+  })();
+
 const DESK_CODE_MAP: ReadonlyMap<string, StudyDirectorDeskResolution> = (() => {
   const map = new Map<string, StudyDirectorDeskResolution>();
   const register = (
-    name: keyof typeof STUDY_DIRECTOR_ACTIONS.actions,
+    name: "desk-dismiss" | "inbox-next" | "inbox-prev",
     resolution: StudyDirectorDeskResolution
   ) => {
     for (const code of actionKeyCodes(STUDY_DIRECTOR_ACTIONS.actions[name])) {
-      map.set(code, resolution);
+      if (!letterForCode(code)) {
+        map.set(code, resolution);
+      }
     }
   };
   register("desk-dismiss", { action: "desk-dismiss" });
-  register("end-day", { action: "end-day" });
-  register("skip-quiet-days", { action: "skip-quiet-days" });
-  register("toggle-document", { action: "toggle-document" });
   register("inbox-next", { action: "inbox-next", step: 1 });
   register("inbox-prev", { action: "inbox-prev", step: -1 });
-  register("option-1", { action: "option-1", optionIndex: 0 });
-  register("option-2", { action: "option-2", optionIndex: 1 });
-  register("option-3", { action: "option-3", optionIndex: 2 });
-  register("option-4", { action: "option-4", optionIndex: 3 });
-  register("option-5", { action: "option-5", optionIndex: 4 });
   return map;
 })();
 
@@ -238,49 +292,84 @@ const WALK_CODE_TO_DIRECTION: ReadonlyMap<string, Facing> = (() => {
   return map;
 })();
 
-const WORLD_BUTTON_CODE_MAP: ReadonlyMap<string, StudyDirectorWorldResolution> =
+const WORLD_LETTER_MAP: ReadonlyMap<string, StudyDirectorWorldResolution> =
   (() => {
     const map = new Map<string, StudyDirectorWorldResolution>();
     const register = (
-      name: "use" | "ask" | "world-dismiss",
+      name: "use" | "ask",
       resolution: StudyDirectorWorldResolution
     ) => {
       for (const code of actionKeyCodes(STUDY_DIRECTOR_ACTIONS.actions[name])) {
-        map.set(code, resolution);
+        const letter = letterForCode(code);
+        if (letter) map.set(letter, resolution);
       }
     };
     register("use", { action: "use" });
     register("ask", { action: "ask" });
-    register("world-dismiss", { action: "world-dismiss" });
+    return map;
+  })();
+
+const WORLD_CODE_MAP: ReadonlyMap<string, StudyDirectorWorldResolution> =
+  (() => {
+    const map = new Map<string, StudyDirectorWorldResolution>();
+    for (const code of actionKeyCodes(
+      STUDY_DIRECTOR_ACTIONS.actions["world-dismiss"]
+    )) {
+      map.set(code, { action: "world-dismiss" });
+    }
     return map;
   })();
 
 /**
  * Resolves a classic desk keyboard event through {@link STUDY_DIRECTOR_ACTIONS}.
- * Supports synthetic keyboard events that omit `code` via `codeForKeyEvent` and
- * preserves Shift+`Slash` / `?` shortcut detection.
+ * Named letter shortcuts (`E`, `D`, `J`, `K`, `N`) match the typed letter so
+ * non-QWERTY layouts keep their labels; option digits (`1`–`5`), arrows,
+ * `Escape`, and Shift+`Slash` match by physical key code (with `codeForKeyEvent`
+ * fallback for synthetic events), ignoring shifted symbols such as `!`.
  */
 export function resolveStudyDirectorDeskEvent(
   event: Pick<KeyboardEvent, "code" | "key" | "shiftKey">
 ): StudyDirectorDeskResolution | null {
   const code = codeForKeyEvent(event);
-  if (event.key === "?" || (SHORTCUT_CODES.has(code) && event.shiftKey)) {
+  if (
+    event.key === "?" ||
+    (!event.key && SHORTCUT_CODES.has(code) && event.shiftKey)
+  ) {
     return { action: "shortcuts" };
+  }
+  const letter = letterForKeyEvent(event);
+  if (letter) {
+    const byLetter = DESK_LETTER_MAP.get(letter);
+    if (byLetter) return byLetter;
+  }
+  const option = DESK_OPTION_CODE_MAP.get(code);
+  if (option) {
+    if (event.shiftKey && !/^[1-5]$/.test(event.key)) {
+      return null;
+    }
+    return option;
   }
   return DESK_CODE_MAP.get(code) ?? null;
 }
 
 /**
  * Resolves a walkable office keyboard event through {@link STUDY_DIRECTOR_ACTIONS}.
- * Supports synthetic keyboard events that omit `code` via `codeForKeyEvent`.
+ * Named letter actions (`E` use, `F` ask) match the typed letter so non-QWERTY
+ * layouts keep their labels, while walking (`WASD`/Arrows) and `Escape` match
+ * by physical key position (with `codeForKeyEvent` fallback for synthetic events).
  */
 export function resolveStudyDirectorWorldEvent(
   event: Pick<KeyboardEvent, "code" | "key">
 ): StudyDirectorWorldResolution | null {
+  const letter = letterForKeyEvent(event);
+  if (letter) {
+    const byLetter = WORLD_LETTER_MAP.get(letter);
+    if (byLetter) return byLetter;
+  }
   const code = codeForKeyEvent(event);
   const direction = WALK_CODE_TO_DIRECTION.get(code);
   if (direction) {
     return { action: "walk", direction };
   }
-  return WORLD_BUTTON_CODE_MAP.get(code) ?? null;
+  return WORLD_CODE_MAP.get(code) ?? null;
 }

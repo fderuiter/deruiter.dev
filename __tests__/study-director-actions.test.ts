@@ -177,6 +177,57 @@ describe("STUDY_DIRECTOR_ACTIONS (#3446)", () => {
     ).toBeNull();
   });
 
+  it("matches desk letter shortcuts by typed letter on non-QWERTY layouts and ignores Shift+1 (!)", () => {
+    // Dvorak: E sits on physical KeyD, D on KeyH, J on KeyC, K on KeyV, N on KeyL
+    expect(
+      resolveStudyDirectorDeskEvent({ code: "KeyD", key: "e", shiftKey: false })
+    ).toEqual({ action: "end-day" });
+    expect(
+      resolveStudyDirectorDeskEvent({ code: "KeyH", key: "d", shiftKey: false })
+    ).toEqual({ action: "toggle-document" });
+    expect(
+      resolveStudyDirectorDeskEvent({ code: "KeyC", key: "j", shiftKey: false })
+    ).toEqual({ action: "inbox-next", step: 1 });
+    expect(
+      resolveStudyDirectorDeskEvent({ code: "KeyV", key: "k", shiftKey: false })
+    ).toEqual({ action: "inbox-prev", step: -1 });
+    expect(
+      resolveStudyDirectorDeskEvent({ code: "KeyL", key: "n", shiftKey: false })
+    ).toEqual({ action: "skip-quiet-days" });
+    // Dvorak physical KeyE produces ".", so it must not trigger end-day
+    expect(
+      resolveStudyDirectorDeskEvent({ code: "KeyE", key: ".", shiftKey: false })
+    ).toBeNull();
+    // Dvorak Shift+Slash produces "Z", so it must not open shortcuts
+    expect(
+      resolveStudyDirectorDeskEvent({ code: "Slash", key: "Z", shiftKey: true })
+    ).toBeNull();
+
+    // QWERTY Shift+1 ("!") must not choose option 1
+    expect(
+      resolveStudyDirectorDeskEvent({
+        code: "Digit1",
+        key: "!",
+        shiftKey: true,
+      })
+    ).toBeNull();
+    // AZERTY unshifted number row ("&") and shifted ("1") both choose option 1
+    expect(
+      resolveStudyDirectorDeskEvent({
+        code: "Digit1",
+        key: "&",
+        shiftKey: false,
+      })
+    ).toEqual({ action: "option-1", optionIndex: 0 });
+    expect(
+      resolveStudyDirectorDeskEvent({
+        code: "Digit1",
+        key: "1",
+        shiftKey: true,
+      })
+    ).toEqual({ action: "option-1", optionIndex: 0 });
+  });
+
   it("resolves every world walk, use, ask, and Escape key binding, including synthetic events", () => {
     const walkCases = [
       { code: "KeyW", key: "w", direction: "up" },
@@ -224,6 +275,49 @@ describe("STUDY_DIRECTOR_ACTIONS (#3446)", () => {
     expect(
       resolveStudyDirectorWorldEvent({ code: "KeyQ", key: "q" })
     ).toBeNull();
+  });
+
+  it("matches world use/ask by typed letter while keeping positional walking on non-QWERTY layouts", () => {
+    // AZERTY ZQSD walks by physical position
+    expect(resolveStudyDirectorWorldEvent({ code: "KeyW", key: "z" })).toEqual({
+      action: "walk",
+      direction: "up",
+    });
+    expect(resolveStudyDirectorWorldEvent({ code: "KeyA", key: "q" })).toEqual({
+      action: "walk",
+      direction: "left",
+    });
+
+    // Dvorak: E sits on physical KeyD (must use, not walk right), F on KeyY
+    expect(resolveStudyDirectorWorldEvent({ code: "KeyD", key: "e" })).toEqual({
+      action: "use",
+    });
+    expect(resolveStudyDirectorWorldEvent({ code: "KeyY", key: "f" })).toEqual({
+      action: "ask",
+    });
+    // Dvorak physical KeyE (".") and KeyF ("u") must not trigger use/ask
+    expect(
+      resolveStudyDirectorWorldEvent({ code: "KeyE", key: "." })
+    ).toBeNull();
+    expect(
+      resolveStudyDirectorWorldEvent({ code: "KeyF", key: "u" })
+    ).toBeNull();
+
+    // Colemak: E on KeyK, F on KeyE, while physical KeyS ("r") and KeyD ("s") walk
+    expect(resolveStudyDirectorWorldEvent({ code: "KeyK", key: "e" })).toEqual({
+      action: "use",
+    });
+    expect(resolveStudyDirectorWorldEvent({ code: "KeyE", key: "f" })).toEqual({
+      action: "ask",
+    });
+    expect(resolveStudyDirectorWorldEvent({ code: "KeyS", key: "r" })).toEqual({
+      action: "walk",
+      direction: "down",
+    });
+    expect(resolveStudyDirectorWorldEvent({ code: "KeyD", key: "s" })).toEqual({
+      action: "walk",
+      direction: "right",
+    });
   });
 
   describe("StudyDirectorClient defineGameViews mount", () => {

@@ -1,7 +1,7 @@
 "use client";
 
 import { standardCitation } from "@/lib/clinical-standards";
-import React, {
+import {
   useState,
   useEffect,
   useRef,
@@ -25,8 +25,14 @@ import type { CabinetTutorialValue } from "@/components/arcade/tutorial";
 import {
   applyCanvasScale,
   computeCanvasResolution,
+  useActionInput,
   useDeviceSettings,
+  type ActionInput,
 } from "@/lib/arcade";
+import {
+  CLINICAL_CHAOS_ACTIONS,
+  type ClinicalChaosActionName,
+} from "@/components/clinical-trial-chaos/actions";
 import { useAnimationFrame } from "@/hooks/useAnimationFrame";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { CLINICAL_CHAOS_AUTO_PAUSE_EVENT } from "@/components/clinical-trial-chaos/auto-pause";
@@ -220,6 +226,19 @@ import {
 const emptySubscribe = () => () => {};
 /** How fast the auditor walks to a spot inspection, in floor widths per second. */
 const SPOT_WALK_SPEED = 0.6;
+
+const ROUTE_ACTION_SLOTS: Readonly<
+  Partial<Record<ClinicalChaosActionName, number>>
+> = {
+  "route-1": 1,
+  "route-2": 2,
+  "route-3": 3,
+  "route-4": 4,
+  "route-5": 5,
+  "route-6": 6,
+  "route-7": 7,
+  "route-8": 8,
+};
 
 const subscribeHighScore = (callback: () => void) => {
   if (typeof window === "undefined") return () => {};
@@ -2591,182 +2610,174 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
     canvasSize,
   ]);
 
-  // 18. Hotkeys and Keyboard Boundary
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    const key = e.key.toUpperCase();
-    const target = e.target as HTMLElement;
+  // 18. Hotkeys and Keyboard Boundary (shared arcade action map, #3447)
+  const handleAction = useCallback(
+    (input: ActionInput<ClinicalChaosActionName>) => {
+      if (input.phase !== "down") return;
 
-    // Typing in a field (e.g. the signature password) never triggers hotkeys.
-    if (
-      target !== e.currentTarget &&
-      target.closest("input, textarea, select, [contenteditable=true]")
-    ) {
-      return;
-    }
+      // The inspection report sits on top of everything: Escape closes it and
+      // no other hotkey (e.g. Enter = start shift) may act behind it.
+      if (bimoReport) {
+        if (input.action === "cancel") setBimoReport(null);
+        return;
+      }
 
-    // A focused button, link or tab keeps its native keys: Enter and Space
-    // activate it and Tab moves focus on (WCAG 2.1.1, 2.1.2). Only the board
-    // itself and its canvas treat them as game keys.
-    const onControl =
-      target !== e.currentTarget &&
-      target !== canvasRef.current &&
-      !!target.closest(
-        'button, a[href], [role="button"], [role="tab"], [role="radio"], [role="option"], [role="checkbox"], [role="switch"]'
-      );
-    if (onControl && (key === " " || key === "ENTER")) return;
-    if (key === "TAB") return;
+      // The touch cabinet's stress sheet covers the floor: Escape closes it and
+      // no other hotkey acts behind it (#2105).
+      if (touchCabinet && isStressDrawerOpen) {
+        if (input.action === "cancel") setIsStressDrawerOpen(false);
+        return;
+      }
 
-    // Prevent scrolling on gameplay keys
-    if (
-      [
-        "1",
-        "2",
-        "3",
-        "4",
-        "5",
-        "6",
-        "7",
-        "8",
-        " ",
-        "ESCAPE",
-        "ENTER",
-        "Q",
-        "W",
-        "E",
-        "R",
-        "ARROWLEFT",
-        "ARROWRIGHT",
-      ].includes(key)
-    ) {
-      e.preventDefault();
-    }
+      if (playState !== "playing") {
+        // Space/Enter leave onControls unset so focused buttons (office card,
+        // mode toggle) keep native activation instead of starting a shift.
+        if (input.action === "start" || input.action === "next-step") {
+          // Mirror the primary button of the current screen
+          if (playState === "phase_cleared") {
+            startGame("campaign", (phase < 3 ? phase + 1 : 1) as GamePhase);
+          } else {
+            startGame(gameMode, 1);
+          }
+        }
+        return;
+      }
 
-    // The finale inspection owns the keyboard until its report is filed.
-    if (inspectionRound) return;
+      // A paused shift shows the pause dialog alone, whatever else was open.
+      if (validatingObs && !isPaused) {
+        if (input.action === "cancel") {
+          setValidatingObs(null);
+        } else if (!validatingObs.feedback?.isValid) {
+          // Number keys pick an answer in the fix dialog
+          const slot = ROUTE_ACTION_SLOTS[input.action];
+          if (slot !== undefined) {
+            const options = getObservationChoices(validatingObs.obs);
+            const option = options[slot - 1];
+            if (option) {
+              handleSelectChoice(option);
+            }
+          }
+        }
+        return;
+      }
 
-    // The inspection report sits on top of everything: Escape closes it and
-    // no other hotkey (e.g. Enter = start shift) may act behind it.
-    if (bimoReport) {
-      if (key === "ESCAPE") setBimoReport(null);
-      return;
-    }
+      if (signatureModal.isOpen && !isPaused) {
+        if (input.action === "cancel") {
+          setSignatureModal((prev) => ({ ...prev, isOpen: false }));
+        } else if (input.action === "next-step") {
+          handleConfirmSignature();
+        }
+        return;
+      }
 
-    // The touch cabinet's stress sheet covers the floor: Escape closes it and
-    // no other hotkey acts behind it (#2105).
-    if (touchCabinet && isStressDrawerOpen) {
-      if (key === "ESCAPE") setIsStressDrawerOpen(false);
-      return;
-    }
+      // P pauses and resumes the shift, as in the other arcade games (#1672).
+      if (input.action === "pause") {
+        togglePause();
+        return;
+      }
+      // While paused only P, or Escape and Resume in the pause dialog, act.
+      if (isPaused) {
+        if (input.action === "cancel") setShiftPaused(false);
+        return;
+      }
 
-    if (playState !== "playing") {
-      // Only when the board itself has focus: Enter/Space on a focused button
-      // (office card, mode toggle) must activate that button, not start a shift.
-      if ((key === " " || key === "ENTER") && e.target === e.currentTarget) {
-        e.preventDefault();
-        // Mirror the primary button of the current screen
-        if (playState === "phase_cleared") {
-          startGame("campaign", (phase < 3 ? phase + 1 : 1) as GamePhase);
-        } else {
-          startGame(gameMode, 1);
+      // The touch cabinet hands this key to the game while a shift runs, so a
+      // stray Escape from a keyboard case pauses the shift instead of closing
+      // the cabinet and losing it (#2105).
+      if (input.action === "cancel") {
+        if (touchCabinet) setShiftPaused(true);
+        return;
+      }
+
+      // Enter performs the next step: fix the next flagged field, or route a clean CRF
+      if (input.action === "next-step") {
+        if (activeSubject) {
+          const flagged = activeSubject.observations.find((o) => !o.isResolved);
+          if (flagged) {
+            setValidatingObs({ subjectId: activeSubject.id, obs: flagged });
+          } else {
+            const target = activeSubject.observations.find((o) =>
+              stations.some((st) => st.id === o.destination)
+            );
+            if (target) handleInitiateSubmission(target.destination);
+          }
+        }
+        return;
+      }
+
+      // Power-up hotkeys Q, W, E, R
+      switch (input.action) {
+        case "lifeline-coffee":
+          triggerPowerUp("fda-coffee-break");
+          return;
+        case "lifeline-clean":
+          triggerPowerUp("auto-clean");
+          return;
+        case "lifeline-query":
+          triggerPowerUp("query-extension");
+          return;
+        case "lifeline-sign":
+          triggerPowerUp("fast-sign");
+          return;
+        case "prev-subject":
+        case "next-subject": {
+          // Left and right arrows cycle the active subject; Tab stays free to
+          // move focus between the game's controls.
+          if (conveyorSubjects.length > 0) {
+            const currentIdx = conveyorSubjects.findIndex(
+              (s) => s.id === selectedSubjectId
+            );
+            const step = input.action === "next-subject" ? 1 : -1;
+            const nextIdx =
+              (currentIdx + step + conveyorSubjects.length) %
+              conveyorSubjects.length;
+            setSelectedSubjectId(conveyorSubjects[nextIdx].id);
+          }
+          return;
+        }
+        default: {
+          // Station routing hotkeys 1-8 (phase 3 opens DS and MH as 7 and 8)
+          const slot = ROUTE_ACTION_SLOTS[input.action];
+          if (slot !== undefined) {
+            const sorted = [...stations].sort(
+              (a, b) => a.positionIndex - b.positionIndex
+            );
+            const station = sorted[slot - 1];
+            if (station) handleInitiateSubmission(station.id);
+          }
         }
       }
-      return;
-    }
+    },
+    [
+      activeSubject,
+      bimoReport,
+      conveyorSubjects,
+      gameMode,
+      handleConfirmSignature,
+      handleInitiateSubmission,
+      handleSelectChoice,
+      isPaused,
+      isStressDrawerOpen,
+      phase,
+      playState,
+      selectedSubjectId,
+      setShiftPaused,
+      signatureModal.isOpen,
+      startGame,
+      stations,
+      togglePause,
+      touchCabinet,
+      triggerPowerUp,
+      validatingObs,
+    ]
+  );
 
-    // A paused shift shows the pause dialog alone, whatever else was open.
-    if (validatingObs && !isPaused) {
-      if (key === "ESCAPE") {
-        setValidatingObs(null);
-      } else if (!validatingObs.feedback?.isValid) {
-        // Number keys pick an answer in the fix dialog
-        const options = getObservationChoices(validatingObs.obs);
-        const optionIdx = parseInt(key, 10) - 1;
-        if (optionIdx >= 0 && optionIdx < options.length) {
-          e.preventDefault();
-          handleSelectChoice(options[optionIdx]);
-        }
-      }
-      return;
-    }
-
-    if (signatureModal.isOpen && !isPaused) {
-      if (key === "ESCAPE") {
-        setSignatureModal((prev) => ({ ...prev, isOpen: false }));
-      } else if (key === "ENTER") {
-        handleConfirmSignature();
-      }
-      return;
-    }
-
-    // The Field Manual holds the shift; no game key acts behind it (#1672).
-    if (isManualOpen) return;
-
-    // P pauses and resumes the shift, as in the other arcade games (#1672).
-    if (key === "P") {
-      e.preventDefault();
-      togglePause();
-      return;
-    }
-    // While paused only P, or Escape and Resume in the pause dialog, act.
-    if (isPaused) {
-      if (key === "ESCAPE") setShiftPaused(false);
-      return;
-    }
-
-    // The touch cabinet hands this key to the game while a shift runs, so a
-    // stray Escape from a keyboard case pauses the shift instead of closing the
-    // cabinet and losing it (#2105).
-    if (key === "ESCAPE" && touchCabinet) {
-      setShiftPaused(true);
-      return;
-    }
-
-    // Enter performs the next step: fix the next flagged field, or route a clean CRF
-    if (key === "ENTER" && activeSubject && e.target === e.currentTarget) {
-      e.preventDefault();
-      const flagged = activeSubject.observations.find((o) => !o.isResolved);
-      if (flagged) {
-        setValidatingObs({ subjectId: activeSubject.id, obs: flagged });
-      } else {
-        const target = activeSubject.observations.find((o) =>
-          stations.some((st) => st.id === o.destination)
-        );
-        if (target) handleInitiateSubmission(target.destination);
-      }
-      return;
-    }
-
-    // Power-up hotkeys Q, W, E, R
-    if (key === "Q") triggerPowerUp("fda-coffee-break");
-    else if (key === "W") triggerPowerUp("auto-clean");
-    else if (key === "E") triggerPowerUp("query-extension");
-    else if (key === "R") triggerPowerUp("fast-sign");
-
-    // Station routing hotkeys 1-8 (phase 3 opens DS and MH as 7 and 8)
-    const sorted = [...stations].sort(
-      (a, b) => a.positionIndex - b.positionIndex
-    );
-    const keyNum = parseInt(key, 10);
-    if (!isNaN(keyNum) && keyNum >= 1 && keyNum <= sorted.length) {
-      const station = sorted[keyNum - 1];
-      if (station) handleInitiateSubmission(station.id);
-    }
-
-    // Left and right arrows cycle the active subject; Tab stays free to move
-    // focus between the game's controls.
-    if (
-      (key === "ARROWRIGHT" || key === "ARROWLEFT") &&
-      conveyorSubjects.length > 0
-    ) {
-      const currentIdx = conveyorSubjects.findIndex(
-        (s) => s.id === selectedSubjectId
-      );
-      const step = key === "ARROWRIGHT" ? 1 : -1;
-      const nextIdx =
-        (currentIdx + step + conveyorSubjects.length) % conveyorSubjects.length;
-      setSelectedSubjectId(conveyorSubjects[nextIdx].id);
-    }
-  };
+  // Disabled while the finale inspection round or Field Manual is open so
+  // InspectionRoundDialog and FieldManual keep keyboard ownership (#1672).
+  useActionInput(CLINICAL_CHAOS_ACTIONS, handleAction, {
+    scopeRef: containerRef,
+    enabled: !inspectionRound && !isManualOpen,
+  });
 
   // 19. Export Downloads
   const downloadODMXML = () => {
@@ -2840,7 +2851,6 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
     handleInspectionNext,
     handleInspectionTick,
     handleInspectionTimerEnabled,
-    handleKeyDown,
     handleSelectChoice,
     handleSponsorChoice,
     headerBimoReport,

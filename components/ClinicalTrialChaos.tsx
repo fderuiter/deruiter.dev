@@ -182,7 +182,6 @@ export const ClinicalTrialChaos: React.FC = () => {
     handleInspectionNext,
     handleInspectionTick,
     handleInspectionTimerEnabled,
-    handleKeyDown,
     handleSelectChoice,
     handleSponsorChoice,
     headerBimoReport,
@@ -1068,7 +1067,6 @@ export const ClinicalTrialChaos: React.FC = () => {
       tabIndex={0}
       data-keyboard-boundary="true"
       data-escape-docks={escapeHandledHere ? "true" : undefined}
-      onKeyDown={handleKeyDown}
       className={`@container relative w-full font-mono focus:outline-none transition-all ${
         touchCabinet ? "cc-touch " : ""
       }${

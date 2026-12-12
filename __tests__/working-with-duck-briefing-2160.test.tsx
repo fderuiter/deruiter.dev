@@ -172,7 +172,14 @@ describe("Working With Duck sprint start (#2160)", () => {
     const canvas = container.querySelector("canvas")!;
     await act(async () => {
       canvas.dispatchEvent(
-        new MouseEvent("mousedown", { clientX: 10, clientY: 10, bubbles: true })
+        new PointerEvent("pointerdown", {
+          clientX: 10,
+          clientY: 10,
+          pointerId: 1,
+          pointerType: "mouse",
+          button: 0,
+          bubbles: true,
+        })
       );
     });
     expect(launchButton().disabled).toBe(true);

@@ -450,4 +450,82 @@ test.describe("Working With Duck - Interruption Suspension E2E (#602)", () => {
     await page.keyboard.press("Escape");
     await expect(manualDialog).toBeHidden({ timeout: 5000 });
   });
+
+  test("deduplicates single-click pointer+mouse sequences and cleans up cancelled gestures on blur (#3904)", async ({
+    page,
+  }) => {
+    await launchAndStartDuck(page);
+
+    const canvas = page.locator('canvas[role="application"]');
+    const progressMeter = page.locator('[aria-label="Work Progress"]');
+    const scoreValue = page.getByTestId("duck-hud-score-value");
+    await expect(canvas).toBeVisible({ timeout: 10000 });
+
+    // Pause briefly, then resume? No — click the Desk (x=150, y=145 in 800x500 logical coords)
+    // and verify a real browser pointerdown->mousedown->pointerup->mouseup click produces
+    // a single discrete code burst (around +6% work progress, never +12% from double firing).
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+    if (!box) return;
+
+    const deskClientX = box.x + (150 / 800) * box.width;
+    const deskClientY = box.y + (145 / 500) * box.height;
+
+    const workBefore = Number(
+      await progressMeter.getAttribute("aria-valuenow")
+    );
+    await page.mouse.click(deskClientX, deskClientY);
+
+    await expect(async () => {
+      const workAfter = Number(
+        await progressMeter.getAttribute("aria-valuenow")
+      );
+      expect(workAfter).toBeGreaterThanOrEqual(workBefore + 5);
+      // Single click must not double-fire (+12%) immediately
+      expect(workAfter).toBeLessThan(workBefore + 11);
+    }).toPass({ timeout: 15000 });
+
+    // Dispatch a pointerdown followed by window blur + pointercancel: must not score or lock canvas
+    const scoreBefore = Number(await scoreValue.textContent());
+    await page.evaluate(() => {
+      const el = document.querySelector('canvas[role="application"]');
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      el.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 42,
+          pointerType: "touch",
+          clientX: rect.left + rect.width * 0.5,
+          clientY: rect.top + rect.height * 0.5,
+        })
+      );
+      window.dispatchEvent(new Event("blur"));
+      el.dispatchEvent(
+        new PointerEvent("pointercancel", {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 42,
+          pointerType: "touch",
+        })
+      );
+    });
+
+    // Passive ticks may advance score slightly while running, but cancel must never commit a +75 drop
+    const scoreAfterCancel = Number(await scoreValue.textContent());
+    expect(scoreAfterCancel - scoreBefore).toBeLessThan(75);
+
+    // Canvas remains responsive after cancellation
+    const workAfterCancel = Number(
+      await progressMeter.getAttribute("aria-valuenow")
+    );
+    await page.mouse.click(deskClientX, deskClientY);
+    await expect(async () => {
+      const workNext = Number(
+        await progressMeter.getAttribute("aria-valuenow")
+      );
+      expect(workNext).toBeGreaterThan(workAfterCancel);
+    }).toPass({ timeout: 15000 });
+  });
 });

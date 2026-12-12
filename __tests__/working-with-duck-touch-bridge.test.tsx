@@ -4,7 +4,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { fireEvent } from "@testing-library/react";
-import { CabinetTouchContext } from "@/components/arcade/mobile";
+import { CabinetTouchContext, TouchButton } from "@/components/arcade/mobile";
+import { DuckControlDock } from "@/components/working-with-duck/DuckControlDock";
+import { ActionSinkProvider, type ActionInput } from "@/lib/arcade";
+import {
+  DUCK_ACTIONS,
+  type DuckActionName,
+} from "@/lib/working-with-duck-actions";
 import {
   createInitialDuckGameState,
   enterDogPark,
@@ -380,5 +386,244 @@ describe("Working With Duck: keys and touch run the same game (#2039 round 2)", 
       '[aria-label="Duck Companion Interactive Actions"]'
     );
     expect(insideChips?.hasAttribute("hidden")).toBe(true);
+  });
+
+  it("supports park Steer+Jump in both release orders and isolates dock releases from canvas aim (#3904)", async () => {
+    const run = vi.fn<(command: string) => void>();
+    bridge.setRunner(run);
+    bridge.publish({
+      scene: "park",
+      aiming: false,
+      paused: false,
+      manualPause: false,
+    });
+
+    await act(async () => {
+      root.render(
+        <DuckTouchProvider bridge={bridge}>
+          <DuckControlDock />
+        </DuckTouchProvider>
+      );
+    });
+
+    const steerUp = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Move Up"]'
+    )!;
+    const jumpBtn = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Jump"]'
+    )!;
+    expect(steerUp).not.toBeNull();
+    expect(jumpBtn).not.toBeNull();
+
+    // Order 1: Hold Steer (pointer 11), press & release Jump (pointer 12) first, then release Steer (pointer 11)
+    vi.useFakeTimers();
+    try {
+      await act(async () => {
+        fireEvent.pointerDown(steerUp, { pointerId: 11, pointerType: "touch" });
+        fireEvent.pointerDown(jumpBtn, { pointerId: 12, pointerType: "touch" });
+        fireEvent.pointerUp(jumpBtn, { pointerId: 12, pointerType: "touch" });
+      });
+      const steerCountBeforeHold = run.mock.calls.filter(
+        ([cmd]) => cmd === "steer-up"
+      ).length;
+      const jumpCountAfterOrder1 = run.mock.calls.filter(
+        ([cmd]) => cmd === "space"
+      ).length;
+      expect(steerCountBeforeHold).toBeGreaterThanOrEqual(1);
+      expect(jumpCountAfterOrder1).toBe(1);
+
+      // Steer must still be repeating after Jump was released
+      await act(async () => {
+        vi.advanceTimersByTime(250);
+      });
+      const steerCountDuringHold = run.mock.calls.filter(
+        ([cmd]) => cmd === "steer-up"
+      ).length;
+      expect(steerCountDuringHold).toBeGreaterThan(steerCountBeforeHold);
+
+      await act(async () => {
+        fireEvent.pointerUp(steerUp, { pointerId: 11, pointerType: "touch" });
+      });
+
+      // Order 2: Hold Steer (pointer 13), press Jump (pointer 14), release Steer first, then release Jump
+      run.mockClear();
+      await act(async () => {
+        fireEvent.pointerDown(steerUp, { pointerId: 13, pointerType: "touch" });
+        fireEvent.pointerDown(jumpBtn, { pointerId: 14, pointerType: "touch" });
+        fireEvent.pointerUp(steerUp, { pointerId: 13, pointerType: "touch" });
+      });
+      const steerAfterRelease = run.mock.calls.filter(
+        ([cmd]) => cmd === "steer-up"
+      ).length;
+      await act(async () => {
+        vi.advanceTimersByTime(250);
+      });
+      // Steer stopped cleanly; Jump did not re-fire
+      expect(run.mock.calls.filter(([cmd]) => cmd === "steer-up").length).toBe(
+        steerAfterRelease
+      );
+      expect(run.mock.calls.filter(([cmd]) => cmd === "space")).toHaveLength(1);
+
+      await act(async () => {
+        fireEvent.pointerUp(jumpBtn, { pointerId: 14, pointerType: "touch" });
+      });
+      expect(run.mock.calls.filter(([cmd]) => cmd === "space")).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    // Releasing an unrelated dock button never throws or cancels an active canvas park aim
+    freshRoot();
+    const park = enterDogPark(runningOffice());
+    await act(async () => {
+      root.render(
+        <CabinetTouchContext.Provider value={true}>
+          <DuckTouchProvider bridge={bridge}>
+            <WorkingWithDuck initialState={park} />
+            <DuckControlDock />
+          </DuckTouchProvider>
+        </CabinetTouchContext.Provider>
+      );
+    });
+
+    const canvas = container.querySelector("canvas")!;
+    const treatBtn = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Treat"]'
+    )!;
+    expect(canvas).not.toBeNull();
+    expect(treatBtn).not.toBeNull();
+
+    // Start aiming on canvas with pointer 30
+    await act(async () => {
+      canvas.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          pointerId: 30,
+          pointerType: "touch",
+          clientX: 120,
+          clientY: 110,
+        })
+      );
+      // Tap and release Treat dock button with pointer 31
+      fireEvent.pointerDown(treatBtn, { pointerId: 31, pointerType: "touch" });
+      fireEvent.pointerUp(treatBtn, { pointerId: 31, pointerType: "touch" });
+    });
+
+    // Still aiming (ball not prematurely thrown by dock button release)
+    expect(bridge.getSnapshot().aiming).toBe(true);
+
+    // Release owning canvas pointer 30 -> throws ball
+    await act(async () => {
+      canvas.dispatchEvent(
+        new PointerEvent("pointerup", {
+          bubbles: true,
+          pointerId: 30,
+          pointerType: "touch",
+          clientX: 180,
+          clientY: 90,
+        })
+      );
+    });
+    expect(bridge.getSnapshot().aiming).toBe(false);
+  });
+
+  it("freezes discrete control intent from press to release across Throw -> Jump and TouchButton prop swaps (#3904)", async () => {
+    const run = vi.fn<(command: string) => void>();
+    bridge.setRunner(run);
+    bridge.publish({
+      scene: "park",
+      aiming: true,
+      paused: false,
+      manualPause: false,
+    });
+
+    await act(async () => {
+      root.render(
+        <DuckTouchProvider bridge={bridge}>
+          <DuckControlDock />
+        </DuckTouchProvider>
+      );
+    });
+
+    // Press Throw while aiming, then aiming flips to false (button becomes Jump) while finger is held
+    const throwBtn = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Throw"]'
+    )!;
+    expect(throwBtn).not.toBeNull();
+    await act(async () => {
+      fireEvent.pointerDown(throwBtn, { pointerId: 40, pointerType: "touch" });
+    });
+    expect(run).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      bridge.publish({
+        scene: "park",
+        aiming: false,
+        paused: false,
+        manualPause: false,
+      });
+    });
+
+    const jumpBtn = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Jump"]'
+    )!;
+    expect(jumpBtn).toBe(throwBtn);
+
+    // Secondary contact and release while held must NOT fire Jump
+    await act(async () => {
+      fireEvent.pointerDown(jumpBtn, { pointerId: 41, pointerType: "touch" });
+      fireEvent.pointerUp(jumpBtn, { pointerId: 41, pointerType: "touch" });
+      fireEvent.pointerUp(jumpBtn, { pointerId: 40, pointerType: "touch" });
+    });
+    expect(run).toHaveBeenCalledTimes(1);
+
+    // Generic TouchButton: changing action/onRelease under a held finger releases the pressed intent
+    freshRoot();
+    const received: Array<{ action: string; phase: string }> = [];
+    const onReleaseFirst = vi.fn();
+    const onReleaseSecond = vi.fn();
+
+    const renderTouchButton = (
+      action: DuckActionName,
+      onRelease: () => void
+    ) => (
+      <ActionSinkProvider
+        actions={DUCK_ACTIONS}
+        onAction={(input: ActionInput<DuckActionName>) => {
+          received.push({ action: input.action, phase: input.phase });
+        }}
+      >
+        <TouchButton
+          label={action === "toy-1" ? "Tennis ball" : "Kong"}
+          action={action}
+          onRelease={onRelease}
+        >
+          {action}
+        </TouchButton>
+      </ActionSinkProvider>
+    );
+
+    await act(async () => {
+      root.render(renderTouchButton("toy-1", onReleaseFirst));
+    });
+    const btn = container.querySelector("button")!;
+    await act(async () => {
+      fireEvent.pointerDown(btn, { pointerId: 50, pointerType: "touch" });
+    });
+
+    // Swap action & onRelease while pointer 50 is still held
+    await act(async () => {
+      root.render(renderTouchButton("toy-2", onReleaseSecond));
+    });
+    await act(async () => {
+      fireEvent.pointerUp(btn, { pointerId: 50, pointerType: "touch" });
+    });
+
+    expect(received).toEqual([
+      { action: "toy-1", phase: "down" },
+      { action: "toy-1", phase: "up" },
+    ]);
+    expect(onReleaseFirst).toHaveBeenCalledTimes(1);
+    expect(onReleaseSecond).not.toHaveBeenCalled();
   });
 });

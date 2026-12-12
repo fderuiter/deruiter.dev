@@ -127,6 +127,7 @@ import {
   giveTreat,
   startDraggingDuck,
   releaseDuck,
+  cancelDraggingDuck,
   enterDogPark,
   exitDogPark,
   enterBathtub,
@@ -138,6 +139,7 @@ import {
   isBathtubComplete,
   isPointOnBathtubCoat,
   BACK_DOOR_BOUNDS,
+  BATHTUB_BOUNDS,
   endlessPace,
   type WorkingWithDuckState,
 } from "@/lib/working-with-duck-engine";
@@ -4283,5 +4285,61 @@ describe("Working With Duck bathtub geometry, phase order, and completion reward
     // Repeated exit or stale rinse after completion cannot reward again
     expect(exitBathtub(finished)).toBe(finished);
     expect(rinseBathtub(finished)).toBe(finished);
+  });
+
+  it("cancels a dragged Duck without committing back-door scoring or bathtub entry (#3904)", () => {
+    const base: WorkingWithDuckState = {
+      ...createInitialDuckGameState(1, "campaign"),
+      status: "running",
+      bladder: 85,
+      totalScore: 100,
+    };
+
+    // Non-dragged state is a pure no-op
+    expect(cancelDraggingDuck(base)).toBe(base);
+
+    // Drag over Back Door
+    const overBackDoor = dragDuckTo(
+      startDraggingDuck(base),
+      BACK_DOOR_BOUNDS.x + BACK_DOOR_BOUNDS.width / 2,
+      BACK_DOOR_BOUNDS.y + BACK_DOOR_BOUNDS.height / 2
+    );
+    expect(overBackDoor.duck.state).toBe("DRAGGED");
+
+    // Paused cancel is a pure no-op (deferred until resume by session hook)
+    const pausedOverDoor: WorkingWithDuckState = {
+      ...overBackDoor,
+      status: "paused",
+    };
+    expect(cancelDraggingDuck(pausedOverDoor)).toBe(pausedOverDoor);
+
+    // Running cancel returns Duck to IDLE_ROAM without scoring or clearing bladder
+    const cancelledDoor = cancelDraggingDuck(overBackDoor);
+    expect(cancelledDoor.duck.state).toBe("IDLE_ROAM");
+    expect(cancelledDoor.totalScore).toBe(100);
+    expect(cancelledDoor.bladder).toBe(85);
+    expect(cancelledDoor.isMuddy).toBe(false);
+    expect(cancelledDoor.floatingAlerts).toHaveLength(
+      overBackDoor.floatingAlerts.length
+    );
+
+    // Contrast: releaseDuck commits the back-door potty drop
+    const releasedDoor = releaseDuck(overBackDoor);
+    expect(releasedDoor.totalScore).toBe(175);
+    expect(releasedDoor.bladder).toBe(0);
+
+    // Drag over Bathtub
+    const overTub = dragDuckTo(
+      startDraggingDuck(base),
+      BATHTUB_BOUNDS.x + BATHTUB_BOUNDS.width / 2,
+      BATHTUB_BOUNDS.y + BATHTUB_BOUNDS.height / 2
+    );
+    const cancelledTub = cancelDraggingDuck(overTub);
+    expect(cancelledTub.duck.state).toBe("IDLE_ROAM");
+    expect(cancelledTub.inBathtub).toBe(false);
+
+    // Contrast: releaseDuck enters the bathtub
+    const releasedTub = releaseDuck(overTub);
+    expect(releasedTub.inBathtub).toBe(true);
   });
 });

@@ -33,6 +33,7 @@ import {
   createInitialDuckGameState,
   stepDuckGame,
   releaseDuck,
+  cancelDraggingDuck,
   shouldSyncDuckHudState,
   SPRINTS,
   SoundCue,
@@ -373,8 +374,10 @@ export function useDuckSession(options: DuckSessionOptions) {
 
   // A pointer drag that ends while the sprint is paused cannot drop Duck
   // (releaseDuck is a no-op while paused, #1645), so the drop waits for the
-  // sprint to resume instead of leaving Duck held.
+  // sprint to resume instead of leaving Duck held. Cancelled drags defer
+  // non-committing cancellation separately so resume never scores (#3904).
   const pendingDragReleaseRef = useRef(false);
+  const pendingDragCancelRef = useRef(false);
 
   // Single gateway for every gameStateRef mutation: gameStateRef.current and
   // uiState are always written together from the same computed value, so the
@@ -528,6 +531,11 @@ export function useDuckSession(options: DuckSessionOptions) {
         applyTransition((state) => {
           if (state.status !== "paused") return state;
           const resumed: WorkingWithDuckState = { ...state, status: "running" };
+          if (pendingDragCancelRef.current) {
+            pendingDragCancelRef.current = false;
+            pendingDragReleaseRef.current = false;
+            return cancelDraggingDuck(resumed);
+          }
           if (pendingDragReleaseRef.current) {
             pendingDragReleaseRef.current = false;
             return releaseDuck(resumed);
@@ -556,6 +564,7 @@ export function useDuckSession(options: DuckSessionOptions) {
     activeInterruptionsRef.current.clear();
     wasRunningBeforeInterruptionRef.current = false;
     pendingDragReleaseRef.current = false;
+    pendingDragCancelRef.current = false;
     stepAccumulatorRef.current = 0;
     lastFrameTimeRef.current = null;
     setIsManualPauseActive(false);
@@ -617,6 +626,8 @@ export function useDuckSession(options: DuckSessionOptions) {
       wasRunningBeforeInterruptionRef.current = false;
       activeInterruptionsRef.current.clear();
       openManualsCountRef.current = 0;
+      pendingDragReleaseRef.current = false;
+      pendingDragCancelRef.current = false;
     }
   }, [uiState.status]);
 
@@ -751,6 +762,7 @@ export function useDuckSession(options: DuckSessionOptions) {
     loadedEndlessBest,
     loadedHighScore,
     openManualsCountRef,
+    pendingDragCancelRef,
     pendingDragReleaseRef,
     rawSprintBests,
     removeInterruption,

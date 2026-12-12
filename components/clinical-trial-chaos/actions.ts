@@ -135,6 +135,7 @@ export const CLINICAL_CHAOS_ACTIONS = defineActions(
     pause: {
       kind: "press",
       keys: ["KeyP"],
+      match: "key",
       label: "Pause",
       preventDefault: true,
       onControls: true,

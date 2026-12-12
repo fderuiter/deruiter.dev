@@ -143,9 +143,20 @@ describe("Working With Duck: a paused sprint ignores player actions (#1645)", ()
 
   it("freezes the Bathtub while paused", () => {
     const paused = bathState();
+    expect(enterBathtub(paused)).toBe(paused);
     expect(scrubBathtub(paused, 400, 250)).toBe(paused);
     expect(rinseBathtub(paused)).toBe(paused);
     expect(exitBathtub(paused)).toBe(paused);
+
+    const pausedReadyToRinse = {
+      ...paused,
+      bathtubState: {
+        ...paused.bathtubState,
+        soapLather: 100,
+        status: "rinse" as const,
+      },
+    };
+    expect(rinseBathtub(pausedReadyToRinse)).toBe(pausedReadyToRinse);
   });
 
   it("still lets the wardrobe equip an unlocked accessory while paused", () => {

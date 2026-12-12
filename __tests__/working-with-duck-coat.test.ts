@@ -132,4 +132,20 @@ describe("Duck's bath (#1707)", () => {
     paint(state);
     expect(JSON.stringify(state)).toBe(snapshot);
   });
+
+  it("keeps mud visible and withholds clean glints if lather is incomplete (#3903)", () => {
+    const base = muddyBath();
+    const unlatheredRinsed: WorkingWithDuckState = {
+      ...base,
+      bathtubState: {
+        ...base.bathtubState,
+        soapLather: 0,
+        rinseLevel: 100,
+        status: "clean",
+      },
+    };
+    const fills = paint(unlatheredRinsed);
+    expect(fills.some((c) => MUD.includes(c))).toBe(true);
+    expect(fills).not.toContain("#fcd34d");
+  });
 });

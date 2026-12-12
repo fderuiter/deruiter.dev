@@ -19,6 +19,10 @@ import {
   scrubBathtub,
   rinseBathtub,
   exitBathtub,
+  BATHTUB_SCENE_GEOMETRY,
+  isPointOnBathtubCoat,
+  getBathtubPhase,
+  isBathtubComplete,
   mopIndoorPuddle,
   equipAccessory,
   enterDogPark,
@@ -566,12 +570,14 @@ describe("Working With Duck - Deterministic Game Engine", () => {
 
   it("should handle full Bathtub lifecycle (enter, scrub, rinse, step, exit)", () => {
     let state = createInitialDuckGameState(1, "campaign");
+    state.status = "running";
     state = enterBathtub(state);
     expect(state.inBathtub).toBe(true);
     expect(state.bathtubState.bubbles.length).toBeGreaterThan(0);
 
-    // Scrub bathtub
-    state = scrubBathtub(state, 200, 150);
+    // Scrub bathtub on Duck's coat
+    const { x, y } = BATHTUB_SCENE_GEOMETRY.duck;
+    state = scrubBathtub(state, x, y);
     expect(state.bathtubState.soapLather).toBeGreaterThan(0);
     expect(state.soundCueQueue).toContain("bath-soap");
 
@@ -584,6 +590,13 @@ describe("Working With Duck - Deterministic Game Engine", () => {
     state = stepDuckGame(state);
     expect(state.inBathtub).toBe(true);
 
+    // Complete lather before rinsing
+    for (let i = 0; i < 8; i++) {
+      state = scrubBathtub(state, x, y);
+    }
+    expect(state.bathtubState.soapLather).toBe(100);
+    expect(getBathtubPhase(state.bathtubState)).toBe("rinse");
+
     // Rinse bathtub
     state = rinseBathtub(state);
     expect(state.bathtubState.rinseLevel).toBeGreaterThan(0);
@@ -591,6 +604,60 @@ describe("Working With Duck - Deterministic Game Engine", () => {
     // Exit bathtub
     state = exitBathtub(state);
     expect(state.inBathtub).toBe(false);
+    expect(state.bathtubState.status).toBe("idle");
+  });
+
+  it("enforces coat-contact, lather-before-rinse, and early/repeated exit guards (#3903)", () => {
+    // Non-running state cannot enter bathtub
+    const idle = createInitialDuckGameState(1, "campaign");
+    expect(enterBathtub(idle)).toBe(idle);
+
+    // Coat geometry rejects off-coat and non-finite coordinates
+    const { duck } = BATHTUB_SCENE_GEOMETRY;
+    expect(isPointOnBathtubCoat(duck.x, duck.y)).toBe(true);
+    expect(isPointOnBathtubCoat(duck.x, duck.y - 30)).toBe(true); // head
+    expect(isPointOnBathtubCoat(0, 0)).toBe(false);
+    expect(isPointOnBathtubCoat(200, 150)).toBe(false);
+    expect(isPointOnBathtubCoat(Number.NaN, duck.y)).toBe(false);
+    expect(isPointOnBathtubCoat(duck.x, Number.POSITIVE_INFINITY)).toBe(false);
+
+    // Enter while running & muddy with an active calm buff
+    const running = {
+      ...createInitialDuckGameState(1, "campaign"),
+      status: "running" as const,
+      isMuddy: true,
+      calmBuffTimer: 450,
+    };
+    const inTub = enterBathtub(running);
+    expect(inTub.inBathtub).toBe(true);
+    expect(enterBathtub(inTub)).toBe(inTub);
+
+    // Off-coat and non-finite scrubs are no-ops
+    expect(scrubBathtub(inTub, 0, 0)).toBe(inTub);
+    expect(scrubBathtub(inTub, 200, 150)).toBe(inTub);
+    expect(scrubBathtub(inTub, Number.NaN, 240)).toBe(inTub);
+    expect(scrubBathtub(inTub, Number.POSITIVE_INFINITY, 240)).toBe(inTub);
+
+    // Rinsing at zero or partial lather is rejected
+    expect(rinseBathtub(inTub)).toBe(inTub);
+    const partial = scrubBathtub(inTub, duck.x, duck.y);
+    expect(getBathtubPhase(partial.bathtubState)).toBe("scrub");
+    expect(rinseBathtub(partial)).toBe(partial);
+    expect(isBathtubComplete(partial.bathtubState)).toBe(false);
+
+    // Early exit preserves isMuddy and existing calmBuffTimer, grants zero rewards
+    const leftEarly = exitBathtub(partial);
+    expect(leftEarly.inBathtub).toBe(false);
+    expect(leftEarly.isMuddy).toBe(true);
+    expect(leftEarly.calmBuffTimer).toBe(450);
+    expect(leftEarly.totalScore).toBe(running.totalScore);
+    expect(leftEarly.naughtyVsGood).toBe(running.naughtyVsGood);
+    expect(leftEarly.bathtubState.status).toBe("idle");
+
+    // Repeated exit or stale actions outside the tub are no-ops
+    expect(exitBathtub(leftEarly)).toBe(leftEarly);
+    expect(rinseBathtub(leftEarly)).toBe(leftEarly);
+    expect(scrubBathtub(leftEarly, duck.x, duck.y)).toBe(leftEarly);
   });
 
   it("should handle Dog Park hurdles, whistles, and steering", () => {

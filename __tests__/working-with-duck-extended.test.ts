@@ -53,7 +53,7 @@ describe("Working With Duck Extended: Engine State & Mini-Game Suite", () => {
     it("transitions into bathtub and manages soap lather progression", () => {
       let state = createInitialDuckGameState(1, "campaign");
       // The full wash reward is for a muddy duck (#1942).
-      state = { ...state, isMuddy: true };
+      state = { ...state, status: "running", isMuddy: true };
       state = enterBathtub(state);
       expect(state.inBathtub).toBe(true);
       expect(state.bathtubState.soapLather).toBe(0);
@@ -79,6 +79,8 @@ describe("Working With Duck Extended: Engine State & Mini-Game Suite", () => {
       state = rinseBathtub(state);
       expect(state.bathtubState.rinseLevel).toBe(100);
       expect(state.bathtubState.status).toBe("clean");
+      // Extra rinse after clean is a no-op
+      expect(rinseBathtub(state)).toBe(state);
 
       // Stepping updates bubbles
       state = stepBathtubGame(state);
@@ -89,6 +91,28 @@ describe("Working With Duck Extended: Engine State & Mini-Game Suite", () => {
       expect(state.inBathtub).toBe(false);
       expect(state.isMuddy).toBe(false);
       expect(state.calmBuffTimer).toBe(1200);
+      expect(state.bathtubState.status).toBe("idle");
+      // Repeated exit after leaving is a no-op
+      expect(exitBathtub(state)).toBe(state);
+    });
+
+    it("rejects off-coat scrubs, premature rinses, and rewards on early leave", () => {
+      const start = {
+        ...createInitialDuckGameState(1, "campaign"),
+        status: "running" as const,
+        isMuddy: true,
+        calmBuffTimer: 220,
+      };
+      const tub = enterBathtub(start);
+      expect(scrubBathtub(tub, 0, 0)).toBe(tub);
+      expect(rinseBathtub(tub)).toBe(tub);
+
+      const left = exitBathtub(tub);
+      expect(left.inBathtub).toBe(false);
+      expect(left.isMuddy).toBe(true);
+      expect(left.calmBuffTimer).toBe(220);
+      expect(left.totalScore).toBe(start.totalScore);
+      expect(left.naughtyVsGood).toBe(start.naughtyVsGood);
     });
   });
 

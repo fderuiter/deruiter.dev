@@ -99,6 +99,8 @@ import {
   WATER_BOWL_BOUNDS,
   FOOD_BOWL_BOUNDS,
   BATHTUB_BOUNDS,
+  BATHTUB_SCENE_GEOMETRY,
+  getBathtubPhase,
   DUCK_FACTS,
   SPRINTS,
   STANDUP_BONUS,
@@ -3231,7 +3233,10 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                 ) : uiState.inBathtub ? (
                   <div className="grid grid-cols-2 gap-2">
                     <button
-                      disabled={isPlayFrozen}
+                      disabled={
+                        isPlayFrozen ||
+                        getBathtubPhase(uiState.bathtubState) !== "rinse"
+                      }
                       aria-describedby={pausedReasonId}
                       onClick={() => {
                         applyTransition((state) => rinseBathtub(state));
@@ -3511,7 +3516,10 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                 ) : uiState.inBathtub ? (
                   <div className="flex items-center gap-2">
                     <button
-                      disabled={isPlayFrozen}
+                      disabled={
+                        isPlayFrozen ||
+                        getBathtubPhase(uiState.bathtubState) !== "rinse"
+                      }
                       aria-describedby={pausedReasonId}
                       onClick={() => {
                         applyTransition((state) => rinseBathtub(state));
@@ -3718,7 +3726,10 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
             {uiState.inBathtub ? (
               <>
                 <button
-                  disabled={isPlayFrozen}
+                  disabled={
+                    isPlayFrozen ||
+                    getBathtubPhase(uiState.bathtubState) !== "rinse"
+                  }
                   aria-describedby={pausedReasonId}
                   onClick={() =>
                     applyTransition((state) => rinseBathtub(state))
@@ -4320,7 +4331,11 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                   disabled={isPlayFrozen}
                   onClick={() => {
                     applyTransition((state) =>
-                      scrubBathtub(state, Date.now(), 1)
+                      scrubBathtub(
+                        state,
+                        BATHTUB_SCENE_GEOMETRY.duck.x,
+                        BATHTUB_SCENE_GEOMETRY.duck.y
+                      )
                     );
                     announce("Scrubbed duck with soapy bubbles.", "polite");
                   }}
@@ -4329,7 +4344,10 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                 </button>
                 <button
                   type="button"
-                  disabled={isPlayFrozen}
+                  disabled={
+                    isPlayFrozen ||
+                    getBathtubPhase(uiState.bathtubState) !== "rinse"
+                  }
                   onClick={() => {
                     applyTransition((state) => rinseBathtub(state));
                     announce("Rinsed duck with warm water.", "polite");

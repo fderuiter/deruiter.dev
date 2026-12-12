@@ -91,6 +91,7 @@ describe("useDuckSession scene", () => {
   it("moves from the office to the bath", () => {
     const { result } = renderSession();
     expect(result.current.touchScene).toBe("office");
+    act(() => result.current.startSprint());
     act(() => {
       result.current.applyTransition(enterBathtub);
     });

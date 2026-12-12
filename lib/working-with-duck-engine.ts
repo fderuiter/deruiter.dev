@@ -738,8 +738,10 @@ export interface OfficeStations {
   isFoodEating: boolean;
 }
 
+export type BathtubPhase = "soap" | "scrub" | "rinse" | "clean";
+
 export interface BathtubState {
-  status: "idle" | "soap" | "scrub" | "rinse" | "clean";
+  status: "idle" | BathtubPhase;
   soapLather: number; // 0 to 100%
   rinseLevel: number; // 0 to 100%
   scrubCount: number;
@@ -750,6 +752,67 @@ export interface BathtubState {
     size: number;
     alpha: number;
   }>;
+}
+
+/**
+ * Shared bathtub scene geometry used by both the engine coat-contact validator
+ * and the bathtub canvas renderer so hit-testing and visuals never drift.
+ */
+export const BATHTUB_SCENE_GEOMETRY = {
+  tub: { x: 200, y: 120, w: 400, h: 260, r: 40 },
+  water: { x: 220, y: 140, w: 360, h: 220, r: 30 },
+  duck: { x: 400, y: 240, scale: 1.45 },
+  coat: {
+    body: { x: 0, y: 22, rx: 40, ry: 34 },
+    head: { x: 0, y: -22, rx: 22, ry: 20 },
+  },
+} as const;
+
+/**
+ * Returns whether a canvas coordinate lies on Duck's wet body or head coat
+ * ellipses in the bathtub scene. Rejects non-finite coordinates.
+ */
+export function isPointOnBathtubCoat(x: number, y: number): boolean {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+  const { duck, coat } = BATHTUB_SCENE_GEOMETRY;
+  const localX = (x - duck.x) / duck.scale;
+  const localY = (y - duck.y) / duck.scale;
+  const inEllipse = (ellipse: {
+    readonly x: number;
+    readonly y: number;
+    readonly rx: number;
+    readonly ry: number;
+  }) => {
+    const nx = (localX - ellipse.x) / ellipse.rx;
+    const ny = (localY - ellipse.y) / ellipse.ry;
+    return nx * nx + ny * ny <= 1;
+  };
+  return inEllipse(coat.body) || inEllipse(coat.head);
+}
+
+/**
+ * Returns whether the bathtub wash has completed both full soap lather and
+ * full rinse.
+ */
+export function isBathtubComplete(bathtubState: BathtubState): boolean {
+  return bathtubState.soapLather >= 100 && bathtubState.rinseLevel >= 100;
+}
+
+/**
+ * Derives the canonical bathtub phase shared by engine guards, canvas art,
+ * and UI controls.
+ */
+export function getBathtubPhase(bathtubState: BathtubState): BathtubPhase {
+  if (isBathtubComplete(bathtubState)) {
+    return "clean";
+  }
+  if (bathtubState.soapLather >= 100) {
+    return "rinse";
+  }
+  if (bathtubState.soapLather > 0 || bathtubState.scrubCount > 0) {
+    return "scrub";
+  }
+  return "soap";
 }
 
 export interface WorkingWithDuckState {
@@ -2806,7 +2869,7 @@ export function interactStation(
 export function enterBathtub(
   state: WorkingWithDuckState
 ): WorkingWithDuckState {
-  if (isSprintPaused(state)) return state;
+  if (state.status !== "running" || state.inBathtub) return state;
   return {
     ...state,
     inBathtub: true,
@@ -2830,8 +2893,14 @@ export function scrubBathtub(
   x: number,
   y: number
 ): WorkingWithDuckState {
-  if (isSprintPaused(state)) return state;
-  if (!state.inBathtub || state.bathtubState.soapLather >= 100) return state;
+  if (
+    state.status !== "running" ||
+    !state.inBathtub ||
+    state.bathtubState.soapLather >= 100 ||
+    !isPointOnBathtubCoat(x, y)
+  ) {
+    return state;
+  }
 
   const bath = { ...state.bathtubState };
   const nextScrubCount = bath.scrubCount + 1;
@@ -2869,12 +2938,18 @@ export function scrubBathtub(
 export function rinseBathtub(
   state: WorkingWithDuckState
 ): WorkingWithDuckState {
-  if (isSprintPaused(state)) return state;
-  if (!state.inBathtub) return state;
+  if (
+    state.status !== "running" ||
+    !state.inBathtub ||
+    state.bathtubState.soapLather < 100 ||
+    state.bathtubState.rinseLevel >= 100
+  ) {
+    return state;
+  }
 
   const bath = { ...state.bathtubState };
   const nextRinse = Math.min(100, bath.rinseLevel + 25);
-  const isClean = nextRinse >= 100;
+  const isClean = bath.soapLather >= 100 && nextRinse >= 100;
   const soundCues: Array<SoundCue> = ["bath-rinse"];
 
   if (isClean) {
@@ -2935,33 +3010,61 @@ export function stepBathtubGame(
 }
 
 export function exitBathtub(state: WorkingWithDuckState): WorkingWithDuckState {
-  if (isSprintPaused(state)) return state;
-  const isClean =
-    state.bathtubState.status === "clean" ||
-    state.bathtubState.rinseLevel >= 100;
+  if (state.status !== "running" || !state.inBathtub) return state;
+
+  const resetBathtubState: BathtubState = {
+    status: "idle",
+    soapLather: 0,
+    rinseLevel: 0,
+    scrubCount: 0,
+    bubbles: [],
+  };
+
+  if (!isBathtubComplete(state.bathtubState)) {
+    return {
+      ...state,
+      inBathtub: false,
+      bathtubState: resetBathtubState,
+      floatingAlerts: [
+        ...state.floatingAlerts,
+        {
+          id: state.nextAlertId,
+          x: BATHTUB_BOUNDS.x,
+          y: BATHTUB_BOUNDS.y - 15,
+          text: state.isMuddy
+            ? "🐾 Left bath early — still muddy!"
+            : "🐾 Left bath early",
+          color: "#94a3b8",
+          alpha: 1,
+          vy: -1.2,
+        },
+      ],
+      nextAlertId: state.nextAlertId + 1,
+    };
+  }
+
   // The full reward is for washing off park mud. A bath for a duck that was
   // already clean is a nice moment, not a free +35 Good Boy (#1942).
   const wasMuddy = state.isMuddy;
-  const reward = !wasMuddy
+  const reward = wasMuddy
     ? {
+        score: 120,
+        goodBoy: 35,
+        calm: 1200,
+        text: "✨ Fresh & Clean Puppy! (+120 pts & Calm Buff)",
+      }
+    : {
         score: 20,
         goodBoy: 5,
         calm: 300,
         text: "🛁 Already clean, but he enjoyed it (+20 pts)",
-      }
-    : isClean
-      ? {
-          score: 120,
-          goodBoy: 35,
-          calm: 1200,
-          text: "✨ Fresh & Clean Puppy! (+120 pts & Calm Buff)",
-        }
-      : { score: 30, goodBoy: 10, calm: 300, text: "🐾 Bathtime Finished" };
+      };
 
   return {
     ...state,
     inBathtub: false,
     isMuddy: false,
+    bathtubState: resetBathtubState,
     totalScore: state.totalScore + reward.score,
     naughtyVsGood: Math.min(100, state.naughtyVsGood + reward.goodBoy),
     calmBuffTimer: reward.calm,
@@ -2977,6 +3080,7 @@ export function exitBathtub(state: WorkingWithDuckState): WorkingWithDuckState {
         vy: -1.2,
       },
     ],
+    nextAlertId: state.nextAlertId + 1,
     soundCueQueue: [...state.soundCueQueue, "ding"],
   };
 }

@@ -79,7 +79,7 @@ describe("Arcade Engines & Game Simulation Integration Suite", () => {
       state = enterBathtub(state);
       expect(state.inBathtub).toBe(true);
 
-      state = scrubBathtub(state, 150, 150);
+      state = scrubBathtub(state, 400, 240);
       expect(state.bathtubState.soapLather).toBeGreaterThan(0);
 
       state = rinseBathtub(state);

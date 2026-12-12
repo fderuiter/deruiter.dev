@@ -1131,6 +1131,18 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
           ) {
             const sheetOpen = findOpenGameDialog(event.currentTarget) !== null;
             if (event.key === "Escape") {
+              // A game with a docked panel or inline result card
+              // (`data-escape-docks="true"` on its keyboard boundary, #2045 /
+              // #2076) takes the first Escape before the cabinet pauses.
+              const keyboardBoundary = getKeyboardBoundary(event.currentTarget);
+              if (
+                !overlayOpen &&
+                keyboardBoundary?.getAttribute("data-escape-docks") ===
+                  "true" &&
+                keyboardBoundary.contains(target)
+              ) {
+                return;
+              }
               const action = resolveEscape({
                 sheetOpen,
                 overlayOpen,

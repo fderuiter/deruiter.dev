@@ -387,6 +387,66 @@ describe("cabinet pause service (#2357)", () => {
       expect(screen.queryByRole("dialog", { name: "Paused" })).toBeNull();
     });
 
+    it("a docked card (data-escape-docks) gets Escape first before pausing", async () => {
+      function DockedCardView() {
+        const [cardOpen, setCardOpen] = useState(true);
+        return (
+          <div
+            data-keyboard-boundary="true"
+            data-escape-docks={cardOpen ? "true" : undefined}
+          >
+            <button
+              type="button"
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && cardOpen) {
+                  e.preventDefault();
+                  setCardOpen(false);
+                }
+              }}
+            >
+              Docked action
+            </button>
+            {cardOpen ? (
+              <div role="region" data-testid="docked-card">
+                Result card
+              </div>
+            ) : null}
+          </div>
+        );
+      }
+      const dockedViews = defineGameViews({
+        desktop: () => Promise.resolve({ default: DockedCardView }),
+        tablet: "desktop",
+        phone: "desktop",
+      });
+      render(
+        <PlayCabinet
+          gameId="docked-fixture"
+          title="Docked Fixture"
+          icon={<span>D</span>}
+          instructions="Dismiss the card."
+          controls={[{ key: "Escape", action: "Dismiss" }]}
+          importComponent={() => Promise.resolve({})}
+          views={dockedViews}
+        />
+      );
+      await launch();
+      const actionButton = await screen.findByRole("button", {
+        name: "Docked action",
+      });
+      expect(screen.getByTestId("docked-card")).toBeTruthy();
+
+      actionButton.focus();
+      pressKey("Escape");
+      expect(screen.queryByTestId("docked-card")).toBeNull();
+      expect(screen.queryByRole("dialog", { name: "Paused" })).toBeNull();
+      expect(cabinetRoot().getAttribute("data-paused")).toBe("false");
+
+      // A second Escape now reaches the cabinet and opens the pause overlay.
+      pressKey("Escape");
+      expect(screen.getByRole("dialog", { name: "Paused" })).toBeTruthy();
+    });
+
     it("Exit on the overlay leaves the cabinet", async () => {
       renderCabinet();
       await launch();

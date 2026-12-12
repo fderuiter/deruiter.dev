@@ -243,4 +243,53 @@ describe("CLINICAL_CHAOS_ACTIONS (#3447)", () => {
       expect(result.current.activeSubject?.id).toBe(firstId);
     }
   });
+
+  it("matches P (pause) by typed letter on non-QWERTY layouts while keeping Q W E R positional and ignoring Shift+digit", () => {
+    const received: ClinicalChaosActionName[] = [];
+    const board = document.createElement("div");
+    board.tabIndex = 0;
+    document.body.appendChild(board);
+
+    const controller = new ActionInputController(
+      CLINICAL_CHAOS_ACTIONS,
+      (action) => received.push(action.action),
+      {
+        accepts: (event) =>
+          event.target instanceof Node && board.contains(event.target),
+      }
+    );
+
+    // Dvorak key labeled P sends physical KeyR: must pause, not spend Fast-Sign.
+    dispatchKey(controller, board, { code: "KeyR", key: "p" });
+    // Dvorak key labeled L sends physical KeyP: must not pause.
+    dispatchKey(controller, board, { code: "KeyP", key: "l" });
+    // AZERTY row Q W E R stays positional (physical KeyQ sends "a", KeyW sends "z").
+    dispatchKey(controller, board, { code: "KeyQ", key: "a" });
+    dispatchKey(controller, board, { code: "KeyW", key: "z" });
+    // QWERTY Shift+1 ("!") must not route to station 1 or pick a fix answer.
+    dispatchKey(controller, board, {
+      code: "Digit1",
+      key: "!",
+      shiftKey: true,
+    });
+    // AZERTY unshifted "&" and shifted "1" on Digit1 both route to station 1.
+    dispatchKey(controller, board, {
+      code: "Digit1",
+      key: "&",
+      shiftKey: false,
+    });
+    dispatchKey(controller, board, {
+      code: "Digit1",
+      key: "1",
+      shiftKey: true,
+    });
+
+    expect(received).toEqual([
+      "pause",
+      "lifeline-coffee",
+      "lifeline-clean",
+      "route-1",
+      "route-1",
+    ]);
+  });
 });

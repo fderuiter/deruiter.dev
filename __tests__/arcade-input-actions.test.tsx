@@ -176,6 +176,85 @@ describe("useActionInput keyboard phases", () => {
     expect(seen()).toEqual(["jump:down:keyboard"]);
   });
 
+  it("matches by typed letter when an action sets match: 'key' and prioritizes it over positional bindings", () => {
+    const map = defineActions({
+      lifeline: { kind: "press", keys: ["KeyR"], label: "Lifeline" },
+      pause: {
+        kind: "press",
+        keys: ["KeyP"],
+        match: "key",
+        label: "Pause",
+      },
+      holdMute: {
+        kind: "hold",
+        keys: ["KeyM"],
+        match: "key",
+        label: "Mute",
+      },
+    });
+    const inputs: string[] = [];
+    renderHook(() =>
+      useActionInput(map, (i) => inputs.push(`${i.action}:${i.phase}`))
+    );
+
+    // Dvorak key labeled P sits at physical KeyR: must pause, not trigger lifeline.
+    key("keydown", { code: "KeyR", key: "p" });
+    // Dvorak key labeled L sits at physical KeyP: must not pause.
+    key("keydown", { code: "KeyP", key: "l" });
+    // Synthetic event with no key falls back to physical code.
+    key("keydown", { code: "KeyP", key: "" });
+    // Hold action with match: "key" releases cleanly on keyup by physical code.
+    key("keydown", { code: "KeyQ", key: "m" });
+    key("keyup", { code: "KeyQ", key: "M" });
+
+    expect(inputs).toEqual([
+      "pause:down",
+      "pause:down",
+      "holdMute:down",
+      "holdMute:up",
+    ]);
+  });
+
+  it("ignores shifted non-digit symbols on Digit/Numpad keys while preserving AZERTY digits", () => {
+    const map = defineActions({
+      slot1: {
+        kind: "press",
+        keys: ["Digit1", "Numpad1"],
+        label: "Slot 1",
+      },
+    });
+    const received: string[] = [];
+    const controller = new ActionInputController(map, (i) =>
+      received.push(i.action)
+    );
+
+    const send = (init: KeyboardEventInit) =>
+      controller.handleKeyDown(new KeyboardEvent("keydown", init));
+
+    // QWERTY Shift+1 ("!") and Shift+Numpad1 ("End") are ignored.
+    send({ code: "Digit1", key: "!", shiftKey: true });
+    send({ code: "Numpad1", key: "End", shiftKey: true });
+    expect(received).toEqual([]);
+
+    // QWERTY unshifted "1", AZERTY unshifted "&", and AZERTY Shift+1 ("1") all act.
+    send({ code: "Digit1", key: "1", shiftKey: false });
+    send({ code: "Digit1", key: "&", shiftKey: false });
+    send({ code: "Digit1", key: "1", shiftKey: true });
+    expect(received).toEqual(["slot1", "slot1", "slot1"]);
+
+    // modifiers: "any" still accepts shifted symbols when requested.
+    const looseReceived: string[] = [];
+    const loose = new ActionInputController(
+      map,
+      (i) => looseReceived.push(i.action),
+      { modifiers: "any" }
+    );
+    loose.handleKeyDown(
+      new KeyboardEvent("keydown", { code: "Digit1", key: "!", shiftKey: true })
+    );
+    expect(looseReceived).toEqual(["slot1"]);
+  });
+
   it("holds until the last bound key is released", () => {
     const { seen } = bind();
     key("keydown", { code: "KeyJ", key: "j" });

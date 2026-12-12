@@ -114,6 +114,42 @@ const STICK_DEADZONE = 0.2;
 
 const DPAD = { up: 12, down: 13, left: 14, right: 15 } as const;
 
+const LETTER_CODE_RE = /^Key([A-Z])$/;
+const DIGIT_CODE_RE = /^(?:Digit|Numpad)(\d)$/;
+
+function letterForCode(code: string): string | null {
+  const match = LETTER_CODE_RE.exec(code);
+  return match ? match[1].toLowerCase() : null;
+}
+
+function letterForKeyEvent(
+  event: Pick<KeyboardEvent, "code" | "key">
+): string | null {
+  if (event.key) {
+    return /^[a-z]$/i.test(event.key) ? event.key.toLowerCase() : null;
+  }
+  return event.code ? letterForCode(event.code) : null;
+}
+
+function matchesActionKey(
+  definition: ActionDefinition,
+  event: Pick<KeyboardEvent, "code" | "key">,
+  code: string
+): boolean {
+  const codes = actionKeyCodes(definition);
+  if (definition.match !== "key") {
+    return codes.includes(code);
+  }
+  const letter = letterForKeyEvent(event);
+  return codes.some((boundCode) => {
+    const boundLetter = letterForCode(boundCode);
+    if (boundLetter !== null) {
+      return letter === boundLetter;
+    }
+    return boundCode === code;
+  });
+}
+
 const noop = () => {};
 
 function round(value: number): number {
@@ -150,17 +186,30 @@ export class ActionInputController<A extends string = string> {
     private readonly options: ActionInputControllerOptions = {}
   ) {}
 
-  /** The live actions bound to a key in the current context, in definition order. */
-  private actionsForCode(code: string): A[] {
+  /**
+   * The live actions matching a keyboard event in the current context.
+   * Actions with `match: "key"` are checked before positional (`match: "code"`)
+   * actions so named letter shortcuts win over positional rows on layouts like
+   * Dvorak.
+   */
+  private actionsForEvent(event: KeyboardEvent, code: string): A[] {
     const context = this.options.getContext?.();
-    return this.map.names.filter((name) => {
+    const byKey: A[] = [];
+    const byCode: A[] = [];
+    for (const name of this.map.names) {
       const definition = this.map.actions[name];
-      if (definition.kind === "pointer") return false;
+      if (definition.kind === "pointer") continue;
       if (definition.context !== undefined && definition.context !== context) {
-        return false;
+        continue;
       }
-      return actionKeyCodes(definition).includes(code);
-    });
+      if (!matchesActionKey(definition, event, code)) continue;
+      if (definition.match === "key") {
+        byKey.push(name);
+      } else {
+        byCode.push(name);
+      }
+    }
+    return [...byKey, ...byCode];
   }
 
   private live(definition: ActionDefinition): boolean {
@@ -182,13 +231,21 @@ export class ActionInputController<A extends string = string> {
     const code = codeForKeyEvent(event);
     if (!code) return;
     if (isTextEntryTarget(event.target)) return;
-    if (
-      (this.options.modifiers ?? "none") === "none" &&
-      (event.ctrlKey || event.metaKey || event.altKey)
-    ) {
-      return;
+    if ((this.options.modifiers ?? "none") === "none") {
+      if (event.ctrlKey || event.metaKey || event.altKey) {
+        return;
+      }
+      // Shifted number keys produce symbols like `!` on QWERTY; leave them
+      // alone unless the shifted key actually produces a digit (e.g. AZERTY).
+      if (
+        event.shiftKey &&
+        DIGIT_CODE_RE.test(code) &&
+        !/^\d$/.test(event.key ?? "")
+      ) {
+        return;
+      }
     }
-    const name = this.actionsForCode(code)[0];
+    const name = this.actionsForEvent(event, code)[0];
     if (name === undefined) return;
     const definition = this.map.actions[name];
     if (

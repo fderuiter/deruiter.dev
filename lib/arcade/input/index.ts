@@ -19,6 +19,7 @@ export {
   type ActionHandler,
   type ActionHintText,
   type ActionInput,
+  type ActionKeyMatch,
   type ActionKind,
   type ActionMap,
   type ActionName,

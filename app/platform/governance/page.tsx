@@ -18,6 +18,7 @@ export const metadata: Metadata = buildRouteMetadata(
 
 const SECTIONS = [
   { id: "catalog", name: "Data catalog" },
+  { id: "lineage", name: "Lineage" },
   { id: "quality", name: "Data quality" },
   { id: "glossary", name: "Business glossary" },
   { id: "stewardship", name: "Stewardship" },

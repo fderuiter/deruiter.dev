@@ -118,8 +118,15 @@ function shownIds(container: HTMLElement): string[] {
 const catalogSearch = () =>
   screen.getByRole("searchbox", { name: "Search the catalog" });
 
+class MockResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+
 // jsdom cannot compute pseudo-element styles; answer with the element's own.
 beforeEach(() => {
+  vi.stubGlobal("ResizeObserver", MockResizeObserver);
   const computed = window.getComputedStyle.bind(window);
   vi.spyOn(window, "getComputedStyle").mockImplementation((element) =>
     computed(element)
@@ -130,11 +137,12 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
 describe("the governance page", () => {
-  it("shows the five sections, the catalog and a passing stewardship check", async () => {
+  it("shows the six sections, the catalog and a passing stewardship check", async () => {
     const { container } = render(<PlatformGovernancePage />);
     expect(
       screen.getByRole("heading", {
@@ -147,6 +155,7 @@ describe("the governance page", () => {
       .map((h) => h.textContent);
     expect(headings).toEqual([
       "Data catalog",
+      "Lineage",
       "Data quality",
       "Business glossary",
       "Stewardship",
@@ -159,6 +168,7 @@ describe("the governance page", () => {
         .map((a) => a.getAttribute("href"))
     ).toEqual([
       "#catalog",
+      "#lineage",
       "#quality",
       "#glossary",
       "#stewardship",

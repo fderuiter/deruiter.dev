@@ -11,6 +11,7 @@ import type {
   DqIssue,
   DqTrendPoint,
   GovernanceFinding,
+  PlatformLineage,
 } from "@/lib/clinical-platform";
 import type { PlatformStudyInput } from "../study-context";
 import type { DqScenarioEffect } from "./DataQuality";
@@ -18,6 +19,7 @@ import type { DqScenarioEffect } from "./DataQuality";
 /** Serialisable governance payload rendered by the /platform/governance page. */
 export interface GovernanceContentPayload {
   readonly catalog: readonly DataCatalogEntry[];
+  readonly lineage: PlatformLineage;
   readonly quality: DqAssessment;
   readonly trend: readonly DqTrendPoint[];
   readonly issues: readonly DqIssue[];

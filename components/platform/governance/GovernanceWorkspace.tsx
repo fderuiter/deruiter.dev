@@ -6,6 +6,7 @@ import {
   DATA_QUALITY_RULES,
   GOVERNANCE_POLICIES,
 } from "@/lib/clinical-platform";
+import { LineageView } from "../LineageView";
 import { PlatformStudyBar, usePlatformActiveStudy } from "../PlatformStudyBar";
 import { BusinessGlossary } from "./BusinessGlossary";
 import { DataCatalog } from "./DataCatalog";
@@ -124,6 +125,24 @@ export function GovernanceWorkspace({
               entries={content.catalog}
               reportTitles={content.reportTitles}
             />
+          </div>
+        </section>
+
+        <section aria-labelledby="lineage" className="min-w-0">
+          <h2
+            id="lineage"
+            className="scroll-mt-24 text-2xl font-semibold tracking-[-0.02em]"
+          >
+            Lineage
+          </h2>
+          <p className="mt-2 max-w-3xl text-sm text-slate-300">
+            Column-level provenance tracing collected clinical variables through
+            SDTM, medallion layers, semantic metrics, and regulatory reports.
+            Search across columns, move with arrow keys, and press Enter to
+            inspect downstream impact and accountable owners.
+          </p>
+          <div className="mt-6">
+            <LineageView graph={content.lineage} />
           </div>
         </section>
 

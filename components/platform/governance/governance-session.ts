@@ -81,6 +81,7 @@ export function buildGovernanceContent(
   const contracts = dataContracts(run);
   const reports = [...REPORT_PACK, ...operationsReportSpecs(warehouse)];
   const quality = assessDataQuality(warehouse, run);
+  const lineage = platformLineage(run, reports);
   const catalog = dataCatalog({
     products,
     contracts,
@@ -90,11 +91,12 @@ export function buildGovernanceContent(
       { loadedAt: warehouse.asOf }
     ),
     quality,
-    lineage: platformLineage(run, reports),
+    lineage,
     reports,
   });
   return {
     catalog,
+    lineage,
     quality,
     trend: dataQualityTrend(warehouse, run, DQ_ISSUE_LOG),
     issues: dqIssues(DQ_ISSUE_LOG),

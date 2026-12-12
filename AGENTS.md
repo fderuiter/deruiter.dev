@@ -218,11 +218,3 @@ Public issues, PRs, comments and commit messages describe the work and verificat
 ### Skill folders
 
 Canonical skills sit in `.agents/skills/`; 18 active workflows and their transitive dependencies (`code-review`, `codebase-design`, `diagnosing-bugs`, `domain-modeling`, `grill-with-docs`, `grilling`, `humanizer`, `improve-codebase-architecture`, `prototype`, `research`, `resolving-merge-conflicts`, `run-portfolio`, `setup-matt-pocock-skills`, `steward`, `tdd`, `to-tickets`, `triage`, `wayfinder`) are bridged into `.claude/skills/` with symlinks. See `docs/agents/skill-folders.md`.
-
-<!-- BEGIN:nextjs-agent-upgrade -->
-
-## Next.js upgrade reminders
-
-Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
-
-<!-- END:nextjs-agent-upgrade -->

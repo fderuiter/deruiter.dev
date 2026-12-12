@@ -23,7 +23,16 @@ import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { useAnnouncer } from "@/hooks/useAnnouncer";
 import { useResponsiveCanvas } from "@/hooks/useResponsiveCanvas";
 import { useCanvasResolution } from "@/hooks/useCanvasResolution";
-import { applyCanvasScale } from "@/lib/arcade";
+import {
+  applyCanvasScale,
+  useActionInput,
+  type ActionInput,
+} from "@/lib/arcade";
+import {
+  LASER_LOON_ACTIONS,
+  nextLaserType,
+  type LaserLoonActionName,
+} from "@/components/laser-loon/actions";
 import {
   drawActBackdrop,
   drawEnemySilhouette,
@@ -303,12 +312,21 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
   });
   const { isFullscreen, toggleFullscreen } = useFullscreen(containerRef);
 
-  const selectLaserType = (type: LaserType) => {
-    setLaserType(type);
-    tutorialSignal(TUTORIAL.optic);
-    const weaponName = WEAPONS[type]?.name || type;
-    announce(`Weapon selected: ${weaponName}`, "polite");
-  };
+  const laserTypeRef = useRef<LaserType>(laserType);
+  useEffect(() => {
+    laserTypeRef.current = laserType;
+  }, [laserType]);
+
+  const selectLaserType = useCallback(
+    (type: LaserType) => {
+      laserTypeRef.current = type;
+      setLaserType(type);
+      tutorialSignal(TUTORIAL.optic);
+      const weaponName = WEAPONS[type]?.name || type;
+      announce(`Weapon selected: ${weaponName}`, "polite");
+    },
+    [announce, tutorialSignal]
+  );
 
   // Mutable Game Physics & Animation Refs
   const targetsRef = useRef<Target[]>([]);
@@ -2020,18 +2038,6 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
     isDraggingLoonRef.current = false;
   };
 
-  // The dock's Fire key. With a finger on the arena the beam goes where that
-  // finger aims; with none it takes the same aim assist as Space.
-  const handleDockFirePress = () => {
-    if (gameState !== "playing" && mode !== "sandbox") return;
-    if (aimPointersRef.current.size === 0) keyboardAimRef.current = true;
-    isFiringRef.current = true;
-    fireWeapon();
-  };
-  const handleDockFireRelease = () => {
-    isFiringRef.current = false;
-  };
-
   const chooseMode = (next: LaserMode) => {
     setMode(next);
     if (next === "sandbox") setGameState("playing");
@@ -2059,163 +2065,156 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
     }
   }, [tutorial.active, mode, resetGame]);
 
-  // Keyboard Handlers
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    // The touch menu sheet is a dialog inside the playfield: its keys,
-    // Escape included, belong to its own focus trap, not to the game.
-    if (showMenu) return;
-    // The Flag Museum opened from M moves focus into itself a moment later.
-    // A press that lands before then still belongs to it: Escape or M closes
-    // the museum, and the cabinet must not take Escape as leaving the game.
-    if (showMuseum) {
-      if (e.key === "Escape" || e.key.toLowerCase() === "m") {
-        e.preventDefault();
-        e.stopPropagation();
-        setShowMuseum(false);
-      }
-      return;
-    }
-    // Space and Enter on a dialog's button (pause menu, result card) activate
-    // that button; the playfield's own shortcuts would otherwise swallow them.
-    if (
-      (e.key === " " || e.key === "Enter") &&
-      e.target instanceof HTMLElement &&
-      e.target !== e.currentTarget &&
-      e.target.closest('[role="dialog"]')
-    ) {
-      return;
-    }
-    const interceptKeys = [
-      "ArrowUp",
-      "ArrowDown",
-      "ArrowLeft",
-      "ArrowRight",
-      "PageUp",
-      "PageDown",
-      "w",
-      "a",
-      "s",
-      "d",
-      "W",
-      "A",
-      "S",
-      "D",
-      " ",
-      "1",
-      "2",
-      "3",
-      "4",
-      "u",
-      "U",
-      "m",
-      "M",
-      "p",
-      "P",
-      "Enter",
-      "Escape",
-    ];
-
-    if (interceptKeys.includes(e.key)) {
-      e.preventDefault();
-    }
-
-    if (e.key.toLowerCase() === "p") {
-      if (gameState === "playing" || isPaused) {
-        togglePause();
+  // Unified keyboard and touch action handler (#3445).
+  const handleAction = useCallback(
+    (input: ActionInput<LaserLoonActionName>) => {
+      if (input.action === "fire" && input.phase === "up") {
+        isFiringRef.current = false;
         return;
       }
-    }
+      if (input.phase !== "down") return;
 
-    if (isPaused) {
-      // Escape is left to the pause dialog's focus trap, which already
-      // resumes on it; toggling here too would re-pause at once.
-      if (e.key === " " || e.key === "Enter") {
-        togglePause();
+      if (input.action === "pause") {
+        if (gameState === "playing" || isPaused) {
+          togglePause();
+        }
+        return;
       }
-      return;
-    }
 
-    if (e.key === " " || e.key === "Enter") {
-      if (
-        gameState === "idle" ||
-        gameState === "gameover" ||
-        gameState === "campaign-victory"
-      ) {
-        startGame();
-      } else if (gameState === "act-failed") {
-        retryAct();
-      } else if (gameState === "act-intro") {
-        startAct(currentActNum);
-      } else if (gameState === "act-victory") {
-        advanceToNextAct();
-      } else {
-        keyboardAimRef.current = true;
-        isFiringRef.current = true;
-        fireWeapon();
+      if (isPaused) {
+        // Escape is left to the pause dialog's focus trap, which already
+        // resumes on it; toggling here too would re-pause at once.
+        if (input.action === "fire" && input.source === "keyboard") {
+          togglePause();
+        }
+        return;
       }
-    } else if (e.key.toLowerCase() === "u") {
-      fireUltimateTremolo();
-    } else if (e.key.toLowerCase() === "m") {
-      // The museum's trap mounts during this keypress and closes on M, so
-      // keep the event from reaching it.
-      e.stopPropagation();
-      setShowMuseum(true);
-    } else if (e.key === "ArrowUp" || e.key.toLowerCase() === "w") {
-      tutorialSignal(TUTORIAL.move);
-      const nextY = Math.max(LOON_MIN_Y, loonPosRef.current.targetY - 25);
-      loonPosRef.current.targetY = nextY;
-      announce(
-        `Loon moved up. Horizontal position: ${Math.round(loonPosRef.current.targetX)}, vertical position: ${Math.round(nextY)}`,
-        "polite"
-      );
-    } else if (e.key === "ArrowDown" || e.key.toLowerCase() === "s") {
-      tutorialSignal(TUTORIAL.move);
-      const nextY = Math.min(LOON_MAX_Y, loonPosRef.current.targetY + 25);
-      loonPosRef.current.targetY = nextY;
-      announce(
-        `Loon moved down. Horizontal position: ${Math.round(loonPosRef.current.targetX)}, vertical position: ${Math.round(nextY)}`,
-        "polite"
-      );
-    } else if (e.key === "ArrowLeft" || e.key.toLowerCase() === "a") {
-      tutorialSignal(TUTORIAL.move);
-      const nextX = Math.max(LOON_MIN_X, loonPosRef.current.targetX - 25);
-      loonPosRef.current.targetX = nextX;
-      announce(
-        `Loon moved left. Horizontal position: ${Math.round(nextX)}, vertical position: ${Math.round(loonPosRef.current.targetY)}`,
-        "polite"
-      );
-    } else if (e.key === "ArrowRight" || e.key.toLowerCase() === "d") {
-      tutorialSignal(TUTORIAL.move);
-      const nextX = Math.min(LOON_MAX_X, loonPosRef.current.targetX + 25);
-      loonPosRef.current.targetX = nextX;
-      announce(
-        `Loon moved right. Horizontal position: ${Math.round(nextX)}, vertical position: ${Math.round(loonPosRef.current.targetY)}`,
-        "polite"
-      );
-    } else if (e.key === "1") {
-      selectLaserType("ruby-laser");
-    } else if (e.key === "2") {
-      selectLaserType("cyan-pulse");
-    } else if (e.key === "3") {
-      selectLaserType("aurora-wave");
-    } else if (e.key === "4") {
-      selectLaserType("ice-cannon");
-    } else if (e.key === "Escape") {
-      // Escape pauses; ending the run is left to the Reset button. The
-      // pause dialog's trap mounts during this same keypress and listens on
-      // window, so keep the event from reaching it and resuming at once.
-      if (gameState === "playing") {
-        e.stopPropagation();
-        setIsPaused(true);
-      }
-    }
-  };
 
-  const handleKeyUp = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === " " || e.key === "Enter") {
-      isFiringRef.current = false;
-    }
-  };
+      switch (input.action) {
+        case "fire": {
+          // The dock's Fire key: with a finger on the arena the beam goes where
+          // that finger aims; with none it takes the same aim assist as Space.
+          if (input.source === "touch") {
+            if (gameState !== "playing" && mode !== "sandbox") return;
+            if (aimPointersRef.current.size === 0) {
+              keyboardAimRef.current = true;
+            }
+            isFiringRef.current = true;
+            fireWeapon();
+            return;
+          }
+          if (
+            gameState === "idle" ||
+            gameState === "gameover" ||
+            gameState === "campaign-victory"
+          ) {
+            startGame();
+          } else if (gameState === "act-failed") {
+            retryAct();
+          } else if (gameState === "act-intro") {
+            startAct(currentActNum);
+          } else if (gameState === "act-victory") {
+            advanceToNextAct();
+          } else {
+            keyboardAimRef.current = true;
+            isFiringRef.current = true;
+            fireWeapon();
+          }
+          return;
+        }
+        case "tremolo":
+          fireUltimateTremolo();
+          return;
+        case "museum":
+          setShowMuseum(true);
+          return;
+        case "move-up": {
+          tutorialSignal(TUTORIAL.move);
+          const nextY = Math.max(LOON_MIN_Y, loonPosRef.current.targetY - 25);
+          loonPosRef.current.targetY = nextY;
+          announce(
+            `Loon moved up. Horizontal position: ${Math.round(loonPosRef.current.targetX)}, vertical position: ${Math.round(nextY)}`,
+            "polite"
+          );
+          return;
+        }
+        case "move-down": {
+          tutorialSignal(TUTORIAL.move);
+          const nextY = Math.min(LOON_MAX_Y, loonPosRef.current.targetY + 25);
+          loonPosRef.current.targetY = nextY;
+          announce(
+            `Loon moved down. Horizontal position: ${Math.round(loonPosRef.current.targetX)}, vertical position: ${Math.round(nextY)}`,
+            "polite"
+          );
+          return;
+        }
+        case "move-left": {
+          tutorialSignal(TUTORIAL.move);
+          const nextX = Math.max(LOON_MIN_X, loonPosRef.current.targetX - 25);
+          loonPosRef.current.targetX = nextX;
+          announce(
+            `Loon moved left. Horizontal position: ${Math.round(nextX)}, vertical position: ${Math.round(loonPosRef.current.targetY)}`,
+            "polite"
+          );
+          return;
+        }
+        case "move-right": {
+          tutorialSignal(TUTORIAL.move);
+          const nextX = Math.min(LOON_MAX_X, loonPosRef.current.targetX + 25);
+          loonPosRef.current.targetX = nextX;
+          announce(
+            `Loon moved right. Horizontal position: ${Math.round(nextX)}, vertical position: ${Math.round(loonPosRef.current.targetY)}`,
+            "polite"
+          );
+          return;
+        }
+        case "optic-1":
+          selectLaserType("ruby-laser");
+          return;
+        case "optic-2":
+          selectLaserType("cyan-pulse");
+          return;
+        case "optic-3":
+          selectLaserType("aurora-wave");
+          return;
+        case "optic-4":
+          selectLaserType("ice-cannon");
+          return;
+        case "optic-cycle":
+          selectLaserType(nextLaserType(laserTypeRef.current));
+          return;
+        case "escape-pause":
+          if (gameState === "playing") {
+            setIsPaused(true);
+          }
+          return;
+      }
+    },
+    [
+      advanceToNextAct,
+      announce,
+      currentActNum,
+      fireUltimateTremolo,
+      fireWeapon,
+      gameState,
+      isPaused,
+      mode,
+      retryAct,
+      selectLaserType,
+      startAct,
+      startGame,
+      togglePause,
+      tutorialSignal,
+    ]
+  );
+
+  // Disabled while the touch menu sheet or Flag Museum is open so their own
+  // focus traps handle Escape cleanly without double-toggling pause or exiting
+  // the cabinet.
+  useActionInput(LASER_LOON_ACTIONS, handleAction, {
+    scopeRef: containerRef,
+    enabled: !showMenu && !showMuseum,
+  });
 
   return {
     isMounted,
@@ -2297,10 +2296,7 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
     handleTouchMove,
     handleTouchStart,
     handleTouchEnd,
-    handleDockFirePress,
-    handleDockFireRelease,
     chooseMode,
-    handleKeyDown,
-    handleKeyUp,
+    handleAction,
   };
 }

@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { StudyRepositoryClient } from "@/components/clinical/study-repository-client";
 import {
   DATA_QUALITY_RULES,
   GOVERNANCE_POLICIES,
+  type PlatformLineage,
 } from "@/lib/clinical-platform";
 import { LineageView } from "../LineageView";
 import { PlatformStudyBar, usePlatformActiveStudy } from "../PlatformStudyBar";
@@ -18,9 +19,10 @@ import type { GovernanceContentPayload } from "./protocol";
 
 /**
  * Interactive client wrapper for /platform/governance. Renders the build-time
- * DEMO-301 R1 snapshot immediately with zero worker overhead, and rebuilds
- * catalog, lineage, and data quality checks in a Web Worker whenever another
- * workspace study or revision is active.
+ * DEMO-301 R1 snapshot immediately with zero worker overhead, rebuilds catalog
+ * and data quality checks in a Web Worker whenever another workspace study or
+ * revision is active, and loads the full column lineage graph on demand when
+ * the user searches, filters, expands, or inspects a node.
  */
 export function GovernanceWorkspace({
   initialContent,
@@ -37,6 +39,15 @@ export function GovernanceWorkspace({
     content: GovernanceContentPayload;
   } | null>(null);
   const [dynamicError, setDynamicError] = useState<{
+    key: string;
+    message: string;
+  } | null>(null);
+  const [wantsFullLineage, setWantsFullLineage] = useState(false);
+  const [fullLineageResult, setFullLineageResult] = useState<{
+    key: string;
+    graph: PlatformLineage;
+  } | null>(null);
+  const [lineageError, setLineageError] = useState<{
     key: string;
     message: string;
   } | null>(null);
@@ -70,6 +81,37 @@ export function GovernanceWorkspace({
     };
   }, [client, isDefault, studyInput, studyKey]);
 
+  useEffect(() => {
+    if (!wantsFullLineage) {
+      return;
+    }
+    let live = true;
+    void client.lineage(isDefault ? null : studyInput).then(
+      (graph) => {
+        if (live) {
+          setFullLineageResult({ key: studyKey, graph });
+          setLineageError(null);
+        }
+      },
+      (failure: unknown) => {
+        if (live) {
+          setLineageError({
+            key: studyKey,
+            message:
+              failure instanceof Error ? failure.message : String(failure),
+          });
+        }
+      }
+    );
+    return () => {
+      live = false;
+    };
+  }, [client, isDefault, studyInput, studyKey, wantsFullLineage]);
+
+  const handleRequestFullLineage = useCallback(() => {
+    setWantsFullLineage(true);
+  }, []);
+
   const error =
     !isDefault && dynamicError?.key === studyKey ? dynamicError.message : null;
   const content =
@@ -81,6 +123,15 @@ export function GovernanceWorkspace({
     studyInput !== null &&
     dynamicResult?.key !== studyKey &&
     error === null;
+
+  const activeFullLineage =
+    fullLineageResult?.key === studyKey ? fullLineageResult.graph : null;
+  const activeLineageError =
+    lineageError?.key === studyKey ? lineageError.message : null;
+  const isLoadingFullLineage =
+    wantsFullLineage &&
+    activeFullLineage === null &&
+    activeLineageError === null;
 
   const catalogIdSet = useMemo(
     () => new Set(content.catalogIds),
@@ -142,7 +193,30 @@ export function GovernanceWorkspace({
             inspect downstream impact and accountable owners.
           </p>
           <div className="mt-6">
-            <LineageView graph={content.lineage} />
+            {activeLineageError !== null && (
+              <p
+                role="alert"
+                className="mb-4 border-l-2 border-red-500 pl-3 text-sm text-red-200"
+              >
+                Full column lineage could not be loaded: {activeLineageError}
+              </p>
+            )}
+            <LineageView
+              graph={activeFullLineage ?? content.lineagePreview.graph}
+              totalNodeCount={
+                activeFullLineage !== null
+                  ? activeFullLineage.nodes.length
+                  : content.lineagePreview.totalNodes
+              }
+              stageTotals={
+                activeFullLineage !== null
+                  ? undefined
+                  : content.lineagePreview.stageCounts
+              }
+              isCompactPreview={activeFullLineage === null}
+              isLoadingFullGraph={isLoadingFullLineage}
+              onRequestFullGraph={handleRequestFullLineage}
+            />
           </div>
         </section>
 

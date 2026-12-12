@@ -3,6 +3,7 @@
  */
 
 import {
+  act,
   cleanup,
   createEvent,
   fireEvent,
@@ -11,8 +12,13 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fromPartial } from "@total-typescript/shoehorn";
 import axe from "axe-core";
 import { LineageView } from "@/components/platform/LineageView";
+import {
+  buildGovernanceContent,
+  createGovernanceSession,
+} from "@/components/platform/governance/governance-session";
 import {
   DEFAULT_PORTFOLIO_SEED,
   REPORT_PACK,
@@ -143,10 +149,36 @@ const COMPACT_GRAPH: PlatformLineage = {
   ],
 };
 
+let resizeCallback: ResizeObserverCallback | null = null;
+
 class MockResizeObserver {
+  constructor(callback: ResizeObserverCallback) {
+    resizeCallback = callback;
+  }
   observe() {}
   unobserve() {}
   disconnect() {}
+}
+
+async function triggerResize(width: number) {
+  if (resizeCallback === null) {
+    return;
+  }
+  await act(async () => {
+    resizeCallback?.(
+      [
+        fromPartial<ResizeObserverEntry>({
+          contentRect: {
+            width,
+            height: 400,
+          },
+          target: document.body,
+        }),
+      ],
+      fromPartial<ResizeObserver>({})
+    );
+    await Promise.resolve();
+  });
 }
 
 function renderedGraphNodeIds(container: HTMLElement): string[] {
@@ -174,6 +206,7 @@ async function axeViolations(container: HTMLElement) {
 }
 
 beforeEach(() => {
+  resizeCallback = null;
   vi.stubGlobal("ResizeObserver", MockResizeObserver);
   const computed = window.getComputedStyle.bind(window);
   vi.spyOn(window, "getComputedStyle").mockImplementation((element) =>
@@ -418,6 +451,70 @@ describe("LineageView", () => {
       })
     ).toBeNull();
     expect(renderedGraphNodeIds(container)).toEqual(["sdtm.DM.USUBJID"]);
+  });
+
+  it("defaults to List view on narrow viewports and keeps 1:1 fluid SVG viewBox with WCAG 2.5.8 target sizes", async () => {
+    const { container } = render(<LineageView graph={fullGraph} />);
+
+    // Narrow 320px phone container (~288px inner width) defaults to List view.
+    await triggerResize(288);
+    expect(
+      screen
+        .getByRole("button", { name: "List view" })
+        .getAttribute("aria-pressed")
+    ).toBe("true");
+    expect(container.querySelector("table")).not.toBeNull();
+
+    // Switching explicitly to Graph view renders at 1:1 scale (viewBox width = 288, no rigid min width).
+    fireEvent.click(screen.getByRole("button", { name: "Graph view" }));
+    const svg = container.querySelector("svg");
+    expect(svg).not.toBeNull();
+    const viewBoxParts = (svg!.getAttribute("viewBox") ?? "")
+      .split(" ")
+      .map(Number);
+    expect(viewBoxParts[2]).toBe(288);
+
+    // Every rendered node rect maintains 48px height (>= 24px WCAG 2.2 SC 2.5.8) and full readable column width.
+    const nodeRects = [
+      ...container.querySelectorAll("svg [data-lineage-node-id] rect"),
+    ];
+    expect(nodeRects.length).toBeGreaterThan(0);
+    for (const rect of nodeRects) {
+      expect(Number(rect.getAttribute("height"))).toBeGreaterThanOrEqual(48);
+      expect(Number(rect.getAttribute("width"))).toBeGreaterThanOrEqual(200);
+    }
+  });
+
+  it("keeps buildGovernanceContent RSC payload lean with a compact lineage preview and loads full lineage on demand", async () => {
+    const payload = buildGovernanceContent();
+    const serializedBytes = JSON.stringify(payload).length;
+    expect(serializedBytes).toBeLessThan(200_000);
+    expect(payload.lineagePreview.graph.nodes.length).toBeLessThanOrEqual(54);
+    expect(payload.lineagePreview.totalNodes).toBe(fullGraph.nodes.length);
+
+    const session = createGovernanceSession();
+    const loadedLineage = await session.handle({ id: 1, type: "lineage" });
+    expect("nodes" in loadedLineage && loadedLineage.nodes.length).toBe(
+      fullGraph.nodes.length
+    );
+
+    const onRequestFullGraph = vi.fn();
+    render(
+      <LineageView
+        graph={payload.lineagePreview.graph}
+        totalNodeCount={payload.lineagePreview.totalNodes}
+        stageTotals={payload.lineagePreview.stageCounts}
+        isCompactPreview
+        onRequestFullGraph={onRequestFullGraph}
+      />
+    );
+    expect(screen.getByRole("status").textContent).toContain(
+      `Showing ${payload.lineagePreview.graph.nodes.length} of ${fullGraph.nodes.length} matching (${fullGraph.nodes.length} total)`
+    );
+    fireEvent.focus(
+      screen.getByRole("searchbox", { name: "Search column lineage" })
+    );
+    expect(onRequestFullGraph).toHaveBeenCalledTimes(1);
   });
 
   it("reports zero Critical, Serious, or Moderate WCAG 2.2 AA axe violations in graph and list views", async () => {

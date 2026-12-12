@@ -39,15 +39,18 @@ const STAGE_LABEL: Readonly<Record<LineageStage, string>> = {
 const HEADER_HEIGHT = 36;
 const COLUMN_PADDING_X = 12;
 const COLUMN_PADDING_Y = 16;
-const MIN_COLUMN_WIDTH = 168;
+const TARGET_COLUMN_WIDTH = 168;
 const NODE_HEIGHT = 48;
 const NODE_GAP_Y = 12;
+const BAND_GAP_Y = 16;
+const NARROW_BREAKPOINT = 640;
 const DEFAULT_CONTAINER_WIDTH = 960;
 const DISPLAY_CAP = 54;
 const PER_STAGE_CAP = 6;
 
 interface PositionedNode {
   readonly node: LineageNode;
+  readonly bandIndex: number;
   readonly colIndex: number;
   readonly rowIndex: number;
   readonly x: number;
@@ -58,8 +61,13 @@ interface PositionedNode {
 
 interface StageColumnLayout {
   readonly stage: LineageStage;
+  readonly bandIndex: number;
+  readonly colInBand: number;
   readonly x: number;
+  readonly y: number;
   readonly width: number;
+  readonly height: number;
+  readonly maxIdChars: number;
   readonly nodes: readonly PositionedNode[];
 }
 
@@ -91,6 +99,14 @@ function truncateText(text: string, maxChars: number): string {
 }
 
 function edgePath(from: PositionedNode, to: PositionedNode): string {
+  if (from.bandIndex !== to.bandIndex) {
+    const x1 = from.x + from.width / 2;
+    const y1 = from.y + from.height;
+    const x2 = to.x + to.width / 2;
+    const y2 = to.y;
+    const midY = (y1 + y2) / 2;
+    return `M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}`;
+  }
   if (from.colIndex === to.colIndex) {
     const x = from.x + from.width;
     const y1 = from.y + from.height / 2;
@@ -145,10 +161,24 @@ function nodeStateLabel(
 }
 
 /**
- * Searchable, keyboard-accessible column lineage explorer with a fluid SVG
+ * Searchable, keyboard-accessible column lineage explorer with a fluid 1:1 SVG
  * graph and a synchronized accessible list view, backed by `PlatformLineage`.
  */
-export function LineageView({ graph }: { readonly graph: PlatformLineage }) {
+export function LineageView({
+  graph,
+  totalNodeCount,
+  stageTotals,
+  isCompactPreview = false,
+  isLoadingFullGraph = false,
+  onRequestFullGraph,
+}: {
+  readonly graph: PlatformLineage;
+  readonly totalNodeCount?: number;
+  readonly stageTotals?: Readonly<Record<LineageStage, number>>;
+  readonly isCompactPreview?: boolean;
+  readonly isLoadingFullGraph?: boolean;
+  readonly onRequestFullGraph?: () => void;
+}) {
   const searchId = useId();
   const resultsId = useId();
   const svgTitleId = useId();
@@ -157,7 +187,7 @@ export function LineageView({ graph }: { readonly graph: PlatformLineage }) {
 
   const [query, setQuery] = useState("");
   const [stageFilter, setStageFilter] = useState<LineageStage | null>(null);
-  const [viewMode, setViewMode] = useState<ViewMode>("graph");
+  const [userViewMode, setUserViewMode] = useState<ViewMode | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
@@ -174,7 +204,17 @@ export function LineageView({ graph }: { readonly graph: PlatformLineage }) {
     }
   }, []);
 
-  const graphContainerRef = useResizeObserver<HTMLDivElement>(handleResize);
+  const workspaceContainerRef = useResizeObserver<HTMLDivElement>(handleResize);
+
+  const isNarrowViewport = containerWidth < NARROW_BREAKPOINT;
+  const viewMode: ViewMode =
+    userViewMode ?? (isNarrowViewport ? "list" : "graph");
+
+  const requestFullGraphIfNeeded = useCallback(() => {
+    if (isCompactPreview) {
+      onRequestFullGraph?.();
+    }
+  }, [isCompactPreview, onRequestFullGraph]);
 
   const nodeById = useMemo(
     () =>
@@ -200,7 +240,13 @@ export function LineageView({ graph }: { readonly graph: PlatformLineage }) {
     });
   }, [graph.nodes, normalizedQuery, stageFilter]);
 
-  const isCapped = !showAll && filteredNodes.length > DISPLAY_CAP;
+  const effectiveTotalNodes = totalNodeCount ?? graph.nodes.length;
+  const usingPreviewTotals =
+    isCompactPreview && normalizedQuery === "" && stageFilter === null;
+  const effectiveMatchingCount = usingPreviewTotals
+    ? effectiveTotalNodes
+    : filteredNodes.length;
+  const isCapped = !showAll && effectiveMatchingCount > DISPLAY_CAP;
 
   // One shared node list drives both Graph view and List view so both always
   // render the exact same node set while keeping large graphs fast and scannable.
@@ -282,6 +328,16 @@ export function LineageView({ graph }: { readonly graph: PlatformLineage }) {
 
   const stageCounts = useMemo(() => {
     const counts = new Map<LineageStage, number>();
+    if (
+      isCompactPreview &&
+      normalizedQuery === "" &&
+      stageTotals !== undefined
+    ) {
+      for (const stage of LINEAGE_STAGES) {
+        counts.set(stage, stageTotals[stage] ?? 0);
+      }
+      return counts;
+    }
     for (const stage of LINEAGE_STAGES) {
       counts.set(stage, 0);
     }
@@ -291,7 +347,7 @@ export function LineageView({ graph }: { readonly graph: PlatformLineage }) {
       }
     }
     return counts;
-  }, [graph.nodes, normalizedQuery]);
+  }, [graph.nodes, isCompactPreview, normalizedQuery, stageTotals]);
 
   const layout = useMemo(() => {
     const byStage = new Map<LineageStage, LineageNode[]>();
@@ -305,66 +361,98 @@ export function LineageView({ graph }: { readonly graph: PlatformLineage }) {
     const activeStages = LINEAGE_STAGES.filter(
       (stage) => (byStage.get(stage)?.length ?? 0) > 0
     );
-    const columnCount = activeStages.length > 0 ? activeStages.length : 1;
-    const minTotalWidth = columnCount * MIN_COLUMN_WIDTH;
-    const svgWidth =
-      containerWidth > minTotalWidth ? containerWidth : minTotalWidth;
-    const columnWidth = svgWidth / columnCount;
-    const nodeWidth = columnWidth - COLUMN_PADDING_X * 2;
+    const svgWidth = containerWidth;
+    const maxColsPerBand = Math.max(
+      1,
+      Math.floor(svgWidth / TARGET_COLUMN_WIDTH)
+    );
+    const bandCount =
+      activeStages.length > 0
+        ? Math.ceil(activeStages.length / maxColsPerBand)
+        : 1;
+    const colsPerBand =
+      activeStages.length > 0 ? Math.ceil(activeStages.length / bandCount) : 1;
 
     const columns: StageColumnLayout[] = [];
     const positionedById = new Map<string, PositionedNode>();
-    let maxRows = 1;
+    let bandTop = 0;
 
-    activeStages.forEach((stage, colIndex) => {
-      const stageNodes = byStage.get(stage) ?? [];
-      if (stageNodes.length > maxRows) {
-        maxRows = stageNodes.length;
-      }
-      const colX = colIndex * columnWidth;
-      const positionedNodes: PositionedNode[] = stageNodes.map(
-        (node, rowIndex) => {
-          const positioned: PositionedNode = {
-            node,
-            colIndex,
-            rowIndex,
-            x: colX + COLUMN_PADDING_X,
-            y:
-              HEADER_HEIGHT +
-              COLUMN_PADDING_Y +
-              rowIndex * (NODE_HEIGHT + NODE_GAP_Y),
-            width: nodeWidth,
-            height: NODE_HEIGHT,
-          };
-          positionedById.set(node.id, positioned);
-          return positioned;
-        }
+    for (let bandIndex = 0; bandIndex < bandCount; bandIndex += 1) {
+      const bandStages = activeStages.slice(
+        bandIndex * colsPerBand,
+        (bandIndex + 1) * colsPerBand
       );
-      columns.push({
-        stage,
-        x: colX,
-        width: columnWidth,
-        nodes: positionedNodes,
+      if (bandStages.length === 0) {
+        continue;
+      }
+      const bandColWidth = svgWidth / bandStages.length;
+      const nodeWidth = Math.max(48, bandColWidth - COLUMN_PADDING_X * 2);
+      const maxIdChars = Math.max(12, Math.floor((nodeWidth - 16) / 6.4));
+
+      let bandMaxRows = 1;
+      for (const stage of bandStages) {
+        const count = byStage.get(stage)?.length ?? 0;
+        if (count > bandMaxRows) {
+          bandMaxRows = count;
+        }
+      }
+
+      const bandHeight =
+        HEADER_HEIGHT +
+        COLUMN_PADDING_Y * 2 +
+        bandMaxRows * NODE_HEIGHT +
+        (bandMaxRows > 1 ? (bandMaxRows - 1) * NODE_GAP_Y : 0);
+
+      bandStages.forEach((stage, colInBand) => {
+        const colIndex = bandIndex * colsPerBand + colInBand;
+        const stageNodes = byStage.get(stage) ?? [];
+        const colX = colInBand * bandColWidth;
+        const positionedNodes: PositionedNode[] = stageNodes.map(
+          (node, rowIndex) => {
+            const positioned: PositionedNode = {
+              node,
+              bandIndex,
+              colIndex,
+              rowIndex,
+              x: colX + COLUMN_PADDING_X,
+              y:
+                bandTop +
+                HEADER_HEIGHT +
+                COLUMN_PADDING_Y +
+                rowIndex * (NODE_HEIGHT + NODE_GAP_Y),
+              width: nodeWidth,
+              height: NODE_HEIGHT,
+            };
+            positionedById.set(node.id, positioned);
+            return positioned;
+          }
+        );
+        columns.push({
+          stage,
+          bandIndex,
+          colInBand,
+          x: colX,
+          y: bandTop,
+          width: bandColWidth,
+          height: bandHeight,
+          maxIdChars,
+          nodes: positionedNodes,
+        });
       });
-    });
+
+      bandTop += bandHeight + (bandIndex + 1 < bandCount ? BAND_GAP_Y : 0);
+    }
 
     const svgHeight =
-      HEADER_HEIGHT +
-      COLUMN_PADDING_Y * 2 +
-      maxRows * NODE_HEIGHT +
-      (maxRows > 1 ? (maxRows - 1) * NODE_GAP_Y : 0);
-
-    const maxIdChars =
-      Math.floor((nodeWidth - 16) / 6.4) > 12
-        ? Math.floor((nodeWidth - 16) / 6.4)
-        : 12;
+      bandTop > 0
+        ? bandTop
+        : HEADER_HEIGHT + COLUMN_PADDING_Y * 2 + NODE_HEIGHT;
 
     return {
       columns,
       positionedById,
       svgWidth,
       svgHeight,
-      maxIdChars,
     };
   }, [displayedNodes, containerWidth]);
 
@@ -390,6 +478,7 @@ export function LineageView({ graph }: { readonly graph: PlatformLineage }) {
       const { key } = event;
       if (key === "Enter" || key === " ") {
         event.preventDefault();
+        requestFullGraphIfNeeded();
         setSelectedId(effectiveFocusedId);
         return;
       }
@@ -454,7 +543,13 @@ export function LineageView({ graph }: { readonly graph: PlatformLineage }) {
         focusNode(nextId);
       }
     },
-    [effectiveFocusedId, displayedNodes, focusNode, layout]
+    [
+      effectiveFocusedId,
+      displayedNodes,
+      focusNode,
+      layout,
+      requestFullGraphIfNeeded,
+    ]
   );
 
   const hasActiveFilters = normalizedQuery !== "" || stageFilter !== null;
@@ -466,6 +561,7 @@ export function LineageView({ graph }: { readonly graph: PlatformLineage }) {
   };
 
   const selectAndInspect = (nodeId: string) => {
+    requestFullGraphIfNeeded();
     setSelectedId(nodeId);
     setFocusedId(nodeId);
   };
@@ -493,7 +589,11 @@ export function LineageView({ graph }: { readonly graph: PlatformLineage }) {
                 id={searchId}
                 type="search"
                 value={query}
-                onChange={(event) => setQuery(event.target.value)}
+                onFocus={requestFullGraphIfNeeded}
+                onChange={(event) => {
+                  requestFullGraphIfNeeded();
+                  setQuery(event.target.value);
+                }}
                 aria-controls={resultsId}
                 placeholder="Column, dataset, stage, or owner (e.g. visit_date)"
                 className="mt-1 min-h-12 w-full rounded border border-white/[0.12] bg-[#0d0e11] px-3 py-2 font-mono text-sm text-[#f4f4f6] placeholder:text-slate-400 focus:outline-none focus-visible:outline-2 focus-visible:outline-amber-400"
@@ -507,19 +607,23 @@ export function LineageView({ graph }: { readonly graph: PlatformLineage }) {
                 className="rounded border border-white/[0.08] bg-[#0d0e11] px-3 py-2 font-mono text-xs tabular-nums text-slate-300"
               >
                 {isCapped
-                  ? `Showing ${displayedNodes.length} of ${filteredNodes.length} matching (${graph.nodes.length} total)`
-                  : `${filteredNodes.length} of ${graph.nodes.length} nodes`}
+                  ? `Showing ${displayedNodes.length} of ${effectiveMatchingCount} matching (${effectiveTotalNodes} total)`
+                  : `${effectiveMatchingCount} of ${effectiveTotalNodes} nodes`}
+                {isLoadingFullGraph ? " · Loading full lineage…" : ""}
               </p>
 
-              {filteredNodes.length > DISPLAY_CAP && (
+              {effectiveMatchingCount > DISPLAY_CAP && (
                 <button
                   type="button"
-                  onClick={() => setShowAll((prev) => !prev)}
+                  onClick={() => {
+                    requestFullGraphIfNeeded();
+                    setShowAll((prev) => !prev);
+                  }}
                   className="min-h-12 rounded border border-white/[0.12] bg-[#0d0e11] px-3 text-xs font-medium text-amber-300 hover:border-amber-400/50 focus-visible:outline-2 focus-visible:outline-amber-400"
                 >
                   {showAll
                     ? "Show compact sample"
-                    : `Show all ${filteredNodes.length} nodes`}
+                    : `Show all ${effectiveMatchingCount} nodes`}
                 </button>
               )}
 
@@ -531,7 +635,7 @@ export function LineageView({ graph }: { readonly graph: PlatformLineage }) {
                 <button
                   type="button"
                   aria-pressed={viewMode === "graph"}
-                  onClick={() => setViewMode("graph")}
+                  onClick={() => setUserViewMode("graph")}
                   className={`min-h-12 rounded px-4 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-amber-400 ${
                     viewMode === "graph"
                       ? "bg-[#1e222b] text-[#f4f4f6] ring-1 ring-white/[0.14]"
@@ -543,7 +647,7 @@ export function LineageView({ graph }: { readonly graph: PlatformLineage }) {
                 <button
                   type="button"
                   aria-pressed={viewMode === "list"}
-                  onClick={() => setViewMode("list")}
+                  onClick={() => setUserViewMode("list")}
                   className={`min-h-12 rounded px-4 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-amber-400 ${
                     viewMode === "list"
                       ? "bg-[#1e222b] text-[#f4f4f6] ring-1 ring-white/[0.14]"
@@ -581,9 +685,10 @@ export function LineageView({ graph }: { readonly graph: PlatformLineage }) {
                   key={stage}
                   type="button"
                   aria-pressed={active}
-                  onClick={() =>
-                    setStageFilter((prev) => (prev === stage ? null : stage))
-                  }
+                  onClick={() => {
+                    requestFullGraphIfNeeded();
+                    setStageFilter((prev) => (prev === stage ? null : stage));
+                  }}
                   className={`min-h-10 rounded border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-amber-400 ${
                     active
                       ? "border-amber-400 bg-amber-400 text-[#0d0e11]"
@@ -645,26 +750,31 @@ export function LineageView({ graph }: { readonly graph: PlatformLineage }) {
         </div>
       </div>
 
-      {/* Results workspace: empty state, fluid SVG graph, or synchronized list */}
-      <div id={resultsId} className="min-w-0">
+      {/* Results workspace: empty state, fluid 1:1 SVG graph, or synchronized list */}
+      <div
+        id={resultsId}
+        ref={workspaceContainerRef}
+        className="@container min-w-0"
+      >
         {filteredNodes.length === 0 ? (
           <div className="rounded border border-white/[0.08] bg-[#13151a] p-6 text-center">
             <p className="text-sm text-slate-300">
-              No lineage nodes match your current search or stage filter.
+              {isLoadingFullGraph
+                ? "Loading full column lineage graph…"
+                : "No lineage nodes match your current search or stage filter."}
             </p>
-            <button
-              type="button"
-              onClick={resetFilters}
-              className="mt-4 inline-flex min-h-12 items-center rounded border border-amber-400/50 bg-[#0d0e11] px-4 text-sm font-medium text-amber-300 hover:bg-[#1a1d24] focus-visible:outline-2 focus-visible:outline-amber-400"
-            >
-              Reset search and filters
-            </button>
+            {!isLoadingFullGraph && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="mt-4 inline-flex min-h-12 items-center rounded border border-amber-400/50 bg-[#0d0e11] px-4 text-sm font-medium text-amber-300 hover:bg-[#1a1d24] focus-visible:outline-2 focus-visible:outline-amber-400"
+              >
+                Reset search and filters
+              </button>
+            )}
           </div>
         ) : viewMode === "graph" ? (
-          <div
-            ref={graphContainerRef}
-            className="@container min-w-0 overflow-x-hidden rounded border border-white/[0.08] bg-[#0d0e11]"
-          >
+          <div className="min-w-0 overflow-x-hidden rounded border border-white/[0.08] bg-[#0d0e11]">
             <KeyboardRegion
               onKeyDown={handleGraphKeyDown}
               className="max-h-[34rem] min-w-0 overflow-y-auto overflow-x-hidden"
@@ -677,7 +787,7 @@ export function LineageView({ graph }: { readonly graph: PlatformLineage }) {
                 className="block h-auto w-full w-[100cqw]"
               >
                 <title id={svgTitleId}>
-                  Column lineage graph ({displayedNodes.length} visible nodes)
+                  {`Column lineage graph (${displayedNodes.length} visible nodes)`}
                 </title>
                 <desc id={svgDescId}>
                   Staged column-level lineage across clinical pipeline layers.
@@ -687,21 +797,21 @@ export function LineageView({ graph }: { readonly graph: PlatformLineage }) {
 
                 {/* Stage column headers and dividers */}
                 <g aria-hidden="true">
-                  {layout.columns.map((column, idx) => {
+                  {layout.columns.map((column) => {
                     const hasSelected =
                       activeSelectedNode?.stage === column.stage;
                     return (
                       <g key={column.stage}>
                         <rect
                           x={column.x}
-                          y={0}
+                          y={column.y}
                           width={column.width}
                           height={HEADER_HEIGHT}
                           fill="#13151a"
                         />
                         <text
                           x={column.x + COLUMN_PADDING_X}
-                          y={22}
+                          y={column.y + 22}
                           fill={hasSelected ? "#f59e0b" : "#94a3b8"}
                           fontSize={11}
                           fontWeight={600}
@@ -710,27 +820,37 @@ export function LineageView({ graph }: { readonly graph: PlatformLineage }) {
                           {STAGE_LABEL[column.stage].toUpperCase()} (
                           {column.nodes.length})
                         </text>
-                        {idx > 0 && (
+                        {column.colInBand > 0 && (
                           <line
                             x1={column.x}
                             x2={column.x}
-                            y1={0}
-                            y2={layout.svgHeight}
+                            y1={column.y}
+                            y2={column.y + column.height}
                             stroke="rgba(255, 255, 255, 0.08)"
+                            strokeWidth={1}
+                          />
+                        )}
+                        <line
+                          x1={column.x}
+                          x2={column.x + column.width}
+                          y1={column.y + HEADER_HEIGHT}
+                          y2={column.y + HEADER_HEIGHT}
+                          stroke="rgba(255, 255, 255, 0.12)"
+                          strokeWidth={1}
+                        />
+                        {column.bandIndex > 0 && (
+                          <line
+                            x1={column.x}
+                            x2={column.x + column.width}
+                            y1={column.y}
+                            y2={column.y}
+                            stroke="rgba(255, 255, 255, 0.12)"
                             strokeWidth={1}
                           />
                         )}
                       </g>
                     );
                   })}
-                  <line
-                    x1={0}
-                    x2={layout.svgWidth}
-                    y1={HEADER_HEIGHT}
-                    y2={HEADER_HEIGHT}
-                    stroke="rgba(255, 255, 255, 0.12)"
-                    strokeWidth={1}
-                  />
                 </g>
 
                 {/* Connecting lineage edges */}
@@ -883,7 +1003,7 @@ export function LineageView({ graph }: { readonly graph: PlatformLineage }) {
                             fontFamily="var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace"
                             fontWeight={isSelected ? 600 : 500}
                           >
-                            {truncateText(node.id, layout.maxIdChars)}
+                            {truncateText(node.id, column.maxIdChars)}
                           </text>
                           <text
                             x={x + 8}
@@ -891,7 +1011,7 @@ export function LineageView({ graph }: { readonly graph: PlatformLineage }) {
                             fill={subFill}
                             fontSize={10}
                           >
-                            {truncateText(subtitle, layout.maxIdChars + 2)}
+                            {truncateText(subtitle, column.maxIdChars + 2)}
                           </text>
                         </g>
                       );
@@ -902,24 +1022,24 @@ export function LineageView({ graph }: { readonly graph: PlatformLineage }) {
             </KeyboardRegion>
           </div>
         ) : (
-          <div className="max-h-[34rem] min-w-0 overflow-y-auto rounded border border-white/[0.08] bg-[#13151a]">
+          <div className="max-h-[34rem] min-w-0 overflow-x-auto overflow-y-auto rounded border border-white/[0.08] bg-[#13151a]">
             <table className="w-full border-collapse text-left text-sm">
               <caption className="sr-only">
                 Column lineage nodes ({displayedNodes.length} of{" "}
-                {graph.nodes.length})
+                {effectiveTotalNodes})
               </caption>
               <thead className="sticky top-0 bg-[#0d0e11] text-xs uppercase tracking-wider text-slate-400">
                 <tr className="border-b border-white/[0.08]">
-                  <th scope="col" className="px-4 py-3 font-medium">
+                  <th scope="col" className="px-2.5 py-3 font-medium @sm:px-4">
                     Stage
                   </th>
-                  <th scope="col" className="px-4 py-3 font-medium">
+                  <th scope="col" className="px-2.5 py-3 font-medium @sm:px-4">
                     Node identifier
                   </th>
-                  <th scope="col" className="px-4 py-3 font-medium">
+                  <th scope="col" className="px-2.5 py-3 font-medium @sm:px-4">
                     Relation
                   </th>
-                  <th scope="col" className="px-4 py-3 font-medium">
+                  <th scope="col" className="px-2.5 py-3 font-medium @sm:px-4">
                     Owners
                   </th>
                 </tr>
@@ -942,7 +1062,7 @@ export function LineageView({ graph }: { readonly graph: PlatformLineage }) {
                         isSelected ? "bg-[#1f1d17]" : "hover:bg-white/[0.03]"
                       }
                     >
-                      <td className="px-4 py-2.5 align-middle">
+                      <td className="px-2.5 py-2.5 align-middle @sm:px-4">
                         <span
                           className={`inline-block rounded border px-2 py-0.5 font-mono text-xs ${
                             isSelected
@@ -955,7 +1075,7 @@ export function LineageView({ graph }: { readonly graph: PlatformLineage }) {
                           {STAGE_LABEL[node.stage]}
                         </span>
                       </td>
-                      <td className="min-w-0 px-4 py-2.5 align-middle">
+                      <td className="min-w-0 px-2.5 py-2.5 align-middle @sm:px-4">
                         <button
                           type="button"
                           aria-pressed={isSelected}
@@ -970,7 +1090,7 @@ export function LineageView({ graph }: { readonly graph: PlatformLineage }) {
                           </span>
                         </button>
                       </td>
-                      <td className="px-4 py-2.5 align-middle text-xs">
+                      <td className="px-2.5 py-2.5 align-middle text-xs @sm:px-4">
                         {stateText !== null ? (
                           <span
                             className={
@@ -987,7 +1107,7 @@ export function LineageView({ graph }: { readonly graph: PlatformLineage }) {
                           <span className="text-slate-400">—</span>
                         )}
                       </td>
-                      <td className="px-4 py-2.5 align-middle text-xs text-slate-300">
+                      <td className="px-2.5 py-2.5 align-middle text-xs text-slate-300 @sm:px-4">
                         {node.owners.length > 0
                           ? node.owners.join(", ")
                           : "Unassigned"}
@@ -1007,6 +1127,12 @@ export function LineageView({ graph }: { readonly graph: PlatformLineage }) {
           aria-labelledby={impactHeadingId}
           className="min-w-0 rounded border border-white/[0.08] bg-[#13151a] p-4"
         >
+          {isLoadingFullGraph && (
+            <p className="mb-3 text-xs text-amber-300">
+              Loading full lineage graph for complete upstream and downstream
+              traversal…
+            </p>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-3">
             <h3
               id={impactHeadingId}

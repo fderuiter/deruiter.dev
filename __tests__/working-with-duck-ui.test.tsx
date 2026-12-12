@@ -363,17 +363,24 @@ describe("Working With Duck - UI & Component Suite", () => {
       root.render(<WorkingWithDuck />);
     });
 
+    const startBtn = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.textContent?.includes("Start Sprint 1")
+    );
+    expect(startBtn).toBeTruthy();
+    await act(async () => {
+      startBtn!.click();
+    });
+
     const bathBtn = Array.from(container.querySelectorAll("button")).find((b) =>
       b.textContent?.includes("Bathtub")
     );
-    if (bathBtn) {
-      await act(async () => {
-        bathBtn.click();
-      });
+    expect(bathBtn).toBeTruthy();
+    await act(async () => {
+      bathBtn!.click();
+    });
 
-      expect(container.textContent).toContain("Rinse Spray");
-      expect(container.textContent).toContain("Finish Bath");
-    }
+    expect(container.textContent).toContain("Rinse Spray");
+    expect(container.textContent).toContain("Finish Bath");
   });
 
   it("handles audio and lo-fi music mute toggle clicks", async () => {

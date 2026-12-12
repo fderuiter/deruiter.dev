@@ -3,16 +3,23 @@ import { fromPartial } from "@total-typescript/shoehorn";
 import {
   DEFAULT_SETUP,
   bankText,
+  buildFrame,
   createLevel,
   frontTile,
   getCoachTile,
   getPrompt,
   interactTile,
+  type ControlMode,
   type GameEvent,
   type GameState,
+  type PlayerId,
+  type PresenceDecision,
   type TargetKind,
 } from "@/lib/for-better-or-bulk";
-import { buildFrame, GAME_CODES } from "@/components/for-better-or-bulk/input";
+import {
+  GAME_CODES,
+  resolvePlayerActions,
+} from "@/components/for-better-or-bulk/input";
 import {
   completedCategories,
   describeEvent,
@@ -49,8 +56,23 @@ function overPlate(ground: string): string {
 }
 
 describe("For Better or Bulk keyboard mapping (#1906)", () => {
+  const frameFromKeys = (
+    held: ReadonlySet<string>,
+    tapped: ReadonlySet<string>,
+    pressed: ReadonlySet<string>,
+    mode: ControlMode,
+    active: PlayerId,
+    decision?: PresenceDecision
+  ) =>
+    buildFrame(
+      resolvePlayerActions(held, tapped, pressed),
+      mode,
+      active,
+      decision
+    );
+
   it("gives Fred WASD and Abbi the arrows in co-op", () => {
-    const frame = buildFrame(
+    const frame = frameFromKeys(
       new Set(["KeyD", "ArrowUp", "ShiftRight"]),
       new Set(),
       new Set(["KeyE"]),
@@ -74,7 +96,7 @@ describe("For Better or Bulk keyboard mapping (#1906)", () => {
   });
 
   it("sends either key set to whoever is active in solo play", () => {
-    const frame = buildFrame(
+    const frame = frameFromKeys(
       new Set(["ArrowLeft", "KeyF"]),
       new Set(),
       new Set(["Enter"]),
@@ -98,7 +120,7 @@ describe("For Better or Bulk keyboard mapping (#1906)", () => {
   });
 
   it("flags interact as held on every tick the key stays down (ADR 0060 amendment)", () => {
-    const frame = buildFrame(
+    const frame = frameFromKeys(
       new Set(["KeyE"]),
       new Set(),
       new Set(),
@@ -115,7 +137,7 @@ describe("For Better or Bulk keyboard mapping (#1906)", () => {
   });
 
   it("sets interactHeld for Abbi's Enter in co-op as for Fred's E", () => {
-    const frame = buildFrame(
+    const frame = frameFromKeys(
       new Set(["Enter"]),
       new Set(),
       new Set(["Enter"]),
@@ -132,7 +154,7 @@ describe("For Better or Bulk keyboard mapping (#1906)", () => {
   });
 
   it("fires interact only on the press, not while it is held", () => {
-    const frame = buildFrame(
+    const frame = frameFromKeys(
       new Set(["KeyE"]),
       new Set(),
       new Set(),
@@ -145,7 +167,7 @@ describe("For Better or Bulk keyboard mapping (#1906)", () => {
   it("counts a tap shorter than one tick as held for that step (#1914)", () => {
     // KeyF and KeyD went down and up again before the step ran.
     const tapped = new Set(["KeyF", "KeyD"]);
-    const frame = buildFrame(new Set(), tapped, tapped, "coop", "fred");
+    const frame = frameFromKeys(new Set(), tapped, tapped, "coop", "fred");
     expect(frame.inputs.fred).toEqual({
       moveX: 1,
       moveY: 0,
@@ -156,14 +178,20 @@ describe("For Better or Bulk keyboard mapping (#1906)", () => {
   });
 
   it("forgets a tap once the step that saw it has run (#1914)", () => {
-    const frame = buildFrame(new Set(), new Set(), new Set(), "coop", "fred");
+    const frame = frameFromKeys(
+      new Set(),
+      new Set(),
+      new Set(),
+      "coop",
+      "fred"
+    );
     expect(frame.inputs.fred.work).toBe(false);
     expect(frame.inputs.fred.moveX).toBe(0);
   });
 
   it("cancels opposite directions and carries a decision", () => {
     const decision = { choice: "stay", commitment: null } as const;
-    const frame = buildFrame(
+    const frame = frameFromKeys(
       new Set(["KeyA", "KeyD"]),
       new Set(),
       new Set(),

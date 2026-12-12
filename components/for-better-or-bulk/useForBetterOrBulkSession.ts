@@ -19,6 +19,7 @@ import {
   TICK_SECONDS,
   assistJob,
   assistJobKind,
+  buildFrame,
   clockLabel,
   computeReceipt,
   createLevel,
@@ -61,7 +62,7 @@ import { useCabinetSetup } from "@/components/arcade/CabinetSetupContext";
 import { FBB_AUTO_PAUSE_EVENT } from "./auto-pause";
 import { readBestTimes, saveBestTime } from "./best-time-storage";
 import type { TimeChallenge } from "./ChallengeStrip";
-import { buildFrame, type ControlMode } from "./input";
+import { resolvePlayerActions, type ControlMode } from "./input";
 import { type DomBurst } from "./bursts";
 import {
   completedCategories,
@@ -705,9 +706,7 @@ export function useForBetterOrBulkSession(
     if (pressed.current.size > 0 && stateRef.current?.phase === "playing") {
       step(
         buildFrame(
-          held.current,
-          tapped.current,
-          pressed.current,
+          resolvePlayerActions(held.current, tapped.current, pressed.current),
           mode,
           activeRef.current
         )
@@ -831,9 +830,7 @@ export function useForBetterOrBulkSession(
     let steps = 0;
     while (accumulator.current >= TICK_SECONDS && steps < maxSteps) {
       const frame = buildFrame(
-        held.current,
-        tapped.current,
-        pressed.current,
+        resolvePlayerActions(held.current, tapped.current, pressed.current),
         mode,
         activeRef.current
       );

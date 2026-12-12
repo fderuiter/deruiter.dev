@@ -15,6 +15,7 @@ import {
   assistInput,
   assistJob,
   assistRests,
+  buildFrame,
   computeReceipt,
   createLevel,
   frontTile,
@@ -34,7 +35,7 @@ import {
   type Setup,
   type StationKind,
 } from "@/lib/for-better-or-bulk";
-import { buildFrame } from "@/components/for-better-or-bulk/input";
+import { resolvePlayerActions } from "@/components/for-better-or-bulk/input";
 
 const NO_INPUT: PlayerInput = {
   moveX: 0,
@@ -652,15 +653,15 @@ describe("assisted runs replay exactly (property)", () => {
 describe("the cabinet marks the assisted person", () => {
   it("names the person not at the keyboard in solo play", () => {
     const none = new Set<string>();
-    expect(buildFrame(none, none, none, "solo", "fred").assisted).toBe("abbi");
-    expect(buildFrame(none, none, none, "solo", "abbi").assisted).toBe("fred");
+    const idle = resolvePlayerActions(none, none, none);
+    expect(buildFrame(idle, "solo", "fred").assisted).toBe("abbi");
+    expect(buildFrame(idle, "solo", "abbi").assisted).toBe("fred");
   });
 
   it("never names an assisted person in co-op play", () => {
     const none = new Set<string>();
-    expect(buildFrame(none, none, none, "coop", "fred")).not.toHaveProperty(
-      "assisted"
-    );
+    const idle = resolvePlayerActions(none, none, none);
+    expect(buildFrame(idle, "coop", "fred")).not.toHaveProperty("assisted");
   });
 });
 

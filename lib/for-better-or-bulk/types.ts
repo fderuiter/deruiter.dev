@@ -199,6 +199,22 @@ export interface FloorHold {
   readonly ticks: number;
 }
 
+/** One keyboard for two people, or one person swapping between them. */
+export type ControlMode = "solo" | "coop";
+
+/** One person's resolved actions for one tick, independent of raw key codes. */
+export interface PlayerActionState {
+  /** -1, 0 or 1 on each axis. */
+  readonly moveX: number;
+  readonly moveY: number;
+  /** True on the tick an interact binding went down. */
+  readonly interactPressed: boolean;
+  /** True while an interact binding is held down. */
+  readonly interactHeld: boolean;
+  /** True while a work binding is held down. */
+  readonly workHeld: boolean;
+}
+
 /** One person's controls for one tick. */
 export interface PlayerInput {
   /** -1, 0 or 1 on each axis. */

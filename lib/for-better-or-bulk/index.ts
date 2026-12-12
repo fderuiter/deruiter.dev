@@ -17,6 +17,7 @@ export {
 } from "./internal/level";
 export { createPrng, dailySeed, MAX_SEED, parseSeed } from "./internal/prng";
 export type { Prng } from "./internal/prng";
+export { buildFrame } from "./internal/frame";
 export {
   IDLE_FRAME,
   IDLE_INPUT,

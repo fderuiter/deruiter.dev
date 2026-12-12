@@ -76,6 +76,7 @@ import { interactionPrompt, nameplates, todaysTasks } from "./stage-model";
 import { useTeamLayer } from "./TeamLayer";
 import { DIFFICULTY_TEXT } from "@/components/study-director/DifficultyPicker";
 import { KICKOFF_DAY } from "@/components/study-director/career";
+import { resolveStudyDirectorWorldEvent } from "@/components/study-director/actions";
 import { recordArcadeMilestone } from "@/lib/arcade-achievements";
 import { tapDestination } from "./tap-walk";
 import { playWorldCue } from "./world-sound";
@@ -83,17 +84,6 @@ import type { CabinetTutorialValue } from "@/components/arcade/tutorial";
 
 /** Milliseconds between steps when walking by directory or holding a key. */
 const STEP_MS = 110;
-
-const KEY_DIRECTIONS: Record<string, Facing> = {
-  ArrowUp: "up",
-  ArrowDown: "down",
-  ArrowLeft: "left",
-  ArrowRight: "right",
-  w: "up",
-  s: "down",
-  a: "left",
-  d: "right",
-};
 
 const REFUSALS: Record<WorldRefusal, string> = {
   "too-late": "It is too late to keep working. Go home from here.",
@@ -962,26 +952,34 @@ export function useStudyDirectorWorldSession(
       e.altKey
     )
       return;
-    const dir =
-      KEY_DIRECTIONS[e.key] ?? KEY_DIRECTIONS[e.key.toLowerCase()] ?? null;
-    if (dir) {
-      e.preventDefault();
-      setWalk(null);
-      const now = performance.now();
-      if (e.repeat && now - lastStep.current < STEP_MS) return;
-      lastStep.current = now;
-      move(dir);
-    } else if (e.key === "e" || e.key === "E") {
-      e.preventDefault();
-      setWalk(null);
-      pressE();
-    } else if (e.key === "f" || e.key === "F") {
-      e.preventDefault();
-      setWalk(null);
-      lookAtSelf();
-    } else if (e.key === "Escape" && outcome) {
-      e.preventDefault();
-      setOutcome(null);
+    const resolved = resolveStudyDirectorWorldEvent(e);
+    if (!resolved) return;
+    switch (resolved.action) {
+      case "walk": {
+        e.preventDefault();
+        setWalk(null);
+        const now = performance.now();
+        if (e.repeat && now - lastStep.current < STEP_MS) return;
+        lastStep.current = now;
+        move(resolved.direction);
+        break;
+      }
+      case "use":
+        e.preventDefault();
+        setWalk(null);
+        pressE();
+        break;
+      case "ask":
+        e.preventDefault();
+        setWalk(null);
+        lookAtSelf();
+        break;
+      case "world-dismiss":
+        if (outcome) {
+          e.preventDefault();
+          setOutcome(null);
+        }
+        break;
     }
   };
 

@@ -1,11 +1,12 @@
 "use client";
 
 import React from "react";
-import dynamic from "next/dynamic";
 import { IntentLink } from "@/components/ui/IntentLink";
 import { IconArrowLeft, IconClipboardCheck } from "@tabler/icons-react";
 import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
 import { PlayCabinet } from "@/components/arcade/PlayCabinet";
+import { defineGameViews } from "@/components/arcade/views";
+import { STUDY_DIRECTOR_CONTROLS } from "@/components/study-director/actions";
 import { requestStudyDirectorAutoPause } from "@/components/study-director-world/auto-pause";
 import { NextPrevNav } from "@/components/ui/NextPrevNav";
 import { getArcadeNeighbors } from "@/lib/arcade";
@@ -21,13 +22,18 @@ const StudyDirectorLoader = () =>
     return OfficeFirstStudyDirector;
   });
 
-const DynamicStudyDirector = dynamic(StudyDirectorLoader, {
-  ssr: false,
-  loading: () => (
-    <div className="flex min-h-[380px] items-center justify-center p-8 font-mono text-xs text-zinc-400">
-      Opening the study file…
-    </div>
-  ),
+/**
+ * The cabinet's views (ADR 0062). Tablet and phone share the office-first
+ * desktop view so no layout changes occur while PlayCabinet hosts the mount
+ * (#3446).
+ */
+const STUDY_DIRECTOR_VIEWS = defineGameViews({
+  desktop: () =>
+    StudyDirectorLoader().then((OfficeFirstStudyDirector) => ({
+      default: OfficeFirstStudyDirector,
+    })),
+  tablet: "desktop",
+  phone: "desktop",
 });
 
 export const StudyDirectorClient: React.FC = () => {
@@ -71,15 +77,9 @@ export const StudyDirectorClient: React.FC = () => {
               />
             }
             instructions="Walk the office, talk to your team, work the query queue at the EDC, and drive out to the sites behind the green dashboard. Every action costs minutes and energy, and skipped documentation comes back at inspection. Prefer the dashboard? The classic desk is one button away."
-            controls={[
-              { key: "W A S D or ↑ ← ↓ →", action: "Walk" },
-              { key: "E", action: "Use what you face, or talk" },
-              { key: "E at the EDC", action: "Work the query queue" },
-              { key: "F", action: "Ask yourself how you are" },
-              { key: "Classic desk: 1 - 5", action: "Choose an option" },
-              { key: "Classic desk: E", action: "End the day" },
-            ]}
+            controls={[...STUDY_DIRECTOR_CONTROLS]}
             importComponent={StudyDirectorLoader}
+            views={STUDY_DIRECTOR_VIEWS}
             // F is the game's own key ("Ask yourself how you are"), so the
             // cabinet must not also toggle fullscreen on it.
             fullscreenKey={false}
@@ -90,9 +90,7 @@ export const StudyDirectorClient: React.FC = () => {
             onAutoPause={requestStudyDirectorAutoPause}
             // A practice morning that teaches the office by doing (#3457).
             tutorial={STUDY_DIRECTOR_TUTORIAL}
-          >
-            <DynamicStudyDirector />
-          </PlayCabinet>
+          />
         </div>
         <NextPrevNav
           {...getArcadeNeighbors("/arcade/study-director")}

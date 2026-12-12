@@ -52,6 +52,7 @@ import {
   type CareerNews,
 } from "./career";
 import { verdictFor } from "./closeout";
+import { resolveStudyDirectorDeskEvent } from "./actions";
 
 /** The desk's sections on the touch cabinet: one at a time, never a long page (#2076). */
 export const DESK_TABS = [
@@ -515,42 +516,58 @@ export function useStudyDirectorSession(options: StudyDirectorSessionOptions) {
       e.altKey
     )
       return;
-    const key = e.key.toLowerCase();
-    const step =
-      key === "j" || key === "arrowdown"
-        ? 1
-        : key === "k" || key === "arrowup"
-          ? -1
-          : 0;
-    if (key === "?") {
-      e.preventDefault();
-      setShowShortcuts(true);
-    } else if (key === "escape" && outcome) {
-      e.preventDefault();
-      setOutcome(null);
-    } else if (key === "e") {
-      e.preventDefault();
-      finishDay();
-    } else if (key === "n" && events.length === 0) {
-      e.preventDefault();
-      skipQuietDays();
-    } else if (key === "d") {
-      e.preventDefault();
-      setDocumented((v) => !v);
-    } else if (step !== 0 && events.length > 0) {
-      e.preventDefault();
-      const index = Math.max(
-        0,
-        events.findIndex((x) => x.id === selected?.id)
-      );
-      const next = (index + step + events.length) % events.length;
-      setSelectedId(events[next].id);
-    } else if (/^[1-5]$/.test(key) && selected) {
-      const option = selected.options[Number(key) - 1];
-      if (option) {
+    const resolved = resolveStudyDirectorDeskEvent(e);
+    if (!resolved) return;
+    switch (resolved.action) {
+      case "shortcuts":
         e.preventDefault();
-        choose(selected, option.id);
-      }
+        setShowShortcuts(true);
+        break;
+      case "desk-dismiss":
+        if (outcome) {
+          e.preventDefault();
+          setOutcome(null);
+        }
+        break;
+      case "end-day":
+        e.preventDefault();
+        finishDay();
+        break;
+      case "skip-quiet-days":
+        if (events.length === 0) {
+          e.preventDefault();
+          skipQuietDays();
+        }
+        break;
+      case "toggle-document":
+        e.preventDefault();
+        setDocumented((v) => !v);
+        break;
+      case "inbox-next":
+      case "inbox-prev":
+        if (events.length > 0) {
+          e.preventDefault();
+          const index = Math.max(
+            0,
+            events.findIndex((x) => x.id === selected?.id)
+          );
+          const next = (index + resolved.step + events.length) % events.length;
+          setSelectedId(events[next].id);
+        }
+        break;
+      case "option-1":
+      case "option-2":
+      case "option-3":
+      case "option-4":
+      case "option-5":
+        if (selected) {
+          const option = selected.options[resolved.optionIndex];
+          if (option) {
+            e.preventDefault();
+            choose(selected, option.id);
+          }
+        }
+        break;
     }
   };
 

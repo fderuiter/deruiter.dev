@@ -169,7 +169,7 @@ describe("EDC work counts in the wrap-up (#2253)", () => {
   it("puts working queries in the cabinet manual, the intro and the field manual", () => {
     const read = (file: string) =>
       readFileSync(path.join(process.cwd(), file), "utf8");
-    expect(read("components/arcade/StudyDirectorClient.tsx")).toMatch(
+    expect(read("components/study-director/actions.ts")).toMatch(
       /Work the query queue/
     );
     expect(read("components/study-director-world/WorldIntro.tsx")).toMatch(

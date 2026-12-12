@@ -32,10 +32,12 @@ name: CI Pipeline
 # bench-gate, device-gate) runs in the digest-pinned Playwright image (#1771).
 #
 # `changes` (#1773) runs scripts/ci-run-policy.mjs: docs-only PRs skip the
-# browser gates, and draft PRs (#2541) and bot-branch PRs (stitch/, jules/)
-# run only static-gate and security-gate, until marked ready or until a
-# maintainer applies the `ci:full` label respectively. Merge Gate fails on a draft and on
-# an unpromoted bot PR, so neither can merge on partial checks. #3185: the
+# browser gates, and draft PRs (#2541) run only static-gate and security-gate
+# until marked ready. Bot-branch PRs (stitch/, jules/) run only static-gate
+# while they are drafts. Once a bot PR is ready for review, `changes` treats
+# it as promoted and `label-ready-bot-pr` applies the `ci:full` label, so
+# nobody has to add it by hand. Merge Gate fails on a draft and on an
+# unpromoted bot PR, so neither can merge on partial checks. #3185: the
 # draft flag is read from the live PR, not the event payload, so a push run
 # queued after "Ready for review" cannot cancel the ready run and then fail
 # Merge Gate on a stale `draft: true`.
@@ -63,7 +65,8 @@ on:
   pull_request:
     branches: ["main"]
     # #1773: ready_for_review re-runs a draft with every gate; labeled lets a
-    # maintainer promote a bot PR with the `ci:full` label.
+    # maintainer promote a bot PR with the `ci:full` label by hand. A ready
+    # bot PR gets the label from `label-ready-bot-pr` without a new run.
     types: [opened, synchronize, reopened, ready_for_review, labeled]
   workflow_dispatch:
     inputs:
@@ -121,6 +124,7 @@ jobs:
       run_mutation: ${{ steps.policy.outputs.run_mutation }}
       run_browser: ${{ steps.policy.outputs.run_browser }}
       run_security_audit: ${{ steps.policy.outputs.run_security_audit }}
+      auto_promote: ${{ steps.policy.outputs.auto_promote }}
       stryker_force: ${{ steps.policy.outputs.stryker_force }}
       arcade_device_grep: ${{ steps.policy.outputs.arcade_device_grep }}
 
@@ -1103,3 +1107,38 @@ jobs:
             .eslintcache
             .prettiercache
           key: static-incremental-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+
+  # Not a gate and not required by merge-gate. A bot PR (stitch/, jules/)
+  # that is ready for review and lacks `ci:full` was already run as promoted
+  # by `changes` (`auto_promote`); this job records that on the PR so the
+  # label shows and later pushes carry it in their payload. A label added
+  # with GITHUB_TOKEN starts no new workflow run, so the full suite is not
+  # run twice. The job checks out nothing and runs no pull request code; it
+  # is the only ci.yml job with a write grant, scoped to pull requests.
+  # Fork PRs get a read-only token, so they are left to a maintainer. To
+  # hold a bot PR back from the full suite, convert it to a draft.
+  label-ready-bot-pr:
+    name: Apply ci:full to Ready Bot PR
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.auto_promote == 'true' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-slim
+    timeout-minutes: 2
+    permissions:
+      pull-requests: write
+      contents: read
+
+    steps:
+      - name: Apply ci:full label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+            echo "::error::Invalid pull request number."
+            exit 1
+          fi
+          gh api -X POST "repos/$REPO/issues/$PR_NUMBER/labels" \
+            -f 'labels[]=ci:full' --jq '[.[].name] | join(", ")'
+          echo "Applied ci:full to #$PR_NUMBER."

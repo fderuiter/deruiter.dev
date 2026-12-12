@@ -14,14 +14,18 @@
  *   verify). On for code PRs (including drafts and unpromoted bot PRs); off on
  *   `push: main` (PRs already gate merge).
  * - `run_security`: `security-gate`. Off for pure docs PRs, unpromoted bot
- *   PRs (which run lightweight `static-gate` only until `ci:full` is applied),
- *   and `push: main` (daily `scheduled-security-audit.yml` audits `main`).
+ *   PRs (bot drafts, which run lightweight `static-gate` only until they are
+ *   marked ready), and `push: main` (daily `scheduled-security-audit.yml`
+ *   audits `main`).
  * - `run_unit`: the Vitest shards and merged coverage floor enforcement. Off
  *   for drafts, unpromoted bot PRs, pure docs PRs, and `push: main`.
  * - `run_mutation`: the Stryker mutation gate. On for ready code PRs,
  *   `push: main` (saves the incremental baseline), and `workflow_dispatch`.
  * - `run_browser`: the build, the Playwright shards, the device gate and the
  *   Web Vitals bench.
+ * - `auto_promote`: a bot PR is ready for review and lacks `ci:full`. The run
+ *   treats it as promoted, and the `label-ready-bot-pr` job applies the label
+ *   so the PR shows it and later pushes carry it in their payload.
  *
  * Merge Gate stays the single required check and reads the same outputs, so
  * a skipped gate is only ever accepted where this policy says it may be.
@@ -61,7 +65,11 @@ export const HUMAN_BRANCH_PREFIXES = Object.freeze([
   "dev/",
 ]);
 
-/** A maintainer applies this label to promote a bot PR to the full suite. */
+/**
+ * Promotes a bot PR to the full suite. CI applies it once the PR is ready
+ * for review (`label-ready-bot-pr` in ci.yml); a maintainer can still apply
+ * it by hand, and the `labeled` trigger then re-runs CI.
+ */
 export const FULL_SUITE_LABEL = "ci:full";
 
 /**
@@ -151,6 +159,8 @@ export function isBotBranch(headRef) {
  * @property {boolean} runMutation
  * @property {boolean} runBrowser
  * @property {boolean} runSecurityAudit
+ * @property {boolean} autoPromote A ready bot PR without `ci:full`: CI
+ *   applies the label.
  * @property {boolean} strykerForce
  * @property {string} arcadeDeviceGrep `--grep` for the arcade device specs
  *   `device-gate` runs; empty runs none.
@@ -292,6 +302,7 @@ export function computeRunPolicy(input) {
       runMutation: true,
       runBrowser: false,
       runSecurityAudit: false,
+      autoPromote: false,
       strykerForce: false,
       arcadeDeviceGrep: "",
       reason: `${eventName}: mutation-gate baseline refresh only (plus cache-warm on main); PR gates are pull_request only.`,
@@ -305,8 +316,14 @@ export function computeRunPolicy(input) {
     files.length === 0 ||
     files.some((file) => !isNonCodePath(file));
   const botPr = isBotBranch(input.headRef);
-  const promoted = (input.labels ?? []).includes(FULL_SUITE_LABEL);
+  const labeled = (input.labels ?? []).includes(FULL_SUITE_LABEL);
   const draft = input.draft === true;
+  // A bot PR that is ready for review promotes itself: this run gets every
+  // gate, and `label-ready-bot-pr` applies the label it lacks. A label added
+  // with GITHUB_TOKEN starts no new run, so the full suite runs once. A bot
+  // draft stays on quick checks until it is marked ready.
+  const autoPromote = botPr && !draft && !labeled;
+  const promoted = labeled || autoPromote;
   // #2541: a draft runs quick checks too. The full local suite is required
   // before every push, and on the 20-job free runner pool the draft's unit
   // shards only delay the one ready PR in the merge lane.
@@ -328,8 +345,8 @@ export function computeRunPolicy(input) {
   let reason;
   if (botPr && !promoted) {
     reason = appChanged
-      ? `bot PR (${input.headRef}): static checks only until a maintainer applies '${FULL_SUITE_LABEL}'.`
-      : `bot PR (${input.headRef}): docs-gate only until a maintainer applies '${FULL_SUITE_LABEL}'.`;
+      ? `bot draft PR (${input.headRef}): static checks only until it is marked ready, when CI applies '${FULL_SUITE_LABEL}'.`
+      : `bot draft PR (${input.headRef}): docs-gate only until it is marked ready, when CI applies '${FULL_SUITE_LABEL}'.`;
   } else if (draft) {
     reason = appChanged
       ? "draft PR: static and security checks only; every gate runs once the PR is marked ready."
@@ -339,6 +356,9 @@ export function computeRunPolicy(input) {
       "docs-only PR: docs-gate fast path only; static, security, unit and browser gates skipped.";
   } else {
     reason = "code change: every gate runs.";
+  }
+  if (autoPromote) {
+    reason += ` Ready bot PR (${input.headRef}): CI applies '${FULL_SUITE_LABEL}'.`;
   }
 
   return {
@@ -353,6 +373,7 @@ export function computeRunPolicy(input) {
     runMutation,
     runBrowser,
     runSecurityAudit,
+    autoPromote,
     strykerForce,
     arcadeDeviceGrep: runBrowser ? arcadeDeviceGrep(files) : "",
     reason,
@@ -521,6 +542,8 @@ export const NON_GATE_JOBS = Object.freeze({
   "merge-gate": "the required summary itself",
   "cross-device-matrix": "workflow_dispatch only, on demand",
   "cache-warm": "main push cache refresh, not a gate (#1769)",
+  "label-ready-bot-pr":
+    "records the ci:full promotion `changes` already applied to this run",
 });
 
 /**
@@ -574,7 +597,7 @@ export function evaluateMergeGate({ eventName, needs }) {
     }
     if (outputs.bot_pr === "true" && outputs.promoted !== "true") {
       fail(
-        `bot PR: full suite runs when marked ready (a maintainer applies the '${FULL_SUITE_LABEL}' label).`
+        `bot PR: full suite runs when marked ready (CI applies the '${FULL_SUITE_LABEL}' label).`
       );
     }
   }
@@ -661,6 +684,7 @@ export function formatOutputs(policy) {
     `run_mutation=${flag(policy.runMutation)}`,
     `run_browser=${flag(policy.runBrowser)}`,
     `run_security_audit=${flag(policy.runSecurityAudit)}`,
+    `auto_promote=${flag(policy.autoPromote)}`,
     `stryker_force=${flag(policy.strykerForce)}`,
     `arcade_device_grep=${policy.arcadeDeviceGrep}`,
     "",

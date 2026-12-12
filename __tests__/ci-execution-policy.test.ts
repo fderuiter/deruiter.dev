@@ -904,6 +904,40 @@ describe("CI Execution Policy", () => {
     });
   });
 
+  describe("ready bot PRs get ci:full without a maintainer", () => {
+    const block = jobBlock("label-ready-bot-pr");
+
+    it("runs after changes, only when the policy asks and only for same-repo PRs", () => {
+      expect(block).not.toBe("");
+      expect(needsList(block)).toEqual(["changes"]);
+      expect(field(block, "if")).toBe(
+        "github.event_name == 'pull_request' && needs.changes.outputs.auto_promote == 'true' && github.event.pull_request.head.repo.full_name == github.repository"
+      );
+      expect(jobBlock("changes")).toContain(
+        "auto_promote: ${{ steps.policy.outputs.auto_promote }}"
+      );
+    });
+
+    it("holds the only write grant in ci.yml, scoped to pull requests, and runs no PR code", () => {
+      expect(block).toMatch(
+        /^ {4}permissions:\n {6}pull-requests: write\n {6}contents: read$/m
+      );
+      for (const name of jobNames.filter((n) => n !== "label-ready-bot-pr")) {
+        expect(jobBlock(name), name).not.toMatch(/: write$/m);
+      }
+      expect(block).not.toContain("actions/checkout");
+      expect(block).not.toContain("uses:");
+      expect(block).not.toMatch(/run: .*\$\{\{/);
+      expect(block).toContain("-f 'labels[]=ci:full'");
+    });
+
+    it("is not a gate, so a failed label call never blocks a merge", () => {
+      expect(needsList(jobBlock("merge-gate"))).not.toContain(
+        "label-ready-bot-pr"
+      );
+    });
+  });
+
   describe("#1773: triggers and policy wiring", () => {
     it("runs pull requests on the activity types that can change the verdict", () => {
       expect(ci).toMatch(
@@ -1011,7 +1045,12 @@ describe("CI Execution Policy", () => {
    * standard hosted runner.
    */
   describe("every job bounds its own cost", () => {
-    const SLIM_JOBS = new Set(["changes", "docs-gate", "merge-gate"]);
+    const SLIM_JOBS = new Set([
+      "changes",
+      "docs-gate",
+      "merge-gate",
+      "label-ready-bot-pr",
+    ]);
 
     it.each(jobNames)(
       "%s declares timeout-minutes on a standard hosted runner",

@@ -361,3 +361,18 @@ otherwise, and GitHub counts a skipped required job as passing. Any doubt,
 such as an unexpected checkout or a failed diff, runs CORE rather than
 skipping it. The weekly train still checks Merge Gate on `main`; CORE also
 runs on `main` pushes that change its paths.
+
+## Amendment 2026-12-12: Ready Bot PRs Promote Themselves
+
+Fred was applying `ci:full` to every Stitch pull request by hand, and every
+one opens ready for review, so the label only delayed the full suite.
+`scripts/ci-run-policy.mjs` now treats a bot pull request (`stitch/`,
+`jules/`) that is ready for review as promoted, and reports `auto_promote`
+when the label is missing. A small `label-ready-bot-pr` job in `ci.yml` then
+applies `ci:full` with `pull-requests: write`, the only write grant in that
+file. It checks out nothing and runs no pull request code. A label added with
+`GITHUB_TOKEN` starts no workflow run, so this costs no second run of the full
+suite. Bot drafts still run the static gate only, and Merge Gate still fails
+an unpromoted bot pull request. The job is not a gate: if the label call
+fails, the run was already promoted, and the next push tries again. See
+[Monitor GitHub Actions Minutes](../docs/how-to/monitor-github-actions-minutes.md).

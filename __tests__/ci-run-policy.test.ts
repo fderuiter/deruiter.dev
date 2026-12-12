@@ -187,10 +187,11 @@ describe("CI run policy (#1773)", () => {
       expect(pr({ draft: true }).reason).toContain("draft PR");
     });
 
-    it("runs lightweight static-gate only for an unpromoted bot code PR (skipping security-gate)", () => {
-      expect(pr({ headRef: "stitch/feat/x" })).toMatchObject({
+    it("runs lightweight static-gate only for a bot draft (skipping security-gate)", () => {
+      expect(pr({ headRef: "stitch/feat/x", draft: true })).toMatchObject({
         botPr: true,
         promoted: false,
+        autoPromote: false,
         runDocs: false,
         runStatic: true,
         runSecurity: false,
@@ -198,17 +199,64 @@ describe("CI run policy (#1773)", () => {
         runBrowser: false,
       });
       expect(
-        pr({ headRef: "jules/docs-update", changedFiles: ["README.md"] })
+        pr({
+          headRef: "jules/docs-update",
+          draft: true,
+          changedFiles: ["README.md"],
+        })
       ).toMatchObject({
         appChanged: false,
         botPr: true,
         promoted: false,
+        autoPromote: false,
         runDocs: true,
         runStatic: false,
         runSecurity: false,
         runUnit: false,
         runBrowser: false,
       });
+    });
+
+    it(`promotes a ready bot PR without the ${FULL_SUITE_LABEL} label and asks CI to apply it`, () => {
+      const policy = pr({ headRef: "stitch/feat/x" });
+      expect(policy).toMatchObject({
+        botPr: true,
+        draft: false,
+        promoted: true,
+        autoPromote: true,
+        runStatic: true,
+        runSecurity: true,
+        runUnit: true,
+        runMutation: true,
+        runBrowser: true,
+      });
+      expect(policy.reason).toContain(`CI applies '${FULL_SUITE_LABEL}'`);
+      expect(formatOutputs(policy)).toContain("auto_promote=true");
+      expect(
+        pr({ headRef: "jules/docs-update", changedFiles: ["README.md"] })
+      ).toMatchObject({
+        appChanged: false,
+        promoted: true,
+        autoPromote: true,
+        runDocs: true,
+        runBrowser: false,
+      });
+    });
+
+    it("never asks CI to label a human PR, a bot draft, or a bot PR that already has the label", () => {
+      expect(pr().autoPromote).toBe(false);
+      expect(pr({ draft: true }).autoPromote).toBe(false);
+      expect(pr({ headRef: "stitch/feat/x", draft: true }).autoPromote).toBe(
+        false
+      );
+      expect(
+        pr({ headRef: "stitch/feat/x", labels: [FULL_SUITE_LABEL] })
+      ).toMatchObject({ promoted: true, autoPromote: false });
+      expect(
+        computeRunPolicy({ eventName: "push", headRef: "stitch/feat/x" })
+          .autoPromote
+      ).toBe(false);
+      expect(formatOutputs(pr())).toContain("auto_promote=false");
     });
 
     it(`runs the full suite once a bot PR carries the ${FULL_SUITE_LABEL} label`, () => {
@@ -279,7 +327,7 @@ describe("CI run policy (#1773)", () => {
         },
       });
       expect(verdict.lines).toContain(
-        "::error::bot PR: full suite runs when marked ready (a maintainer applies the 'ci:full' label)."
+        "::error::bot PR: full suite runs when marked ready (CI applies the 'ci:full' label)."
       );
       expect(FULL_SUITE_LABEL).toBe("ci:full");
     });

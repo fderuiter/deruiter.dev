@@ -243,7 +243,7 @@ interface LabyrinthLoopState {
  * the effects buffers the painter advances as it draws them.
  */
 export interface LabyrinthFrame {
-  /** The engine's frame timestamp, on the `performance.now()` clock. */
+  /** The engine's monotonic simulation clock, in milliseconds of active play. */
   readonly timestamp: number;
   /** Frames since the session started, for the CRT shimmer. */
   readonly crtFrame: number;
@@ -666,6 +666,10 @@ export function useRetroLabyrinthSession(
   // Whether a boss volley has hit the player in this room, for the no-hit
   // boss trophy (#2181). Every room load, retries included, clears it.
   const bossHitThisRoomRef = useRef(false);
+  // Monotonic simulation clock (ms), advancing only while the frame loop runs.
+  // Shared by room boss arming and frame updates so pauses, overlays, and
+  // loop restarts never rewind boss timers.
+  const simClockMsRef = useRef(0);
   const cursorGridPosRef = useRef<{ x: number; y: number } | null>(null);
 
   const { recordEvent } = useTelemetry();
@@ -747,7 +751,7 @@ export function useRetroLabyrinthSession(
         setItems(currentRoom.items);
         setBoss(
           currentRoom.boss
-            ? armBossForRoomEntry(currentRoom.boss, performance.now())
+            ? armBossForRoomEntry(currentRoom.boss, simClockMsRef.current)
             : undefined
         );
         setTspNodes(currentRoom.tspNodes || []);
@@ -2214,11 +2218,10 @@ export function useRetroLabyrinthSession(
   // Main Real-Time Game Loop
   //
   // The loop runs while the session is active. The hook's delta is unclamped
-  // (maxDeltaMs: Infinity) and clamped to 40 ms below, as before, so the
-  // frame clock can rebuild the frame timestamp the engine reads: an anchor
-  // taken on the loop's first frame plus the elapsed time. A lost canvas
-  // context pauses the cabinet from the view that owns the canvas (#2357).
-  const frameAnchorRef = useRef<number | null>(null);
+  // (maxDeltaMs: Infinity) and clamped to 40 ms below so `simClockMsRef`
+  // advances monotonically only during active frames and never rewinds across
+  // pauses, overlays, or painter remounts. A lost canvas context pauses the
+  // cabinet from the view that owns the canvas (#2357).
   // Phosphor shimmer phase for renderCRTEffects: one step per frame.
   const crtFrameRef = useRef(0);
   // Play time since the last enemy step and classic drone step. Enemies move
@@ -2233,17 +2236,11 @@ export function useRetroLabyrinthSession(
     campaignRoomsRef.current = campaignRooms;
   });
 
-  // Every fresh loop re-anchors its frame timestamp.
-  useEffect(() => {
-    if (active) frameAnchorRef.current = null;
-  }, [active]);
-
   useAnimationFrame(
-    (frameDeltaMs, frameClockMs) => {
-      if (frameAnchorRef.current === null) {
-        frameAnchorRef.current = performance.now() - frameClockMs;
-      }
-      const timestamp = frameAnchorRef.current + frameClockMs;
+    (frameDeltaMs) => {
+      const deltaMs = Math.min(40, frameDeltaMs);
+      simClockMsRef.current += deltaMs;
+      const timestamp = simClockMsRef.current;
       crtFrameRef.current += 1;
       const campaignRooms = campaignRoomsRef.current;
 
@@ -2261,8 +2258,6 @@ export function useRetroLabyrinthSession(
         playNote,
         takeContactHit,
       } = loopStateRef.current;
-
-      const deltaMs = Math.min(40, frameDeltaMs);
 
       // 1. Update active side effect expiry. fireWeapon stamps expiresAt on
       // the Date.now() clock, which the key handlers also read, so the loop

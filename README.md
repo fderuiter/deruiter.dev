@@ -196,14 +196,14 @@ free provider tiers, and
 [ADR 0036](adr/0036-free-tier-offloading-and-provider-quota-governance.md)
 explains how.
 
-Merging to `main` never deploys. Every Monday at 01:00 UTC (Sunday evening in
+Merging to `main` never deploys. Every Sunday at 19:00 UTC (early afternoon in
 Minnesota), the weekly train checks that `main` is green, browser-tests the
 exact candidate, cuts a versioned GitHub Release and asks Vercel to build
 that commit ([ADR 0063](adr/0063-weekly-release-train.md)).
 
 ```mermaid
 flowchart LR
-  M["Merged to main<br/>no deploy"] --> T{"Monday 01:00 UTC<br/>main green?"}
+  M["Merged to main<br/>no deploy"] --> T{"Sunday 19:00 UTC<br/>main green?"}
   T -- yes --> B["Browser-test<br/>the candidate"]
   B --> R["Draft release,<br/>fire deploy hook"]
   R --> S{"Live site<br/>smoke test"}

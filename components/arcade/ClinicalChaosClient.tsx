@@ -8,7 +8,6 @@ import { controlsFromActions } from "@/lib/arcade";
 import { CLINICAL_CHAOS_TUTORIAL } from "@/lib/clinical-trial-chaos";
 import { PlayCabinet } from "@/components/arcade/PlayCabinet";
 import { CLINICAL_CHAOS_ACTIONS } from "@/components/clinical-trial-chaos/actions";
-import { requestClinicalChaosAutoPause } from "@/components/clinical-trial-chaos/auto-pause";
 import { IntentLink } from "@/components/ui/IntentLink";
 import {
   IconShieldCheck,
@@ -99,8 +98,6 @@ export const ClinicalChaosClient: React.FC = () => {
             // cabinet's viewport, so the stage clips rather than scrolls
             // (ADR 0061).
             mobileLayout="fit"
-            // A hidden tab or a backgrounded app pauses a shift in progress.
-            onAutoPause={requestClinicalChaosAutoPause}
           >
             <DynamicClinicalTrialChaos />
           </PlayCabinet>

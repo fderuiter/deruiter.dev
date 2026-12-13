@@ -601,10 +601,10 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
   // recorded on entry (see the pin effect above), so the preview is exactly
   // where the player left it. No scrollIntoView: that moved the page on exit.
   //
-  // The pause service hears the page hide on every touch cabinet and on any
-  // launched cabinet with views; the window losing focus and a phone turning
-  // pause only the touch cabinet, as before. A desktop cabinet without views
-  // adds no listeners. The legacy onAutoPause still fires on touch only.
+  // The pause service hears the page hide on every launched cabinet (desktop
+  // and touch, with or without views); the window losing focus and a phone
+  // turning pause only the touch cabinet, as before. The legacy onAutoPause
+  // still fires on touch only.
   const hostsViews = Boolean(views) && isLaunched;
   const handleAutoPause = useCallback(
     (reason: PauseReason) => {
@@ -613,14 +613,11 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
     },
     [pauseController, touchImmersive, onAutoPause]
   );
-  useCabinetAutoPause(
-    touchImmersive || hostsViews ? handleAutoPause : undefined,
-    {
-      pauseOnRotate: touchImmersive && phoneOrientation,
-      pauseOnBlur: touchImmersive,
-      onSuspend: pauseController.suspend,
-    }
-  );
+  useCabinetAutoPause(isLaunched ? handleAutoPause : undefined, {
+    pauseOnRotate: touchImmersive && phoneOrientation,
+    pauseOnBlur: touchImmersive,
+    onSuspend: pauseController.suspend,
+  });
 
   // Setup is a pause of its own, cleared when Setup closes.
   const setupOpen = showWizard || showSetup;

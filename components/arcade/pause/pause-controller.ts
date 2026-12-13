@@ -28,12 +28,13 @@ export const RESUMABLE_REASONS: ReadonlySet<PauseReason> = new Set([
   "view-swap",
 ]);
 
-/** The automatic reasons: the ones the player did not ask for. */
+/** The automatic reasons: cabinet-driven pauses the player did not ask for directly. */
 export const AUTOMATIC_REASONS: ReadonlySet<PauseReason> = new Set([
   "hidden",
   "blur",
   "rotate",
   "view-swap",
+  "setup",
 ]);
 
 /** The pause state the cabinet shares with its game. */

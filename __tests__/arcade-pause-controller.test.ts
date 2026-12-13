@@ -1,11 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  AUTOMATIC_REASONS,
+  RESUMABLE_REASONS,
   createPauseController,
   resolveEscape,
   showsPauseOverlay,
 } from "@/components/arcade/pause";
 
 describe("pause controller (#2357)", () => {
+  it("treats setup as an automatic pause reason but keeps it out of RESUMABLE_REASONS", () => {
+    expect(AUTOMATIC_REASONS.has("setup")).toBe(true);
+    expect(RESUMABLE_REASONS.has("setup")).toBe(false);
+  });
+
   it("combines reasons: resuming user does not resume hidden", () => {
     const controller = createPauseController();
     controller.pause("user");

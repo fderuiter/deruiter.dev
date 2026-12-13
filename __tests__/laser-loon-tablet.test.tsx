@@ -251,10 +251,42 @@ describe("Laser Loon in the touch cabinet (#2081)", () => {
     expect(screen.getByText("GAME PAUSED")).toBeDefined();
   });
 
-  it("ignores the cabinet's own pauses, such as Setup", () => {
+  it("pauses a run when Setup opens, keeps it paused after Setup closes until explicit resume, and preserves setup on title screen", () => {
+    renderLoon(true);
+
+    // On the title screen, opening Setup must NOT call pauseService.resume().
+    act(() => pauseService.pause("setup"));
+    expect(screen.queryByText("GAME PAUSED")).toBeNull();
+    expect(pauseService.getState().reasons).toEqual(new Set(["setup"]));
+    act(() => pauseService.resume("setup"));
+    expect(pauseService.getState().paused).toBe(false);
+
+    // During active play, Setup releases held fire and pauses the run.
+    startRun();
+    touchInput();
+    tick();
+    const fire = screen.getByRole("button", { name: "Fire (hold)" });
+    fireEvent.pointerDown(fire, { pointerId: 1, pointerType: "touch" });
+    expect(shots()).toBe(1);
+
+    act(() => pauseService.pause("setup"));
+    expect(screen.getByText("GAME PAUSED")).toBeDefined();
+    expect(pauseService.getState().reasons).toEqual(new Set(["setup", "user"]));
+
+    // Closing Setup clears "setup" but leaves the run paused until explicit resume.
+    act(() => pauseService.resume("setup"));
+    expect(screen.getByText("GAME PAUSED")).toBeDefined();
+    expect(pauseService.getState().reasons).toEqual(new Set(["user"]));
+
+    fireEvent.click(screen.getByRole("button", { name: /RESUME GAME/ }));
+    expect(screen.queryByText("GAME PAUSED")).toBeNull();
+    expect(pauseService.getState().paused).toBe(false);
+  });
+
+  it("ignores sheet pauses from the cabinet", () => {
     renderLoon(true);
     startRun();
-    act(() => pauseService.pause("setup"));
+    act(() => pauseService.pause("sheet"));
     expect(screen.queryByText("GAME PAUSED")).toBeNull();
   });
 

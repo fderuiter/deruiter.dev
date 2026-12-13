@@ -27,10 +27,13 @@ import {
   CabinetPauseProvider,
   DISCARDED_RUN_NOTICE,
   createPauseController,
+  useCabinetPauseController,
   useCabinetRunActive,
   useContextLossPause,
   useRunSnapshot,
   useScreenWakeLock,
+  type PauseController,
+  type PauseReason,
 } from "@/components/arcade/pause";
 import { useCabinetAutoPause } from "@/components/arcade/mobile";
 import {
@@ -694,6 +697,79 @@ describe("cabinet pause service (#2357)", () => {
       fireEvent(window, new Event("blur"));
       fireEvent(window, new Event("beforeunload"));
       expect(calls).toEqual(["hidden", "suspend", "hidden", "suspend"]);
+    });
+
+    it("desktop PlayCabinet without views pauses on tab hide and pagehide, ignores window blur, and pauses on setup without shared overlay", async () => {
+      const reasons: PauseReason[] = [];
+      const controllerRef: { current: PauseController | null } = {
+        current: null,
+      };
+      let suspended = 0;
+
+      function LegacyGameProbe() {
+        const controller = useCabinetPauseController();
+        React.useEffect(() => {
+          controllerRef.current = controller;
+          const stopPause = controller.onPause((reason) =>
+            reasons.push(reason)
+          );
+          const stopSuspend = controller.onSuspend(() => {
+            suspended += 1;
+          });
+          return () => {
+            stopPause();
+            stopSuspend();
+          };
+        }, [controller]);
+        return <div data-testid="legacy-game-stage">Legacy Stage</div>;
+      }
+
+      render(
+        <PlayCabinet
+          gameId="legacy-fixture"
+          title="Legacy Fixture"
+          icon={<span>L</span>}
+          instructions="Play the legacy cabinet."
+          controls={[{ key: "P", action: "Pause" }]}
+          importComponent={() => Promise.resolve({})}
+        >
+          <LegacyGameProbe />
+        </PlayCabinet>
+      );
+      await launch();
+      expect(screen.getByTestId("legacy-game-stage")).toBeDefined();
+
+      // Desktop window blur must NOT pause a desktop cabinet.
+      fireEvent(window, new Event("blur"));
+      expect(reasons).toEqual([]);
+      expect(controllerRef.current?.getState().paused).toBe(false);
+
+      // Hiding the desktop tab emits "hidden" and suspends, without rendering
+      // the shared PauseOverlay (which belongs to views cabinets only).
+      hidePage();
+      expect(reasons).toEqual(["hidden"]);
+      expect(suspended).toBe(1);
+      expect(controllerRef.current?.getState().reasons).toEqual(
+        new Set(["hidden"])
+      );
+      expect(screen.queryByRole("dialog", { name: /paused/i })).toBeNull();
+
+      // pagehide also emits "hidden" and suspends.
+      fireEvent(window, new Event("pagehide"));
+      expect(reasons).toEqual(["hidden", "hidden"]);
+      expect(suspended).toBe(2);
+
+      // Explicit resume clears "hidden".
+      act(() => controllerRef.current?.resume());
+      expect(controllerRef.current?.getState().paused).toBe(false);
+
+      // Opening Setup emits "setup" without showing the shared PauseOverlay.
+      fireEvent.click(screen.getByRole("button", { name: "Setup Wizard" }));
+      expect(reasons).toEqual(["hidden", "hidden", "setup"]);
+      expect(controllerRef.current?.getState().reasons).toEqual(
+        new Set(["setup"])
+      );
+      expect(screen.queryByRole("dialog", { name: /paused/i })).toBeNull();
     });
   });
 });

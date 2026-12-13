@@ -15,9 +15,10 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CabinetTouchContext } from "@/components/arcade/mobile";
 import {
-  CLINICAL_CHAOS_AUTO_PAUSE_EVENT,
-  requestClinicalChaosAutoPause,
-} from "@/components/clinical-trial-chaos/auto-pause";
+  CabinetPauseProvider,
+  createPauseController,
+  type PauseController,
+} from "@/components/arcade/pause";
 import { ClinicalTrialChaos } from "@/components/ClinicalTrialChaos";
 
 vi.mock("@/components/providers/AudioProvider", () => ({
@@ -35,11 +36,19 @@ vi.mock("@/hooks/useTelemetry", () => ({
   useTelemetry: () => ({ recordEvent: vi.fn().mockResolvedValue(true) }),
 }));
 
+let pauseService: PauseController;
+
 function renderGame(touch: boolean) {
+  pauseService = createPauseController({
+    gameId: "clinical-chaos",
+    view: touch ? "tablet" : "desktop",
+  });
   return render(
-    <CabinetTouchContext.Provider value={touch}>
-      <ClinicalTrialChaos />
-    </CabinetTouchContext.Provider>
+    <CabinetPauseProvider controller={pauseService}>
+      <CabinetTouchContext.Provider value={touch}>
+        <ClinicalTrialChaos />
+      </CabinetTouchContext.Provider>
+    </CabinetPauseProvider>
   );
 }
 
@@ -124,19 +133,47 @@ describe("Clinical Trial Chaos in the touch cabinet (#2105)", () => {
     expect(board(container).getAttribute("data-escape-docks")).toBe("true");
   });
 
-  it("pauses a running shift when the app is backgrounded, and Escape resumes it", () => {
+  it("pauses a running shift on hidden and setup via the cabinet pause service, mirrors state, and waits for explicit resume", () => {
     const { container } = renderGame(true);
-    // Idle: nothing to pause.
-    act(() => requestClinicalChaosAutoPause());
+    // Idle: hidden releases the cabinet immediately, while setup stays held.
+    act(() => pauseService.pause("hidden"));
     expect(screen.queryByRole("dialog")).toBeNull();
+    expect(pauseService.getState().paused).toBe(false);
+    expect(pauseService.getState().running).toBe(false);
+
+    act(() => pauseService.pause("setup"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(pauseService.getState().reasons).toEqual(new Set(["setup"]));
+    act(() => pauseService.resume("setup"));
+    expect(pauseService.getState().paused).toBe(false);
+
     startShift();
-    act(() => {
-      window.dispatchEvent(new Event(CLINICAL_CHAOS_AUTO_PAUSE_EVENT));
-    });
+    expect(pauseService.getState().running).toBe(true);
+
+    // Tab hide pauses the shift and mirrors "user" to the pause service.
+    act(() => pauseService.pause("hidden"));
     expect(screen.getByRole("dialog", { name: /Shift paused/i })).toBeDefined();
-    // Escape on the board before focus has moved into the dialog.
+    expect(pauseService.getState().reasons).toEqual(
+      new Set(["hidden", "user"])
+    );
+
+    // Escape on the board before focus has moved into the dialog resumes and clears reasons.
     fireEvent.keyDown(board(container), { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
+    expect(pauseService.getState().paused).toBe(false);
+
+    // Opening Setup pauses the shift; closing Setup keeps it paused until explicit resume.
+    act(() => pauseService.pause("setup"));
+    expect(screen.getByRole("dialog", { name: /Shift paused/i })).toBeDefined();
+    expect(pauseService.getState().reasons).toEqual(new Set(["setup", "user"]));
+
+    act(() => pauseService.resume("setup"));
+    expect(screen.getByRole("dialog", { name: /Shift paused/i })).toBeDefined();
+    expect(pauseService.getState().reasons).toEqual(new Set(["user"]));
+
+    fireEvent.keyDown(board(container), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(pauseService.getState().paused).toBe(false);
   });
 
   it("Escape right after Enter opens the fix dialog closes it again", () => {
@@ -163,7 +200,7 @@ describe("Clinical Trial Chaos in the touch cabinet (#2105)", () => {
     startShift();
     const boardEl = board(container);
     fireEvent.keyDown(boardEl, { key: "Enter" });
-    act(() => requestClinicalChaosAutoPause());
+    act(() => pauseService.pause("hidden"));
     const dialogs = screen.getAllByRole("dialog");
     expect(dialogs).toHaveLength(1);
     expect(dialogs[0].textContent).toMatch(/Shift paused/i);

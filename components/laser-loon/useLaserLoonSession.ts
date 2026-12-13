@@ -387,7 +387,7 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
         if (!AUTOMATIC_REASONS.has(reason)) return;
         isFiringRef.current = false;
         if (gameState === "playing") setIsPaused(true);
-        else pauseService.resume();
+        else if (reason !== "setup") pauseService.resume();
       }),
     [gameState, pauseService]
   );

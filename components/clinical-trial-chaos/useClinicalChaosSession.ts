@@ -35,7 +35,11 @@ import {
 } from "@/components/clinical-trial-chaos/actions";
 import { useAnimationFrame } from "@/hooks/useAnimationFrame";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
-import { CLINICAL_CHAOS_AUTO_PAUSE_EVENT } from "@/components/clinical-trial-chaos/auto-pause";
+import {
+  AUTOMATIC_REASONS,
+  useCabinetPauseController,
+  useCabinetRunActive,
+} from "@/components/arcade/pause";
 import "@/components/clinical-trial-chaos/clinical-chaos-touch.css";
 
 import {
@@ -2020,21 +2024,39 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
     );
   }, []);
 
-  // The touch cabinet asks the game to stop when the tab is hidden, the page
-  // is closing or the window loses focus (#2105). Only a shift in progress
-  // pauses, and resuming is the player's choice.
+  // The cabinet's pause service stops a shift in progress when the tab hides,
+  // Setup opens, or a touch cabinet blurs/rotates (#2105, #2357). Resuming is
+  // always the player's choice; with no shift running, automatic reasons other
+  // than Setup release the cabinet at once.
+  const pauseService = useCabinetPauseController();
+  useEffect(
+    () =>
+      pauseService.onPause((reason) => {
+        if (reason === "user") {
+          if (playStateRef.current !== "playing") return;
+          setShiftPaused(true);
+          return;
+        }
+        if (!AUTOMATIC_REASONS.has(reason)) return;
+        if (playStateRef.current === "playing") {
+          setShiftPaused(true);
+        } else if (reason !== "setup") {
+          pauseService.resume();
+        }
+      }),
+    [pauseService, setShiftPaused]
+  );
+  // Mirror manual pause state to the cabinet so P, Escape, Resume, and
+  // automatic pauses agree on whether the shift is paused.
   useEffect(() => {
-    const pauseForBackground = () => setShiftPaused(true);
-    window.addEventListener(
-      CLINICAL_CHAOS_AUTO_PAUSE_EVENT,
-      pauseForBackground
-    );
-    return () =>
-      window.removeEventListener(
-        CLINICAL_CHAOS_AUTO_PAUSE_EVENT,
-        pauseForBackground
-      );
-  }, [setShiftPaused]);
+    if (isPaused && playState === "playing") {
+      pauseService.pause("user");
+    } else {
+      pauseService.resume();
+    }
+  }, [isPaused, playState, pauseService]);
+  // Keep the screen awake while a shift plays.
+  useCabinetRunActive(playState === "playing");
 
   // First-shift calibration (#834)
   const calibrationStep =

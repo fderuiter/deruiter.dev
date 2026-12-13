@@ -33,8 +33,8 @@ interface CabinetAutoPauseOptions {
  * the cabinet's pause service (#2357), decides how to resume; this hook only
  * reports the moment to stop.
  *
- * Listeners are attached only while `onPause` is a function, so a cabinet that
- * passes no handler, as every desktop cabinet without views does, adds none.
+ * Listeners are attached only while `onPause` is a function, so an unlaunched
+ * cabinet that passes no handler adds none.
  *
  * @param onPause - The pause handler, or undefined to stay inactive.
  * @param options - Which pause triggers apply to this cabinet.

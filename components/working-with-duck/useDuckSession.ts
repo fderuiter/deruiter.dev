@@ -10,6 +10,11 @@ import {
 import { clamp } from "@/lib/game-utils";
 import type { CabinetTutorialValue } from "@/components/arcade/tutorial";
 import {
+  AUTOMATIC_REASONS,
+  useCabinetPauseController,
+  useCabinetRunActive,
+} from "@/components/arcade/pause";
+import {
   duckTutorialSignals,
   holdTutorialMeters,
 } from "@/lib/working-with-duck";
@@ -551,6 +556,7 @@ export function useDuckSession(options: DuckSessionOptions) {
   const startSprint = useCallback(() => {
     activeInterruptionsRef.current.clear();
     wasRunningBeforeInterruptionRef.current = false;
+    setIsManualPauseActive(false);
     applyTransition((state) => ({ ...state, status: "running" }));
     recordEvent("working-with-duck", "project_click").catch(() => {});
   }, [applyTransition, recordEvent]);
@@ -581,6 +587,14 @@ export function useDuckSession(options: DuckSessionOptions) {
     });
   }, [tutorialActive, applyTransition]);
 
+  const engageManualPause = useCallback(() => {
+    const currentStatus = gameStateRef.current.status;
+    if (currentStatus === "running" || currentStatus === "paused") {
+      setIsManualPauseActive(true);
+      addInterruption("manual");
+    }
+  }, [addInterruption]);
+
   const toggleManualPause = useCallback(() => {
     const currentStatus = gameStateRef.current.status;
     if (currentStatus === "running") {
@@ -597,17 +611,47 @@ export function useDuckSession(options: DuckSessionOptions) {
     }
   }, [addInterruption, removeInterruption]);
 
+  // The cabinet's pause service pauses a running sprint when the tab hides,
+  // Setup opens, or a touch cabinet blurs/rotates. Resuming is always the
+  // player's explicit choice.
+  const pauseService = useCabinetPauseController();
+  useEffect(
+    () =>
+      pauseService.onPause((reason) => {
+        if (reason === "user") {
+          if (gameStateRef.current.status !== "running") return;
+          engageManualPause();
+          return;
+        }
+        if (!AUTOMATIC_REASONS.has(reason)) return;
+        const currentStatus = gameStateRef.current.status;
+        if (currentStatus === "running" || currentStatus === "paused") {
+          engageManualPause();
+        } else if (reason !== "setup") {
+          pauseService.resume();
+        }
+      }),
+    [engageManualPause, pauseService]
+  );
+  useEffect(() => {
+    if (uiState.status === "paused" && isManuallyPaused) {
+      pauseService.pause("user");
+    } else if (uiState.status !== "paused") {
+      pauseService.resume();
+    }
+  }, [uiState.status, isManuallyPaused, pauseService]);
+  useCabinetRunActive(uiState.status === "running");
+
   // How many field manuals are open; the view counts them as they open
   // and close, and a finished sprint clears the count.
   const openManualsCountRef = useRef(0);
 
-  // Document visibility change listener (suspends simulation when tab is backgrounded)
+  // Document visibility change listener: engages manual pause when the tab
+  // hides and holds pause on return until the player explicitly resumes.
   useEffect(() => {
     const handleVisibilityChange = () => {
       if (document.visibilityState === "hidden") {
-        addInterruption("hidden");
-      } else {
-        removeInterruption("hidden");
+        engageManualPause();
       }
     };
 
@@ -615,7 +659,7 @@ export function useDuckSession(options: DuckSessionOptions) {
     return () => {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [addInterruption, removeInterruption]);
+  }, [engageManualPause]);
 
   // Reset interruption state when session concludes or returns to idle
   useEffect(() => {

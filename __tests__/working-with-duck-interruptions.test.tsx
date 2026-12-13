@@ -90,6 +90,10 @@ vi.mock("@/hooks/useTelemetry", () => ({
 
 import { WorkingWithDuck } from "@/components/WorkingWithDuck";
 import {
+  CabinetPauseProvider,
+  createPauseController,
+} from "@/components/arcade/pause";
+import {
   BACK_DOOR_BOUNDS,
   createInitialDuckGameState,
   enterDogPark,
@@ -370,7 +374,7 @@ describe("Working With Duck - Interruption Suspension (DUCK-01)", () => {
     expect(readWorkProgressPercent(container)).toBeGreaterThan(progressAtPause);
   });
 
-  it("suspends play when document becomes hidden and resumes when visible", async () => {
+  it("pauses play when document becomes hidden and waits for explicit resume when visible", async () => {
     await act(async () => {
       root.render(<WorkingWithDuck />);
     });
@@ -388,6 +392,10 @@ describe("Working With Duck - Interruption Suspension (DUCK-01)", () => {
       document.dispatchEvent(new Event("visibilitychange"));
     });
 
+    expect(
+      container.querySelector('[data-testid="duck-pause-overlay"]')
+    ).not.toBeNull();
+
     const progressAtHidden = readWorkProgressPercent(container);
     const bladderAtHidden = readBladderPercent(container);
 
@@ -397,7 +405,7 @@ describe("Working With Duck - Interruption Suspension (DUCK-01)", () => {
     expect(readWorkProgressPercent(container)).toBe(progressAtHidden);
     expect(readBladderPercent(container)).toBe(bladderAtHidden);
 
-    // Return to visible tab
+    // Return to visible tab: sprint stays paused until explicit resume
     Object.defineProperty(document, "visibilityState", {
       value: "visible",
       writable: true,
@@ -407,7 +415,24 @@ describe("Working With Duck - Interruption Suspension (DUCK-01)", () => {
       document.dispatchEvent(new Event("visibilitychange"));
     });
 
-    // Advance 60 frames after returning
+    ts = await advanceFrames(60, ts);
+    expect(
+      container.querySelector('[data-testid="duck-pause-overlay"]')
+    ).not.toBeNull();
+    expect(readWorkProgressPercent(container)).toBe(progressAtHidden);
+    expect(readBladderPercent(container)).toBe(bladderAtHidden);
+
+    // Explicit player resume restarts play
+    const resumeBtn = container.querySelector(
+      '[data-testid="duck-pause-overlay"] button'
+    ) as HTMLElement;
+    expect(resumeBtn).not.toBeNull();
+    await clickEl(resumeBtn);
+
+    expect(
+      container.querySelector('[data-testid="duck-pause-overlay"]')
+    ).toBeNull();
+
     await advanceFrames(60, ts);
 
     expect(readWorkProgressPercent(container)).toBeGreaterThan(
@@ -504,17 +529,22 @@ describe("Working With Duck - Interruption Suspension (DUCK-01)", () => {
     const progressFrozen = readWorkProgressPercent(container);
 
     // 3. Close wardrobe while still hidden
+    const wardrobeDialogSelector =
+      '[role="dialog"]:not([data-testid="duck-pause-overlay"])';
     const closeBtn = document.body.querySelector(
-      '[role="dialog"] button'
+      `${wardrobeDialogSelector} button`
     ) as HTMLElement;
     await clickEl(closeBtn);
-    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.body.querySelector(wardrobeDialogSelector)).toBeNull();
+    expect(
+      container.querySelector('[data-testid="duck-pause-overlay"]')
+    ).not.toBeNull();
 
     // Still hidden: must NOT resume!
     ts = await advanceFrames(60, ts);
     expect(readWorkProgressPercent(container)).toBe(progressFrozen);
 
-    // 4. Tab becomes visible: now all interruptions cleared!
+    // 4. Tab becomes visible: remains paused until explicit resume
     Object.defineProperty(document, "visibilityState", {
       value: "visible",
       writable: true,
@@ -524,7 +554,17 @@ describe("Working With Duck - Interruption Suspension (DUCK-01)", () => {
       document.dispatchEvent(new Event("visibilitychange"));
     });
 
-    // Resumes!
+    ts = await advanceFrames(60, ts);
+    expect(readWorkProgressPercent(container)).toBe(progressFrozen);
+    expect(
+      container.querySelector('[data-testid="duck-pause-overlay"]')
+    ).not.toBeNull();
+
+    // 5. Explicit resume clears manual pause and resumes play
+    const resumeBtn = container.querySelector(
+      '[data-testid="duck-pause-overlay"] button'
+    ) as HTMLElement;
+    await clickEl(resumeBtn);
     await advanceFrames(60, ts);
     expect(readWorkProgressPercent(container)).toBeGreaterThan(progressFrozen);
   });
@@ -959,13 +999,24 @@ describe("Working With Duck - Interruption Suspension (DUCK-01)", () => {
       ts = await advanceFrames(60, ts);
       expect(readWorkProgressPercent(container)).toBe(initialProgress);
 
-      // 4. Restore document visibility
+      // 4. Restore document visibility: sprint stays paused until explicit resume
       await act(async () => {
         visibilityState = "visible";
         document.dispatchEvent(new Event("visibilitychange"));
       });
 
-      // Simulation resumes
+      ts = await advanceFrames(30, ts);
+      expect(readWorkProgressPercent(container)).toBe(initialProgress);
+      expect(
+        container.querySelector('[data-testid="duck-pause-overlay"]')
+      ).not.toBeNull();
+
+      // 5. Explicit player resume restarts play
+      const resumeBtn = container.querySelector(
+        '[data-testid="duck-pause-overlay"] button'
+      ) as HTMLElement;
+      await clickEl(resumeBtn);
+
       await advanceFrames(30, ts);
       expect(readWorkProgressPercent(container)).toBeGreaterThan(
         initialProgress
@@ -1264,5 +1315,72 @@ describe("Working With Duck - Interruption Suspension (DUCK-01)", () => {
         });
       }
     }
+  });
+
+  it("pauses a running sprint via CabinetPauseProvider on setup and hidden, and holds pause after setup closes until explicit resume", async () => {
+    const pauseService = createPauseController({
+      gameId: "working-with-duck",
+      view: "desktop",
+    });
+    await act(async () => {
+      root.render(
+        <CabinetPauseProvider controller={pauseService}>
+          <WorkingWithDuck />
+        </CabinetPauseProvider>
+      );
+    });
+
+    // On idle, hidden releases the cabinet while setup stays held.
+    await act(async () => {
+      pauseService.pause("hidden");
+    });
+    expect(pauseService.getState().paused).toBe(false);
+    expect(pauseService.getState().running).toBe(false);
+
+    await act(async () => {
+      pauseService.pause("setup");
+    });
+    expect(pauseService.getState().reasons).toEqual(new Set(["setup"]));
+    await act(async () => {
+      pauseService.resume("setup");
+    });
+    expect(pauseService.getState().paused).toBe(false);
+
+    await clickByText(container, /Start Sprint 1/);
+    expect(pauseService.getState().running).toBe(true);
+    let ts = await advanceFrames(60, 0);
+
+    // Opening Setup pauses the running sprint and shows the manual pause overlay.
+    await act(async () => {
+      pauseService.pause("setup");
+    });
+    expect(
+      container.querySelector('[data-testid="duck-pause-overlay"]')
+    ).not.toBeNull();
+    expect(pauseService.getState().reasons).toEqual(new Set(["setup", "user"]));
+
+    const progressAtSetup = readWorkProgressPercent(container);
+    ts = await advanceFrames(60, ts);
+    expect(readWorkProgressPercent(container)).toBe(progressAtSetup);
+
+    // Closing Setup clears "setup" but keeps the sprint paused until explicit resume.
+    await act(async () => {
+      pauseService.resume("setup");
+    });
+    expect(pauseService.getState().reasons).toEqual(new Set(["user"]));
+    ts = await advanceFrames(60, ts);
+    expect(readWorkProgressPercent(container)).toBe(progressAtSetup);
+
+    // Explicit player resume restarts play and clears cabinet pause state.
+    const resumeBtn = container.querySelector(
+      '[data-testid="duck-pause-overlay"] button'
+    ) as HTMLElement;
+    await clickEl(resumeBtn);
+    expect(
+      container.querySelector('[data-testid="duck-pause-overlay"]')
+    ).toBeNull();
+    expect(pauseService.getState().paused).toBe(false);
+    await advanceFrames(60, ts);
+    expect(readWorkProgressPercent(container)).toBeGreaterThan(progressAtSetup);
   });
 });

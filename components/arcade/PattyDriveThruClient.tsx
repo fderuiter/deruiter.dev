@@ -7,7 +7,8 @@ import { IconArrowLeft, IconHeadset } from "@tabler/icons-react";
 import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
 import { PlayCabinet } from "@/components/arcade/PlayCabinet";
 import { NextPrevNav } from "@/components/ui/NextPrevNav";
-import { getArcadeNeighbors } from "@/lib/arcade";
+import { controlsFromActions, getArcadeNeighbors } from "@/lib/arcade";
+import { PATTY_ACTIONS } from "@/components/patty-drive-thru/actions";
 import { requestPattyAutoPause } from "@/components/patty-drive-thru/auto-pause";
 import { COMPANION_POST_PATH, PATTY_TUTORIAL } from "@/lib/patty-drive-thru";
 
@@ -71,18 +72,7 @@ export const PattyDriveThruClient: React.FC = () => (
             />
           }
           instructions="Stand in the booth for one compressed shift. Ring orders up on a register that hides the easy things, re-enter the drinks the dispenser loses, flag an adult for the coffee you are too young to brew, and bump tickets before they turn red. Standing still is not an option."
-          controls={[
-            { key: "A D or ← →", action: "Turn" },
-            { key: "Enter or Tab", action: "Use the register" },
-            { key: "W", action: "Wipe the counter" },
-            { key: "1 - 6", action: "Pick an order" },
-            { key: "B", action: "Bump the order" },
-            { key: "R", action: "Re-enter a dropped drink" },
-            { key: "C", action: "Flag a coworker for coffee" },
-            { key: "Q / E", action: "Answer a dilemma" },
-            { key: "P", action: "Pause" },
-            { key: "Esc", action: "Step back from the register" },
-          ]}
+          controls={controlsFromActions(PATTY_ACTIONS)}
           importComponent={PattyDriveThruLoader}
           // No game key is F (A D, arrows, Enter, Tab, W, B, R, C, 1 to 9,
           // Q, E, P, Backspace, Home, Escape), so the cabinet's

@@ -25,6 +25,7 @@ import {
   type ShiftAction,
   type ShiftConfig,
 } from "@/lib/patty-drive-thru";
+import { codeForKeyEvent } from "@/lib/arcade";
 import { getSoundEngine } from "@/lib/audio/sound-engine";
 import {
   getMatchMediaMatches,
@@ -48,9 +49,9 @@ import { Register } from "./Register";
 import { ShiftCaption, ShiftHud } from "./ShiftHud";
 import { DilemmaPrompt } from "./DilemmaPrompt";
 import { PattyTouchDock } from "./PattyTouchDock";
-import { DILEMMA_KEYS } from "./store";
+import { resolvePattyKeyAction } from "./actions";
 import "./patty-touch.css";
-import { TOUCH_LEFT, TOUCH_RIGHT, usePattySession } from "./usePattySession";
+import { usePattySession } from "./usePattySession";
 
 const BoothScene = dynamic(() => import("./BoothScene"), {
   ssr: false,
@@ -67,9 +68,6 @@ const BOOTH_DESCRIPTION = `You stand in a drive-thru booth and can turn half a t
 const DRAG_RADIANS_PER_PX = 0.0045;
 /** Pixels a press must move before it counts as a drag rather than a click. */
 const DRAG_THRESHOLD_PX = 5;
-
-const LEFT_KEYS = new Set(["a", "A", "ArrowLeft", TOUCH_LEFT]);
-const RIGHT_KEYS = new Set(["d", "D", "ArrowRight", TOUCH_RIGHT]);
 
 let webglSupport: boolean | null = null;
 
@@ -131,6 +129,7 @@ export function PattyDriveThruGame({
   } | null>(null);
   const {
     announcement,
+    applyLook,
     chooseDilemma,
     backToIntro,
     clockIn,
@@ -245,18 +244,11 @@ export function PattyDriveThruGame({
       if (!(practiceRef.current && state.shift.nextOrderId > 1)) {
         state.tick(dt);
       }
-      // Holding both ways cancels out, whichever was pressed first.
-      let left = 0;
-      let right = 0;
-      for (const key of heldKeys.current) {
-        if (LEFT_KEYS.has(key)) left = 1;
-        if (RIGHT_KEYS.has(key)) right = 1;
-      }
-      const turn = left - right;
       const { yaw, pitch } = drag.current;
       drag.current = { yaw: 0, pitch: 0 };
-      if (turn !== 0 || yaw !== 0) tutorialSignal(PATTY_TUTORIAL_SIGNALS.turn);
-      state.moveHead({ turn, dragYaw: yaw, dragPitch: pitch }, dt);
+      if (applyLook(dt, { yaw, pitch })) {
+        tutorialSignal(PATTY_TUTORIAL_SIGNALS.turn);
+      }
     },
     { isActive: phase === "shift" && !paused }
   );
@@ -333,9 +325,10 @@ export function PattyDriveThruGame({
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (phase !== "shift") return;
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const resolved = resolvePattyKeyAction(event);
+    if (!resolved) return;
+    const { action, code } = resolved;
     const onBoundary = event.target === boundaryRef.current;
-    const key = event.key;
     const state = store.getState();
 
     // The touch cabinet leaves Escape to the game while a shift runs, so a
@@ -343,7 +336,7 @@ export function PattyDriveThruGame({
     // cabinet and losing the shift (#2116): it resumes a paused shift, then
     // closes the register, then pauses. A press the register already handled
     // is not handled twice.
-    if (touchCabinet && key === "Escape") {
+    if (touchCabinet && action === "step-back") {
       if (event.defaultPrevented) return;
       event.preventDefault();
       if (userPausedRef.current) setPaused(false);
@@ -355,8 +348,10 @@ export function PattyDriveThruGame({
     // In the 3D booth Escape first leaves the register, whose own handler
     // may already have closed it by the time the key reaches the booth.
     const closesRegister =
-      key === "Escape" && view === "3d" && (state.registerOpen || !onBoundary);
-    if ((key === "p" || key === "P" || key === "Escape") && !closesRegister) {
+      action === "step-back" &&
+      view === "3d" &&
+      (state.registerOpen || !onBoundary);
+    if ((action === "pause" || action === "step-back") && !closesRegister) {
       event.preventDefault();
       setPaused(!userPausedRef.current);
       return;
@@ -364,74 +359,68 @@ export function PattyDriveThruGame({
     // While paused the booth hears nothing but the pause keys.
     if (userPaused) return;
 
-    // The flat view shows the whole booth, so its turn keys do nothing but
-    // complete the tutorial's turn step.
-    if (view === "flat" && (LEFT_KEYS.has(key) || RIGHT_KEYS.has(key))) {
-      tutorialSignal(PATTY_TUTORIAL_SIGNALS.turn);
-    }
-    if (
-      view === "3d" &&
-      !state.registerOpen &&
-      (LEFT_KEYS.has(key) || RIGHT_KEYS.has(key))
-    ) {
-      event.preventDefault();
-      heldKeys.current.add(key);
-      return;
-    }
-    // Q and E answer an open dilemma (#2087).
-    const dilemmaKey = DILEMMA_KEYS.indexOf(
-      key.toUpperCase() as (typeof DILEMMA_KEYS)[number]
-    );
-    if (dilemmaKey >= 0) {
-      if (chooseDilemma(dilemmaKey)) event.preventDefault();
-      return;
-    }
-    if (/^[1-9]$/.test(key)) {
-      const ticket = getKdsTickets(state.shift)[Number(key) - 1];
-      if (ticket) {
-        event.preventDefault();
-        state.act({ type: "selectOrder", orderId: ticket.orderId });
+    switch (action) {
+      case "turn-left":
+      case "turn-right":
+        // The flat view shows the whole booth, so its turn keys do nothing but
+        // complete the tutorial's turn step.
+        if (view === "flat") {
+          tutorialSignal(PATTY_TUTORIAL_SIGNALS.turn);
+          return;
+        }
+        if (view === "3d" && !state.registerOpen) {
+          event.preventDefault();
+          heldKeys.current.add(code);
+        }
+        return;
+      // Q and E answer an open dilemma (#2087).
+      case "dilemma-first":
+        if (chooseDilemma(0)) event.preventDefault();
+        return;
+      case "dilemma-second":
+        if (chooseDilemma(1)) event.preventDefault();
+        return;
+      case "pick-order": {
+        const ticketIndex = Number(code.slice("Digit".length)) - 1;
+        const ticket = getKdsTickets(state.shift)[ticketIndex];
+        if (ticket) {
+          event.preventDefault();
+          state.act({ type: "selectOrder", orderId: ticket.orderId });
+        }
+        return;
       }
-      return;
-    }
-    switch (key.toLowerCase()) {
-      case "b":
+      case "bump":
         event.preventDefault();
         actOnActive("bump");
         return;
-      case "r":
+      case "reenter-drink":
         event.preventDefault();
         actOnActive("reenterDrink");
         return;
-      case "c":
+      case "flag-coworker":
         event.preventDefault();
         actOnActive("flagCoworker");
         return;
-      case "w":
+      case "wipe":
         event.preventDefault();
         state.act({ type: "wipe" });
         return;
-      case "backspace":
+      case "register-back":
         event.preventDefault();
         state.act({ type: "posBack" });
         return;
-      case "home":
+      case "register-home":
         event.preventDefault();
         state.act({ type: "posHome" });
         return;
-      case "enter":
+      case "open-register":
+        if (code === "Tab" && event.shiftKey) return;
         if (onBoundary && view === "3d") {
           event.preventDefault();
           openRegister();
         }
         return;
-      case "tab":
-        if (onBoundary && view === "3d" && !event.shiftKey) {
-          event.preventDefault();
-          openRegister();
-        }
-        return;
-      case "escape":
+      case "step-back":
         if (view === "3d" && state.registerOpen) closeRegister();
         return;
       default:
@@ -440,7 +429,8 @@ export function PattyDriveThruGame({
   };
 
   const handleKeyUp = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    heldKeys.current.delete(event.key);
+    const code = codeForKeyEvent({ key: event.key, code: event.code ?? "" });
+    if (code) heldKeys.current.delete(code);
   };
 
   const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {

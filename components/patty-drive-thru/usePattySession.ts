@@ -23,6 +23,7 @@ import {
 import { parseArcadeDailyTag } from "@/lib/arcade/daily";
 import { recordArcadeDailyResult } from "@/lib/arcade/daily-store";
 import { useCabinetSetup } from "@/components/arcade/CabinetSetupContext";
+import { getPattyTurnDirection } from "./actions";
 import { PATTY_AUTO_PAUSE_EVENT } from "./auto-pause";
 import { useBooth } from "./hooks";
 import { createBoothStore, type BoothStore } from "./store";
@@ -37,8 +38,8 @@ import {
 const PATTY_GAME_ID = "patty-drive-thru";
 
 /** The dock's turn keys hold under their own names, apart from the keyboard's. */
-export const TOUCH_LEFT = "touch:left";
-export const TOUCH_RIGHT = "touch:right";
+const TOUCH_LEFT = "touch:left";
+const TOUCH_RIGHT = "touch:right";
 
 /** A fresh seed per shift, so no two shifts play the same. */
 function freshSeed(): string {
@@ -272,6 +273,25 @@ export function usePattySession(options: PattySessionOptions) {
     [store]
   );
 
+  // Steps the booth's look state from held turn keys and pointer drag deltas
+  // (the `look` action in PATTY_ACTIONS). Returns true when the head turned.
+  const applyLook = useCallback(
+    (
+      dtSec: number,
+      dragDelta?: { readonly yaw: number; readonly pitch: number }
+    ) => {
+      const turn = getPattyTurnDirection(heldKeys.current, {
+        left: TOUCH_LEFT,
+        right: TOUCH_RIGHT,
+      });
+      const dragYaw = dragDelta?.yaw ?? 0;
+      const dragPitch = dragDelta?.pitch ?? 0;
+      store.getState().moveHead({ turn, dragYaw, dragPitch }, dtSec);
+      return turn !== 0 || dragYaw !== 0;
+    },
+    [store]
+  );
+
   const toggleRegister = useCallback(() => {
     if (store.getState().registerOpen) closeRegister();
     else openRegister();
@@ -304,6 +324,7 @@ export function usePattySession(options: PattySessionOptions) {
   );
 
   return {
+    applyLook,
     chooseDilemma,
     announcement,
     backToIntro,

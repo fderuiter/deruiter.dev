@@ -20,6 +20,7 @@ import {
 } from "@/lib/working-with-duck";
 import { useTelemetry } from "@/hooks/useTelemetry";
 import {
+  STORAGE_CHANGE_EVENT,
   safeGetItem,
   safeGetRawItem,
   safeSetRawItem,
@@ -58,7 +59,11 @@ const DUCK_MAX_CATCHUP_STEPS = 8;
 const subscribeStorage = (callback: () => void) => {
   if (typeof window === "undefined") return () => {};
   window.addEventListener("storage", callback);
-  return () => window.removeEventListener("storage", callback);
+  window.addEventListener(STORAGE_CHANGE_EVENT, callback);
+  return () => {
+    window.removeEventListener("storage", callback);
+    window.removeEventListener(STORAGE_CHANGE_EVENT, callback);
+  };
 };
 
 const getHighScoreSnapshot = () => {
@@ -730,7 +735,11 @@ export function useDuckSession(options: DuckSessionOptions) {
           recordArcadeMilestone("working-with-duck", "duck_costume_sprint");
         }
       }
-      if (sprintOver && uiState.highScore > loadedHighScore) {
+      const currentHighScore = Math.max(
+        loadedHighScore,
+        parseInt(getHighScoreSnapshot(), 10) || 0
+      );
+      if (sprintOver && uiState.highScore > currentHighScore) {
         safeSetRawItem(
           "working_with_duck_high_score",
           String(uiState.highScore)
@@ -761,7 +770,11 @@ export function useDuckSession(options: DuckSessionOptions) {
       ? computeEndlessScore(uiState)
       : 0;
   useEffect(() => {
-    if (endlessRunScore <= loadedEndlessBest) return;
+    const currentEndlessBest = Math.max(
+      loadedEndlessBest,
+      parseInt(getEndlessBestSnapshot(), 10) || 0
+    );
+    if (endlessRunScore <= currentEndlessBest) return;
     try {
       safeSetRawItem(ENDLESS_BEST_KEY, String(endlessRunScore));
     } catch {}

@@ -49,6 +49,7 @@ import {
   faceTiles,
   floorDropPress,
   interactTile,
+  petalsPlanned,
   workTileFor,
 } from "./press";
 
@@ -129,6 +130,7 @@ function blockedStationFor(
     const tile = { x: person.x + offset.x, y: person.y + offset.y };
     const station = at(state.stations, tile);
     if (!station?.item || station.kind === "bin") continue;
+    if (station.kind === "petals" && !petalsPlanned(state)) continue;
     const takes =
       station.kind === "grill"
         ? held.kind in GRILL_COOKS
@@ -237,16 +239,11 @@ function reasonOnTile(
       return binTakes(held) ? null : "The BIN only takes burnt food.";
     }
     if (station.item) return fullStationLine(station);
+    // A cart without petals never uses the bucket, so say that instead of
+    // calling it empty or asking for roses (round 16).
+    if (station.kind === "petals" && !petalsPlanned(state))
+      return "There are no petals in this plan.";
     if (!held) {
-      // A cart without petals never uses the bucket, so say that instead of
-      // calling it empty (round 16).
-      if (
-        station.kind === "petals" &&
-        !state.targets.some(
-          (t) => t.category === "petals" && t.status !== "unplanned"
-        )
-      )
-        return "There are no petals in this plan.";
       return `Nothing on ${STATION_NAMES[station.kind]} to take.`;
     }
     if (station.kind === "grill") {
@@ -557,7 +554,8 @@ export function getPrompt(
   if (!held) {
     if (
       station &&
-      (station.kind === "arrange" || station.kind === "petals") &&
+      (station.kind === "arrange" ||
+        (station.kind === "petals" && petalsPlanned(state))) &&
       station.item?.kind === "roses"
     ) {
       work = station.kind === "arrange" ? "Arrange the roses" : "Pluck petals";

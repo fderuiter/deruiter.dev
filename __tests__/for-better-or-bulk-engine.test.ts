@@ -21,6 +21,7 @@ import {
   LEFT_LINE,
   LEAVE_SECONDS,
   LINE_BANK,
+  PETAL_SECONDS,
   PHONE_SECONDS,
   RELAXED_LEVEL_SECONDS,
   PLAYER_RADIUS,
@@ -2941,7 +2942,8 @@ describe("a refused press says why (round 9, task 1)", () => {
 
   it("says nothing here takes a chair stack at the PETALS bucket too", () => {
     const petals = stationOfKind(base, "petals");
-    const at = place(base, "fred", petals.x, petals.y - 1, [0, 1], {
+    const planned = withStatuses(base, { aisle: "open" });
+    const at = place(planned, "fred", petals.x, petals.y - 1, [0, 1], {
       kind: "chairs",
       madeBy: null,
       count: 2,
@@ -2954,7 +2956,11 @@ describe("a refused press says why (round 9, task 1)", () => {
 
   it("gives a finished arrangement at the PETALS bucket the same table-or-basket line", () => {
     const petals = stationOfKind(base, "petals");
-    const open = withStatuses(base, { table: "open", basket: "open" });
+    const open = withStatuses(base, {
+      aisle: "open",
+      table: "open",
+      basket: "open",
+    });
     const at = place(open, "fred", petals.x, petals.y - 1, [0, 1], ARRANGEMENT);
     expect(interactTile(at, "fred")).toBeNull();
     expect(getPrompt(at, "fred").interact).toBe(
@@ -3032,6 +3038,148 @@ describe("a refused press says why (round 9, task 1)", () => {
     expect(getPrompt(planned, "fred").interact).toBe(
       "Nothing on the PETALS bucket to take."
     );
+  });
+
+  it("refuses rose placement and keeps the no-petals line on modest and default full plans", () => {
+    const plans: readonly Setup[] = [
+      DEFAULT_SETUP,
+      { ...DEFAULT_SETUP, cart: { ...DEFAULT_SETUP.cart, roses: "modest" } },
+    ];
+    for (const setup of plans) {
+      const level = createLevel(setup);
+      const petals = stationOfKind(level, "petals");
+      const at = place(level, "fred", petals.x, petals.y - 1, [0, 1], ROSES);
+      expect(interactTile(at, "fred")).toBeNull();
+      const prompt = getPrompt(at, "fred");
+      expect(prompt.interact).toBe("There are no petals in this plan.");
+      expect(prompt.interactLands).toBe(false);
+      expect(prompt.floorDrop).toBeNull();
+
+      const pressed = stepGame(at, frameFor("fred", { interact: true }));
+      expect(pressed.state.players.fred.holding).toEqual(ROSES);
+      expect(
+        pressed.state.stations.find((s) => s.x === petals.x && s.y === petals.y)
+          ?.item
+      ).toBeNull();
+      expect(pressed.events).toEqual([]);
+    }
+
+    // Burnt food facing an unused petals bucket still points to the bin.
+    const petals = stationOfKind(base, "petals");
+    const burntAt = place(base, "fred", petals.x, petals.y - 1, [0, 1], BURNT);
+    expect(getPrompt(burntAt, "fred").interact).toBe(
+      "Burnt food goes in the BIN."
+    );
+  });
+
+  it("does not snap roses onto an adjacent PETALS bucket when petals are unplanned", () => {
+    const petals = stationOfKind(base, "petals");
+    // Standing north of the PETALS bucket facing open floor (petals.x, petals.y - 2).
+    const unplanned = place(
+      base,
+      "fred",
+      petals.x,
+      petals.y - 1,
+      [0, -1],
+      ROSES
+    );
+    expect(interactTile(unplanned, "fred")).toEqual({
+      x: petals.x,
+      y: petals.y - 2,
+    });
+    expect(getPrompt(unplanned, "fred").floorDrop).toEqual({
+      note: null,
+      action: "set the roses down on the floor here",
+    });
+
+    // Even if the unplanned PETALS bucket synthetically holds an item, it is not reported as blocking roses.
+    const occupied = withStationItem(unplanned, petals.x, petals.y, ROSES);
+    expect(getPrompt(occupied, "fred").floorDrop).toEqual({
+      note: null,
+      action: "set the roses down on the floor here",
+    });
+
+    // On a yes plan, the same stance still snaps roses onto the adjacent PETALS bucket.
+    const yesLevel = createLevel({
+      ...DEFAULT_SETUP,
+      cart: { ...DEFAULT_SETUP.cart, roses: "yes", lanterns: false },
+    });
+    const planned = place(
+      yesLevel,
+      "fred",
+      petals.x,
+      petals.y - 1,
+      [0, -1],
+      ROSES
+    );
+    expect(interactTile(planned, "fred")).toEqual({
+      x: petals.x,
+      y: petals.y,
+    });
+  });
+
+  it("blocks petal plucking and work prompts on unplanned plans while still allowing pickup", () => {
+    const petals = stationOfKind(base, "petals");
+    const seeded = withStationItem(base, petals.x, petals.y, ROSES);
+    const at = place(seeded, "fred", petals.x, petals.y - 1, [0, 1]);
+
+    const prompt = getPrompt(at, "fred");
+    expect(prompt.work).toBeNull();
+    expect(prompt.interact).toBe("Take the roses off the PETALS bucket");
+    expect(prompt.interactLands).toBe(true);
+
+    const worked = run(
+      at,
+      frameFor("fred", { work: true }),
+      ticks(PETAL_SECONDS) + 5
+    );
+    const afterWork = worked.state.stations.find(
+      (s) => s.x === petals.x && s.y === petals.y
+    );
+    expect(afterWork?.item).toEqual(ROSES);
+    expect(afterWork?.progress).toBe(0);
+    expect(worked.events.filter((e) => e.type === "crafted")).toEqual([]);
+
+    const picked = stepGame(at, frameFor("fred", { interact: true }));
+    expect(picked.state.players.fred.holding).toEqual(ROSES);
+    expect(
+      picked.state.stations.find((s) => s.x === petals.x && s.y === petals.y)
+        ?.item
+    ).toBeNull();
+  });
+
+  it("keeps placing and plucking petals unchanged on a yes plan", () => {
+    const yesLevel = createLevel({
+      ...DEFAULT_SETUP,
+      cart: { ...DEFAULT_SETUP.cart, roses: "yes", lanterns: false },
+    });
+    const petals = stationOfKind(yesLevel, "petals");
+    const at = place(yesLevel, "fred", petals.x, petals.y - 1, [0, 1], ROSES);
+
+    expect(interactTile(at, "fred")).toEqual({ x: petals.x, y: petals.y });
+    expect(getPrompt(at, "fred").interact).toBe(
+      "Put the roses on the PETALS bucket"
+    );
+    expect(getPrompt(at, "fred").interactLands).toBe(true);
+
+    const placed = stepGame(at, frameFor("fred", { interact: true })).state;
+    expect(placed.players.fred.holding).toBeNull();
+    expect(getPrompt(placed, "fred").work).toBe("Pluck petals");
+
+    const plucked = run(
+      placed,
+      frameFor("fred", { work: true }),
+      ticks(PETAL_SECONDS)
+    );
+    expect(
+      plucked.state.stations.find((s) => s.x === petals.x && s.y === petals.y)
+        ?.item
+    ).toEqual({ kind: "petals", madeBy: "fred" });
+    expect(plucked.events).toContainEqual({
+      type: "crafted",
+      player: "fred",
+      item: "petals",
+    });
   });
 
   it("marks a refusal as not landing, so the cabinet shows no key for it (round 17)", () => {

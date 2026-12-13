@@ -63,12 +63,24 @@ export function binTakes(item: Item): boolean {
   return item.kind === "burnt" || item.kind === "chairs";
 }
 
+/** Whether this level's plan includes any aisle-petal targets. */
+export function petalsPlanned(state: GameState): boolean {
+  return state.targets.some(
+    (t) => t.category === "petals" && t.status !== "unplanned"
+  );
+}
+
 /** Whether a station takes this item now: it is empty and the item suits it. */
-export function stationAccepts(station: Station, item: Item): boolean {
+export function stationAccepts(
+  state: GameState,
+  station: Station,
+  item: Item
+): boolean {
   if (station.item) return false;
   // The bin is emptied by holding work at it, never by a press.
   if (station.kind === "bin") return false;
   if (station.kind === "grill") return item.kind in GRILL_COOKS;
+  if (station.kind === "petals" && !petalsPlanned(state)) return false;
   return item.kind === "roses";
 }
 
@@ -92,7 +104,7 @@ function tileTakes(state: GameState, tile: Tile, held: Item): boolean {
   const supply = state.supplies.find((s) => sameTile(s, tile));
   if (supply) return supply.kind === held.kind;
   const station = state.stations.find((s) => sameTile(s, tile));
-  if (station) return stationAccepts(station, held);
+  if (station) return stationAccepts(state, station, held);
   const target = state.targets.find((t) => sameTile(t, tile));
   if (target) return target.status === "open" && target.wants === held.kind;
   return false;
@@ -188,7 +200,7 @@ export function pressTileFor(
   for (const offset of NEIGHBOURS) {
     const tile = { x: cx + offset.x, y: cy + offset.y };
     const station = state.stations.find((s) => sameTile(s, tile));
-    if (station && stationAccepts(station, held)) return tile;
+    if (station && stationAccepts(state, station, held)) return tile;
   }
   const front = frontTile(person);
   return floorDropAt(state, front) ? front : null;

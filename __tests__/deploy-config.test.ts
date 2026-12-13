@@ -139,6 +139,14 @@ describe("production deploy configuration", () => {
 
     expect(train).toContain('- cron: "0 19 * * 0"');
     expect(train.match(/- cron:/g)).toHaveLength(1);
+    // A container job's steps run under dash, which has no pipefail, so the
+    // browser shards pin bash (the 2026-12-13 train stopped on this).
+    const rcBrowser = train.slice(
+      train.indexOf("\n  rc-browser:\n"),
+      train.indexOf("\n  rc-browser-report:\n")
+    );
+    expect(rcBrowser).toContain("container:");
+    expect(rcBrowser).toMatch(/\n {4}defaults:\n {6}run:\n {8}shell: bash\n/);
     expect(train).toMatch(/workflow_dispatch:/);
     // Least privilege (#4291): nothing at the top, and each job asks only
     // for what it uses. The gate reads checks and opens holds; only the

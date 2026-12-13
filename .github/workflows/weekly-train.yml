@@ -300,6 +300,12 @@ jobs:
     container:
       image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
       options: --user 1001 --ipc=host
+    # Steps in a container job run under `sh` (dash) unless told otherwise,
+    # and dash has no `set -o pipefail`, so the pre-build step stopped every
+    # shard of the 2026-12-13 train before a test ran.
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: false
       matrix:

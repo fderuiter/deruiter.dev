@@ -49,6 +49,7 @@ import {
   faceTiles,
   floorDropPress,
   interactTile,
+  petalsOpen,
   petalsPlanned,
   workTileFor,
 } from "./press";
@@ -130,7 +131,7 @@ function blockedStationFor(
     const tile = { x: person.x + offset.x, y: person.y + offset.y };
     const station = at(state.stations, tile);
     if (!station?.item || station.kind === "bin") continue;
-    if (station.kind === "petals" && !petalsPlanned(state)) continue;
+    if (station.kind === "petals" && !petalsOpen(state)) continue;
     const takes =
       station.kind === "grill"
         ? held.kind in GRILL_COOKS
@@ -243,6 +244,10 @@ function reasonOnTile(
     // calling it empty or asking for roses (round 16).
     if (station.kind === "petals" && !petalsPlanned(state))
       return "There are no petals in this plan.";
+    // Once every planned aisle spot is filled or simplified, no more petals
+    // are needed, so refuse roses with a true line instead of asking for them.
+    if (station.kind === "petals" && !petalsOpen(state))
+      return "No aisle spot needs petals now.";
     if (!held) {
       return `Nothing on ${STATION_NAMES[station.kind]} to take.`;
     }
@@ -555,7 +560,7 @@ export function getPrompt(
     if (
       station &&
       (station.kind === "arrange" ||
-        (station.kind === "petals" && petalsPlanned(state))) &&
+        (station.kind === "petals" && petalsOpen(state))) &&
       station.item?.kind === "roses"
     ) {
       work = station.kind === "arrange" ? "Arrange the roses" : "Pluck petals";

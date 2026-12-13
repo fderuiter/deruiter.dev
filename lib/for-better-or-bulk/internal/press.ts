@@ -70,6 +70,13 @@ export function petalsPlanned(state: GameState): boolean {
   );
 }
 
+/** Whether any aisle-petal target is still open (not unplanned, filled, or simplified). */
+export function petalsOpen(state: GameState): boolean {
+  return state.targets.some(
+    (t) => t.category === "petals" && t.status === "open"
+  );
+}
+
 /** Whether a station takes this item now: it is empty and the item suits it. */
 export function stationAccepts(
   state: GameState,
@@ -80,7 +87,7 @@ export function stationAccepts(
   // The bin is emptied by holding work at it, never by a press.
   if (station.kind === "bin") return false;
   if (station.kind === "grill") return item.kind in GRILL_COOKS;
-  if (station.kind === "petals" && !petalsPlanned(state)) return false;
+  if (station.kind === "petals" && !petalsOpen(state)) return false;
   return item.kind === "roses";
 }
 

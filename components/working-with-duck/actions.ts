@@ -20,9 +20,15 @@ import {
 import type { useDuckService } from "@/hooks/useDuckService";
 import type { DuckCommand } from "@/components/working-with-duck/touch-bridge";
 
-/** Result of dispatching a semantic Working With Duck command (#3431). */
+/**
+ * Result of dispatching a semantic Working With Duck command (#3431).
+ *
+ * `applied` means the command ran. `started` means the command only started
+ * the cabinet's waiting Sprint 1 clock and did not run, so callers must not
+ * announce the command's own effect. `blocked` means nothing changed.
+ */
 export interface DuckActionResult {
-  readonly status: "applied" | "blocked";
+  readonly status: "applied" | "started" | "blocked";
   readonly reason?: string;
   readonly announcement?: string;
 }
@@ -48,6 +54,9 @@ interface DuckCommandExecutionContext {
   readonly onToyUsed?: () => void;
   readonly announce?: (message: string) => void;
 }
+
+/** Spoken when a control starts the cabinet's waiting Sprint 1 clock. */
+const SPRINT_STARTED_ANNOUNCEMENT = "Sprint started.";
 
 const TOY_BY_COMMAND = {
   "toy-1": "tennis-ball",
@@ -241,7 +250,8 @@ export function executeDuckCommand(
   }
 
   // The cabinet's Sprint 1 waits for the player (#2160): the first control
-  // starts the clock.
+  // starts the clock instead of running the command, so it reports `started`
+  // and announces the start rather than the command's effect.
   if (
     ctx.skipTitleScreen &&
     state.status === "idle" &&
@@ -249,7 +259,9 @@ export function executeDuckCommand(
     state.currentLevel === 1
   ) {
     ctx.startSprint();
-    return { status: "applied" };
+    const announcement = SPRINT_STARTED_ANNOUNCEMENT;
+    ctx.announce?.(announcement);
+    return { status: "started", announcement };
   }
 
   if (command === "toy-1" || command === "toy-2" || command === "toy-3") {

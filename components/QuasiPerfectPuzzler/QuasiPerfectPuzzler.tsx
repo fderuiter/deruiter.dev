@@ -11,10 +11,16 @@ import {
   ACT_TWO_FIRST_CHAPTER,
   QUASI_TUTORIAL_LEVEL_INDEX,
   QUASI_TUTORIAL_SIGNALS,
+  getTacticBlock,
   isTacticBanned,
   isVariantCleared,
   isVariantRunCleared,
 } from "@/lib/quasi-perfect";
+import {
+  QUASI_PUZZLER_ACTIONS,
+  resolveQuasiKeyAction,
+  type QuasiPuzzlerActionName,
+} from "./actions";
 import { ExpressionTree } from "./ExpressionTree";
 import { TacticHand } from "./TacticHand";
 import { RAMGauge } from "./RAMGauge";
@@ -245,46 +251,6 @@ export const QuasiPerfectPuzzler: React.FC = () => {
     [executeTacticOnNode, setHoveredTargetId]
   );
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
-    // Typing in the Sandbox fields must reach the field, not the shortcuts.
-    const target = e.target as HTMLElement | null;
-    if (
-      target?.closest(
-        "input, textarea, select, [contenteditable='true'], [role='dialog']"
-      )
-    ) {
-      return;
-    }
-    if (e.altKey) return;
-    if (e.key === "z" && (e.ctrlKey || e.metaKey)) {
-      e.preventDefault();
-      undoStep();
-    } else if (e.key === "y" && (e.ctrlKey || e.metaKey)) {
-      e.preventDefault();
-      handleRedo();
-    } else if (e.ctrlKey || e.metaKey) {
-      return;
-    } else if (e.key === "r" || e.key === "R") {
-      e.preventDefault();
-      resetLevel();
-    } else if (e.key === "h" || e.key === "H") {
-      e.preventDefault();
-      setShowHints((prev) => !prev);
-    } else if (e.key === "c" || e.key === "C") {
-      e.preventDefault();
-      setShowLeanInspector((prev) => !prev);
-    } else if (e.key === "b" || e.key === "B") {
-      e.preventDefault();
-      // Stop this press reaching the window, where the briefing's own
-      // B-to-close listener is already attached by the time it bubbles (#1939).
-      e.stopPropagation();
-      setShowBriefingModal((prev) => !prev);
-    } else if (e.key === "m" || e.key === "M") {
-      e.preventDefault();
-      handleToggleMode(gameMode === "story" ? "hacker" : "story");
-    }
-  };
-
   const containerRef = useRef<HTMLElement | null>(null);
   const levelHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const [levelIndexOpen, setLevelIndexOpen] = useState<boolean>(false);
@@ -319,6 +285,99 @@ export const QuasiPerfectPuzzler: React.FC = () => {
     setLevelIndexOpen(false);
     levelToggleRef.current?.focus({ preventScroll: true });
   }, []);
+
+  const armTacticByIndex = (index: number): boolean => {
+    if (activeTab !== "campaign" || levelSolved || stepLimitFailed || isOOM) {
+      return false;
+    }
+    const item = currentLevel.availableTactics[index];
+    if (!item) return false;
+    const tacticId = typeof item === "string" ? item : item.id;
+    const tactic = tacticDefs[tacticId] || tacticDefs.rfl;
+    if (
+      isTacticBanned(activeVariant, tacticId) ||
+      getTacticBlock(tactic, currentRam) !== null
+    ) {
+      return false;
+    }
+    setSelectedTacticIndex((prev) => (prev === index ? null : index));
+    return true;
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    const action: QuasiPuzzlerActionName | null = resolveQuasiKeyAction({
+      key: e.key,
+      code: e.code,
+      ctrlKey: e.ctrlKey,
+      metaKey: e.metaKey,
+      altKey: e.altKey,
+      shiftKey: e.shiftKey,
+      target: e.target,
+      isComposing: e.nativeEvent.isComposing,
+    });
+    if (!action) return;
+
+    const shouldPreventDefault = Boolean(
+      QUASI_PUZZLER_ACTIONS.actions[action].preventDefault
+    );
+
+    switch (action) {
+      case "toggle-level-map":
+        if (activeTab !== "campaign") return;
+        if (shouldPreventDefault) e.preventDefault();
+        toggleLevelDrawer();
+        return;
+      case "arm-tactic-1":
+      case "arm-tactic-2":
+      case "arm-tactic-3":
+      case "arm-tactic-4":
+      case "arm-tactic-5":
+      case "arm-tactic-6":
+      case "arm-tactic-7":
+      case "arm-tactic-8": {
+        const index = Number(action.slice("arm-tactic-".length)) - 1;
+        if (armTacticByIndex(index) && shouldPreventDefault) {
+          e.preventDefault();
+        }
+        return;
+      }
+      case "undo":
+        if (shouldPreventDefault) e.preventDefault();
+        undoStep();
+        return;
+      case "redo":
+      case "redo-shift":
+        if (shouldPreventDefault) e.preventDefault();
+        handleRedo();
+        return;
+      case "reset":
+        if (shouldPreventDefault) e.preventDefault();
+        resetLevel();
+        return;
+      case "toggle-hints":
+        if (shouldPreventDefault) e.preventDefault();
+        setShowHints((prev) => !prev);
+        return;
+      case "toggle-ide":
+        if (shouldPreventDefault) e.preventDefault();
+        setShowLeanInspector((prev) => !prev);
+        return;
+      case "toggle-briefing":
+        if (shouldPreventDefault) e.preventDefault();
+        // Stop this press reaching the window, where the briefing's own
+        // B-to-close listener is already attached by the time it bubbles (#1939).
+        e.stopPropagation();
+        setShowBriefingModal((prev) => !prev);
+        return;
+      case "toggle-mode":
+        if (shouldPreventDefault) e.preventDefault();
+        handleToggleMode(gameMode === "story" ? "hacker" : "story");
+        return;
+      case "apply-tactic":
+      case "admit-sorry":
+        return;
+    }
+  };
 
   // Choosing a level from the index collapses it again (small screens) and
   // moves focus and scroll to the active task so keyboard and screen-reader

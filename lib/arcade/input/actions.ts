@@ -97,8 +97,13 @@ interface ActionDefinitionBase {
   /** Whether the key's browser default (scrolling, for Space and the arrows) is prevented. */
   readonly preventDefault?: boolean;
   /**
-   * Whether the key still acts while a button, link or tab has focus. Off by
-   * default, so Space and Enter activate the focused control instead.
+   * Whether activation keys (`Space`, `Enter`, `NumpadEnter`, plus arrow keys
+   * on `tab` and `menuitem` roles) still act while an activation control has
+   * focus. Off by default so focused buttons, links, checkboxes, tabs and menu
+   * items keep their native activation keys. Non-activation shortcuts act on
+   * buttons and links without setting this flag, and value-adjusting controls
+   * (`range`, `select`, `radio`, `slider`, `spinbutton`, `combobox`, `listbox`)
+   * always keep their native value-adjustment keys even when this flag is set.
    */
   readonly onControls?: boolean;
   /**

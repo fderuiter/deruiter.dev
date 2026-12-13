@@ -32,8 +32,13 @@ export interface ActionInputControllerOptions {
    */
   modifiers?: "none" | "any";
   /**
-   * Leave keys to a focused button, link, select or tab, so Space and Enter
-   * activate it (the default). An action with `onControls` still acts.
+   * Yield activation keys (`Space`, `Enter`, `NumpadEnter`, plus arrow keys on
+   * `tab` and `menuitem` roles) to a focused activation control such as a
+   * button, link, checkbox, tab or menu item (the default). Non-activation
+   * shortcuts still act on buttons and links, and an action with `onControls`
+   * still acts on activation controls. Value-adjusting controls (`range`,
+   * `select`, `radio`, `slider`, `spinbutton`, `combobox`, `listbox`) always
+   * keep their native value-adjustment keys.
    */
   ignoreControls?: boolean;
   /**
@@ -60,7 +65,81 @@ const TEXT_INPUT_TYPES = new Set([
   "week",
 ]);
 
-const CONTROL_ROLES = new Set(["button", "link", "menuitem", "tab"]);
+/** ARIA roles for value-adjusting controls that own arrow and paging keys. */
+const VALUE_RANGE_ROLES = new Set(["slider", "spinbutton"]);
+/** ARIA roles for value-adjusting controls that also own Space and Enter. */
+const VALUE_SELECT_ROLES = new Set(["combobox", "listbox", "radio"]);
+/** ARIA roles for activation controls that also own arrow-key navigation. */
+const ROVING_ACTIVATION_ROLES = new Set(["tab", "menuitem"]);
+/** ARIA roles for activation controls that own Space and Enter. */
+const ACTIVATION_ROLES = new Set(["button", "link"]);
+
+/** Keys that adjust a focused slider, spinbutton, select, radio or listbox. */
+const VALUE_ADJUST_KEYS = new Set([
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+]);
+
+/** Keys that activate a focused button, link, checkbox, tab, select or radio. */
+const ACTIVATION_KEYS = new Set(["Space", "Enter", "NumpadEnter"]);
+
+/** Arrow keys used to rove between tabs or menu items. */
+const ARROW_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
+
+type ControlKind =
+  "none" | "value-range" | "value-select" | "activation" | "activation-roving";
+
+function controlKind(target: EventTarget | null): ControlKind {
+  if (typeof Element === "undefined" || !(target instanceof Element)) {
+    return "none";
+  }
+  const role = (target.getAttribute("role") ?? "").trim().toLowerCase();
+  if (VALUE_SELECT_ROLES.has(role)) return "value-select";
+  if (VALUE_RANGE_ROLES.has(role)) return "value-range";
+
+  const tag = target.tagName;
+  if (tag === "SELECT") return "value-select";
+  if (tag === "INPUT") {
+    const type = (target.getAttribute("type") ?? "").toLowerCase();
+    if (type === "radio") return "value-select";
+    if (type === "range") return "value-range";
+  }
+
+  if (ROVING_ACTIVATION_ROLES.has(role)) return "activation-roving";
+  if (ACTIVATION_ROLES.has(role)) return "activation";
+  if (tag === "BUTTON" || tag === "A") return "activation";
+  if (tag === "INPUT") {
+    return isTextEntryTarget(target) ? "none" : "activation";
+  }
+  return "none";
+}
+
+function shouldYieldToControl(
+  target: EventTarget | null,
+  code: string,
+  ignoreControls: boolean,
+  onControls: boolean
+): boolean {
+  const kind = controlKind(target);
+  if (kind === "none") return false;
+  if (kind === "value-range") {
+    return VALUE_ADJUST_KEYS.has(code);
+  }
+  if (kind === "value-select") {
+    return VALUE_ADJUST_KEYS.has(code) || ACTIVATION_KEYS.has(code);
+  }
+  if (!ignoreControls || onControls) return false;
+  if (kind === "activation-roving") {
+    return ACTIVATION_KEYS.has(code) || ARROW_KEYS.has(code);
+  }
+  return ACTIVATION_KEYS.has(code);
+}
 
 /**
  * Whether a key landed in a text-like field: a text input, a textarea or a
@@ -86,21 +165,17 @@ export function isTextEntryTarget(target: EventTarget | null): boolean {
 }
 
 /**
- * Whether a key landed on a control that owns Space and Enter: a button, a
- * link, a select, a non-text input, or an element with a button, link, menu
- * item or tab role.
+ * Whether a key landed on an interactive control: a value-adjusting control
+ * (range input, select, radio input, or an element with a `slider`,
+ * `spinbutton`, `combobox`, `listbox` or `radio` role) or an activation
+ * control (button, link, non-text input, or an element with a `button`,
+ * `link`, `menuitem` or `tab` role).
  *
  * @param target - The event target.
  * @returns True when the focused element is such a control.
  */
 export function isControlTarget(target: EventTarget | null): boolean {
-  if (typeof Element === "undefined" || !(target instanceof Element)) {
-    return false;
-  }
-  const tag = target.tagName;
-  if (tag === "BUTTON" || tag === "A" || tag === "SELECT") return true;
-  if (tag === "INPUT") return !isTextEntryTarget(target);
-  return CONTROL_ROLES.has(target.getAttribute("role") ?? "");
+  return controlKind(target) !== "none";
 }
 
 /** Time before a held gamepad button first repeats. */
@@ -221,8 +296,10 @@ export class ActionInputController<A extends string = string> {
 
   /**
    * Handles a key going down. A key typed into a text field, pressed with a
-   * modifier the options refuse, or landing on a focused control is left
-   * alone. Otherwise the first live action bound to the key fires.
+   * modifier the options refuse, or owned by the focused control (native
+   * value-adjustment keys on sliders, selects, radios and similar controls,
+   * or activation keys on focused buttons, links, tabs and menu items) is
+   * left alone. Otherwise the first live action bound to the key fires.
    *
    * @param event - The keydown event.
    */
@@ -249,9 +326,12 @@ export class ActionInputController<A extends string = string> {
     if (name === undefined) return;
     const definition = this.map.actions[name];
     if (
-      (this.options.ignoreControls ?? true) &&
-      !definition.onControls &&
-      isControlTarget(event.target)
+      shouldYieldToControl(
+        event.target,
+        code,
+        this.options.ignoreControls ?? true,
+        Boolean(definition.onControls)
+      )
     ) {
       return;
     }

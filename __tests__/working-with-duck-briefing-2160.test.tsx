@@ -74,6 +74,11 @@ vi.mock("@/components/providers/AudioProvider", () => ({
   ),
 }));
 
+const announce = vi.fn();
+vi.mock("@/hooks/useAnnouncer", () => ({
+  useAnnouncer: () => ({ announce }),
+}));
+
 vi.mock("@/hooks/useTelemetry", () => ({
   useTelemetry: () => ({
     recordEvent: vi.fn().mockResolvedValue(true),
@@ -183,6 +188,35 @@ describe("Working With Duck sprint start (#2160)", () => {
       );
     });
     expect(launchButton().disabled).toBe(true);
+  });
+
+  it("announces the start, not the action, when an accessible button starts Sprint 1", async () => {
+    await render(inCabinet(<WorkingWithDuck />));
+    const button = (label: string) =>
+      Array.from(container.querySelectorAll("button")).find(
+        (b) => b.textContent?.trim() === label
+      )!;
+
+    announce.mockClear();
+    await act(async () => {
+      button("Enter Bathtub").click();
+    });
+
+    expect(launchButton().disabled).toBe(true);
+    const spoken = announce.mock.calls.map(([message]) => message);
+    expect(spoken).toContain("Sprint started.");
+    expect(spoken).not.toContain("Entered bathtub for duck bath time.");
+    // Duck is still in the office: the press only started the clock.
+    expect(button("Enter Bathtub")).toBeDefined();
+
+    // With the clock running, the same button runs and is announced.
+    announce.mockClear();
+    await act(async () => {
+      button("Trick: Sit").click();
+    });
+    expect(announce.mock.calls.map(([message]) => message)).not.toContain(
+      "Sprint started."
+    );
   });
 
   it("opens the next sprint on its briefing, Start focused, ignoring leftover keys", async () => {

@@ -7,6 +7,7 @@ import {
   useDuckTouchSnapshot,
   type DuckCommand,
 } from "@/components/working-with-duck/touch-bridge";
+import { resolveDuckSpaceLabel } from "@/components/working-with-duck/actions";
 import { DUCK_ACTIONS } from "@/lib/working-with-duck-actions";
 
 const KEY_BASE =
@@ -100,7 +101,11 @@ export function DuckControlDock() {
   );
 
   if (scene === "park") {
-    const jump = aiming ? "Throw" : "Jump";
+    const spaceCopy = resolveDuckSpaceLabel({
+      inDogPark: true,
+      inBathtub: false,
+      parkAiming: aiming,
+    });
     return root(
       "park",
       "",
@@ -120,13 +125,13 @@ export function DuckControlDock() {
         <div className="flex flex-col justify-center gap-2">
           <TouchButton
             key="park-space"
-            label={jump}
-            data-intent={aiming ? "throw" : "jump"}
+            label={spaceCopy.shortLabel}
+            data-intent={spaceCopy.intent}
             disabled={paused}
             action="space"
             className={KEY}
           >
-            {jump}
+            {spaceCopy.shortLabel}
           </TouchButton>
           {keyButton("treat")}
           {pause}

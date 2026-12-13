@@ -290,7 +290,7 @@ describe("Working With Duck - UI & Component Suite", () => {
     expect(container.textContent).toContain("Tennis Ball");
   });
 
-  it("toggles dog park and renders agility jump and whistle controls", async () => {
+  it("toggles dog park and renders throw ball and whistle controls while aiming", async () => {
     await act(async () => {
       root.render(<WorkingWithDuck />);
     });
@@ -303,7 +303,7 @@ describe("Working With Duck - UI & Component Suite", () => {
         parkBtn.click();
       });
 
-      expect(container.textContent).toContain("Agility Jump");
+      expect(container.textContent).toContain("Throw Ball");
       expect(container.textContent).toContain("Whistle");
       expect(container.textContent).toContain("Return to Office");
     }
@@ -355,7 +355,7 @@ describe("Working With Duck - UI & Component Suite", () => {
     await act(async () => {
       parkBtn!.click();
     });
-    expect(container.textContent).toContain("Agility Jump");
+    expect(container.textContent).toContain("Throw Ball");
   });
 
   it("enters Bathtub and renders bathtub wash and shower rinse controls", async () => {

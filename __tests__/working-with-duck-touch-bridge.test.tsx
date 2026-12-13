@@ -626,4 +626,49 @@ describe("Working With Duck: keys and touch run the same game (#2039 round 2)", 
     expect(onReleaseFirst).toHaveBeenCalledTimes(1);
     expect(onReleaseSecond).not.toHaveBeenCalled();
   });
+
+  it("throws on desktop Throw Ball while aiming in the park and switches to Jump Hurdle (#3431)", async () => {
+    const park = enterDogPark(runningOffice());
+    await mountGame(park, false);
+
+    expect(bridge.getSnapshot().aiming).toBe(true);
+    const throwButton = Array.from(container.querySelectorAll("button")).find(
+      (b) =>
+        b.getAttribute("data-intent") === "throw" &&
+        b.textContent?.includes("Throw Ball")
+    );
+    expect(throwButton).toBeTruthy();
+
+    await act(async () => {
+      throwButton!.click();
+    });
+
+    expect(bridge.getSnapshot().aiming).toBe(false);
+    const jumpButton = Array.from(container.querySelectorAll("button")).find(
+      (b) =>
+        b.getAttribute("data-intent") === "jump" &&
+        b.textContent?.includes("Jump Hurdle")
+    );
+    expect(jumpButton).toBeTruthy();
+  });
+
+  it("matches clicking an already-selected desktop toy button with pressing its number key twice (#3431)", async () => {
+    await mountGame(paritySprint(), false);
+    const boundary = focusGame();
+    fireEvent.keyDown(boundary, { key: "2", code: "Digit2" });
+    const viaKey = container.innerHTML;
+
+    freshRoot();
+    await mountGame(paritySprint(), false);
+    const kongButtons = Array.from(container.querySelectorAll("button")).filter(
+      (b) => b.textContent?.includes("Kong Chew")
+    );
+    expect(kongButtons.length).toBeGreaterThan(0);
+    await act(async () => {
+      kongButtons[kongButtons.length - 1].click();
+    });
+    const viaClick = container.innerHTML;
+
+    expect(viaClick).toBe(viaKey);
+  });
 });

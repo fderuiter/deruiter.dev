@@ -814,12 +814,14 @@ describe("generated copy", () => {
     ]);
   });
 
-  it("generates Working With Duck's cabinet list as it was written by hand", () => {
+  it("generates Working With Duck's cabinet list including door and pause", () => {
     expect(controlsFromActions(DUCK_ACTIONS, DUCK_CABINET_GROUPS)).toEqual([
       { key: "1-3 / 4", action: "Toss Toys / Trade Treats" },
       { key: "Space", action: "Work Sprint (Park: Jump)" },
       { key: "W / ↑ ↓", action: "Steer in the Park" },
       { key: "Q / W / E / R", action: "Sit / High Five / Drop It / Spin" },
+      { key: "D", action: "Get the package" },
+      { key: "P", action: "Pause" },
     ]);
   });
 

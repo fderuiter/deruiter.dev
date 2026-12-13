@@ -46,19 +46,25 @@ export const WORKING_WITH_DUCK_MANUAL: FieldManualData = {
           "When a delivery knocks at the back door, press D, click the door, or use the Get the package button to bring it in before it is gone.",
         alsoKey: "Door Click",
       },
+      {
+        group: "bath",
+        action: "Bathtub Wash & Rinse",
+        description:
+          "When Duck gets muddy at the Dog Park, drag him to the Bathtub station, scrub lather with your mouse, and shower rinse for a sparkling clean coat.",
+      },
+      {
+        group: "park",
+        action: "Agility Jump & Whistle",
+        description:
+          "In the Dog Park, steer Duck around mud puddles with W or the Up and Down arrow keys, tap Spacebar to throw while aiming or leap over agility hurdles while running, and recall Duck with the ultrasonic whistle.",
+      },
+      {
+        group: "pause",
+        action: "Pause / Resume",
+        description:
+          "Press P (or Escape when no dialog is open) to pause and resume the sprint clock.",
+      },
     ]),
-    {
-      action: "Bathtub Wash & Rinse",
-      description:
-        "When Duck gets muddy at the Dog Park, drag him to the Bathtub station, scrub lather with your mouse, and shower rinse for a sparkling clean coat.",
-      key: "Bathtub Click / Drag",
-    },
-    {
-      action: "Agility Jump & Whistle",
-      description:
-        "In the Dog Park, steer Duck around mud puddles with W or the Up and Down arrow keys, tap Spacebar to leap over agility hurdles, and recall Duck with the ultrasonic whistle.",
-      key: "W / Arrows, Spacebar, Whistle",
-    },
   ],
   rules: [
     {

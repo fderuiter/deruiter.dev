@@ -21,6 +21,7 @@ import {
   controlsFromActions,
   defineActions,
   findActionConflicts,
+  isControlTarget,
   keyNameForCode,
   manualControlsFromActions,
   resolveActionHint,
@@ -381,6 +382,266 @@ describe("useActionInput focus and fields", () => {
     key("keydown", { code: "KeyM", key: "m" }, button);
     expect(space.defaultPrevented).toBe(false);
     expect(seen()).toEqual(["menu:down:keyboard"]);
+  });
+
+  it("dispatches non-activation shortcuts on focused buttons and links without onControls while yielding Space and Enter", () => {
+    const map = defineActions({
+      activate: {
+        kind: "press",
+        keys: ["Space", "Enter", "NumpadEnter"],
+        label: "Activate",
+        preventDefault: true,
+      },
+      glide: {
+        kind: "press",
+        keys: ["ArrowRight", "KeyW"],
+        label: "Glide",
+        preventDefault: true,
+      },
+      slot: { kind: "press", keys: ["Digit1"], label: "Slot 1" },
+      cancel: {
+        kind: "press",
+        keys: ["Escape"],
+        label: "Cancel",
+        yieldsToCabinet: true,
+      },
+    });
+
+    for (const html of ["<button>Play</button>", '<a href="#play">Play</a>']) {
+      document.body.innerHTML = html;
+      const control = document.body.firstElementChild as HTMLElement;
+      const received: string[] = [];
+      const controller = new ActionInputController(map, (i) =>
+        received.push(i.action)
+      );
+
+      const send = (init: KeyboardEventInit) => {
+        const event = new KeyboardEvent("keydown", {
+          bubbles: true,
+          cancelable: true,
+          ...init,
+        });
+        Object.defineProperty(event, "target", { value: control });
+        controller.handleKeyDown(event);
+        return event;
+      };
+
+      expect(send({ code: "Space", key: " " }).defaultPrevented).toBe(false);
+      expect(send({ code: "Enter", key: "Enter" }).defaultPrevented).toBe(
+        false
+      );
+      expect(send({ code: "NumpadEnter", key: "Enter" }).defaultPrevented).toBe(
+        false
+      );
+      expect(received).toEqual([]);
+
+      expect(
+        send({ code: "ArrowRight", key: "ArrowRight" }).defaultPrevented
+      ).toBe(true);
+      send({ code: "KeyW", key: "w" });
+      send({ code: "Digit1", key: "1" });
+      send({ code: "Escape", key: "Escape" });
+      expect(received).toEqual(["glide", "glide", "slot", "cancel"]);
+    }
+  });
+
+  it("yields arrows and activation keys on tab and menuitem roles unless onControls is set", () => {
+    const map = defineActions({
+      next: {
+        kind: "press",
+        keys: ["ArrowRight"],
+        label: "Next",
+        preventDefault: true,
+      },
+      forceNext: {
+        kind: "press",
+        keys: ["ArrowLeft"],
+        label: "Force Next",
+        preventDefault: true,
+        onControls: true,
+      },
+      confirm: {
+        kind: "press",
+        keys: ["Space", "Enter"],
+        label: "Confirm",
+        preventDefault: true,
+      },
+      shortcut: { kind: "press", keys: ["KeyQ"], label: "Shortcut" },
+    });
+
+    for (const html of [
+      '<button role="tab">Tab 1</button>',
+      '<div role="menuitem" tabindex="0">Item</div>',
+    ]) {
+      document.body.innerHTML = html;
+      const control = document.body.firstElementChild as HTMLElement;
+      const received: string[] = [];
+      const controller = new ActionInputController(map, (i) =>
+        received.push(i.action)
+      );
+
+      const send = (init: KeyboardEventInit) => {
+        const event = new KeyboardEvent("keydown", {
+          bubbles: true,
+          cancelable: true,
+          ...init,
+        });
+        Object.defineProperty(event, "target", { value: control });
+        controller.handleKeyDown(event);
+        return event;
+      };
+
+      expect(
+        send({ code: "ArrowRight", key: "ArrowRight" }).defaultPrevented
+      ).toBe(false);
+      expect(send({ code: "Space", key: " " }).defaultPrevented).toBe(false);
+      expect(send({ code: "Enter", key: "Enter" }).defaultPrevented).toBe(
+        false
+      );
+      expect(
+        send({ code: "ArrowLeft", key: "ArrowLeft" }).defaultPrevented
+      ).toBe(true);
+      send({ code: "KeyQ", key: "q" });
+      expect(received).toEqual(["forceNext", "shortcut"]);
+    }
+  });
+
+  it("yields value-adjustment keys on select and role=slider even when onControls is true", () => {
+    const map = defineActions({
+      up: {
+        kind: "press",
+        keys: ["ArrowUp"],
+        label: "Up",
+        preventDefault: true,
+        onControls: true,
+      },
+      down: {
+        kind: "press",
+        keys: ["ArrowDown"],
+        label: "Down",
+        preventDefault: true,
+        onControls: true,
+      },
+      left: {
+        kind: "press",
+        keys: ["ArrowLeft"],
+        label: "Left",
+        preventDefault: true,
+        onControls: true,
+      },
+      right: {
+        kind: "press",
+        keys: ["ArrowRight"],
+        label: "Right",
+        preventDefault: true,
+        onControls: true,
+      },
+      home: {
+        kind: "press",
+        keys: ["Home"],
+        label: "Home",
+        preventDefault: true,
+        onControls: true,
+      },
+      end: {
+        kind: "press",
+        keys: ["End"],
+        label: "End",
+        preventDefault: true,
+        onControls: true,
+      },
+      pageUp: {
+        kind: "press",
+        keys: ["PageUp"],
+        label: "Page Up",
+        preventDefault: true,
+        onControls: true,
+      },
+      pageDown: {
+        kind: "press",
+        keys: ["PageDown"],
+        label: "Page Down",
+        preventDefault: true,
+        onControls: true,
+      },
+      activate: {
+        kind: "press",
+        keys: ["Space", "Enter", "NumpadEnter"],
+        label: "Activate",
+        preventDefault: true,
+        onControls: true,
+      },
+      pause: {
+        kind: "press",
+        keys: ["KeyP"],
+        label: "Pause",
+        preventDefault: true,
+      },
+    });
+
+    const valueKeys = [
+      "ArrowUp",
+      "ArrowDown",
+      "ArrowLeft",
+      "ArrowRight",
+      "Home",
+      "End",
+      "PageUp",
+      "PageDown",
+    ];
+
+    for (const [html, yieldsActivation] of [
+      ["<select><option>One</option></select>", true],
+      ['<div role="slider" tabindex="0" aria-valuenow="50"></div>', false],
+      ['<input type="range" min="0" max="100" value="50" />', false],
+      ['<input type="radio" name="group" />', true],
+      ['<div role="combobox" tabindex="0"></div>', true],
+      ['<div role="listbox" tabindex="0"></div>', true],
+      ['<div role="radio" tabindex="0"></div>', true],
+      ['<div role="spinbutton" tabindex="0"></div>', false],
+    ] as const) {
+      document.body.innerHTML = html;
+      const control = document.body.firstElementChild as HTMLElement;
+      expect(isControlTarget(control)).toBe(true);
+
+      const received: string[] = [];
+      const controller = new ActionInputController(map, (i) =>
+        received.push(i.action)
+      );
+
+      const send = (code: string, keyValue: string = code) => {
+        const event = new KeyboardEvent("keydown", {
+          bubbles: true,
+          cancelable: true,
+          code,
+          key: keyValue,
+        });
+        Object.defineProperty(event, "target", { value: control });
+        controller.handleKeyDown(event);
+        return event;
+      };
+
+      for (const code of valueKeys) {
+        expect(send(code).defaultPrevented).toBe(false);
+      }
+      expect(received).toEqual([]);
+
+      const space = send("Space", " ");
+      const enter = send("Enter", "Enter");
+      const numpadEnter = send("NumpadEnter", "Enter");
+      if (yieldsActivation) {
+        expect(space.defaultPrevented).toBe(false);
+        expect(enter.defaultPrevented).toBe(false);
+        expect(numpadEnter.defaultPrevented).toBe(false);
+        expect(received).toEqual([]);
+      } else {
+        expect(received).toEqual(["activate", "activate", "activate"]);
+      }
+
+      received.length = 0;
+      expect(send("KeyP", "p").defaultPrevented).toBe(true);
+      expect(received).toEqual(["pause"]);
+    }
   });
 
   it("acts only while focus is inside the scope", () => {

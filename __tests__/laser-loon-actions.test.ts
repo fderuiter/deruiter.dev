@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { renderHook, act, cleanup } from "@testing-library/react";
 import {
+  ActionInputController,
   actionKeyCodes,
   findActionConflicts,
   touchActionInput,
@@ -9,6 +10,7 @@ import {
   LASER_LOON_ACTIONS,
   LASER_LOON_CONTROLS,
   nextLaserType,
+  type LaserLoonActionName,
 } from "@/components/laser-loon/actions";
 import { useLaserLoonSession } from "@/components/laser-loon/useLaserLoonSession";
 
@@ -171,6 +173,74 @@ describe("LASER_LOON_ACTIONS (#3445)", () => {
         result.current.handleAction(touchActionInput("fire", "up"));
       });
       expect(result.current.isFiringRef.current).toBe(false);
+    } finally {
+      container.remove();
+    }
+  });
+
+  it("allows movement, optics, tremolo, museum, pause, and Escape on a focused button while yielding Space and Enter", () => {
+    const container = document.createElement("div");
+    container.tabIndex = 0;
+    const button = document.createElement("button");
+    button.textContent = "Tremolo";
+    container.appendChild(button);
+    document.body.appendChild(container);
+
+    try {
+      const received: LaserLoonActionName[] = [];
+      const controller = new ActionInputController(
+        LASER_LOON_ACTIONS,
+        (input) => received.push(input.action),
+        {
+          accepts: (event) =>
+            event.target instanceof Node && container.contains(event.target),
+        }
+      );
+
+      button.focus();
+      const send = (init: KeyboardEventInit) => {
+        const event = new KeyboardEvent("keydown", {
+          bubbles: true,
+          cancelable: true,
+          ...init,
+        });
+        Object.defineProperty(event, "target", { value: button });
+        controller.handleKeyDown(event);
+        return event;
+      };
+
+      const space = send({ code: "Space", key: " " });
+      const enter = send({ code: "Enter", key: "Enter" });
+      expect(space.defaultPrevented).toBe(false);
+      expect(enter.defaultPrevented).toBe(false);
+      expect(received).toEqual([]);
+
+      const allowed: Array<[KeyboardEventInit, LaserLoonActionName]> = [
+        [{ code: "ArrowUp", key: "ArrowUp" }, "move-up"],
+        [{ code: "ArrowDown", key: "ArrowDown" }, "move-down"],
+        [{ code: "ArrowLeft", key: "ArrowLeft" }, "move-left"],
+        [{ code: "ArrowRight", key: "ArrowRight" }, "move-right"],
+        [{ code: "KeyW", key: "w" }, "move-up"],
+        [{ code: "KeyA", key: "a" }, "move-left"],
+        [{ code: "KeyS", key: "s" }, "move-down"],
+        [{ code: "KeyD", key: "d" }, "move-right"],
+        [{ code: "Digit1", key: "1" }, "optic-1"],
+        [{ code: "Digit2", key: "2" }, "optic-2"],
+        [{ code: "Digit3", key: "3" }, "optic-3"],
+        [{ code: "Digit4", key: "4" }, "optic-4"],
+        [{ code: "KeyQ", key: "q" }, "optic-cycle"],
+        [{ code: "KeyU", key: "u" }, "tremolo"],
+        [{ code: "KeyM", key: "m" }, "museum"],
+        [{ code: "KeyP", key: "p" }, "pause"],
+        [{ code: "Escape", key: "Escape" }, "escape-pause"],
+      ];
+
+      for (const [init, expected] of allowed) {
+        received.length = 0;
+        const event = send(init);
+        expect(event.defaultPrevented).toBe(true);
+        expect(received).toEqual([expected]);
+      }
     } finally {
       container.remove();
     }

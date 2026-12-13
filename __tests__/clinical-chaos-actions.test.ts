@@ -292,4 +292,46 @@ describe("CLINICAL_CHAOS_ACTIONS (#3447)", () => {
       "route-1",
     ]);
   });
+
+  it("leaves ArrowLeft and ArrowRight unhandled on a focused range slider without cycling activeSubject", () => {
+    const container = document.createElement("div");
+    container.tabIndex = 0;
+    const slider = document.createElement("input");
+    slider.type = "range";
+    slider.min = "0";
+    slider.max = "100";
+    slider.value = "50";
+    container.appendChild(slider);
+    document.body.appendChild(container);
+
+    const { result } = renderHook(() => useClinicalChaosSession(DESKTOP));
+    result.current.containerRef.current = container;
+
+    act(() => result.current.startGame("campaign", 1));
+    if (result.current.calibrationActive) {
+      act(() => result.current.skipCalibration());
+    }
+
+    slider.focus();
+    const initialSubjectId = result.current.activeSubject?.id;
+
+    const pressOnSlider = (code: string) => {
+      const event = new KeyboardEvent("keydown", {
+        bubbles: true,
+        cancelable: true,
+        code,
+        key: code,
+      });
+      act(() => {
+        slider.dispatchEvent(event);
+      });
+      return event;
+    };
+
+    const right = pressOnSlider("ArrowRight");
+    const left = pressOnSlider("ArrowLeft");
+    expect(right.defaultPrevented).toBe(false);
+    expect(left.defaultPrevented).toBe(false);
+    expect(result.current.activeSubject?.id).toBe(initialSubjectId);
+  });
 });

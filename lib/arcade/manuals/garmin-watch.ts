@@ -1,4 +1,6 @@
 import type { FieldManualData } from "./types";
+import { manualControlsFromActions } from "../input";
+import { MONKEY_C_ACTIONS } from "@/components/garmin-watch/actions";
 
 export const GARMIN_WATCH_MANUAL: FieldManualData = {
   id: "garmin-watch",
@@ -15,66 +17,71 @@ export const GARMIN_WATCH_MANUAL: FieldManualData = {
   quickSummary:
     "Press Enter to start. Up or Space jumps (hold for height), Right sprints, Left eases to a jog. Stomp Couch Potatoes and Snooze Buttons, and jump the Hurdles. Bump Sync Blocks for power-ups, press X to throw heat bolts or spin the Compression Cape, and keep your Body Battery above zero.",
   controls: [
-    {
-      action: "Start & Pause",
-      description:
-        "Enter starts a run, which opens with Waiting for GPS…, and pauses or resumes it. P or Esc also pause and resume. The pause screen says AUTO PAUSE.",
-      key: "Enter / P / Esc",
-    },
-    {
-      action: "Jump",
-      description:
-        "Tap for a short hop, hold for a full jump. Hold longer to clear the Hurdles and the gaps.",
-      key: "↑ / Space",
-    },
-    {
-      action: "Sprint & Jog",
-      description:
-        "Hold Right to sprint. Sprinting drains Body Battery faster. Hold Left to ease to a jog, which rests you and recharges Body Battery.",
-      key: "→ / ←",
-    },
-    {
-      action: "Action (Heat Map & Cape)",
-      description:
-        "With a Heat Map, throws a heat bolt along the track. With the Compression Cape, spins to knock foes aside. Both work on Couch Potatoes, Snooze Buttons and Kettlebells. With neither, pressing it in mid-air does a Spin Jump. Stand beside a medicine ball to pick it up, then press again to throw it forward; a ball in hand is thrown before anything else. In Dev Mode, Backspace and G force garbage collection instead.",
-      key: "X / Backspace / G",
-    },
-    {
-      action: "Glide & Take Off (Compression Cape)",
-      description:
-        "With the Compression Cape, hold jump while falling to glide down slowly. Sprint to fill the pace meter; a full meter lets you take off.",
-      key: "Hold ↑ / Space",
-    },
-    {
-      action: "Restart Race",
-      description:
-        "In Race Mode, Backspace while paused restarts the race on the same course.",
-      key: "Backspace (paused race)",
-    },
-    {
-      action: "Training Plan Map",
-      description:
-        "On the Morning Report and the map, the arrow keys move between workouts, Space or Enter starts the highlighted one, X opens the gear bag, and Esc or Backspace goes back.",
-      key: "Arrows / Space / Enter / X / Esc",
-    },
-    {
-      action: "Backlight",
-      description:
-        "Turns the watch backlight on or off. In Dev Mode the backlight drains the watch battery.",
-      key: "L",
-    },
-    {
-      action: "Down (Water Station & Burpee Slam)",
-      description:
-        "Standing on a Water Station with a down arrow over it, Down takes you into its bonus room. In a fitness run, pressing Down in mid-air is a Burpee Slam that drops you straight down. Anywhere else it does nothing in a normal run; in Dev Mode it pops the oldest heap variable.",
-      key: "↓",
-    },
-    {
-      action: "Wipe Fog (Dev Mode Only)",
-      description:
-        "Only in Dev Mode, where thermal fog builds up. Drag across the watch face to wipe where you drag. Normal runs have no fog to wipe.",
-      key: "W / Drag Across Screen",
-    },
+    // The key and touch columns come from the game's action map (#3444), so
+    // the manual stays in sync with the watch bindings.
+    ...manualControlsFromActions(MONKEY_C_ACTIONS, [
+      {
+        group: "start-pause",
+        action: "Start & Pause",
+        description:
+          "Enter starts a run, which opens with Waiting for GPS…, and pauses or resumes it. P or Esc also pause and resume. The pause screen says AUTO PAUSE.",
+      },
+      {
+        group: "jump",
+        action: "Jump",
+        description:
+          "Tap for a short hop, hold for a full jump. Hold longer to clear the Hurdles and the gaps.",
+      },
+      {
+        group: "pace",
+        action: "Sprint & Jog",
+        description:
+          "Hold Right to sprint. Sprinting drains Body Battery faster. Hold Left to ease to a jog, which rests you and recharges Body Battery.",
+      },
+      {
+        group: "action",
+        action: "Action (Heat Map & Cape)",
+        description:
+          "With a Heat Map, throws a heat bolt along the track. With the Compression Cape, spins to knock foes aside. Both work on Couch Potatoes, Snooze Buttons and Kettlebells. With neither, pressing it in mid-air does a Spin Jump. Stand beside a medicine ball to pick it up, then press again to throw it forward; a ball in hand is thrown before anything else.",
+      },
+      {
+        group: "jump",
+        action: "Glide & Take Off (Compression Cape)",
+        description:
+          "With the Compression Cape, hold jump while falling to glide down slowly. Sprint to fill the pace meter; a full meter lets you take off.",
+      },
+      {
+        group: "gc",
+        action: "Force GC & Restart Race",
+        description:
+          "In Race Mode, Backspace while paused restarts the race on the same course. In Dev Mode, Backspace and G force garbage collection.",
+      },
+      {
+        group: "plan",
+        action: "Training Plan Map",
+        description:
+          "On the Morning Report and the map, the arrow keys move between workouts, Space or Enter starts the highlighted one, X opens the gear bag, and Esc or Backspace goes back.",
+      },
+      {
+        group: "backlight",
+        action: "Backlight",
+        description:
+          "Turns the watch backlight on or off. In Dev Mode the backlight drains the watch battery.",
+      },
+      {
+        group: "down",
+        action: "Down (Water Station & Burpee Slam)",
+        description:
+          "Standing on a Water Station with a down arrow over it, Down takes you into its bonus room. In a fitness run, pressing Down in mid-air is a Burpee Slam that drops you straight down. Anywhere else it does nothing in a normal run; in Dev Mode it pops the oldest heap variable.",
+      },
+      {
+        group: "wipe-fog",
+        action: "Wipe Fog (Dev Mode Only)",
+        description:
+          "Only in Dev Mode, where thermal fog builds up. Drag across the watch face to wipe where you drag. Normal runs have no fog to wipe.",
+        alsoKey: "Drag Across Screen",
+      },
+    ]),
   ],
   rules: [
     {

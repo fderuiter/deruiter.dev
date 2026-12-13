@@ -248,6 +248,35 @@ describe("Working With Duck unified scene action map (#3431)", () => {
     expect(harness.getState().status).toBe("running");
   });
 
+  it("reports started, not applied, when a command only starts the cabinet's waiting Sprint 1", () => {
+    const idle = createInitialDuckGameState(1, "campaign");
+    expect(idle.status).toBe("idle");
+
+    for (const command of [
+      "enter-bath",
+      "trick-sit",
+      "treat",
+      "space",
+    ] as const) {
+      const harness = createTestHarness(idle);
+      const result = harness.run(command, { skipTitleScreen: true });
+
+      expect(result).toEqual({
+        status: "started",
+        announcement: "Sprint started.",
+      });
+      expect(harness.startSprint).toHaveBeenCalledTimes(1);
+      expect(harness.announce).toHaveBeenCalledWith("Sprint started.");
+      // The command itself never ran: only the clock started.
+      expect(harness.getState()).toEqual({ ...idle, status: "running" });
+    }
+
+    // Outside the cabinet the idle sprint is not started by a command.
+    const plain = createTestHarness(idle);
+    expect(plain.run("trick-sit").status).not.toBe("started");
+    expect(plain.startSprint).not.toHaveBeenCalled();
+  });
+
   it("enforces scene and prerequisite guards for bath, park, package, and office commands", () => {
     // Office: park/bath-only commands and missing package are blocked
     const officeHarness = createTestHarness(runningOffice());

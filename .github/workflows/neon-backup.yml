@@ -21,8 +21,8 @@ name: Neon Backup
 
 on:
   schedule:
-    # Sunday 23:00 UTC, two hours before the weekly train (Monday 01:00 UTC).
-    - cron: "0 23 * * 0"
+    # Sunday 17:00 UTC, two hours before the weekly train (Sunday 19:00 UTC).
+    - cron: "0 17 * * 0"
   workflow_dispatch:
 
 concurrency:

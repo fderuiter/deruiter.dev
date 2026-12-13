@@ -12,8 +12,8 @@ describe("Neon backup workflow", () => {
     "utf8"
   );
 
-  it("runs weekly, before the Monday 01:00 UTC release train", () => {
-    expect(workflow).toMatch(/- cron: "0 23 \* \* 0"/);
+  it("runs weekly, before the Sunday 19:00 UTC release train", () => {
+    expect(workflow).toMatch(/- cron: "0 17 \* \* 0"/);
     expect(workflow).toMatch(/workflow_dispatch:/);
     expect(workflow).toMatch(/timeout-minutes: \d+/);
     expect(workflow).toContain("if: github.ref == 'refs/heads/main'");

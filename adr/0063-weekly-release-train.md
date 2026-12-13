@@ -35,8 +35,9 @@ the build starts.
 
 ## Decision
 
-- `.github/workflows/weekly-train.yml` runs every Monday at 01:00 UTC (Sunday
-  7 PM Central Standard Time, 8 PM during daylight saving time) and on
+- `.github/workflows/weekly-train.yml` runs every Sunday at 19:00 UTC (1 PM
+  Central Standard Time, 2 PM during daylight saving time; moved from
+  Monday 01:00 UTC on 2026-12-13, see Amendment) and on
   **Run workflow**. It never migrates or holds a Vercel token, and its own
   build only tests the release candidate; Vercel builds what ships.
 - **Gates, in order.** Scheduled runs exit unless the repository variable
@@ -119,3 +120,11 @@ Accepted on 2026-10-27, after the operator created the hook and secret,
 lifted the hold and saw v1.0.0 go live through a manual run. The same change
 superseded ADR 0051 and reconciled AGENTS.md, DEPLOYMENT.md, the runbooks and
 `scripts/git-guardrail.sh` (#2540).
+
+## Amendment (2026-12-13): Sunday afternoon slot
+
+The operator moved the train from Monday 01:00 UTC (Sunday 7 PM Central) to
+Sunday 19:00 UTC (Sunday 1 PM Central, 2 PM in daylight time), so a release
+lands while there is still time in the day to watch it. The Neon backup
+moved with it, from Sunday 23:00 UTC to Sunday 17:00 UTC, to stay two hours
+ahead of the train. Nothing else about the train changed.

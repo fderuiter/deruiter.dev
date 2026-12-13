@@ -400,7 +400,7 @@ describe("restarts, saves and replays", () => {
     // And a default log serializes without the optional fields.
     expect(
       serializeRun({ actId: C.id, seed: "old", actions: [] }, SAVED_AT)
-    ).toBe(JSON.stringify({ ...JSON.parse(json), version: 5 }));
+    ).toBe(JSON.stringify({ ...JSON.parse(json), version: 6 }));
   });
 
   it("a save records the choice and resumes under it", () => {

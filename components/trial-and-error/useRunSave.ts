@@ -43,18 +43,22 @@ function notify(): void {
  * Saves a run log. A log the save format refuses (it outgrew the move cap)
  * clears the save instead, so a stale save is never left behind.
  */
-export function writeRunSave(log: RunLog, now: Date = new Date()): void {
+export function writeRunSave(
+  log: RunLog,
+  now: Date = new Date(),
+  storageKey: string = log.actId
+): void {
   if (!safeIsAvailable()) return;
   let saved = false;
   try {
-    saved = safeSetRawItem(keyFor(log.actId), serializeRun(log, now), {
+    saved = safeSetRawItem(keyFor(storageKey), serializeRun(log, now), {
       retainInMemory: false,
     });
   } catch {
     // serializeRun refused the log.
   }
   if (!saved) {
-    clearRunSave(log.actId);
+    clearRunSave(storageKey);
     return;
   }
   notify();

@@ -1114,12 +1114,23 @@ function isSnapshotStale(
  * data, cannot make a flush.
  */
 const classifiable = (scenario: Scenario, state: TableState, id: string) => {
-  const card = cardById(scenario, state, id) as TlfCard;
+  const card = cardById(scenario, state, id);
+  if (!card) return null;
   return {
     ...card,
     stale: isStale(scenario, state, card) || isBlank(state, card),
   };
 };
+
+const classifiableCards = (
+  scenario: Scenario,
+  state: TableState,
+  ids: readonly string[]
+) =>
+  ids.flatMap((id) => {
+    const card = classifiable(scenario, state, id);
+    return card ? [card] : [];
+  });
 
 const label = (card: TlfCard) => `${card.number} ${card.title}`;
 
@@ -1991,10 +2002,13 @@ function pairPartners(
         : null;
   if (partnerType === null) return [];
   return state.hand
-    .map((id) => cardById(scenario, state, id) as TlfCard)
+    .map((id) => cardById(scenario, state, id))
     .filter(
-      (c) =>
-        c.id !== card.id && c.cardType === partnerType && c.topic === card.topic
+      (c): c is TlfCard =>
+        c !== undefined &&
+        c.id !== card.id &&
+        c.cardType === partnerType &&
+        c.topic === card.topic
     );
 }
 
@@ -3289,7 +3303,7 @@ function applyTableAction(
         ? state.selected.filter((id) => id !== card.id)
         : [...state.selected, card.id];
       const classification = classifyHand(
-        selected.map((id) => classifiable(scenario, state, id)),
+        classifiableCards(scenario, state, selected),
         stageHands(scenario, state)
       );
       const summary = classification
@@ -3308,7 +3322,7 @@ function applyTableAction(
 
     case "PLAY_HAND": {
       const found = classifyHand(
-        state.selected.map((id) => classifiable(scenario, state, id)),
+        classifiableCards(scenario, state, state.selected),
         stageHands(scenario, state)
       );
       const blocked = playBlocker(scenario, state, found);
@@ -4202,9 +4216,10 @@ function amendmentPreview(
   const after = amendRulebook(before, [amendment]);
   const amended = rule ? after.rules.find((r) => r.id === rule.id) : undefined;
   const staled = state.hand
-    .map((id) => cardById(scenario, state, id) as TlfCard)
+    .map((id) => cardById(scenario, state, id))
     .filter(
-      (card) =>
+      (card): card is TlfCard =>
+        card !== undefined &&
         draftFor(scenario, state, card) !== undefined &&
         compiledUnderOf(state, card) === null
     )
@@ -4248,8 +4263,9 @@ export function deriveTableView(
 ): TableView {
   const selected = new Set(state.selected);
   const firewall = firewallUp(scenario, state);
-  const hand = state.hand.map((id): TableCardView => {
-    const card = cardById(scenario, state, id) as TlfCard;
+  const hand = state.hand.flatMap((id): TableCardView[] => {
+    const card = cardById(scenario, state, id);
+    if (!card) return [];
     const draft = draftFor(scenario, state, card);
     const inspection = state.inspections[id];
     const review =
@@ -4290,49 +4306,50 @@ export function deriveTableView(
       blinded && draft && state.structuralQc.includes(id)
         ? structuralQc(draft, shell)
         : null;
-    return {
-      // Face down, or under a firewall, the values are absent from the view
-      // itself, including the card's own authored face.
-      card: faceDown
-        ? { ...card, face: undefined, km: undefined }
-        : firewall && card.face
-          ? { ...card, face: firewalled(card.face, undefined) }
-          : card,
-      selected: selected.has(id),
-      inspectable: reviewable && !faceDown,
-      inspected: inspection !== undefined,
-      unverified: faceDown
-        ? reviewable && structural === null
-        : reviewable && inspection === undefined,
-      openRedlines,
-      face: faceDown
-        ? redactedFace(face)
-        : firewall
-          ? firewalled(face, draft)
-          : face,
-      stamps,
-      debuffed: disablingModifier(scenario, state, card) !== undefined,
-      stale,
-      staleAlert: staleAlertOf(scenario, state, card),
-      provenance: provenanceOf(state, card),
-      blank: isBlank(state, card),
-      compatiblePopulations: shell ? compatibleWith(shell) : [],
-      seals: state.seals[id] ?? [],
-      footnoteSlots: footnoteSlotsOf(scenario, state, card),
-      pairedWith: pairPartners(scenario, state, card).map((c) => c.id),
-      figure: figureStatus(scenario, state, card),
-      blinded,
-      faceDown,
-      structural,
-    };
+    return [
+      {
+        // Face down, or under a firewall, the values are absent from the view
+        // itself, including the card's own authored face.
+        card: faceDown
+          ? { ...card, face: undefined, km: undefined }
+          : firewall && card.face
+            ? { ...card, face: firewalled(card.face, undefined) }
+            : card,
+        selected: selected.has(id),
+        inspectable: reviewable && !faceDown,
+        inspected: inspection !== undefined,
+        unverified: faceDown
+          ? reviewable && structural === null
+          : reviewable && inspection === undefined,
+        openRedlines,
+        face: faceDown
+          ? redactedFace(face)
+          : firewall
+            ? firewalled(face, draft)
+            : face,
+        stamps,
+        debuffed: disablingModifier(scenario, state, card) !== undefined,
+        stale,
+        staleAlert: staleAlertOf(scenario, state, card),
+        provenance: provenanceOf(state, card),
+        blank: isBlank(state, card),
+        compatiblePopulations: shell ? compatibleWith(shell) : [],
+        seals: state.seals[id] ?? [],
+        footnoteSlots: footnoteSlotsOf(scenario, state, card),
+        pairedWith: pairPartners(scenario, state, card).map((c) => c.id),
+        figure: figureStatus(scenario, state, card),
+        blinded,
+        faceDown,
+        structural,
+      },
+    ];
   });
 
-  const selectedCards = state.selected.map((id) =>
-    classifiable(scenario, state, id)
-  );
-  const emptySelected = state.selected.filter((id) =>
-    isBlank(state, cardById(scenario, state, id) as TlfCard)
-  );
+  const selectedCards = classifiableCards(scenario, state, state.selected);
+  const emptySelected = state.selected.filter((id) => {
+    const card = cardById(scenario, state, id);
+    return card !== undefined && isBlank(state, card);
+  });
   const accepts = stageHands(scenario, state);
   const dmc = dmcDefenseOf(scenario);
   const ir = fdaIrOf(scenario);
@@ -4343,9 +4360,9 @@ export function deriveTableView(
     ? scoreCards(
         scenario,
         state,
-        classification.scoringCardIds.map(
-          (id) => cardById(scenario, state, id) as TlfCard
-        ),
+        classification.scoringCardIds
+          .map((id) => cardById(scenario, state, id))
+          .filter((card): card is TlfCard => card !== undefined),
         classification.handType,
         true
       )
@@ -4538,11 +4555,13 @@ export function deriveTableView(
     staleSelected,
     playBlockedReason:
       staleSelected.length > 0
-        ? (staleAlertOf(
-            scenario,
-            state,
-            cardById(scenario, state, staleSelected[0]) as TlfCard
-          ) ?? STALE_ALERT)
+        ? (() => {
+            const firstStale = cardById(scenario, state, staleSelected[0]);
+            return (
+              (firstStale ? staleAlertOf(scenario, state, firstStale) : null) ??
+              STALE_ALERT
+            );
+          })()
         : emptySelected.length > 0
           ? EMPTY_SHELL_ALERT
           : null,

@@ -21,15 +21,16 @@ const STICK_LEFT = { index: 0, direction: -1 } as const;
 const STICK_RIGHT = { index: 0, direction: 1 } as const;
 
 /**
- * Everything the player can do in Working With Duck (#2356). The keyboard,
- * the gamepad and the touch dock all perform these actions, and the
- * cabinet's control list and the field manual's key column are generated
- * from them.
+ * Everything the player can do in Working With Duck (#2356, #3431). The
+ * keyboard, the gamepad, the touch dock and the visible scene controls all
+ * perform these actions, and the cabinet's control list and the field
+ * manual's control table are generated from them.
  *
- * Keys are physical positions (`KeyboardEvent.code`). Two contexts share
- * keys: in the `park` the up and down keys (and W) steer Duck, and in the
- * `room` (the office and the bathtub) the arrows carry him and W asks for a
- * high five. Holding Space, a steer key or an arrow repeats it; the toys,
+ * Keys are physical positions (`KeyboardEvent.code`). Three scene contexts
+ * separate conflicting bindings: in the `park` the up and down keys (and W)
+ * steer Duck, in the `office` the arrows carry him and W asks for a high
+ * five, and in the `bath` office-only carry and trick bindings stay
+ * isolated. Holding Space, a steer key or an arrow repeats it; the toys,
  * treats, tricks, the package and pause act once per press.
  */
 export const DUCK_ACTIONS = defineActions(
@@ -72,7 +73,7 @@ export const DUCK_ACTIONS = defineActions(
       kind: "press",
       keys: ["KeyW"],
       label: "High Five",
-      context: "room",
+      context: "office",
       group: "tricks",
     },
     "trick-drop-it": {
@@ -136,6 +137,7 @@ export const DUCK_ACTIONS = defineActions(
       onControls: true,
       gamepad: { buttons: [PAD.start] },
       gamepadLabel: "Start",
+      group: "pause",
     },
     escape: {
       kind: "press",
@@ -149,7 +151,7 @@ export const DUCK_ACTIONS = defineActions(
       kind: "press",
       keys: ["ArrowUp"],
       label: "Carry Duck up",
-      context: "room",
+      context: "office",
       repeat: true,
       preventDefault: true,
       gamepad: { buttons: [PAD.up], axes: [STICK_UP] },
@@ -159,14 +161,14 @@ export const DUCK_ACTIONS = defineActions(
       kind: "press",
       keys: ["ArrowDown"],
       label: "Carry Duck down",
-      context: "room",
+      context: "office",
       repeat: true,
       preventDefault: true,
       gamepad: { buttons: [PAD.down], axes: [STICK_DOWN] },
       group: "carry",
     },
-    // Left and right carry in the room and do nothing in the park, where
-    // they are still kept from scrolling the page.
+    // Left and right carry in the office and do nothing in the park or bath,
+    // where they are still kept from scrolling the page.
     "drag-left": {
       kind: "press",
       keys: ["ArrowLeft"],
@@ -193,12 +195,59 @@ export const DUCK_ACTIONS = defineActions(
       gamepadLabel: "LB",
       group: "carry",
     },
+    "enter-park": {
+      kind: "pointer",
+      label: "Dog Park",
+      touchLabel: "Tap Dog Park",
+      context: "office",
+      group: "park",
+    },
+    "park-whistle": {
+      kind: "pointer",
+      label: "Whistle",
+      touchLabel: "Tap Whistle",
+      context: "park",
+      group: "park",
+    },
+    "exit-park": {
+      kind: "pointer",
+      label: "Return to Office",
+      touchLabel: "Tap Return to Office",
+      context: "park",
+      group: "park",
+    },
+    "enter-bath": {
+      kind: "pointer",
+      label: "Bathtub",
+      touchLabel: "Tap Bathtub",
+      context: "office",
+      group: "bath",
+    },
+    "bath-rinse": {
+      kind: "pointer",
+      label: "Rinse Spray",
+      touchLabel: "Tap Rinse Spray",
+      context: "bath",
+      group: "bath",
+    },
+    "exit-bath": {
+      kind: "pointer",
+      label: "Finish Bath",
+      touchLabel: "Tap Finish Bath",
+      context: "bath",
+      group: "bath",
+    },
   },
   {
     groups: {
       toys: { label: "Toss Toys / Trade Treats", keyLabel: "1-3 / 4" },
       work: { label: "Work Sprint (Park: Jump)" },
       steer: { label: "Steer in the Park", keyLabel: "W / ↑ ↓" },
+      bath: { label: "Bathtub Wash & Rinse", keyLabel: "Bathtub Click / Drag" },
+      park: {
+        label: "Dog Park & Whistle",
+        keyLabel: "W / ↑ ↓, Space, Whistle",
+      },
     },
   }
 );
@@ -207,17 +256,28 @@ export const DUCK_ACTIONS = defineActions(
 export type DuckActionName = ActionName<typeof DUCK_ACTIONS>;
 
 /** The groups the cabinet's control list shows, in order. */
-export const DUCK_CABINET_GROUPS = ["toys", "work", "steer", "tricks"] as const;
+export const DUCK_CABINET_GROUPS = [
+  "toys",
+  "work",
+  "steer",
+  "tricks",
+  "door",
+  "pause",
+] as const;
 
 /**
- * The input context of a game state: the park steers, the office and the
- * bathtub (the room) carry Duck and take tricks.
+ * The input context of a game state: `bath` isolates the bathtub from office
+ * bindings, `park` steers in the dog park, and `office` carries Duck and takes
+ * tricks.
  *
- * @param state - Whether Duck is in the dog park.
- * @returns `park` or `room`.
+ * @param state - Whether Duck is in the dog park or bathtub.
+ * @returns `office`, `park`, or `bath`.
  */
 export function duckInputContext(state: {
   inDogPark: boolean;
-}): "park" | "room" {
-  return state.inDogPark ? "park" : "room";
+  inBathtub: boolean;
+}): "office" | "park" | "bath" {
+  if (state.inBathtub) return "bath";
+  if (state.inDogPark) return "park";
+  return "office";
 }

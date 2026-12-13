@@ -46,6 +46,13 @@ import {
   type DuckCommand,
 } from "@/components/working-with-duck/touch-bridge";
 import {
+  applySelectedItemAt,
+  claimPackageDelivery,
+  executeDuckCommand,
+  resolveDuckSpaceLabel,
+  type DuckActionResult,
+} from "@/components/working-with-duck/actions";
+import {
   MOUSE_POINTER_ID,
   getAimPoint,
   isOwnedGesture,
@@ -79,7 +86,6 @@ import {
 import {
   WorkingWithDuckState,
   DuckAccessory,
-  type InventoryItem,
   DUCK_FACT_STAR_MILESTONES,
   DUCK_STAR_GOOD_BOY_THRESHOLD,
   ENDLESS_QUARTER_WORK,
@@ -100,14 +106,8 @@ import {
   mopIndoorPuddle,
   enterBathtub,
   scrubBathtub,
-  rinseBathtub,
-  exitBathtub,
-  enterDogPark,
   throwParkBall,
-  jumpParkHurdle,
   steerParkDuck,
-  tapParkWhistle,
-  exitDogPark,
   CANVAS_WIDTH,
   CANVAS_HEIGHT,
   DESK_BOUNDS,
@@ -481,120 +481,6 @@ interface DuckSprintResultProps {
   onNext: () => void;
   onReplay: () => void;
   onEndless: () => void;
-}
-
-/**
- * Uses the selected hotbar item at a point on the office floor: the canvas
- * click path, and the keyboard path when a toy's number is pressed twice.
- */
-function applySelectedItemAt(
-  { dispatchCommand, interactHazard }: ReturnType<typeof useDuckService>,
-  state: WorkingWithDuckState,
-  x: number,
-  y: number
-): WorkingWithDuckState {
-  if (state.selectedItem === "squeaky-toy") {
-    const res = interactHazard({
-      state,
-      action: "distract_with_squeaky",
-      x,
-      y,
-    });
-    return res.success ? res.data.state : state;
-  } else if (state.selectedItem === "kong") {
-    const res = interactHazard({
-      state,
-      action: "distract_with_kong",
-      x,
-      y,
-    });
-    return res.success ? res.data.state : state;
-  } else if (state.selectedItem === "tennis-ball") {
-    const res = dispatchCommand({
-      type: "throw_ball",
-      state,
-      targetX: x,
-      targetY: y,
-    });
-    return res.success ? res.data.state : state;
-  } else if (state.selectedItem === "treat") {
-    const res = dispatchCommand({ type: "treat", state });
-    return res.success ? res.data.state : state;
-  }
-  return state;
-}
-
-const TOY_BY_KEY = {
-  "1": "tennis-ball",
-  "2": "kong",
-  "3": "squeaky-toy",
-} as const satisfies Record<string, InventoryItem>;
-
-const TOY_LABEL: Record<(typeof TOY_BY_KEY)[keyof typeof TOY_BY_KEY], string> =
-  {
-    "tennis-ball": "tennis ball",
-    kong: "Kong",
-    "squeaky-toy": "squeaky toy",
-  };
-
-/** The toy each toy command uses, the same as its number key. */
-const TOY_BY_COMMAND = {
-  "toy-1": TOY_BY_KEY["1"],
-  "toy-2": TOY_BY_KEY["2"],
-  "toy-3": TOY_BY_KEY["3"],
-} as const;
-
-/** The trick each trick command performs. */
-const TRICK_BY_COMMAND = {
-  "trick-sit": "SIT",
-  "trick-high-five": "HIGH_FIVE",
-  "trick-drop-it": "DROP_IT",
-  "trick-spin": "SPIN",
-} as const;
-
-/** The package waiting at the back door, claimed by a click on the door or
- * the D key (#2259). Anything else leaves the state as it is, so a click and
- * a key press can never both pay. */
-function claimPackageDelivery(
-  state: WorkingWithDuckState
-): WorkingWithDuckState {
-  if (state.activeSurpriseEvent?.type !== "amazon-delivery") return state;
-  return {
-    ...state,
-    activeSurpriseEvent: null,
-    totalScore: state.totalScore + 150,
-    comboStreak: state.comboStreak + 1,
-    soundCueQueue: [...state.soundCueQueue, "combo-fanfare"],
-    floatingAlerts: [
-      ...state.floatingAlerts,
-      {
-        id: state.nextAlertId,
-        x: BACK_DOOR_BOUNDS.x,
-        y: BACK_DOOR_BOUNDS.y + 30,
-        text: "📦 Package Retrieved! (+150 pts)",
-        color: "#f59e0b",
-        alpha: 1,
-        vy: -1.2,
-      },
-    ],
-  };
-}
-
-/** Where a toy used from the keyboard lands: the ball goes across the room,
- * other toys just past Duck, toward the middle of the floor. */
-function keyboardToyTarget(state: WorkingWithDuckState): {
-  x: number;
-  y: number;
-} {
-  const { x, y } = state.duck;
-  if (state.selectedItem === "tennis-ball") {
-    return {
-      x: CANVAS_WIDTH - x,
-      y: clamp(CANVAS_HEIGHT - y, 60, CANVAS_HEIGHT - 60),
-    };
-  }
-  const towardCenter = x < CANVAS_WIDTH / 2 ? 80 : -80;
-  return { x: clamp(x + towardCenter, 40, CANVAS_WIDTH - 40), y };
 }
 
 /** Keys pressed this soon after a briefing opens are left from the last screen. */
@@ -1024,23 +910,6 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
   }, [cabinetTouch]);
   const duckService = useDuckService();
   const { dispatchCommand } = duckService;
-
-  const handleGiveTreat = useCallback(() => {
-    applyTransition((state) => {
-      const res = dispatchCommand({ type: "treat", state });
-      return res.success ? res.data.state : state;
-    });
-  }, [applyTransition, dispatchCommand]);
-
-  const handlePerformTrick = useCallback(
-    (trick: "SIT" | "HIGH_FIVE" | "DROP_IT" | "SPIN") => {
-      applyTransition((state) => {
-        const res = dispatchCommand({ type: "trick", state, trick });
-        return res.success ? res.data.state : state;
-      });
-    },
-    [applyTransition, dispatchCommand]
-  );
 
   const handleEquipAccessory = useCallback(
     (accessory: DuckAccessory) => {
@@ -1588,112 +1457,30 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
     { isActive: !isContextLost, maxDeltaMs: Infinity }
   );
 
-  // Every game action the keyboard or the touch cabinet can take (ADR 0061).
-  // A key or gamepad button maps to an action through DUCK_ACTIONS (#2356);
-  // a touch button sends the same action through the bridge. Both land here, so they cannot
-  // drift. A paused sprint is frozen (#1645): only pause acts.
+  // Every semantic game action across keyboard, gamepad, touch dock, desktop,
+  // mobile, cabinet touch, and accessible controls routes through the shared
+  // dispatcher (#2356, #3431).
   const runDuckCommand = useCallback(
-    (command: DuckCommand) => {
-      const state = gameStateRef.current;
-      if (command === "pause") {
-        if (state.status === "running" || state.status === "paused") {
-          toggleManualPause();
-        }
-        return;
-      }
-      // The cabinet reports a moment to stop (tab hidden, window blurred,
-      // device rotated). A running sprint pauses; the player resumes it.
-      if (command === "auto-pause") {
-        if (state.status === "running") toggleManualPause();
-        return;
-      }
-      if (state.status === "paused") return;
-      // The cabinet's Sprint 1 waits for the player (#2160): the first
-      // control starts the clock.
-      if (
-        skipTitleScreen &&
-        state.status === "idle" &&
-        state.mode === "campaign" &&
-        state.currentLevel === 1
-      ) {
-        startSprint();
-        return;
-      }
-
-      if (command === "toy-1" || command === "toy-2" || command === "toy-3") {
-        if (!state.inDogPark && !state.inBathtub) {
-          const item = TOY_BY_COMMAND[command];
-          if (state.selectedItem === item) {
-            // A second press uses the toy without the mouse (#1942): the
-            // ball is thrown across the room, a Kong or squeaky toy lands
-            // just past Duck to pull him off whatever he is chewing.
-            const before = gameStateRef.current;
-            const after = applyTransition((state) => {
-              const { x, y } = keyboardToyTarget(state);
-              return applySelectedItemAt(duckService, state, x, y);
-            });
-            if (after !== before)
-              signalTutorial(WORKING_WITH_DUCK_TUTORIAL_SIGNALS.toy);
-            announce(`Used the ${TOY_LABEL[item]} near Duck.`, "polite");
-          } else {
-            applyTransition((state) => ({ ...state, selectedItem: item }));
-          }
-        }
-      } else if (command === "treat") {
-        handleGiveTreat();
-      } else if (
-        command === "trick-sit" ||
-        command === "trick-high-five" ||
-        command === "trick-drop-it" ||
-        command === "trick-spin"
-      ) {
-        if (!state.inDogPark && !state.inBathtub) {
-          handlePerformTrick(TRICK_BY_COMMAND[command]);
-        }
-      } else if (command === "package") {
-        if (
-          !state.inDogPark &&
-          !state.inBathtub &&
-          state.activeSurpriseEvent?.type === "amazon-delivery"
-        ) {
-          applyTransition(claimPackageDelivery);
-          announce("Package retrieved. Plus 150 points.", "polite");
-        }
-      } else if (command === "steer-up") {
-        if (state.inDogPark) {
-          applyTransition((state) =>
-            steerParkDuck(state, state.parkState.duckY - 25)
-          );
-        }
-      } else if (command === "steer-down") {
-        if (state.inDogPark) {
-          applyTransition((state) =>
-            steerParkDuck(state, state.parkState.duckY + 25)
-          );
-        }
-      } else if (command === "space") {
-        if (state.inDogPark && state.parkState.status === "aim") {
-          // Keyboard throw: a solid mid-field throw, so the park is playable
-          // without a mouse drag (#1942).
-          applyTransition((state) => throwParkBall(state, 11, 0));
-        } else if (state.inDogPark) {
-          applyTransition((state) => jumpParkHurdle(state));
-        } else if (!state.inBathtub) {
-          applyTransition((state) => activeCodeBurst(state));
-        }
-      }
-    },
+    (command: DuckCommand): DuckActionResult =>
+      executeDuckCommand(command, {
+        getState: () => gameStateRef.current,
+        applyTransition,
+        duckService,
+        toggleManualPause,
+        startSprint,
+        skipTitleScreen,
+        onToyUsed: () => signalTutorial(WORKING_WITH_DUCK_TUTORIAL_SIGNALS.toy),
+        announce: (message) => announce(message, "polite"),
+      }),
     [
       gameStateRef,
       applyTransition,
       duckService,
-      announce,
-      signalTutorial,
-      handleGiveTreat,
-      handlePerformTrick,
       toggleManualPause,
-      skipTitleScreen,
       startSprint,
+      skipTitleScreen,
+      signalTutorial,
+      announce,
     ]
   );
 
@@ -1782,7 +1569,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
     // Office arrows drag Duck; the touch equivalent is dragging him on the
     // canvas. Enter drops him.
     if (action === "drag-up") {
-      if (!state.inDogPark) {
+      if (!state.inDogPark && !state.inBathtub) {
         const s = applyTransition((state) => {
           let next = state;
           if (next.duck.state !== "DRAGGED") {
@@ -1797,7 +1584,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
         );
       }
     } else if (action === "drag-down") {
-      if (!state.inDogPark) {
+      if (!state.inDogPark && !state.inBathtub) {
         const s = applyTransition((state) => {
           let next = state;
           if (next.duck.state !== "DRAGGED") {
@@ -1812,7 +1599,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
         );
       }
     } else if (action === "drag-left") {
-      if (!state.inDogPark) {
+      if (!state.inDogPark && !state.inBathtub) {
         const s = applyTransition((state) => {
           let next = state;
           if (next.duck.state !== "DRAGGED") {
@@ -1827,7 +1614,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
         );
       }
     } else if (action === "drag-right") {
-      if (!state.inDogPark) {
+      if (!state.inDogPark && !state.inBathtub) {
         const s = applyTransition((state) => {
           let next = state;
           if (next.duck.state !== "DRAGGED") {
@@ -2358,7 +2145,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
     const duckDist = Math.hypot(x - state.duck.x, y - state.duck.y);
     if (duckDist < 38) {
       if (state.duck.state === "NO_TAKE_THROW") {
-        handleGiveTreat();
+        runDuckCommand("treat");
         return;
       }
       if (state.duck.state === "THE_FLOP") {
@@ -2840,6 +2627,11 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
   // Paused play is frozen (#1645); toys and tricks only work in the office
   // (#1647). Disabled controls point at the reason via aria-describedby.
   const isPlayFrozen = uiState.status === "paused";
+  const parkSpaceAction = resolveDuckSpaceLabel({
+    inDogPark: uiState.inDogPark,
+    inBathtub: uiState.inBathtub,
+    parkAiming: touchAiming,
+  });
   // Seconds until the Dog Park opens again after a trip (#2158), so the
   // button shows the wait instead of looking ready.
   const parkCooldownSeconds = Math.max(
@@ -3322,12 +3114,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                 <button
                   disabled={officeOnlyDisabled}
                   aria-describedby={officeOnlyReasonId}
-                  onClick={() => {
-                    applyTransition((state) => ({
-                      ...state,
-                      selectedItem: "tennis-ball",
-                    }));
-                  }}
+                  onClick={() => runDuckCommand("toy-1")}
                   className={`disabled:opacity-40 disabled:cursor-not-allowed p-3 rounded-2xl border text-xs font-bold transition-all flex items-center justify-center gap-2 min-h-[48px] cursor-pointer touch-manipulation select-none active:scale-95 ${
                     uiState.selectedItem === "tennis-ball"
                       ? TOY_SELECTED
@@ -3344,12 +3131,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                 <button
                   disabled={officeOnlyDisabled}
                   aria-describedby={officeOnlyReasonId}
-                  onClick={() => {
-                    applyTransition((state) => ({
-                      ...state,
-                      selectedItem: "kong",
-                    }));
-                  }}
+                  onClick={() => runDuckCommand("toy-2")}
                   className={`disabled:opacity-40 disabled:cursor-not-allowed p-3 rounded-2xl border text-xs font-bold transition-all flex items-center justify-center gap-2 min-h-[48px] cursor-pointer touch-manipulation select-none active:scale-95 ${
                     uiState.selectedItem === "kong" ? TOY_SELECTED : TOY_IDLE
                   }`}
@@ -3360,12 +3142,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                 <button
                   disabled={officeOnlyDisabled}
                   aria-describedby={officeOnlyReasonId}
-                  onClick={() => {
-                    applyTransition((state) => ({
-                      ...state,
-                      selectedItem: "squeaky-toy",
-                    }));
-                  }}
+                  onClick={() => runDuckCommand("toy-3")}
                   className={`disabled:opacity-40 disabled:cursor-not-allowed p-3 rounded-2xl border text-xs font-bold transition-all flex items-center justify-center gap-2 min-h-[48px] cursor-pointer touch-manipulation select-none active:scale-95 ${
                     uiState.selectedItem === "squeaky-toy"
                       ? TOY_SELECTED
@@ -3379,7 +3156,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                 <button
                   disabled={isPlayFrozen}
                   aria-describedby={pausedReasonId}
-                  onClick={handleGiveTreat}
+                  onClick={() => runDuckCommand("treat")}
                   className={`disabled:opacity-40 disabled:cursor-not-allowed p-3 rounded-2xl border text-xs font-bold transition-colors flex items-center justify-center gap-2 min-h-[48px] min-w-[44px] cursor-pointer touch-manipulation select-none active:scale-[0.98] ${TOY_IDLE}`}
                 >
                   <span>Treat</span>
@@ -3393,7 +3170,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                 <button
                   disabled={officeOnlyDisabled}
                   aria-describedby={officeOnlyReasonId}
-                  onClick={() => handlePerformTrick("SIT")}
+                  onClick={() => runDuckCommand("trick-sit")}
                   className={`disabled:opacity-40 disabled:cursor-not-allowed p-3 rounded-2xl border text-xs font-bold transition-colors flex items-center justify-center gap-2 min-h-[48px] min-w-[44px] cursor-pointer touch-manipulation select-none active:scale-[0.98] ${TRICK_BUTTON}`}
                 >
                   <span>Sit (Calm)</span>
@@ -3402,7 +3179,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                 <button
                   disabled={officeOnlyDisabled}
                   aria-describedby={officeOnlyReasonId}
-                  onClick={() => handlePerformTrick("HIGH_FIVE")}
+                  onClick={() => runDuckCommand("trick-high-five")}
                   className={`disabled:opacity-40 disabled:cursor-not-allowed p-3 rounded-2xl border text-xs font-bold transition-colors flex items-center justify-center gap-2 min-h-[48px] min-w-[44px] cursor-pointer touch-manipulation select-none active:scale-[0.98] ${TRICK_BUTTON}`}
                 >
                   <span>High Five</span>
@@ -3411,7 +3188,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                 <button
                   disabled={officeOnlyDisabled}
                   aria-describedby={officeOnlyReasonId}
-                  onClick={() => handlePerformTrick("DROP_IT")}
+                  onClick={() => runDuckCommand("trick-drop-it")}
                   className={`disabled:opacity-40 disabled:cursor-not-allowed p-3 rounded-2xl border text-xs font-bold transition-colors flex items-center justify-center gap-2 min-h-[48px] min-w-[44px] cursor-pointer touch-manipulation select-none active:scale-[0.98] ${TRICK_BUTTON}`}
                 >
                   <span>Drop It!</span>
@@ -3420,7 +3197,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                 <button
                   disabled={officeOnlyDisabled}
                   aria-describedby={officeOnlyReasonId}
-                  onClick={() => handlePerformTrick("SPIN")}
+                  onClick={() => runDuckCommand("trick-spin")}
                   className={`disabled:opacity-40 disabled:cursor-not-allowed p-3 rounded-2xl border text-xs font-bold transition-colors flex items-center justify-center gap-2 min-h-[48px] min-w-[44px] cursor-pointer touch-manipulation select-none active:scale-[0.98] ${TRICK_BUTTON}`}
                 >
                   <span>Spin Trick</span>
@@ -3436,9 +3213,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                     <button
                       disabled={isPlayFrozen}
                       aria-describedby={pausedReasonId}
-                      onClick={() => {
-                        applyTransition((state) => activeCodeBurst(state));
-                      }}
+                      onClick={() => runDuckCommand("space")}
                       className="arcade-launch-button disabled:opacity-40 disabled:cursor-not-allowed w-full py-3 px-4 rounded-2xl border text-zinc-950 font-bold text-xs transition-colors active:scale-[0.98] flex items-center justify-center gap-2 min-h-[48px] cursor-pointer touch-manipulation select-none"
                     >
                       <IconCode aria-hidden="true" className="w-4 h-4" />
@@ -3450,9 +3225,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                         disabled={isPlayFrozen}
                         aria-disabled={parkCooldownSeconds > 0 || undefined}
                         aria-describedby={pausedReasonId}
-                        onClick={() => {
-                          applyTransition((state) => enterDogPark(state));
-                        }}
+                        onClick={() => runDuckCommand("enter-park")}
                         className="disabled:opacity-40 disabled:cursor-not-allowed aria-disabled:opacity-50 p-3 rounded-2xl border border-emerald-400/40 bg-emerald-400/10 text-emerald-200 active:bg-emerald-400/20 text-xs font-bold transition-colors flex items-center justify-center gap-1.5 min-h-[48px] cursor-pointer touch-manipulation select-none active:scale-[0.98]"
                       >
                         <IconTrees aria-hidden="true" className="w-4 h-4" />
@@ -3466,9 +3239,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                       <button
                         disabled={isPlayFrozen}
                         aria-describedby={pausedReasonId}
-                        onClick={() => {
-                          applyTransition((state) => enterBathtub(state));
-                        }}
+                        onClick={() => runDuckCommand("enter-bath")}
                         className={`disabled:opacity-40 disabled:cursor-not-allowed p-3 rounded-2xl border text-xs font-bold transition-all flex items-center justify-center gap-1.5 min-h-[48px] cursor-pointer touch-manipulation select-none active:scale-95 ${
                           uiState.isMuddy ? TOY_SELECTED : TOY_IDLE
                         }`}
@@ -3488,9 +3259,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                         getBathtubPhase(uiState.bathtubState) !== "rinse"
                       }
                       aria-describedby={pausedReasonId}
-                      onClick={() => {
-                        applyTransition((state) => rinseBathtub(state));
-                      }}
+                      onClick={() => runDuckCommand("bath-rinse")}
                       className="arcade-launch-button disabled:opacity-40 disabled:cursor-not-allowed p-3 rounded-2xl border text-zinc-950 font-bold text-xs transition-colors flex items-center justify-center gap-1.5 min-h-[48px] cursor-pointer touch-manipulation select-none active:scale-[0.98]"
                     >
                       <IconDroplet className="w-4 h-4" />
@@ -3500,9 +3269,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                     <button
                       disabled={isPlayFrozen}
                       aria-describedby={pausedReasonId}
-                      onClick={() => {
-                        applyTransition((state) => exitBathtub(state));
-                      }}
+                      onClick={() => runDuckCommand("exit-bath")}
                       className="disabled:opacity-40 disabled:cursor-not-allowed p-3 rounded-2xl border border-zinc-700 bg-zinc-900 text-zinc-200 text-xs active:bg-zinc-800 transition-colors flex items-center justify-center min-h-[48px] cursor-pointer touch-manipulation select-none active:scale-95"
                     >
                       <span>Finish Bath</span>
@@ -3514,20 +3281,17 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                       <button
                         disabled={isPlayFrozen}
                         aria-describedby={pausedReasonId}
-                        onClick={() => {
-                          applyTransition((state) => jumpParkHurdle(state));
-                        }}
+                        data-intent={parkSpaceAction.intent}
+                        onClick={() => runDuckCommand("space")}
                         className="arcade-launch-button disabled:opacity-40 disabled:cursor-not-allowed p-3 rounded-2xl border text-zinc-950 font-bold text-xs transition-colors flex items-center justify-center gap-1.5 min-h-[48px] cursor-pointer touch-manipulation select-none active:scale-[0.98]"
                       >
-                        <span>Jump Hurdle</span>
+                        <span>{parkSpaceAction.label}</span>
                       </button>
 
                       <button
                         disabled={isPlayFrozen}
                         aria-describedby={pausedReasonId}
-                        onClick={() => {
-                          applyTransition((state) => tapParkWhistle(state));
-                        }}
+                        onClick={() => runDuckCommand("park-whistle")}
                         className="disabled:opacity-40 disabled:cursor-not-allowed p-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 text-amber-300 text-xs font-bold transition-all flex items-center justify-center min-h-[48px] cursor-pointer touch-manipulation select-none active:scale-95"
                       >
                         <span>Whistle</span>
@@ -3537,13 +3301,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                     <button
                       disabled={isPlayFrozen}
                       aria-describedby={pausedReasonId}
-                      onClick={() => {
-                        const isSuccess =
-                          uiState.parkState.status === "success";
-                        applyTransition((state) =>
-                          exitDogPark(state, isSuccess)
-                        );
-                      }}
+                      onClick={() => runDuckCommand("exit-park")}
                       className="disabled:opacity-40 disabled:cursor-not-allowed w-full py-2.5 rounded-2xl border border-zinc-700 bg-zinc-900 text-zinc-200 text-xs active:bg-zinc-800 transition-colors flex items-center justify-center min-h-[44px] cursor-pointer touch-manipulation select-none active:scale-95"
                     >
                       <span>Return to Office</span>
@@ -3629,12 +3387,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                 <TooltipButton
                   disabled={officeOnlyDisabled}
                   aria-describedby={officeOnlyReasonId}
-                  onClick={() => {
-                    applyTransition((state) => ({
-                      ...state,
-                      selectedItem: "tennis-ball",
-                    }));
-                  }}
+                  onClick={() => runDuckCommand("toy-1")}
                   aria-pressed={uiState.selectedItem === "tennis-ball"}
                   className={`${DOCK_BUTTON} ${uiState.selectedItem === "tennis-ball" ? TOY_SELECTED : TOY_IDLE}`}
                   tooltip="Throw ball to play fetch & drain Excitement"
@@ -3647,12 +3400,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                 <TooltipButton
                   disabled={officeOnlyDisabled}
                   aria-describedby={officeOnlyReasonId}
-                  onClick={() => {
-                    applyTransition((state) => ({
-                      ...state,
-                      selectedItem: "kong",
-                    }));
-                  }}
+                  onClick={() => runDuckCommand("toy-2")}
                   aria-pressed={uiState.selectedItem === "kong"}
                   className={`${DOCK_BUTTON} ${uiState.selectedItem === "kong" ? TOY_SELECTED : TOY_IDLE}`}
                   tooltip="Drop chew toy to distract Duck away from desk hazards"
@@ -3664,12 +3412,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                 <TooltipButton
                   disabled={officeOnlyDisabled}
                   aria-describedby={officeOnlyReasonId}
-                  onClick={() => {
-                    applyTransition((state) => ({
-                      ...state,
-                      selectedItem: "squeaky-toy",
-                    }));
-                  }}
+                  onClick={() => runDuckCommand("toy-3")}
                   aria-pressed={uiState.selectedItem === "squeaky-toy"}
                   className={`${DOCK_BUTTON} ${uiState.selectedItem === "squeaky-toy" ? TOY_SELECTED : TOY_IDLE}`}
                   tooltip="Squeak to instantly get Duck's attention and recall"
@@ -3682,7 +3425,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                 <TooltipButton
                   disabled={isPlayFrozen}
                   aria-describedby={pausedReasonId}
-                  onClick={handleGiveTreat}
+                  onClick={() => runDuckCommand("treat")}
                   aria-pressed={uiState.selectedItem === "treat"}
                   className={`${DOCK_BUTTON} ${TOY_IDLE}`}
                   tooltip="Give treat (trades ball during No Take Only Throw)"
@@ -3700,7 +3443,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                 <TooltipButton
                   disabled={officeOnlyDisabled}
                   aria-describedby={officeOnlyReasonId}
-                  onClick={() => handlePerformTrick("SIT")}
+                  onClick={() => runDuckCommand("trick-sit")}
                   className={`${DOCK_BUTTON} ${TRICK_BUTTON}`}
                   tooltip="Command Sit: Calms Excitement (-20) & boosts Good Boy scale"
                 >
@@ -3711,7 +3454,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                 <TooltipButton
                   disabled={officeOnlyDisabled}
                   aria-describedby={officeOnlyReasonId}
-                  onClick={() => handlePerformTrick("HIGH_FIVE")}
+                  onClick={() => runDuckCommand("trick-high-five")}
                   className={`${DOCK_BUTTON} ${TRICK_BUTTON}`}
                   tooltip="Command High Five: Morale boost (+45 pts) & tail wag"
                 >
@@ -3722,7 +3465,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                 <TooltipButton
                   disabled={officeOnlyDisabled}
                   aria-describedby={officeOnlyReasonId}
-                  onClick={() => handlePerformTrick("DROP_IT")}
+                  onClick={() => runDuckCommand("trick-drop-it")}
                   className={`${DOCK_BUTTON} ${TRICK_BUTTON}`}
                   tooltip="Command Drop It: Immediately drops stolen hazards or ball (+60-75 pts)"
                 >
@@ -3733,7 +3476,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                 <TooltipButton
                   disabled={officeOnlyDisabled}
                   aria-describedby={officeOnlyReasonId}
-                  onClick={() => handlePerformTrick("SPIN")}
+                  onClick={() => runDuckCommand("trick-spin")}
                   className={`${DOCK_BUTTON} ${TRICK_BUTTON}`}
                   tooltip="Command Spin: Playful trick (+50 pts) with 360 rotation"
                 >
@@ -3751,9 +3494,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                   <TooltipButton
                     disabled={isPlayFrozen}
                     aria-describedby={pausedReasonId}
-                    onClick={() => {
-                      applyTransition((state) => activeCodeBurst(state));
-                    }}
+                    onClick={() => runDuckCommand("space")}
                     className="arcade-launch-button disabled:opacity-40 disabled:cursor-not-allowed min-h-[44px] min-w-[44px] px-4 py-2 rounded-xl border text-zinc-950 font-bold text-xs transition-colors active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer touch-manipulation select-none"
                     tooltip="Focus work sprint at desk (Spacebar)"
                   >
@@ -3771,9 +3512,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                         getBathtubPhase(uiState.bathtubState) !== "rinse"
                       }
                       aria-describedby={pausedReasonId}
-                      onClick={() => {
-                        applyTransition((state) => rinseBathtub(state));
-                      }}
+                      onClick={() => runDuckCommand("bath-rinse")}
                       className="arcade-launch-button disabled:opacity-40 disabled:cursor-not-allowed min-h-[44px] min-w-[44px] px-4 py-2 rounded-xl border text-zinc-950 font-bold text-xs transition-colors active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer touch-manipulation select-none"
                     >
                       <IconDroplet className="w-4 h-4" />
@@ -3783,9 +3522,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                     <button
                       disabled={isPlayFrozen}
                       aria-describedby={pausedReasonId}
-                      onClick={() => {
-                        applyTransition((state) => exitBathtub(state));
-                      }}
+                      onClick={() => runDuckCommand("exit-bath")}
                       className="disabled:opacity-40 disabled:cursor-not-allowed min-h-[44px] min-w-[44px] px-4 py-2 rounded-xl border border-zinc-700 bg-zinc-900 text-zinc-200 text-xs hover:bg-zinc-800 transition-colors cursor-pointer touch-manipulation select-none active:scale-95 flex items-center justify-center"
                     >
                       <span>Finish Bath</span>
@@ -3796,12 +3533,11 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                     <button
                       disabled={isPlayFrozen}
                       aria-describedby={pausedReasonId}
-                      onClick={() => {
-                        applyTransition((state) => jumpParkHurdle(state));
-                      }}
+                      data-intent={parkSpaceAction.intent}
+                      onClick={() => runDuckCommand("space")}
                       className="arcade-launch-button disabled:opacity-40 disabled:cursor-not-allowed min-h-[44px] min-w-[44px] px-4 py-2 rounded-xl border text-zinc-950 font-bold text-xs transition-colors active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer touch-manipulation select-none"
                     >
-                      <span>Agility Jump</span>
+                      <span>{parkSpaceAction.label}</span>
                       <kbd className="rounded border border-black/20 bg-black/10 px-1 font-mono text-[10px]">
                         Space
                       </kbd>
@@ -3810,9 +3546,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                     <button
                       disabled={isPlayFrozen}
                       aria-describedby={pausedReasonId}
-                      onClick={() => {
-                        applyTransition((state) => tapParkWhistle(state));
-                      }}
+                      onClick={() => runDuckCommand("park-whistle")}
                       className="disabled:opacity-40 disabled:cursor-not-allowed min-h-[44px] min-w-[44px] px-3.5 py-2 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-300 text-xs font-bold transition-all cursor-pointer touch-manipulation select-none active:scale-95 flex items-center justify-center"
                     >
                       <span>Whistle</span>
@@ -3821,13 +3555,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                     <button
                       disabled={isPlayFrozen}
                       aria-describedby={pausedReasonId}
-                      onClick={() => {
-                        const isSuccess =
-                          uiState.parkState.status === "success";
-                        applyTransition((state) =>
-                          exitDogPark(state, isSuccess)
-                        );
-                      }}
+                      onClick={() => runDuckCommand("exit-park")}
                       className="disabled:opacity-40 disabled:cursor-not-allowed min-h-[44px] min-w-[44px] px-3.5 py-2 rounded-xl border border-zinc-700 bg-zinc-900 text-zinc-200 text-xs hover:bg-zinc-800 transition-colors cursor-pointer touch-manipulation select-none active:scale-95 flex items-center justify-center"
                     >
                       <span>Return to Office</span>
@@ -3858,9 +3586,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                       disabled={isPlayFrozen}
                       aria-disabled={parkCooldownSeconds > 0 || undefined}
                       aria-describedby={pausedReasonId}
-                      onClick={() => {
-                        applyTransition((state) => enterDogPark(state));
-                      }}
+                      onClick={() => runDuckCommand("enter-park")}
                       className={`${DOCK_BUTTON} border-emerald-400/40 bg-emerald-400/10 text-emerald-200 hover:bg-emerald-400/20`}
                     >
                       <IconTrees aria-hidden="true" className="w-4 h-4" />
@@ -3874,9 +3600,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                     <button
                       disabled={isPlayFrozen}
                       aria-describedby={pausedReasonId}
-                      onClick={() => {
-                        applyTransition((state) => enterBathtub(state));
-                      }}
+                      onClick={() => runDuckCommand("enter-bath")}
                       className={`${DOCK_BUTTON} ${
                         uiState.isMuddy ? TOY_SELECTED : TOY_IDLE
                       }`}
@@ -3981,9 +3705,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                     getBathtubPhase(uiState.bathtubState) !== "rinse"
                   }
                   aria-describedby={pausedReasonId}
-                  onClick={() =>
-                    applyTransition((state) => rinseBathtub(state))
-                  }
+                  onClick={() => runDuckCommand("bath-rinse")}
                   className={CABINET_ACTION}
                 >
                   <IconDroplet aria-hidden="true" className="w-4 h-4" />
@@ -3992,7 +3714,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                 <button
                   disabled={isPlayFrozen}
                   aria-describedby={pausedReasonId}
-                  onClick={() => applyTransition((state) => exitBathtub(state))}
+                  onClick={() => runDuckCommand("exit-bath")}
                   className={CABINET_ACTION}
                 >
                   <span>Finish Bath</span>
@@ -4003,9 +3725,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                 <button
                   disabled={isPlayFrozen}
                   aria-describedby={pausedReasonId}
-                  onClick={() =>
-                    applyTransition((state) => tapParkWhistle(state))
-                  }
+                  onClick={() => runDuckCommand("park-whistle")}
                   className={CABINET_ACTION}
                 >
                   <span>Whistle</span>
@@ -4013,10 +3733,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                 <button
                   disabled={isPlayFrozen}
                   aria-describedby={pausedReasonId}
-                  onClick={() => {
-                    const isSuccess = uiState.parkState.status === "success";
-                    applyTransition((state) => exitDogPark(state, isSuccess));
-                  }}
+                  onClick={() => runDuckCommand("exit-park")}
                   className={CABINET_ACTION}
                 >
                   <span>Return to Office</span>
@@ -4041,9 +3758,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                   disabled={isPlayFrozen}
                   aria-disabled={parkCooldownSeconds > 0 || undefined}
                   aria-describedby={pausedReasonId}
-                  onClick={() =>
-                    applyTransition((state) => enterDogPark(state))
-                  }
+                  onClick={() => runDuckCommand("enter-park")}
                   className={CABINET_ACTION}
                 >
                   <IconTrees aria-hidden="true" className="w-4 h-4" />
@@ -4056,9 +3771,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                 <button
                   disabled={isPlayFrozen}
                   aria-describedby={pausedReasonId}
-                  onClick={() =>
-                    applyTransition((state) => enterBathtub(state))
-                  }
+                  onClick={() => runDuckCommand("enter-bath")}
                   className={CABINET_ACTION}
                 >
                   <IconDroplet aria-hidden="true" className="w-4 h-4" />
@@ -4466,8 +4179,10 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
               type="button"
               disabled={isPlayFrozen}
               onClick={() => {
-                handleGiveTreat();
-                announce("Gave a delicious treat to the duck.", "polite");
+                const res = runDuckCommand("treat");
+                if (res.status === "applied") {
+                  announce("Gave a delicious treat to the duck.", "polite");
+                }
               }}
             >
               Give Treat
@@ -4510,8 +4225,10 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
               type="button"
               disabled={isPlayFrozen}
               onClick={() => {
-                applyTransition((state) => activeCodeBurst(state));
-                announce("Triggered code burst developer session.", "polite");
+                const res = runDuckCommand("space");
+                if (res.status === "applied") {
+                  announce("Triggered code burst developer session.", "polite");
+                }
               }}
             >
               Trigger Code Burst
@@ -4521,8 +4238,10 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
               type="button"
               disabled={officeOnlyDisabled}
               onClick={() => {
-                handlePerformTrick("SIT");
-                announce("Commanded duck to Sit.", "polite");
+                const res = runDuckCommand("trick-sit");
+                if (res.status === "applied") {
+                  announce("Commanded duck to Sit.", "polite");
+                }
               }}
             >
               Trick: Sit
@@ -4532,8 +4251,10 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
               type="button"
               disabled={officeOnlyDisabled}
               onClick={() => {
-                handlePerformTrick("HIGH_FIVE");
-                announce("Commanded duck to High Five.", "polite");
+                const res = runDuckCommand("trick-high-five");
+                if (res.status === "applied") {
+                  announce("Commanded duck to High Five.", "polite");
+                }
               }}
             >
               Trick: High Five
@@ -4543,8 +4264,10 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
               type="button"
               disabled={officeOnlyDisabled}
               onClick={() => {
-                handlePerformTrick("DROP_IT");
-                announce("Commanded duck to Drop It.", "polite");
+                const res = runDuckCommand("trick-drop-it");
+                if (res.status === "applied") {
+                  announce("Commanded duck to Drop It.", "polite");
+                }
               }}
             >
               Trick: Drop It
@@ -4554,8 +4277,10 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
               type="button"
               disabled={officeOnlyDisabled}
               onClick={() => {
-                handlePerformTrick("SPIN");
-                announce("Commanded duck to Spin.", "polite");
+                const res = runDuckCommand("trick-spin");
+                if (res.status === "applied") {
+                  announce("Commanded duck to Spin.", "polite");
+                }
               }}
             >
               Trick: Spin
@@ -4566,8 +4291,10 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                 type="button"
                 disabled={isPlayFrozen}
                 onClick={() => {
-                  applyTransition((state) => enterBathtub(state));
-                  announce("Entered bathtub for duck bath time.", "polite");
+                  const res = runDuckCommand("enter-bath");
+                  if (res.status === "applied") {
+                    announce("Entered bathtub for duck bath time.", "polite");
+                  }
                 }}
               >
                 Enter Bathtub
@@ -4599,8 +4326,10 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                     getBathtubPhase(uiState.bathtubState) !== "rinse"
                   }
                   onClick={() => {
-                    applyTransition((state) => rinseBathtub(state));
-                    announce("Rinsed duck with warm water.", "polite");
+                    const res = runDuckCommand("bath-rinse");
+                    if (res.status === "applied") {
+                      announce("Rinsed duck with warm water.", "polite");
+                    }
                   }}
                 >
                   Rinse Duck
@@ -4609,8 +4338,10 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                   type="button"
                   disabled={isPlayFrozen}
                   onClick={() => {
-                    applyTransition((state) => exitBathtub(state));
-                    announce("Exited bathtub clean and refreshed.", "polite");
+                    const res = runDuckCommand("exit-bath");
+                    if (res.status === "applied") {
+                      announce("Exited bathtub clean and refreshed.", "polite");
+                    }
                   }}
                 >
                   Exit Bathtub

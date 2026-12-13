@@ -667,8 +667,8 @@ describe("Working With Duck - Interruption Suspension (DUCK-01)", () => {
       container.querySelector('[data-testid="duck-pause-overlay"]')
     ).toBeNull();
 
-    // Verify we are still in the dog park (Whistle and Agility Jump buttons visible)
-    expect(container.textContent).toContain("Agility Jump");
+    // Verify we are still in the dog park (Whistle and Throw Ball buttons visible while aiming)
+    expect(container.textContent).toContain("Throw Ball");
     expect(container.textContent).toContain("Whistle");
   });
 

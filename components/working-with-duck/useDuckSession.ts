@@ -24,6 +24,7 @@ import {
   recordArcadeScore,
 } from "@/lib/arcade-achievements";
 import { type DuckTouchSnapshot } from "@/components/working-with-duck/touch-bridge";
+import { duckInputContext } from "@/lib/working-with-duck-actions";
 import {
   WorkingWithDuckState,
   DuckAccessory,
@@ -744,11 +745,7 @@ export function useDuckSession(options: DuckSessionOptions) {
     } catch {}
   }, [uiState.bestStars]);
 
-  const touchScene: DuckTouchSnapshot["scene"] = uiState.inBathtub
-    ? "bath"
-    : uiState.inDogPark
-      ? "park"
-      : "office";
+  const touchScene: DuckTouchSnapshot["scene"] = duckInputContext(uiState);
 
   return {
     advanceClock,

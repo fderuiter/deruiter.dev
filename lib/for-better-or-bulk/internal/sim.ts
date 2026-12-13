@@ -70,6 +70,7 @@ import {
   frontTile,
   interactTile,
   isWalkable,
+  petalsPlanned,
   stationAccepts,
   tileAt,
   workTileFor,
@@ -364,7 +365,7 @@ function interact(w: Working, id: PlayerId, helped: boolean): void {
     return;
   }
   if (station) {
-    if (!stationAccepts(station, held)) return;
+    if (!stationAccepts(w.state, station, held)) return;
     setPlayer(w, { ...player, holding: null });
     const placed = station.kind === "grill" ? { ...held, madeBy: id } : held;
     setStation(w, { ...station, item: placed, progress: 0 });
@@ -524,7 +525,11 @@ function work(w: Working, id: PlayerId, dt: number): void {
     return;
   }
   releaseBinHold(w, id);
-  if (station && (station.kind === "arrange" || station.kind === "petals")) {
+  if (
+    station &&
+    (station.kind === "arrange" ||
+      (station.kind === "petals" && petalsPlanned(w.state)))
+  ) {
     if (station.item?.kind !== "roses") return;
     const craft = CRAFTS[station.kind];
     const progress = station.progress + dt;

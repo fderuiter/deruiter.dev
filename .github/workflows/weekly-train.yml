@@ -42,9 +42,9 @@ name: Weekly Train
 
 on:
   schedule:
-    # Sunday 7 PM Central Standard Time (8 PM during daylight saving time).
-    # GitHub cron is UTC: 01:00 UTC Monday.
-    - cron: "0 1 * * 1"
+    # Sunday 1 PM Central Standard Time (2 PM during daylight saving time).
+    # GitHub cron is UTC: 19:00 UTC Sunday.
+    - cron: "0 19 * * 0"
   workflow_dispatch:
     inputs:
       force:

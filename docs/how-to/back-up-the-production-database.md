@@ -10,7 +10,7 @@ backup.
 
 ## How it works
 
-- **When:** scheduled every Sunday at 23:00 UTC, two hours before the
+- **When:** scheduled every Sunday at 17:00 UTC, two hours before the
   weekly release train. It can also be run by hand from Actions → Neon
   Backup → Run workflow. The schedule can slip: GitHub can [delay or drop scheduled runs](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule),
   and the train does not check that a backup ran or succeeded. Before a

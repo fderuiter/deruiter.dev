@@ -137,7 +137,7 @@ describe("production deploy configuration", () => {
   it("keeps the weekly train behind its switch, holds and gates", () => {
     const train = read(".github/workflows/weekly-train.yml");
 
-    expect(train).toContain('- cron: "0 1 * * 1"');
+    expect(train).toContain('- cron: "0 19 * * 0"');
     expect(train.match(/- cron:/g)).toHaveLength(1);
     expect(train).toMatch(/workflow_dispatch:/);
     // Least privilege (#4291): nothing at the top, and each job asks only

@@ -455,6 +455,6 @@ describe("manual", () => {
     const throwControl = GAME_MANUALS["garmin-watch"].controls.find(
       (c) => c.action === "Action (Heat Map & Cape)"
     );
-    expect(throwControl?.key).toBe("X / Backspace / G");
+    expect(throwControl?.key).toBe("X");
   });
 });

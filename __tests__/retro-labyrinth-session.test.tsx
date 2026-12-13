@@ -35,10 +35,24 @@ import {
   RetroLabyrinthSessionProvider,
   useOptionalLabyrinthSession,
 } from "@/components/retro-labyrinth/RetroLabyrinthSession";
-import type { LabyrinthEvent } from "@/components/retro-labyrinth/useRetroLabyrinthSession";
+import type {
+  LabyrinthEvent,
+  LabyrinthFrame,
+} from "@/components/retro-labyrinth/useRetroLabyrinthSession";
 import { findActionConflicts } from "@/lib/arcade";
-import { RUN_LOADOUT_SLOTS } from "@/lib/dungeon";
-import { LABYRINTH_ACTIONS, LABYRINTH_CONTROLS } from "@/lib/retro-labyrinth";
+import {
+  BOSS_OPENING_GRACE_MS,
+  EMPTY_RUN_BUILD,
+  generateRoguelikeCampaign,
+  RUN_LOADOUT_SLOTS,
+} from "@/lib/dungeon";
+import {
+  LABYRINTH_ACTIONS,
+  LABYRINTH_CONTROLS,
+  RUN_SAVE_VERSION,
+  requestRunResume,
+  type RetroLabyrinthRunSave,
+} from "@/lib/retro-labyrinth";
 import { safeStorage } from "@/lib/safe-storage";
 
 /** Animation frames, run by hand. */
@@ -307,5 +321,232 @@ describe("Retro Labyrinth action map (#2376)", () => {
       { key: "P / Esc", action: "Pause" },
       { key: "Enter / R", action: "Continue / Retry" },
     ]);
+  });
+});
+
+function createBossRoomSave(
+  bossRoomId: "faceforge" | "neural_warden"
+): RetroLabyrinthRunSave {
+  const library = generateRoguelikeCampaign();
+  const bossLibraryIndex = library.findIndex((room) => room.id === bossRoomId);
+  if (bossLibraryIndex < 0) {
+    throw new Error(`Expected ${bossRoomId} room in roguelike campaign.`);
+  }
+  return {
+    version: RUN_SAVE_VERSION,
+    seed: "LAB-TEST01",
+    route: [0, bossLibraryIndex],
+    roomIndex: 1,
+    hp: 100,
+    maxHp: 100,
+    ram: 100,
+    maxRam: 100,
+    crypto: 0,
+    ammo: {},
+    loadout: EMPTY_RUN_BUILD,
+    classId: "script_kiddie",
+    activeWeaponId: "npm_install",
+    firmware: {
+      maxRamTier: 0,
+      scanSpeedTier: 0,
+      exploitRadiusTier: 0,
+      startChipsTier: 0,
+    },
+    score: 0,
+    elapsedMs: 0,
+  };
+}
+
+function renderBossSession(
+  bossRoomId: "faceforge" | "neural_warden",
+  controller: PauseController = createPauseController()
+) {
+  requestRunResume(createBossRoomSave(bossRoomId));
+  return renderSession(controller);
+}
+
+function advanceSimMs(clock: { now: number }, durationMs: number, stepMs = 40) {
+  // First tick after a loop start/restart anchors useAnimationFrame with 0 ms
+  // delta; advance enough 40 ms steps to cover durationMs of active play.
+  const steps = Math.ceil(durationMs / stepMs);
+  for (let i = 0; i <= steps; i++) {
+    frames.tick(clock.now);
+    clock.now += stepMs;
+  }
+}
+
+describe("Retro Labyrinth monotonic simulation clock for boss combat", () => {
+  describe.each(["faceforge", "neural_warden"] as const)("%s", (bossId) => {
+    it("leaves BOOTING :: FIND COVER and fires after manual pause", () => {
+      const { view, intents, session } = renderBossSession(bossId);
+      expect(view().boss?.kind).toBe(bossId);
+
+      const timestamps: number[] = [];
+      act(() => {
+        session().onFrame((frame: LabyrinthFrame) => {
+          timestamps.push(frame.timestamp);
+        });
+      });
+
+      const clock = { now: 1000 };
+      // Advance halfway through the opening grace window.
+      advanceSimMs(clock, BOSS_OPENING_GRACE_MS / 2);
+      expect(view().boss?.phaseTitle).toBe("BOOTING :: FIND COVER");
+      expect(view().boss?.salvoCount ?? 0).toBe(0);
+
+      // Pause manually and simulate wall-clock time passing while paused.
+      act(() => intents().pause());
+      expect(frames.pending()).toBe(0);
+      clock.now += 5000;
+
+      // Resume and finish the remaining grace window.
+      act(() => intents().resume());
+      expect(frames.pending()).toBe(1);
+      advanceSimMs(clock, BOSS_OPENING_GRACE_MS / 2 + 120);
+
+      expect(view().boss?.phaseTitle).not.toBe("BOOTING :: FIND COVER");
+      expect(view().boss?.salvoCount ?? 0).toBeGreaterThanOrEqual(1);
+      expect(view().boss?.projectiles.length ?? 0).toBeGreaterThan(0);
+
+      const firstSalvoCount = view().boss?.salvoCount ?? 0;
+
+      // Pause again after firing; resuming must not rewind behind lastSalvoTime.
+      act(() => intents().pause());
+      clock.now += 5000;
+      act(() => intents().resume());
+      advanceSimMs(clock, 2400);
+
+      expect(view().boss?.phaseTitle).not.toBe("BOOTING :: FIND COVER");
+      expect(view().boss?.salvoCount ?? 0).toBeGreaterThan(firstSalvoCount);
+      for (let i = 1; i < timestamps.length; i++) {
+        expect(timestamps[i]).toBeGreaterThanOrEqual(timestamps[i - 1]);
+      }
+    });
+
+    it("leaves BOOTING :: FIND COVER and fires after cabinet pause", () => {
+      const { view, session, controller } = renderBossSession(bossId);
+      expect(view().boss?.kind).toBe(bossId);
+
+      act(() => {
+        session().onFrame(() => {});
+      });
+
+      const clock = { now: 2000 };
+      advanceSimMs(clock, BOSS_OPENING_GRACE_MS / 2);
+      expect(view().boss?.phaseTitle).toBe("BOOTING :: FIND COVER");
+
+      act(() => controller.pause("hidden"));
+      expect(view().gameStatus).toBe("paused");
+      clock.now += 5000;
+      act(() => controller.resume());
+      expect(view().gameStatus).toBe("playing");
+
+      advanceSimMs(clock, BOSS_OPENING_GRACE_MS / 2 + 120);
+      expect(view().boss?.phaseTitle).not.toBe("BOOTING :: FIND COVER");
+      expect(view().boss?.salvoCount ?? 0).toBeGreaterThanOrEqual(1);
+
+      const firstSalvoCount = view().boss?.salvoCount ?? 0;
+
+      act(() => controller.pause("sheet"));
+      clock.now += 5000;
+      act(() => controller.resume("sheet"));
+      advanceSimMs(clock, 2400);
+
+      expect(view().boss?.phaseTitle).not.toBe("BOOTING :: FIND COVER");
+      expect(view().boss?.salvoCount ?? 0).toBeGreaterThan(firstSalvoCount);
+    });
+
+    it("leaves BOOTING :: FIND COVER and fires after overlay close", () => {
+      const { view, intents, session } = renderBossSession(bossId);
+      expect(view().boss?.kind).toBe(bossId);
+
+      act(() => {
+        session().onFrame(() => {});
+      });
+
+      const clock = { now: 3000 };
+      advanceSimMs(clock, BOSS_OPENING_GRACE_MS / 2);
+      expect(view().boss?.phaseTitle).toBe("BOOTING :: FIND COVER");
+
+      // Opening an overlay returns to paused on close, stopping the loop.
+      act(() => intents().openOverlay("darknet_shop"));
+      expect(view().gameStatus).toBe("darknet_shop");
+      clock.now += 5000;
+      act(() => intents().closeOverlay());
+      expect(view().gameStatus).toBe("paused");
+      act(() => intents().resume());
+      expect(view().gameStatus).toBe("playing");
+
+      advanceSimMs(clock, BOSS_OPENING_GRACE_MS / 2 + 120);
+      expect(view().boss?.phaseTitle).not.toBe("BOOTING :: FIND COVER");
+      expect(view().boss?.salvoCount ?? 0).toBeGreaterThanOrEqual(1);
+
+      const firstSalvoCount = view().boss?.salvoCount ?? 0;
+
+      act(() => intents().openOverlay("class_select"));
+      clock.now += 5000;
+      act(() => intents().closeOverlay());
+      act(() => intents().resume());
+      advanceSimMs(clock, 2400);
+
+      expect(view().boss?.phaseTitle).not.toBe("BOOTING :: FIND COVER");
+      expect(view().boss?.salvoCount ?? 0).toBeGreaterThan(firstSalvoCount);
+    });
+  });
+
+  it("never rewinds the simulation clock across active toggles or painter remounts", () => {
+    const controller = createPauseController();
+    requestRunResume(createBossRoomSave("faceforge"));
+    let active = true;
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <CabinetPauseProvider controller={controller}>
+        <RetroLabyrinthSessionProvider active={active}>
+          {children}
+        </RetroLabyrinthSessionProvider>
+      </CabinetPauseProvider>
+    );
+    const hook = renderHook(() => useOptionalLabyrinthSession()!.session, {
+      wrapper,
+    });
+
+    const timestamps: number[] = [];
+    let stopPainter: () => void = () => {};
+    act(() => {
+      stopPainter = hook.result.current.onFrame((frame) => {
+        timestamps.push(frame.timestamp);
+      });
+    });
+
+    const clock = { now: 4000 };
+    advanceSimMs(clock, BOSS_OPENING_GRACE_MS + 120);
+    expect(hook.result.current.view.boss?.phaseTitle).not.toBe(
+      "BOOTING :: FIND COVER"
+    );
+    const firstSalvoCount = hook.result.current.view.boss?.salvoCount ?? 0;
+    expect(firstSalvoCount).toBeGreaterThanOrEqual(1);
+
+    // Unmount painter and toggle active off, then back on with a fresh painter.
+    act(() => stopPainter());
+    active = false;
+    hook.rerender();
+    clock.now += 5000;
+    active = true;
+    hook.rerender();
+    act(() => {
+      hook.result.current.onFrame((frame) => {
+        timestamps.push(frame.timestamp);
+      });
+    });
+
+    advanceSimMs(clock, 2000);
+    expect(hook.result.current.view.boss?.phaseTitle).not.toBe(
+      "BOOTING :: FIND COVER"
+    );
+    expect(hook.result.current.view.boss?.salvoCount ?? 0).toBeGreaterThan(
+      firstSalvoCount
+    );
+    for (let i = 1; i < timestamps.length; i++) {
+      expect(timestamps[i]).toBeGreaterThanOrEqual(timestamps[i - 1]);
+    }
   });
 });

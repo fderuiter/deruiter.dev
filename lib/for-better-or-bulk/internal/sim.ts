@@ -70,7 +70,7 @@ import {
   frontTile,
   interactTile,
   isWalkable,
-  petalsPlanned,
+  petalsOpen,
   stationAccepts,
   tileAt,
   workTileFor,
@@ -528,7 +528,7 @@ function work(w: Working, id: PlayerId, dt: number): void {
   if (
     station &&
     (station.kind === "arrange" ||
-      (station.kind === "petals" && petalsPlanned(w.state)))
+      (station.kind === "petals" && petalsOpen(w.state)))
   ) {
     if (station.item?.kind !== "roses") return;
     const craft = CRAFTS[station.kind];

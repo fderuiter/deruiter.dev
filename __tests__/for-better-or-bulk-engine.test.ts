@@ -3182,6 +3182,103 @@ describe("a refused press says why (round 9, task 1)", () => {
     });
   });
 
+  it("refuses roses, snapping, and plucking once aisle petals are simplified or filled", () => {
+    const yesLevel = createLevel({
+      ...DEFAULT_SETUP,
+      cart: { ...DEFAULT_SETUP.cart, roses: "yes", lanterns: false },
+    });
+    const petals = stationOfKind(yesLevel, "petals");
+
+    for (const status of ["simplified", "filled"] as const) {
+      const closed = withStatuses(yesLevel, { aisle: status });
+
+      // Direct placement with roses is refused with a true line.
+      const facingWithRoses = place(
+        closed,
+        "fred",
+        petals.x,
+        petals.y - 1,
+        [0, 1],
+        ROSES
+      );
+      expect(interactTile(facingWithRoses, "fred")).toBeNull();
+      const rosesPrompt = getPrompt(facingWithRoses, "fred");
+      expect(rosesPrompt.interact).toBe("No aisle spot needs petals now.");
+      expect(rosesPrompt.interactLands).toBe(false);
+      expect(rosesPrompt.floorDrop).toBeNull();
+
+      const pressed = stepGame(
+        facingWithRoses,
+        frameFor("fred", { interact: true })
+      );
+      expect(pressed.state.players.fred.holding).toEqual(ROSES);
+      expect(
+        pressed.state.stations.find((s) => s.x === petals.x && s.y === petals.y)
+          ?.item
+      ).toBeNull();
+      expect(pressed.events).toEqual([]);
+
+      // Empty-handed facing the empty bucket also reports that no aisle spot needs petals.
+      const facingEmpty = place(closed, "fred", petals.x, petals.y - 1, [0, 1]);
+      expect(getPrompt(facingEmpty, "fred").interact).toBe(
+        "No aisle spot needs petals now."
+      );
+      expect(getPrompt(facingEmpty, "fred").interactLands).toBe(false);
+
+      // Adjacent snapping does not pull roses into the bucket, and an occupied bucket is not reported as blocking.
+      const adjacent = place(
+        closed,
+        "fred",
+        petals.x,
+        petals.y - 1,
+        [0, -1],
+        ROSES
+      );
+      expect(interactTile(adjacent, "fred")).toEqual({
+        x: petals.x,
+        y: petals.y - 2,
+      });
+      const occupiedAdjacent = withStationItem(
+        adjacent,
+        petals.x,
+        petals.y,
+        ROSES
+      );
+      expect(getPrompt(occupiedAdjacent, "fred").floorDrop).toEqual({
+        note: null,
+        action: "set the roses down on the floor here",
+      });
+
+      // Roses already on the bucket cannot be plucked, but can still be picked up.
+      const seeded = withStationItem(closed, petals.x, petals.y, ROSES);
+      const atSeeded = place(seeded, "fred", petals.x, petals.y - 1, [0, 1]);
+      const seededPrompt = getPrompt(atSeeded, "fred");
+      expect(seededPrompt.work).toBeNull();
+      expect(seededPrompt.interact).toBe(
+        "Take the roses off the PETALS bucket"
+      );
+      expect(seededPrompt.interactLands).toBe(true);
+
+      const worked = run(
+        atSeeded,
+        frameFor("fred", { work: true }),
+        ticks(PETAL_SECONDS) + 5
+      );
+      expect(
+        worked.state.stations.find((s) => s.x === petals.x && s.y === petals.y)
+          ?.item
+      ).toEqual(ROSES);
+      expect(worked.events.filter((e) => e.type === "crafted")).toEqual([]);
+
+      const picked = stepGame(atSeeded, frameFor("fred", { interact: true }));
+      expect(picked.state.players.fred.holding).toEqual(ROSES);
+      expect(
+        picked.state.stations.find((s) => s.x === petals.x && s.y === petals.y)
+          ?.item
+      ).toBeNull();
+    }
+  });
+
   it("marks a refusal as not landing, so the cabinet shows no key for it (round 17)", () => {
     const refused = place(base, "fred", 8, 2, [0, 1]);
     expect(getPrompt(refused, "fred").interact).toBe(

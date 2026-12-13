@@ -63,7 +63,11 @@ import { useTelemetry } from "@/hooks/useTelemetry";
 import { useResponsiveCanvas } from "@/hooks/useResponsiveCanvas";
 import { useCanvasResolution } from "@/hooks/useCanvasResolution";
 import { useAnimationFrame } from "@/hooks/useAnimationFrame";
-import { applyCanvasScale } from "@/lib/arcade";
+import { applyCanvasScale, useActionInput } from "@/lib/arcade";
+import {
+  MONKEY_C_ACTIONS,
+  type MonkeyCInputContext,
+} from "@/components/garmin-watch/actions";
 import { useAnnouncer } from "@/hooks/useAnnouncer";
 import { useGarminService } from "@/hooks/useGarminService";
 import { triggerHaptic } from "@/lib/haptics";
@@ -362,21 +366,6 @@ interface Workout {
   /** The plan's cards, or null when the run collects none (practice, Race Day). */
   cards: readonly FinisherCard[] | null;
 }
-
-/** What each key does on a Training Plan screen (#1994). */
-const PLAN_KEYS: Readonly<Record<string, PlanInput>> = {
-  ArrowUp: "up",
-  ArrowDown: "down",
-  ArrowLeft: "left",
-  ArrowRight: "right",
-  " ": "select",
-  Enter: "select",
-  Escape: "back",
-  Backspace: "back",
-  // The action key opens the gear bag (#1995).
-  x: "bag",
-  X: "bag",
-};
 
 /** A race as it ended: its outcome, verdict, board place and record (#2019). */
 export interface RaceReport {
@@ -1541,82 +1530,105 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
     releaseDockRun,
   ]);
 
-  // Keyboard Event Handlers
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    const interceptKeys = [
-      "ArrowUp",
-      "ArrowDown",
-      "ArrowLeft",
-      "ArrowRight",
-      "PageUp",
-      "PageDown",
-      " ",
-      "l",
-      "L",
-      "w",
-      "W",
-      "Enter",
-      "g",
-      "G",
-      "p",
-      "P",
-      "Backspace",
-      "x",
-      "X",
-    ];
-
-    if (interceptKeys.includes(e.key)) {
-      e.preventDefault();
-    }
-
-    const status = stateRef.current.gameState;
-    // A Training Plan screen takes the arrows, Space, Enter and BACK (#1994).
-    const planInput = PLAN_KEYS[e.key];
-    if (planInput && planFaceShowing()) {
-      if (!e.repeat) plan.press(planInput);
-      return;
-    }
-    if (e.key === "ArrowUp" || (e.key === " " && status === "playing")) {
-      // Held keys repeat; only the first press jumps.
-      if (!e.repeat) handleJump();
-    } else if (e.key === "ArrowRight") {
-      handleRunInput(1);
-    } else if (e.key === "ArrowLeft") {
-      handleRunInput(-1);
-    } else if (e.key === "Escape" || e.key.toLowerCase() === "p") {
-      // Pause and resume only; Escape never starts a run (#1945).
-      if (status === "playing" || status === "paused") {
-        e.preventDefault();
-        handleStartStop();
+  // Keyboard Input via shared two-context action map (#3444)
+  useActionInput(
+    MONKEY_C_ACTIONS,
+    (input) => {
+      const status = stateRef.current.gameState;
+      switch (input.action) {
+        case "plan-up":
+          if (input.phase === "down") plan.press("up");
+          return;
+        case "plan-down":
+          if (input.phase === "down") plan.press("down");
+          return;
+        case "plan-left":
+          if (input.phase === "down") plan.press("left");
+          return;
+        case "plan-right":
+          if (input.phase === "down") plan.press("right");
+          return;
+        case "plan-select":
+          if (input.phase === "down") plan.press("select");
+          return;
+        case "plan-back":
+          if (input.phase === "down") plan.press("back");
+          return;
+        case "plan-bag":
+          if (input.phase === "down") plan.press("bag");
+          return;
+        case "jump":
+          if (input.phase === "down") {
+            if (input.code === "Space" && status !== "playing") {
+              handleStartStop();
+            } else {
+              handleJump();
+            }
+          } else if (input.phase === "up") {
+            handleJumpRelease();
+          }
+          return;
+        case "sprint":
+          if (input.phase === "down") {
+            handleRunInput(1);
+          } else if (input.phase === "up") {
+            handleRunInput(0);
+          }
+          return;
+        case "jog":
+          if (input.phase === "down") {
+            handleRunInput(-1);
+          } else if (input.phase === "up") {
+            handleRunInput(0);
+          }
+          return;
+        case "start-stop":
+          if (input.phase === "down") handleStartStop();
+          return;
+        case "pause":
+        case "escape":
+          // Pause and resume only; Escape never starts a run (#1945).
+          if (
+            input.phase === "down" &&
+            (status === "playing" || status === "paused")
+          ) {
+            input.preventDefault();
+            handleStartStop();
+          }
+          return;
+        case "down":
+          if (input.phase === "down") handleJettison();
+          return;
+        case "action":
+          if (input.phase === "down") handleAction();
+          return;
+        case "gc":
+          if (input.phase === "down") {
+            if (
+              input.code === "Backspace" &&
+              status === "paused" &&
+              stateRef.current.race
+            ) {
+              restartRace();
+            } else {
+              handleForceGc();
+            }
+          }
+          return;
+        case "backlight":
+          if (input.phase === "down") handleToggleLight();
+          return;
+        case "wipe-fog":
+          if (input.phase === "down") handleWipeFog();
+          return;
       }
-    } else if (e.key === "ArrowDown") {
-      handleJettison();
-    } else if (e.key.toLowerCase() === "l") {
-      handleToggleLight();
-    } else if (e.key.toLowerCase() === "w") {
-      handleWipeFog();
-    } else if (
-      e.key === "Backspace" &&
-      status === "paused" &&
-      stateRef.current.race
-    ) {
-      restartRace();
-    } else if (e.key === "Backspace" || e.key.toLowerCase() === "g") {
-      handleForceGc();
-    } else if (e.key.toLowerCase() === "x") {
-      if (!e.repeat) handleAction();
-    } else if (e.key === "Enter" || e.key === " ") {
-      if (!e.repeat) handleStartStop();
+    },
+    {
+      scopeRef: containerRef,
+      getContext: (): MonkeyCInputContext =>
+        planFaceShowing() ? "plan" : "run",
     }
-  };
-
-  const handleKeyUp = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === "ArrowUp" || e.key === " ") {
-      handleJumpRelease();
-    } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-      handleRunInput(0);
-    }
-  };
+  );
 
   // Canvas Mouse & Touch Drag Wiping for Overheat Fog & Isolated Swipe Detection
   const handleCanvasPointerDown = (
@@ -2458,8 +2470,6 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
     handleJettison,
     handleJump,
     handleJumpRelease,
-    handleKeyDown,
-    handleKeyUp,
     handlePusherClick,
     handleRunInput,
     handleSaveFlash,

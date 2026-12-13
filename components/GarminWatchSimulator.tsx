@@ -331,8 +331,6 @@ export const GarminWatchSimulator: React.FC<GarminWatchSimulatorProps> = ({
     handleJettison,
     handleJump,
     handleJumpRelease,
-    handleKeyDown,
-    handleKeyUp,
     handlePusherClick,
     handleRunInput,
     handleSaveFlash,
@@ -420,8 +418,6 @@ export const GarminWatchSimulator: React.FC<GarminWatchSimulatorProps> = ({
               handleJumpRelease();
               handleRunInput(0);
             }}
-            onKeyDown={handleKeyDown}
-            onKeyUp={handleKeyUp}
             data-keyboard-boundary="true"
             // A run takes Escape for itself (it pauses and resumes), so the
             // touch cabinet's Escape does not also leave the game (#2122).

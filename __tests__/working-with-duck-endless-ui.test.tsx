@@ -270,4 +270,78 @@ describe("Working With Duck endless keeps its own best (#2326, #2327)", () => {
     expect(briefing).toContain("Endless best —none yet");
     expect(text("duck-hud-highscore-value")).toBe("—none yet");
   });
+
+  it("preserves the higher endless best across consecutive same-tab retries without false new-best copy", async () => {
+    let scheduledRaf: FrameRequestCallback | null = null;
+    let rafId = 0;
+    window.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+      scheduledRaf = cb;
+      rafId += 1;
+      return rafId;
+    }) as typeof window.requestAnimationFrame;
+
+    const firstRun = endlessRun({ status: "failed" });
+    const firstScore = computeEndlessScore(firstRun);
+    await render(firstRun);
+
+    const failDialogSelector =
+      '[role="dialog"][aria-labelledby="duck-fail-dialog-heading"]';
+    const firstCard = container.querySelector<HTMLElement>(failDialogSelector);
+    expect(firstCard).not.toBeNull();
+    // First timeout saves the new best and preserves the captured previous best
+    // so the card does not flip to "Tied your best".
+    expect(localStorage.getItem(ENDLESS_BEST_KEY)).toBe(String(firstScore));
+    expect(firstCard!.textContent).toContain("First score on the board");
+    expect(firstCard!.textContent).not.toContain("Tied your best");
+    // Same-tab STORAGE_CHANGE_EVENT keeps the HUD synced immediately.
+    expect(text("duck-hud-highscore-value")).toBe(String(firstScore));
+
+    // Start a retry run in the same mounted WorkingWithDuck instance.
+    const retryButton = Array.from(firstCard!.querySelectorAll("button")).find(
+      (button) => button.textContent?.includes("Retry Endless Run")
+    );
+    expect(retryButton).toBeDefined();
+    await act(async () => {
+      retryButton!.click();
+    });
+
+    expect(container.querySelector(failDialogSelector)).toBeNull();
+    expect(text("duck-hud-highscore-value")).toBe(String(firstScore));
+
+    // Drive the retry run forward until Duck hits a time-out with a lower score.
+    let now = 0;
+    for (let batch = 0; batch < 25; batch += 1) {
+      if (container.querySelector(failDialogSelector)) break;
+      await act(async () => {
+        for (let frame = 0; frame < 25; frame += 1) {
+          const cb = scheduledRaf;
+          scheduledRaf = null;
+          if (!cb) break;
+          now += 134;
+          cb(now);
+        }
+      });
+    }
+
+    const secondCard = container.querySelector<HTMLElement>(failDialogSelector);
+    expect(secondCard).not.toBeNull();
+
+    const retryScore = Number(text("duck-hud-score-value"));
+    expect(retryScore).toBeGreaterThan(0);
+    expect(retryScore).toBeLessThan(firstScore);
+
+    // Storage, HUD, and result card must all retain the higher first-run best.
+    expect(localStorage.getItem(ENDLESS_BEST_KEY)).toBe(String(firstScore));
+    expect(text("duck-hud-highscore-value")).toBe(String(firstScore));
+    expect(
+      container.querySelector('[data-testid="duck-endless-best"]')?.textContent
+    ).toContain(String(firstScore));
+
+    const secondCardText = secondCard!.textContent ?? "";
+    expect(secondCardText).not.toContain("New best");
+    expect(secondCardText).not.toContain("First score on the board");
+    expect(secondCardText).toContain(
+      `${firstScore - retryScore} short of your best (${firstScore})`
+    );
+  });
 });

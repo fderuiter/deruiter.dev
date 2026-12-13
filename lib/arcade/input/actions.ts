@@ -26,6 +26,13 @@ export type ActionKind = "press" | "hold" | "axis2d" | "pointer";
 /** The phase of one action input. */
 export type ActionPhase = "down" | "up" | "change";
 
+/**
+ * How an action's keyboard bindings match events. `"code"` (default) matches
+ * physical key position (`KeyboardEvent.code`); `"key"` matches letter keys
+ * (`KeyA`–`KeyZ`) by the typed letter (`KeyboardEvent.key`).
+ */
+export type ActionKeyMatch = "code" | "key";
+
 /** Where an action input came from. */
 export type ActionSource = "keyboard" | "gamepad" | "touch" | "pointer";
 
@@ -100,6 +107,16 @@ interface ActionDefinitionBase {
    * does. The conflict check then lets it through.
    */
   readonly yieldsToCabinet?: boolean;
+  /**
+   * How keyboard bindings match events. `"code"` (the default) matches by
+   * physical key position (`KeyboardEvent.code`), so directional and row
+   * bindings (`WASD`, `Q W E R`) stay in place on AZERTY and Dvorak.
+   * `"key"` matches `KeyA`–`KeyZ` bindings by the typed letter
+   * (`KeyboardEvent.key`, falling back to `code` when `key` is empty), so
+   * named shortcuts like `P` for Pause follow the printed letter on every
+   * layout.
+   */
+  readonly match?: ActionKeyMatch;
 }
 
 /** A `press` or `hold` action. */

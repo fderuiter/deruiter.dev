@@ -15,9 +15,11 @@ import {
 } from "@/lib/garmin/bag";
 import { BODY_BATTERY_MAX } from "@/lib/garmin/body-battery";
 import {
+  GROUND_Y,
   createInitialState,
   setRules,
   startGame,
+  updateGameSimulation,
   type GameEngineState,
 } from "@/lib/garmin/engine";
 import {
@@ -40,7 +42,12 @@ import {
   normalizePlan,
   savePlan,
 } from "@/lib/garmin/plan-store";
-import { HIGH_MS } from "@/lib/garmin/powerups";
+import {
+  BASE_HEIGHT,
+  BUFF_HEIGHT,
+  HIGH_MS,
+  playerHeightFor,
+} from "@/lib/garmin/powerups";
 import { safeClear } from "@/lib/safe-storage";
 
 // The gear bag (#1995): capacity, the rules for using each item, the save,
@@ -203,9 +210,53 @@ describe("packed gear in a workout (#1995)", () => {
     expect(loadoutApplies("hut-1", false)).toBe(false);
   });
 
-  it("starts the workout at a power-up's tier", () => {
+  it("starts the workout at a power-up's tier with feet aligned to GROUND_Y", () => {
+    const base = workout();
+    const shift = BUFF_HEIGHT - BASE_HEIGHT;
     for (const item of ["protein", "heatmap", "cape"] as const) {
-      expect(startLoadout(workout(), [item]).power).toBe(GEAR_ITEM_TIER[item]);
+      const loaded = startLoadout(base, [item]);
+      expect(loaded.power).toBe(GEAR_ITEM_TIER[item]);
+      expect(loaded.playerY).toBe(base.playerY - shift);
+      expect(loaded.playerY + playerHeightFor(loaded.power)).toBe(GROUND_Y);
+    }
+
+    // Non-power-up loadouts keep playerY unchanged.
+    expect(startLoadout(base, ["preworkout", "gel", "high"]).playerY).toBe(
+      base.playerY
+    );
+
+    // A state already at a 32px tier produces a zero delta and leaves playerY unchanged.
+    const alreadyBuff = startLoadout(base, ["protein"]);
+    expect(startLoadout(alreadyBuff, ["cape"]).playerY).toBe(
+      alreadyBuff.playerY
+    );
+
+    // A BASE_HEIGHT tier like trisuit also shifts by 8px when upgraded to a 32px tier.
+    const trisuit: GameEngineState = { ...base, power: "trisuit" };
+    expect(startLoadout(trisuit, ["protein"]).playerY).toBe(
+      trisuit.playerY - shift
+    );
+  });
+
+  it("keeps packed power-ups and co-packed Pre-Workout grounded across simulation ticks", () => {
+    for (const item of ["protein", "heatmap", "cape"] as const) {
+      const fresh = workout();
+      const initialLives = fresh.lives ?? 3;
+      let state = startLoadout(fresh, [item, "preworkout"]);
+
+      for (let tick = 0; tick < 15; tick += 1) {
+        const prev = state;
+        const stepped = updateGameSimulation(prev, FRAME);
+        state = stepLoadout(prev, stepped, FRAME);
+        expect(state.isGrounded).toBe(true);
+        expect(state.playerY).toBe(GROUND_Y - BUFF_HEIGHT);
+        expect(state.lives).toBe(initialLives);
+        expect(state.power).toBe(GEAR_ITEM_TIER[item]);
+        expect(state.paceMeter).toBe(1);
+        expect(state.loadout?.preworkoutMs ?? 0).toBeGreaterThan(0);
+      }
+
+      expect(state.loadout?.preworkoutMs).toBeLessThan(PREWORKOUT_MS);
     }
   });
 

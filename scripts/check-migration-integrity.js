@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-require-imports, no-console */
+/* eslint-disable @typescript-eslint/no-require-imports */
 const fs = require("fs");
 const path = require("path");
 

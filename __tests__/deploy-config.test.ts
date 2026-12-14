@@ -201,6 +201,9 @@ describe("production deploy configuration", () => {
       );
     }
     expect(job("rc-browser")).toContain("playwright test --project=chromium");
+    expect(job("rc-browser-report")).toMatch(
+      /if: \$\{\{ success\(\) && needs\.gate\.outputs\.rc == 'true' \}\}/
+    );
     expect(job("rc-browser-report")).toContain("report-playwright-flaky.js");
     expect(job("rc-browser-report")).toContain(
       "generate-accessibility-report.js"

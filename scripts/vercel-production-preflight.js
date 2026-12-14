@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-require-imports, no-console */
+/* eslint-disable @typescript-eslint/no-require-imports */
 // Production-only configuration preflight (#989), run by scripts/build.js
 // before it substitutes offline fallbacks or applies migrations.
 //

@@ -76,7 +76,7 @@ export function useStudioNavigation(study: StudyProtocol) {
         setActiveFormIdState(hashFormId);
         return;
       }
-      // eslint-disable-next-line react-hooks/set-state-in-effect
+
       setActiveFormIdState(study.forms[0]?.id || "");
     }
   }, [study, activeFormId, hashFormId]);
@@ -136,44 +136,37 @@ export function useStudioNavigation(study: StudyProtocol) {
         ? params.form
         : defaultFormId;
     if (targetForm && targetForm !== activeFormId) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setActiveFormIdState(targetForm);
     }
 
     const rawVisit = params.visit as string | undefined;
     if (rawVisit && study?.visits.some((v) => v.id === rawVisit)) {
       if (rawVisit !== activeVisitId) {
-        // eslint-disable-next-line react-hooks/set-state-in-effect
         setActiveVisitIdState(rawVisit);
       }
     }
 
     const targetField = params.field || null;
     if (targetField !== selectedFieldId) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setSelectedFieldIdState(targetField);
     }
 
     const targetTab = (params.tab as LeftSidebarTab | undefined) || "spine";
     if (LEFT_SIDEBAR_TABS.includes(targetTab) && targetTab !== leftTab) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setLeftTabState(targetTab);
     }
 
     const rawTheme = params.theme as StudioTheme | undefined;
     if (rawTheme && (rawTheme === "light" || rawTheme === "dark")) {
       if (rawTheme !== theme) {
-        // eslint-disable-next-line react-hooks/set-state-in-effect
         setTheme(rawTheme);
       }
     } else if (params.theme === "" && theme !== "dark") {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setTheme("dark");
     }
 
     const rawCompare = params.compare || null;
     if (rawCompare !== compareBaselineId) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setCompareBaselineIdState(rawCompare);
     }
     // Gated separately from the value-change check above: on first mount
@@ -181,7 +174,6 @@ export function useStudioNavigation(study: StudyProtocol) {
     // the hash by its own initializer, so it can equal rawCompare on the
     // very first effect run — this still needs to open the panel.
     if (rawCompare && !isCompareModalOpen) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setIsCompareModalOpen(true);
     }
   }, [

@@ -1,4 +1,3 @@
-/* eslint-disable no-console */
 // Vercel's Ignored Build Step for this project (ADR 0071), set as
 // `ignoreCommand` in vercel.json so the rule lives in the repository rather
 // than the dashboard.

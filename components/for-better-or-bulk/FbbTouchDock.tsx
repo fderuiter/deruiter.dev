@@ -99,7 +99,7 @@ function MoveStick({ keys, label, paused, onKey }: StickProps) {
   });
 
   // A pad that leaves the screen mid-walk must not leave its keys held.
-  useEffect(() => () => setCodes([]), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => setCodes([]), []);
 
   return (
     <div

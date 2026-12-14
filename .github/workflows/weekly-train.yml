@@ -370,7 +370,7 @@ jobs:
   rc-browser-report:
     name: Release candidate browser report (merged shards & accessibility)
     needs: [gate, rc-build, rc-browser]
-    if: ${{ !cancelled() && needs.gate.outputs.rc == 'true' }}
+    if: ${{ success() && needs.gate.outputs.rc == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:

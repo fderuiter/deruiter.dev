@@ -1,4 +1,4 @@
-/* eslint-disable no-console, @typescript-eslint/no-require-imports */
+/* eslint-disable @typescript-eslint/no-require-imports */
 // Preview-only safety check (ADR 0071), run by scripts/build.js on Vercel
 // preview builds before anything else can read a credential.
 //

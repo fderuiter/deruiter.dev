@@ -658,7 +658,6 @@ export function useForBetterOrBulkSession(
     tapped.current.clear();
     pressed.current.clear();
     if (plan) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setSetup(plan.setup);
       setMode(plan.mode);
     }

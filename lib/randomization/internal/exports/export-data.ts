@@ -192,7 +192,7 @@ function safeFilenameStem(name: string): string {
 }
 
 // C0/C1 controls, bidi overrides and isolates, and path separators.
-// eslint-disable-next-line no-control-regex
+
 const UNSAFE_FILENAME_CHARACTERS = /[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩/\\]/g;
 
 /**

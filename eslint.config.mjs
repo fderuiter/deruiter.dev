@@ -112,7 +112,7 @@ const eslintConfig = defineConfig([
       "react-hooks": reactHooks,
     },
     linterOptions: {
-      reportUnusedDisableDirectives: "off",
+      reportUnusedDisableDirectives: "warn",
     },
     rules: {
       "@typescript-eslint/no-unused-vars": [

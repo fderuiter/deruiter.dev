@@ -2,7 +2,6 @@
 
 import React from "react";
 import { IntentLink } from "@/components/ui/IntentLink";
-import { BaseCaseStudy } from "@/types/domain";
 import {
   IconChevronRight,
   IconArrowRight,
@@ -14,8 +13,19 @@ import {
   resolveSnippetTerminology,
 } from "@/components/ui/InlineMarkdown";
 
+export interface ProjectTeaserItem {
+  id: string;
+  slug: string;
+  title: string;
+  primary_language: string;
+  editorial_content: string;
+  published: boolean;
+  tags: string;
+}
+
 interface ProjectTeaserGridProps {
-  caseStudies: BaseCaseStudy[];
+  caseStudies: ProjectTeaserItem[];
+  totalCount?: number;
 }
 
 interface FeaturedProject extends FeaturedProjectDetails {
@@ -109,9 +119,11 @@ const DEFAULT_STYLE = {
  */
 export { resolveSnippetTerminology };
 
-function selectFeaturedProjects(caseStudies: BaseCaseStudy[]): BaseCaseStudy[] {
+function selectFeaturedProjects(
+  caseStudies: ProjectTeaserItem[]
+): ProjectTeaserItem[] {
   const publishedStudies = caseStudies.filter((study) => study.published);
-  const selected: BaseCaseStudy[] = [];
+  const selected: ProjectTeaserItem[] = [];
   const selectedSlugs = new Set<string>();
 
   for (const featuredProject of FEATURED_PROJECTS) {
@@ -132,7 +144,7 @@ function selectFeaturedProjects(caseStudies: BaseCaseStudy[]): BaseCaseStudy[] {
 }
 
 function getProjectDetails(
-  study: BaseCaseStudy,
+  study: ProjectTeaserItem,
   simplified: boolean
 ): FeaturedProjectDetails {
   const featuredProject = FEATURED_PROJECTS_BY_SLUG.get(study.slug);
@@ -164,9 +176,11 @@ function getProjectTags(tags: string): string[] {
 
 export const ProjectTeaserGrid: React.FC<ProjectTeaserGridProps> = ({
   caseStudies,
+  totalCount,
 }) => {
   const { simplified } = useTerminology();
   const topProjects = selectFeaturedProjects(caseStudies);
+  const resolvedTotalCount = totalCount ?? caseStudies.length;
 
   return (
     <div className="w-full flex flex-col items-center">
@@ -308,7 +322,7 @@ export const ProjectTeaserGrid: React.FC<ProjectTeaserGridProps> = ({
           className="inline-flex items-center justify-center gap-2.5 px-6 py-3.5 bg-[#14161d] hover:bg-amber-400 border border-white/10 hover:border-amber-400 text-zinc-200 hover:text-black font-mono text-xs font-bold rounded-xl transition-all duration-200 shadow-md active:scale-[0.98] group"
         >
           <IconLayersIntersect className="w-4 h-4 text-amber-400 group-hover:text-black transition-colors" />
-          <span>View All Case Studies ({caseStudies.length})</span>
+          <span>View All Case Studies ({resolvedTotalCount})</span>
           <IconArrowRight className="w-4 h-4 transform group-hover:translate-x-1 transition-transform duration-200" />
         </IntentLink>
       </div>

@@ -1,6 +1,6 @@
 import {
   GetCaseStudyBySlugHandler,
-  ListPublishedCaseStudiesHandler,
+  ListCaseStudyListItemsHandler,
 } from "@/lib/services";
 import { logger } from "@/lib/logger";
 import { plainTextSummary } from "@/lib/html-text";
@@ -48,7 +48,7 @@ interface PageProps {
 }
 
 export async function generateStaticParams() {
-  const studiesResult = await new ListPublishedCaseStudiesHandler().execute();
+  const studiesResult = await new ListCaseStudyListItemsHandler().execute();
   const studies = studiesResult.success ? studiesResult.data : [];
   return studies.map((study) => ({ slug: study.slug }));
 }
@@ -111,7 +111,7 @@ export default async function CaseStudyPage({ params }: PageProps) {
   const { slug } = await params;
 
   const [allStudiesResult, studyResult] = await Promise.all([
-    new ListPublishedCaseStudiesHandler().execute(),
+    new ListCaseStudyListItemsHandler().execute(),
     new GetCaseStudyBySlugHandler().execute({ slug }),
   ]);
   const allStudies = allStudiesResult.success ? allStudiesResult.data : [];

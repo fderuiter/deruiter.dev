@@ -1,7 +1,10 @@
 import { IntentLink } from "@/components/ui/IntentLink";
-import { ListPublishedCaseStudiesHandler } from "@/lib/services";
-import { ProjectTeaserGrid } from "@/components/ProjectTeaserGrid";
-import { BaseCaseStudy } from "@/types/domain";
+import { ListCaseStudyListItemsHandler } from "@/lib/services";
+import {
+  ProjectTeaserGrid,
+  type ProjectTeaserItem,
+} from "@/components/ProjectTeaserGrid";
+import type { CaseStudyListItem } from "@/types/domain";
 import { Hero } from "@/components/Hero";
 import {
   getGitHubStats,
@@ -41,16 +44,63 @@ import {
 // revalidate these paths on demand, so the timer is only a backstop (#2971).
 export const revalidate = 86400;
 
-interface HydratedCaseStudy extends BaseCaseStudy {
-  githubStats: GitHubStats | null;
+const FEATURED_TEASER_SLUGS = [
+  "clinical-data-mapper",
+  "cadence-clinical",
+  "imednet-python-sdk",
+] as const;
+
+function stripUnusedTeaserMetadata(editorialContent: string): string {
+  return editorialContent.replace(
+    /<(span|abbr)\b([^>]*)>/gi,
+    (_full, tag: string, attrs: string) => {
+      const termMatch = /\bdata-term=(?:"[^"]*"|'[^']*')/i.exec(attrs);
+      return termMatch ? `<${tag} ${termMatch[0]}>` : `<${tag}${attrs}>`;
+    }
+  );
+}
+
+function selectFeaturedTeasers(
+  studies: CaseStudyListItem[]
+): ProjectTeaserItem[] {
+  const publishedStudies = studies.filter((study) => study.published);
+  const selected: CaseStudyListItem[] = [];
+  const selectedSlugs = new Set<string>();
+
+  for (const slug of FEATURED_TEASER_SLUGS) {
+    const study = publishedStudies.find((candidate) => candidate.slug === slug);
+    if (study) {
+      selected.push(study);
+      selectedSlugs.add(study.slug);
+    }
+  }
+
+  const backfill = publishedStudies
+    .filter((study) => !selectedSlugs.has(study.slug))
+    .sort((left, right) => left.slug.localeCompare(right.slug));
+
+  return [...selected, ...backfill].slice(0, 3).map((study) => ({
+    id: study.id,
+    slug: study.slug,
+    title: study.title,
+    primary_language: study.primary_language,
+    editorial_content: stripUnusedTeaserMetadata(study.editorial_content),
+    published: study.published,
+    tags: study.tags
+      .split(",")
+      .map((tag) => tag.trim())
+      .filter(Boolean)
+      .slice(0, 3)
+      .join(", "),
+  }));
 }
 
 export default async function PortfolioHomePage() {
-  const studiesResult = await new ListPublishedCaseStudiesHandler().execute();
+  const studiesResult = await new ListCaseStudyListItemsHandler().execute();
   const data = studiesResult.success ? studiesResult.data : [];
 
-  // Aggregated server-side hydration for each case study
-  const caseStudies: HydratedCaseStudy[] = await Promise.all(
+  // Fetch GitHub stats on the server solely to compute the aggregated language profile
+  const githubStatsList = await Promise.all(
     data.map(async (d) => {
       let stats: GitHubStats | null = null;
       if (d.simulated_telemetry) {
@@ -65,25 +115,22 @@ export default async function PortfolioHomePage() {
           );
         }
       }
-      return {
-        ...d,
-        created_at: new Date(d.created_at),
-        updated_at: new Date(d.updated_at),
-        githubStats: stats,
-      };
+      return stats;
     })
   );
 
   // Aggregate language profiles from fetched case study stats
   const languagesMap: Record<string, number> = {};
-  caseStudies.forEach((study) => {
-    if (study.githubStats?.languages) {
-      study.githubStats.languages.forEach((lang) => {
+  githubStatsList.forEach((stats) => {
+    if (stats?.languages) {
+      stats.languages.forEach((lang) => {
         languagesMap[lang.name] =
           (languagesMap[lang.name] || 0) + lang.percentage;
       });
     }
   });
+
+  const featuredTeasers = selectFeaturedTeasers(data);
 
   const totalLangWeights = Object.values(languagesMap).reduce(
     (a, b) => a + b,
@@ -143,7 +190,7 @@ export default async function PortfolioHomePage() {
           <InteractiveHighlights />
 
           {/* Streamlined Lightweight Project Teaser */}
-          {caseStudies.length === 0 ? (
+          {data.length === 0 ? (
             <div className="text-center p-8 sm:p-12 bg-white/[0.02] border border-white/10 border-dashed rounded-2xl w-full">
               <p className="text-sm text-zinc-400 italic mb-2">
                 The project writeups aren’t loading right now.
@@ -154,7 +201,10 @@ export default async function PortfolioHomePage() {
               </p>
             </div>
           ) : (
-            <ProjectTeaserGrid caseStudies={caseStudies} />
+            <ProjectTeaserGrid
+              caseStudies={featuredTeasers}
+              totalCount={data.length}
+            />
           )}
         </div>
       </section>

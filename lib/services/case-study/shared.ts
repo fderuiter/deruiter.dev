@@ -9,8 +9,9 @@ import { logger } from "@/lib/logger";
 import { getScopedRedisKey, isRedisConfigured, redis } from "@/lib/redis";
 import { withRedisTimeout } from "@/lib/redis-timeout";
 import type { ServiceResult } from "@/lib/services/service-result";
+import type { CaseStudyListItem } from "@/types/domain";
 
-export type { CaseStudyData };
+export type { CaseStudyData, CaseStudyListItem };
 
 export interface CaseStudySubmissionInput {
   title: string;
@@ -88,6 +89,61 @@ export function toCaseStudySearchSummary(
     title: study.title,
     primary_language: study.primary_language,
     tags: study.tags,
+  };
+}
+
+export interface RawCaseStudyListItemRecord {
+  id: string;
+  slug: string;
+  title: string;
+  primary_language: string;
+  github_url: string | null;
+  published: boolean;
+  simulated_telemetry: boolean;
+  tags: string;
+  editorial_content: string;
+  hero_image_url: string | null;
+  created_at: Date | string;
+  updated_at: Date | string;
+  narrative_length: number;
+}
+
+export function toCaseStudyListItem(study: CaseStudyData): CaseStudyListItem {
+  return {
+    id: study.id,
+    slug: study.slug,
+    title: study.title,
+    primary_language: study.primary_language,
+    github_url: study.github_url ?? "",
+    published: study.published,
+    simulated_telemetry: study.simulated_telemetry,
+    tags: study.tags,
+    editorial_content: study.editorial_content,
+    hero_image_url: study.hero_image_url ?? null,
+    created_at: new Date(study.created_at),
+    updated_at: new Date(study.updated_at),
+    narrative_length: study.architectural_narrative.length,
+  };
+}
+
+export function mapCaseStudyListItemRecord(
+  record: RawCaseStudyListItemRecord
+): CaseStudyListItem {
+  const fallback = FALLBACK_CASE_STUDIES.find((f) => f.slug === record.slug);
+  return {
+    id: record.id,
+    slug: record.slug,
+    title: record.title,
+    primary_language: record.primary_language,
+    github_url: record.github_url ?? fallback?.github_url ?? "",
+    published: record.published,
+    simulated_telemetry: record.simulated_telemetry,
+    tags: record.tags,
+    editorial_content: record.editorial_content,
+    hero_image_url: record.hero_image_url ?? fallback?.hero_image_url ?? null,
+    created_at: new Date(record.created_at),
+    updated_at: new Date(record.updated_at),
+    narrative_length: Number(record.narrative_length) || 0,
   };
 }
 

@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { ListPublishedCaseStudiesHandler } from "@/lib/services";
+import { ListCaseStudyListItemsHandler } from "@/lib/services";
 import { getAllPublishedBlogPosts } from "@/lib/blog";
 import { resolveBaseUrl } from "@/lib/domain";
 import { ROUTE_METADATA_CONFIGS } from "@/lib/seo-metadata";
@@ -86,7 +86,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   }
 
   // 3. Fetch all published case studies to dynamically attach or update dynamic case study URLs
-  const studiesResult = await new ListPublishedCaseStudiesHandler().execute();
+  const studiesResult = await new ListCaseStudyListItemsHandler().execute();
   const studies = studiesResult.success ? studiesResult.data : [];
   for (const study of studies) {
     const url = `${baseUrl}/case-studies/${study.slug}`;

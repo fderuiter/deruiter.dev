@@ -16,6 +16,22 @@ export interface BaseCaseStudy {
   updated_at: Date;
 }
 
+export interface CaseStudyListItem {
+  id: string;
+  slug: string;
+  title: string;
+  primary_language: string;
+  github_url: string;
+  published: boolean;
+  simulated_telemetry: boolean;
+  tags: string;
+  editorial_content: string;
+  hero_image_url: string | null;
+  created_at: Date;
+  updated_at: Date;
+  narrative_length: number;
+}
+
 export interface ExtendedCaseStudy extends BaseCaseStudy {
   external_platform_url?: string | null;
   external_platform_type?: "github" | "kaggle" | "pypi" | "npm" | null;

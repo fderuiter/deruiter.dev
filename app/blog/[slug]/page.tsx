@@ -7,7 +7,7 @@ import {
   calculateRelatedReading,
   getContentPillarLabel,
 } from "@/lib/blog";
-import { ListPublishedCaseStudiesHandler } from "@/lib/services";
+import { ListCaseStudyListItemsHandler } from "@/lib/services";
 import { RichNarrative } from "@/components/RichNarrative";
 import { BlogPostReactions } from "@/components/blog/BlogPostReactions";
 import { TableOfContents } from "@/components/blog/TableOfContents";
@@ -87,7 +87,7 @@ export default async function BlogPostPage({ params }: PageProps) {
   const [allPosts, post, caseStudiesResult] = await Promise.all([
     getAllPublishedBlogPosts(),
     getBlogPostBySlug(slug),
-    new ListPublishedCaseStudiesHandler().execute(),
+    new ListCaseStudyListItemsHandler().execute(),
   ]);
   const allCaseStudies = caseStudiesResult.success
     ? caseStudiesResult.data

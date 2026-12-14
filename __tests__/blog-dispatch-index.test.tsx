@@ -38,6 +38,11 @@ vi.mock("@/lib/services", async () => {
     ) {
       this.execute = vi.fn().mockResolvedValue({ success: true, data: [] });
     }),
+    ListCaseStudyListItemsHandler: vi.fn(function (
+      this: Record<string, unknown>
+    ) {
+      this.execute = vi.fn().mockResolvedValue({ success: true, data: [] });
+    }),
     GetCaseStudyBySlugHandler: vi.fn(function (this: Record<string, unknown>) {
       this.execute = vi.fn().mockResolvedValue({ success: true, data: null });
     }),
@@ -47,6 +52,7 @@ vi.mock("@/lib/services", async () => {
 import { getAllPublishedBlogPosts, getBlogPostBySlug } from "@/lib/blog";
 import {
   GetCaseStudyBySlugHandler,
+  ListCaseStudyListItemsHandler,
   ListPublishedCaseStudiesHandler,
 } from "@/lib/services";
 import BlogIndexPage, { revalidate as blogRevalidate } from "@/app/blog/page";
@@ -346,6 +352,14 @@ describe("Editorial label leaks and RSS visibility", () => {
     };
 
     vi.mocked(ListPublishedCaseStudiesHandler).mockImplementation(function (
+      this: Record<string, unknown>
+    ) {
+      this.execute = vi
+        .fn()
+        .mockResolvedValue({ success: true, data: [mockStudy] });
+    } as never);
+
+    vi.mocked(ListCaseStudyListItemsHandler).mockImplementation(function (
       this: Record<string, unknown>
     ) {
       this.execute = vi

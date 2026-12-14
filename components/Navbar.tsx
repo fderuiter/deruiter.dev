@@ -21,9 +21,9 @@ import {
   PreferencesPanel,
 } from "@/components/nav/PreferencesMenu";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
-import { useHotkeys } from "@/hooks/useHotkeys";
+import { useDismissibleLayer } from "@/hooks/useDismissibleLayer";
 import { useResizeObserver } from "@/hooks/useResizeObserver";
-import { IconSearch } from "@tabler/icons-react";
+import { IconSearch, IconX } from "@tabler/icons-react";
 
 const noopSubscribe = () => () => {};
 const supportsScrollTimeline = () =>
@@ -140,9 +140,10 @@ export const Navbar: React.FC = () => {
   const mobileMenuTrapRef = useFocusTrap<HTMLDivElement>(isOpen, {
     onEscape: () => {
       setIsOpen(false);
-      triggerRef.current?.focus();
     },
     returnFocus: true,
+    returnFocusTo: triggerRef,
+    inertBackground: true,
   });
 
   // Body scroll locking and backdrop click dismissal when mobile menu is open
@@ -178,29 +179,27 @@ export const Navbar: React.FC = () => {
     return () => clearTimeout(timer);
   }, [isOpen]);
 
-  // Accessibility: Esc key listener for desktop disclosures and the preferences panel.
-  // Escape must still close a panel while focus is on one of its controls, so
-  // it is allowed in inputs. It listens on document so it runs before the
-  // window-level focus trap listeners.
-  useHotkeys(
-    "Escape",
-    () => {
-      if (showPreferences) {
-        setShowPreferences(false);
-        preferencesTriggerRef.current?.focus();
-      } else if (activeDropdown) {
-        const trigger = menuTriggerRefs.current[activeDropdown];
-        setActiveDropdown(null);
-        trigger?.focus();
-      }
+  // Accessibility: Layered Escape dismissal for desktop disclosures and the
+  // preferences panel so tooltips dismiss first without closing the menu.
+  useDismissibleLayer({
+    active: showPreferences,
+    onDismiss: () => {
+      setShowPreferences(false);
+      preferencesTriggerRef.current?.focus();
     },
-    {
-      enabled: Boolean(activeDropdown || showPreferences),
-      allowInInputs: true,
-      allowInKeyboardBoundary: true,
-      target: "document",
-    }
-  );
+    elementRef: navContainerRef,
+  });
+
+  useDismissibleLayer({
+    active: Boolean(activeDropdown),
+    onDismiss: () => {
+      if (!activeDropdown) return;
+      const trigger = menuTriggerRefs.current[activeDropdown];
+      setActiveDropdown(null);
+      trigger?.focus();
+    },
+    elementRef: navContainerRef,
+  });
 
   // Handle smooth scroll clicks on homepage and universal mobile drawer dismissal
   const handleNavClick = (
@@ -463,9 +462,24 @@ export const Navbar: React.FC = () => {
           role="dialog"
           aria-modal="true"
           aria-label="Mobile navigation overlay"
-          className="fixed inset-0 z-40 bg-zinc-950/98 backdrop-blur-2xl flex flex-col justify-between pt-[max(6rem,env(safe-area-inset-top)+4.5rem)] pb-[max(2rem,env(safe-area-inset-bottom)+1.5rem)] px-[max(1.5rem,env(safe-area-inset-left)+1rem)] overflow-y-auto"
+          className="fixed inset-0 z-50 bg-zinc-950/98 backdrop-blur-2xl flex flex-col justify-between pt-[max(1.5rem,env(safe-area-inset-top)+1rem)] pb-[max(2rem,env(safe-area-inset-bottom)+1.5rem)] px-[max(1.5rem,env(safe-area-inset-left)+1rem)] overflow-y-auto"
         >
           <div className="relative z-10 flex flex-col gap-6">
+            <div className="flex items-center justify-between border-b border-zinc-900/80 pb-3">
+              <span className="text-[11px] font-mono font-bold uppercase tracking-widest text-zinc-400">
+                Navigation
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsOpen(false)}
+                aria-label="Close navigation menu"
+                className="flex items-center justify-center gap-1.5 min-w-12 min-h-12 px-3 rounded-xl border border-zinc-800 bg-zinc-900/70 text-xs font-mono font-bold text-zinc-300 hover:border-accent/40 hover:text-white transition-colors cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                <IconX className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Close</span>
+              </button>
+            </div>
+
             {/* Primary navigation: the same groups as the top bar */}
             <MobileNavSections
               pathname={pathname}

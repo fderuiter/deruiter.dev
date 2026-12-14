@@ -760,7 +760,7 @@ test.describe("Dyslexia Mode pre-hydration envelope unwrap & monospace token", (
 
     // Enable Dyslexia Mode via the UI control (persists StorageEnvelope via safeStorage).
     const footerToggle = page.getByRole("button", {
-      name: /Enable Dyslexia Mode \(OpenDyslexic font\)/i,
+      name: /Dyslexia Mode — Enable OpenDyslexic font/i,
     });
     await footerToggle.click();
     await expect(page.locator("html")).toHaveAttribute(
@@ -879,5 +879,184 @@ test.describe("Dyslexia Mode pre-hydration envelope unwrap & monospace token", (
       document.documentElement.getAttribute("data-font-mode")
     );
     expect(expiredAttr).toBeNull();
+  });
+
+  test("Audit: Global Navigation Overlays WCAG 2.2 AA (SC 2.4.11, 2.4.3, 1.4.13, 2.5.3)", async ({
+    page,
+  }) => {
+    const viewportWidth = page.viewportSize()?.width ?? 1280;
+    await page.goto("/", { waitUntil: "load" });
+    await page.waitForFunction(
+      () => typeof window.__openSearch === "function",
+      { timeout: 15000 }
+    );
+
+    // 1. CommandPalette keyboard scroll visibility (SC 2.4.11)
+    await page.evaluate(() => window.__openSearch?.());
+    const combobox = page.locator('[role="combobox"]');
+    await expect(combobox).toBeVisible();
+    await combobox.focus();
+
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press("ArrowDown");
+    }
+    const boundsDown = await page.evaluate(() => {
+      const list = document.getElementById("palette-results-list");
+      const activeId = document
+        .querySelector('[role="combobox"]')
+        ?.getAttribute("aria-activedescendant");
+      const active = activeId ? document.getElementById(activeId) : null;
+      if (!list || !active) return null;
+      const lr = list.getBoundingClientRect();
+      const ar = active.getBoundingClientRect();
+      return {
+        listTop: lr.top,
+        listBottom: lr.bottom,
+        itemTop: ar.top,
+        itemBottom: ar.bottom,
+      };
+    });
+    expect(boundsDown).not.toBeNull();
+    expect(boundsDown!.itemTop).toBeGreaterThanOrEqual(boundsDown!.listTop - 1);
+    expect(boundsDown!.itemBottom).toBeLessThanOrEqual(
+      boundsDown!.listBottom + 1
+    );
+
+    for (let i = 0; i < 6; i++) {
+      await page.keyboard.press("ArrowUp");
+    }
+    const boundsUp = await page.evaluate(() => {
+      const list = document.getElementById("palette-results-list");
+      const activeId = document
+        .querySelector('[role="combobox"]')
+        ?.getAttribute("aria-activedescendant");
+      const active = activeId ? document.getElementById(activeId) : null;
+      if (!list || !active) return null;
+      const lr = list.getBoundingClientRect();
+      const ar = active.getBoundingClientRect();
+      return {
+        listTop: lr.top,
+        listBottom: lr.bottom,
+        itemTop: ar.top,
+        itemBottom: ar.bottom,
+      };
+    });
+    expect(boundsUp).not.toBeNull();
+    expect(boundsUp!.itemTop).toBeGreaterThanOrEqual(boundsUp!.listTop - 1);
+    expect(boundsUp!.itemBottom).toBeLessThanOrEqual(boundsUp!.listBottom + 1);
+
+    await page.keyboard.press("Escape");
+    await expect(combobox).not.toBeVisible();
+
+    // 2. Footer Dyslexia Label in Name (SC 2.5.3)
+    const footerDyslexia = page.getByRole("button", {
+      name: /Dyslexia Mode — Enable OpenDyslexic font/i,
+    });
+    await footerDyslexia.scrollIntoViewIfNeeded();
+    await footerDyslexia.click();
+    await expect(
+      page.getByRole("button", {
+        name: /Dyslexia: ON — Disable OpenDyslexic font/i,
+      })
+    ).toBeVisible();
+    // Toggle back off so subsequent checks see clean state
+    await page
+      .getByRole("button", {
+        name: /Dyslexia: ON — Disable OpenDyslexic font/i,
+      })
+      .click();
+
+    if (viewportWidth >= 1280) {
+      // 3. Desktop PreferencesMenu Tab order, layered Escape (SC 1.4.13 / 2.4.3), and Label in Name (SC 2.5.3)
+      const prefsTrigger = page.getByRole("button", {
+        name: /Open navigation preferences/i,
+      });
+      await expect(async () => {
+        await prefsTrigger.focus();
+        await prefsTrigger.click();
+        await expect(page.locator("#navigation-preferences")).toBeVisible({
+          timeout: 3000,
+        });
+      }).toPass({ timeout: 15000 });
+
+      await page.keyboard.press("Tab");
+      const storyBtn = page
+        .locator("#navigation-preferences")
+        .getByRole("button", { name: "STORY" });
+      await expect(storyBtn).toBeFocused();
+
+      // First Escape closes only the tooltip; menu stays open and focus stays on STORY
+      await page.keyboard.press("Escape");
+      await expect(page.locator("#navigation-preferences")).toBeVisible();
+      await expect(storyBtn).toBeFocused();
+
+      // Second Escape closes PreferencesMenu and returns focus to trigger
+      await page.keyboard.press("Escape");
+      await expect(page.locator("#navigation-preferences")).toHaveCount(0);
+      await expect(prefsTrigger).toBeFocused();
+    } else {
+      // 4. Mobile drawer inert background isolation + close button + focus restoration (SC 2.4.3)
+      const openBtn = page.getByRole("button", {
+        name: "Open navigation menu",
+      });
+      await expect(async () => {
+        await openBtn.click();
+        await expect(page.locator("#mobile-navigation")).toBeVisible({
+          timeout: 3000,
+        });
+      }).toPass({ timeout: 15000 });
+
+      const inertWhileOpen = await page.evaluate(() => {
+        const header = document.querySelector("header");
+        const main = document.getElementById("main-content");
+        const footer = document.querySelector("footer");
+        return {
+          headerInert: header?.inert ?? false,
+          headerHidden: header?.getAttribute("aria-hidden"),
+          mainInert: main?.inert ?? false,
+          mainHidden: main?.getAttribute("aria-hidden"),
+          footerInert: footer?.inert ?? false,
+          footerHidden: footer?.getAttribute("aria-hidden"),
+        };
+      });
+      expect(inertWhileOpen).toEqual({
+        headerInert: true,
+        headerHidden: "true",
+        mainInert: true,
+        mainHidden: "true",
+        footerInert: true,
+        footerHidden: "true",
+      });
+
+      const closeBtn = page
+        .locator("#mobile-navigation")
+        .getByRole("button", { name: "Close navigation menu" });
+      await expect(closeBtn).toBeVisible();
+      await closeBtn.click();
+
+      await expect(page.locator("#mobile-navigation")).toHaveCount(0);
+      const inertAfterClose = await page.evaluate(() => {
+        const header = document.querySelector("header");
+        const main = document.getElementById("main-content");
+        const footer = document.querySelector("footer");
+        return {
+          headerInert: header?.inert ?? false,
+          headerHidden: header?.getAttribute("aria-hidden"),
+          mainInert: main?.inert ?? false,
+          mainHidden: main?.getAttribute("aria-hidden"),
+          footerInert: footer?.inert ?? false,
+          footerHidden: footer?.getAttribute("aria-hidden"),
+        };
+      });
+      expect(inertAfterClose).toEqual({
+        headerInert: false,
+        headerHidden: null,
+        mainInert: false,
+        mainHidden: null,
+        footerInert: false,
+        footerHidden: null,
+      });
+      await expect(openBtn).toBeFocused();
+    }
   });
 });

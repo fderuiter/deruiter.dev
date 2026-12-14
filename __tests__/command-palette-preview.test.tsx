@@ -324,6 +324,8 @@ describe("Command Palette Preview Tooltips & Master-Detail Navigation Suite", ()
       const combobox = document.querySelector(
         'input[role="combobox"]'
       ) as HTMLInputElement;
+      const listbox = document.querySelector("#palette-results-list");
+      expect(listbox?.classList.contains("scroll-py-2.5")).toBe(true);
       const options = document.querySelectorAll('div[role="option"]');
       expect(options.length).toBeGreaterThan(2);
 

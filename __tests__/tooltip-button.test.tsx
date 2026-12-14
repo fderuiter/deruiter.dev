@@ -8,7 +8,8 @@ import {
 } from "@testing-library/react";
 import { createRef } from "react";
 import { fromPartial } from "@total-typescript/shoehorn";
-import { TooltipButton } from "@/components/ui/Tooltip";
+import { Tooltip, TooltipButton } from "@/components/ui/Tooltip";
+import { useDismissibleLayer } from "@/hooks/useDismissibleLayer";
 
 /**
  * TooltipButton replaces `title` tooltips on buttons (#3978): the hint shows
@@ -142,6 +143,54 @@ describe("TooltipButton without anchor positioning (fallback)", () => {
     fireEvent.mouseEnter(button);
     const tip = screen.getByRole("tooltip");
     expect(Number.parseFloat(tip.style.left)).toBeLessThanOrEqual(312);
+  });
+
+  it("dismisses a hovered fallback TooltipButton and Tooltip on Escape without moving focus or pointer", () => {
+    render(
+      <div>
+        <TooltipButton tooltip="Hover tip">Hover button</TooltipButton>
+        <Tooltip text="Inline tip">Term</Tooltip>
+      </div>
+    );
+
+    const hoverBtn = screen.getByRole("button", { name: "Hover button" });
+    fireEvent.mouseEnter(hoverBtn);
+    expect(screen.getByRole("tooltip").textContent).toBe("Hover tip");
+
+    // Pointer stays over the button and button is not focused; Escape still dismisses it.
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+
+    const termBtn = screen.getByRole("button", { name: "Term" });
+    fireEvent.mouseEnter(termBtn.parentElement as HTMLElement);
+    expect(screen.getByRole("tooltip").textContent).toBe("Inline tip");
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("dismisses only the tooltip on first Escape and leaves an underlying menu open until second Escape", () => {
+    const onMenuClose = vi.fn();
+    function MenuWithTooltip() {
+      useDismissibleLayer({ active: true, onDismiss: onMenuClose });
+      return <TooltipButton tooltip="Story details">STORY</TooltipButton>;
+    }
+
+    render(<MenuWithTooltip />);
+    const button = screen.getByRole("button", { name: "STORY" });
+    button.focus();
+    fireEvent.focus(button);
+    expect(screen.getByRole("tooltip").textContent).toBe("Story details");
+
+    // First Escape closes only the tooltip, keeping focus and menu open.
+    fireEvent.keyDown(button, { key: "Escape" });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(document.activeElement).toBe(button);
+    expect(onMenuClose).not.toHaveBeenCalled();
+
+    // Second Escape closes the underlying menu.
+    fireEvent.keyDown(button, { key: "Escape" });
+    expect(onMenuClose).toHaveBeenCalledTimes(1);
   });
 });
 

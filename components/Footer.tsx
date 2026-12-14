@@ -301,8 +301,8 @@ export const Footer: React.FC = () => {
               }`}
               aria-label={
                 isDyslexic
-                  ? "Disable Dyslexia Mode (OpenDyslexic font)"
-                  : "Enable Dyslexia Mode (OpenDyslexic font)"
+                  ? "Dyslexia: ON — Disable OpenDyslexic font"
+                  : "Dyslexia Mode — Enable OpenDyslexic font"
               }
               aria-pressed={isDyslexic}
             >

@@ -397,11 +397,11 @@ describe("Global Persona Perspective Toggle Suite", () => {
       await renderNavbar();
       await openPreferences();
 
-      const professional = container.querySelectorAll(
-        'button[aria-label^="Switch to Professional Mode"]'
-      );
-      const story = container.querySelectorAll(
-        'button[aria-label^="Switch to Behind the Scenes Mode"]'
+      const professional = Array.from(
+        container.querySelectorAll("button")
+      ).filter((b) => b.textContent?.trim() === "PROFESSIONAL");
+      const story = Array.from(container.querySelectorAll("button")).filter(
+        (b) => b.textContent?.trim() === "STORY"
       );
       // The Preferences menu renders its panel on open; the drawer mounts on open.
       expect(professional.length).toBeGreaterThan(0);
@@ -426,8 +426,8 @@ describe("Global Persona Perspective Toggle Suite", () => {
     it("announces each mode with its screen-reader description", async () => {
       await renderNavbar();
       await openPreferences();
-      const story = container.querySelector(
-        'button[aria-label^="Switch to Behind the Scenes Mode"]'
+      const story = Array.from(container.querySelectorAll("button")).find(
+        (b) => b.textContent?.trim() === "STORY"
       ) as HTMLButtonElement;
       await act(async () => {
         story.click();
@@ -441,8 +441,10 @@ describe("Global Persona Perspective Toggle Suite", () => {
         "Behind the Scenes Mode: Candid reality and engineering stories"
       );
 
-      const professional = container.querySelector(
-        'button[aria-label^="Switch to Professional Mode"]'
+      const professional = Array.from(
+        container.querySelectorAll("button")
+      ).find(
+        (b) => b.textContent?.trim() === "PROFESSIONAL"
       ) as HTMLButtonElement;
       await act(async () => {
         professional.click();

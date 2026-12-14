@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useCallback } from "react";
 import { getClientEnv } from "@/lib/client-env";
+import { useInertBackground } from "@/hooks/useInertBackground";
 
 export interface UseFocusTrapOptions {
   /**
@@ -32,6 +33,11 @@ export interface UseFocusTrapOptions {
    * beside the thing the player is watching (defaults to false).
    */
   preventScroll?: boolean;
+  /**
+   * Mark non-ancestor sibling elements up to document.body as inert and
+   * aria-hidden="true" while the trap is active (defaults to false).
+   */
+  inertBackground?: boolean;
 }
 
 // Module-level count of currently-active focus traps across the whole page
@@ -153,7 +159,10 @@ export function useFocusTrap<T extends HTMLElement = HTMLDivElement>(
     returnFocusTo,
     onKeyDown,
     preventScroll = false,
+    inertBackground = false,
   } = options;
+
+  useInertBackground(active && inertBackground, containerRef);
 
   const trapIdRef = useRef<symbol>(Symbol("focus-trap"));
   const onEscapeRef = useRef(onEscape);

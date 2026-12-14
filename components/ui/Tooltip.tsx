@@ -8,6 +8,10 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import { clamp } from "@/lib/utils";
+import {
+  notifyNativePopoverDismissed,
+  useDismissibleLayer,
+} from "@/hooks/useDismissibleLayer";
 
 const noopSubscribe = () => () => {};
 
@@ -34,6 +38,7 @@ function useHint(native: boolean) {
   const [show, setShow] = useState(false);
   const tipRef = useRef<HTMLDivElement | null>(null);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const programmaticHideRef = useRef(false);
 
   const cancelHide = useCallback(() => {
     if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
@@ -57,18 +62,35 @@ function useHint(native: boolean) {
 
   useEffect(() => cancelHide, [cancelHide]);
 
+  useDismissibleLayer({
+    active: show,
+    onDismiss: close,
+  });
+
   useEffect(() => {
     if (!native) return;
     const tip = tipRef.current;
     if (!tip) return;
     try {
       if (show && !tip.matches(":popover-open")) tip.showPopover();
-      if (!show && tip.matches(":popover-open")) tip.hidePopover();
+      if (!show && tip.matches(":popover-open")) {
+        programmaticHideRef.current = true;
+        try {
+          tip.hidePopover();
+        } finally {
+          programmaticHideRef.current = false;
+        }
+      }
     } catch {
       // Detached or already in the requested state.
     }
     const onToggle = (event: Event) => {
-      if ((event as ToggleEvent).newState === "closed") setShow(false);
+      if ((event as ToggleEvent).newState === "closed") {
+        if (!programmaticHideRef.current) {
+          notifyNativePopoverDismissed();
+        }
+        setShow(false);
+      }
     };
     tip.addEventListener("toggle", onToggle);
     return () => tip.removeEventListener("toggle", onToggle);
@@ -121,12 +143,6 @@ export const Tooltip = ({
         data-tooltip-trigger=""
         onFocus={open}
         onBlur={close}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            close();
-            e.currentTarget.focus();
-          }
-        }}
         style={{
           font: "inherit",
           ...(native ? { anchorName } : null),
@@ -270,10 +286,7 @@ export const TooltipButton = ({
           onBlur?.(event);
           close();
         }}
-        onKeyDown={(event) => {
-          onKeyDown?.(event);
-          if (event.key === "Escape" && show) close();
-        }}
+        onKeyDown={onKeyDown}
       />
       {tipInDom ? (
         <div

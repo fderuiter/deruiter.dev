@@ -159,7 +159,7 @@ describe("shared chrome wraps at 200% text size (#1636)", () => {
     render(<Footer />);
     const row = screen.getByTestId("footer-utility-row");
     expectWrappingRow(row);
-    expect(row.textContent).toContain("Logic & Proofs");
+    expect(row.textContent).toContain("Dyslexia Mode");
     expect(row.textContent).toContain("Back to Top");
   });
 

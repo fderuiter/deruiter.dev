@@ -17,6 +17,7 @@ import { SkipToContent } from "@/components/SkipToContent";
 import { Footer } from "@/components/Footer";
 import { Navbar } from "@/components/Navbar";
 import { FALLBACK_CASE_STUDIES } from "@/lib/case-studies-data";
+import { getAllTaxonomyItems } from "@/lib/navigation";
 import { ROUTE_METADATA_CONFIGS } from "@/lib/seo-metadata";
 import { resolveThemeFonts } from "@/lib/layout-config";
 import { safeSetItem } from "@/lib/safe-storage";
@@ -259,16 +260,20 @@ describe("Wave 2: Cognitive Accessibility & Dyslexia Typography (#738, #739, #74
       );
     });
 
-    it("includes link to Designing for My Brother case study", () => {
+    it("links to Case Studies in Footer and preserves Designing for My Brother in route taxonomy", () => {
       render(<Footer />);
 
-      const caseStudyLink = screen.getByRole("link", {
-        name: /Designing for My Brother/i,
+      const caseStudiesLink = screen.getByRole("link", {
+        name: /Case Studies/i,
       });
-      expect(caseStudyLink).toBeDefined();
-      expect(caseStudyLink.getAttribute("href")).toBe(
-        "/case-studies/designing-for-my-brother"
+      expect(caseStudiesLink).toBeDefined();
+      expect(caseStudiesLink.getAttribute("href")).toBe("/case-studies");
+
+      const taxonomyEntry = getAllTaxonomyItems().find(
+        (item) => item.href === "/case-studies/designing-for-my-brother"
       );
+      expect(taxonomyEntry).toBeDefined();
+      expect(taxonomyEntry?.title).toMatch(/Designing for My Brother/i);
     });
   });
 

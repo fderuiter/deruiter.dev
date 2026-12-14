@@ -186,7 +186,12 @@ describe("GET /api/version (#2534)", () => {
     expect(existsSyncSpy).not.toHaveBeenCalled();
     expect(statSyncSpy).not.toHaveBeenCalled();
     expect(mkdirSyncSpy).not.toHaveBeenCalled();
-    expect(histogram.mean).toBeGreaterThanOrEqual(0);
+    // When all concurrent requests complete faster than the 10ms sampling
+    // resolution, monitorEventLoopDelay records zero samples and mean is NaN.
+    if (histogram.count > 0) {
+      expect(histogram.mean).toBeGreaterThanOrEqual(0);
+    }
+    expect(histogram.max).toBeGreaterThanOrEqual(0);
   });
 
   it("touches no database or cache and uses no synchronous fs calls", () => {

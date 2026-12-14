@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { inflateSync } from "node:zlib";
 import { describe, it, expect } from "vitest";
 import JSZip from "jszip";
 import {
@@ -24,6 +25,21 @@ async function readDocxXml(blob: Blob): Promise<string> {
     throw new Error("Missing word/document.xml in generated DOCX");
   }
   return xml;
+}
+
+async function readPdfText(blob: Blob): Promise<string> {
+  const bytes = Buffer.from(await blob.arrayBuffer());
+  const raw = bytes.toString("latin1");
+  const chunks: string[] = [raw];
+  const streamRegex = /<<[^>]*\/Filter\s*\/FlateDecode[^>]*>>\s*stream\r?\n/g;
+  let match: RegExpExecArray | null;
+  while ((match = streamRegex.exec(raw)) !== null) {
+    const start = match.index + match[0].length;
+    const end = raw.indexOf("endstream", start);
+    if (end === -1) break;
+    chunks.push(inflateSync(bytes.subarray(start, end)).toString("latin1"));
+  }
+  return chunks.join("\n").replace(/\\([()])/g, "$1");
 }
 
 describe("CRF Studio - Shared Export Preparation & CSV Row Parsing Parity", () => {
@@ -189,10 +205,7 @@ describe("CRF Studio - Shared Export Preparation & CSV Row Parsing Parity", () =
       scope: "single",
       selectedFormIds: [fallbackForm.id],
     });
-    const rawPdfText = new TextDecoder("latin1").decode(
-      await pdfBlob.arrayBuffer()
-    );
-    const pdfText = rawPdfText.replace(/\\([()])/g, "$1");
+    const pdfText = await readPdfText(pdfBlob);
     expect(pdfText).toContain("[ ] Yes     [ ] No");
     expect(pdfText).toContain("( ) Option 1 [1]   ( ) Option 2 [2]");
   });

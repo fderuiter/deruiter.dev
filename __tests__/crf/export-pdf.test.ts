@@ -1,7 +1,18 @@
 // @vitest-environment node
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { fromPartial } from "@total-typescript/shoehorn";
 import type jsPDF from "jspdf";
-import { generateStudyPdf, generateFormPdf } from "@/lib/crf/export-pdf";
+import type { jsPDFOptions } from "jspdf";
+import {
+  generateStudyPdf,
+  generateFormPdf,
+  generateStudyPdfArrayBuffer,
+  processExportPdfWorkerRequest,
+  registerExportPdfWorker,
+  type ExportPdfWorkerRequest,
+  type ExportPdfWorkerResponse,
+  type ExportPdfWorkerTarget,
+} from "@/lib/crf/export-pdf";
 import { ONCOLOGY_RECIST_PRESET } from "@/lib/crf/presets";
 import { StudyBranding } from "@/lib/crf/types";
 import { createNearFooterSectionStudy } from "./pdf-export-fixtures";
@@ -20,13 +31,24 @@ const pdfTextCalls = vi.hoisted(
     }>
 );
 const pdfCurrentSection = vi.hoisted(() => ({ title: "" }));
+const pdfConstructorOptions = vi.hoisted(() => [] as Array<unknown>);
+const pdfCompressOverride = vi.hoisted(() => ({
+  value: undefined as boolean | undefined,
+}));
 
 vi.mock("jspdf", async (importOriginal) => {
   const actual = await importOriginal<typeof import("jspdf")>();
 
   class InstrumentedJsPDF extends actual.default {
-    constructor(...args: ConstructorParameters<typeof actual.default>) {
-      super(...args);
+    constructor(options?: jsPDFOptions) {
+      pdfConstructorOptions.push(options);
+      const effectiveOptions =
+        pdfCompressOverride.value !== undefined &&
+        options &&
+        typeof options === "object"
+          ? { ...options, compress: pdfCompressOverride.value }
+          : options;
+      super(effectiveOptions);
       const originalText = this.text.bind(this);
 
       this.text = (...textArgs: Parameters<jsPDF["text"]>) => {
@@ -269,4 +291,356 @@ describe("CRF Studio - Direct PDF Exporter", () => {
       expect(fieldText!.y).toBeLessThan(297 - 15);
     }
   );
+
+  it("enables PDF stream compression and cuts output size substantially", async () => {
+    pdfConstructorOptions.length = 0;
+
+    const compressedBlob = await generateStudyPdf(ONCOLOGY_RECIST_PRESET, {
+      mode: "annotated",
+      scope: "all",
+      includeTableOfContents: true,
+      includeSdtmAppendix: true,
+    });
+
+    expect(pdfConstructorOptions).toContainEqual(
+      expect.objectContaining({ compress: true })
+    );
+
+    const bytes = new Uint8Array(await compressedBlob.arrayBuffer());
+    const latin1 = Buffer.from(bytes).toString("latin1");
+    expect(latin1.startsWith("%PDF-")).toBe(true);
+    expect(latin1).toContain("/FlateDecode");
+
+    pdfCompressOverride.value = false;
+    let uncompressedBlob: Blob;
+    try {
+      uncompressedBlob = await generateStudyPdf(ONCOLOGY_RECIST_PRESET, {
+        mode: "annotated",
+        scope: "all",
+        includeTableOfContents: true,
+        includeSdtmAppendix: true,
+      });
+    } finally {
+      pdfCompressOverride.value = undefined;
+    }
+
+    expect(compressedBlob.size).toBeLessThan(uncompressedBlob.size * 0.4);
+  });
+
+  it("degrades gracefully when branding.logoBase64 is corrupt", async () => {
+    const blob = await generateStudyPdf(ONCOLOGY_RECIST_PRESET, {
+      mode: "blank",
+      scope: "single",
+      selectedFormIds: [ONCOLOGY_RECIST_PRESET.forms[0]!.id],
+      branding: {
+        organizationName: "Corrupt Logo Sponsor",
+        primaryColor: "#0284c7",
+        accentColor: "#0ea5e9",
+        headerText: "CONFIDENTIAL",
+        footerText: "CRF Studio",
+        logoBase64: "data:image/png;base64,NOT_VALID_PNG_DATA!!!",
+        showPageNumbers: true,
+        showTableOfContents: false,
+      },
+    });
+
+    expect(blob).toBeInstanceOf(Blob);
+    expect(blob.size).toBeGreaterThan(500);
+  });
+
+  it("exports compressed PDF bytes as an ArrayBuffer via generateStudyPdfArrayBuffer", () => {
+    const buffer = generateStudyPdfArrayBuffer(ONCOLOGY_RECIST_PRESET, {
+      mode: "annotated",
+      scope: "all",
+      includeTableOfContents: true,
+      includeSdtmAppendix: true,
+    });
+
+    expect(buffer).toBeInstanceOf(ArrayBuffer);
+    expect(buffer.byteLength).toBeGreaterThan(1000);
+    const header = Buffer.from(buffer, 0, 5).toString("ascii");
+    expect(header).toBe("%PDF-");
+  });
+
+  it("handles worker requests with zero-copy ArrayBuffer transferables and structured RangeError replies", () => {
+    const okResult = processExportPdfWorkerRequest({
+      id: "pdf_worker_ok",
+      study: ONCOLOGY_RECIST_PRESET,
+      options: {
+        mode: "blank",
+        scope: "single",
+        selectedFormIds: [ONCOLOGY_RECIST_PRESET.forms[0]!.id],
+      },
+    });
+
+    expect("buffer" in okResult.response).toBe(true);
+    if ("buffer" in okResult.response) {
+      expect(okResult.response.id).toBe("pdf_worker_ok");
+      expect(okResult.response.buffer).toBeInstanceOf(ArrayBuffer);
+      expect(okResult.response.buffer.byteLength).toBeGreaterThan(500);
+      expect(okResult.transferables).toEqual([okResult.response.buffer]);
+    }
+
+    const errResult = processExportPdfWorkerRequest({
+      id: "pdf_worker_err",
+      study: ONCOLOGY_RECIST_PRESET,
+      options: {
+        mode: "blank",
+        scope: "single",
+        selectedFormIds: [],
+      },
+    });
+
+    expect("errorMessage" in errResult.response).toBe(true);
+    if ("errorMessage" in errResult.response) {
+      expect(errResult.response.id).toBe("pdf_worker_err");
+      expect(errResult.response.errorName).toBe("RangeError");
+      expect(errResult.response.errorMessage).toContain("selectedFormIds");
+    }
+    expect(errResult.transferables).toEqual([]);
+  });
+
+  it("posts worker replies with transferables through registerExportPdfWorker", () => {
+    const posted: Array<{
+      message: ExportPdfWorkerResponse;
+      transfer?: Transferable[];
+    }> = [];
+    const target: ExportPdfWorkerTarget = Object.assign(new EventTarget(), {
+      postMessage: (
+        message: ExportPdfWorkerResponse,
+        transfer?: Transferable[]
+      ) => {
+        posted.push({ message, transfer });
+      },
+    });
+
+    const unbind = registerExportPdfWorker(target);
+    target.dispatchEvent(
+      new MessageEvent("message", {
+        data: {
+          id: "pdf_target_1",
+          study: ONCOLOGY_RECIST_PRESET,
+          options: {
+            mode: "blank",
+            scope: "single",
+            selectedFormIds: [ONCOLOGY_RECIST_PRESET.forms[0]!.id],
+          },
+        } satisfies ExportPdfWorkerRequest,
+      })
+    );
+    unbind();
+
+    expect(posted).toHaveLength(1);
+    const first = posted[0]!;
+    expect("buffer" in first.message).toBe(true);
+    if ("buffer" in first.message) {
+      expect(first.message.id).toBe("pdf_target_1");
+      expect(first.transfer).toEqual([first.message.buffer]);
+    }
+  });
+});
+
+class FakePdfWorker {
+  static instances: FakePdfWorker[] = [];
+  static throwOnConstruct = false;
+  static failPostMessage = false;
+  onmessage: ((event: MessageEvent<ExportPdfWorkerResponse>) => void) | null =
+    null;
+  onerror: ((event: unknown) => void) | null = null;
+  onmessageerror: ((event: unknown) => void) | null = null;
+  requests: ExportPdfWorkerRequest[] = [];
+  terminated = false;
+
+  constructor() {
+    if (FakePdfWorker.throwOnConstruct) {
+      throw new Error("Worker startup blocked");
+    }
+    FakePdfWorker.instances.push(this);
+  }
+
+  postMessage(request: ExportPdfWorkerRequest) {
+    if (FakePdfWorker.failPostMessage) {
+      throw new Error("DataCloneError");
+    }
+    this.requests.push(request);
+  }
+
+  terminate() {
+    this.terminated = true;
+  }
+
+  reply(response: ExportPdfWorkerResponse) {
+    this.onmessage?.(
+      fromPartial<MessageEvent<ExportPdfWorkerResponse>>({ data: response })
+    );
+  }
+}
+
+async function loadExportPdfModule() {
+  vi.resetModules();
+  return import("@/lib/crf/export-pdf");
+}
+
+describe("CRF Studio - PDF Web Worker dispatch and fallback", () => {
+  afterEach(() => {
+    FakePdfWorker.instances = [];
+    FakePdfWorker.throwOnConstruct = false;
+    FakePdfWorker.failPostMessage = false;
+    vi.unstubAllGlobals();
+  });
+
+  it("dispatches browser exports to the worker and wraps the returned ArrayBuffer in a PDF Blob", async () => {
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("Worker", FakePdfWorker);
+
+    const { generateStudyPdf: workerGenerateStudyPdf } =
+      await loadExportPdfModule();
+    const pending = workerGenerateStudyPdf(ONCOLOGY_RECIST_PRESET, {
+      mode: "blank",
+      scope: "single",
+      selectedFormIds: [ONCOLOGY_RECIST_PRESET.forms[0]!.id],
+    });
+
+    expect(FakePdfWorker.instances).toHaveLength(1);
+    const worker = FakePdfWorker.instances[0]!;
+    expect(worker.requests).toHaveLength(1);
+
+    const req = worker.requests[0]!;
+    const { response } = processExportPdfWorkerRequest(req);
+    worker.reply(response);
+
+    const blob = await pending;
+    expect(blob).toBeInstanceOf(Blob);
+    expect(blob.type).toBe("application/pdf");
+    if ("buffer" in response) {
+      expect(blob.size).toBe(response.buffer.byteLength);
+    }
+    expect(worker.terminated).toBe(false);
+  });
+
+  it("reconstructs RangeError rejections from the worker without retiring it", async () => {
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("Worker", FakePdfWorker);
+
+    const { generateStudyPdf: workerGenerateStudyPdf } =
+      await loadExportPdfModule();
+    const pending = workerGenerateStudyPdf(ONCOLOGY_RECIST_PRESET, {
+      mode: "blank",
+      scope: "single",
+      selectedFormIds: [],
+    });
+
+    const worker = FakePdfWorker.instances[0]!;
+    const { response } = processExportPdfWorkerRequest(worker.requests[0]!);
+    worker.reply(response);
+
+    await expect(pending).rejects.toThrow(RangeError);
+    expect(worker.terminated).toBe(false);
+  });
+
+  it("falls back in-process when Worker is undefined in a browser-like environment", async () => {
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("Worker", undefined);
+
+    const { generateStudyPdf: fallbackGenerateStudyPdf } =
+      await loadExportPdfModule();
+    const blob = await fallbackGenerateStudyPdf(ONCOLOGY_RECIST_PRESET, {
+      mode: "blank",
+      scope: "single",
+      selectedFormIds: [ONCOLOGY_RECIST_PRESET.forms[0]!.id],
+    });
+
+    expect(blob).toBeInstanceOf(Blob);
+    expect(blob.size).toBeGreaterThan(500);
+  });
+
+  it("falls back in-process when Worker construction throws", async () => {
+    FakePdfWorker.throwOnConstruct = true;
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("Worker", FakePdfWorker);
+
+    const { generateStudyPdf: fallbackGenerateStudyPdf } =
+      await loadExportPdfModule();
+    const blob = await fallbackGenerateStudyPdf(ONCOLOGY_RECIST_PRESET, {
+      mode: "blank",
+      scope: "single",
+      selectedFormIds: [ONCOLOGY_RECIST_PRESET.forms[0]!.id],
+    });
+
+    expect(blob).toBeInstanceOf(Blob);
+    expect(blob.size).toBeGreaterThan(500);
+  });
+
+  it("falls back in-process when postMessage throws and retires the worker", async () => {
+    FakePdfWorker.failPostMessage = true;
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("Worker", FakePdfWorker);
+
+    const { generateStudyPdf: fallbackGenerateStudyPdf } =
+      await loadExportPdfModule();
+    const blob = await fallbackGenerateStudyPdf(ONCOLOGY_RECIST_PRESET, {
+      mode: "blank",
+      scope: "single",
+      selectedFormIds: [ONCOLOGY_RECIST_PRESET.forms[0]!.id],
+    });
+
+    expect(blob).toBeInstanceOf(Blob);
+    expect(blob.size).toBeGreaterThan(500);
+    expect(FakePdfWorker.instances[0]!.terminated).toBe(true);
+  });
+
+  it("retires the worker on error, settles every in-flight request via fallback, and spawns a fresh worker next time", async () => {
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("Worker", FakePdfWorker);
+
+    const { generateStudyPdf: workerGenerateStudyPdf } =
+      await loadExportPdfModule();
+    const formId = ONCOLOGY_RECIST_PRESET.forms[0]!.id;
+
+    const first = workerGenerateStudyPdf(ONCOLOGY_RECIST_PRESET, {
+      mode: "blank",
+      scope: "single",
+      selectedFormIds: [formId],
+    });
+    const second = workerGenerateStudyPdf(ONCOLOGY_RECIST_PRESET, {
+      mode: "annotated",
+      scope: "single",
+      selectedFormIds: [formId],
+    });
+
+    const crashed = FakePdfWorker.instances[0]!;
+    expect(crashed.requests).toHaveLength(2);
+
+    crashed.onerror?.(new Error("worker crashed"));
+
+    const [a, b] = await Promise.all([first, second]);
+    expect(a).toBeInstanceOf(Blob);
+    expect(b).toBeInstanceOf(Blob);
+    expect(a.size).toBeGreaterThan(500);
+    expect(b.size).toBeGreaterThan(500);
+    expect(crashed.terminated).toBe(true);
+
+    // Late replies from the retired worker are ignored.
+    expect(() =>
+      crashed.reply({
+        id: crashed.requests[0]!.id,
+        buffer: new ArrayBuffer(8),
+      })
+    ).not.toThrow();
+
+    // Subsequent call starts a fresh worker.
+    const next = workerGenerateStudyPdf(ONCOLOGY_RECIST_PRESET, {
+      mode: "blank",
+      scope: "single",
+      selectedFormIds: [formId],
+    });
+    expect(FakePdfWorker.instances).toHaveLength(2);
+    const fresh = FakePdfWorker.instances[1]!;
+    const { response } = processExportPdfWorkerRequest(fresh.requests[0]!);
+    fresh.reply(response);
+
+    const nextBlob = await next;
+    expect(nextBlob).toBeInstanceOf(Blob);
+    expect(nextBlob.type).toBe("application/pdf");
+  });
 });

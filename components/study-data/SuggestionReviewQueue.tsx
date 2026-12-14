@@ -60,7 +60,6 @@ export function SuggestionReviewQueue({
   onDispatch,
 }: SuggestionReviewQueueProps) {
   const { announce } = useAnnouncer();
-  const queueGrid = useRovingGrid();
   const [filter, setFilter] = useState<FilterStatus>("all");
   const [formMode, setFormMode] = useState<ActiveFormMode>("none");
   const [draftDomain, setDraftDomain] = useState("");
@@ -80,13 +79,18 @@ export function SuggestionReviewQueue({
     );
   }, [filter, state.entries, state.suggestions]);
 
+  const queueGrid = useRovingGrid({
+    rowCount: visibleSuggestions.length + 1,
+    colCount: 3,
+  });
+
   const activeSuggestion: RecordedSdtmSuggestion | undefined = useMemo(() => {
+    if (visibleSuggestions.length === 0) return undefined;
     return (
-      state.suggestions.find((item) => item.key === selectedKey) ??
-      visibleSuggestions[0] ??
-      state.suggestions[0]
+      visibleSuggestions.find((item) => item.key === selectedKey) ??
+      visibleSuggestions[0]
     );
-  }, [selectedKey, state.suggestions, visibleSuggestions]);
+  }, [selectedKey, visibleSuggestions]);
 
   const activeEntry = activeSuggestion
     ? state.entries[activeSuggestion.key]
@@ -256,7 +260,13 @@ export function SuggestionReviewQueue({
               key={option.id}
               type="button"
               aria-pressed={active}
-              onClick={() => setFilter(option.id)}
+              onClick={() => {
+                setFilter(option.id);
+                setFormMode("none");
+                if (state.lastError) {
+                  onDispatch({ type: "clearError" });
+                }
+              }}
               className={`min-h-9 border px-2.5 py-1 font-mono text-[11px] uppercase tracking-[0.08em] transition-colors active:scale-[0.98] ${FOCUS} ${
                 active
                   ? "border-amber-500/60 bg-amber-500/15 text-amber-200"
@@ -557,7 +567,32 @@ export function SuggestionReviewQueue({
             </form>
           ) : null}
         </div>
-      ) : null}
+      ) : (
+        <div
+          data-testid="empty-filter-state"
+          className="min-w-0 space-y-3 border border-white/[0.08] bg-[#13151a] p-4"
+        >
+          <p className="text-xs leading-relaxed text-slate-300">
+            No suggestions currently match the{" "}
+            <span className="font-mono text-slate-100">
+              {filter === "all" ? "All" : STATUS_LABEL[filter]}
+            </span>{" "}
+            filter.
+          </p>
+          {filter !== "all" ? (
+            <button
+              type="button"
+              onClick={() => {
+                setFilter("all");
+                setFormMode("none");
+              }}
+              className={BUTTON_SECONDARY}
+            >
+              Show all suggestions
+            </button>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }

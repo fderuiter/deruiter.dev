@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useReducer, useState, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { useStudyRepository } from "@/components/clinical/useStudyRepository";
+import { useAnnouncer } from "@/components/providers/A11yProvider";
 import {
   DEMO_STUDY_ID,
   readSelectedStudy,
@@ -13,17 +14,31 @@ import {
   DEMO_301_STUDY,
   buildAcceptedMappingTable,
   countSuggestionReviewStatuses,
-  createSuggestionReviewState,
   deriveSdtmFromAcceptedMappings,
   loadRecordedSdtmSuggestions,
   runPipeline,
-  suggestionReviewReducer,
   type RecordedSdtmSuggestionSet,
+  type SuggestionReviewAction,
   type SuggestionReviewStatus,
 } from "@/lib/study-data";
 import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 import { SuggestionReviewQueue } from "./SuggestionReviewQueue";
-import { EYEBROW, FOCUS, HEADING, PANEL, SELECTED, TABLE_SCROLL } from "./ui";
+import {
+  dispatchSuggestionReview,
+  getSuggestionReviewServerSnapshot,
+  getSuggestionReviewSnapshot,
+  resetAllSuggestionReviews,
+  subscribeSuggestionReview,
+} from "./suggestion-review-store";
+import {
+  BUTTON_PRIMARY,
+  EYEBROW,
+  FOCUS,
+  HEADING,
+  PANEL,
+  SELECTED,
+  TABLE_SCROLL,
+} from "./ui";
 
 const getServerSnapshot = (): ClinicalStudyId => DEMO_STUDY_ID;
 const PREVIEW_SUBJECT_COUNT = 10;
@@ -65,10 +80,30 @@ function RecordedSuggestionsSession({
 }: {
   readonly suggestionSet: RecordedSdtmSuggestionSet;
 }) {
-  const [reviewState, dispatch] = useReducer(
-    suggestionReviewReducer,
-    suggestionSet,
-    createSuggestionReviewState
+  const { announce } = useAnnouncer();
+  const subscribe = useCallback(
+    (onStoreChange: () => void) =>
+      subscribeSuggestionReview(suggestionSet.studyId, onStoreChange),
+    [suggestionSet.studyId]
+  );
+  const getSnapshot = useCallback(
+    () => getSuggestionReviewSnapshot(suggestionSet),
+    [suggestionSet]
+  );
+  const getReviewServerSnapshot = useCallback(
+    () => getSuggestionReviewServerSnapshot(suggestionSet),
+    [suggestionSet]
+  );
+  const reviewState = useSyncExternalStore(
+    subscribe,
+    getSnapshot,
+    getReviewServerSnapshot
+  );
+  const dispatch = useCallback(
+    (action: SuggestionReviewAction) => {
+      dispatchSuggestionReview(suggestionSet, action);
+    },
+    [suggestionSet]
   );
   const [selectedKey, setSelectedKey] = useState<string>(
     () => suggestionSet.suggestions[0]?.key ?? ""
@@ -82,6 +117,16 @@ function RecordedSuggestionsSession({
     () => buildAcceptedMappingTable(reviewState),
     [reviewState]
   );
+
+  const hasReviewedDecisions = counts.pending < counts.total;
+
+  const handleResetAllDecisions = () => {
+    resetAllSuggestionReviews(suggestionSet);
+    announce(
+      `Reset all ${suggestionSet.studyId} mapping review decisions to pending.`,
+      "polite"
+    );
+  };
 
   const collectedDatasets = useMemo(() => {
     if (
@@ -111,22 +156,35 @@ function RecordedSuggestionsSession({
           {suggestionSet.suggestions.length} raw columns ·{" "}
           {suggestionSet.studyId}
         </span>
-        <div
-          data-testid="review-status-counts"
-          className="flex min-w-0 flex-wrap items-center gap-2 font-mono text-[11px]"
-        >
-          <span className="border border-slate-500/40 bg-slate-500/10 px-2 py-0.5 text-slate-200">
-            Pending: {counts.pending}
+        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+          <div
+            data-testid="review-status-counts"
+            className="flex min-w-0 flex-wrap items-center gap-2 font-mono text-[11px]"
+          >
+            <span className="border border-slate-500/40 bg-slate-500/10 px-2 py-0.5 text-slate-200">
+              Pending: {counts.pending}
+            </span>
+            <span className="border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-emerald-300">
+              Accepted: {counts.accepted}
+            </span>
+            <span className="border border-amber-500/50 bg-amber-500/10 px-2 py-0.5 text-amber-300">
+              Edited: {counts.edited}
+            </span>
+            <span className="border border-rose-400/50 bg-rose-500/10 px-2 py-0.5 text-rose-300">
+              Rejected: {counts.rejected}
+            </span>
+          </div>
+          <span className="font-mono text-[11px] text-slate-400">
+            Saved in browser
           </span>
-          <span className="border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-emerald-300">
-            Accepted: {counts.accepted}
-          </span>
-          <span className="border border-amber-500/50 bg-amber-500/10 px-2 py-0.5 text-amber-300">
-            Edited: {counts.edited}
-          </span>
-          <span className="border border-rose-400/50 bg-rose-500/10 px-2 py-0.5 text-rose-300">
-            Rejected: {counts.rejected}
-          </span>
+          <button
+            type="button"
+            onClick={handleResetAllDecisions}
+            disabled={!hasReviewedDecisions}
+            className={`min-h-9 border border-white/[0.12] bg-[#0d0e11] px-2.5 py-1 font-mono text-[11px] text-slate-200 transition-colors hover:border-amber-500/50 hover:text-white active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
+          >
+            Reset all decisions
+          </button>
         </div>
       </div>
 
@@ -173,8 +231,7 @@ function RecordedSuggestionsSession({
                 return (
                   <tr
                     key={item.key}
-                    onClick={() => setSelectedKey(item.key)}
-                    className={`cursor-pointer align-top ${
+                    className={`align-top ${
                       isSelected ? SELECTED : "hover:bg-white/[0.02]"
                     }`}
                   >
@@ -182,9 +239,14 @@ function RecordedSuggestionsSession({
                       scope="row"
                       className="min-w-0 px-3 py-2.5 text-left font-normal"
                     >
-                      <span className="block font-mono text-xs font-semibold text-white">
+                      <button
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() => setSelectedKey(item.key)}
+                        className={`block rounded-sm text-left font-mono text-xs font-semibold text-white underline-offset-2 hover:underline ${FOCUS}`}
+                      >
                         {item.rawColumn}
-                      </span>
+                      </button>
                       <span className="mt-1 block break-words font-mono text-[11px] text-slate-400">
                         {formatSuggesterMeta(
                           item.method,
@@ -265,7 +327,11 @@ function RecordedSuggestionsSession({
               excluded from the accepted mapping table.
             </p>
           ) : (
-            <div className={`${TABLE_SCROLL} max-h-[14rem]`}>
+            <ScrollableRegion
+              role="region"
+              aria-label={`${suggestionSet.studyId} accepted SDTM mapping table`}
+              className={`${TABLE_SCROLL} max-h-[14rem] ${FOCUS}`}
+            >
               <table className="w-full border-collapse text-left text-xs">
                 <caption className="sr-only">
                   Accepted SDTM mapping table
@@ -308,7 +374,7 @@ function RecordedSuggestionsSession({
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollableRegion>
           )}
         </div>
 
@@ -318,7 +384,8 @@ function RecordedSuggestionsSession({
               Derived SDTM preview ({derivedSdtmDatasets.length} domains)
             </h3>
             <span className="font-mono text-[11px] text-slate-400">
-              Synthetic {PREVIEW_SUBJECT_COUNT}-subject sample
+              Local {PREVIEW_SUBJECT_COUNT}-subject synthetic preview · separate
+              from main workbench run
             </span>
           </div>
           {derivedSdtmDatasets.length === 0 ? (
@@ -382,7 +449,7 @@ export function RecordedSuggestionsSection() {
     readSelectedStudy,
     getServerSnapshot
   );
-  const { snapshot } = useStudyRepository();
+  const { snapshot, repository } = useStudyRepository();
   const selectedStudy =
     snapshot.isHydrated && snapshot.activeRecord
       ? snapshot.activeRecord.protocolCode
@@ -402,24 +469,46 @@ export function RecordedSuggestionsSection() {
         </h2>
         <SyntheticBadge />
       </div>
-      <p className="mt-3 max-w-3xl text-sm leading-relaxed text-slate-300">
-        One committed suggestion per raw collected column in{" "}
-        <span className="font-mono text-slate-100">{selectedStudy}</span>, keyed
-        deterministically by study, raw column, suggested variable and suggester
-        version. Review each row in the session queue; only accepted and edited
-        mappings enter derived SDTM output. No runtime model or network request
-        runs here.
-      </p>
 
       {suggestionSet ? (
-        <RecordedSuggestionsSession
-          key={suggestionSet.studyId}
-          suggestionSet={suggestionSet}
-        />
+        <>
+          <p className="mt-3 max-w-3xl text-sm leading-relaxed text-slate-300">
+            One committed suggestion per raw collected column in{" "}
+            <span className="font-mono text-slate-100">{selectedStudy}</span>,
+            keyed deterministically by study, raw column, suggested variable and
+            suggester version. Review each row in the session queue; only
+            accepted and edited mappings enter the local derived SDTM preview.
+            No runtime model or network request runs here.
+          </p>
+          <RecordedSuggestionsSession
+            key={suggestionSet.studyId}
+            suggestionSet={suggestionSet}
+          />
+        </>
       ) : (
-        <p className="mt-6 border border-white/[0.08] bg-[#13151a] p-4 text-sm text-slate-300">
-          No recorded mapping suggestions are committed for {selectedStudy}.
-        </p>
+        <div
+          data-testid="recorded-suggestions-empty"
+          className="mt-6 space-y-4 border border-white/[0.08] bg-[#13151a] p-4 sm:p-5"
+        >
+          <p className="max-w-3xl text-sm leading-relaxed text-slate-300">
+            No recorded SDTM mapping suggestions are committed for{" "}
+            <span className="font-mono text-slate-100">{selectedStudy}</span>.
+            Recorded synthetic mapping fixtures are currently committed only for{" "}
+            <span className="font-mono text-slate-100">{DEMO_STUDY_ID}</span>.
+            Any review decisions you saved for{" "}
+            <span className="font-mono text-slate-100">{DEMO_STUDY_ID}</span>{" "}
+            remain stored in your browser.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              void repository.selectStudy(DEMO_STUDY_ID);
+            }}
+            className={BUTTON_PRIMARY}
+          >
+            Switch to {DEMO_STUDY_ID}
+          </button>
+        </div>
       )}
     </section>
   );

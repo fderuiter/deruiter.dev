@@ -132,4 +132,49 @@ describe("useRovingGrid", () => {
     fireEvent.keyDown(screen.getByRole("grid"), { key: "ArrowRight" });
     expect(document.activeElement).not.toBe(cell("a2"));
   });
+
+  it("clamps the active tab stop during render when rowCount or colCount shrinks", () => {
+    function DynamicGrid({
+      rowCount,
+      colCount,
+    }: {
+      readonly rowCount: number;
+      readonly colCount: number;
+    }) {
+      const { onKeyDown, cellProps } = useRovingGrid({ rowCount, colCount });
+      return (
+        <table role="grid" onKeyDown={onKeyDown}>
+          <tbody>
+            {Array.from({ length: rowCount }, (_, r) => (
+              <tr key={r}>
+                {Array.from({ length: colCount }, (_, c) => (
+                  <td key={`${r}-${c}`} {...cellProps(r, c)}>
+                    {`r${r}c${c}`}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      );
+    }
+
+    const { rerender } = render(<DynamicGrid rowCount={6} colCount={3} />);
+    fireEvent.focus(cell("r5c2"));
+    expect(cell("r5c2").getAttribute("tabindex")).toBe("0");
+
+    // Shrink rows and columns -> active coordinate clamps to (1, 1)
+    rerender(<DynamicGrid rowCount={2} colCount={2} />);
+    expect(cell("r1c1").getAttribute("tabindex")).toBe("0");
+    expect(
+      screen.getByRole("grid").querySelectorAll('[tabindex="0"]')
+    ).toHaveLength(1);
+
+    // Shrink to header-only (1 row) -> active coordinate clamps to (0, 1)
+    rerender(<DynamicGrid rowCount={1} colCount={2} />);
+    expect(cell("r0c1").getAttribute("tabindex")).toBe("0");
+    expect(
+      screen.getByRole("grid").querySelectorAll('[tabindex="0"]')
+    ).toHaveLength(1);
+  });
 });

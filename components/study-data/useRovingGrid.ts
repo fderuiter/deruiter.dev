@@ -28,15 +28,33 @@ function bounds(grid: HTMLElement): { rows: number; cols: number } {
   return { rows, cols };
 }
 
+interface RovingGridBounds {
+  readonly rowCount?: number;
+  readonly colCount?: number;
+}
+
+function clampIndex(value: number, count: number | undefined): number {
+  if (count === undefined) return value;
+  if (count <= 0) return 0;
+  if (value < 0) return 0;
+  if (value >= count) return count - 1;
+  return value;
+}
+
 /**
  * Roving focus for a table rendered in full, following the ARIA grid
  * pattern: one cell is in the tab order, arrow keys move between cells,
  * Home and End go to the ends of the row (with Ctrl, of the grid), and
  * Enter or Space activates the cell by clicking it. Cells carry `data-r`
  * and `data-c`; spanning rows simply have fewer cells.
+ *
+ * When `rowCount` or `colCount` are supplied, active coordinates are clamped
+ * during render so shrinking filtered rows never leaves zero tab stops.
  */
-export function useRovingGrid() {
+export function useRovingGrid(gridBounds?: RovingGridBounds) {
   const [active, setActive] = useState<GridPosition>({ r: 0, c: 0 });
+  const clampedR = clampIndex(active.r, gridBounds?.rowCount);
+  const clampedC = clampIndex(active.c, gridBounds?.colCount);
 
   const onKeyDown = useCallback((event: KeyboardEvent<HTMLElement>) => {
     const target = event.target as HTMLElement;
@@ -93,10 +111,10 @@ export function useRovingGrid() {
     (r: number, c: number) => ({
       "data-r": r,
       "data-c": c,
-      tabIndex: active.r === r && active.c === c ? 0 : -1,
+      tabIndex: clampedR === r && clampedC === c ? 0 : -1,
       onFocus: () => setActive({ r, c }),
     }),
-    [active]
+    [clampedC, clampedR]
   );
 
   return { onKeyDown, cellProps };

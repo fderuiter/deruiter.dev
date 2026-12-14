@@ -261,15 +261,76 @@ describe("Clinical Study Studio page", () => {
 
   it("surfaces explicit findings on Blank study instead of inventing defaults", async () => {
     await renderStudio();
-    fireEvent.change(screen.getByRole("combobox", { name: "Study" }), {
-      target: { value: "blank" },
-    });
+    fireEvent.click(screen.getByRole("button", { name: /Study actions/ }));
+    fireEvent.click(screen.getByRole("button", { name: "New blank study" }));
     await screen.findByText(/no arms or epochs yet/);
 
     selectStudioTab(/02.*Schedule/i);
     expect(
       screen.getByText("The selected study design has no schedule timeline.")
     ).toBeTruthy();
+  });
+
+  it("renders a single unified command bar without duplicate file controls and folds intro copy into About this step", async () => {
+    await renderStudio();
+
+    const bar = screen.getByTestId("study-repository-bar");
+    expect(
+      within(bar).getAllByRole("combobox", { name: "Active study" })
+    ).toHaveLength(1);
+    expect(screen.queryByRole("combobox", { name: "Study" })).toBeNull();
+    expect(screen.queryByTestId("study-repository-links")).toBeNull();
+    expect(
+      within(bar).getAllByTestId("study-repository-revision")
+    ).toHaveLength(1);
+    expect(within(bar).getAllByRole("button", { name: "Undo" })).toHaveLength(
+      1
+    );
+    expect(within(bar).getAllByRole("button", { name: "Redo" })).toHaveLength(
+      1
+    );
+    expect(
+      within(bar).getAllByRole("button", { name: /^Repository \(/ })
+    ).toHaveLength(1);
+
+    // Secondary file actions are grouped in the compact Study actions menu.
+    expect(
+      screen.queryByRole("button", { name: "Import (.usdm / .study.json)" })
+    ).toBeNull();
+    fireEvent.click(within(bar).getByRole("button", { name: /Study actions/ }));
+    expect(
+      within(bar).getAllByRole("button", {
+        name: "Import (.usdm / .study.json)",
+      })
+    ).toHaveLength(1);
+    expect(
+      within(bar).getAllByRole("button", { name: "Export USDM (.usdm.json)" })
+    ).toHaveLength(1);
+    expect(
+      within(bar).getAllByRole("button", {
+        name: "Export workspace (.study.json)",
+      })
+    ).toHaveLength(1);
+    expect(
+      within(bar).getAllByRole("button", { name: "New blank study" })
+    ).toHaveLength(1);
+
+    // Overview copy and ADR 0074 link are folded inside the ClinicalJourneyNav disclosure.
+    const aboutToggle = screen.getByRole("button", { name: /About this step/ });
+    expect(aboutToggle.getAttribute("aria-expanded")).toBe("false");
+    const detailsPanel = document.getElementById(
+      aboutToggle.getAttribute("aria-controls") ?? ""
+    );
+    expect(detailsPanel?.className.split(" ")).toContain("hidden");
+    expect(
+      within(detailsPanel!).getByRole("link", {
+        name: "Architecture decision (ADR 0074)",
+      })
+    ).toBeTruthy();
+
+    fireEvent.click(aboutToggle);
+    expect(aboutToggle.getAttribute("aria-expanded")).toBe("true");
+    expect(detailsPanel?.className.split(" ")).not.toContain("hidden");
   });
 
   it("jumps from Randomization Study metadata stage to Design Inspector when clicking Edit study metadata", async () => {

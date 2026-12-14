@@ -393,7 +393,7 @@ describe("cross-studio IndexedDB USDM study synchronization", () => {
     const studioView = render(<StudyDesignGrid repository={repo} />);
     await screen.findByRole("table", {}, { timeout: 10_000 });
     await act(async () => {
-      fireEvent.change(screen.getByRole("combobox", { name: "Study" }), {
+      fireEvent.change(screen.getByRole("combobox", { name: "Active study" }), {
         target: { value: "DEMO-301" },
       });
       await repo.whenIdle();
@@ -620,19 +620,22 @@ describe("cross-studio IndexedDB USDM study synchronization", () => {
       "Browser IndexedDB storage is unavailable"
     );
 
+    fireEvent.click(screen.getByRole("button", { name: /Study actions/ }));
     const usdmBtn = screen.getByRole("button", {
       name: "Export USDM (.usdm.json)",
     });
-    const wsBtn = screen.getByRole("button", {
-      name: "Export workspace (.study.json)",
-    });
     expect((usdmBtn as HTMLButtonElement).disabled).toBe(false);
-    expect((wsBtn as HTMLButtonElement).disabled).toBe(false);
 
     fireEvent.click(usdmBtn);
     await waitFor(() => expect(clickSpy).toHaveBeenCalledTimes(1), {
       timeout: 10_000,
     });
+
+    fireEvent.click(screen.getByRole("button", { name: /Study actions/ }));
+    const wsBtn = screen.getByRole("button", {
+      name: "Export workspace (.study.json)",
+    });
+    expect((wsBtn as HTMLButtonElement).disabled).toBe(false);
 
     fireEvent.click(wsBtn);
     await waitFor(() => expect(clickSpy).toHaveBeenCalledTimes(2), {

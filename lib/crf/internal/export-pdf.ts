@@ -1,6 +1,6 @@
 import { standardCitation } from "@/lib/clinical-standards";
 import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
+import autoTable, { type UserOptions } from "jspdf-autotable";
 import { CRFForm, StudyProtocol, CRFField, ExportPdfOptions } from "../types";
 import { getStudyBranding } from "./branding-defaults";
 import { consultationUrl, sdtmTargetFor } from "./export-annotations";
@@ -79,19 +79,12 @@ function formatResponseMock(
 }
 
 /**
- * Generates a high-fidelity PDF document representing a study or selected forms.
- *
- * @param study - StudyProtocol definition
- * @param options - Export options. `all` includes every form; `single` includes the form matching
- *   the first `selectedFormIds` entry; `selected` includes matching requested forms in study order.
- *   Those scopes throw a `RangeError` if `selectedFormIds` is missing or empty, if the first ID
- *   does not resolve for `single`, or if no IDs resolve for `selected`.
- * @returns Promise resolving to binary Blob
+ * Builds the compressed jsPDF document instance for a study or selected forms.
  */
-export async function generateStudyPdf(
+function buildStudyPdfDocument(
   study: StudyProtocol,
   options: ExportPdfOptions
-): Promise<Blob> {
+): jsPDF {
   const context = prepareExportContext(study, options);
   const formsToInclude = context.forms;
 
@@ -104,6 +97,7 @@ export async function generateStudyPdf(
     orientation: "portrait",
     unit: "mm",
     format: "a4",
+    compress: true,
   });
 
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -264,6 +258,50 @@ export async function generateStudyPdf(
   }
 
   // 3. Render Forms & Sections
+  const sectionTableMargin: UserOptions["margin"] = {
+    left: margin,
+    right: margin,
+  };
+  const sectionTableHead: UserOptions["head"] = isAnnotated
+    ? [
+        [
+          "Question / Variable Prompt",
+          "Clinical Value Blank",
+          "SDTM / aCRF Tag",
+        ],
+      ]
+    : [["Question / Variable Prompt", "Clinical Value / Observations"]];
+  const sectionTableHeadStyles: UserOptions["headStyles"] = {
+    fillColor: [241, 245, 249],
+    textColor: [15, 23, 42],
+    fontStyle: "bold",
+    fontSize: 8,
+    lineColor: [203, 213, 225],
+    lineWidth: 0.1,
+  };
+  const sectionTableStyles: UserOptions["styles"] = {
+    fontSize: 8,
+    cellPadding: 2.5,
+    lineColor: [226, 232, 240],
+    lineWidth: 0.1,
+    textColor: [30, 41, 59],
+  };
+  const sectionTableColumnStyles: UserOptions["columnStyles"] = isAnnotated
+    ? {
+        0: { cellWidth: 60, fontStyle: "bold" },
+        1: { cellWidth: "auto" },
+        2: {
+          cellWidth: 45,
+          textColor: [accentRgb[0], accentRgb[1], accentRgb[2]],
+          fontStyle: "bold",
+          fillColor: [248, 250, 252],
+        },
+      }
+    : {
+        0: { cellWidth: 70, fontStyle: "bold" },
+        1: { cellWidth: "auto" },
+      };
+
   formsToInclude.forEach((form, fIdx) => {
     if (fIdx > 0) {
       doc.addPage();
@@ -315,52 +353,15 @@ export async function generateStudyPdf(
         return [promptCol, valCol];
       });
 
-      const head = isAnnotated
-        ? [
-            [
-              "Question / Variable Prompt",
-              "Clinical Value Blank",
-              "SDTM / aCRF Tag",
-            ],
-          ]
-        : [["Question / Variable Prompt", "Clinical Value / Observations"]];
-
       autoTable(doc, {
         startY,
-        margin: { left: margin, right: margin },
-        head,
+        margin: sectionTableMargin,
+        head: sectionTableHead,
         body: tableData,
         theme: "grid",
-        headStyles: {
-          fillColor: [241, 245, 249],
-          textColor: [15, 23, 42],
-          fontStyle: "bold",
-          fontSize: 8,
-          lineColor: [203, 213, 225],
-          lineWidth: 0.1,
-        },
-        styles: {
-          fontSize: 8,
-          cellPadding: 2.5,
-          lineColor: [226, 232, 240],
-          lineWidth: 0.1,
-          textColor: [30, 41, 59],
-        },
-        columnStyles: isAnnotated
-          ? {
-              0: { cellWidth: 60, fontStyle: "bold" },
-              1: { cellWidth: "auto" },
-              2: {
-                cellWidth: 45,
-                textColor: [accentRgb[0], accentRgb[1], accentRgb[2]],
-                fontStyle: "bold",
-                fillColor: [248, 250, 252],
-              },
-            }
-          : {
-              0: { cellWidth: 70, fontStyle: "bold" },
-              1: { cellWidth: "auto" },
-            },
+        headStyles: sectionTableHeadStyles,
+        styles: sectionTableStyles,
+        columnStyles: sectionTableColumnStyles,
       });
 
       startY = (doc as JsPDFWithAutoTable).lastAutoTable.finalY + 8;
@@ -411,6 +412,15 @@ export async function generateStudyPdf(
 
   // 5. Header and Footer stamping across all pages
   const totalPages = doc.getNumberOfPages();
+  const headerLeft = `${branding.organizationName} • ${study.protocolNumber} (${study.phase})`;
+  const headerRight = branding.headerText || "CONFIDENTIAL";
+  const consultationSuffix =
+    options.includeConsultationLink === false
+      ? ""
+      : ` • Schedule Consultation: ${consultationUrl()}`;
+  const footerLeft = `${branding.footerText || "CRF Studio"} • CDISC ${standardCitation("CDASHIG")}${consultationSuffix}`;
+  const showPageNumbers = branding.showPageNumbers !== false;
+
   for (let i = 1; i <= totalPages; i++) {
     doc.setPage(i);
     doc.setFont("helvetica", "normal");
@@ -418,12 +428,8 @@ export async function generateStudyPdf(
     doc.setTextColor(148, 163, 184);
 
     // Running Header
-    doc.text(
-      `${branding.organizationName} • ${study.protocolNumber} (${study.phase})`,
-      margin,
-      9
-    );
-    doc.text(branding.headerText || "CONFIDENTIAL", pageWidth - margin, 9, {
+    doc.text(headerLeft, margin, 9);
+    doc.text(headerRight, pageWidth - margin, 9, {
       align: "right",
     });
     doc.setDrawColor(226, 232, 240);
@@ -432,16 +438,8 @@ export async function generateStudyPdf(
 
     // Running Footer
     doc.line(margin, pageHeight - 11, pageWidth - margin, pageHeight - 11);
-    const consultationSuffix =
-      options.includeConsultationLink === false
-        ? ""
-        : ` • Schedule Consultation: ${consultationUrl()}`;
-    doc.text(
-      `${branding.footerText || "CRF Studio"} • CDISC ${standardCitation("CDASHIG")}${consultationSuffix}`,
-      margin,
-      pageHeight - 7
-    );
-    if (branding.showPageNumbers !== false) {
+    doc.text(footerLeft, margin, pageHeight - 7);
+    if (showPageNumbers) {
       doc.text(
         `Page ${i} of ${totalPages}`,
         pageWidth - margin,
@@ -453,7 +451,35 @@ export async function generateStudyPdf(
     }
   }
 
-  return doc.output("blob");
+  return doc;
+}
+
+/**
+ * Generates a high-fidelity compressed PDF document as an `ArrayBuffer` so
+ * Web Workers can transfer the PDF bytes without intermediate `Blob` copies.
+ */
+export function generateStudyPdfArrayBuffer(
+  study: StudyProtocol,
+  options: ExportPdfOptions
+): ArrayBuffer {
+  return buildStudyPdfDocument(study, options).output("arraybuffer");
+}
+
+/**
+ * Generates a high-fidelity PDF document representing a study or selected forms.
+ *
+ * @param study - StudyProtocol definition
+ * @param options - Export options. `all` includes every form; `single` includes the form matching
+ *   the first `selectedFormIds` entry; `selected` includes matching requested forms in study order.
+ *   Those scopes throw a `RangeError` if `selectedFormIds` is missing or empty, if the first ID
+ *   does not resolve for `single`, or if no IDs resolve for `selected`.
+ * @returns Promise resolving to binary Blob
+ */
+export async function generateStudyPdf(
+  study: StudyProtocol,
+  options: ExportPdfOptions
+): Promise<Blob> {
+  return buildStudyPdfDocument(study, options).output("blob");
 }
 
 /**

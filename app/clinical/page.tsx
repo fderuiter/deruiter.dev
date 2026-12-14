@@ -12,7 +12,10 @@ import {
   RELATED_GAME_LABEL,
   journeyIssueUrl,
 } from "@/lib/clinical-journey";
-import { getBreadcrumbTrailSchema, getNavGroup } from "@/lib/navigation";
+import {
+  getBreadcrumbTrailSchema,
+  getTaxonomyNavGroup,
+} from "@/lib/navigation";
 import { getBreadcrumbSchema } from "@/lib/seo";
 import { buildRouteMetadata, ROUTE_METADATA_CONFIGS } from "@/lib/seo-metadata";
 
@@ -29,8 +32,9 @@ const LINK =
  */
 export default function ClinicalPage() {
   const platformTools =
-    getNavGroup("clinical").sections.find((s) => s.id === "platform-tools")
-      ?.items ?? [];
+    getTaxonomyNavGroup("clinical").sections.find(
+      (s) => s.id === "platform-tools"
+    )?.items ?? [];
 
   return (
     <PageLayout className="bg-[#0d0e11] text-[#f4f4f6]">

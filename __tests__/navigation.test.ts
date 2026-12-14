@@ -4,17 +4,23 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   PRIMARY_NAV,
+  SITE_NAV_TAXONOMY,
   filterNavItems,
   getAllNavHrefs,
   getAllNavItems,
+  getAllTaxonomyHrefs,
+  getAllTaxonomyItems,
   getNavGroup,
   getNavGroupForHref,
   getNavHref,
+  getPrimaryNavLinkCount,
+  getTaxonomyNavGroup,
   isNavGroupActive,
   isNavMenu,
 } from "@/lib/navigation";
 import { ARCADE_GAME_ROUTES, ARCADE_REGISTRY } from "@/lib/arcade";
 import { CLINICAL_JOURNEY } from "@/lib/clinical-journey";
+import { MERCH_STORE_STATUS } from "@/lib/merch-data";
 import { PUBLIC_ROUTE_REGISTRY } from "@/lib/public-routes";
 import nextConfig from "../next.config";
 
@@ -44,8 +50,25 @@ describe("navigation structure (#1842, #2952)", () => {
     ]);
   });
 
-  it("lists games only under Arcade, matching the hub registry", () => {
-    const hrefs = getNavGroup("arcade")
+  it("curates PRIMARY_NAV to 24 links or fewer and excludes platform sub-tools, clinical-chaos, wedding, and unlaunched merch", () => {
+    expect(getPrimaryNavLinkCount()).toBeLessThanOrEqual(24);
+    const curatedHrefs = new Set(getAllNavHrefs());
+    const clinicalHrefs = getNavGroup("clinical").sections.flatMap((s) =>
+      s.items.map((i) => i.href)
+    );
+    expect(clinicalHrefs).toContain("/platform");
+    expect(clinicalHrefs.some((href) => href.startsWith("/platform/"))).toBe(
+      false
+    );
+    expect(clinicalHrefs).not.toContain("/arcade/clinical-chaos");
+    expect(curatedHrefs.has("/wedding")).toBe(false);
+    if (MERCH_STORE_STATUS !== "live") {
+      expect(curatedHrefs.has("/merch")).toBe(false);
+    }
+  });
+
+  it("lists games only under Arcade in the full route taxonomy, matching the hub registry", () => {
+    const hrefs = getTaxonomyNavGroup("arcade")
       .sections.flatMap((s) => s.items)
       .map((i) => i.href);
     expect(hrefs[0]).toBe("/arcade");
@@ -56,8 +79,8 @@ describe("navigation structure (#1842, #2952)", () => {
     expect(hrefs).not.toContain("/clinical/pipeline-simulator");
   });
 
-  it("lists the clinical journey's pages in journey order, then the platform tools", () => {
-    const [journey, tools, evidence] = getNavGroup("clinical").sections;
+  it("lists the clinical journey's pages in journey order in curated nav and keeps platform tools in the full taxonomy", () => {
+    const [journey, evidence] = getNavGroup("clinical").sections;
     const pages = CLINICAL_JOURNEY.filter(
       (step) => !step.href.startsWith("/case-studies/")
     );
@@ -67,25 +90,29 @@ describe("navigation structure (#1842, #2952)", () => {
     );
     expect(journey.items.map((i) => i.step)).toEqual([1, 2, 3, 4, 5]);
     expect(journey.items[0]?.href).toBe("/study-studio");
-    expect(tools.label).toBe("Platform tools");
-    expect(tools.items.every((i) => i.href.startsWith("/platform/"))).toBe(
-      true
-    );
     expect(evidence.label).toBe("Evidence");
     expect(evidence.items.map((i) => i.href)).toEqual([
       "/clinical/standards",
       "/clinical/ai-governance",
     ]);
+
+    const tools = getTaxonomyNavGroup("clinical").sections.find(
+      (s) => s.id === "platform-tools"
+    );
+    expect(tools?.label).toBe("Platform tools");
+    expect(tools?.items.every((i) => i.href.startsWith("/platform/"))).toBe(
+      true
+    );
   });
 
-  it("lists Clinical Trial Chaos under Clinical only (#3153)", () => {
-    const practice = getNavGroup("clinical").sections.find(
+  it("keeps Clinical Trial Chaos under Clinical in the full route taxonomy (#3153)", () => {
+    const practice = getTaxonomyNavGroup("clinical").sections.find(
       (s) => s.id === "practice"
     );
     expect(practice?.items.map((i) => i.href)).toEqual([
       "/arcade/clinical-chaos",
     ]);
-    const everywhere = getAllNavItems().map((i) => i.href);
+    const everywhere = getAllTaxonomyItems().map((i) => i.href);
     expect(
       everywhere.filter((href) => href === "/arcade/clinical-chaos")
     ).toHaveLength(1);
@@ -95,6 +122,11 @@ describe("navigation structure (#1842, #2952)", () => {
   it("puts the studios and non-clinical simulators under Labs", () => {
     expect(
       getNavGroup("labs").sections.flatMap((s) => s.items.map((i) => i.href))
+    ).toEqual(["/proof", "/neuro", "/simulator", "/patrol"]);
+    expect(
+      getTaxonomyNavGroup("labs").sections.flatMap((s) =>
+        s.items.map((i) => i.href)
+      )
     ).toEqual([
       "/proof",
       "/neuro",
@@ -104,12 +136,12 @@ describe("navigation structure (#1842, #2952)", () => {
     ]);
   });
 
-  it("lists each registry Labs game once, under Labs only (#3150)", () => {
+  it("lists each registry Labs game once, under Labs only in the full route taxonomy (#3150)", () => {
     const labsGames = ARCADE_REGISTRY.filter(
       (game) => game.listing === "labs"
     ).map((game) => game.route);
     expect(labsGames).toEqual(["/arcade/meme-vault"]);
-    const everywhere = getAllNavItems().map((i) => i.href);
+    const everywhere = getAllTaxonomyItems().map((i) => i.href);
     for (const route of labsGames) {
       expect(everywhere.filter((href) => href === route)).toHaveLength(1);
       expect(getNavGroupForHref(route)?.id).toBe("labs");
@@ -127,11 +159,16 @@ describe("navigation structure (#1842, #2952)", () => {
     }
   });
 
-  it("groups Blog, Case studies and the featured write-ups under Writing", () => {
-    const hrefs = getNavGroup("writing").sections.flatMap((s) =>
+  it("groups Blog and Case Studies under Writing, with featured write-ups in the full taxonomy", () => {
+    const curatedHrefs = getNavGroup("writing").sections.flatMap((s) =>
       s.items.map((i) => i.href)
     );
-    expect(hrefs).toEqual([
+    expect(curatedHrefs).toEqual(["/blog", "/case-studies"]);
+
+    const taxonomyHrefs = getTaxonomyNavGroup("writing").sections.flatMap((s) =>
+      s.items.map((i) => i.href)
+    );
+    expect(taxonomyHrefs).toEqual([
       "/blog",
       "/case-studies",
       "/work/laser-loon",
@@ -140,18 +177,26 @@ describe("navigation structure (#1842, #2952)", () => {
     expect(getNavGroup("writing").noBreadcrumb).toBe(true);
   });
 
-  it("puts the site pages under About, with GitHub opening off-site", () => {
-    const items = getNavGroup("about").sections[0].items;
-    const byId = Object.fromEntries(items.map((i) => [i.id, i]));
-    expect(byId.stack.href).toBe("/stack");
-    expect(byId.credits.href).toBe("/acknowledgments");
+  it("puts the curated site pages under About and retains archive/store entries in the full taxonomy", () => {
+    const curatedItems = getNavGroup("about").sections[0].items;
+    const curatedById = Object.fromEntries(curatedItems.map((i) => [i.id, i]));
+    expect(curatedById.stack.href).toBe("/stack");
+    expect(curatedById.credits.href).toBe("/acknowledgments");
+    expect(curatedById.schedule.href).toBe("/schedule");
+    expect(curatedById.wedding).toBeUndefined();
+    if (MERCH_STORE_STATUS !== "live") {
+      expect(curatedById.merch).toBeUndefined();
+    }
+
+    const taxonomyItems = getTaxonomyNavGroup("about").sections[0].items;
+    const byId = Object.fromEntries(taxonomyItems.map((i) => [i.id, i]));
     expect(byId.wedding.href).toBe("/wedding");
     expect(byId.merch.href).toBe("/merch");
     expect(byId.github.external).toBe(true);
     expect(byId.github.href.startsWith("https://")).toBe(true);
   });
 
-  it("keeps every item reachable in two clicks: bar, then menu", () => {
+  it("keeps primary hubs reachable in two clicks: bar, then menu", () => {
     for (const group of PRIMARY_NAV) {
       if (isNavMenu(group)) {
         expect(getAllNavItems().length).toBeGreaterThan(0);
@@ -159,28 +204,37 @@ describe("navigation structure (#1842, #2952)", () => {
     }
     const reachable = new Set(getAllNavHrefs());
     for (const href of [
-      "/case-studies/designing-for-my-brother",
+      "/clinical",
+      "/study-studio",
+      "/crf",
+      "/clinical/pipeline-simulator",
+      "/study-data",
+      "/platform",
+      "/labs",
+      "/arcade",
+      "/blog",
+      "/case-studies",
+      "/schedule",
       "/stack",
       "/acknowledgments",
-      "/merch",
-      "/clinical/pipeline-simulator",
-      "/platform",
+      "/contact",
     ]) {
       expect(reachable.has(href), href).toBe(true);
     }
   });
 
-  it("gives unique ids and hrefs to menu items", () => {
-    const items = getAllNavItems();
-    expect(new Set(items.map((i) => i.id)).size).toBe(items.length);
-    expect(new Set(items.map((i) => i.href)).size).toBe(items.length);
+  it("gives unique ids and hrefs to menu items in both curated nav and full taxonomy", () => {
+    for (const items of [getAllNavItems(), getAllTaxonomyItems()]) {
+      expect(new Set(items.map((i) => i.id)).size).toBe(items.length);
+      expect(new Set(items.map((i) => i.href)).size).toBe(items.length);
+    }
   });
 
   it("hides items by reading mode and swaps phone variants", () => {
     const sims = getNavGroup("labs").sections[0].items;
     expect(
       filterNavItems(sims, "behind-the-scenes").map((i) => i.href)
-    ).toEqual(["/proof", "/neuro", "/patrol", "/arcade/meme-vault"]);
+    ).toEqual(["/proof", "/neuro", "/patrol"]);
     expect(filterNavItems(sims, "professional")).toHaveLength(sims.length);
     const patrol = sims.find((i) => i.id === "patrol-shift")!;
     expect(getNavHref(patrol, "mobile")).toBe("/m/patrol");
@@ -194,6 +248,7 @@ describe("navigation structure (#1842, #2952)", () => {
     expect(current("/arcade/meme-vault")).toEqual(["labs"]);
     expect(current("/arcade/clinical-chaos")).toEqual(["clinical"]);
     expect(current("/merch")).toEqual(["about"]);
+    expect(current("/wedding")).toEqual(["about"]);
     expect(current("/clinical/pipeline-simulator")).toEqual(["clinical"]);
     expect(current("/clinical/ai-governance")).toEqual(["clinical"]);
     expect(current("/platform/portfolio")).toEqual(["clinical"]);
@@ -211,8 +266,11 @@ describe("navigation structure (#1842, #2952)", () => {
     expect(current("/")).toEqual([]);
   });
 
-  it("covers every first-class public route", () => {
-    const reachable = new Set(getAllNavHrefs());
+  it("covers every first-class public route in SITE_NAV_TAXONOMY", () => {
+    expect(SITE_NAV_TAXONOMY.map((g) => g.id)).toEqual(
+      PRIMARY_NAV.map((g) => g.id)
+    );
+    const reachable = new Set(getAllTaxonomyHrefs());
     const missing = PUBLIC_ROUTE_REGISTRY.map((r) => r.path).filter(
       (p) =>
         !reachable.has(p) &&
@@ -233,7 +291,7 @@ describe("navigation structure (#1842, #2952)", () => {
     const registered = new Set<string>(
       PUBLIC_ROUTE_REGISTRY.map((r) => r.path)
     );
-    for (const item of getAllNavItems()) {
+    for (const item of getAllTaxonomyItems()) {
       if (item.mobileHref) {
         expect(registered.has(item.mobileHref), item.mobileHref).toBe(true);
       }
@@ -245,7 +303,7 @@ describe("navigation structure (#1842, #2952)", () => {
       path.join(process.cwd(), "lib/command-palette/static-navs.ts"),
       "utf8"
     );
-    const internal = getAllNavItems().filter((i) => !i.external);
+    const internal = getAllTaxonomyItems().filter((i) => !i.external);
     const missing = internal
       .map((i) => i.href)
       // Anchors on the home page are reached by the palette's "About" entry.

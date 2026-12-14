@@ -8,11 +8,12 @@ import { usePretextLayout } from "@/hooks/usePretextLayout";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { AnimatedGridPattern } from "@/components/AnimatedGridPattern";
 import { designManifest } from "@/lib/design-manifest";
-import { BioSpotlight } from "@/components/BioSpotlight";
+import { CLINICAL_JOURNEY } from "@/lib/clinical-journey";
 import {
-  IconDeviceGamepad2,
   IconArrowRight,
-  IconBrandGithub,
+  IconCalendar,
+  IconFolderCode,
+  IconStethoscope,
 } from "@tabler/icons-react";
 
 interface HeroHeadlineProps {
@@ -196,6 +197,87 @@ export const HeroText: React.FC<HeroTextProps> = ({ text }) => {
   );
 };
 
+const HeroClinicalShowcase: React.FC = () => {
+  const firstStep = CLINICAL_JOURNEY[0]!;
+
+  return (
+    <aside
+      data-testid="hero-clinical-showcase"
+      aria-labelledby="hero-clinical-showcase-title"
+      className="@container w-full min-w-0 rounded-2xl bg-[#13151a] border border-white/10 p-4 sm:p-5 shadow-2xl"
+    >
+      <div className="flex items-center justify-between gap-2 mb-3">
+        <span className="inline-flex min-w-0 items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/25 text-[10px] font-mono font-semibold uppercase tracking-wider text-amber-300">
+          <IconStethoscope
+            className="w-3.5 h-3.5 text-amber-400 shrink-0"
+            aria-hidden="true"
+          />
+          <span className="truncate">Clinical Showcase</span>
+        </span>
+        <span className="shrink-0 font-mono text-[10px] uppercase tracking-wider text-emerald-400">
+          5 Live Steps
+        </span>
+      </div>
+
+      <h2
+        id="hero-clinical-showcase-title"
+        className="text-base sm:text-lg font-bold tracking-[-0.02em] text-white mb-1"
+      >
+        One clinical study, protocol to portfolio.
+      </h2>
+      <p className="text-xs text-zinc-400 leading-relaxed mb-3">
+        Explore synthetic USDM protocol design, CDASH forms, drift simulation,
+        SDTM/ADaM lineage, and governed portfolio metrics.
+      </p>
+
+      <ol className="flex flex-col gap-1.5 mb-4">
+        {CLINICAL_JOURNEY.map((step, index) => (
+          <li key={step.id} className="min-w-0">
+            <IntentLink
+              href={step.href}
+              className="group min-h-11 w-full min-w-0 flex items-center justify-between gap-2.5 rounded-xl border border-white/[0.08] bg-[#0d0e11] px-3 py-2 text-left transition-colors hover:border-amber-500/40 hover:bg-zinc-900/80 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#13151a]"
+            >
+              <span className="flex min-w-0 items-center gap-2.5">
+                <span className="shrink-0 font-mono text-[11px] font-bold tabular-nums text-amber-400">
+                  {String(index + 1).padStart(2, "0")}
+                </span>
+                <span className="min-w-0 flex flex-col">
+                  <span className="truncate text-xs font-semibold text-zinc-100 group-hover:text-white">
+                    {step.title}
+                  </span>
+                  <span className="truncate text-[11px] font-mono text-zinc-400">
+                    {step.stage}
+                  </span>
+                </span>
+              </span>
+              <IconArrowRight
+                className="w-3.5 h-3.5 shrink-0 text-zinc-500 group-hover:text-amber-400 transition-colors"
+                aria-hidden="true"
+              />
+            </IntentLink>
+          </li>
+        ))}
+      </ol>
+
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-3 border-t border-white/[0.08]">
+        <IntentLink
+          href={firstStep.href}
+          className="min-h-11 flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 px-3.5 py-2 text-xs font-mono font-bold text-amber-300 transition-colors active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#13151a]"
+        >
+          <span>Launch Study Studio</span>
+          <IconArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+        </IntentLink>
+        <IntentLink
+          href="/clinical"
+          className="min-h-11 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 px-3.5 py-2 text-xs font-mono font-semibold text-zinc-200 hover:text-white transition-colors active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#13151a]"
+        >
+          <span>Full Overview</span>
+        </IntentLink>
+      </div>
+    </aside>
+  );
+};
+
 interface HeroProps {
   className?: string;
 }
@@ -210,7 +292,7 @@ export const Hero: React.FC<HeroProps> = ({ className }) => {
     <section
       id="hero"
       className={cn(
-        "section-isolate relative min-h-[90dvh] lg:min-h-[90dvh] w-full flex flex-col justify-center items-center overflow-hidden bg-[#0d0e11] px-4 sm:px-6 md:px-8 lg:px-12 pt-32 pb-16 sm:pt-36 lg:pt-44 lg:pb-24",
+        "section-isolate relative min-h-0 lg:min-h-[min(44rem,calc(100dvh-2rem))] w-full flex flex-col justify-center items-center overflow-hidden bg-[#0d0e11] px-4 sm:px-6 md:px-8 lg:px-12 pt-24 pb-12 sm:pt-28 sm:pb-14 lg:pt-28 lg:pb-16",
         className
       )}
     >
@@ -226,17 +308,17 @@ export const Hero: React.FC<HeroProps> = ({ className }) => {
       </div>
 
       {/* 2. Architectural Blueprint Corner Cues (desktop) */}
-      <div className="hidden lg:flex absolute top-28 left-12 items-center gap-2 text-[10px] font-mono text-zinc-600 select-none">
+      <div className="hidden lg:flex absolute top-20 left-12 items-center gap-2 text-[10px] font-mono text-zinc-600 select-none">
         <span className="text-amber-500/60">[+]</span>
         <span>CLINICAL DATA / SOFTWARE / SIDE QUESTS</span>
       </div>
-      <div className="hidden lg:flex absolute top-28 right-12 items-center gap-2 text-[10px] font-mono text-zinc-600 select-none">
+      <div className="hidden lg:flex absolute top-20 right-12 items-center gap-2 text-[10px] font-mono text-zinc-600 select-none">
         <span>LOC: Minneapolis</span>
         <span className="text-amber-500/60">[+]</span>
       </div>
 
       {/* 3. Hero Split Grid Container */}
-      <div className="relative z-10 w-full max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 md:gap-10 lg:gap-12 items-center">
+      <div className="relative z-10 w-full max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
         {/* Left Column: Editorial Statement & Actions */}
         <div className="lg:col-span-7 min-w-0 flex flex-col items-start text-left">
           {/* Micro Brand Identifier. Every entrance below keeps the same
@@ -250,7 +332,7 @@ export const Hero: React.FC<HeroProps> = ({ className }) => {
                 ? { duration: 0 }
                 : { duration: 0.5, ease: "easeOut" }
             }
-            className="inline-flex items-center gap-2 px-3 py-1 mb-5 sm:mb-6 text-[10px] sm:text-xs font-mono font-semibold tracking-[0.15em] uppercase text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-full"
+            className="inline-flex items-center gap-2 px-3 py-1 mb-4 sm:mb-5 text-[10px] sm:text-xs font-mono font-semibold tracking-[0.15em] uppercase text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-full"
           >
             <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
             <span>FREDERICK DE RUITER / SOFTWARE &amp; SYSTEMS</span>
@@ -275,40 +357,44 @@ export const Hero: React.FC<HeroProps> = ({ className }) => {
                     ...designManifest.motion.springs.smooth,
                   }
             }
-            className="w-full flex flex-col sm:flex-row items-center justify-start gap-3 sm:gap-4 mt-2"
+            className="w-full flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-start gap-3 mt-1"
           >
-            {/* Primary Action */}
-            <a
-              href="#case-studies"
-              className="w-full sm:w-auto min-h-[48px] inline-flex items-center justify-center gap-2 px-7 py-3.5 text-xs sm:text-sm font-mono font-bold text-black bg-amber-400 hover:bg-amber-300 rounded-xl transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] shadow-lg shadow-amber-500/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d0e11]"
+            {/* Primary Action: Clinical Showcase */}
+            <IntentLink
+              href="/clinical"
+              className="w-full sm:w-auto min-h-[48px] inline-flex items-center justify-center gap-2 px-6 py-3 text-xs sm:text-sm font-mono font-bold text-black bg-amber-400 hover:bg-amber-300 rounded-xl transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] shadow-lg shadow-amber-500/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d0e11]"
             >
-              <span>Explore my work</span>
-              <IconArrowRight className="w-4 h-4" />
-            </a>
+              <span>Explore Clinical Showcase</span>
+              <IconArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+            </IntentLink>
 
-            {/* Secondary Actions */}
-            <div className="grid grid-cols-2 gap-2.5 w-full sm:w-auto sm:flex sm:flex-row sm:gap-3">
+            {/* Secondary Actions: Consulting Office Hours & Case Studies */}
+            <div className="grid grid-cols-1 xs:grid-cols-2 gap-2.5 w-full sm:w-auto sm:flex sm:flex-row sm:gap-3">
               <IntentLink
-                href="/arcade"
+                href="/schedule"
                 className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-3 text-xs font-mono font-semibold text-zinc-200 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl transition-all duration-200 active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d0e11]"
               >
-                <IconDeviceGamepad2 className="w-4 h-4 text-amber-400 shrink-0" />
-                <span className="truncate">Arcade &amp; Labs</span>
+                <IconCalendar
+                  className="w-4 h-4 text-amber-400 shrink-0"
+                  aria-hidden="true"
+                />
+                <span className="truncate">Book Office Hours</span>
               </IntentLink>
               <a
-                href="https://github.com/fderuiter"
-                target="_blank"
-                rel="noopener noreferrer"
+                href="#case-studies"
                 className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-3 text-xs font-mono font-semibold text-zinc-300 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl transition-all duration-200 active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d0e11]"
               >
-                <IconBrandGithub className="w-4 h-4 shrink-0" />
-                <span className="truncate">GitHub</span>
+                <IconFolderCode
+                  className="w-4 h-4 text-zinc-400 shrink-0"
+                  aria-hidden="true"
+                />
+                <span className="truncate">Selected Case Studies</span>
               </a>
             </div>
           </motion.div>
 
           {/* Micro Invariant Telemetry Badges */}
-          <div className="mt-8 pt-6 border-t border-white/5 w-full flex flex-wrap items-center justify-start gap-4 sm:gap-6 text-[10px] font-mono text-zinc-400 select-none">
+          <div className="mt-6 pt-5 border-t border-white/5 w-full flex flex-wrap items-center justify-start gap-4 sm:gap-6 text-[10px] font-mono text-zinc-400 select-none">
             <span className="flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
               <span>CLINICAL OPERATIONS EXPERIENCE</span>
@@ -327,7 +413,7 @@ export const Hero: React.FC<HeroProps> = ({ className }) => {
           </div>
         </div>
 
-        {/* Right Column: Duck's Co-Pilot Spotlight */}
+        {/* Right Column: Compact Clinical Journey Showcase */}
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
@@ -342,7 +428,7 @@ export const Hero: React.FC<HeroProps> = ({ className }) => {
           }
           className="lg:col-span-5 min-w-0 w-full"
         >
-          <BioSpotlight />
+          <HeroClinicalShowcase />
         </motion.div>
       </div>
     </section>

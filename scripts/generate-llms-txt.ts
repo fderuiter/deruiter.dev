@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 import { ROUTE_METADATA_CONFIGS } from "../lib/seo-metadata";
 import { FALLBACK_CASE_STUDIES } from "../lib/case-studies-data";
-import { isNavGroupActive, PRIMARY_NAV } from "../lib/navigation";
+import { isNavGroupActive, SITE_NAV_TAXONOMY } from "../lib/navigation";
 
 /**
  * Static generator for the machine-readable manifests `/llms.txt` and
@@ -128,7 +128,7 @@ interface Section {
  * utility section.
  */
 const SECTIONS: Section[] = [
-  ...PRIMARY_NAV.map((group) => ({
+  ...SITE_NAV_TAXONOMY.map((group) => ({
     heading: group.label,
     match: (p: string) => !p.startsWith("/m/") && isNavGroupActive(group, p),
   })),

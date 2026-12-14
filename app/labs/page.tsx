@@ -4,8 +4,8 @@ import { PageLayout } from "@/components/PageLayout";
 import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
 import {
   getBreadcrumbTrailSchema,
-  getNavGroup,
   getNavGroupItems,
+  getTaxonomyNavGroup,
 } from "@/lib/navigation";
 import { getBreadcrumbSchema } from "@/lib/seo";
 import { buildRouteMetadata, ROUTE_METADATA_CONFIGS } from "@/lib/seo-metadata";
@@ -19,7 +19,7 @@ export const metadata: Metadata = buildRouteMetadata(
  * clinical journey, listed from the same navigation data as the Labs menu.
  */
 export default function LabsPage() {
-  const labs = getNavGroupItems(getNavGroup("labs"));
+  const labs = getNavGroupItems(getTaxonomyNavGroup("labs"));
 
   return (
     <PageLayout className="bg-[#0d0e11] text-[#f4f4f6]">

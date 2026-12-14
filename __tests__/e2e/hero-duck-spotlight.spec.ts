@@ -20,18 +20,26 @@ async function assertNoHorizontalOverflow(
   expect(overflow).toBe(false);
 }
 
-test.describe("Hero Duck spotlight", () => {
+test.describe("About Duck spotlight", () => {
   for (const viewport of VIEWPORTS) {
     test(`keeps all controls usable at ${viewport.name}`, async ({ page }) => {
       await page.setViewportSize(viewport);
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto("/");
 
-      const spotlight = page.locator('[data-testid="bio-spotlight"]');
+      await expect(
+        page.locator('#hero [data-testid="bio-spotlight"]')
+      ).toHaveCount(0);
+      await expect(
+        page.locator('#hero [data-testid="hero-clinical-showcase"]')
+      ).toBeVisible();
+
+      const spotlight = page.locator('#about [data-testid="bio-spotlight"]');
+      await spotlight.scrollIntoViewIfNeeded();
       await expect(async () => {
         await expect(spotlight).toBeVisible();
         await expect(
-          page.getByRole("heading", {
+          spotlight.getByRole("heading", {
             name: /Meet Duck: From 8-Week Fluff to 80-lb Marshmallow/i,
           })
         ).toBeVisible();
@@ -145,8 +153,9 @@ test.describe("Hero Duck spotlight", () => {
         await expect(page.getByText("Stage 4 of 6")).toBeVisible();
       }).toPass({ timeout: 15000 });
 
-      // Verify no horizontal overflow in the hero section
-      await assertNoHorizontalOverflow(page);
+      // Verify no horizontal overflow in hero or about sections
+      await assertNoHorizontalOverflow(page, "#hero *");
+      await assertNoHorizontalOverflow(page, "#about *");
     });
   }
 
@@ -155,21 +164,23 @@ test.describe("Hero Duck spotlight", () => {
   }) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await page.goto("/");
+    const spotlight = page.locator('#about [data-testid="bio-spotlight"]');
+    await spotlight.scrollIntoViewIfNeeded();
     await expect(
-      page.getByRole("heading", {
+      spotlight.getByRole("heading", {
         name: /Meet Duck: From 8-Week Fluff to 80-lb Marshmallow/i,
       })
     ).toBeVisible();
 
     await page.addStyleTag({
-      content: "#hero { font-size: 200%; }",
+      content: "#about { font-size: 200%; }",
     });
 
-    const milestoneGroup = page.getByRole("group", {
+    const milestoneGroup = spotlight.getByRole("group", {
       name: "Photo growth milestones",
     });
     await expect(milestoneGroup).toBeVisible();
 
-    await assertNoHorizontalOverflow(page);
+    await assertNoHorizontalOverflow(page, "#about *");
   });
 });

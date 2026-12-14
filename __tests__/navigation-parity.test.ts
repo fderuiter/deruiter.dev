@@ -2,6 +2,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   PRIMARY_NAV,
+  SITE_NAV_TAXONOMY,
+  getAllTaxonomyHrefs,
   getBreadcrumbTrail,
   getBreadcrumbTrailSchema,
   getNavGroup,
@@ -48,7 +50,7 @@ describe("navigation groups for pages (#1848)", () => {
   });
 
   it("gives every navigation href a group", () => {
-    for (const href of getAllNavHrefs()) {
+    for (const href of [...getAllNavHrefs(), ...getAllTaxonomyHrefs()]) {
       if (href.startsWith("http")) continue;
       expect(getNavGroupForHref(href), href).toBeDefined();
     }
@@ -76,6 +78,19 @@ describe("breadcrumb trails (#1848, #2952)", () => {
       { label: "Clinical", href: "/clinical" },
       { label: "Clinical Data Platform", href: "/platform" },
       { label: "Operations Dashboards" },
+    ]);
+    expect(getBreadcrumbTrail("/wedding")).toEqual([
+      { label: "About", href: "/#about" },
+      { label: "Our Wedding" },
+    ]);
+    expect(getBreadcrumbTrail("/merch")).toEqual([
+      { label: "About", href: "/#about" },
+      { label: "Laser Loon Merch (soon)" },
+    ]);
+    expect(getBreadcrumbTrail("/arcade/clinical-chaos")).toEqual([
+      { label: "Clinical", href: "/clinical" },
+      { label: "Arcade Hub", href: "/arcade" },
+      { label: "Clinical Trial Chaos" },
     ]);
     expect(getBreadcrumbTrail("/blog/some-post", "Some Post")).toEqual([
       { label: "Blog", href: "/blog" },
@@ -159,8 +174,8 @@ describe("llms.txt sections (#1848)", () => {
     expect(sectionOf("/m/crf")).toBe("Mobile and utility routes");
   });
 
-  it("places each navigation page under its own group", () => {
-    for (const group of PRIMARY_NAV) {
+  it("places each taxonomy page under its own group", () => {
+    for (const group of SITE_NAV_TAXONOMY) {
       for (const section of group.sections) {
         for (const item of section.items) {
           if (item.external || item.href.includes("#")) continue;

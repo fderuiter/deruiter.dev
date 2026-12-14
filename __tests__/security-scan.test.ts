@@ -21,6 +21,7 @@ import {
   scanFile,
   scanHistorySnapshot,
   scanText,
+  type SecretDetector,
   type SecretDetectorId,
 } from "@/lib/security-scan";
 import { checkSecretLeaks } from "@/lib/dx/doctor";
@@ -430,5 +431,186 @@ describe("documentation and generated-file false-positive avoidance", () => {
       "lib/security-scan/internal/fixtures.ts"
     );
     expect(findings).toEqual([]);
+  });
+});
+
+describe("prefiltering equivalence and edge cases", () => {
+  it("caches frozen detector arrays per surface across calls", () => {
+    const contentGuardA = getDetectorsForSurface("contentGuard");
+    const contentGuardB = getDetectorsForSurface("contentGuard");
+    const historyAuditA = getDetectorsForSurface("historyAudit");
+    const historyAuditB = getDetectorsForSurface("historyAudit");
+
+    expect(contentGuardA).toBe(contentGuardB);
+    expect(historyAuditA).toBe(historyAuditB);
+    expect(Object.isFrozen(contentGuardA)).toBe(true);
+    expect(Object.isFrozen(historyAuditA)).toBe(true);
+  });
+
+  it("preserves one-verdict-per-line suppression in catalog precedence order", () => {
+    const credUrl = [
+      "postgresql",
+      "://admin:s3cretPass@db.prod.acme.internal:5432/app",
+    ].join("");
+    const ghToken = ["ghp_", "AbCdEfGhIjKlMnOpQrStUvWxYz123456"].join("");
+
+    const text = [
+      "const safe = true;",
+      `const mixed = "${credUrl}" + "${ghToken}";`,
+      `const onlyToken = "${ghToken}";`,
+    ].join("\n");
+
+    const findings = scanText(text, "src/config.ts");
+    expect(findings).toEqual([
+      {
+        detectorId: "database-url-credentialed",
+        category: detector("database-url-credentialed").description,
+        file: "src/config.ts",
+        line: 2,
+      },
+      {
+        detectorId: "github-token",
+        category: detector("github-token").description,
+        file: "src/config.ts",
+        line: 3,
+      },
+    ]);
+  });
+
+  it("preserves allowlisted-first-match precedence so stricter detectors suppress broader ones", () => {
+    const allowlistedUrl =
+      "postgresql://local_user:local_secret@localhost:5432/portfolio_dev";
+    const ghToken = ["ghp_", "AbCdEfGhIjKlMnOpQrStUvWxYz123456"].join("");
+
+    // Line 1 matches database-url-credentialed (allowlisted) before
+    // database-url-bare and github-token; break must suppress both on line 1.
+    // Line 2 has only the github-token and must still be reported.
+    const text = [
+      `DATABASE_URL="${allowlistedUrl}" # ${ghToken}`,
+      `GH_TOKEN="${ghToken}"`,
+    ].join("\n");
+
+    const findings = scanText(text, "src/config.ts");
+    expect(findings).toEqual([
+      {
+        detectorId: "github-token",
+        category: detector("github-token").description,
+        file: "src/config.ts",
+        line: 2,
+      },
+    ]);
+  });
+
+  it("reports every non-allowlisted match on multi-match lines in scanHistorySnapshot", () => {
+    const ghTokenA = ["ghp_", "111111111122222222223333333333444444"].join("");
+    const ghTokenB = ["ghp_", "aaaaaaaaaabbbbbbbbbbccccccccccdddddd"].join("");
+    const googleKey = ["AIza", "SyA1234567890abcdefGHIJKLMN12345678"].join("");
+    const line = `AKIAIOSFODNN7EXAMPLE ${ghTokenA} ${ghTokenB} ${googleKey}`;
+
+    const findings = scanHistorySnapshot(line, {
+      commit: "1".repeat(40),
+      file: "src/config.ts",
+    });
+
+    expect(findings.map((f) => ({ id: f.detectorId, line: f.line }))).toEqual([
+      { id: "github-token", line: 1 },
+      { id: "github-token", line: 1 },
+      { id: "google-api-key", line: 1 },
+    ]);
+  });
+
+  it("rejects cross-line whitespace false positives for generic-assigned-secret and upstash-rest-token", () => {
+    const genericLf = ["const api_key =", '  "abcdefghijklmnop1234";'].join(
+      "\n"
+    );
+    const genericCrlf = ["const password =", '  "abcdefghijklmnop1234";'].join(
+      "\r\n"
+    );
+    const upstashLf = [
+      "UPSTASH_REDIS_REST_TOKEN =",
+      '"abcdefghijklmnop1234"',
+    ].join("\n");
+    const upstashCrlf = [
+      "UPSTASH_REDIS_REST_TOKEN =",
+      '"abcdefghijklmnop1234"',
+    ].join("\r\n");
+
+    expect(scanText(genericLf, "src/config.ts")).toEqual([]);
+    expect(scanText(genericCrlf, "src/config.ts")).toEqual([]);
+    expect(scanText(upstashLf, "src/config.ts")).toEqual([]);
+    expect(scanText(upstashCrlf, "src/config.ts")).toEqual([]);
+    expect(
+      scanHistorySnapshot(upstashLf, {
+        commit: "2".repeat(40),
+        file: "src/config.ts",
+      })
+    ).toEqual([]);
+    expect(
+      scanHistorySnapshot(upstashCrlf, {
+        commit: "2".repeat(40),
+        file: "src/config.ts",
+      })
+    ).toEqual([]);
+  });
+
+  it("bypasses whole-file prefiltering for custom anchored detectors and resets stateful lastIndex", () => {
+    const startAnchored: SecretDetector = {
+      id: "custom-start-anchored",
+      description: "Custom start-anchored secret",
+      regex: /^CUSTOM_SECRET_[0-9]{8}/g,
+      gitPattern: "^CUSTOM_SECRET_[0-9]{8}",
+      appliesTo: ["contentGuard", "historyAudit"],
+    };
+    const endAnchored: SecretDetector = {
+      id: "custom-end-anchored",
+      description: "Custom end-anchored secret",
+      regex: /CUSTOM_END_[0-9]{8}$/g,
+      gitPattern: "CUSTOM_END_[0-9]{8}$",
+      appliesTo: ["contentGuard", "historyAudit"],
+    };
+    const multilineEndAnchored: SecretDetector = {
+      id: "custom-multiline-end-anchored",
+      description: "Custom multiline end-anchored secret",
+      regex: /CUSTOM_CRLF_[0-9]{8}$/gm,
+      gitPattern: "CUSTOM_CRLF_[0-9]{8}$",
+      appliesTo: ["contentGuard", "historyAudit"],
+    };
+
+    // Pre-advance lastIndex to verify stateful global regexes are safely reset.
+    startAnchored.regex.lastIndex = 999;
+    endAnchored.regex.lastIndex = 999;
+    multilineEndAnchored.regex.lastIndex = 999;
+
+    const text = [
+      "first clean line",
+      "CUSTOM_SECRET_12345678",
+      "prefix CUSTOM_END_87654321",
+      "prefix CUSTOM_CRLF_11223344",
+      "last clean line",
+    ].join("\r\n");
+
+    const customDetectors = [startAnchored, endAnchored, multilineEndAnchored];
+
+    const scanFindings = scanText(text, "src/custom.ts", customDetectors);
+    expect(
+      scanFindings.map((f) => ({ id: f.detectorId, line: f.line }))
+    ).toEqual([
+      { id: "custom-start-anchored", line: 2 },
+      { id: "custom-end-anchored", line: 3 },
+      { id: "custom-multiline-end-anchored", line: 4 },
+    ]);
+
+    const historyFindings = scanHistorySnapshot(
+      text,
+      { commit: "3".repeat(40), file: "src/custom.ts" },
+      customDetectors
+    );
+    expect(
+      historyFindings.map((f) => ({ id: f.detectorId, line: f.line }))
+    ).toEqual([
+      { id: "custom-start-anchored", line: 2 },
+      { id: "custom-end-anchored", line: 3 },
+      { id: "custom-multiline-end-anchored", line: 4 },
+    ]);
   });
 });

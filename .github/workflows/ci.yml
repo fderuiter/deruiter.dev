@@ -448,8 +448,18 @@ jobs:
             cp /etc/apt/sources.list.d/ubuntu.sources "$tmp_sources/"
             apt_opts+=(-o Dir::Etc::sourcelist=/dev/null -o "Dir::Etc::sourceparts=$tmp_sources")
           fi
-          sudo DEBIAN_FRONTEND=noninteractive apt-get update "${apt_opts[@]}"
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --fix-missing "${apt_opts[@]}" r-base-core
+          for attempt in 1 2 3; do
+            if sudo DEBIAN_FRONTEND=noninteractive apt-get update "${apt_opts[@]}" \
+              && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --fix-missing "${apt_opts[@]}" r-base-core; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Failed to install r-base-core after 3 attempts."
+              exit 1
+            fi
+            echo "apt-get install r-base-core failed (attempt ${attempt}/3); refreshing indexes and retrying..."
+            sleep 5
+          done
           Rscript --version
 
       - name: Randomization Code Parity (Python and R)

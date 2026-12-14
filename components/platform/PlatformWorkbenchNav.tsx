@@ -42,7 +42,7 @@ export function PlatformWorkbenchNav({
         {STEP_FIVE && (
           <IntentLink
             href={STEP_FIVE.href}
-            className="text-xs text-slate-300 underline decoration-zinc-600 underline-offset-4 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+            className="inline-flex min-h-6 items-center text-xs text-slate-300 underline decoration-zinc-600 underline-offset-4 hover:text-white pointer-coarse:min-h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
           >
             ← Step 5 of {CLINICAL_JOURNEY.length}: {STEP_FIVE.title}
           </IntentLink>

@@ -15,20 +15,20 @@ describe("PlatformWorkbenchNav", () => {
       const nav = screen.getByRole("navigation", {
         name: "Platform workbenches",
       });
-      expect(
-        within(nav)
-          .getByRole("link", { name: "Platform hub" })
-          .getAttribute("href")
-      ).toBe("/platform");
-      expect(
-        within(nav)
-          .getByRole("link", { name: /Step 5 of 5: Clinical Data Platform/ })
-          .getAttribute("href")
-      ).toBe("/platform");
+      const hubLink = within(nav).getByRole("link", { name: "Platform hub" });
+      expect(hubLink.getAttribute("href")).toBe("/platform");
+      expect(hubLink.className).toContain("pointer-coarse:min-h-11");
+
+      const stepFiveLink = within(nav).getByRole("link", {
+        name: /Step 5 of 5: Clinical Data Platform/,
+      });
+      expect(stepFiveLink.getAttribute("href")).toBe("/platform");
+      expect(stepFiveLink.className).toContain("pointer-coarse:min-h-11");
 
       for (const tool of PLATFORM_TOOL_ITEMS) {
         const link = within(nav).getByRole("link", { name: tool.title });
         expect(link.getAttribute("href")).toBe(tool.href);
+        expect(link.className).toContain("pointer-coarse:min-h-11");
         expect(link.getAttribute("aria-current")).toBe(
           tool.href === activeTool.href ? "page" : null
         );

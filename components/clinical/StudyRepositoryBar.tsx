@@ -32,7 +32,7 @@ const BTN_BASE =
 const BTN_AMBER =
   "inline-flex items-center justify-center rounded border border-[var(--studio-accent-amber-border,rgba(251,191,36,0.6))] bg-[var(--studio-accent-amber-bg,rgba(251,191,36,0.15))] px-3 text-xs font-medium text-[var(--studio-accent-amber-fg,#fde68a)] transition-colors hover:bg-[var(--studio-accent-amber-bg-strong,rgba(251,191,36,0.25))] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus-ring,#fbbf24)] disabled:cursor-not-allowed disabled:opacity-50";
 const SELECT_BASE =
-  "min-w-0 rounded border border-[var(--studio-border-default,rgba(255,255,255,0.12))] bg-[var(--studio-surface-input,#0d0e11)] px-2.5 text-xs font-mono text-[var(--studio-fg-primary,#f4f4f6)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus-ring,#fbbf24)]";
+  "min-w-0 rounded border border-[var(--studio-border-default,rgba(255,255,255,0.12))] bg-[var(--studio-surface-input,#0d0e11)] px-2.5 text-xs font-mono text-[var(--studio-fg-primary,#f4f4f6)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus-ring,#fbbf24)] disabled:cursor-not-allowed disabled:opacity-50";
 
 function formatBytesMiB(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
@@ -666,8 +666,9 @@ export function StudyRepositoryBar({
             <select
               id={selectId}
               value={effectiveStudyId}
+              disabled={!snapshot.isHydrated}
               onChange={(event) => void handleSwitchStudy(event.target.value)}
-              className={`${SELECT_BASE} ${minHeight} max-w-full sm:max-w-[18rem]`}
+              className={`${SELECT_BASE} ${minHeight} min-w-[11.5rem] max-w-full sm:max-w-[18rem]`}
             >
               {snapshot.studies.length === 0 ? (
                 <option value={effectiveStudyId}>{effectiveStudyId}</option>
@@ -693,7 +694,7 @@ export function StudyRepositoryBar({
 
         <span
           data-testid="study-repository-revision"
-          className="min-w-0 rounded border border-[var(--studio-accent-emerald-border,rgba(16,185,129,0.3))] bg-[var(--studio-accent-emerald-bg,rgba(16,185,129,0.1))] px-2 py-1 font-mono text-[11px] text-[var(--studio-accent-emerald-fg,#6ee7b7)]"
+          className="inline-flex min-w-[7.5rem] items-center whitespace-nowrap rounded border border-[var(--studio-accent-emerald-border,rgba(16,185,129,0.3))] bg-[var(--studio-accent-emerald-bg,rgba(16,185,129,0.1))] px-2 py-1 font-mono text-[11px] text-[var(--studio-accent-emerald-fg,#6ee7b7)]"
         >
           {activeSummary
             ? `${activeSummary.revisionId} · ${activeSummary.sha256.slice(0, 8)}`

@@ -112,3 +112,52 @@ test.describe("CRF Studio mobile redirect (#3204)", () => {
     await context.close();
   });
 });
+
+test.describe("CRF Studio initial-load CLS stability", () => {
+  for (const { label, viewport } of [
+    { label: "mobile", viewport: { width: 390, height: 844 } },
+    { label: "desktop", viewport: { width: 1280, height: 800 } },
+  ]) {
+    test(`keeps /crf CLS below 0.05 on ${label} initial load`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await page.addInitScript(() => {
+        const w = window as Window & { __crfCls?: number };
+        w.__crfCls = 0;
+        const observer = new PerformanceObserver((list) => {
+          for (const entry of list.getEntries()) {
+            const shift = entry as PerformanceEntry & {
+              hadRecentInput?: boolean;
+              value?: number;
+            };
+            if (!shift.hadRecentInput && typeof shift.value === "number") {
+              w.__crfCls = (w.__crfCls ?? 0) + shift.value;
+            }
+          }
+        });
+        observer.observe({ type: "layout-shift", buffered: true });
+      });
+
+      await page.goto("/crf", { waitUntil: "load" });
+
+      const bar = page.getByTestId("study-repository-bar");
+      await expect(bar).toBeVisible();
+      await expect(
+        bar.getByRole("button", { name: "Export USDM (.usdm.json)" })
+      ).toBeEnabled({ timeout: 15_000 });
+
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+          })
+      );
+
+      const cls = await page.evaluate(
+        () => (window as Window & { __crfCls?: number }).__crfCls ?? 0
+      );
+      expect(cls).toBeLessThan(0.05);
+    });
+  }
+});

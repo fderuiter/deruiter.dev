@@ -886,12 +886,13 @@ describe("Neon-down reaction writes fail explicitly with STORAGE_UNAVAILABLE", (
     const { CaseStudyService } = await load();
     m.redisConfigured.value = false;
     const err = neonDown();
+    m.prisma.caseStudy.findUnique.mockRejectedValueOnce(err);
     m.prisma.caseStudyReaction.createMany.mockRejectedValue(err);
     m.prisma.caseStudyReaction.groupBy.mockRejectedValue(err);
     m.prisma.caseStudyReaction.findMany.mockRejectedValue(err);
 
     const first = await CaseStudyService.submitReaction(
-      { caseStudySlug: "offline-slug", reactionType: "insightful" },
+      { caseStudySlug: KNOWN.slug, reactionType: "insightful" },
       "h1"
     );
     expect(first).toMatchObject({
@@ -903,7 +904,7 @@ describe("Neon-down reaction writes fail explicitly with STORAGE_UNAVAILABLE", (
       },
     });
 
-    const read = await CaseStudyService.getReactions("offline-slug", "h1");
+    const read = await CaseStudyService.getReactions(KNOWN.slug, "h1");
     expect(read.counts.insightful).toBe(0);
   });
 
@@ -911,10 +912,11 @@ describe("Neon-down reaction writes fail explicitly with STORAGE_UNAVAILABLE", (
     const { CaseStudyService } = await load("production-runtime");
     m.redisConfigured.value = false;
     const err = neonDown();
+    m.prisma.caseStudy.findUnique.mockResolvedValueOnce(null);
     m.prisma.caseStudyReaction.createMany.mockRejectedValueOnce(err);
 
     const result = await CaseStudyService.submitReaction(
-      { caseStudySlug: "s", reactionType: "thorough" },
+      { caseStudySlug: KNOWN.slug, reactionType: "thorough" },
       "h"
     );
 
@@ -931,6 +933,7 @@ describe("Neon-down reaction writes fail explicitly with STORAGE_UNAVAILABLE", (
   it("writes reactions straight to Postgres when Redis is not configured", async () => {
     const { CaseStudyService } = await load();
     m.redisConfigured.value = false;
+    m.prisma.caseStudy.findUnique.mockResolvedValueOnce(null);
     m.prisma.caseStudyReaction.createMany.mockResolvedValueOnce({ count: 1 });
     m.prisma.caseStudyReaction.groupBy.mockResolvedValueOnce([
       { reactionType: "thorough", _count: { id: 3 } },
@@ -941,7 +944,7 @@ describe("Neon-down reaction writes fail explicitly with STORAGE_UNAVAILABLE", (
     ]);
 
     const result = await CaseStudyService.submitReaction(
-      { caseStudySlug: "s", reactionType: "thorough" },
+      { caseStudySlug: KNOWN.slug, reactionType: "thorough" },
       "h"
     );
 
@@ -957,12 +960,13 @@ describe("Neon-down reaction writes fail explicitly with STORAGE_UNAVAILABLE", (
 describe("submitReaction with Redis up but degraded", () => {
   it("returns the stored members for a repeat reaction without incrementing", async () => {
     const { CaseStudyService } = await load();
+    m.redis.get.mockResolvedValueOnce(KNOWN);
     m.redis.sismember.mockResolvedValueOnce(1);
     m.redis.smembers.mockResolvedValueOnce(["insightful", "thorough"]);
     m.redis.get.mockResolvedValueOnce({ insightful: 1 });
 
     const result = await CaseStudyService.submitReaction(
-      { caseStudySlug: "s", reactionType: "insightful" },
+      { caseStudySlug: KNOWN.slug, reactionType: "insightful" },
       "h"
     );
 
@@ -975,13 +979,14 @@ describe("submitReaction with Redis up but degraded", () => {
 
   it("falls back to the submitted type when smembers fails on a repeat reaction", async () => {
     const { CaseStudyService } = await load();
+    m.redis.get.mockResolvedValueOnce(KNOWN);
     m.redis.sismember.mockResolvedValueOnce(1);
     m.redis.smembers.mockRejectedValueOnce(redisDown());
     m.redis.hgetall.mockRejectedValueOnce(redisDown());
     m.prisma.caseStudyReaction.groupBy.mockResolvedValueOnce([]);
 
     const result = await CaseStudyService.submitReaction(
-      { caseStudySlug: "s", reactionType: "insightful" },
+      { caseStudySlug: KNOWN.slug, reactionType: "insightful" },
       "h"
     );
 
@@ -993,6 +998,7 @@ describe("submitReaction with Redis up but degraded", () => {
 
   it("buffers a new reaction and merges the buffer into the counts", async () => {
     const { CaseStudyService } = await load();
+    m.redis.get.mockResolvedValueOnce(KNOWN);
     m.redis.sismember.mockResolvedValueOnce(0);
     m.redis.smembers.mockResolvedValueOnce(["thorough"]);
     m.redis.get.mockResolvedValueOnce({ insightful: 1 });
@@ -1003,7 +1009,7 @@ describe("submitReaction with Redis up but degraded", () => {
     });
 
     const result = await CaseStudyService.submitReaction(
-      { caseStudySlug: "s", reactionType: "insightful" },
+      { caseStudySlug: KNOWN.slug, reactionType: "insightful" },
       "h"
     );
 
@@ -1018,12 +1024,13 @@ describe("submitReaction with Redis up but degraded", () => {
 
   it("reports only the submitted type when smembers fails after buffering", async () => {
     const { CaseStudyService } = await load();
+    m.redis.get.mockResolvedValueOnce(KNOWN);
     m.redis.sismember.mockResolvedValueOnce(0);
     m.redis.smembers.mockRejectedValueOnce(redisDown());
     m.redis.get.mockResolvedValueOnce({ thorough: 2 });
 
     const result = await CaseStudyService.submitReaction(
-      { caseStudySlug: "s", reactionType: "thorough" },
+      { caseStudySlug: KNOWN.slug, reactionType: "thorough" },
       "h"
     );
 
@@ -1036,6 +1043,7 @@ describe("submitReaction with Redis up but degraded", () => {
 
   it("falls back to the direct Postgres write when the buffer pipeline fails", async () => {
     const { CaseStudyService } = await load("production-runtime");
+    m.redis.get.mockResolvedValueOnce(KNOWN);
     m.redis.sismember.mockResolvedValueOnce(0);
     m.pipe.exec.mockRejectedValueOnce(redisDown());
     m.prisma.caseStudyReaction.createMany.mockResolvedValueOnce({ count: 1 });
@@ -1047,7 +1055,7 @@ describe("submitReaction with Redis up but degraded", () => {
     ]);
 
     const result = await CaseStudyService.submitReaction(
-      { caseStudySlug: "s", reactionType: "actionable" },
+      { caseStudySlug: KNOWN.slug, reactionType: "actionable" },
       "h"
     );
 

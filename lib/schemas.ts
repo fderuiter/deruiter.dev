@@ -2,7 +2,8 @@ import { z } from "zod";
 import { validateConstructiveContent } from "@/lib/moderation";
 import { CONTENT_PILLARS } from "@/lib/blog/types";
 
-const BLOG_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+/** Canonical lowercase kebab-case slug pattern shared across content schemas. */
+export const BLOG_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /*
  * Editable BlogPost draft fields, shared by the create and partial-update
@@ -411,7 +412,12 @@ export const FeedbackSubmissionSchema = z
  * Schema for Reaction POST payload validation
  */
 export const ReactionSubmissionSchema = z.object({
-  caseStudySlug: z.string().min(1, "caseStudySlug must be a non-empty string"),
+  caseStudySlug: z
+    .string()
+    .trim()
+    .min(1, "caseStudySlug must be a non-empty string")
+    .max(120, "caseStudySlug cannot exceed 120 characters")
+    .regex(BLOG_SLUG_PATTERN, "caseStudySlug must be lowercase kebab-case"),
   reactionType: z.enum(ALLOWED_REACTIONS, {
     message:
       "Allowed reactionType values: 'insightful', 'mind_blowing', 'actionable', 'thorough'",

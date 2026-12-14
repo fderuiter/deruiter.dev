@@ -4,6 +4,8 @@ import { logger } from "@/lib/logger";
 import { getScopedRedisKey, isRedisConfigured, redis } from "@/lib/redis";
 import { withRedisTimeout } from "@/lib/redis-timeout";
 import { createFailure, createSuccess } from "@/lib/services/service-result";
+import { GetCaseStudyBySlugHandler } from "../get-case-study-by-slug/handler";
+import type { GetCaseStudyBySlugResult } from "../get-case-study-by-slug/spec";
 import {
   getBaseCaseStudyReactionCounts,
   getDefaultCaseStudyReactionCounts,
@@ -38,11 +40,15 @@ export interface SubmitCaseStudyReactionPrismaPort {
 
 export interface SubmitCaseStudyReactionDeps {
   reactions?: SubmitCaseStudyReactionPrismaPort;
+  getCaseStudy?: (slug: string) => Promise<GetCaseStudyBySlugResult>;
   getBaseCounts?: (slug: string) => Promise<Record<string, number>>;
 }
 
 export class SubmitCaseStudyReactionHandler implements SubmitCaseStudyReactionSpec {
   private readonly reactions: SubmitCaseStudyReactionPrismaPort;
+  private readonly getCaseStudy: (
+    slug: string
+  ) => Promise<GetCaseStudyBySlugResult>;
   private readonly getBaseCounts: (
     slug: string
   ) => Promise<Record<string, number>>;
@@ -51,6 +57,9 @@ export class SubmitCaseStudyReactionHandler implements SubmitCaseStudyReactionSp
     this.reactions =
       deps.reactions ??
       (prisma.caseStudyReaction as unknown as SubmitCaseStudyReactionPrismaPort);
+    const defaultGetCaseStudy = new GetCaseStudyBySlugHandler();
+    this.getCaseStudy =
+      deps.getCaseStudy ?? ((slug) => defaultGetCaseStudy.execute({ slug }));
     this.getBaseCounts = deps.getBaseCounts ?? getBaseCaseStudyReactionCounts;
   }
 
@@ -116,6 +125,34 @@ export class SubmitCaseStudyReactionHandler implements SubmitCaseStudyReactionSp
     }
 
     const { caseStudySlug, reactionType, connectionHash } = parsed.data;
+    let caseStudyResult: GetCaseStudyBySlugResult;
+    try {
+      caseStudyResult = await this.getCaseStudy(caseStudySlug);
+    } catch (err) {
+      return createFailure(
+        "STORAGE_UNAVAILABLE",
+        "Case study reaction storage is temporarily unavailable.",
+        { recoverable: true, details: err }
+      );
+    }
+    if (!caseStudyResult.success) {
+      return createFailure(
+        "INVALID_REACTION_INPUT",
+        caseStudyResult.error.message,
+        {
+          recoverable: false,
+          details: caseStudyResult.error,
+        }
+      );
+    }
+    if (!caseStudyResult.data || !caseStudyResult.data.published) {
+      return createFailure(
+        "CASE_STUDY_NOT_FOUND",
+        "Case study not found or not published",
+        { recoverable: false }
+      );
+    }
+
     const userKey = getScopedRedisKey(
       `cs:user_reactions:${caseStudySlug}:${connectionHash}`
     );

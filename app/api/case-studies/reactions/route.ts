@@ -18,6 +18,9 @@ import {
   serviceFailureResponse,
   zodIssueDetails,
 } from "@/lib/route-wrapper";
+import { checkSubmissionAttemptRateLimit } from "@/lib/moderation";
+import { getScopedRedisKey, isRedisConfigured, redis } from "@/lib/redis";
+import { withRedisTimeout } from "@/lib/redis-timeout";
 import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
@@ -88,6 +91,52 @@ export const POST = createApiHandler(
   async (req: NextRequest, { data }) => {
     try {
       const connectionHash = await getConnectionHashFromRequest(req);
+
+      if (isRedisConfigured()) {
+        try {
+          const rateKey = getScopedRedisKey(`cs:ratelimit:${connectionHash}`);
+          const attempts = await withRedisTimeout(
+            redis.incr(rateKey),
+            1500,
+            "Redis rate limit incr timeout"
+          );
+          if (attempts === 1) {
+            await withRedisTimeout(
+              redis.expire(rateKey, 60),
+              1500,
+              "Redis rate limit expire timeout"
+            );
+          }
+          if (attempts > 10) {
+            return NextResponse.json(
+              {
+                error: "Too many submission attempts. Please try again later.",
+              },
+              { status: 429 }
+            );
+          }
+        } catch {
+          const rateLimitCheck =
+            checkSubmissionAttemptRateLimit(connectionHash);
+          if (rateLimitCheck.isRateLimited) {
+            return NextResponse.json(
+              {
+                error: "Too many submission attempts. Please try again later.",
+              },
+              { status: 429 }
+            );
+          }
+        }
+      } else {
+        const rateLimitCheck = checkSubmissionAttemptRateLimit(connectionHash);
+        if (rateLimitCheck.isRateLimited) {
+          return NextResponse.json(
+            { error: "Too many submission attempts. Please try again later." },
+            { status: 429 }
+          );
+        }
+      }
+
       const result = await new SubmitCaseStudyReactionHandler().execute({
         caseStudySlug: data.caseStudySlug,
         reactionType: data.reactionType,
@@ -95,6 +144,16 @@ export const POST = createApiHandler(
       });
 
       if (!result.success) {
+        if (result.error.code === "CASE_STUDY_NOT_FOUND") {
+          return NextResponse.json(
+            {
+              error:
+                result.error.message || "Case study not found or not published",
+            },
+            { status: 404 }
+          );
+        }
+
         return serviceFailureResponse(result, {
           errorMessage:
             "Reaction storage is temporarily unavailable. Your reaction remains queued for retry.",
@@ -148,6 +207,10 @@ export const POST = createApiHandler(
         400: {
           description: "Invalid JSON or reaction payload",
           schema: openApiRef("ValidationError", ValidationErrorSchema),
+        },
+        404: {
+          description: "Case study not found or not published",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
         },
         429: {
           description: "Rate limited or duplicate reaction within window",

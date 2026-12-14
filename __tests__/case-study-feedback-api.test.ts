@@ -535,14 +535,13 @@ describe("Case Study Feedback & Reaction API Routes", () => {
     });
 
     it("should increment reaction count upon POST with 200", async () => {
-      const uniqueSlug = `rx-study-${Date.now()}`;
       const req = new NextRequest(
         "http://localhost/api/case-studies/reactions",
         {
           method: "POST",
           headers: { "x-forwarded-for": "10.0.1.1", "user-agent": "rx-agent" },
           body: JSON.stringify({
-            caseStudySlug: uniqueSlug,
+            caseStudySlug: "imednet-python-sdk",
             reactionType: "insightful",
           }),
         }

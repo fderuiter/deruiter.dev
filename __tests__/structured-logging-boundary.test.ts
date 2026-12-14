@@ -52,6 +52,7 @@ vi.mock("@/lib/db", () => ({
   prisma: {
     caseStudy: {
       findMany: vi.fn(),
+      findUnique: vi.fn().mockResolvedValue(null),
     },
   },
 }));

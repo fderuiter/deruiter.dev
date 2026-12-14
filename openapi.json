@@ -1053,6 +1053,16 @@
               }
             }
           },
+          "404": {
+            "description": "Case study not found or not published",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Rate limited or duplicate reaction within window",
             "content": {
@@ -3354,7 +3364,9 @@
         "properties": {
           "caseStudySlug": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
           },
           "reactionType": {
             "type": "string",

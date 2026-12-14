@@ -101,12 +101,42 @@ function splitQualifiedName(qName: string): {
   };
 }
 
-function isNameStartChar(ch: string): boolean {
-  return /[A-Za-z_:]/.test(ch) || ch.charCodeAt(0) >= 0xc0;
+function isNameStartCharCode(code: number): boolean {
+  return (
+    (code >= 0x41 && code <= 0x5a) ||
+    (code >= 0x61 && code <= 0x7a) ||
+    code === 0x5f ||
+    code === 0x3a ||
+    code >= 0xc0
+  );
 }
 
-function isNameChar(ch: string): boolean {
-  return /[A-Za-z0-9_:.-]/.test(ch) || ch.charCodeAt(0) >= 0xb7;
+function isNameCharCode(code: number): boolean {
+  return (
+    (code >= 0x41 && code <= 0x5a) ||
+    (code >= 0x61 && code <= 0x7a) ||
+    (code >= 0x30 && code <= 0x39) ||
+    code === 0x5f ||
+    code === 0x3a ||
+    code === 0x2e ||
+    code === 0x2d ||
+    code >= 0xb7
+  );
+}
+
+function isWhitespaceAt(src: string, index: number): boolean {
+  const code = src.charCodeAt(index);
+  if (
+    code === 0x20 ||
+    code === 0x0a ||
+    code === 0x09 ||
+    code === 0x0d ||
+    code === 0x0c ||
+    code === 0x0b
+  ) {
+    return true;
+  }
+  return code >= 0x80 && /\s/.test(src[index]);
 }
 
 /**
@@ -131,21 +161,51 @@ export function parseXmlDocument(xmlInput: string): XmlDocumentNode {
   let rootElement: XmlElementNode | null = null;
 
   const skipWhitespace = () => {
-    while (pos < len && /\s/.test(src[pos])) pos++;
+    while (pos < len) {
+      const code = src.charCodeAt(pos);
+      if (
+        code === 0x20 ||
+        code === 0x0a ||
+        code === 0x09 ||
+        code === 0x0d ||
+        code === 0x0c ||
+        code === 0x0b
+      ) {
+        pos++;
+      } else if (code >= 0x80 && /\s/.test(src[pos])) {
+        pos++;
+      } else {
+        break;
+      }
+    }
   };
 
   const readName = (): string => {
-    if (pos >= len || !isNameStartChar(src[pos])) {
+    if (pos >= len || !isNameStartCharCode(src.charCodeAt(pos))) {
       throw new XmlParseError(`Expected XML name at offset ${pos}`);
     }
     const start = pos;
+    let colonCount = 0;
+    let lastColonOffset = -1;
+    if (src.charCodeAt(pos) === 0x3a) {
+      colonCount = 1;
+      lastColonOffset = pos;
+    }
     pos++;
-    while (pos < len && isNameChar(src[pos])) pos++;
+    while (pos < len) {
+      const code = src.charCodeAt(pos);
+      if (!isNameCharCode(code)) break;
+      if (code === 0x3a) {
+        colonCount++;
+        lastColonOffset = pos;
+      }
+      pos++;
+    }
     const name = src.slice(start, pos);
     if (
-      name.startsWith(":") ||
-      name.endsWith(":") ||
-      name.indexOf(":") !== name.lastIndexOf(":")
+      colonCount > 1 ||
+      (colonCount === 1 &&
+        (lastColonOffset === start || lastColonOffset === pos - 1))
     ) {
       throw new XmlParseError(`Invalid XML qualified name "${name}"`);
     }
@@ -232,7 +292,7 @@ export function parseXmlDocument(xmlInput: string): XmlDocumentNode {
       if (stack.length > 0 || rootElement !== null) {
         throw new XmlParseError("Misplaced <!DOCTYPE> declaration");
       }
-      if (pos + 9 >= len || !/\s/.test(src[pos + 9])) {
+      if (pos + 9 >= len || !isWhitespaceAt(src, pos + 9)) {
         throw new XmlParseError("Malformed <!DOCTYPE> declaration");
       }
       let depth = 0;
@@ -466,6 +526,27 @@ export function getDirectChildElements(
 }
 
 /**
+ * Groups direct child elements of `parent` by lowercase `localName` in a single pass.
+ */
+export function groupDirectChildElementsByLocalName(
+  parent: XmlElementNode
+): Map<string, XmlElementNode[]> {
+  const groups = new Map<string, XmlElementNode[]>();
+  for (const child of parent.children) {
+    if (child.kind === "element") {
+      const key = child.localName.toLowerCase();
+      const list = groups.get(key);
+      if (list) {
+        list.push(child);
+      } else {
+        groups.set(key, [child]);
+      }
+    }
+  }
+  return groups;
+}
+
+/**
  * Queries all descendant elements matching `localName` (case-insensitive) in document order.
  */
 export function queryElementsByLocalName(
@@ -491,6 +572,22 @@ export function queryElementsByLocalName(
   return results;
 }
 
+function findFirstDescendantByLocalName(
+  parent: XmlElementNode,
+  targetLower: string
+): XmlElementNode | undefined {
+  for (const child of parent.children) {
+    if (child.kind === "element") {
+      if (child.localName.toLowerCase() === targetLower) {
+        return child;
+      }
+      const found = findFirstDescendantByLocalName(child, targetLower);
+      if (found) return found;
+    }
+  }
+  return undefined;
+}
+
 /**
  * Returns trimmed text content of the first descendant element matching `localName`.
  */
@@ -498,6 +595,6 @@ export function getFirstChildText(
   parent: XmlElementNode,
   localName: string
 ): string {
-  const matches = queryElementsByLocalName(parent, localName);
-  return matches.length > 0 ? getXmlTextContent(matches[0]).trim() : "";
+  const match = findFirstDescendantByLocalName(parent, localName.toLowerCase());
+  return match ? getXmlTextContent(match).trim() : "";
 }

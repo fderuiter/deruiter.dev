@@ -4,6 +4,10 @@ import {
   importStudyFromCdiscOdmXml,
   mapOdmDataTypeToClinical,
   exportStudyToCdiscOdmXml,
+  parseXmlDocument,
+  getFirstChildText,
+  getXmlTextContent,
+  groupDirectChildElementsByLocalName,
 } from "@/lib/crf";
 import { ONCOLOGY_RECIST_PRESET } from "@/lib/crf/presets";
 
@@ -208,5 +212,160 @@ describe("CRF Studio - CDISC ODM-XML Parser & Deserializer", () => {
         pattern
       );
     }
+  });
+
+  it("parses Unicode XML names, non-ASCII whitespace, and preserves mixed-content whitespace text nodes", () => {
+    const unicodeXml = `<!DOCTYPE\u00a0ODM><Élement\u00a0ns:café·id\u00a0=\u00a0"v1"\u00a0Ωmega="ok">  <Child·1>hello</Child·1>  <Child·2>world</Child·2>  </Élement\u00a0>`;
+    const doc = parseXmlDocument(unicodeXml);
+
+    expect(doc.root.tagName).toBe("Élement");
+    expect(doc.root.localName).toBe("Élement");
+    expect(doc.root.attributes["ns:café·id"]).toBe("v1");
+    expect(doc.root.attributes["Ωmega"]).toBe("ok");
+    expect(getXmlTextContent(doc.root)).toBe("  hello  world  ");
+
+    const grouped = groupDirectChildElementsByLocalName(doc.root);
+    expect(grouped.get("child·1")?.length).toBe(1);
+    expect(grouped.get("child·2")?.length).toBe(1);
+    expect(grouped.size).toBe(2);
+  });
+
+  it("rejects invalid qualified names with exact XmlParseError messages", () => {
+    const invalidNames: Array<[string, string]> = [
+      [`<:ODM/>`, 'Invalid XML qualified name ":ODM"'],
+      [`<ODM:/>`, 'Invalid XML qualified name "ODM:"'],
+      [`<:/>`, 'Invalid XML qualified name ":"'],
+      [`<a:b:c/>`, 'Invalid XML qualified name "a:b:c"'],
+      [`<ODM :attr="1"/>`, 'Invalid XML qualified name ":attr"'],
+      [`<ODM attr:="1"/>`, 'Invalid XML qualified name "attr:"'],
+      [`<ODM a:b:c="1"/>`, 'Invalid XML qualified name "a:b:c"'],
+      [`<123/>`, "Expected XML name at offset 1"],
+    ];
+
+    for (const [payload, expectedMessage] of invalidNames) {
+      expect(() => parseXmlDocument(payload), payload).toThrow(expectedMessage);
+    }
+  });
+
+  it("resolves getFirstChildText in pre-order document order", () => {
+    const doc = parseXmlDocument(
+      `<Root><Wrapper><Target>  first nested  </Target></Wrapper><Target>second sibling</Target></Root>`
+    );
+    expect(getFirstChildText(doc.root, "target")).toBe("first nested");
+    expect(getFirstChildText(doc.root, "missing")).toBe("");
+  });
+
+  it("resolves repeating-table parent fields with first-match semantics on duplicate field IDs", () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<ODM xmlns="http://www.cdisc.org/ns/odm/v1.3" ODMVersion="1.3.2">
+  <Study OID="STUDY.TABLE_DUP">
+    <GlobalVariables>
+      <StudyName>Repeating Table Study</StudyName>
+      <StudyDescription>Phase III Study</StudyDescription>
+      <ProtocolName>TBL-01</ProtocolName>
+    </GlobalVariables>
+    <MetaDataVersion OID="MDV.1.0" Name="Version 1.0">
+      <StudyEventDef OID="SE.V1" Name="Visit 1" Repeating="No" Type="Scheduled">
+        <FormRef FormOID="FORM.AE" OrderNumber="1" Mandatory="Yes"/>
+      </StudyEventDef>
+      <FormDef OID="FORM.AE" Name="Adverse Events" Repeating="No">
+        <ItemGroupRef ItemGroupOID="IG.AE.SEC1" OrderNumber="1" Mandatory="Yes"/>
+        <ItemGroupRef ItemGroupOID="IG.AE.SEC2" OrderNumber="2" Mandatory="Yes"/>
+        <ItemGroupRef ItemGroupOID="IG.AE.TBL1" OrderNumber="3" Mandatory="No"/>
+      </FormDef>
+      <ItemGroupDef OID="IG.AE.SEC1" Name="Section 1" Repeating="No">
+        <ItemRef ItemOID="IT.AE.TBL_FIRST" OrderNumber="1" Mandatory="No"/>
+      </ItemGroupDef>
+      <ItemGroupDef OID="IG.AE.SEC2" Name="Section 2" Repeating="No">
+        <ItemRef ItemOID="IT.AE.TBL_SECOND" OrderNumber="1" Mandatory="No"/>
+      </ItemGroupDef>
+      <ItemGroupDef OID="IG.AE.TBL1" Name="Table Columns" Repeating="Yes">
+        <Alias Context="crfs:parentTableFieldId" Name="fld_dup_table"/>
+        <ItemRef ItemOID="IT.AE.COL_TERM" OrderNumber="1" Mandatory="Yes"/>
+      </ItemGroupDef>
+      <ItemDef OID="IT.AE.TBL_FIRST" Name="AE_TABLE_1" DataType="text">
+        <Description><TranslatedText xml:lang="en">First Table</TranslatedText></Description>
+        <Alias Context="crfs:fieldId" Name="fld_dup_table"/>
+        <Alias Context="crfs:dataType" Name="repeating_table"/>
+      </ItemDef>
+      <ItemDef OID="IT.AE.TBL_SECOND" Name="AE_TABLE_2" DataType="text">
+        <Description><TranslatedText xml:lang="en">Second Table</TranslatedText></Description>
+        <Alias Context="crfs:fieldId" Name="fld_dup_table"/>
+        <Alias Context="crfs:dataType" Name="repeating_table"/>
+      </ItemDef>
+      <ItemDef OID="IT.AE.COL_TERM" Name="AETERM" DataType="text">
+        <Description><TranslatedText xml:lang="en">AE Term</TranslatedText></Description>
+        <Alias Context="crfs:fieldId" Name="fld_col_term"/>
+      </ItemDef>
+    </MetaDataVersion>
+  </Study>
+</ODM>`;
+
+    const parsed = importStudyFromCdiscOdmXml(xml);
+    expect(parsed.forms).toHaveLength(1);
+    expect(parsed.forms[0].sections).toHaveLength(2);
+
+    const firstField = parsed.forms[0].sections[0].fields[0];
+    const secondField = parsed.forms[0].sections[1].fields[0];
+    expect(firstField.id).toBe("fld_dup_table");
+    expect(secondField.id).toBe("fld_dup_table");
+    expect(firstField.repeatingColumns).toHaveLength(1);
+    expect(firstField.repeatingColumns?.[0].variableName).toBe("AETERM");
+    expect(secondField.repeatingColumns).toBeUndefined();
+  });
+
+  it("discovers AuditRecord entries across direct children and wrapper containers in document order", () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<ODM xmlns="http://www.cdisc.org/ns/odm/v1.3" ODMVersion="1.3.2">
+  <Study OID="STUDY.AUD">
+    <GlobalVariables>
+      <StudyName>Audit Study</StudyName>
+      <StudyDescription>Phase I Study</StudyDescription>
+      <ProtocolName>AUD-01</ProtocolName>
+    </GlobalVariables>
+    <MetaDataVersion OID="MDV.1.0" Name="Version 1.0">
+      <AuditRecord ID="AUD_DIRECT">
+        <UserRef UserOID="U1"/>
+        <Details>Direct</Details>
+      </AuditRecord>
+      <AuditTrail>
+        <AuditRecord ID="AUD_TRAIL">
+          <UserRef UserOID="U2"/>
+          <Details>Trail</Details>
+        </AuditRecord>
+      </AuditTrail>
+      <AuditRecords>
+        <AuditRecord ID="AUD_RECORDS">
+          <UserRef UserOID="U3"/>
+          <Details>Records</Details>
+        </AuditRecord>
+      </AuditRecords>
+      <CustomAuditWrapper>
+        <AuditRecord ID="AUD_CUSTOM">
+          <UserRef UserOID="U4"/>
+          <Details>Custom</Details>
+        </AuditRecord>
+      </CustomAuditWrapper>
+    </MetaDataVersion>
+  </Study>
+</ODM>`;
+
+    const parsed = importStudyFromCdiscOdmXml(xml);
+    expect(parsed.auditTrail?.map((entry) => entry.id)).toEqual([
+      "AUD_DIRECT",
+      "AUD_TRAIL",
+      "AUD_RECORDS",
+      "AUD_CUSTOM",
+    ]);
+  });
+
+  it("produces equivalent StudyProtocol output across repeated ODM-XML round-trips", () => {
+    const xml1 = exportStudyToCdiscOdmXml(ONCOLOGY_RECIST_PRESET);
+    const parsed1 = importStudyFromCdiscOdmXml(xml1);
+    const xml2 = exportStudyToCdiscOdmXml(parsed1);
+    const parsed2 = importStudyFromCdiscOdmXml(xml2);
+
+    expect(parsed2).toEqual(parsed1);
+    expect(xml2).toBe(xml1);
   });
 });

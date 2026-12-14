@@ -100,7 +100,7 @@ function isAtStop(current: HTMLElement | null, stop: HTMLElement): boolean {
   return group !== null && radioGroup(current) === group;
 }
 
-function keyboardOwner(): symbol | undefined {
+function activeTrapOwner(): ActiveTrap | undefined {
   const focused =
     typeof document !== "undefined" ? document.activeElement : null;
   let owner: ActiveTrap | undefined;
@@ -110,7 +110,19 @@ function keyboardOwner(): symbol | undefined {
     // A later trap nested inside the current owner is closer to the focus.
     if (!owner || owner.container.current?.contains(el)) owner = trap;
   }
-  return (owner ?? trapStack[trapStack.length - 1])?.id;
+  return owner ?? trapStack[trapStack.length - 1];
+}
+
+function keyboardOwner(): symbol | undefined {
+  return activeTrapOwner()?.id;
+}
+
+/**
+ * Returns the container element of the currently-owning active focus trap,
+ * or null when no focus trap is active.
+ */
+export function getActiveFocusTrapContainer(): HTMLElement | null {
+  return activeTrapOwner()?.container.current ?? null;
 }
 
 // Restore target of the trap that most recently deactivated, kept until the

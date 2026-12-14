@@ -12,6 +12,7 @@ import {
   notifyNativePopoverDismissed,
   useDismissibleLayer,
 } from "@/hooks/useDismissibleLayer";
+import { useFocusTrap } from "@/hooks/useFocusTrap";
 
 afterEach(() => {
   cleanup();
@@ -179,5 +180,58 @@ describe("useDismissibleLayer", () => {
     await Promise.resolve();
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onMenuDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it("yields Escape to an active focus trap for layers outside it, while still dismissing layers inside it", () => {
+    const onOutsideDismiss = vi.fn();
+    const onInsideDismiss = vi.fn();
+    const onTrapEscape = vi.fn();
+
+    function ModalWithLayers({
+      insideActive,
+    }: {
+      readonly insideActive: boolean;
+    }) {
+      const outsideRef = useRef<HTMLDivElement | null>(null);
+      const insideRef = useRef<HTMLDivElement | null>(null);
+      const trapRef = useFocusTrap<HTMLDivElement>(true, {
+        onEscape: onTrapEscape,
+      });
+
+      useDismissibleLayer({
+        active: true,
+        onDismiss: onOutsideDismiss,
+        elementRef: outsideRef,
+      });
+      useDismissibleLayer({
+        active: insideActive,
+        onDismiss: onInsideDismiss,
+        elementRef: insideRef,
+      });
+
+      return (
+        <>
+          <div ref={outsideRef}>Background Tooltip</div>
+          <div ref={trapRef} role="dialog" aria-modal="true">
+            <button type="button">Modal Action</button>
+            <div ref={insideRef}>Modal Tooltip</div>
+          </div>
+        </>
+      );
+    }
+
+    const { rerender } = render(<ModalWithLayers insideActive={true} />);
+
+    // First Escape dismisses the layer inside the modal without closing the modal.
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onInsideDismiss).toHaveBeenCalledTimes(1);
+    expect(onTrapEscape).not.toHaveBeenCalled();
+    expect(onOutsideDismiss).not.toHaveBeenCalled();
+
+    // Once the inner layer is gone, Escape skips the outside layer and closes the focus trap.
+    rerender(<ModalWithLayers insideActive={false} />);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onTrapEscape).toHaveBeenCalledTimes(1);
+    expect(onOutsideDismiss).not.toHaveBeenCalled();
   });
 });

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { getActiveFocusTrapContainer } from "@/hooks/useFocusTrap";
 
 export interface UseDismissibleLayerOptions {
   /** Whether this overlay layer is currently open and eligible for Escape dismissal. */
@@ -9,7 +10,8 @@ export interface UseDismissibleLayerOptions {
   onDismiss: () => void;
   /**
    * Optional container ref for this layer. When provided, the layer is skipped
-   * while it sits inside an inert subtree (for example, behind an open modal).
+   * while it sits inside an inert subtree or outside an active focus trap
+   * (for example, behind an open modal).
    */
   elementRef?: React.RefObject<HTMLElement | null>;
 }
@@ -30,6 +32,15 @@ function isLayerInert(entry: DismissibleLayerEntry): boolean {
   return Boolean(el.closest("[inert]"));
 }
 
+function isLayerBlockedByFocusTrap(
+  entry: DismissibleLayerEntry,
+  activeTrapContainer: HTMLElement | null
+): boolean {
+  if (!activeTrapContainer) return false;
+  const el = entry.elementRef?.current;
+  return !el || !activeTrapContainer.contains(el);
+}
+
 function handleDocumentKeyDown(event: KeyboardEvent): void {
   if (event.key !== "Escape") return;
   if (event.defaultPrevented) return;
@@ -41,9 +52,12 @@ function handleDocumentKeyDown(event: KeyboardEvent): void {
     return;
   }
 
+  const activeTrapContainer = getActiveFocusTrapContainer();
+
   for (let i = layerStack.length - 1; i >= 0; i--) {
     const entry = layerStack[i];
     if (isLayerInert(entry)) continue;
+    if (isLayerBlockedByFocusTrap(entry, activeTrapContainer)) continue;
 
     event.preventDefault();
     event.stopPropagation();

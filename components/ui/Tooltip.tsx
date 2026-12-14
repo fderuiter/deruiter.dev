@@ -34,7 +34,10 @@ const TIP_CLASSES =
 
 // Shared show/hide state for both tooltip forms. The popover mirrors the
 // state, and the browser's light dismiss (Escape, another popover) closes it.
-function useHint(native: boolean) {
+function useHint(
+  native: boolean,
+  elementRef: React.RefObject<HTMLElement | null>
+) {
   const [show, setShow] = useState(false);
   const tipRef = useRef<HTMLDivElement | null>(null);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -65,6 +68,7 @@ function useHint(native: boolean) {
   useDismissibleLayer({
     active: show,
     onDismiss: close,
+    elementRef,
   });
 
   useEffect(() => {
@@ -125,7 +129,11 @@ export const Tooltip = ({
   const tooltipId = useId();
   const anchorName = anchorNameFor(tooltipId);
   const native = useAnchoredPopover();
-  const { show, open, close, closeSoon, cancelHide, tipRef } = useHint(native);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const { show, open, close, closeSoon, cancelHide, tipRef } = useHint(
+    native,
+    triggerRef
+  );
   // The popover stays in the DOM, so it can always describe the trigger.
   // Without it the tip exists only while shown, as before.
   const describedBy = native || show ? tooltipId : undefined;
@@ -137,6 +145,7 @@ export const Tooltip = ({
       onMouseLeave={closeSoon}
     >
       <button
+        ref={triggerRef}
         type="button"
         tabIndex={0}
         aria-describedby={describedBy}
@@ -213,8 +222,11 @@ export const TooltipButton = ({
   const tipId = useId();
   const anchorName = anchorNameFor(tipId);
   const native = useAnchoredPopover();
-  const { show, open, close, closeSoon, cancelHide, tipRef } = useHint(native);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const { show, open, close, closeSoon, cancelHide, tipRef } = useHint(
+    native,
+    buttonRef
+  );
   const [fallbackPosition, setFallbackPosition] =
     useState<React.CSSProperties | null>(null);
   const hasTip = typeof tooltip === "string" && tooltip.length > 0;

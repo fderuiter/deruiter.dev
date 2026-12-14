@@ -4,7 +4,7 @@ import { describe, it, expect, vi } from "vitest";
 const FIXED_DATE = new Date("2026-08-14T00:00:00.000Z");
 
 vi.mock("@/lib/fs-stat-mapping", () => ({
-  getRouteLastModified: () => FIXED_DATE,
+  getRouteLastModified: async () => FIXED_DATE,
 }));
 
 vi.mock("@/lib/services", () => ({

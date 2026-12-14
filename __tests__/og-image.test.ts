@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   getOgFonts,
   OG_IMAGE_MAX_BYTES,
@@ -30,8 +30,8 @@ const LONG_DESCRIPTION =
   );
 
 describe("OG brand fonts (#1252)", () => {
-  it("loads Lexend and Geist Mono buffers at regular and bold weights", () => {
-    const fonts = getOgFonts();
+  it("loads Lexend and Geist Mono buffers at regular and bold weights", async () => {
+    const fonts = await getOgFonts();
     expect(fonts.map((font) => `${font.name}:${font.weight}`).sort()).toEqual([
       "Geist Mono:400",
       "Geist Mono:700",
@@ -43,8 +43,42 @@ describe("OG brand fonts (#1252)", () => {
     }
   });
 
-  it("serves the same in-memory buffers on repeat calls", () => {
-    expect(getOgFonts()).toBe(getOgFonts());
+  it("serves the same in-memory buffers on repeat calls", async () => {
+    const [first, second] = await Promise.all([getOgFonts(), getOgFonts()]);
+    expect(first).toBe(second);
+    expect(await getOgFonts()).toBe(first);
+  });
+
+  it("deduplicates concurrent cold-start font reads without synchronous fs calls", async () => {
+    vi.resetModules();
+    const readFileSyncSpy = vi.spyOn(fs, "readFileSync");
+    const existsSyncSpy = vi.spyOn(fs, "existsSync");
+    const statSyncSpy = vi.spyOn(fs, "statSync");
+    const readFileSpy = vi.spyOn(fs.promises, "readFile");
+    try {
+      const og = await import("@/lib/og-image");
+      const [first, second, third] = await Promise.all([
+        og.getOgFonts(),
+        og.getOgFonts(),
+        og.getOgFonts(),
+      ]);
+      expect(first).toBe(second);
+      expect(second).toBe(third);
+      expect(readFileSpy).toHaveBeenCalledTimes(4);
+      expect(readFileSyncSpy).not.toHaveBeenCalled();
+      expect(existsSyncSpy).not.toHaveBeenCalled();
+      expect(statSyncSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+      vi.resetModules();
+    }
+  });
+
+  it("uses no synchronous fs calls in lib/og-image.tsx or lib/og-arcade-showcase.tsx", () => {
+    for (const file of ["lib/og-image.tsx", "lib/og-arcade-showcase.tsx"]) {
+      const source = fs.readFileSync(path.join(process.cwd(), file), "utf8");
+      expect(source, file).not.toMatch(/fs\.\w+Sync\b/);
+    }
   });
 
   it("ships the OFL license text next to the font files", () => {
@@ -73,7 +107,7 @@ function renderCardMeasurements(): Record<
       const out = {};
       const cases = [...Object.keys(PRESET_CONFIGS), "NONE"];
       for (const key of cases) {
-        const response = createSocialImageResponse({
+        const response = await createSocialImageResponse({
           ...(key === "NONE" ? {} : { preset: key }),
           title: input.title,
           description: input.description,

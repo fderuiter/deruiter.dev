@@ -8,20 +8,24 @@ import { VersionResponseSchema, type VersionResponse } from "@/lib/schemas";
 export const dynamic = "force-dynamic";
 
 const BUILD_PROVENANCE_SEGMENTS = [".next", "build-provenance.json"] as const;
+const provenanceTimestampCache = new Map<string, string>();
 
 /**
  * Reads `completedAt` from `.next/build-provenance.json` written by
  * `scripts/build.js` so `next.config.ts` does not inline a dynamic timestamp
- * that busts `.next/cache/webpack` on every build. Falls back to `null`
- * outside a production build or if the provenance file is unreadable.
+ * that busts `.next/cache/webpack` on every build. Successful reads are cached
+ * in memory per full provenance path; missing or malformed files return `null`
+ * without caching so transient failures can recover.
  */
-function readBuildProvenanceTimestamp(): string | null {
+async function readBuildProvenanceTimestamp(): Promise<string | null> {
+  const provenancePath = path.join(process.cwd(), ...BUILD_PROVENANCE_SEGMENTS);
+  const cached = provenanceTimestampCache.get(provenancePath);
+  if (cached !== undefined) {
+    return cached;
+  }
+
   try {
-    const provenancePath = path.join(
-      process.cwd(),
-      ...BUILD_PROVENANCE_SEGMENTS
-    );
-    const raw = fs.readFileSync(provenancePath, "utf8");
+    const raw = await fs.promises.readFile(provenancePath, "utf8");
     const parsed: unknown = JSON.parse(raw);
     if (
       parsed &&
@@ -30,7 +34,9 @@ function readBuildProvenanceTimestamp(): string | null {
       typeof (parsed as { completedAt?: unknown }).completedAt === "string" &&
       (parsed as { completedAt: string }).completedAt.trim() !== ""
     ) {
-      return (parsed as { completedAt: string }).completedAt;
+      const completedAt = (parsed as { completedAt: string }).completedAt;
+      provenanceTimestampCache.set(provenancePath, completedAt);
+      return completedAt;
     }
     return null;
   } catch {
@@ -51,7 +57,7 @@ export const GET = createApiHandler(
       sha: env.VERCEL_GIT_COMMIT_SHA || "unknown",
       ref: env.VERCEL_GIT_COMMIT_REF || null,
       env: env.VERCEL_ENV || null,
-      builtAt: buildTimestamp() ?? readBuildProvenanceTimestamp(),
+      builtAt: buildTimestamp() ?? (await readBuildProvenanceTimestamp()),
     });
     return NextResponse.json(body, {
       headers: { "Cache-Control": "no-store" },

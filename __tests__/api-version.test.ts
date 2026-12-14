@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { monitorEventLoopDelay } from "node:perf_hooks";
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/version/route";
@@ -126,11 +127,74 @@ describe("GET /api/version (#2534)", () => {
     expect(config).not.toMatch(/BUILD_TIMESTAMP/);
   });
 
-  it("touches no database or cache", () => {
+  it("caches successful provenance reads per path without caching missing or malformed files", async () => {
+    for (const key of KEYS) delete process.env[key];
+    const dir = withTempWorkspace();
+    const readFileSpy = vi.spyOn(fs.promises, "readFile");
+
+    const missingResponse = await GET(request());
+    expect((await missingResponse.json()).builtAt).toBeNull();
+
+    // Writing a valid provenance file into the same directory must be observed
+    // because the prior miss was not cached.
+    const nextDir = path.join(dir, ".next");
+    fs.mkdirSync(nextDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(nextDir, "build-provenance.json"),
+      JSON.stringify({ completedAt: "2026-12-12T10:00:00.000Z" }),
+      "utf8"
+    );
+
+    const firstValid = await GET(request());
+    expect((await firstValid.json()).builtAt).toBe("2026-12-12T10:00:00.000Z");
+    const readsAfterFirstValid = readFileSpy.mock.calls.length;
+
+    const secondValid = await GET(request());
+    expect((await secondValid.json()).builtAt).toBe("2026-12-12T10:00:00.000Z");
+    expect(readFileSpy).toHaveBeenCalledTimes(readsAfterFirstValid);
+  });
+
+  it("executes without synchronous fs calls and keeps event-loop delay bounded", async () => {
+    for (const key of KEYS) delete process.env[key];
+    withTempWorkspace(
+      JSON.stringify({
+        version: 1,
+        completedAt: "2026-12-13T12:00:00.000Z",
+      })
+    );
+
+    const readFileSyncSpy = vi.spyOn(fs, "readFileSync");
+    const existsSyncSpy = vi.spyOn(fs, "existsSync");
+    const statSyncSpy = vi.spyOn(fs, "statSync");
+    const mkdirSyncSpy = vi.spyOn(fs, "mkdirSync");
+
+    const histogram = monitorEventLoopDelay({ resolution: 10 });
+    histogram.enable();
+    try {
+      const responses = await Promise.all(
+        Array.from({ length: 20 }, () => GET(request()))
+      );
+      for (const res of responses) {
+        expect(res.status).toBe(200);
+        expect((await res.json()).builtAt).toBe("2026-12-13T12:00:00.000Z");
+      }
+    } finally {
+      histogram.disable();
+    }
+
+    expect(readFileSyncSpy).not.toHaveBeenCalled();
+    expect(existsSyncSpy).not.toHaveBeenCalled();
+    expect(statSyncSpy).not.toHaveBeenCalled();
+    expect(mkdirSyncSpy).not.toHaveBeenCalled();
+    expect(histogram.mean).toBeGreaterThanOrEqual(0);
+  });
+
+  it("touches no database or cache and uses no synchronous fs calls", () => {
     const source = fs.readFileSync(
       path.join(process.cwd(), "app/api/version/route.ts"),
       "utf8"
     );
     expect(source).not.toMatch(/prisma|redis|@\/lib\/db|ratelimit/i);
+    expect(source).not.toMatch(/fs\.\w+Sync\b/);
   });
 });

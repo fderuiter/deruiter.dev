@@ -5,7 +5,7 @@ const { mockGetBlogPostBySlug, mockCreateSocialImageResponse } = vi.hoisted(
   () => ({
     mockGetBlogPostBySlug: vi.fn(),
     mockCreateSocialImageResponse: vi.fn(
-      () => new Response("card", { status: 200 })
+      async () => new Response("card", { status: 200 })
     ),
   })
 );

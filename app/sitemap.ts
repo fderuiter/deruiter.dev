@@ -15,8 +15,35 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const serverGenerationDate = new Date();
   const sitemapMap = new Map<string, MetadataRoute.Sitemap[number]>();
 
+  const hubPaths = [
+    ROUTE_METADATA_CONFIGS.caseStudies.path,
+    ROUTE_METADATA_CONFIGS.arcade.path,
+  ];
+  const registeredConfigs = Object.values(ROUTE_METADATA_CONFIGS).filter(
+    (config) => config.path !== "/offline"
+  );
+  const uniqueStaticPaths = Array.from(
+    new Set([
+      "/",
+      ...hubPaths,
+      ...registeredConfigs.map((config) => config.path),
+    ])
+  );
+
+  const staticDates = new Map<string, Date>(
+    await Promise.all(
+      uniqueStaticPaths.map(
+        async (routePath) =>
+          [
+            routePath,
+            await getRouteLastModified(routePath, serverGenerationDate),
+          ] as const
+      )
+    )
+  );
+
   const resolveStaticDate = (routePath: string) => {
-    return getRouteLastModified(routePath, serverGenerationDate);
+    return staticDates.get(routePath) ?? serverGenerationDate;
   };
 
   // 1. Root and Hub entries (hub paths derived from shared palette/metadata config, #3493)
@@ -27,10 +54,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 1.0,
   });
 
-  for (const hubPath of [
-    ROUTE_METADATA_CONFIGS.caseStudies.path,
-    ROUTE_METADATA_CONFIGS.arcade.path,
-  ]) {
+  for (const hubPath of hubPaths) {
     const hubUrl = `${baseUrl}${hubPath}`;
     sitemapMap.set(hubUrl, {
       url: hubUrl,
@@ -41,8 +65,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   }
 
   // 2. Derive all registered route entries from ROUTE_METADATA_CONFIGS (excluding /offline)
-  for (const config of Object.values(ROUTE_METADATA_CONFIGS)) {
-    if (config.path === "/offline") continue;
+  for (const config of registeredConfigs) {
     const url = `${baseUrl}${config.path.startsWith("/") ? config.path : "/" + config.path}`;
 
     let priority = 0.8;

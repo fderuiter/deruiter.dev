@@ -8,7 +8,11 @@ import {
   WEDDING_PARTY,
   WEDDING_PHOTOS,
 } from "@/lib/wedding-archive";
-import { getAllNavHrefs, getNavGroupForHref } from "@/lib/navigation";
+import {
+  getAllNavHrefs,
+  getAllTaxonomyHrefs,
+  getNavGroupForHref,
+} from "@/lib/navigation";
 import { PUBLIC_ROUTE_REGISTRY } from "@/lib/public-routes";
 import { ROUTE_METADATA_CONFIGS } from "@/lib/seo-metadata";
 
@@ -49,8 +53,9 @@ describe("wedding archive data (#1898)", () => {
     for (const alt of alts) expect(alt.length).toBeGreaterThan(20);
   });
 
-  it("is reachable from the footer, listed under About, and benchmarked", () => {
-    expect(getAllNavHrefs()).toContain("/wedding");
+  it("is registered in the About route taxonomy, excluded from curated chrome, and benchmarked", () => {
+    expect(getAllTaxonomyHrefs()).toContain("/wedding");
+    expect(getAllNavHrefs()).not.toContain("/wedding");
     expect(getNavGroupForHref("/wedding")?.id).toBe("about");
     expect(PUBLIC_ROUTE_REGISTRY.map((r) => r.path)).toContain("/wedding");
     expect(ROUTE_METADATA_CONFIGS.wedding.path).toBe("/wedding");

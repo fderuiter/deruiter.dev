@@ -3,6 +3,7 @@ import React from "react";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup } from "@testing-library/react";
 import { Hero } from "@/components/Hero";
+import { BioSpotlight } from "@/components/BioSpotlight";
 import { TextReveal } from "@/components/TextReveal";
 
 const mockUseReducedMotion = vi.fn().mockReturnValue(false);
@@ -78,37 +79,67 @@ describe("[UI/UX 01] Homepage First Impression & Architectural Hierarchy Suite",
       expect(textContent).not.toContain("doesn't break");
     });
 
-    it("presents one clear primary action pointing directly to case studies", () => {
+    it("presents one clear primary action pointing directly to the clinical showcase", () => {
       render(<Hero />);
 
-      const primaryCta = screen.getByRole("link", { name: /Explore my work/i });
-      expect(primaryCta.getAttribute("href")).toBe("#case-studies");
+      const primaryCta = screen.getByRole("link", {
+        name: /Explore Clinical Showcase/i,
+      });
+      expect(primaryCta.getAttribute("href")).toBe("/clinical");
       expect(primaryCta.className).toContain("bg-amber-400");
       expect(primaryCta.className).toContain("min-h-[48px]");
       expect(primaryCta.className).toContain("focus-visible:ring-2");
       expect(primaryCta.className).toContain("focus-visible:ring-amber-400");
     });
 
-    it("pairs secondary actions with visible focus rings, minimum touch heights, and accessible labels", () => {
+    it("pairs secondary consulting and case-study actions with visible focus rings and minimum touch heights", () => {
       render(<Hero />);
 
-      const arcadeLink = screen.getByRole("link", { name: /Arcade & Labs/i });
-      expect(arcadeLink.getAttribute("href")).toBe("/arcade");
-      expect(arcadeLink.className).toContain("min-h-[44px]");
-      expect(arcadeLink.className).toContain("focus-visible:ring-amber-400");
+      const scheduleLink = screen.getByRole("link", {
+        name: /Book Office Hours/i,
+      });
+      expect(scheduleLink.getAttribute("href")).toBe("/schedule");
+      expect(scheduleLink.className).toContain("min-h-[44px]");
+      expect(scheduleLink.className).toContain("focus-visible:ring-amber-400");
 
-      const githubLink = screen.getByRole("link", { name: /GitHub/i });
-      expect(githubLink.getAttribute("href")).toBe(
-        "https://github.com/fderuiter"
+      const caseStudiesLink = screen.getByRole("link", {
+        name: /Selected Case Studies/i,
+      });
+      expect(caseStudiesLink.getAttribute("href")).toBe("#case-studies");
+      expect(caseStudiesLink.className).toContain("min-h-[44px]");
+      expect(caseStudiesLink.className).toContain(
+        "focus-visible:ring-amber-400"
       );
-      expect(githubLink.className).toContain("min-h-[44px]");
-      expect(githubLink.className).toContain("focus-visible:ring-amber-400");
     });
   });
 
-  describe("2. Hero Duck BioSpotlight", () => {
-    it("shows the Duck growth story in place of the sample engineering demos", () => {
+  describe("2. Hero Clinical Showcase & Relocated Duck BioSpotlight", () => {
+    it("renders the compact clinical journey showcase card in Hero and omits BioSpotlight from Hero", () => {
       render(<Hero />);
+
+      const showcase = screen.getByTestId("hero-clinical-showcase");
+      expect(showcase).toBeDefined();
+      expect(
+        screen.getByRole("heading", {
+          level: 2,
+          name: /One clinical study, protocol to portfolio\./i,
+        })
+      ).toBeDefined();
+      expect(
+        screen
+          .getByRole("link", { name: /Launch Study Studio/i })
+          .getAttribute("href")
+      ).toBe("/study-studio");
+      expect(
+        screen
+          .getByRole("link", { name: /Full Overview/i })
+          .getAttribute("href")
+      ).toBe("/clinical");
+      expect(screen.queryByTestId("bio-spotlight")).toBeNull();
+    });
+
+    it("keeps all six Duck BioSpotlight milestone controls labeled, focusable, and large enough to tap", () => {
+      render(<BioSpotlight />);
 
       expect(screen.getByTestId("bio-spotlight")).toBeDefined();
       expect(
@@ -117,13 +148,6 @@ describe("[UI/UX 01] Homepage First Impression & Architectural Hierarchy Suite",
           name: /Meet Duck: From 8-Week Fluff to 80-lb Marshmallow/i,
         })
       ).toBeDefined();
-      expect(screen.queryByText(/A FEW THINGS TO TRY/i)).toBeNull();
-      expect(screen.queryByText(/ONE SMALL LOGIC PROOF/i)).toBeNull();
-      expect(screen.queryByText(/TRY THE CONTROLS · NO LIVE DATA/i)).toBeNull();
-    });
-
-    it("keeps the milestone controls labeled, focusable, and large enough to tap", () => {
-      render(<Hero />);
 
       const milestoneGroup = screen.getByRole("group", {
         name: /Photo growth milestones/i,

@@ -155,13 +155,20 @@ describe("Navbar mobile drawer & Footer Systems route parity", () => {
     expect(footer?.querySelector('a[href="/simulator"]')).toBeNull();
   });
 
-  it("does not brand the Meme Vault as secret in the footer, since it's linked on every page (#593)", async () => {
+  it("keeps the curated footer to 24 links or fewer with zero duplicate routes, one /proof link, and no /wedding or unlaunched /merch", async () => {
     await act(async () => {
       root.render(<Footer />);
     });
 
-    const link = container.querySelector('a[href="/arcade/meme-vault"]');
-    expect(link).toBeTruthy();
-    expect(link?.textContent).not.toContain("Secret");
+    const footer = container.querySelector("footer");
+    const links = Array.from(footer?.querySelectorAll("a[href]") ?? []);
+    const hrefs = links.map((link) => link.getAttribute("href") ?? "");
+
+    expect(links.length).toBeLessThanOrEqual(24);
+    expect(new Set(hrefs).size).toBe(hrefs.length);
+    expect(hrefs.filter((href) => href === "/proof")).toHaveLength(1);
+    expect(hrefs).not.toContain("/wedding");
+    expect(hrefs).not.toContain("/merch");
+    expect(hrefs).not.toContain("/arcade/clinical-chaos");
   });
 });

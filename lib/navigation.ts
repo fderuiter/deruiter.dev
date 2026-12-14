@@ -14,6 +14,7 @@
 import { CLINICAL_JOURNEY, type JourneyStepId } from "./clinical-journey";
 import { PIPELINE_SIMULATOR_PATH } from "./clinical-tools/pipeline-simulator";
 import { ARCADE_REGISTRY } from "./arcade/registry";
+import { MERCH_STORE_STATUS, type MerchStoreStatus } from "./merch-data";
 
 /** Names an icon the components know how to draw. */
 export type NavIconKey =
@@ -535,8 +536,27 @@ const ABOUT_ITEMS: NavItem[] = [
   },
 ];
 
-/** The top bar, left to right. */
-export const PRIMARY_NAV: readonly NavGroup[] = [
+const ARCADE_FEATURED_ITEMS: NavItem[] = ARCADE_LIFE_ITEMS.filter(
+  (item) => item.id === "laser-loon"
+);
+
+const isMerchStoreLive = (status: MerchStoreStatus): boolean =>
+  status === "live";
+
+const CURATED_ABOUT_ITEMS: NavItem[] = ABOUT_ITEMS.filter((item) => {
+  if (item.id === "wedding" || item.id === "github") return false;
+  if (item.id === "merch") return isMerchStoreLive(MERCH_STORE_STATUS);
+  return true;
+});
+
+/**
+ * The full route taxonomy across all six top-bar groups.
+ *
+ * Breadcrumbs, group lookups, hub overview pages, sitemaps and `llms.txt` read
+ * this list so every public route keeps its parent chain and discovery entry
+ * even when omitted from the curated header and footer chrome.
+ */
+export const SITE_NAV_TAXONOMY: readonly NavGroup[] = [
   {
     id: "clinical",
     label: "Clinical",
@@ -633,6 +653,88 @@ export const PRIMARY_NAV: readonly NavGroup[] = [
   },
 ];
 
+/**
+ * Curated top-bar, mobile drawer and footer navigation, left to right.
+ *
+ * Keeps global chrome to 24 links or fewer so desktop dropdowns never scroll
+ * on standard laptop viewports, links to `/platform` as a hub instead of
+ * listing sub-tools inline, excludes `/wedding`, and gates `/merch` on
+ * `MERCH_STORE_STATUS === "live"`.
+ */
+export const PRIMARY_NAV: readonly NavGroup[] = [
+  {
+    id: "clinical",
+    label: "Clinical",
+    href: "/clinical",
+    overviewLabel: "The whole clinical journey",
+    sections: [
+      { id: "journey", label: "The journey, in order", items: JOURNEY_ITEMS },
+      { id: "evidence", label: "Evidence", items: CLINICAL_EVIDENCE_ITEMS },
+    ],
+    activeWhen: {
+      exact: [
+        "/clinical",
+        "/clinical/standards",
+        "/clinical/ai-governance",
+        "/crf",
+        PIPELINE_SIMULATOR_PATH,
+        "/study-data",
+        "/study-studio",
+        ...CLINICAL_GAME_ROUTES,
+      ],
+      prefixes: ["/platform", "/m/crf"],
+    },
+  },
+  {
+    id: "labs",
+    label: "Labs",
+    href: "/labs",
+    overviewLabel: "Every lab on one page",
+    sections: [{ id: "labs", items: LABS_ITEMS }],
+    activeWhen: {
+      exact: ["/labs", "/simulator", "/proof", "/neuro", ...LABS_GAME_ROUTES],
+      prefixes: ["/patrol", "/m/proof", "/m/neuro", "/m/patrol"],
+    },
+  },
+  {
+    id: "arcade",
+    label: "Arcade",
+    href: "/arcade",
+    sections: [
+      { id: "hub", items: ARCADE_HUB_ITEMS },
+      { id: "featured", label: "Featured", items: ARCADE_FEATURED_ITEMS },
+    ],
+    activeWhen: {
+      prefixes: ["/arcade"],
+      except: [...LABS_GAME_ROUTES, ...CLINICAL_GAME_ROUTES],
+    },
+  },
+  {
+    id: "writing",
+    label: "Writing",
+    href: "/blog",
+    noBreadcrumb: true,
+    sections: [{ id: "writing", items: WRITING_ITEMS }],
+    activeWhen: { prefixes: ["/blog", "/case-studies", "/work"] },
+  },
+  {
+    id: "about",
+    label: "About",
+    href: "/#about",
+    sections: [{ id: "about", items: CURATED_ABOUT_ITEMS }],
+    activeWhen: {
+      exact: ["/stack", "/acknowledgments", "/schedule", "/wedding", "/merch"],
+    },
+  },
+  {
+    id: "contact",
+    label: "Contact",
+    href: "/contact",
+    sections: [],
+    activeWhen: { exact: ["/contact"] },
+  },
+];
+
 /** True when the group is a menu rather than a plain link. */
 export function isNavMenu(group: NavGroup): boolean {
   return group.sections.length > 0;
@@ -643,12 +745,12 @@ export function getNavGroupItems(group: NavGroup): NavItem[] {
   return group.sections.flatMap((section) => section.items);
 }
 
-/** Every item in the navigation, in top bar order. */
+/** Every item in the curated chrome navigation, in top bar order. */
 export function getAllNavItems(): NavItem[] {
   return PRIMARY_NAV.flatMap(getNavGroupItems);
 }
 
-/** Every href the navigation reaches: group overviews and menu entries. */
+/** Every href the curated chrome navigation reaches: group overviews and menu entries. */
 export function getAllNavHrefs(): string[] {
   const hrefs = new Set<string>();
   for (const group of PRIMARY_NAV) {
@@ -658,10 +760,42 @@ export function getAllNavHrefs(): string[] {
   return [...hrefs];
 }
 
-/** Looks a group up by id. */
+/** Total link count exposed by curated chrome navigation (items, overview links, and plain links). */
+export function getPrimaryNavLinkCount(): number {
+  return PRIMARY_NAV.reduce((total, group) => {
+    if (!isNavMenu(group)) return total + 1;
+    return (
+      total + getNavGroupItems(group).length + (group.overviewLabel ? 1 : 0)
+    );
+  }, 0);
+}
+
+/** Every item in the full site route taxonomy, in top bar order. */
+export function getAllTaxonomyItems(): NavItem[] {
+  return SITE_NAV_TAXONOMY.flatMap(getNavGroupItems);
+}
+
+/** Every href in the full site route taxonomy: group overviews and menu entries. */
+export function getAllTaxonomyHrefs(): string[] {
+  const hrefs = new Set<string>();
+  for (const group of SITE_NAV_TAXONOMY) {
+    hrefs.add(group.href);
+    for (const item of getNavGroupItems(group)) hrefs.add(item.href);
+  }
+  return [...hrefs];
+}
+
+/** Looks a curated chrome group up by id. */
 export function getNavGroup(id: NavGroup["id"]): NavGroup {
   const group = PRIMARY_NAV.find((g) => g.id === id);
   if (!group) throw new Error(`Unknown navigation group: ${id}`);
+  return group;
+}
+
+/** Looks a full-taxonomy group up by id. */
+export function getTaxonomyNavGroup(id: NavGroup["id"]): NavGroup {
+  const group = SITE_NAV_TAXONOMY.find((g) => g.id === id);
+  if (!group) throw new Error(`Unknown navigation taxonomy group: ${id}`);
   return group;
 }
 
@@ -683,10 +817,10 @@ export function isNavGroupActive(group: NavGroup, pathname: string): boolean {
  * the sitemap can name a page's group without keeping their own lists.
  */
 export function getNavGroupForHref(href: string): NavGroup | undefined {
-  const exact = PRIMARY_NAV.find((group) => group.href === href);
+  const exact = SITE_NAV_TAXONOMY.find((group) => group.href === href);
   if (exact) return exact;
   const path = href.split("#")[0] || "/";
-  return PRIMARY_NAV.find((group) => isNavGroupActive(group, path));
+  return SITE_NAV_TAXONOMY.find((group) => isNavGroupActive(group, path));
 }
 
 /** One crumb in a page's trail. The page's own crumb, last, has no href. */
@@ -696,14 +830,16 @@ export interface NavBreadcrumb {
 }
 
 /**
- * A page's breadcrumb trail after Home, built from the navigation so every
- * page names its parents the same way. The trail is the menu group's overview
- * (Clinical, Labs, Arcade, About), then the index page the path extends
- * (Clinical Data Platform for `/platform/sql`, Blog for a post), then the page.
+ * A page's breadcrumb trail after Home, built from the full route taxonomy so
+ * every page names its parents the same way. The trail is the menu group's
+ * overview (Clinical, Labs, Arcade, About), then the index page the path
+ * extends (Clinical Data Platform for `/platform/sql`, Blog for a post), then
+ * the page.
  *
- * The page is named by `pageLabel`, else by its menu entry, else by its group.
- * The group crumb is left out for a group with no overview page (Writing) and
- * on the overview page itself, so a trail never links to the page it is on.
+ * The page is named by `pageLabel`, else by its taxonomy entry, else by its
+ * group. The group crumb is left out for a group with no overview page
+ * (Writing) and on the overview page itself, so a trail never links to the
+ * page it is on.
  */
 export function getBreadcrumbTrail(
   pathname: string,
@@ -712,7 +848,7 @@ export function getBreadcrumbTrail(
   const path = (pathname.split("#")[0] ?? "").replace(/\/+$/, "") || "/";
   if (path === "/") return [];
   const group = getNavGroupForHref(path);
-  const items = getAllNavItems().filter((item) => !item.external);
+  const items = getAllTaxonomyItems().filter((item) => !item.external);
   const trail: NavBreadcrumb[] = [];
 
   const groupCrumb =

@@ -379,6 +379,7 @@
       "lib/html-text.ts",
       "lib/i18n-dictionary.ts",
       "lib/logger.ts",
+      "lib/merch-data.ts",
       "lib/navigation.ts",
       "lib/privacy.ts",
       "lib/route-wrapper.ts",

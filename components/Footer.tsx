@@ -180,7 +180,9 @@ export const Footer: React.FC = () => {
                     </li>
                   ) : null}
                   {group.sections.map((section) => {
-                    const items = filterNavItems(section.items, persona);
+                    const items = filterNavItems(section.items, persona).filter(
+                      (item) => !(id === "about" && item.href === "/stack")
+                    );
                     if (items.length === 0) return null;
                     return (
                       <React.Fragment key={section.id}>
@@ -315,14 +317,6 @@ export const Footer: React.FC = () => {
               />
               <span>{isDyslexic ? "Dyslexia: ON" : "Dyslexia Mode"}</span>
             </button>
-            <span className="text-zinc-700">&bull;</span>
-            <IntentLink
-              href="/proof"
-              onMouseEnter={handleHover}
-              className="hover:text-accent transition-colors pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
-            >
-              Logic &amp; Proofs
-            </IntentLink>
             <span className="text-zinc-700">&bull;</span>
             <button
               type="button"

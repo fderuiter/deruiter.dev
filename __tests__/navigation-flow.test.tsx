@@ -133,8 +133,6 @@ describe("Navigation Flow Components Suite", () => {
       // Arcade links
       expect(container.textContent).toContain("Arcade Hub");
       expect(container.textContent).toContain("Laser Loon");
-      expect(container.textContent).toContain("Quasi-Perfect Puzzler");
-      expect(container.textContent).toContain("Monkey C Mayhem");
 
       // Labs links
       expect(container.textContent).toContain("Proof Workspace");

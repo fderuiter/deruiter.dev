@@ -47,14 +47,12 @@ test.describe("Top bar and menus on a wide screen", () => {
     const trigger = await openMenu(page, "Arcade");
     const panel = page.locator("#arcade-navigation");
     await expect(panel.getByRole("link", { name: /Arcade Hub/ })).toBeVisible();
-    await expect(
-      panel.getByRole("link", { name: /Study Director/ })
-    ).toBeVisible();
+    await expect(panel.getByRole("link", { name: /Laser Loon/ })).toBeVisible();
     await expect(
       panel.getByRole("link", { name: /Trial Data Pipeline Simulator/ })
     ).toHaveCount(0);
     await expect(panel.getByRole("link", { name: /Merch/ })).toHaveCount(0);
-    // Meme Vault is listed under Labs (#3151).
+    // Meme Vault is listed under Labs taxonomy, not the Arcade menu (#3151).
     await expect(panel.getByRole("link", { name: /Meme Vault/ })).toHaveCount(
       0
     );
@@ -63,15 +61,11 @@ test.describe("Top bar and menus on a wide screen", () => {
     await page.keyboard.press("ArrowDown");
     await expect(panel.getByRole("link", { name: /Arcade Hub/ })).toBeFocused();
     await page.keyboard.press("ArrowDown");
-    await expect(
-      panel.getByRole("link", { name: /Study Director/ })
-    ).toBeFocused();
+    await expect(panel.getByRole("link", { name: /Laser Loon/ })).toBeFocused();
     await page.keyboard.press("ArrowUp");
     await expect(panel.getByRole("link", { name: /Arcade Hub/ })).toBeFocused();
     await page.keyboard.press("End");
-    await expect(
-      panel.getByRole("link", { name: /Quasi-Perfect Puzzler/ })
-    ).toBeFocused();
+    await expect(panel.getByRole("link", { name: /Laser Loon/ })).toBeFocused();
     await page.keyboard.press("Home");
     await expect(panel.getByRole("link", { name: /Arcade Hub/ })).toBeFocused();
 
@@ -89,9 +83,10 @@ test.describe("Top bar and menus on a wide screen", () => {
     await expect(
       panel.getByText("The journey, in order", { exact: true })
     ).toBeVisible();
+    await expect(panel.getByText("Evidence", { exact: true })).toBeVisible();
     await expect(
       panel.getByText("Platform tools", { exact: true })
-    ).toBeVisible();
+    ).toHaveCount(0);
     const journey = panel.getByRole("group", { name: "The journey, in order" });
     await expect(journey.getByRole("link")).toHaveText([
       /1\. Clinical Study Studio/,
@@ -135,21 +130,34 @@ test.describe("Top bar and menus on a wide screen", () => {
     );
   });
 
-  test("About menu holds the site pages and GitHub opens in a new tab", async ({
+  test("About menu holds the curated site pages and excludes archive/unlaunched links", async ({
     page,
   }) => {
     await page.goto("/");
     await openMenu(page, "About");
     const panel = page.locator("#about-navigation");
     await expect(
+      panel.getByRole("link", { name: /About Fred/ })
+    ).toHaveAttribute("href", "/#about");
+    await expect(
+      panel.getByRole("link", { name: /Office Hours/ })
+    ).toHaveAttribute("href", "/schedule");
+    await expect(
       panel.getByRole("link", { name: /Under the Hood/ })
     ).toHaveAttribute("href", "/stack");
     await expect(
       panel.getByRole("link", { name: /Open Source Credits/ })
     ).toHaveAttribute("href", "/acknowledgments");
-    const github = panel.getByRole("link", { name: /GitHub/ });
-    await expect(github).toHaveAttribute("target", "_blank");
-    await expect(github).toHaveAttribute("rel", /noopener/);
+    await expect(panel.getByRole("link", { name: /Our Wedding/ })).toHaveCount(
+      0
+    );
+    await expect(panel.getByRole("link", { name: /Merch/ })).toHaveCount(0);
+    const footerLinkedin = page
+      .locator("footer")
+      .getByRole("link", { name: /LinkedIn/ })
+      .first();
+    await expect(footerLinkedin).toHaveAttribute("target", "_blank");
+    await expect(footerLinkedin).toHaveAttribute("rel", /noopener/);
   });
 
   test("the old Protocol Drift arcade URL redirects to the simulator", async ({
@@ -204,7 +212,10 @@ test.describe("Mobile drawer", () => {
     await arcade.click();
     await expect(arcade).toHaveAttribute("aria-expanded", "true");
     await expect(
-      drawer.getByRole("link", { name: /Study Director/ })
+      drawer.getByRole("link", { name: /Arcade Hub/ })
+    ).toBeVisible();
+    await expect(
+      drawer.getByRole("link", { name: /Laser Loon/ })
     ).toBeVisible();
 
     await sims.click();

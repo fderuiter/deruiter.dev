@@ -6,6 +6,7 @@ import {
 } from "@/components/ProjectTeaserGrid";
 import type { CaseStudyListItem } from "@/types/domain";
 import { Hero } from "@/components/Hero";
+import { BioSpotlight } from "@/components/BioSpotlight";
 import {
   getGitHubStats,
   parseGitHubUrl,
@@ -259,6 +260,11 @@ export default async function PortfolioHomePage() {
             <DeferredHydration fallback={<TimelineSkeleton />}>
               <DynamicTimeline />
             </DeferredHydration>
+          </div>
+
+          {/* Relocated Canine Co-Pilot Spotlight */}
+          <div className="w-full mt-12 sm:mt-16">
+            <BioSpotlight />
           </div>
         </div>
       </section>

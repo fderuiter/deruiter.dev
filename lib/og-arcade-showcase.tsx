@@ -166,8 +166,9 @@ const cardCache = new Map<string, Buffer>();
 /** Screenshot as a JPEG data URI: Satori cannot decode the WebP files the hub serves. */
 async function readScreenshot(slug: string): Promise<string> {
   const file = path.join(process.cwd(), ...PREVIEW_DIRECTORY, `${slug}.webp`);
-  const raw = await fs.promises.readFile(file);
-  const jpeg = await sharp(raw).jpeg({ quality: 88 }).toBuffer();
+  const jpeg = await sharp(await fs.promises.readFile(file))
+    .jpeg({ quality: 88 })
+    .toBuffer();
   return `data:image/jpeg;base64,${jpeg.toString("base64")}`;
 }
 

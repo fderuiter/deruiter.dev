@@ -2129,14 +2129,40 @@ export const RunActionSchema = z.discriminatedUnion("type", [
 ]);
 
 /**
+ * A custom scenario specification created in the Deck Builder or imported.
+ * Supports custom card decks, study quota, starting CPU, rulebook settings,
+ * and protocol events.
+ */
+export const CustomScenarioSpecSchema = z.object({
+  id: identifier.optional(),
+  title: z.string().trim().min(1).max(100),
+  summary: z.string().trim().min(1).max(280).optional(),
+  intro: z.string().trim().min(1).max(280).optional(),
+  quota: z.number().int().min(50).max(10000),
+  startingCpu: z.number().int().min(1).max(100),
+  rulebook: z.object({
+    percentPrecision: z.number().int().min(0).max(6),
+    meanPrecision: z.number().int().min(0).max(6),
+    roundingMode: RoundingModeSchema,
+    populationSuit: PopulationTypeSchema.optional(),
+  }),
+  cardIds: z.array(z.string().trim().min(1)).min(5),
+  events: z.array(StudyEventSchema).optional(),
+});
+/** A custom scenario specification. */
+export type CustomScenarioSpec = z.infer<typeof CustomScenarioSpecSchema>;
+
+/**
  * The save format's current version. v2 (#2055) shuffles each Blind's deck;
  * a v1 save migrates to v2 with `dealing: "AUTHORED"`. v3 (#2082) adds the
  * run deck; a v2 save migrates to v3 with `decks: "AUTHORED"`. v4 (#2083)
  * gives each act its own shop and draws relics by rarity; a v3 save
  * migrates to v4 with `shops: "CLASSIC"`. v5 (#2413) lets the seed pick the
  * first Blind's opener; a v4 save migrates to v5 with `openers: "FIXED"`.
+ * v6 adds optional `customScenario` specs for resuming custom single-Blind
+ * runs; v5 saves migrate to v6 without a custom scenario.
  */
-export const RUN_SAVE_VERSION = 5;
+export const RUN_SAVE_VERSION = 6;
 
 /**
  * A saved run (#1079): the act, the seed and every move since the run
@@ -2175,6 +2201,12 @@ export const RunSaveSchema = z.object({
    * made. Absent means the seed picks the opener.
    */
   openers: z.literal("FIXED").optional(),
+  /**
+   * Custom scenario specification for a single-Blind custom run created in
+   * the Deck Builder or launched from a challenge link. Absent for standard
+   * campaign runs.
+   */
+  customScenario: CustomScenarioSpecSchema.optional(),
   actions: z.array(RunActionSchema).max(5000),
   /**
    * How the seed was chosen (#1528). Optional, so saves from before it load
@@ -2193,27 +2225,3 @@ export const RunSaveSchema = z.object({
 });
 /** A saved run, as stored. */
 export type RunSave = z.infer<typeof RunSaveSchema>;
-
-/**
- * A custom scenario specification created in the Deck Builder or imported.
- * Supports custom card decks, study quota, starting CPU, rulebook settings,
- * and protocol events.
- */
-export const CustomScenarioSpecSchema = z.object({
-  id: identifier.optional(),
-  title: z.string().trim().min(1).max(100),
-  summary: z.string().trim().min(1).max(280).optional(),
-  intro: z.string().trim().min(1).max(280).optional(),
-  quota: z.number().int().min(50).max(10000),
-  startingCpu: z.number().int().min(1).max(100),
-  rulebook: z.object({
-    percentPrecision: z.number().int().min(0).max(6),
-    meanPrecision: z.number().int().min(0).max(6),
-    roundingMode: RoundingModeSchema,
-    populationSuit: PopulationTypeSchema.optional(),
-  }),
-  cardIds: z.array(z.string().trim().min(1)).min(5),
-  events: z.array(StudyEventSchema).optional(),
-});
-/** A custom scenario specification. */
-export type CustomScenarioSpec = z.infer<typeof CustomScenarioSpecSchema>;

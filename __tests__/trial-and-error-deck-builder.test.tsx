@@ -1,8 +1,15 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import {
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+  cleanup,
+} from "@testing-library/react";
 import {
   CustomScenarioSpecSchema,
+  DEMOGRAPHICS_SCENARIO,
   type CustomScenarioSpec,
   createCustomScenario,
   encodeCustomScenario,
@@ -15,6 +22,11 @@ import {
   SCENARIOS,
 } from "@/lib/trial-and-error";
 import { DeckBuilder } from "@/components/trial-and-error/DeckBuilder";
+import { CardTable } from "@/components/trial-and-error/CardTable";
+import { safeClear } from "@/lib/safe-storage";
+
+beforeEach(() => safeClear());
+afterEach(() => cleanup());
 
 describe("Custom Scenario & Deck Builder Engine", () => {
   const sampleCards = getAllCodexCards();
@@ -203,5 +215,50 @@ describe("DeckBuilder Component Modal UI", () => {
       expect(spec.title).toBe("My Custom Deck");
       expect(spec.quota).toBe(600);
     });
+  });
+
+  it("launches a custom deck with non-Act-I cards inside CardTable without crashing", async () => {
+    const act1Ids = new Set(DEMOGRAPHICS_SCENARIO.deck.map((c) => c.id));
+    const nonAct1Cards = getAllCodexCards().filter((c) => !act1Ids.has(c.id));
+    const customSpec: CustomScenarioSpec = {
+      id: "custom-card-table-test",
+      title: "Phase III Custom Table",
+      quota: 650,
+      startingCpu: 14,
+      rulebook: {
+        percentPrecision: 2,
+        meanPrecision: 2,
+        roundingMode: "HALF_EVEN",
+        populationSuit: "ITT",
+      },
+      cardIds: nonAct1Cards.slice(0, 8).map((c) => c.id),
+    };
+
+    const encoded = encodeCustomScenario(customSpec);
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `#seed=7K3M-Q9PX&custom=${encoded}`
+    );
+
+    try {
+      render(<CardTable seed="bravo" persist />);
+
+      // Challenge link opens NewRun with the decoded custom scenario;
+      // launching it starts the custom single-Blind RunPlan on CardTable.
+      const startBtn = await screen.findByRole("button", {
+        name: /Start.*Run|Start Custom|Play Challenge/i,
+      });
+      fireEvent.click(startBtn);
+
+      await waitFor(() => {
+        expect(
+          screen.getAllByText(/Phase III Custom Table/i).length
+        ).toBeGreaterThan(0);
+        expect(screen.getAllByText(/650/).length).toBeGreaterThan(0);
+      });
+    } finally {
+      window.history.replaceState(window.history.state, "", "#");
+    }
   });
 });

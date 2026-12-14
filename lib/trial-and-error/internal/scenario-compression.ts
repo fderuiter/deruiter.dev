@@ -37,22 +37,18 @@ export function createCustomScenario(
     libraryMap.set(card.id, card);
   }
 
-  const fallbackCard = DEMOGRAPHICS_SCENARIO.deck[0];
-
-  const matchedCards: TlfCard[] = validatedSpec.cardIds.map((cardId, idx) => {
-    const found = libraryMap.get(cardId);
-    if (found) {
-      return { ...found };
+  const allShells = new Map<string, Scenario["shells"][number]>();
+  const allDrafts = new Map<string, Scenario["drawPile"][number]>();
+  for (const scenario of Object.values(SCENARIOS)) {
+    for (const shell of scenario.shells) {
+      if (!allShells.has(shell.id)) allShells.set(shell.id, shell);
     }
-    // Synthesize valid placeholder TLF card if ID not in library
-    return {
-      ...fallbackCard,
-      id: cardId,
-      title: `Custom Output ${idx + 1}`,
-      number: `T14.${idx + 1}.1`,
-    };
-  });
+    for (const draft of scenario.drawPile) {
+      if (!allDrafts.has(draft.id)) allDrafts.set(draft.id, draft);
+    }
+  }
 
+  const fallbackCard = DEMOGRAPHICS_SCENARIO.deck[0];
   const baseRulebook = DEMOGRAPHICS_SCENARIO.rulebook;
   const customRulebook = {
     ...baseRulebook,
@@ -62,6 +58,90 @@ export function createCustomScenario(
     populationSuit:
       validatedSpec.rulebook.populationSuit ?? baseRulebook.populationSuit,
   };
+  const snapshotId = DEMOGRAPHICS_SCENARIO.populationSnapshot.id;
+  const snapshotSubjectIds = new Set(
+    DEMOGRAPHICS_SCENARIO.populationSnapshot.subjects.map((s) => s.id)
+  );
+
+  const rawMatchedCards: TlfCard[] = validatedSpec.cardIds.map(
+    (cardId, idx) => {
+      const found = libraryMap.get(cardId);
+      if (found) {
+        return { ...found };
+      }
+      // Synthesize valid placeholder TLF card if ID not in library
+      return {
+        ...fallbackCard,
+        id: cardId,
+        title: `Custom Output ${idx + 1}`,
+        number: `T14.${idx + 1}.1`,
+      };
+    }
+  );
+
+  const tableIdsInDeck = new Set(
+    rawMatchedCards.filter((c) => c.cardType === "TABLE").map((c) => c.id)
+  );
+  const matchedCards: TlfCard[] = rawMatchedCards.map((card) => {
+    if (!card.km) return card;
+    const kmValid =
+      card.km.populationSnapshotId === snapshotId &&
+      tableIdsInDeck.has(card.km.parent.cardId) &&
+      card.km.records.every((r) => snapshotSubjectIds.has(r.subjectId));
+    if (kmValid) return card;
+    const { km: _km, ...rest } = card;
+    void _km;
+    return {
+      ...rest,
+      face: {
+        kind: "TABLE" as const,
+        columns: ["Output"],
+        rows: [{ label: card.title, values: ["Kaplan-Meier"] }],
+      },
+    };
+  });
+
+  const shellsMap = new Map<string, Scenario["shells"][number]>();
+  for (const shell of DEMOGRAPHICS_SCENARIO.shells) {
+    shellsMap.set(shell.id, {
+      ...shell,
+      requiredRulebookId: customRulebook.id,
+    });
+  }
+  const drawPileMap = new Map<string, Scenario["drawPile"][number]>();
+  for (const draft of DEMOGRAPHICS_SCENARIO.drawPile) {
+    drawPileMap.set(draft.id, draft);
+  }
+
+  for (const card of matchedCards) {
+    if (card.shellId && !shellsMap.has(card.shellId)) {
+      const foundShell = allShells.get(card.shellId);
+      if (foundShell) {
+        shellsMap.set(foundShell.id, {
+          ...foundShell,
+          requiredRulebookId: customRulebook.id,
+        });
+      }
+    }
+    if (card.draftId && !drawPileMap.has(card.draftId)) {
+      const foundDraft = allDrafts.get(card.draftId);
+      if (foundDraft) {
+        if (!shellsMap.has(foundDraft.shellId)) {
+          const draftShell = allShells.get(foundDraft.shellId);
+          if (draftShell) {
+            shellsMap.set(draftShell.id, {
+              ...draftShell,
+              requiredRulebookId: customRulebook.id,
+            });
+          }
+        }
+        drawPileMap.set(foundDraft.id, {
+          ...foundDraft,
+          populationSnapshotId: snapshotId,
+        });
+      }
+    }
+  }
 
   const scenarioId =
     validatedSpec.id ?? `custom-scenario-${Date.now().toString(36)}`;
@@ -88,8 +168,8 @@ export function createCustomScenario(
     startingCpu: validatedSpec.startingCpu,
     rulebook: customRulebook,
     populationSnapshot: DEMOGRAPHICS_SCENARIO.populationSnapshot,
-    shells: DEMOGRAPHICS_SCENARIO.shells,
-    drawPile: DEMOGRAPHICS_SCENARIO.drawPile,
+    shells: Array.from(shellsMap.values()),
+    drawPile: Array.from(drawPileMap.values()),
     table: {
       startingCpu: validatedSpec.startingCpu,
       handSize: 8,

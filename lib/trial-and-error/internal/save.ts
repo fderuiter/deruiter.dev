@@ -1,9 +1,15 @@
-import { RUN_SAVE_VERSION, RunActionSchema, RunSaveSchema } from "../types";
+import {
+  RUN_SAVE_VERSION,
+  RunActionSchema,
+  RunSaveSchema,
+  type CustomScenarioSpec,
+} from "../types";
 import type { z } from "zod";
 import type { RunAction, RunPlan, RunState } from "./run";
 import type { RunChoice } from "./run-rules";
 import type { RunOrigin } from "./seed";
 import { advanceRun, createRunState, deriveRunView } from "./run";
+import { createCustomScenario } from "./scenario-compression";
 
 /**
  * Saving and resuming a run (#1079). Pure: the browser adapter reads and
@@ -51,6 +57,8 @@ export interface RunLog {
    * the opener.
    */
   openers?: "FIXED";
+  /** Custom scenario spec when the run was launched as a custom single-Blind scenario. */
+  customScenario?: CustomScenarioSpec;
   actions: LoggedAction[];
   /** How the seed was chosen; absent means a random run. */
   origin?: RunOrigin;
@@ -79,12 +87,16 @@ export interface RestoredRun {
  *
  * v4 to v5 (#2413): v4 runs opened every first Blind on its own scripted
  * setup, and their first moves name the cards it dealt, so they keep it.
+ *
+ * v5 to v6: adds optional `customScenario` specs for custom single-Blind
+ * runs; v5 saves carry no custom scenario and replay identically.
  */
 const MIGRATIONS: Readonly<Record<number, (doc: unknown) => unknown>> = {
   1: (doc) => ({ ...(doc as object), version: 2, dealing: "AUTHORED" }),
   2: (doc) => ({ ...(doc as object), version: 3, decks: "AUTHORED" }),
   3: (doc) => ({ ...(doc as object), version: 4, shops: "CLASSIC" }),
   4: (doc) => ({ ...(doc as object), version: 5, openers: "FIXED" }),
+  5: (doc) => ({ ...(doc as object), version: 6 }),
 };
 
 function migrate(doc: unknown): unknown | null {
@@ -115,6 +127,7 @@ export function serializeRun(log: RunLog, savedAt: Date): string {
       ...(log.decks ? { decks: log.decks } : {}),
       ...(log.shops ? { shops: log.shops } : {}),
       ...(log.openers ? { openers: log.openers } : {}),
+      ...(log.customScenario ? { customScenario: log.customScenario } : {}),
       actions: log.actions,
       ...(log.origin ? { origin: log.origin } : {}),
     })
@@ -157,7 +170,21 @@ export function parseRunSave(
     const parsed = RunSaveSchema.safeParse(migrate(JSON.parse(json)));
     if (!parsed.success) return null;
     const save = parsed.data;
-    const act = acts.find((a) => a.id === save.actId);
+    let act: RunPlan | undefined;
+    if (save.customScenario) {
+      const customScenario = createCustomScenario(
+        save.customScenario.id
+          ? save.customScenario
+          : { ...save.customScenario, id: save.actId }
+      );
+      act = {
+        id: customScenario.id,
+        title: customScenario.title,
+        blinds: [customScenario],
+      };
+    } else {
+      act = acts.find((a) => a.id === save.actId);
+    }
     if (!act) return null;
     const replayed = replayRun(act, save);
     const deselect = replayed.table.selected.map((cardId): LoggedAction => ({
@@ -173,6 +200,9 @@ export function parseRunSave(
       ...(save.decks !== undefined && { decks: save.decks }),
       ...(save.shops !== undefined && { shops: save.shops }),
       ...(save.openers !== undefined && { openers: save.openers }),
+      ...(save.customScenario !== undefined && {
+        customScenario: save.customScenario,
+      }),
       actions: [...save.actions, ...deselect],
       ...(save.origin ? { origin: save.origin } : {}),
     };

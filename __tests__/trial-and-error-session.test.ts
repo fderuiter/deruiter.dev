@@ -7,8 +7,15 @@ import {
   type TrialAndErrorEvent,
 } from "@/components/trial-and-error/useTrialAndErrorSession";
 import { fromPartial } from "@total-typescript/shoehorn";
-import { BIOSTAT_OPS_CAMPAIGN, type LevelUp } from "@/lib/trial-and-error";
-import { safeClear } from "@/lib/safe-storage";
+import {
+  BIOSTAT_OPS_CAMPAIGN,
+  DEMOGRAPHICS_SCENARIO,
+  RUN_SAVE_VERSION,
+  getAllCodexCards,
+  type CustomScenarioSpec,
+  type LevelUp,
+} from "@/lib/trial-and-error";
+import { safeClear, safeGetRawItem } from "@/lib/safe-storage";
 import { playBlind } from "./utils/trial-and-error-bot";
 
 /**
@@ -186,5 +193,164 @@ describe("sessionEvents", () => {
         })
       )
     ).toEqual([{ type: "bossIntro", blindKey: "bravo:0:2:boss" }]);
+  });
+});
+
+function nonActOneCustomSpec(
+  overrides: Partial<CustomScenarioSpec> = {}
+): CustomScenarioSpec {
+  const act1Ids = new Set(DEMOGRAPHICS_SCENARIO.deck.map((c) => c.id));
+  const lateActCards = getAllCodexCards().filter((c) => !act1Ids.has(c.id));
+  return {
+    id: "custom-session-test",
+    title: "Act II/III Custom Protocol",
+    quota: 777,
+    startingCpu: 16,
+    rulebook: {
+      percentPrecision: 2,
+      meanPrecision: 3,
+      roundingMode: "HALF_EVEN",
+      populationSuit: "ITT",
+    },
+    cardIds: lateActCards.slice(0, 8).map((c) => c.id),
+    ...overrides,
+  };
+}
+
+describe("useTrialAndErrorSession custom scenarios", () => {
+  it("retains the active custom RunPlan across moves, restart, and resets on non-custom NEW_RUN", () => {
+    const spec = nonActOneCustomSpec();
+    const { result } = renderHook(() =>
+      useTrialAndErrorSession({
+        act: BIOSTAT_OPS_CAMPAIGN,
+        seed: "bravo",
+        persist: false,
+      })
+    );
+
+    act(() =>
+      result.current.dispatch({
+        type: "NEW_RUN",
+        seed: "custom-1",
+        origin: { kind: "SEEDED" },
+        choice: result.current.runView.choice,
+        customScenario: spec,
+      })
+    );
+
+    expect(result.current.act).toBe(BIOSTAT_OPS_CAMPAIGN);
+    expect(result.current.runView.act.title).toBe("Act II/III Custom Protocol");
+    expect(result.current.runView.act.count).toBe(1);
+    expect(result.current.view.quota).toBe(777);
+    expect(result.current.view.cpu.available).toBe(16);
+    expect(result.current.view.hand.length).toBeGreaterThan(0);
+    expect(
+      result.current.view.hand.every((h) => spec.cardIds.includes(h.card.id))
+    ).toBe(true);
+
+    // Playing a hand evaluates against the custom RunPlan without crashing.
+    const firstCardId = result.current.view.hand[0].card.id;
+    act(() =>
+      result.current.dispatch({ type: "TOGGLE_SELECT", cardId: firstCardId })
+    );
+    act(() => result.current.dispatch({ type: "PLAY_HAND" }));
+    expect(result.current.view.handsPlayed).toBe(1);
+    expect(result.current.runView.act.title).toBe("Act II/III Custom Protocol");
+    expect(result.current.log.customScenario).toEqual(spec);
+
+    // RESTART_RUN preserves the active custom RunPlan and its customScenario spec.
+    act(() =>
+      result.current.dispatch({ type: "RESTART_RUN", seed: "custom-2" })
+    );
+    expect(result.current.runView.act.title).toBe("Act II/III Custom Protocol");
+    expect(result.current.view.quota).toBe(777);
+    expect(result.current.view.handsPlayed).toBe(0);
+    expect(result.current.log.customScenario).toEqual(spec);
+
+    // A non-custom NEW_RUN resets back to the base BIOSTAT_OPS_CAMPAIGN.
+    act(() =>
+      result.current.dispatch({
+        type: "NEW_RUN",
+        seed: "campaign-1",
+        origin: { kind: "RANDOM" },
+        choice: result.current.runView.choice,
+      })
+    );
+    expect(result.current.runView.act.count).toBe(
+      BIOSTAT_OPS_CAMPAIGN.acts.length
+    );
+    expect(result.current.log.actId).toBe(BIOSTAT_OPS_CAMPAIGN.id);
+    expect(result.current.log.customScenario).toBeUndefined();
+  });
+
+  it("saves custom scenarios under the base table key and resumes cleanly after reload", () => {
+    const spec = nonActOneCustomSpec({ id: "custom-resume-test" });
+    const firstMount = renderHook(() =>
+      useTrialAndErrorSession({
+        act: BIOSTAT_OPS_CAMPAIGN,
+        seed: "bravo",
+        persist: true,
+      })
+    );
+
+    act(() =>
+      firstMount.result.current.dispatch({
+        type: "NEW_RUN",
+        seed: "resume-seed",
+        origin: { kind: "SEEDED" },
+        choice: firstMount.result.current.runView.choice,
+        customScenario: spec,
+      })
+    );
+
+    const playedCardId = firstMount.result.current.view.hand[0].card.id;
+    act(() =>
+      firstMount.result.current.dispatch({
+        type: "TOGGLE_SELECT",
+        cardId: playedCardId,
+      })
+    );
+    act(() => firstMount.result.current.dispatch({ type: "PLAY_HAND" }));
+
+    const expectedScore = firstMount.result.current.view.roundScore;
+    const expectedCpu = firstMount.result.current.view.cpu.available;
+    const expectedHand = firstMount.result.current.view.handIds;
+
+    // Written under the base campaign table's storage key as a v6 save.
+    const rawSave = safeGetRawItem(`te:run-save:${BIOSTAT_OPS_CAMPAIGN.id}`);
+    expect(rawSave).not.toBeNull();
+    const parsedRaw = JSON.parse(rawSave!);
+    expect(parsedRaw.version).toBe(RUN_SAVE_VERSION);
+    expect(parsedRaw.customScenario).toEqual(spec);
+
+    firstMount.unmount();
+
+    // Simulate a page reload on the same table.
+    const reloaded = renderHook(() =>
+      useTrialAndErrorSession({
+        act: BIOSTAT_OPS_CAMPAIGN,
+        seed: "fresh-seed",
+        persist: true,
+      })
+    );
+
+    expect(reloaded.result.current.offerResume).toBe(true);
+    expect(reloaded.result.current.saved).not.toBeNull();
+    expect(reloaded.result.current.saved?.act.title).toBe(spec.title);
+
+    act(() => {
+      reloaded.result.current.setResumeChoice("DONE");
+      reloaded.result.current.dispatch({
+        type: "LOAD_SAVED",
+        saved: reloaded.result.current.saved!,
+      });
+    });
+
+    expect(reloaded.result.current.offerResume).toBe(false);
+    expect(reloaded.result.current.runView.act.title).toBe(spec.title);
+    expect(reloaded.result.current.view.quota).toBe(777);
+    expect(reloaded.result.current.view.roundScore).toBe(expectedScore);
+    expect(reloaded.result.current.view.cpu.available).toBe(expectedCpu);
+    expect(reloaded.result.current.view.handIds).toEqual(expectedHand);
   });
 });

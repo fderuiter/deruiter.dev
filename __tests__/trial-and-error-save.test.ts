@@ -3,18 +3,25 @@ import { describe, it, expect } from "vitest";
 import * as fc from "fast-check";
 import {
   ACT_I,
+  BIOSTAT_OPS_CAMPAIGN,
+  DEMOGRAPHICS_SCENARIO,
   DMC_MILESTONE_SCENARIO,
   RUN_SAVE_VERSION,
   RunSaveSchema,
   advanceRun,
+  createCustomScenario,
   createRunState,
   deriveRunView,
+  deriveTableView,
+  getAllCodexCards,
   parseRunSave,
   replayRun,
   serializeRun,
   type Act,
+  type CustomScenarioSpec,
   type RunAction,
   type RunLog,
+  type RunPlan,
   type RunState,
 } from "@/lib/trial-and-error";
 
@@ -221,5 +228,100 @@ describe("run saves", () => {
       ),
       { numRuns: 40 }
     );
+  });
+
+  it("migrates a v5 save to v6 and replays it identically", () => {
+    const { run } = logged(act, "save-v5", OPENING);
+    const v5Json = JSON.stringify({
+      version: 5,
+      actId: act.id,
+      savedAt: NOW.toISOString(),
+      seed: "save-v5",
+      actions: OPENING,
+    });
+    const restored = parseRunSave(v5Json, [act]);
+    expect(restored).not.toBeNull();
+    expect(restored?.act).toBe(act);
+    expect(restored?.run).toEqual(run);
+    expect(restored?.log.customScenario).toBeUndefined();
+    const reserialized = JSON.parse(serializeRun(restored!.log, NOW));
+    expect(reserialized.version).toBe(6);
+  });
+
+  it("round-trips a custom scenario save with non-Act-I cards without storing blinded values", () => {
+    const act1Ids = new Set(DEMOGRAPHICS_SCENARIO.deck.map((c) => c.id));
+    const nonAct1Cards = getAllCodexCards().filter((c) => !act1Ids.has(c.id));
+    expect(nonAct1Cards.length).toBeGreaterThanOrEqual(8);
+
+    const spec: CustomScenarioSpec = {
+      id: "custom-late-act-save",
+      title: "Late-Act Custom Study",
+      quota: 900,
+      startingCpu: 14,
+      rulebook: {
+        percentPrecision: 2,
+        meanPrecision: 2,
+        roundingMode: "HALF_EVEN",
+        populationSuit: "ITT",
+      },
+      cardIds: nonAct1Cards.slice(0, 8).map((c) => c.id),
+    };
+    const scenario = createCustomScenario(spec);
+    const customPlan: RunPlan = {
+      id: scenario.id,
+      title: scenario.title,
+      blinds: [scenario],
+    };
+
+    const initial = createRunState(customPlan, "custom-seed-1");
+    const firstCard = initial.table.hand[0];
+    const actions: Exclude<RunAction, { type: "RESTART_RUN" }>[] = [
+      { type: "TOGGLE_SELECT", cardId: firstCard },
+      { type: "PLAY_HAND" },
+    ];
+    const log: RunLog = {
+      actId: customPlan.id,
+      seed: "custom-seed-1",
+      customScenario: spec,
+      actions,
+    };
+    const expectedRun = replayRun(customPlan, log);
+    const json = serializeRun(log, NOW);
+
+    expect(json).not.toContain('"arm"');
+    expect(JSON.parse(json)).toMatchObject({
+      version: RUN_SAVE_VERSION,
+      actId: customPlan.id,
+      customScenario: spec,
+    });
+
+    // Even when only the campaign plan is passed to parseRunSave (as in
+    // useSavedRun), the custom single-Blind RunPlan is reconstructed.
+    const restored = parseRunSave(json, [BIOSTAT_OPS_CAMPAIGN]);
+    expect(restored).not.toBeNull();
+    expect(restored!.act.id).toBe(customPlan.id);
+    expect(restored!.act.title).toBe("Late-Act Custom Study");
+    expect(restored!.run).toEqual(expectedRun);
+    expect(restored!.log).toEqual(log);
+    const view = deriveRunView(restored!.act, restored!.run);
+    expect(view.blind.blind.quota).toBe(900);
+    expect(view.table.hand.length).toBeGreaterThan(0);
+  });
+
+  it("guards deriveTableView against card IDs missing from the scenario deck", () => {
+    const start = createRunState(ACT_I, "missing-card-guard");
+    const mismatchedTable = {
+      ...start.table,
+      hand: ["NON_EXISTENT_CARD_ID", ...start.table.hand.slice(1)],
+      selected: ["NON_EXISTENT_CARD_ID"],
+    };
+    expect(() =>
+      deriveTableView(DEMOGRAPHICS_SCENARIO, mismatchedTable)
+    ).not.toThrow();
+    const view = deriveTableView(DEMOGRAPHICS_SCENARIO, mismatchedTable);
+    expect(
+      view.hand.some((cardView) => cardView.card.id === "NON_EXISTENT_CARD_ID")
+    ).toBe(false);
+    expect(view.hand.length).toBe(start.table.hand.length - 1);
   });
 });

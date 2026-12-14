@@ -246,4 +246,77 @@ describe("CRF Studio - Microsoft Word (.docx) Exporter", () => {
       }
     }
   );
+
+  it.each(["blank", "annotated"] as const)(
+    "should emit table-level borders on data tables without per-cell borders in %s mode",
+    async (mode) => {
+      const blob = await generateStudyDocx(ONCOLOGY_RECIST_PRESET, {
+        mode,
+        scope: "all",
+        includeTableOfContents: true,
+        includeSdtmAppendix: true,
+      });
+
+      const documentXml = await getDocxDocumentXml(blob);
+      const tables = documentXml.match(/<w:tbl>[\s\S]*?<\/w:tbl>/g) ?? [];
+
+      const totalSections = ONCOLOGY_RECIST_PRESET.forms.reduce(
+        (sum, form) => sum + form.sections.length,
+        0
+      );
+      // 1 TOC table + all section tables + 1 SDTM specification appendix table
+      const expectedDataTableCount = 1 + totalSections + 1;
+
+      const coverMetadataTable = tables.find((tableXml) =>
+        tableXml.includes("Protocol Number:")
+      );
+      expect(coverMetadataTable).toBeDefined();
+      expect(coverMetadataTable).not.toContain("CBD5E1");
+      expect(
+        coverMetadataTable?.match(/<w:tcBorders>[\s\S]*?<\/w:tcBorders>/g)
+      ).toHaveLength(2);
+      expect(coverMetadataTable).toContain('w:val="none"');
+
+      const confidentialityTable = tables.find((tableXml) =>
+        tableXml.includes("CONFIDENTIALITY STATEMENT")
+      );
+      expect(confidentialityTable).toBeDefined();
+      expect(confidentialityTable).not.toContain("CBD5E1");
+      expect(confidentialityTable).not.toContain("<w:tcBorders");
+
+      const dataTables = tables.filter(
+        (tableXml) =>
+          tableXml !== coverMetadataTable && tableXml !== confidentialityTable
+      );
+      expect(dataTables).toHaveLength(expectedDataTableCount);
+
+      for (const tableXml of dataTables) {
+        const tblBordersMatch = tableXml.match(
+          /<w:tblBorders>[\s\S]*?<\/w:tblBorders>/
+        );
+        expect(tblBordersMatch).not.toBeNull();
+        const tblBordersXml = tblBordersMatch![0];
+
+        for (const edge of [
+          "top",
+          "bottom",
+          "left",
+          "right",
+          "insideH",
+          "insideV",
+        ]) {
+          expect(tblBordersXml).toMatch(
+            new RegExp(`<w:${edge}\\b[^>]*w:color="CBD5E1"`)
+          );
+        }
+
+        expect(tableXml).not.toContain("<w:tcBorders");
+      }
+
+      // Only the two cover metadata cells should emit <w:tcBorders> across the entire document
+      expect(
+        documentXml.match(/<w:tcBorders>[\s\S]*?<\/w:tcBorders>/g)
+      ).toHaveLength(2);
+    }
+  );
 });

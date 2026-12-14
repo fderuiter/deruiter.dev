@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  PLATFORM_TOOL_ITEMS,
   PRIMARY_NAV,
   SITE_NAV_TAXONOMY,
   filterNavItems,
@@ -90,6 +91,9 @@ describe("navigation structure (#1842, #2952)", () => {
     );
     expect(journey.items.map((i) => i.step)).toEqual([1, 2, 3, 4, 5]);
     expect(journey.items[0]?.href).toBe("/study-studio");
+    expect(journey.items[0]?.subtitle.toLowerCase()).not.toContain(
+      "in development"
+    );
     expect(evidence.label).toBe("Evidence");
     expect(evidence.items.map((i) => i.href)).toEqual([
       "/clinical/standards",
@@ -100,6 +104,7 @@ describe("navigation structure (#1842, #2952)", () => {
       (s) => s.id === "platform-tools"
     );
     expect(tools?.label).toBe("Platform tools");
+    expect(tools?.items).toEqual(PLATFORM_TOOL_ITEMS);
     expect(tools?.items.every((i) => i.href.startsWith("/platform/"))).toBe(
       true
     );

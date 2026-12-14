@@ -1,3 +1,4 @@
+import { RELATED_GAME_LABEL } from "@/lib/clinical-journey";
 import {
   PIPELINE_SIMULATOR_NAME,
   PIPELINE_SIMULATOR_PATH,
@@ -161,7 +162,10 @@ export const PLATFORM_CAPABILITIES: readonly PlatformCapability[] = [
     summary:
       "Control mappings and evidence that can be inspected without claiming validation.",
     evidence: [
-      route("/arcade/clinical-chaos", "Clinical Trial Chaos"),
+      route(
+        "/arcade/clinical-chaos",
+        `Clinical Trial Chaos (${RELATED_GAME_LABEL})`
+      ),
       issue(2640, "Controls matrix plan"),
     ],
   },
@@ -177,16 +181,28 @@ export const PLATFORM_CAPABILITIES: readonly PlatformCapability[] = [
   },
 ];
 
+/** True when a route link points to an arcade game rather than a workbench. */
+export const isArcadeEvidence = (link: CapabilityLink): boolean =>
+  link.kind === "route" && link.href.startsWith("/arcade/");
+
 /**
  * Arcade games illustrate a topic; they are never evidence that a control
  * or capability exists, so they do not make a row live.
  */
 const isLiveEvidence = (link: CapabilityLink): boolean =>
-  link.kind === "route" && !link.href.startsWith("/arcade/");
+  link.kind === "route" && !isArcadeEvidence(link);
 
 /** The badge follows the evidence actually linked in this release. */
 export function capabilityStatus(
   capability: PlatformCapability
 ): "Live demo" | "In progress" {
   return capability.evidence.some(isLiveEvidence) ? "Live demo" : "In progress";
+}
+
+/** Dynamic live coverage summary derived from `PLATFORM_CAPABILITIES`. */
+export function platformLiveCoverageLabel(): string {
+  const liveCount = PLATFORM_CAPABILITIES.filter(
+    (capability) => capabilityStatus(capability) === "Live demo"
+  ).length;
+  return `${liveCount} / ${PLATFORM_CAPABILITIES.length} CAPABILITIES LIVE`;
 }

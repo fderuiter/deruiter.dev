@@ -10,7 +10,12 @@ import {
   SYNTHETIC_DATA_NOTICE,
 } from "@/lib/clinical-platform/presets";
 import { buildRouteMetadata, ROUTE_METADATA_CONFIGS } from "@/lib/seo-metadata";
-import { PLATFORM_CAPABILITIES, capabilityStatus } from "./capabilities";
+import {
+  PLATFORM_CAPABILITIES,
+  capabilityStatus,
+  isArcadeEvidence,
+  platformLiveCoverageLabel,
+} from "./capabilities";
 import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
 import { getBreadcrumbTrailSchema } from "@/lib/navigation";
 import { getBreadcrumbSchema } from "@/lib/seo";
@@ -34,7 +39,102 @@ const flow = [
   },
 ];
 
+const LIVE_CAPABILITIES = PLATFORM_CAPABILITIES.filter(
+  (capability) => capabilityStatus(capability) === "Live demo"
+);
+const PLANNED_CAPABILITIES = PLATFORM_CAPABILITIES.filter(
+  (capability) => capabilityStatus(capability) === "In progress"
+);
+
+const INTERNAL_ROUTE_PILL =
+  "inline-flex max-w-full items-center gap-1.5 break-words border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-100 transition-colors hover:border-amber-400 hover:bg-amber-500/20 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400";
+
+const ARCADE_ROUTE_PILL =
+  "inline-flex max-w-full items-center gap-1.5 break-words border border-cyan-500/35 bg-cyan-500/10 px-3 py-2 text-xs text-cyan-200 transition-colors hover:border-cyan-400 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400";
+
+const EXTERNAL_LINK_PILL =
+  "inline-flex max-w-full items-center gap-1.5 break-words border border-dashed border-white/[0.16] bg-[#13151a] px-3 py-2 text-xs text-slate-300 transition-colors hover:border-slate-400 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400";
+
+function CapabilityList({
+  capabilities,
+  startIndex,
+}: {
+  readonly capabilities: readonly (typeof PLATFORM_CAPABILITIES)[number][];
+  readonly startIndex: number;
+}) {
+  return (
+    <div className="mt-4 divide-y divide-white/[0.08] border-y border-white/[0.08]">
+      {capabilities.map((capability, offset) => {
+        const status = capabilityStatus(capability);
+        const displayNumber = String(startIndex + offset + 1).padStart(2, "0");
+        return (
+          <article
+            key={capability.id}
+            className="grid min-w-0 gap-4 py-6 md:grid-cols-[3rem_minmax(0,1fr)_minmax(16rem,0.8fr)] md:gap-6"
+          >
+            <span className="font-mono text-xs tabular-nums text-slate-400">
+              {displayNumber}
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-3">
+                <h4 className="break-words text-lg font-semibold tracking-[-0.035em]">
+                  {capability.name}
+                </h4>
+                <span
+                  className={
+                    status === "Live demo"
+                      ? "border border-emerald-500/40 px-2 py-1 font-mono text-[10px] uppercase text-emerald-300"
+                      : "border border-slate-500/40 px-2 py-1 font-mono text-[10px] uppercase text-slate-300"
+                  }
+                >
+                  {status}
+                </span>
+              </div>
+              <p className="mt-2 break-words text-sm leading-relaxed text-slate-300">
+                {capability.summary}
+              </p>
+            </div>
+            <ul
+              className="flex min-w-0 flex-wrap content-start gap-2"
+              aria-label={`${capability.name} evidence`}
+            >
+              {capability.evidence.map((evidence) => (
+                <li key={evidence.href} className="min-w-0">
+                  {evidence.kind === "route" ? (
+                    <IntentLink
+                      className={
+                        isArcadeEvidence(evidence)
+                          ? ARCADE_ROUTE_PILL
+                          : INTERNAL_ROUTE_PILL
+                      }
+                      href={evidence.href}
+                    >
+                      <span>{evidence.label}</span>
+                      <span aria-hidden="true">→</span>
+                    </IntentLink>
+                  ) : (
+                    <a
+                      className={EXTERNAL_LINK_PILL}
+                      href={evidence.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <span>{evidence.label}</span>
+                      <span aria-hidden="true">↗</span>
+                    </a>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function PlatformPage() {
+  const liveCoverageLabel = platformLiveCoverageLabel();
   return (
     <PageLayout className="bg-[#0d0e11] text-[#f4f4f6]">
       <script
@@ -59,8 +159,8 @@ export default function PlatformPage() {
           <span className="border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-amber-300">
             SYNTHETIC PORTFOLIO
           </span>
-          <span className="border border-white/[0.08] bg-[#13151a] px-3 py-2 text-slate-300">
-            ARCHITECTURE IN PROGRESS
+          <span className="border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-emerald-300">
+            {liveCoverageLabel}
           </span>
         </div>
       </header>
@@ -134,66 +234,43 @@ export default function PlatformPage() {
           Capability map
         </h2>
         <p className="mt-3 max-w-3xl text-sm leading-relaxed text-slate-300">
-          Live links open working demonstrations. Planned links open the issue
-          that defines the next artifact.
+          Live links open internal demonstrations on this site (→). Planned
+          links open off-site GitHub issues and architecture decisions in a new
+          tab (↗).
         </p>
-        <div className="mt-8 divide-y divide-white/[0.08] border-y border-white/[0.08]">
-          {PLATFORM_CAPABILITIES.map((capability, index) => {
-            const status = capabilityStatus(capability);
-            return (
-              <article
-                key={capability.id}
-                className="grid min-w-0 gap-4 py-6 md:grid-cols-[3rem_minmax(0,1fr)_minmax(16rem,0.8fr)] md:gap-6"
+        <div className="mt-8 space-y-10">
+          <section aria-labelledby="live-capabilities-title">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3
+                id="live-capabilities-title"
+                className="font-mono text-xs uppercase tracking-[0.18em] text-emerald-300"
               >
-                <span className="font-mono text-xs tabular-nums text-slate-400">
-                  {String(index + 1).padStart(2, "0")}
-                </span>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-3">
-                    <h3 className="break-words text-lg font-semibold tracking-[-0.035em]">
-                      {capability.name}
-                    </h3>
-                    <span
-                      className={
-                        status === "Live demo"
-                          ? "border border-emerald-500/40 px-2 py-1 font-mono text-[10px] uppercase text-emerald-300"
-                          : "border border-slate-500/40 px-2 py-1 font-mono text-[10px] uppercase text-slate-300"
-                      }
-                    >
-                      {status}
-                    </span>
-                  </div>
-                  <p className="mt-2 break-words text-sm leading-relaxed text-slate-300">
-                    {capability.summary}
-                  </p>
-                </div>
-                <ul
-                  className="flex min-w-0 flex-wrap content-start gap-2"
-                  aria-label={`${capability.name} evidence`}
-                >
-                  {capability.evidence.map((evidence) => (
-                    <li key={evidence.href} className="min-w-0">
-                      {evidence.kind === "route" ? (
-                        <IntentLink
-                          className="inline-block max-w-full break-words border border-white/[0.08] bg-[#13151a] px-3 py-2 text-xs text-slate-200 transition-colors hover:border-amber-500/50 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
-                          href={evidence.href}
-                        >
-                          {evidence.label} ↗
-                        </IntentLink>
-                      ) : (
-                        <a
-                          className="inline-block max-w-full break-words border border-white/[0.08] bg-[#13151a] px-3 py-2 text-xs text-slate-200 transition-colors hover:border-amber-500/50 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
-                          href={evidence.href}
-                        >
-                          {evidence.label} ↗
-                        </a>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </article>
-            );
-          })}
+                Live capabilities ({LIVE_CAPABILITIES.length})
+              </h3>
+              <p className="text-xs text-slate-400">
+                Interactive workbenches and pipelines available now
+              </p>
+            </div>
+            <CapabilityList capabilities={LIVE_CAPABILITIES} startIndex={0} />
+          </section>
+
+          <section aria-labelledby="planned-capabilities-title">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3
+                id="planned-capabilities-title"
+                className="font-mono text-xs uppercase tracking-[0.18em] text-slate-300"
+              >
+                Planned capabilities ({PLANNED_CAPABILITIES.length})
+              </h3>
+              <p className="text-xs text-slate-400">
+                Roadmap items tracked in GitHub issues
+              </p>
+            </div>
+            <CapabilityList
+              capabilities={PLANNED_CAPABILITIES}
+              startIndex={LIVE_CAPABILITIES.length}
+            />
+          </section>
         </div>
       </section>
 

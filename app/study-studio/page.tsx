@@ -19,7 +19,7 @@ const ADR_URL =
 export default function StudyStudioPage() {
   const config = ROUTE_METADATA_CONFIGS.studyStudio;
   return (
-    <PageLayout className="bg-[#0d0e11] text-[#f4f4f6]">
+    <PageLayout className="bg-[#0d0e11] pt-[4.5rem] pb-12 text-[#f4f4f6] sm:pt-[4.5rem] md:pb-16">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
@@ -40,56 +40,60 @@ export default function StudyStudioPage() {
           ),
         }}
       />
-      <header className="border-b border-white/[0.08] pb-12 sm:pb-16">
-        <Breadcrumbs path="/study-studio" className="mb-6" />
+      <header className="border-b border-white/[0.08] pb-3">
+        <Breadcrumbs path="/study-studio" className="mb-2" />
         <JourneyStepLabel
           path="/study-studio"
           fallback="USDM Study Workspace"
         />
-        <h1 className="mt-5 max-w-4xl text-4xl font-semibold tracking-[-0.035em] sm:text-6xl">
+        <h1 className="mt-1 max-w-4xl text-2xl font-semibold tracking-[-0.03em] sm:text-3xl">
           Clinical Study Studio
         </h1>
         <ClinicalJourneyNav
           path="/study-studio"
           variant="compact"
-          className="mt-6"
+          className="mt-2.5"
+          extraDetails={
+            <>
+              <p className="max-w-3xl">
+                Open a study defined in USDM and work on its design, schedule,
+                narrative, analysis intent and randomization in one place. Every
+                view edits the same study workspace, so the{" "}
+                <IntentLink
+                  href="/crf"
+                  className="text-amber-300 underline underline-offset-4"
+                >
+                  CRF Studio
+                </IntentLink>{" "}
+                and the{" "}
+                <IntentLink
+                  href="/study-data"
+                  className="text-amber-300 underline underline-offset-4"
+                >
+                  Study Data Pipeline
+                </IntentLink>{" "}
+                read the same facts.
+              </p>
+              <p className="max-w-3xl text-slate-400">
+                Synthetic and reference studies only.{" "}
+                <a
+                  href={ADR_URL}
+                  className="text-slate-300 underline underline-offset-4"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Architecture decision (ADR 0074)
+                </a>
+              </p>
+            </>
+          }
         />
-        <p className="mt-6 max-w-3xl text-base leading-relaxed text-slate-300 sm:text-lg">
-          Open a study defined in USDM and work on its design, schedule,
-          narrative, analysis intent and randomization in one place. Every view
-          edits the same study workspace, so the{" "}
-          <IntentLink
-            href="/crf"
-            className="text-amber-300 underline underline-offset-4"
-          >
-            CRF Studio
-          </IntentLink>{" "}
-          and the{" "}
-          <IntentLink
-            href="/study-data"
-            className="text-amber-300 underline underline-offset-4"
-          >
-            Study Data Pipeline
-          </IntentLink>{" "}
-          read the same facts.
-        </p>
-        <p className="mt-4 max-w-3xl text-sm leading-relaxed text-slate-400">
-          Synthetic and reference studies only.{" "}
-          <a
-            href={ADR_URL}
-            className="text-slate-300 underline underline-offset-4"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Architecture decision (ADR 0074)
-          </a>
-        </p>
       </header>
 
       <section
         id="study-workspace"
         aria-label="Study workspace"
-        className="mt-12"
+        className="mt-2.5"
       >
         <StudyStudioWorkspace />
       </section>

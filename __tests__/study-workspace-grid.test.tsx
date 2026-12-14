@@ -11,7 +11,6 @@ import {
 } from "@testing-library/react";
 import axe from "axe-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { RANDOMIZATION_RESOURCE_LIMITS } from "@/lib/randomization";
 import { TAVR_SAVR_USDM } from "@/lib/study-workspace";
 
 const downloads = vi.hoisted(() => [] as { content: string; name: string }[]);
@@ -86,9 +85,8 @@ describe("study design grid", () => {
 
   it("shows a finding where a blank study's design has no cell", async () => {
     await opened();
-    fireEvent.change(screen.getByRole("combobox", { name: "Study" }), {
-      target: { value: "blank" },
-    });
+    fireEvent.click(screen.getByRole("button", { name: /Study actions/ }));
+    fireEvent.click(screen.getByRole("button", { name: "New blank study" }));
     await screen.findByText(/no arms or epochs yet/);
     fireEvent.change(screen.getByRole("textbox", { name: "Arm name" }), {
       target: { value: "Device" },
@@ -392,28 +390,31 @@ describe("study design grid", () => {
     expect(downloads[0].content).toContain("# Phase: Phase II Trial");
   });
 
-  it("imports multi-design USDM via ModalContainer while preserving unselected content, saves and reopens .study.json, enforces the 8 MiB limit, and shows schema issues inline", async () => {
+  it("imports multi-design USDM via ModalContainer while preserving unselected content, saves and reopens .study.json, enforces the size limit, and surfaces schema diagnostics", async () => {
     await opened();
-    const fileInput = screen.getByLabelText(
-      "Import study file"
+    const fileInput = screen.getByTestId(
+      "study-repository-file-input"
     ) as HTMLInputElement;
 
-    // 1. Oversized file (> 8 MiB) is rejected before reading or parsing.
+    // 1. Oversized file (> 25 MiB repository limit) is rejected before reading or parsing.
     const oversized = new File(["{}"], "too-large.usdm.json", {
       type: "application/json",
     });
     Object.defineProperty(oversized, "size", {
-      value: RANDOMIZATION_RESOURCE_LIMITS.maxImportBytes + 1,
+      value: 26 * 1024 * 1024,
     });
     const readSpy = vi.spyOn(oversized, "text");
     fireEvent.change(fileInput, { target: { files: [oversized] } });
-    expect(await screen.findByRole("alert")).toBeTruthy();
-    expect(screen.getByRole("alert").textContent).toMatch(/8 MiB/);
+    const sizeFeedback = await screen.findByTestId("study-repository-feedback");
+    expect(sizeFeedback.textContent).toMatch(/exceeding the/);
     expect(readSpy).not.toHaveBeenCalled();
 
-    // 2. Save workspace -> downloads .study.json -> re-import via Import file.
-    fireEvent.click(screen.getByRole("button", { name: "Save workspace" }));
-    expect(downloads).toHaveLength(1);
+    // 2. Export workspace -> downloads .study.json -> re-import via StudyRepositoryBar file input.
+    fireEvent.click(screen.getByRole("button", { name: /Study actions/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Export workspace (.study.json)" })
+    );
+    await waitFor(() => expect(downloads).toHaveLength(1));
     expect(downloads[0].name).toMatch(/\.study\.json$/);
     const savedWorkspaceJson = downloads[0].content;
     downloads.length = 0;
@@ -424,8 +425,11 @@ describe("study design grid", () => {
     fireEvent.change(fileInput, { target: { files: [wsFile] } });
     await waitFor(() =>
       expect(
-        (screen.getByRole("combobox", { name: "Study" }) as HTMLSelectElement)
-          .value
+        (
+          screen.getByRole("combobox", {
+            name: "Active study",
+          }) as HTMLSelectElement
+        ).value
       ).not.toBe("tavr-savr")
     );
 
@@ -527,7 +531,10 @@ describe("study design grid", () => {
       ).toBeNull()
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Export USDM" }));
+    fireEvent.click(screen.getByRole("button", { name: /Study actions/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Export USDM (.usdm.json)" })
+    );
     await waitFor(() => expect(downloads).toHaveLength(1));
     expect(downloads[0].name).toMatch(/\.usdm\.json$/);
     const exportedUsdm = JSON.parse(downloads[0].content) as {
@@ -546,7 +553,7 @@ describe("study design grid", () => {
     expect(exportedUsdm.study.versions[0].studyDesigns).toHaveLength(2);
     downloads.length = 0;
 
-    // 4. Schema-invalid USDM imports cleanly (per ADR 0074) and surfaces validation issues inline on Export USDM.
+    // 4. Schema-invalid USDM imports cleanly (per ADR 0074) and surfaces validation diagnostics on Export USDM.
     const invalidDoc = {
       ...structuredClone(TAVR_SAVR_USDM),
       study: {
@@ -562,15 +569,21 @@ describe("study design grid", () => {
     fireEvent.change(fileInput, { target: { files: [invalidFile] } });
     await waitFor(() =>
       expect(
-        (screen.getByRole("combobox", { name: "Study" }) as HTMLSelectElement)
-          .value
-      ).toContain("dev-2026-valve-rct")
+        (
+          screen.getByRole("combobox", {
+            name: "Active study",
+          }) as HTMLSelectElement
+        ).value
+      ).toBe("invalid-schema")
     );
-    fireEvent.click(screen.getByRole("button", { name: "Export USDM" }));
-    const issueAlert = await screen.findByRole("alert");
-    expect(issueAlert.textContent).toContain(
-      "USDM v4 schema validation issues prevented export"
+    fireEvent.click(screen.getByRole("button", { name: /Study actions/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Export USDM (.usdm.json)" })
     );
+    const diagHeading = await screen.findByRole("heading", {
+      name: /Canonical USDM export blocked/,
+    });
+    expect(diagHeading).toBeTruthy();
     expect(downloads).toHaveLength(0);
   });
 });

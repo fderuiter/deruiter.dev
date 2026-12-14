@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { IntentLink } from "@/components/ui/IntentLink";
 import {
   CLINICAL_JOURNEY,
@@ -23,6 +23,8 @@ interface ClinicalJourneyNavProps {
    * from `sm` up, and the step's purpose and related work open on request.
    */
   readonly variant?: "responsive" | "compact";
+  /** Optional page-specific overview copy folded into the "About this step" disclosure. */
+  readonly extraDetails?: ReactNode;
   readonly className?: string;
 }
 
@@ -37,6 +39,7 @@ const LINK =
 export function ClinicalJourneyNav({
   path,
   variant = "responsive",
+  extraDetails,
   className = "",
 }: ClinicalJourneyNavProps) {
   const [expanded, setExpanded] = useState(false);
@@ -58,7 +61,11 @@ export function ClinicalJourneyNav({
 
   // One set of elements serves every width; classes decide what a folded
   // panel hides, so no link is ever rendered twice.
-  const stepsClass = expanded ? "flex" : "hidden sm:flex";
+  const stepsClass = expanded
+    ? "flex"
+    : compact && extraDetails
+      ? "hidden"
+      : "hidden sm:flex";
   const detailsClass = expanded
     ? "block"
     : compact
@@ -75,8 +82,8 @@ export function ClinicalJourneyNav({
           eyebrow and only the next step stays out; the previous step is in
           the step list one tap away. From sm up the links come first and the
           toggle follows them. */}
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4">
-        <p className="font-mono text-xs uppercase tracking-[0.18em] text-amber-400">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 sm:gap-x-4">
+        <p className="font-mono text-xs uppercase tracking-[0.12em] text-amber-400 sm:tracking-[0.18em]">
           <span className="hidden lg:inline">Clinical data </span>
           {isStep
             ? `journey / step ${index + 1} of ${CLINICAL_JOURNEY.length}`
@@ -87,7 +94,7 @@ export function ClinicalJourneyNav({
           aria-expanded={expanded}
           aria-controls={detailsId}
           onClick={() => setExpanded((open) => !open)}
-          className={`${toggleClass} min-h-11 items-center gap-1 text-slate-300 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 sm:order-last`}
+          className={`${toggleClass} min-h-11 shrink-0 items-center gap-1 text-slate-300 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 sm:order-last`}
         >
           {compact ? "About this step" : "All steps"}
           <span aria-hidden="true">{expanded ? "▴" : "▾"}</span>
@@ -142,6 +149,11 @@ export function ClinicalJourneyNav({
         ))}
       </ol>
       <div id={detailsId} className={`${detailsClass} mt-3 pb-2 sm:pb-0`}>
+        {extraDetails ? (
+          <div className="mb-3 space-y-2 border-b border-white/[0.08] pb-3 text-xs leading-relaxed text-slate-300">
+            {extraDetails}
+          </div>
+        ) : null}
         <p className="break-words">
           {isStep ? (
             <>

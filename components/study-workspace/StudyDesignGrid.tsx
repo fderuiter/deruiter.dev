@@ -7,11 +7,9 @@ import {
   useMemo,
   useRef,
   useState,
-  type ChangeEvent,
   type FormEvent,
   type ReactNode,
 } from "react";
-import { RANDOMIZATION_RESOURCE_LIMITS } from "@/lib/randomization";
 import {
   STUDY_ARM_TYPES,
   STUDY_EPOCH_TYPES,
@@ -19,21 +17,16 @@ import {
   STUDY_INTENT_TYPES,
   STUDY_PHASE_TYPES,
   StudyDesignError,
-  TAVR_DEVICE_USDM,
   TAVR_SAVR_USDM,
   addStudyArm,
   addStudyElement,
   addStudyEpoch,
   applyStudyEdit,
-  createBlankStudyWorkspace,
-  describeStudyWorkspace,
   emptyStudyEditHistory,
-  exportValidatedStudyUsdm,
   importUsdmStudy,
   moveStudyArm,
   moveStudyElement,
   moveStudyEpoch,
-  openStudyWorkspace,
   projectStudyDesignGrid,
   projectStudyMetadata,
   redoStudyEdit,
@@ -43,7 +36,6 @@ import {
   renameStudyArm,
   renameStudyElement,
   renameStudyEpoch,
-  serializeStudyWorkspace,
   undoStudyEdit,
   updateStudyMetadata,
   type StudyDesignCellRef,
@@ -51,12 +43,9 @@ import {
   type StudyEdit,
   type StudyEditHistory,
   type StudyRepositoryRecord,
-  type StudyVersionChoice,
   type StudyWorkspace,
 } from "@/lib/study-workspace";
-import { DEMO_STUDY_ID } from "@/lib/clinical-study-context";
 import { downloadFile } from "@/lib/download";
-import { ModalContainer } from "@/components/ui/ModalContainer";
 import {
   StudyConflictModal,
   StudyRepositoryBar,
@@ -77,18 +66,9 @@ import { useStudyWorkspaceDraft } from "./useStudyWorkspaceDraft";
 import { TrialSchemaFigure } from "./TrialSchemaFigure";
 import { RandomizationWorkspace } from "@/components/randomization/RandomizationWorkspace";
 
-/** Built-in sources always offered in the Study selector. */
-const BUILTIN_SOURCES = [
-  { id: "tavr-savr", label: "Reference: TAVR versus SAVR" },
-  { id: "tavr-device", label: "Reference: single-arm TAVR" },
-  { id: DEMO_STUDY_ID, label: "Reference: DEMO-301" },
-  { id: "blank", label: "Blank study" },
-] as const;
-
-async function openBuiltinFallback(id: string): Promise<StudyWorkspace> {
-  if (id === "blank") return (await createBlankStudyWorkspace()).workspace;
+async function openBuiltinFallback(): Promise<StudyWorkspace> {
   const result = await importUsdmStudy({
-    document: id === "tavr-device" ? TAVR_DEVICE_USDM : TAVR_SAVR_USDM,
+    document: TAVR_SAVR_USDM,
   });
   if (result.status !== "ok") {
     throw new Error(`The reference study did not open: ${result.status}.`);
@@ -116,34 +96,14 @@ interface Session {
 
 const BUTTON =
   "min-h-12 rounded border border-white/[0.08] bg-[#0d0e11] px-3 py-1.5 text-sm text-[#f4f4f6] hover:border-slate-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400 disabled:cursor-not-allowed disabled:opacity-50 active:scale-[0.98]";
+const COMPACT_TOOLBAR_BUTTON =
+  "inline-flex min-h-11 items-center justify-center rounded border border-[var(--studio-border-default,rgba(255,255,255,0.12))] bg-[var(--studio-surface-card,#0d0e11)] px-2 text-xs font-medium text-[var(--studio-fg-primary,#f4f4f6)] transition-colors hover:border-[var(--studio-border-hover,#94a3b8)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus-ring,#fbbf24)] disabled:cursor-not-allowed disabled:opacity-50 sm:px-3";
 const FIELD =
   "min-h-12 min-w-0 max-w-full rounded border border-white/[0.08] bg-[#0d0e11] px-2 py-1.5 text-sm text-[#f4f4f6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400";
 const MONO = "font-[family-name:var(--font-geist-mono)]";
 
 const sameCell = (a: StudyDesignCellRef, b: StudyDesignCellRef) =>
   a.armId === b.armId && a.epochId === b.epochId;
-
-interface PendingInlineImport {
-  readonly text: string;
-  readonly fileName: string;
-  readonly choices: readonly StudyVersionChoice[];
-  readonly studyVersionId: string;
-  readonly studyDesignId: string;
-}
-
-function fileSlugOf(workspace: StudyWorkspace): string {
-  const meta = describeStudyWorkspace(workspace);
-  const raw = meta.protocolCode || workspace.usdm.study.name || "study";
-  const slug = raw
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  return slug || "study";
-}
-
-function utf8ByteLength(text: string): number {
-  return new TextEncoder().encode(text).byteLength;
-}
 
 /** Applies a reversible `StudyEdit` to the active workspace session. */
 export type StudyApplyFn = (
@@ -184,12 +144,8 @@ export function StudyStudioShell({
     useState<QuarantinedStudyWorkspaceDraft | null>(null);
   const [baseWriteId, setBaseWriteId] = useState<string | null>(null);
   const [repoSaveNote, setRepoSaveNote] = useState<string | null>(null);
-  const [exportIssues, setExportIssues] = useState<readonly string[]>([]);
-  const [pendingImport, setPendingImport] =
-    useState<PendingInlineImport | null>(null);
   const [conflictPrompt, setConflictPrompt] =
     useState<StudyConflictPromptState | null>(null);
-  const importInputRef = useRef<HTMLInputElement | null>(null);
   const handledRemoteSeq = useRef(0);
 
   const loadRecordIntoSession = useCallback(
@@ -203,7 +159,6 @@ export function StudyStudioShell({
       });
       setResetKey((n) => n + 1);
       setError(null);
-      setExportIssues([]);
       setConflictPrompt(null);
       setRepoSaveNote(null);
       setStatus(announceNote ?? `Opened ${record.workspace.usdm.study.name}.`);
@@ -250,58 +205,6 @@ export function StudyStudioShell({
     [repository]
   );
 
-  const open = (id: string) => {
-    setSource(id);
-    setRepoSaveNote(null);
-    setExportIssues([]);
-    if (id === "blank") {
-      if (snapshot.persistence === "indexeddb") {
-        void repository.createBlankStudy().then((created) => {
-          setSource("blank");
-          setSession({
-            studyId: created.studyId,
-            baseRevisionId: created.workspace.revision.id,
-            workspace: created.workspace,
-            history: emptyStudyEditHistory(),
-          });
-          setResetKey((n) => n + 1);
-          setError(null);
-          setStatus(`Opened ${created.workspace.usdm.study.name}.`);
-        });
-        return;
-      }
-      void openBuiltinFallback("blank").then((workspace) => {
-        setSession({
-          studyId: "blank-study",
-          baseRevisionId: workspace.revision.id,
-          workspace,
-          history: emptyStudyEditHistory(),
-        });
-        setResetKey((n) => n + 1);
-        setError(null);
-        setStatus(`Opened ${workspace.usdm.study.name}.`);
-      });
-      return;
-    }
-
-    void repository.selectStudy(id).then(async (record) => {
-      if (record) {
-        loadRecordIntoSession(record);
-        return;
-      }
-      const fallback = await openBuiltinFallback(id);
-      setSession({
-        studyId: id,
-        baseRevisionId: fallback.revision.id,
-        workspace: fallback,
-        history: emptyStudyEditHistory(),
-      });
-      setResetKey((n) => n + 1);
-      setError(null);
-      setStatus(`Opened ${fallback.usdm.study.name}.`);
-    });
-  };
-
   useEffect(() => {
     let live = true;
     void repository.initialize().then(async (readySnap) => {
@@ -327,7 +230,7 @@ export function StudyStudioShell({
       // If an unacknowledged localStorage draft is waiting in volatile mode,
       // keep the clean reference open until the user chooses Restore or Discard.
       if (localDraft?.status === "recovered") {
-        const cleanRef = await openBuiltinFallback("tavr-savr");
+        const cleanRef = await openBuiltinFallback();
         if (!live) return;
         setSource("tavr-savr");
         setSession({
@@ -348,7 +251,7 @@ export function StudyStudioShell({
         loadRecordIntoSession(record);
         return;
       }
-      const fallback = await openBuiltinFallback("tavr-savr");
+      const fallback = await openBuiltinFallback();
       if (!live) return;
       setSource("tavr-savr");
       setSession({
@@ -404,27 +307,6 @@ export function StudyStudioShell({
 
   const ui = useMemo(() => ({ source }), [source]);
 
-  const selectOptions = useMemo(() => {
-    const customOptions = snapshot.studies
-      .filter(
-        (item) =>
-          item.studyId !== "tavr-savr" &&
-          item.studyId !== "tavr-device" &&
-          item.studyId !== DEMO_STUDY_ID
-      )
-      .map((item) => ({
-        id: item.studyId,
-        label: `${item.protocolCode} (${item.revisionId})`,
-      }));
-    return [
-      BUILTIN_SOURCES[0],
-      BUILTIN_SOURCES[1],
-      BUILTIN_SOURCES[2],
-      ...customOptions,
-      BUILTIN_SOURCES[3],
-    ];
-  }, [snapshot.studies]);
-
   if (!session) {
     return (
       <p role="status" className="text-sm text-slate-400">
@@ -475,7 +357,6 @@ export function StudyStudioShell({
         expectedRevisionId
       );
       setError(null);
-      setExportIssues([]);
       setStatus(`${edit.note}.`);
       return true;
     } catch (caught) {
@@ -501,7 +382,6 @@ export function StudyStudioShell({
     );
     setResetKey((n) => n + 1);
     setError(null);
-    setExportIssues([]);
     setStatus(`Undid: ${note}.`);
   };
   const redo = () => {
@@ -520,192 +400,18 @@ export function StudyStudioShell({
     );
     setResetKey((n) => n + 1);
     setError(null);
-    setExportIssues([]);
     setStatus(`Redid: ${note}.`);
   };
 
-  const commitImportedWorkspace = async (
-    importedWorkspace: StudyWorkspace,
-    fileName: string
-  ) => {
-    const baseSlug = fileSlugOf(importedWorkspace);
-    const existingIds = new Set([
-      "tavr-savr",
-      "tavr-device",
-      DEMO_STUDY_ID,
-      "blank",
-      ...snapshot.studies.map((item) => item.studyId),
-    ]);
-    let nextStudyId = baseSlug;
-    let suffix = 2;
-    while (existingIds.has(nextStudyId)) {
-      nextStudyId = `${baseSlug}-${suffix}`;
-      suffix += 1;
-    }
-    const saved = await repository.saveWorkspace(
-      nextStudyId,
-      importedWorkspace,
-      {
-        force: true,
-        kind: "imported",
-        pinActive: true,
-      }
-    );
-    if (saved.status === "saved" || saved.status === "unchanged") {
-      loadRecordIntoSession(
-        saved.record,
-        `Imported ${saved.record.workspace.usdm.study.name} from ${fileName}.`
-      );
-      return;
-    }
-    setSource(nextStudyId);
-    setSession({
-      studyId: nextStudyId,
-      baseRevisionId: importedWorkspace.revision.id,
-      workspace: importedWorkspace,
-      history: emptyStudyEditHistory(),
-    });
-    setResetKey((n) => n + 1);
-    setError(null);
-    setExportIssues([]);
-    setStatus(
-      `Imported ${importedWorkspace.usdm.study.name} from ${fileName}.`
-    );
-  };
-
-  const handleImportInput = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-
-    const maxBytes = RANDOMIZATION_RESOURCE_LIMITS.maxImportBytes;
-    if (file.size > maxBytes) {
-      setExportIssues([]);
-      setError(
-        `File "${file.name}" exceeds the 8 MiB import limit (${maxBytes.toLocaleString("en-US")} bytes).`
-      );
-      return;
-    }
-
-    const text = await file.text();
-    if (utf8ByteLength(text) > maxBytes) {
-      setExportIssues([]);
-      setError(
-        `File "${file.name}" exceeds the 8 MiB import limit (${maxBytes.toLocaleString("en-US")} bytes).`
-      );
-      return;
-    }
-
-    setError(null);
-    setExportIssues([]);
-
-    const lowerName = file.name.toLowerCase();
-    if (lowerName.endsWith(".study.json")) {
-      const openedWorkspace = openStudyWorkspace(text);
-      if (openedWorkspace.status === "invalid") {
-        setError(
-          `Could not open workspace "${file.name}": ${openedWorkspace.problem}.`
-        );
-        return;
-      }
-      await commitImportedWorkspace(openedWorkspace.workspace, file.name);
-      return;
-    }
-
-    const usdmResult = await importUsdmStudy({ text }, { fileName: file.name });
-    if (usdmResult.status === "ok") {
-      await commitImportedWorkspace(usdmResult.workspace, file.name);
-      return;
-    }
-    if (usdmResult.status === "needs-selection") {
-      const firstVersion = usdmResult.choices[0];
-      const firstDesign = firstVersion?.designs[0];
-      setPendingImport({
-        text,
-        fileName: file.name,
-        choices: usdmResult.choices,
-        studyVersionId: firstVersion?.studyVersionId ?? "",
-        studyDesignId: firstDesign?.id ?? "",
-      });
-      return;
-    }
-
-    const fallbackWorkspace = openStudyWorkspace(text);
-    if (fallbackWorkspace.status === "ok") {
-      await commitImportedWorkspace(fallbackWorkspace.workspace, file.name);
-      return;
-    }
-
-    setError(usdmResult.problems.map((problem) => problem.message).join(" "));
-  };
-
-  const confirmPendingImport = async () => {
-    if (!pendingImport) return;
-    const currentPending = pendingImport;
-    const result = await importUsdmStudy(
-      { text: currentPending.text },
-      {
-        fileName: currentPending.fileName,
-        selection: {
-          studyVersionId: currentPending.studyVersionId,
-          studyDesignId: currentPending.studyDesignId,
-        },
-      }
-    );
-    setPendingImport(null);
-    if (result.status === "ok") {
-      await commitImportedWorkspace(result.workspace, currentPending.fileName);
-      return;
-    }
-    if (result.status === "rejected") {
-      setError(result.problems.map((problem) => problem.message).join(" "));
-    }
-  };
-
-  const handleExportUsdm = async () => {
-    setError(null);
-    const exported = await exportValidatedStudyUsdm(session.workspace);
-    if (exported.status === "invalid") {
-      setExportIssues(exported.issues);
-      setStatus("USDM export blocked by schema validation issues.");
-      return;
-    }
-    setExportIssues([]);
-    const slug = fileSlugOf(session.workspace);
-    downloadFile(`${exported.json}\n`, `${slug}.usdm.json`, {
-      mimeType: "application/json",
-    });
-    setStatus(`Exported ${slug}.usdm.json.`);
-  };
-
-  const handleSaveWorkspace = () => {
-    setError(null);
-    setExportIssues([]);
-    const slug = fileSlugOf(session.workspace);
-    downloadFile(
-      serializeStudyWorkspace(session.workspace),
-      `${slug}.study.json`,
-      { mimeType: "application/json" }
-    );
-    persistWorkspaceRevision(
-      session.studyId,
-      session.workspace,
-      session.baseRevisionId
-    );
-    setStatus(`Saved workspace ${slug}.study.json.`);
-  };
-
-  const activePendingVersion = pendingImport?.choices.find(
-    (choice) => choice.studyVersionId === pendingImport.studyVersionId
-  );
-
   return (
-    <div className="@container space-y-6">
+    <div className="@container space-y-2.5">
       <StudyRepositoryBar
         repository={repository}
         currentStudyId={session.studyId}
         currentRevisionId={session.workspace.revision.id}
-        showStudySelect={false}
+        compact
+        showStudySelect
+        showStudioLinks={false}
         onSelectStudy={(record) => loadRecordIntoSession(record)}
         onReloadLatest={(record) =>
           loadRecordIntoSession(
@@ -713,72 +419,30 @@ export function StudyStudioShell({
             `Reloaded ${record.workspace.usdm.study.name} at ${record.workspace.revision.id}.`
           )
         }
+        trailingActions={
+          <>
+            <button
+              type="button"
+              className={COMPACT_TOOLBAR_BUTTON}
+              onClick={undo}
+              disabled={session.history.undo.length === 0}
+            >
+              Undo
+            </button>
+            <button
+              type="button"
+              className={COMPACT_TOOLBAR_BUTTON}
+              onClick={redo}
+              disabled={session.history.redo.length === 0}
+            >
+              Redo
+            </button>
+            <span className="sr-only">
+              Revision {session.workspace.revision.id}
+            </span>
+          </>
+        }
       />
-
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="flex min-w-0 flex-col gap-1 text-sm text-slate-300">
-          Study
-          <select
-            className={FIELD}
-            value={source}
-            onChange={(event) => open(event.target.value)}
-          >
-            {selectOptions.map((option) => (
-              <option key={option.id} value={option.id}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <input
-          ref={importInputRef}
-          type="file"
-          accept=".json,.usdm.json,.study.json,application/json"
-          aria-label="Import study file"
-          className="sr-only"
-          onChange={(event) => void handleImportInput(event)}
-        />
-        <button
-          type="button"
-          className={`${BUTTON} min-w-12`}
-          onClick={() => importInputRef.current?.click()}
-        >
-          Import file
-        </button>
-        <button
-          type="button"
-          className={`${BUTTON} min-w-12`}
-          onClick={() => void handleExportUsdm()}
-        >
-          Export USDM
-        </button>
-        <button
-          type="button"
-          className={`${BUTTON} min-w-12`}
-          onClick={handleSaveWorkspace}
-        >
-          Save workspace
-        </button>
-        <button
-          type="button"
-          className={BUTTON}
-          onClick={undo}
-          disabled={session.history.undo.length === 0}
-        >
-          Undo
-        </button>
-        <button
-          type="button"
-          className={BUTTON}
-          onClick={redo}
-          disabled={session.history.redo.length === 0}
-        >
-          Redo
-        </button>
-        <p className={`${MONO} min-w-0 text-xs text-slate-400`}>
-          Revision {session.workspace.revision.id}
-        </p>
-      </div>
 
       {offer && (
         <DraftOffer record={offer} onRestore={restore} onDiscard={discard} />
@@ -867,105 +531,6 @@ export function StudyStudioShell({
         onClose={() => setConflictPrompt(null)}
       />
 
-      <ModalContainer
-        isOpen={pendingImport !== null}
-        onClose={() => setPendingImport(null)}
-        titleId="inline-usdm-selection-title"
-        ariaDescribedBy="inline-usdm-selection-body"
-      >
-        {pendingImport && (
-          <form
-            className="space-y-4 p-6 text-[#f4f4f6]"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void confirmPendingImport();
-            }}
-          >
-            <h3
-              id="inline-usdm-selection-title"
-              className="text-lg font-semibold"
-            >
-              Choose study version and design
-            </h3>
-            <p
-              id="inline-usdm-selection-body"
-              className="text-sm text-slate-300"
-            >
-              {pendingImport.fileName} contains multiple study versions or
-              designs. Choose which one to edit; unselected versions, designs,
-              and extension attributes remain preserved on export.
-            </p>
-            <div className="grid gap-3 @md:grid-cols-2">
-              <label className="flex min-w-0 flex-col gap-1 text-sm text-slate-300">
-                Study version
-                <select
-                  className={FIELD}
-                  value={pendingImport.studyVersionId}
-                  onChange={(event) => {
-                    const nextVersionId = event.target.value;
-                    const versionChoice = pendingImport.choices.find(
-                      (choice) => choice.studyVersionId === nextVersionId
-                    );
-                    setPendingImport({
-                      ...pendingImport,
-                      studyVersionId: nextVersionId,
-                      studyDesignId: versionChoice?.designs[0]?.id ?? "",
-                    });
-                  }}
-                >
-                  {pendingImport.choices.map((choice) => (
-                    <option
-                      key={choice.studyVersionId}
-                      value={choice.studyVersionId}
-                    >
-                      Version {choice.versionIdentifier} (
-                      {choice.studyVersionId})
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex min-w-0 flex-col gap-1 text-sm text-slate-300">
-                Study design
-                <select
-                  className={FIELD}
-                  value={pendingImport.studyDesignId}
-                  onChange={(event) =>
-                    setPendingImport({
-                      ...pendingImport,
-                      studyDesignId: event.target.value,
-                    })
-                  }
-                >
-                  {(activePendingVersion?.designs ?? []).map((design) => (
-                    <option key={design.id} value={design.id}>
-                      {design.name} ({design.id})
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="submit"
-                className={`${BUTTON} min-w-12`}
-                disabled={
-                  !pendingImport.studyVersionId || !pendingImport.studyDesignId
-                }
-              >
-                Open selected design
-              </button>
-              <button
-                type="button"
-                className={`${BUTTON} min-w-12`}
-                onClick={() => setPendingImport(null)}
-              >
-                Cancel
-              </button>
-            </div>
-          </form>
-        )}
-      </ModalContainer>
-
       <p role="status" aria-live="polite" className="sr-only">
         {status}
       </p>
@@ -977,21 +542,6 @@ export function StudyStudioShell({
           {error}
         </p>
       )}
-      {exportIssues.length > 0 && (
-        <div
-          role="alert"
-          className="space-y-1 rounded border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-200"
-        >
-          <p className="font-medium">
-            USDM v4 schema validation issues prevented export:
-          </p>
-          <ul className="list-disc pl-5">
-            {exportIssues.map((issue) => (
-              <li key={issue}>{issue}</li>
-            ))}
-          </ul>
-        </div>
-      )}
 
       {children({
         studyId: session.studyId,
@@ -1000,7 +550,6 @@ export function StudyStudioShell({
         resetKey,
         clearError: () => {
           setError(null);
-          setExportIssues([]);
         },
       })}
     </div>

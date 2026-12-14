@@ -1,14 +1,17 @@
 "use client";
 
 import {
+  useEffect,
   useId,
   useRef,
   useState,
   type ChangeEvent,
   type FormEvent,
+  type ReactNode,
 } from "react";
 import { IntentLink } from "@/components/ui/IntentLink";
 import { ModalContainer } from "@/components/ui/ModalContainer";
+import { cn } from "@/lib/utils";
 import { CLINICAL_STANDARDS_PROFILE } from "@/lib/clinical-standards";
 import { PIPELINE_SIMULATOR_PATH } from "@/lib/clinical-tools/pipeline-simulator";
 import { downloadFile } from "@/lib/download";
@@ -447,6 +450,10 @@ interface StudyRepositoryBarProps {
   readonly allowCreateBlank?: boolean;
   /** Compact density for studio toolbars such as CRF Studio. */
   readonly compact?: boolean;
+  /** Whether to render the 5-link Workspace studios navigation row. Defaults to true. */
+  readonly showStudioLinks?: boolean;
+  /** Optional trailing controls (e.g. Undo/Redo) placed at the right end of the bar. */
+  readonly trailingActions?: ReactNode;
   readonly className?: string;
 }
 
@@ -463,14 +470,19 @@ export function StudyRepositoryBar({
   showStudySelect = true,
   allowCreateBlank = true,
   compact = false,
+  showStudioLinks = true,
+  trailingActions,
   className = "",
 }: StudyRepositoryBarProps) {
   const { snapshot, repository } = useStudyRepository(customRepository);
   const selectId = useId();
   const drawerTitleId = useId();
+  const actionsMenuId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const actionsMenuRef = useRef<HTMLDivElement>(null);
 
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [isActionsMenuOpen, setIsActionsMenuOpen] = useState(false);
   const [pendingSelection, setPendingSelection] =
     useState<PendingStudySelectionImport | null>(null);
   const [schemaDiagnostics, setSchemaDiagnostics] =
@@ -496,6 +508,30 @@ export function StudyRepositoryBar({
       : null;
 
   const minHeight = compact ? "min-h-11" : "min-h-12";
+  const useCompactActionsMenu = compact && !showStudioLinks;
+
+  useEffect(() => {
+    if (!isActionsMenuOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (
+        actionsMenuRef.current &&
+        !actionsMenuRef.current.contains(event.target as Node)
+      ) {
+        setIsActionsMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsActionsMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isActionsMenuOpen]);
 
   const handleSwitchStudy = async (nextStudyId: string) => {
     setFeedback(null);
@@ -653,13 +689,15 @@ export function StudyRepositoryBar({
       className={`min-w-0 space-y-2 ${className}`}
     >
       <div
-        className={`flex min-w-0 flex-wrap items-center gap-2 rounded border border-[var(--studio-border-subtle,rgba(255,255,255,0.08))] bg-[var(--studio-surface-subtle,#13151a)] ${compact ? "px-2.5 py-1.5" : "px-3 py-2.5"}`}
+        className={`flex min-w-0 flex-wrap items-center ${useCompactActionsMenu ? "gap-1.5 sm:gap-2" : "gap-2"} rounded border border-[var(--studio-border-subtle,rgba(255,255,255,0.08))] bg-[var(--studio-surface-subtle,#13151a)] ${compact ? "px-2.5 py-1.5" : "px-3 py-2.5"}`}
       >
         {showStudySelect ? (
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <div
+            className={`flex min-w-0 items-center gap-2 ${useCompactActionsMenu ? "flex-1 sm:flex-none" : "flex-wrap"}`}
+          >
             <label
               htmlFor={selectId}
-              className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--studio-fg-muted,#94a3b8)]"
+              className={`font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--studio-fg-muted,#94a3b8)] ${useCompactActionsMenu ? "sr-only sm:not-sr-only" : ""}`}
             >
               Active study
             </label>
@@ -668,7 +706,7 @@ export function StudyRepositoryBar({
               value={effectiveStudyId}
               disabled={!snapshot.isHydrated}
               onChange={(event) => void handleSwitchStudy(event.target.value)}
-              className={`${SELECT_BASE} ${minHeight} min-w-[11.5rem] max-w-full sm:max-w-[18rem]`}
+              className={`${SELECT_BASE} ${minHeight} ${useCompactActionsMenu ? "w-full min-w-0 sm:w-auto sm:min-w-[11.5rem] sm:max-w-[18rem]" : "min-w-[11.5rem] max-w-full sm:max-w-[18rem]"}`}
             >
               {snapshot.studies.length === 0 ? (
                 <option value={effectiveStudyId}>{effectiveStudyId}</option>
@@ -694,10 +732,10 @@ export function StudyRepositoryBar({
 
         <span
           data-testid="study-repository-revision"
-          className="inline-flex min-w-[7.5rem] items-center whitespace-nowrap rounded border border-[var(--studio-accent-emerald-border,rgba(16,185,129,0.3))] bg-[var(--studio-accent-emerald-bg,rgba(16,185,129,0.1))] px-2 py-1 font-mono text-[11px] text-[var(--studio-accent-emerald-fg,#6ee7b7)]"
+          className={`inline-flex items-center whitespace-nowrap rounded border border-[var(--studio-accent-emerald-border,rgba(16,185,129,0.3))] bg-[var(--studio-accent-emerald-bg,rgba(16,185,129,0.1))] px-2 py-1 font-mono text-[11px] text-[var(--studio-accent-emerald-fg,#6ee7b7)] ${useCompactActionsMenu ? "shrink-0 sm:min-w-[7.5rem]" : "min-w-[7.5rem]"}`}
         >
           {activeSummary
-            ? `${activeSummary.revisionId} · ${activeSummary.sha256.slice(0, 8)}`
+            ? `${currentRevisionId ?? activeSummary.revisionId} · ${activeSummary.sha256.slice(0, 8)}`
             : (currentRevisionId ?? "R1")}
         </span>
 
@@ -711,65 +749,154 @@ export function StudyRepositoryBar({
           className="sr-only"
         />
 
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className={`${BTN_BASE} ${minHeight}`}
-          >
-            Import (.usdm / .study.json)
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleExportUsdm()}
-            disabled={!snapshot.isHydrated}
-            className={`${BTN_BASE} ${minHeight}`}
-          >
-            Export USDM (.usdm.json)
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleExportWorkspace()}
-            disabled={!snapshot.isHydrated}
-            className={`${BTN_BASE} ${minHeight}`}
-          >
-            Export workspace (.study.json)
-          </button>
-          {allowCreateBlank ? (
-            <button
-              type="button"
-              onClick={() => void handleCreateBlank()}
-              disabled={!snapshot.isHydrated}
-              className={`${BTN_BASE} ${minHeight}`}
-            >
-              New blank study
-            </button>
-          ) : null}
+        <div
+          className={`flex min-w-0 flex-wrap items-center ${useCompactActionsMenu ? "gap-1.5 sm:gap-2" : "gap-2"}`}
+        >
+          {useCompactActionsMenu ? (
+            <div ref={actionsMenuRef} className="relative">
+              <button
+                type="button"
+                aria-expanded={isActionsMenuOpen}
+                aria-controls={actionsMenuId}
+                onClick={() => setIsActionsMenuOpen((open) => !open)}
+                className={cn(
+                  BTN_BASE,
+                  minHeight,
+                  "gap-1 px-2 sm:gap-1.5 sm:px-3"
+                )}
+              >
+                <span>Study actions</span>
+                <span aria-hidden="true" className="text-[10px]">
+                  {isActionsMenuOpen ? "▴" : "▾"}
+                </span>
+              </button>
+              {isActionsMenuOpen ? (
+                <div
+                  id={actionsMenuId}
+                  className="absolute left-0 top-full z-30 mt-1.5 flex min-w-[15rem] flex-col gap-1 rounded-md border border-[var(--studio-border-default,rgba(255,255,255,0.12))] bg-[var(--studio-surface-elevated,#13151a)] p-1.5 shadow-xl"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsActionsMenuOpen(false);
+                      fileInputRef.current?.click();
+                    }}
+                    className={`${BTN_BASE} min-h-11 w-full justify-start border-transparent bg-transparent hover:border-[var(--studio-border-default,rgba(255,255,255,0.12))] hover:bg-[var(--studio-surface-card,#0d0e11)]`}
+                  >
+                    Import (.usdm / .study.json)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsActionsMenuOpen(false);
+                      void handleExportUsdm();
+                    }}
+                    disabled={!snapshot.isHydrated}
+                    className={`${BTN_BASE} min-h-11 w-full justify-start border-transparent bg-transparent hover:border-[var(--studio-border-default,rgba(255,255,255,0.12))] hover:bg-[var(--studio-surface-card,#0d0e11)]`}
+                  >
+                    Export USDM (.usdm.json)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsActionsMenuOpen(false);
+                      void handleExportWorkspace();
+                    }}
+                    disabled={!snapshot.isHydrated}
+                    className={`${BTN_BASE} min-h-11 w-full justify-start border-transparent bg-transparent hover:border-[var(--studio-border-default,rgba(255,255,255,0.12))] hover:bg-[var(--studio-surface-card,#0d0e11)]`}
+                  >
+                    Export workspace (.study.json)
+                  </button>
+                  {allowCreateBlank ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsActionsMenuOpen(false);
+                        void handleCreateBlank();
+                      }}
+                      disabled={!snapshot.isHydrated}
+                      className={`${BTN_BASE} min-h-11 w-full justify-start border-transparent bg-transparent hover:border-[var(--studio-border-default,rgba(255,255,255,0.12))] hover:bg-[var(--studio-surface-card,#0d0e11)]`}
+                    >
+                      New blank study
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className={`${BTN_BASE} ${minHeight}`}
+              >
+                Import (.usdm / .study.json)
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleExportUsdm()}
+                disabled={!snapshot.isHydrated}
+                className={`${BTN_BASE} ${minHeight}`}
+              >
+                Export USDM (.usdm.json)
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleExportWorkspace()}
+                disabled={!snapshot.isHydrated}
+                className={`${BTN_BASE} ${minHeight}`}
+              >
+                Export workspace (.study.json)
+              </button>
+              {allowCreateBlank ? (
+                <button
+                  type="button"
+                  onClick={() => void handleCreateBlank()}
+                  disabled={!snapshot.isHydrated}
+                  className={`${BTN_BASE} ${minHeight}`}
+                >
+                  New blank study
+                </button>
+              ) : null}
+            </>
+          )}
           <button
             type="button"
             onClick={() => setIsDrawerOpen(true)}
             disabled={!snapshot.isHydrated}
-            className={`${BTN_BASE} ${minHeight}`}
+            className={cn(
+              BTN_BASE,
+              minHeight,
+              useCompactActionsMenu && "px-2 sm:px-3"
+            )}
           >
             Repository ({snapshot.studies.length || 3})
           </button>
         </div>
 
-        <nav
-          aria-label="Workspace studios"
-          data-testid="study-repository-links"
-          className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-[var(--studio-border-subtle,rgba(255,255,255,0.08))] pt-1.5 text-[11px] font-mono sm:ml-auto sm:border-t-0 sm:pt-0"
-        >
-          {STUDIO_LINKS.map((link) => (
-            <IntentLink
-              key={link.href}
-              href={link.href}
-              className="inline-flex min-h-9 items-center text-[var(--studio-fg-secondary,#cbd5e1)] underline decoration-zinc-600 underline-offset-4 hover:text-[var(--studio-fg-primary,#f4f4f6)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus-ring,#fbbf24)]"
-            >
-              {link.label}
-            </IntentLink>
-          ))}
-        </nav>
+        {trailingActions ? (
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5 ml-auto">
+            {trailingActions}
+          </div>
+        ) : null}
+
+        {showStudioLinks ? (
+          <nav
+            aria-label="Workspace studios"
+            data-testid="study-repository-links"
+            className={`flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-[var(--studio-border-subtle,rgba(255,255,255,0.08))] pt-1.5 text-[11px] font-mono sm:border-t-0 sm:pt-0 ${trailingActions ? "" : "sm:ml-auto"}`}
+          >
+            {STUDIO_LINKS.map((link) => (
+              <IntentLink
+                key={link.href}
+                href={link.href}
+                className="inline-flex min-h-9 items-center text-[var(--studio-fg-secondary,#cbd5e1)] underline decoration-zinc-600 underline-offset-4 hover:text-[var(--studio-fg-primary,#f4f4f6)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus-ring,#fbbf24)]"
+              >
+                {link.label}
+              </IntentLink>
+            ))}
+          </nav>
+        ) : null}
       </div>
 
       {snapshot.isHydrated && snapshot.persistence === "memory" ? (

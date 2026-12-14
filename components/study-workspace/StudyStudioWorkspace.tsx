@@ -116,11 +116,11 @@ export function StudyStudioWorkspace({
           STUDY_STUDIO_TABS[0];
 
         return (
-          <div className="space-y-6">
+          <div className="space-y-3.5">
             <div
               role="tablist"
               aria-label="Study work areas"
-              className="grid gap-2 @md:grid-cols-2 @4xl:grid-cols-5"
+              className="flex flex-nowrap gap-1.5 overflow-x-auto sm:grid sm:grid-cols-5 sm:gap-2 sm:overflow-visible"
             >
               {STUDY_STUDIO_TABS.map((tab, index) => {
                 const selected = tab.id === activeTab;
@@ -140,24 +140,21 @@ export function StudyStudioWorkspace({
                     tabIndex={selected ? 0 : -1}
                     onClick={() => selectTab(tab.id)}
                     onKeyDown={(event) => handleTabKeyDown(event, index)}
-                    className={`min-h-12 min-w-0 rounded-lg border p-3.5 text-left transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400 active:scale-[0.99] ${
+                    className={`flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-md border px-3 py-2 text-left transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400 active:scale-[0.99] sm:min-w-0 ${
                       selected
-                        ? "border-amber-400 bg-[#13151a] text-[#f4f4f6]"
-                        : "border-white/[0.08] bg-[#0d0e11] text-slate-300 hover:border-slate-500 hover:bg-[#13151a]/60"
+                        ? "border-amber-400 bg-[#1a1d23] text-white"
+                        : "border-white/[0.08] bg-[#13151a] text-slate-300 hover:border-slate-500 hover:bg-[#1a1d23]/70"
                     }`}
                   >
                     <span
-                      className={`${MONO} block text-xs ${
+                      className={`${MONO} text-xs font-semibold ${
                         selected ? "text-amber-300" : "text-slate-400"
                       }`}
                     >
                       {String(index + 1).padStart(2, "0")}
                     </span>
-                    <span className="mt-1 block break-words text-base font-semibold tracking-[-0.02em]">
+                    <span className="truncate text-xs font-semibold tracking-[-0.01em] sm:text-sm">
                       {tab.title}
-                    </span>
-                    <span className="mt-1 block break-words text-xs leading-relaxed text-slate-400">
-                      {tab.summary}
                     </span>
                   </button>
                 );
@@ -169,13 +166,13 @@ export function StudyStudioWorkspace({
               role="tabpanel"
               aria-labelledby={`study-tab-${currentTabMeta.id}`}
               tabIndex={0}
-              className="min-w-0 space-y-6 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400"
+              className="min-w-0 space-y-5 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400"
             >
-              <div className="border-b border-white/[0.08] pb-4">
-                <h2 className="text-2xl font-semibold tracking-[-0.035em]">
+              <div className="border-b border-white/[0.08] pb-3">
+                <h2 className="text-lg font-semibold tracking-[-0.025em] sm:text-xl">
                   {currentTabMeta.title}
                 </h2>
-                <p className="mt-1 max-w-3xl text-sm leading-relaxed text-slate-300">
+                <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-slate-300 sm:text-sm">
                   {currentTabMeta.summary}
                 </p>
               </div>

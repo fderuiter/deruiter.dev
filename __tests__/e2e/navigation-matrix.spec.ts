@@ -22,7 +22,8 @@ const MENU_SAMPLES: Record<string, RegExp[]> = {
     /Trial Data Pipeline Simulator/,
     /Study Data Pipeline/,
     /Clinical Data Platform/,
-    /Portfolio Dashboard/,
+    /Standards Conformance/,
+    /AI Governance/,
     /The whole clinical journey/,
   ],
   Labs: [
@@ -30,11 +31,16 @@ const MENU_SAMPLES: Record<string, RegExp[]> = {
     /NeuroRecon Studio/,
     /Incident Simulator/,
     /Patrol Shift/,
-    /Meme Vault/,
+    /Every lab on one page/,
   ],
-  Arcade: [/Arcade Hub/, /Laser Loon/, /Study Director/],
-  Writing: [/^Blog/, /Case Studies/, /Designing for My Brother/],
-  About: [/Under the Hood/, /Open Source Credits/, /Office Hours/, /GitHub/],
+  Arcade: [/Arcade Hub/, /Laser Loon/],
+  Writing: [/^Blog/, /Case Studies/],
+  About: [
+    /About Fred/,
+    /Office Hours/,
+    /Under the Hood/,
+    /Open Source Credits/,
+  ],
 };
 
 async function headerOverflow(page: Page) {

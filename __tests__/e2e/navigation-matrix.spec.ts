@@ -208,7 +208,9 @@ for (const width of WIDTHS) {
         await prefs.scrollIntoViewIfNeeded();
         await expectPreferencesSections(prefs);
         await expect(
-          prefs.getByRole("button", { name: /Enable OpenDyslexic font mode/ })
+          prefs.getByRole("button", {
+            name: /OFF — Dyslexia font \(OpenDyslexic mode\)/,
+          })
         ).toBeVisible();
         await expect(prefs.getByLabel("Volume")).toBeVisible();
         await expectNoHeaderOverflow(page);

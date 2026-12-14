@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useCallback } from "react";
 import { getClientEnv } from "@/lib/client-env";
+import { useInertBackground } from "@/hooks/useInertBackground";
 
 export interface UseFocusTrapOptions {
   /**
@@ -32,6 +33,11 @@ export interface UseFocusTrapOptions {
    * beside the thing the player is watching (defaults to false).
    */
   preventScroll?: boolean;
+  /**
+   * Mark non-ancestor sibling elements up to document.body as inert and
+   * aria-hidden="true" while the trap is active (defaults to false).
+   */
+  inertBackground?: boolean;
 }
 
 // Module-level count of currently-active focus traps across the whole page
@@ -94,7 +100,7 @@ function isAtStop(current: HTMLElement | null, stop: HTMLElement): boolean {
   return group !== null && radioGroup(current) === group;
 }
 
-function keyboardOwner(): symbol | undefined {
+function activeTrapOwner(): ActiveTrap | undefined {
   const focused =
     typeof document !== "undefined" ? document.activeElement : null;
   let owner: ActiveTrap | undefined;
@@ -104,7 +110,19 @@ function keyboardOwner(): symbol | undefined {
     // A later trap nested inside the current owner is closer to the focus.
     if (!owner || owner.container.current?.contains(el)) owner = trap;
   }
-  return (owner ?? trapStack[trapStack.length - 1])?.id;
+  return owner ?? trapStack[trapStack.length - 1];
+}
+
+function keyboardOwner(): symbol | undefined {
+  return activeTrapOwner()?.id;
+}
+
+/**
+ * Returns the container element of the currently-owning active focus trap,
+ * or null when no focus trap is active.
+ */
+export function getActiveFocusTrapContainer(): HTMLElement | null {
+  return activeTrapOwner()?.container.current ?? null;
 }
 
 // Restore target of the trap that most recently deactivated, kept until the
@@ -153,7 +171,10 @@ export function useFocusTrap<T extends HTMLElement = HTMLDivElement>(
     returnFocusTo,
     onKeyDown,
     preventScroll = false,
+    inertBackground = false,
   } = options;
+
+  useInertBackground(active && inertBackground, containerRef);
 
   const trapIdRef = useRef<symbol>(Symbol("focus-trap"));
   const onEscapeRef = useRef(onEscape);

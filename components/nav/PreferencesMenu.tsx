@@ -117,7 +117,6 @@ export function PreferencesPanel({ variant }: { variant: PreferencesVariant }) {
             type="button"
             onClick={() => selectPersona("behind-the-scenes")}
             aria-pressed={persona === "behind-the-scenes"}
-            aria-label="Switch to Behind the Scenes Mode: Candid reality and engineering stories"
             tooltip="Behind the Scenes Mode: Candid reality and engineering stories"
             className={cn(
               segment,
@@ -127,14 +126,16 @@ export function PreferencesPanel({ variant }: { variant: PreferencesVariant }) {
                 : "text-zinc-400 hover:text-zinc-200 border border-transparent"
             )}
           >
-            <IconFlame className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+            <IconFlame
+              className="h-3.5 w-3.5 shrink-0 text-amber-400"
+              aria-hidden="true"
+            />
             <span>{drawer ? "BEHIND THE SCENES" : "STORY"}</span>
           </TooltipButton>
           <TooltipButton
             type="button"
             onClick={() => selectPersona("professional")}
             aria-pressed={persona === "professional"}
-            aria-label="Switch to Professional Mode: Concise overview of technical responsibilities and systems impact"
             tooltip="Professional Mode: Concise overview of technical responsibilities and systems impact"
             className={cn(
               segment,
@@ -144,7 +145,10 @@ export function PreferencesPanel({ variant }: { variant: PreferencesVariant }) {
                 : "text-zinc-400 hover:text-zinc-200 border border-transparent"
             )}
           >
-            <IconBriefcase className="h-3.5 w-3.5 shrink-0 text-accent" />
+            <IconBriefcase
+              className="h-3.5 w-3.5 shrink-0 text-accent"
+              aria-hidden="true"
+            />
             <span>PROFESSIONAL</span>
           </TooltipButton>
         </div>
@@ -244,8 +248,8 @@ export function PreferencesPanel({ variant }: { variant: PreferencesVariant }) {
             aria-pressed={isDyslexic}
             aria-label={
               isDyslexic
-                ? "Disable OpenDyslexic font mode"
-                : "Enable OpenDyslexic font mode"
+                ? "ON — Dyslexia font (OpenDyslexic mode)"
+                : "OFF — Dyslexia font (OpenDyslexic mode)"
             }
             className={cn(
               compact,
@@ -313,9 +317,8 @@ export function PreferencesMenu({
 
       {isOpen && (
         <>
-          <button
-            type="button"
-            aria-label="Close navigation preferences"
+          <div
+            aria-hidden="true"
             className="fixed inset-0 z-40 cursor-default"
             onClick={onClose}
           />

@@ -97,11 +97,13 @@ describe("Reading Mode Polish (#634) Visitor Journey Suite", () => {
 
     // The Preferences menu holds the reading mode controls
     await openPreferences();
-    const storyBtn = container.querySelector(
-      'button[aria-label*="Switch to Behind the Scenes Mode"]'
+    const storyBtn = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === "STORY"
     ) as HTMLButtonElement;
-    const professionalBtn = container.querySelector(
-      'button[aria-label*="Switch to Professional Mode"]'
+    const professionalBtn = Array.from(
+      container.querySelectorAll("button")
+    ).find(
+      (b) => b.textContent?.trim() === "PROFESSIONAL"
     ) as HTMLButtonElement;
 
     expect(storyBtn).toBeTruthy();
@@ -147,8 +149,10 @@ describe("Reading Mode Polish (#634) Visitor Journey Suite", () => {
     expect(mobileDesc?.textContent).toContain("Professional Mode");
 
     // Toggle to Behind the Scenes in the mobile drawer
-    const mobileStoryBtn = container.querySelector(
-      '#mobile-navigation button[aria-label*="Switch to Behind the Scenes Mode"]'
+    const mobileStoryBtn = Array.from(
+      container.querySelectorAll("#mobile-navigation button")
+    ).find(
+      (b) => b.textContent?.trim() === "BEHIND THE SCENES"
     ) as HTMLButtonElement;
     expect(mobileStoryBtn).toBeTruthy();
 
@@ -171,8 +175,8 @@ describe("Reading Mode Polish (#634) Visitor Journey Suite", () => {
     });
 
     await openPreferences();
-    const storyBtn = container.querySelector(
-      'button[aria-label*="Switch to Behind the Scenes Mode"]'
+    const storyBtn = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === "STORY"
     ) as HTMLButtonElement;
 
     storyBtn.focus();

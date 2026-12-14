@@ -208,23 +208,20 @@ describe("Wave 2: Cognitive Accessibility & Dyslexia Typography (#738, #739, #74
         screen.getByRole("button", { name: /Open navigation preferences/i })
       );
       const menuToggle = screen.getByRole("button", {
-        name: /Enable OpenDyslexic font mode/i,
+        name: /OFF — Dyslexia font \(OpenDyslexic mode\)/i,
       });
       expect(menuToggle.getAttribute("aria-pressed")).toBe("false");
 
-      // The mobile drawer renders the same panel.
+      // The mobile drawer renders the same panel (and marks <header> inert while open).
       fireEvent.click(
         screen.getByRole("button", { name: /Open navigation menu/i })
       );
-      const toggles = screen.getAllByRole("button", {
-        name: /Enable OpenDyslexic font mode/i,
+      const drawerToggle = screen.getByRole("button", {
+        name: /OFF — Dyslexia font \(OpenDyslexic mode\)/i,
       });
-      expect(toggles).toHaveLength(2);
-      toggles.forEach((btn) => {
-        expect(btn.getAttribute("aria-pressed")).toBe("false");
-      });
+      expect(drawerToggle.getAttribute("aria-pressed")).toBe("false");
 
-      fireEvent.click(toggles[0]);
+      fireEvent.click(drawerToggle);
 
       expect(document.documentElement.getAttribute("data-font-mode")).toBe(
         "opendyslexic"
@@ -234,13 +231,10 @@ describe("Wave 2: Cognitive Accessibility & Dyslexia Typography (#738, #739, #74
         "polite"
       );
 
-      const activeToggles = screen.getAllByRole("button", {
-        name: /Disable OpenDyslexic font mode/i,
+      const activeDrawerToggle = screen.getByRole("button", {
+        name: /ON — Dyslexia font \(OpenDyslexic mode\)/i,
       });
-      expect(activeToggles).toHaveLength(2);
-      activeToggles.forEach((btn) => {
-        expect(btn.getAttribute("aria-pressed")).toBe("true");
-      });
+      expect(activeDrawerToggle.getAttribute("aria-pressed")).toBe("true");
     });
   });
 
@@ -249,7 +243,7 @@ describe("Wave 2: Cognitive Accessibility & Dyslexia Typography (#738, #739, #74
       render(<Footer />);
 
       const footerDyslexiaBtn = screen.getByRole("button", {
-        name: /Enable Dyslexia Mode \(OpenDyslexic font\)/i,
+        name: /Dyslexia Mode — Enable OpenDyslexic font/i,
       });
       expect(footerDyslexiaBtn).toBeDefined();
       expect(footerDyslexiaBtn.getAttribute("aria-pressed")).toBe("false");
@@ -260,6 +254,9 @@ describe("Wave 2: Cognitive Accessibility & Dyslexia Typography (#738, #739, #74
         "opendyslexic"
       );
       expect(footerDyslexiaBtn.getAttribute("aria-pressed")).toBe("true");
+      expect(footerDyslexiaBtn.getAttribute("aria-label")).toContain(
+        "Dyslexia: ON"
+      );
     });
 
     it("includes link to Designing for My Brother case study", () => {

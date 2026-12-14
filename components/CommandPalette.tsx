@@ -272,7 +272,6 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   } = useMacroEngine();
 
   const router = useRouter();
-  const backdropRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const macroNameInputRef = useRef<HTMLInputElement | null>(null);
   const wasNamingMacroRef = useRef(false);
@@ -317,34 +316,6 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     }
   }, [isNamingMacro, handleCancelMacroNaming, onClose]);
 
-  useEffect(() => {
-    const backdrop = backdropRef.current;
-    if (!backdrop) return;
-
-    const siblings = Array.from(document.body.children).filter(
-      (element): element is HTMLElement =>
-        element instanceof HTMLElement && element !== backdrop
-    );
-    const previous = siblings.map((element) => ({
-      element,
-      inert: element.inert,
-      ariaHidden: element.getAttribute("aria-hidden"),
-    }));
-
-    for (const element of siblings) {
-      element.inert = true;
-      element.setAttribute("aria-hidden", "true");
-    }
-
-    return () => {
-      for (const { element, inert, ariaHidden } of previous) {
-        element.inert = inert;
-        if (ariaHidden === null) element.removeAttribute("aria-hidden");
-        else element.setAttribute("aria-hidden", ariaHidden);
-      }
-    };
-  }, []);
-
   // Rate-limit hover ticks during fast pointer sweeps and held arrow keys;
   // calls inside the 50ms window are dropped rather than queued.
   const throttledPlayHover = useThrottledCallback(
@@ -357,6 +328,7 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     initialFocusRef: inputRef,
     onEscape: handleModalEscape,
     returnFocus: true,
+    inertBackground: true,
   });
 
   useEffect(() => {
@@ -944,7 +916,6 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
 
   return (
     <motion.div
-      ref={backdropRef}
       key="command-palette-backdrop"
       initial={false}
       onClick={handleBackdropClick}
@@ -1084,7 +1055,7 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                     id="palette-results-list"
                     role="listbox"
                     aria-label="Search outcomes list"
-                    className="flex-1 max-h-[380px] overflow-y-auto p-2.5 space-y-1 scrollbar-none"
+                    className="flex-1 max-h-[380px] overflow-y-auto p-2.5 scroll-py-2.5 space-y-1 scrollbar-none"
                   >
                     {filteredEntries.map((entry, index) => {
                       const { item, matches, isRecent } = entry;

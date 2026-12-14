@@ -8,6 +8,10 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import { clamp } from "@/lib/utils";
+import {
+  notifyNativePopoverDismissed,
+  useDismissibleLayer,
+} from "@/hooks/useDismissibleLayer";
 
 const noopSubscribe = () => () => {};
 
@@ -30,10 +34,14 @@ const TIP_CLASSES =
 
 // Shared show/hide state for both tooltip forms. The popover mirrors the
 // state, and the browser's light dismiss (Escape, another popover) closes it.
-function useHint(native: boolean) {
+function useHint(
+  native: boolean,
+  elementRef: React.RefObject<HTMLElement | null>
+) {
   const [show, setShow] = useState(false);
   const tipRef = useRef<HTMLDivElement | null>(null);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const programmaticHideRef = useRef(false);
 
   const cancelHide = useCallback(() => {
     if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
@@ -57,18 +65,36 @@ function useHint(native: boolean) {
 
   useEffect(() => cancelHide, [cancelHide]);
 
+  useDismissibleLayer({
+    active: show,
+    onDismiss: close,
+    elementRef,
+  });
+
   useEffect(() => {
     if (!native) return;
     const tip = tipRef.current;
     if (!tip) return;
     try {
       if (show && !tip.matches(":popover-open")) tip.showPopover();
-      if (!show && tip.matches(":popover-open")) tip.hidePopover();
+      if (!show && tip.matches(":popover-open")) {
+        programmaticHideRef.current = true;
+        try {
+          tip.hidePopover();
+        } finally {
+          programmaticHideRef.current = false;
+        }
+      }
     } catch {
       // Detached or already in the requested state.
     }
     const onToggle = (event: Event) => {
-      if ((event as ToggleEvent).newState === "closed") setShow(false);
+      if ((event as ToggleEvent).newState === "closed") {
+        if (!programmaticHideRef.current) {
+          notifyNativePopoverDismissed();
+        }
+        setShow(false);
+      }
     };
     tip.addEventListener("toggle", onToggle);
     return () => tip.removeEventListener("toggle", onToggle);
@@ -103,7 +129,11 @@ export const Tooltip = ({
   const tooltipId = useId();
   const anchorName = anchorNameFor(tooltipId);
   const native = useAnchoredPopover();
-  const { show, open, close, closeSoon, cancelHide, tipRef } = useHint(native);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const { show, open, close, closeSoon, cancelHide, tipRef } = useHint(
+    native,
+    triggerRef
+  );
   // The popover stays in the DOM, so it can always describe the trigger.
   // Without it the tip exists only while shown, as before.
   const describedBy = native || show ? tooltipId : undefined;
@@ -115,18 +145,13 @@ export const Tooltip = ({
       onMouseLeave={closeSoon}
     >
       <button
+        ref={triggerRef}
         type="button"
         tabIndex={0}
         aria-describedby={describedBy}
         data-tooltip-trigger=""
         onFocus={open}
         onBlur={close}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            close();
-            e.currentTarget.focus();
-          }
-        }}
         style={{
           font: "inherit",
           ...(native ? { anchorName } : null),
@@ -197,8 +222,11 @@ export const TooltipButton = ({
   const tipId = useId();
   const anchorName = anchorNameFor(tipId);
   const native = useAnchoredPopover();
-  const { show, open, close, closeSoon, cancelHide, tipRef } = useHint(native);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const { show, open, close, closeSoon, cancelHide, tipRef } = useHint(
+    native,
+    buttonRef
+  );
   const [fallbackPosition, setFallbackPosition] =
     useState<React.CSSProperties | null>(null);
   const hasTip = typeof tooltip === "string" && tooltip.length > 0;
@@ -270,10 +298,7 @@ export const TooltipButton = ({
           onBlur?.(event);
           close();
         }}
-        onKeyDown={(event) => {
-          onKeyDown?.(event);
-          if (event.key === "Escape" && show) close();
-        }}
+        onKeyDown={onKeyDown}
       />
       {tipInDom ? (
         <div

@@ -12,7 +12,11 @@ import axe from "axe-core";
 import { AudioProvider } from "@/components/providers/AudioProvider";
 import { PersonaProvider } from "@/components/providers/PersonaProvider";
 import { A11yProvider } from "@/components/providers/A11yProvider";
-import { PreferencesPanel } from "@/components/nav/PreferencesMenu";
+import {
+  PreferencesMenu,
+  PreferencesPanel,
+} from "@/components/nav/PreferencesMenu";
+import { useDismissibleLayer } from "@/hooks/useDismissibleLayer";
 import { LiveAnnouncer } from "@/lib/a11y/announcer";
 import { PERSONA_ANNOUNCEMENTS, PERSONA_STORAGE_KEY } from "@/lib/persona";
 import { safeGetItem, safeGetRawItem, safeStorage } from "@/lib/safe-storage";
@@ -55,25 +59,23 @@ describe("Preferences panel (#1847)", () => {
 
   it("persists the reading mode and announces it", () => {
     renderPanel();
-    fireEvent.click(
-      screen.getByRole("button", { name: /Behind the Scenes Mode/ })
-    );
+    fireEvent.click(screen.getByRole("button", { name: "STORY" }));
     expect(safeGetItem(PERSONA_STORAGE_KEY)).toBe("behind-the-scenes");
     expect(announce).toHaveBeenLastCalledWith(
       PERSONA_ANNOUNCEMENTS["behind-the-scenes"],
       "assertive"
     );
     expect(
-      screen
-        .getByRole("button", { name: /Behind the Scenes Mode/ })
-        .getAttribute("aria-pressed")
+      screen.getByRole("button", { name: "STORY" }).getAttribute("aria-pressed")
     ).toBe("true");
   });
 
   it("persists the dyslexia font and announces it", () => {
     renderPanel();
     fireEvent.click(
-      screen.getByRole("button", { name: "Enable OpenDyslexic font mode" })
+      screen.getByRole("button", {
+        name: "OFF — Dyslexia font (OpenDyslexic mode)",
+      })
     );
     expect(safeGetItem("portfolio-font-mode")).toBe("opendyslexic");
     expect(document.documentElement.getAttribute("data-font-mode")).toBe(
@@ -85,7 +87,9 @@ describe("Preferences panel (#1847)", () => {
     );
     expect(
       screen
-        .getByRole("button", { name: "Disable OpenDyslexic font mode" })
+        .getByRole("button", {
+          name: "ON — Dyslexia font (OpenDyslexic mode)",
+        })
         .getAttribute("aria-pressed")
     ).toBe("true");
   });
@@ -126,7 +130,70 @@ describe("Preferences panel (#1847)", () => {
 
   it("labels the reading modes in full inside the drawer", () => {
     renderPanel("drawer");
-    expect(screen.getByText("BEHIND THE SCENES")).toBeDefined();
-    expect(screen.getByText("PROFESSIONAL")).toBeDefined();
+    expect(
+      screen.getByRole("button", { name: "BEHIND THE SCENES" })
+    ).toBeDefined();
+    expect(screen.getByRole("button", { name: "PROFESSIONAL" })).toBeDefined();
+  });
+
+  it("renders a non-focusable backdrop and dismisses tooltip before PreferencesMenu on Escape", () => {
+    function Harness() {
+      const [open, setOpen] = React.useState(false);
+      const triggerRef = React.useRef<HTMLButtonElement>(null);
+
+      useDismissibleLayer({
+        active: open,
+        onDismiss: () => {
+          setOpen(false);
+          triggerRef.current?.focus();
+        },
+      });
+
+      return (
+        <A11yProvider announcer={announcer}>
+          <PersonaProvider>
+            <AudioProvider>
+              <PreferencesMenu
+                isOpen={open}
+                onToggle={() => setOpen((v) => !v)}
+                onClose={() => setOpen(false)}
+                triggerRef={triggerRef}
+              />
+            </AudioProvider>
+          </PersonaProvider>
+        </A11yProvider>
+      );
+    }
+
+    const { container } = render(<Harness />);
+    const trigger = screen.getByRole("button", {
+      name: /Open navigation preferences/i,
+    });
+    fireEvent.click(trigger);
+
+    // No focusable backdrop button exists between the trigger and the panel.
+    expect(
+      screen.queryByRole("button", { name: /Close navigation preferences/i })
+    ).toBeNull();
+    const buttons = Array.from(container.querySelectorAll("button"));
+    expect(buttons[0]).toBe(trigger);
+    expect(buttons[1]).toBe(screen.getByRole("button", { name: "STORY" }));
+
+    // Focus STORY button to reveal its tooltip.
+    const storyBtn = screen.getByRole("button", { name: "STORY" });
+    storyBtn.focus();
+    fireEvent.focus(storyBtn);
+    expect(screen.getByRole("tooltip")).toBeTruthy();
+
+    // First Escape dismisses only the tooltip; menu stays open and focus stays on STORY.
+    fireEvent.keyDown(storyBtn, { key: "Escape" });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(document.getElementById("navigation-preferences")).not.toBeNull();
+    expect(document.activeElement).toBe(storyBtn);
+
+    // Second Escape closes PreferencesMenu and returns focus to trigger.
+    fireEvent.keyDown(storyBtn, { key: "Escape" });
+    expect(document.getElementById("navigation-preferences")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
   });
 });

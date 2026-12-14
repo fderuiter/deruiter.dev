@@ -109,3 +109,114 @@ test("a table cell traces back to the protocol, and the trace stays accessible",
   });
   await expect(cell).toHaveAttribute("aria-selected", "true");
 });
+
+test("recorded suggestion review keeps keyboard focus, passes axe at mobile and desktop, persists across reload and study switch", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/study-data", { waitUntil: "load" });
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Study Data Pipeline" })
+  ).toBeVisible();
+  await waitForRun(page);
+
+  const section = page.getByTestId("recorded-suggestions-section");
+  await section.scrollIntoViewIfNeeded();
+
+  // Select row 1 (DM.SRCID) and accept it at mobile 390x844
+  const activeReview = section.getByTestId("active-suggestion-review");
+  await expect(activeReview).toContainText("DM.SRCID");
+  await expect(async () => {
+    await activeReview.getByRole("button", { name: /^Accept$/i }).click();
+    await expect(section.getByTestId("review-status-counts")).toContainText(
+      "Accepted: 1",
+      { timeout: 3_000 }
+    );
+  }).toPass({ timeout: 15_000 });
+
+  // Zero scrollable-region-focusable (and zero serious+) axe violations at 390x844
+  const mobileViolations = await seriousViolations(page);
+  expect(
+    mobileViolations.filter((v) => v.id === "scrollable-region-focusable")
+  ).toEqual([]);
+  expect(mobileViolations).toEqual([]);
+
+  // Switch to desktop 1280x800 and test keyboard raw row button + filtered queue focus
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  // Focus raw column button DM.CONSENTDTC and activate with Enter
+  const rawTable = section.getByRole("table", {
+    name: /Recorded SDTM mapping suggestions/i,
+  });
+  const consentButton = rawTable.getByRole("button", {
+    name: "DM.CONSENTDTC",
+  });
+  await consentButton.focus();
+  await page.keyboard.press("Enter");
+  await expect(consentButton).toHaveAttribute("aria-pressed", "true");
+  await expect(activeReview).toContainText("DM.CONSENTDTC");
+
+  // Filter queue to Accepted -> grid keeps a tabIndex="0" cell and detail panel shows DM.SRCID
+  const filterGroup = section.getByRole("group", {
+    name: /Filter review queue by status/i,
+  });
+  await filterGroup.getByRole("button", { name: /^Accepted \(1\)$/i }).click();
+  const queueGrid = section.getByRole("grid", {
+    name: /Suggestion review queue/i,
+  });
+  await expect(queueGrid.locator('[tabindex="0"]')).toHaveCount(1);
+  await expect(activeReview).toContainText("DM.SRCID");
+
+  // Show all again and accept 6 more rows (total 7 accepted) so the accepted table overflows vertically at 1280x800
+  await filterGroup.getByRole("button", { name: /^All \(/i }).click();
+  const rowsToAccept = [
+    "DM.USUBJID",
+    "DM.SITEID",
+    "DM.COUNTRY",
+    "DM.CONSENTDTC",
+    "DM.AGE",
+    "DM.SEX",
+  ];
+  for (const col of rowsToAccept) {
+    await rawTable.getByRole("button", { name: col }).click();
+    await activeReview.getByRole("button", { name: /^Accept$/i }).click();
+  }
+  await expect(section.getByTestId("review-status-counts")).toContainText(
+    "Accepted: 7"
+  );
+
+  // Zero scrollable-region-focusable (and zero serious+) axe violations at 1280x800
+  const desktopViolations = await seriousViolations(page);
+  expect(
+    desktopViolations.filter((v) => v.id === "scrollable-region-focusable")
+  ).toEqual([]);
+  expect(desktopViolations).toEqual([]);
+
+  // Reload the page and confirm Accepted: 7 persists
+  await page.reload({ waitUntil: "load" });
+  await expect(
+    page
+      .getByTestId("recorded-suggestions-section")
+      .getByTestId("review-status-counts")
+  ).toContainText("Accepted: 7");
+
+  // Switch study to TAVR-SAVR-001 -> honest empty state + Switch to DEMO-301 restores Accepted: 7
+  const studySelect = page.getByLabel(/Active study/i).first();
+  await studySelect.selectOption("tavr-savr");
+  const emptyState = page.getByTestId("recorded-suggestions-empty");
+  await expect(emptyState).toBeVisible();
+  await expect(emptyState).toContainText("TAVR-SAVR-001");
+  await expect(
+    page.getByTestId("recorded-suggestions-section")
+  ).not.toContainText(
+    "One committed suggestion per raw collected column in TAVR-SAVR-001"
+  );
+
+  await emptyState.getByRole("button", { name: /Switch to DEMO-301/i }).click();
+  await expect(
+    page
+      .getByTestId("recorded-suggestions-section")
+      .getByTestId("review-status-counts")
+  ).toContainText("Accepted: 7");
+});

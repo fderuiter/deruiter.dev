@@ -8,6 +8,7 @@ import {
 } from "@/lib/clinical-platform/presets";
 import { buildRouteMetadata, ROUTE_METADATA_CONFIGS } from "@/lib/seo-metadata";
 import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
+import { PlatformWorkbenchNav } from "@/components/platform/PlatformWorkbenchNav";
 import { getBreadcrumbTrailSchema } from "@/lib/navigation";
 import { getBreadcrumbSchema } from "@/lib/seo";
 
@@ -28,7 +29,8 @@ export default function PlatformPortfolioPage() {
       />
       <header className="border-b border-white/[0.08] pb-10">
         <Breadcrumbs path="/platform/portfolio" />
-        <p className="mt-8 font-mono text-xs uppercase tracking-[0.18em] text-amber-400">
+        <PlatformWorkbenchNav path="/platform/portfolio" className="mt-4" />
+        <p className="mt-6 font-mono text-xs uppercase tracking-[0.18em] text-amber-400">
           Dashboards / Portfolio
         </p>
         <h1 className="mt-4 max-w-4xl text-4xl font-semibold tracking-[-0.035em] sm:text-6xl">

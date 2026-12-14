@@ -110,7 +110,7 @@ const JOURNEY_MENU_STYLE: Partial<
 > = {
   design: {
     id: "study-studio",
-    subtitle: "Design a USDM study, in development",
+    subtitle: "Design a USDM study's protocol, schedule and randomization",
     icon: "clipboard",
     tone: "amber",
     badge: "Studio",
@@ -159,7 +159,7 @@ const JOURNEY_ITEMS: NavItem[] = CLINICAL_JOURNEY.flatMap((step, index) => {
 });
 
 /** Tools that hang off the Clinical Data Platform hub. */
-const PLATFORM_TOOL_ITEMS: NavItem[] = [
+export const PLATFORM_TOOL_ITEMS: NavItem[] = [
   {
     id: "platform-portfolio",
     title: "Portfolio Dashboard",

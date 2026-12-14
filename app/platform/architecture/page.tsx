@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { PageLayout } from "@/components/PageLayout";
 import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
+import { PlatformWorkbenchNav } from "@/components/platform/PlatformWorkbenchNav";
 import { CASE_STUDY_TEMPLATE } from "@/lib/case-studies";
 import {
   REGULATORY_WORDING,
@@ -31,7 +32,8 @@ export default function PlatformArchitecturePage() {
       />
       <header className="border-b border-white/[0.08] pb-10">
         <Breadcrumbs path="/platform/architecture" />
-        <p className="mt-8 font-mono text-xs uppercase tracking-[0.18em] text-amber-400">
+        <PlatformWorkbenchNav path="/platform/architecture" className="mt-4" />
+        <p className="mt-6 font-mono text-xs uppercase tracking-[0.18em] text-amber-400">
           Clinical Data Platform / Architecture
         </p>
         <h1 className="mt-4 max-w-4xl text-4xl font-semibold tracking-[-0.035em] sm:text-6xl">

@@ -7,6 +7,7 @@ import {
 } from "@/lib/clinical-platform/presets";
 import StrategyStudio from "./StrategyStudio";
 import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
+import { PlatformWorkbenchNav } from "@/components/platform/PlatformWorkbenchNav";
 import { getBreadcrumbTrailSchema } from "@/lib/navigation";
 import { getBreadcrumbSchema } from "@/lib/seo";
 
@@ -27,7 +28,8 @@ export default function PlatformStrategyPage() {
       />
       <header className="border-b border-white/[0.08] pb-10">
         <Breadcrumbs path="/platform/strategy" />
-        <p className="mt-8 font-mono text-xs uppercase tracking-[0.18em] text-amber-400">
+        <PlatformWorkbenchNav path="/platform/strategy" className="mt-4" />
+        <p className="mt-6 font-mono text-xs uppercase tracking-[0.18em] text-amber-400">
           Decision systems / Strategy
         </p>
         <h1 className="mt-4 max-w-4xl text-4xl font-semibold tracking-[-0.035em] sm:text-6xl">

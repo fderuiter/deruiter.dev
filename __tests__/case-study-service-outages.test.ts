@@ -1276,7 +1276,7 @@ describe("writes and cache eviction with Redis up/down", () => {
     const { CaseStudyService } = await load();
 
     await expect(CaseStudyService.evictCaseStudyCache("s")).resolves.toBe(true);
-    expect(m.redis.del).toHaveBeenCalledTimes(4);
+    expect(m.redis.del).toHaveBeenCalledTimes(5);
   });
 
   it("reports no eviction, with a production warning, when Redis is down", async () => {

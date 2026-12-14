@@ -72,6 +72,8 @@ export * from "./newsletter/audit-null-queue-deliveries/handler";
 export * from "./case-study/shared";
 export * from "./case-study/list-published-case-studies/spec";
 export * from "./case-study/list-published-case-studies/handler";
+export * from "./case-study/list-case-study-list-items/spec";
+export * from "./case-study/list-case-study-list-items/handler";
 export * from "./case-study/list-case-study-summaries/spec";
 export * from "./case-study/list-case-study-summaries/handler";
 export * from "./case-study/get-case-study-by-slug/spec";

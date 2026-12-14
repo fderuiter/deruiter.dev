@@ -32,6 +32,7 @@ export class EvictCaseStudyCacheHandler implements EvictCaseStudyCacheSpec {
     const cacheKey = getScopedRedisKey(`cs:slug:${slug}`);
     const reactionsBaseKey = getScopedRedisKey(`cs:reactions_counts:${slug}`);
     const allPublishedKey = getScopedRedisKey("cs:all_published");
+    const publishedListKey = getScopedRedisKey("cs:published_list");
     const searchIndexKey = getScopedRedisKey("cs:search_index");
 
     let evicted = false;
@@ -42,6 +43,7 @@ export class EvictCaseStudyCacheHandler implements EvictCaseStudyCacheSpec {
             redis.del(cacheKey),
             redis.del(reactionsBaseKey),
             redis.del(allPublishedKey),
+            redis.del(publishedListKey),
             redis.del(searchIndexKey),
           ]),
           1500,

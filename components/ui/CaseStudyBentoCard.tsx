@@ -5,7 +5,6 @@ import Image from "next/image";
 import { cn, formatNumber } from "@/lib/utils";
 import { Card, CardTitle, type HeadingTag } from "@/components/BentoGrid";
 import { type ExtendedRichInlineItem } from "@/hooks/usePretextLayout";
-import { BaseCaseStudy } from "@/types/domain";
 import {
   GitHubStats,
   getSimulatedTerminalCommand,
@@ -284,8 +283,20 @@ const FormattedMarkdownText: React.FC<{ text: string; className?: string }> = ({
   );
 };
 
+interface CaseStudyBentoItem {
+  id: string;
+  slug: string;
+  title: string;
+  primary_language: string;
+  editorial_content: string;
+  simulated_telemetry: boolean;
+  tags: string;
+  hero_image_url?: string | null;
+  githubStats: GitHubStats | null;
+}
+
 interface CaseStudyBentoCardProps {
-  study: BaseCaseStudy & { githubStats: GitHubStats | null };
+  study: CaseStudyBentoItem;
   activePersona?: PersonaType | "all";
   className?: string;
   preCalculatedHeight?: number;

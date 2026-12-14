@@ -20,6 +20,11 @@ vi.mock("@/lib/services", () => ({
       return { success: true as const, data: [] };
     }
   },
+  ListCaseStudyListItemsHandler: class {
+    async execute() {
+      return { success: true as const, data: [] };
+    }
+  },
 }));
 vi.mock("@/lib/blog", () => ({ getAllPublishedBlogPosts: async () => [] }));
 

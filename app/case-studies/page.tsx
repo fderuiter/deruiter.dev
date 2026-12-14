@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
-import { ListPublishedCaseStudiesHandler } from "@/lib/services";
-import { CaseStudyShowcase } from "@/components/CaseStudyShowcase";
-import { BaseCaseStudy } from "@/types/domain";
+import { ListCaseStudyListItemsHandler } from "@/lib/services";
+import {
+  CaseStudyShowcase,
+  type CaseStudyShowcaseItem,
+} from "@/components/CaseStudyShowcase";
 import {
   getGitHubStats,
   parseGitHubUrl,
@@ -53,15 +55,11 @@ export const metadata: Metadata = {
   },
 };
 
-interface HydratedCaseStudy extends BaseCaseStudy {
-  githubStats: GitHubStats | null;
-}
-
 export default async function CaseStudiesPage() {
-  const studiesResult = await new ListPublishedCaseStudiesHandler().execute();
+  const studiesResult = await new ListCaseStudyListItemsHandler().execute();
   const data = studiesResult.success ? studiesResult.data : [];
 
-  const caseStudies: HydratedCaseStudy[] = await Promise.all(
+  const caseStudies: CaseStudyShowcaseItem[] = await Promise.all(
     data.map(async (d) => {
       let stats: GitHubStats | null = null;
       if (d.simulated_telemetry) {
@@ -78,9 +76,15 @@ export default async function CaseStudiesPage() {
         }
       }
       return {
-        ...d,
-        created_at: new Date(d.created_at),
-        updated_at: new Date(d.updated_at),
+        id: d.id,
+        slug: d.slug,
+        title: d.title,
+        primary_language: d.primary_language,
+        editorial_content: d.editorial_content,
+        simulated_telemetry: d.simulated_telemetry,
+        tags: d.tags,
+        hero_image_url: d.hero_image_url,
+        narrative_length: d.narrative_length,
         githubStats: stats,
       };
     })

@@ -2,7 +2,6 @@
 
 import React, { useMemo, useEffect } from "react";
 import { CaseStudyBentoCard } from "@/components/ui/CaseStudyBentoCard";
-import { BaseCaseStudy } from "@/types/domain";
 import { GitHubStats } from "@/lib/github";
 import { motion, AnimatePresence } from "framer-motion";
 import { designManifest } from "@/lib/design-manifest";
@@ -16,12 +15,22 @@ import {
   type PersonaType,
 } from "@/lib/persona";
 
-interface HydratedCaseStudy extends BaseCaseStudy {
+export interface CaseStudyShowcaseItem {
+  id: string;
+  slug: string;
+  title: string;
+  primary_language: string;
+  editorial_content: string;
+  simulated_telemetry: boolean;
+  tags: string;
+  hero_image_url?: string | null;
+  narrative_length?: number;
+  architectural_narrative?: string;
   githubStats: GitHubStats | null;
 }
 
 interface CaseStudyShowcaseProps {
-  caseStudies: HydratedCaseStudy[];
+  caseStudies: CaseStudyShowcaseItem[];
 }
 
 const FILTER_PARAM = "lang";
@@ -115,8 +124,10 @@ const CaseStudyShowcaseInner: React.FC<CaseStudyShowcaseProps> = ({
     } else if (selectedRole === "behind-the-scenes") {
       // Prioritize studies with deep architectural narratives and complex telemetry
       studies = [...studies].sort((a, b) => {
-        const aLen = (a.architectural_narrative || "").length;
-        const bLen = (b.architectural_narrative || "").length;
+        const aLen =
+          a.narrative_length ?? (a.architectural_narrative || "").length;
+        const bLen =
+          b.narrative_length ?? (b.architectural_narrative || "").length;
         return bLen - aLen;
       });
     }

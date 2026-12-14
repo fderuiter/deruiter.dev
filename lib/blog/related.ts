@@ -1,5 +1,6 @@
 import type { BlogPostSummary, ContentPillar } from "./types";
 import type { CaseStudyData } from "@/lib/case-studies-data";
+import type { CaseStudyListItem } from "@/types/domain";
 
 export type RelatedContentType = "dispatch" | "case-study";
 
@@ -102,7 +103,7 @@ export function normalizeTag(tag: string): string {
 export interface CalculateRelatedOptions {
   limit?: number;
   posts: BlogPostSummary[];
-  caseStudies?: CaseStudyData[];
+  caseStudies?: (CaseStudyData | CaseStudyListItem)[];
 }
 
 /**

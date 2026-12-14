@@ -21,6 +21,19 @@ vi.mock("@/lib/services", () => ({
       };
     }
   },
+  ListCaseStudyListItemsHandler: class {
+    async execute() {
+      return {
+        success: true,
+        data: [
+          {
+            slug: "oxidizemath",
+            updated_at: FIXED_DATE,
+          },
+        ],
+      };
+    }
+  },
 }));
 
 vi.mock("@/lib/blog", () => ({

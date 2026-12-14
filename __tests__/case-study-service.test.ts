@@ -210,11 +210,14 @@ describe("CaseStudyService.getPublishedCaseStudies projection (#1113)", () => {
     expect(mockRedisSet).not.toHaveBeenCalled();
   });
 
-  it("evicts the search-index key alongside the other case study caches", async () => {
+  it("evicts the search-index and published-list keys alongside the other case study caches", async () => {
     await CaseStudyService.evictCaseStudyCache("cadence-clinical");
 
     expect(mockRedisDel).toHaveBeenCalledWith(
       getScopedRedisKey("cs:search_index")
+    );
+    expect(mockRedisDel).toHaveBeenCalledWith(
+      getScopedRedisKey("cs:published_list")
     );
     expect(mockRedisDel).toHaveBeenCalledWith(
       getScopedRedisKey("cs:all_published")

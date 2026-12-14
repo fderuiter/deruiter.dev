@@ -4,7 +4,7 @@ import { PageLayout } from "@/components/PageLayout";
 import { getAdminAuthSession } from "@/lib/auth/admin";
 import { AdminAccessDenied } from "@/components/admin/AdminAccessDenied";
 import { ProjectImageUploader } from "@/components/admin/ProjectImageUploader";
-import { ListPublishedCaseStudiesHandler } from "@/lib/services";
+import { ListCaseStudyListItemsHandler } from "@/lib/services";
 import {
   IconDashboard,
   IconFileText,
@@ -39,8 +39,7 @@ export default async function AdminDashboardPage() {
   }
 
   const { userId, primaryEmail, displayName } = session;
-  const caseStudiesResult =
-    await new ListPublishedCaseStudiesHandler().execute();
+  const caseStudiesResult = await new ListCaseStudyListItemsHandler().execute();
   const caseStudies = caseStudiesResult.success ? caseStudiesResult.data : [];
   const projectOptions = caseStudies.map((cs) => ({
     slug: cs.slug,

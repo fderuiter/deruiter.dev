@@ -31,9 +31,21 @@ import {
   getXmlAttribute,
   getXmlTextContent,
   getDirectChildElements,
+  groupDirectChildElementsByLocalName,
   queryElementsByLocalName,
   getFirstChildText,
 } from "./codecs/xml-parser";
+
+const ODM_METADATA_DEFINITION_TAGS = new Set([
+  "protocol",
+  "codelist",
+  "methoddef",
+  "conditiondef",
+  "itemdef",
+  "itemgroupdef",
+  "formdef",
+  "studyeventdef",
+]);
 
 const VALID_ODM_VISIT_TYPES = new Set<StudyVisit["visitType"]>([
   "Scheduled",
@@ -217,13 +229,14 @@ export function importStudyFromCdiscOdmXml(xmlContent: string): StudyProtocol {
   // MetaDataVersion
   const metaVerEls = getDirectChildElements(studyEl, "MetaDataVersion");
   const metaVerEl = metaVerEls.length > 0 ? metaVerEls[0] : studyEl;
+  const metaVerChildren = groupDirectChildElementsByLocalName(metaVerEl);
   const version =
     getXmlAttribute(metaVerEl, "Name")?.replace(/.*Version\s*/i, "") ||
     getXmlAttribute(metaVerEl, "OID")?.replace(/^MDV\./, "") ||
     "1.0";
 
   // Protocol-level crfs:studyMeta Alias
-  const protocolEls = getDirectChildElements(metaVerEl, "Protocol");
+  const protocolEls = metaVerChildren.get("protocol") ?? [];
   const protocolAliases =
     protocolEls.length > 0
       ? readDirectAliases(protocolEls[0])
@@ -255,28 +268,44 @@ export function importStudyFromCdiscOdmXml(xmlContent: string): StudyProtocol {
   const codelists: CodelistDefinition[] = [];
   const codelistMap = new Map<string, CodelistDefinition>();
   const inlineFieldCodelistIds = new Set<string>();
-  const codeListEls = getDirectChildElements(metaVerEl, "CodeList");
+  const codeListEls = metaVerChildren.get("codelist") ?? [];
 
   codeListEls.forEach((clEl) => {
     const clOid = getXmlAttribute(clEl, "OID");
     if (!clOid) return;
     const clName = getXmlAttribute(clEl, "Name") || clOid;
-    const nciCode = nciCodeOf(clEl);
+    let clNciAlias: string | undefined;
+    const options: CodelistOption[] = [];
 
-    const itemEls = getDirectChildElements(clEl, "CodeListItem");
-    const options: CodelistOption[] = itemEls.map((itemEl, idx) => {
-      const code = getXmlAttribute(itemEl, "CodedValue") || String(idx + 1);
-      const decodes = queryElementsByLocalName(itemEl, "TranslatedText");
-      const label =
-        decodes.length > 0 ? getXmlTextContent(decodes[0]).trim() : code;
-      const optNci = nciCodeOf(itemEl);
-      return {
-        code,
-        label: label || code,
-        nciCode: optNci,
-        order: idx + 1,
-      };
-    });
+    for (const child of clEl.children) {
+      if (child.kind !== "element") continue;
+      const local = child.localName.toLowerCase();
+      if (local === "alias") {
+        if (getXmlAttribute(child, "Context") === "nci:ExtCodeID") {
+          const aliasName = getXmlAttribute(child, "Name");
+          if (aliasName !== undefined) {
+            clNciAlias = aliasName;
+          }
+        }
+      } else if (local === "codelistitem") {
+        const idx = options.length;
+        const code = getXmlAttribute(child, "CodedValue") || String(idx + 1);
+        const label = getFirstChildText(child, "TranslatedText") || code;
+        const optNci = nciCodeOf(child);
+        options.push({
+          code,
+          label,
+          nciCode: optNci,
+          order: idx + 1,
+        });
+      }
+    }
+
+    const nciCode =
+      clNciAlias ||
+      getXmlAttribute(clEl, "def:NCICode") ||
+      getXmlAttribute(clEl, "NCICode") ||
+      undefined;
 
     const codelistDef: CodelistDefinition = {
       id: clOid,
@@ -294,18 +323,31 @@ export function importStudyFromCdiscOdmXml(xmlContent: string): StudyProtocol {
     string,
     { formula: string; targetItemOid?: string; name: string }
   >();
-  for (const methEl of getDirectChildElements(metaVerEl, "MethodDef")) {
+  for (const methEl of metaVerChildren.get("methoddef") ?? []) {
     const mOid = getXmlAttribute(methEl, "OID");
     if (!mOid) continue;
     const mName = getXmlAttribute(methEl, "Name") || mOid;
-    const formalEls = getDirectChildElements(methEl, "FormalExpression");
-    const formula =
-      formalEls.length > 0 ? getXmlTextContent(formalEls[0]).trim() : "";
-    const aliases = readDirectAliases(methEl);
+    let formalEl: XmlElementNode | undefined;
+    let targetItemOid: string | undefined;
+    for (const child of methEl.children) {
+      if (child.kind !== "element") continue;
+      const local = child.localName.toLowerCase();
+      if (local === "formalexpression" && !formalEl) {
+        formalEl = child;
+      } else if (local === "alias") {
+        if (getXmlAttribute(child, "Context") === "crfs:targetItem") {
+          const aliasName = getXmlAttribute(child, "Name");
+          if (aliasName !== undefined) {
+            targetItemOid = aliasName;
+          }
+        }
+      }
+    }
+    const formula = formalEl ? getXmlTextContent(formalEl).trim() : "";
     if (formula) {
       methodDefMap.set(mOid, {
         formula,
-        targetItemOid: aliases.get("crfs:targetItem"),
+        targetItemOid,
         name: mName,
       });
     }
@@ -321,23 +363,37 @@ export function importStudyFromCdiscOdmXml(xmlContent: string): StudyProtocol {
     ruleAst?: EditCheckRule;
   }
   const conditionDefMap = new Map<string, ParsedConditionDef>();
-  for (const condEl of getDirectChildElements(metaVerEl, "ConditionDef")) {
+  for (const condEl of metaVerChildren.get("conditiondef") ?? []) {
     const cOid = getXmlAttribute(condEl, "OID");
     if (!cOid) continue;
     const cName = getXmlAttribute(condEl, "Name") || cOid;
-    const descEls = getDirectChildElements(condEl, "Description");
-    const descTexts =
-      descEls.length > 0
-        ? queryElementsByLocalName(descEls[0], "TranslatedText")
-        : [];
+    let descEl: XmlElementNode | undefined;
+    let formalEl: XmlElementNode | undefined;
+    let rawRuleAst: string | undefined;
+    let formId: string | undefined;
+    for (const child of condEl.children) {
+      if (child.kind !== "element") continue;
+      const local = child.localName.toLowerCase();
+      if (local === "description" && !descEl) {
+        descEl = child;
+      } else if (local === "formalexpression" && !formalEl) {
+        formalEl = child;
+      } else if (local === "alias") {
+        const ctx = getXmlAttribute(child, "Context");
+        const aliasName = getXmlAttribute(child, "Name");
+        if (aliasName !== undefined) {
+          if (ctx === "crfs:ruleAst") {
+            rawRuleAst = aliasName;
+          } else if (ctx === "crfs:formId") {
+            formId = aliasName;
+          }
+        }
+      }
+    }
     const description =
-      descTexts.length > 0 ? getXmlTextContent(descTexts[0]).trim() : cName;
-    const formalEls = getDirectChildElements(condEl, "FormalExpression");
-    const expression =
-      formalEls.length > 0 ? getXmlTextContent(formalEls[0]).trim() : "";
-    const aliases = readDirectAliases(condEl);
+      (descEl ? getFirstChildText(descEl, "TranslatedText") : "") || cName;
+    const expression = formalEl ? getXmlTextContent(formalEl).trim() : "";
     let ruleAst: EditCheckRule | undefined;
-    const rawRuleAst = aliases.get("crfs:ruleAst");
     if (rawRuleAst) {
       try {
         const parsed = JSON.parse(rawRuleAst) as EditCheckRule;
@@ -357,7 +413,7 @@ export function importStudyFromCdiscOdmXml(xmlContent: string): StudyProtocol {
       name: cName,
       description,
       expression,
-      formId: aliases.get("crfs:formId"),
+      formId,
       ruleAst,
     });
   }
@@ -371,12 +427,56 @@ export function importStudyFromCdiscOdmXml(xmlContent: string): StudyProtocol {
     parentTableFieldId?: string;
   }
   const itemDefMap = new Map<string, ParsedItemDef>();
-  const itemDefEls = getDirectChildElements(metaVerEl, "ItemDef");
+  const itemDefEls = metaVerChildren.get("itemdef") ?? [];
 
   itemDefEls.forEach((itemEl) => {
     const itemOid = getXmlAttribute(itemEl, "OID");
     if (!itemOid) return;
-    const aliases = readDirectAliases(itemEl);
+    const aliases = new Map<string, string>();
+    let codeListRefEl: XmlElementNode | undefined;
+    let descEl: XmlElementNode | undefined;
+    let questionEl: XmlElementNode | undefined;
+    const resolvedUnits: string[] = [];
+    let minValue: number | undefined;
+    let maxValue: number | undefined;
+
+    for (const child of itemEl.children) {
+      if (child.kind !== "element") continue;
+      const local = child.localName.toLowerCase();
+      if (local === "alias") {
+        const ctx = getXmlAttribute(child, "Context");
+        const aliasName = getXmlAttribute(child, "Name");
+        if (ctx && aliasName !== undefined) {
+          aliases.set(ctx, aliasName);
+        }
+      } else if (local === "codelistref" && !codeListRefEl) {
+        codeListRefEl = child;
+      } else if (local === "description" && !descEl) {
+        descEl = child;
+      } else if (local === "question" && !questionEl) {
+        questionEl = child;
+      } else if (local === "measurementunitref") {
+        const muOid = getXmlAttribute(child, "MeasurementUnitOID");
+        if (!muOid) continue;
+        const u = measurementUnitMap.get(muOid) || muOid.replace(/^MU\./, "");
+        if (u && !resolvedUnits.includes(u)) {
+          resolvedUnits.push(u);
+        }
+      } else if (local === "rangecheck") {
+        const comparator = (
+          getXmlAttribute(child, "Comparator") || ""
+        ).toUpperCase();
+        const checkValText = getFirstChildText(child, "CheckValue");
+        const parsedBound = Number(checkValText);
+        if (!checkValText || !Number.isFinite(parsedBound)) continue;
+        if (comparator === "GE" || comparator === "GT") {
+          minValue = parsedBound;
+        } else if (comparator === "LE" || comparator === "LT") {
+          maxValue = parsedBound;
+        }
+      }
+    }
+
     const formIdHint = aliases.get("crfs:formId");
     const fieldMeta = safeJsonParseRecord(aliases.get("crfs:fieldMeta"));
 
@@ -387,7 +487,6 @@ export function importStudyFromCdiscOdmXml(xmlContent: string): StudyProtocol {
         : itemOid.replace(/^IT\./, ""));
     const odmDataType = getXmlAttribute(itemEl, "DataType") || "text";
 
-    const codeListRefEl = getDirectChildElements(itemEl, "CodeListRef")[0];
     const codelistOid =
       (codeListRefEl
         ? getXmlAttribute(codeListRefEl, "CodeListOID")
@@ -395,23 +494,14 @@ export function importStudyFromCdiscOdmXml(xmlContent: string): StudyProtocol {
       getXmlAttribute(itemEl, "CodeListOID") ||
       undefined;
 
-    const descEls = getDirectChildElements(itemEl, "Description");
-    const descTexts =
-      descEls.length > 0
-        ? queryElementsByLocalName(descEls[0], "TranslatedText")
-        : queryElementsByLocalName(itemEl, "TranslatedText");
     const label =
-      descTexts.length > 0 ? getXmlTextContent(descTexts[0]).trim() : name;
+      (descEl
+        ? getFirstChildText(descEl, "TranslatedText")
+        : getFirstChildText(itemEl, "TranslatedText")) || name;
 
-    const questionEls = getDirectChildElements(itemEl, "Question");
-    const questionTexts =
-      questionEls.length > 0
-        ? queryElementsByLocalName(questionEls[0], "TranslatedText")
-        : [];
-    const questionText =
-      questionTexts.length > 0
-        ? getXmlTextContent(questionTexts[0]).trim()
-        : undefined;
+    const questionText = questionEl
+      ? getFirstChildText(questionEl, "TranslatedText") || undefined
+      : undefined;
 
     const aliasDataType = aliases.get("crfs:dataType") as
       ClinicalDataType | undefined;
@@ -421,35 +511,6 @@ export function importStudyFromCdiscOdmXml(xmlContent: string): StudyProtocol {
         : mapOdmDataTypeToClinical(odmDataType);
     if (!aliasDataType && codelistOid && dataType === "text") {
       dataType = "single_select";
-    }
-
-    // MeasurementUnitRefs on ItemDef
-    const muRefEls = getDirectChildElements(itemEl, "MeasurementUnitRef");
-    const resolvedUnits: string[] = [];
-    for (const muRef of muRefEls) {
-      const muOid = getXmlAttribute(muRef, "MeasurementUnitOID");
-      if (!muOid) continue;
-      const u = measurementUnitMap.get(muOid) || muOid.replace(/^MU\./, "");
-      if (u && !resolvedUnits.includes(u)) {
-        resolvedUnits.push(u);
-      }
-    }
-
-    // RangeChecks on ItemDef
-    let minValue: number | undefined;
-    let maxValue: number | undefined;
-    for (const rcEl of getDirectChildElements(itemEl, "RangeCheck")) {
-      const comparator = (
-        getXmlAttribute(rcEl, "Comparator") || ""
-      ).toUpperCase();
-      const checkValText = getFirstChildText(rcEl, "CheckValue");
-      const parsedBound = Number(checkValText);
-      if (!checkValText || !Number.isFinite(parsedBound)) continue;
-      if (comparator === "GE" || comparator === "GT") {
-        minValue = parsedBound;
-      } else if (comparator === "LE" || comparator === "LT") {
-        maxValue = parsedBound;
-      }
     }
 
     const cleanVarName = name || itemOid.replace(/^IT\./, "");
@@ -560,24 +621,36 @@ export function importStudyFromCdiscOdmXml(xmlContent: string): StudyProtocol {
     parentTableFieldId?: string;
   }
   const sectionMap = new Map<string, ParsedSectionEntry>();
-  const itemGroupDefEls = getDirectChildElements(metaVerEl, "ItemGroupDef");
+  const itemGroupDefEls = metaVerChildren.get("itemgroupdef") ?? [];
 
   itemGroupDefEls.forEach((igEl) => {
     const igOid = getXmlAttribute(igEl, "OID");
     if (!igOid) return;
     const title = getXmlAttribute(igEl, "Name") || igOid;
     const isRepeating = getXmlAttribute(igEl, "Repeating") === "Yes";
-    const igAliases = readDirectAliases(igEl);
+    const igAliases = new Map<string, string>();
+    let descEl: XmlElementNode | undefined;
+    const itemRefs: XmlElementNode[] = [];
 
-    const descEls = getDirectChildElements(igEl, "Description");
-    const descTexts =
-      descEls.length > 0
-        ? queryElementsByLocalName(descEls[0], "TranslatedText")
-        : [];
-    const description =
-      descTexts.length > 0 ? getXmlTextContent(descTexts[0]).trim() : undefined;
+    for (const child of igEl.children) {
+      if (child.kind !== "element") continue;
+      const local = child.localName.toLowerCase();
+      if (local === "alias") {
+        const ctx = getXmlAttribute(child, "Context");
+        const aliasName = getXmlAttribute(child, "Name");
+        if (ctx && aliasName !== undefined) {
+          igAliases.set(ctx, aliasName);
+        }
+      } else if (local === "description" && !descEl) {
+        descEl = child;
+      } else if (local === "itemref") {
+        itemRefs.push(child);
+      }
+    }
 
-    const itemRefs = getDirectChildElements(igEl, "ItemRef");
+    const description = descEl
+      ? getFirstChildText(descEl, "TranslatedText") || undefined
+      : undefined;
     const fields: CRFField[] = [];
     const synthesizedRules: EditCheckRule[] = [];
 
@@ -683,25 +756,38 @@ export function importStudyFromCdiscOdmXml(xmlContent: string): StudyProtocol {
 
   // FormDefs (Forms)
   const formMap = new Map<string, CRFForm>();
-  const formDefEls = getDirectChildElements(metaVerEl, "FormDef");
+  const formDefEls = metaVerChildren.get("formdef") ?? [];
 
   formDefEls.forEach((formEl) => {
     const formOid = getXmlAttribute(formEl, "OID");
     if (!formOid) return;
     const formName = getXmlAttribute(formEl, "Name") || formOid;
     const isLogForm = getXmlAttribute(formEl, "Repeating") === "Yes";
-    const formAliases = readDirectAliases(formEl);
+    const formAliases = new Map<string, string>();
+    let descEl: XmlElementNode | undefined;
+    const igRefs: XmlElementNode[] = [];
 
-    const descEls = getDirectChildElements(formEl, "Description");
-    const descTexts =
-      descEls.length > 0
-        ? queryElementsByLocalName(descEls[0], "TranslatedText")
-        : [];
-    const parsedDesc =
-      descTexts.length > 0 ? getXmlTextContent(descTexts[0]).trim() : "";
+    for (const child of formEl.children) {
+      if (child.kind !== "element") continue;
+      const local = child.localName.toLowerCase();
+      if (local === "alias") {
+        const ctx = getXmlAttribute(child, "Context");
+        const aliasName = getXmlAttribute(child, "Name");
+        if (ctx && aliasName !== undefined) {
+          formAliases.set(ctx, aliasName);
+        }
+      } else if (local === "description" && !descEl) {
+        descEl = child;
+      } else if (local === "itemgroupref") {
+        igRefs.push(child);
+      }
+    }
 
-    const igRefs = getDirectChildElements(formEl, "ItemGroupRef");
+    const parsedDesc = descEl
+      ? getFirstChildText(descEl, "TranslatedText")
+      : "";
     const sections: CRFSection[] = [];
+    const fieldsById = new Map<string, CRFField>();
     const extraRules: EditCheckRule[] = [];
     let domain = formAliases.get("crfs:domain") || "GENERAL";
 
@@ -719,9 +805,7 @@ export function importStudyFromCdiscOdmXml(xmlContent: string): StudyProtocol {
 
       if (entry) {
         if (entry.parentTableFieldId) {
-          const parentField = sections
-            .flatMap((s) => s.fields)
-            .find((f) => f.id === entry.parentTableFieldId);
+          const parentField = fieldsById.get(entry.parentTableFieldId);
           if (parentField && !parentField.repeatingColumns?.length) {
             parentField.repeatingColumns = entry.section.fields.map((f) => ({
               ...f,
@@ -731,9 +815,16 @@ export function importStudyFromCdiscOdmXml(xmlContent: string): StudyProtocol {
           return;
         }
         // Clone fields when a shared ItemGroupDef is referenced across multiple forms
+        const clonedFields = entry.section.fields.map((f) => {
+          const cloned = { ...f };
+          if (!fieldsById.has(cloned.id)) {
+            fieldsById.set(cloned.id, cloned);
+          }
+          return cloned;
+        });
         sections.push({
           ...entry.section,
-          fields: entry.section.fields.map((f) => ({ ...f })),
+          fields: clonedFields,
         });
         extraRules.push(...entry.synthesizedRules);
       }
@@ -787,7 +878,7 @@ export function importStudyFromCdiscOdmXml(xmlContent: string): StudyProtocol {
 
   // StudyEventDefs (Visits)
   const visitMap = new Map<string, StudyVisit>();
-  const studyEventDefEls = getDirectChildElements(metaVerEl, "StudyEventDef");
+  const studyEventDefEls = metaVerChildren.get("studyeventdef") ?? [];
 
   studyEventDefEls.forEach((seEl, idx) => {
     const seOid = getXmlAttribute(seEl, "OID");
@@ -805,20 +896,29 @@ export function importStudyFromCdiscOdmXml(xmlContent: string): StudyProtocol {
     const vType: StudyVisit["visitType"] =
       (rawType as StudyVisit["visitType"]) || "Scheduled";
     const isRepeating = getXmlAttribute(seEl, "Repeating") === "Yes";
-    const seAliases = readDirectAliases(seEl);
-    const visitMeta = safeJsonParseRecord(seAliases.get("crfs:visitMeta"));
-
-    const formRefs = getDirectChildElements(seEl, "FormRef");
+    const seAliases = new Map<string, string>();
     const assignedFormIds: string[] = [];
 
-    formRefs.forEach((fRef) => {
-      const fOid = getXmlAttribute(fRef, "FormOID");
-      if (!fOid) return;
-      const cleanFId = fOid.replace(/^FORM\./, "");
-      if (!assignedFormIds.includes(cleanFId)) {
-        assignedFormIds.push(cleanFId);
+    for (const child of seEl.children) {
+      if (child.kind !== "element") continue;
+      const local = child.localName.toLowerCase();
+      if (local === "alias") {
+        const ctx = getXmlAttribute(child, "Context");
+        const aliasName = getXmlAttribute(child, "Name");
+        if (ctx && aliasName !== undefined) {
+          seAliases.set(ctx, aliasName);
+        }
+      } else if (local === "formref") {
+        const fOid = getXmlAttribute(child, "FormOID");
+        if (!fOid) continue;
+        const cleanFId = fOid.replace(/^FORM\./, "");
+        if (!assignedFormIds.includes(cleanFId)) {
+          assignedFormIds.push(cleanFId);
+        }
       }
-    });
+    }
+
+    const visitMeta = safeJsonParseRecord(seAliases.get("crfs:visitMeta"));
 
     const cleanVisitId =
       seAliases.get("crfs:visitId") ||
@@ -882,7 +982,36 @@ export function importStudyFromCdiscOdmXml(xmlContent: string): StudyProtocol {
 
   // Design-Change Audit Trail (inside MetaDataVersion)
   const auditTrail: AuditTrailEntry[] = [];
-  const auditRecordEls = queryElementsByLocalName(metaVerEl, "AuditRecord");
+  const auditRecordEls: XmlElementNode[] = [];
+  const auditContainerTags: string[] = [];
+  for (const tag of metaVerChildren.keys()) {
+    if (tag === "auditrecord" || !ODM_METADATA_DEFINITION_TAGS.has(tag)) {
+      auditContainerTags.push(tag);
+    }
+  }
+  if (auditContainerTags.length === 1) {
+    const onlyTag = auditContainerTags[0];
+    const elements = metaVerChildren.get(onlyTag)!;
+    if (onlyTag === "auditrecord") {
+      auditRecordEls.push(...elements);
+    } else {
+      for (const container of elements) {
+        auditRecordEls.push(
+          ...queryElementsByLocalName(container, "AuditRecord")
+        );
+      }
+    }
+  } else if (auditContainerTags.length > 1) {
+    for (const child of metaVerEl.children) {
+      if (child.kind !== "element") continue;
+      const local = child.localName.toLowerCase();
+      if (local === "auditrecord") {
+        auditRecordEls.push(child);
+      } else if (!ODM_METADATA_DEFINITION_TAGS.has(local)) {
+        auditRecordEls.push(...queryElementsByLocalName(child, "AuditRecord"));
+      }
+    }
+  }
 
   auditRecordEls.forEach((recEl, idx) => {
     const recId = getXmlAttribute(recEl, "ID") || `audit_${idx + 1}`;

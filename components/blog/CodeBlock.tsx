@@ -32,7 +32,6 @@ export function CodeBlock({
   preProps = {},
   children,
 }: CodeBlockProps) {
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { key: _key, ...cleanPreProps } = preProps as Record<string, unknown>;
   // useClipboard owns the copied state, its reset timer (cleared on
   // unmount), the legacy execCommand fallback and the screen reader

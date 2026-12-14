@@ -54,7 +54,7 @@ export type PreparedRandomizationDocument =
 type Cell = string | number | null;
 
 // Characters XML 1.0 does not allow, which a cell can't hold.
-// eslint-disable-next-line no-control-regex
+
 const XML_ILLEGAL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]/g;
 
 function xmlText(value: string): string {

@@ -643,7 +643,6 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
     const rawSc =
       (params.scenario as ScenarioId | undefined) || "dura_inclusion";
     if (scenarios && scenarios[rawSc] && rawSc !== activeScenarioId) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       applyScenarioState(rawSc);
     }
   }, [params.scenario, scenarios, activeScenarioId, applyScenarioState]);

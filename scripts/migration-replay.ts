@@ -1,5 +1,5 @@
 #!/usr/bin/env tsx
-/* eslint-disable no-console */
+
 import child_process from "child_process";
 import path from "path";
 

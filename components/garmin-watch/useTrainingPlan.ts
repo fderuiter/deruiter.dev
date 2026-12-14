@@ -198,7 +198,7 @@ export function useTrainingPlan({
     const current = viewRef.current.save;
     if (!active || !current) return;
     viewRef.current = { save: current, screen: { kind: "report" } };
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+
     setScreen({ kind: "report" });
   }, [active]);
 

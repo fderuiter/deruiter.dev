@@ -82,7 +82,7 @@ export default function GlobalError({
                 Back to Home
               </a>
 
-              {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+              {}
               <a
                 href="/contact"
                 className="inline-flex items-center justify-center w-full px-6 py-3 text-sm font-bold bg-transparent border border-neutral-900 hover:border-neutral-800 text-neutral-400 hover:text-neutral-200 rounded-2xl transition-all duration-300 cursor-pointer active:scale-[0.98]"

@@ -1014,7 +1014,7 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
         gameState.gameState === "summary"
       )
     );
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+
     setRunRecord({ key, previous });
   }, [gameState, announce, runOver]);
 
@@ -1340,7 +1340,7 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
   useEffect(() => {
     if (setupRunRevision === handledRunRevisionRef.current) return;
     handledRunRevisionRef.current = setupRunRevision;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+
     setRunStartBest(
       Math.max(
         stateRef.current.highScore,

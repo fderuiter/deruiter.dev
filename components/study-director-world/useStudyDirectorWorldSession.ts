@@ -499,7 +499,7 @@ export function useStudyDirectorWorldSession(
     for (const cue of cuesBetween(prev, world)) playWorldCue(cue);
     const fresh = feedbackBetween(prev, world);
     if (fresh.length === 0) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+
     setToasts((now) => [...now, ...fresh].slice(-4));
     const ids = new Set(fresh.map((f) => f.id));
     window.setTimeout(
@@ -732,7 +732,6 @@ export function useStudyDirectorWorldSession(
   useEffect(() => {
     const id = interruption?.id ?? null;
     if (id && id !== announcedInterruption.current && interruption)
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setNotice(`Just now: ${interruption.title}. ${interruption.body}`);
     announcedInterruption.current = id;
   }, [interruption]);
@@ -744,7 +743,6 @@ export function useStudyDirectorWorldSession(
   useEffect(() => {
     const id = guest?.id ?? null;
     if (id && id !== announcedGuest.current && guest)
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setNotice(`${guest.title}. ${guest.body[0]}`);
     announcedGuest.current = id;
   }, [guest]);

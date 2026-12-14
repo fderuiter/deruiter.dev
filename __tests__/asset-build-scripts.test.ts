@@ -191,11 +191,28 @@ describe("asset generation and staging workflow", () => {
     expect(commands[0]).not.toContain("design-manifest.ts");
     expect(commands[0]).not.toContain("icon.svg");
     expect(commands[1]).toContain("eslint --fix");
+    expect(commands[1]).toContain("--max-warnings=0");
     expect(commands[1]).toContain("Example File.tsx");
     expect(commands[1]).toContain("vitest.config.mts");
     expect(commands[1]).toContain("custom.cts");
     expect(commands[1]).not.toContain("design-manifest.ts");
     expect(commands[1]).not.toContain("guide.md");
+  });
+
+  it("reports unused eslint-disable directives in eslint.config.mjs", async () => {
+    const { default: eslintConfig } =
+      (await import("../eslint.config.mjs")) as {
+        default: Array<{
+          linterOptions?: { reportUnusedDisableDirectives?: unknown };
+        }>;
+      };
+    const setting = eslintConfig
+      .filter(
+        (block) =>
+          block.linterOptions?.reportUnusedDisableDirectives !== undefined
+      )
+      .at(-1)?.linterOptions?.reportUnusedDisableDirectives;
+    expect(["warn", "error"]).toContain(setting);
   });
 
   it("keeps test setup non-mutating", () => {

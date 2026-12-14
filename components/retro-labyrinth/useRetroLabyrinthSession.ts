@@ -903,7 +903,7 @@ export function useRetroLabyrinthSession(
       score,
       endsRun: true,
     });
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+
     setProfile(updatedProf);
     saveCyberdeckProfile(updatedProf);
   }, [gameStatus, profile, score]);

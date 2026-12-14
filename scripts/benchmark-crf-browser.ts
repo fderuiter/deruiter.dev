@@ -292,7 +292,6 @@ async function frameWhen(
   timeout: number
 ): Promise<number> {
   const handle = await page.waitForFunction(
-    // eslint-disable-next-line no-new-func
     new Function(
       "arg",
       `return (${predicate})(arg) ? performance.now() : false;`

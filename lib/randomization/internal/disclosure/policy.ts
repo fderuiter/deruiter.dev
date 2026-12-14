@@ -316,7 +316,7 @@ export function presentTreatmentSummary(
 }
 
 // C0/C1 controls plus bidirectional overrides and isolates.
-// eslint-disable-next-line no-control-regex
+
 const UNSAFE_LABEL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]/g;
 
 /** Longest label the work area displays. */

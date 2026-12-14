@@ -15,8 +15,13 @@ import {
   fireEvent,
   render,
   screen,
+  within,
 } from "@testing-library/react";
 import { fromPartial } from "@total-typescript/shoehorn";
+import {
+  INITIAL_STUDY_REPOSITORY_SNAPSHOT,
+  type StudyRepositoryClient,
+} from "@/components/clinical/study-repository-client";
 import { CRFStudioContainer } from "@/components/crf/CRFStudioContainer";
 import { resetStubs, stubArgs, stubProps } from "./studio-stubs";
 
@@ -938,5 +943,56 @@ describe("CRF Studio shortcuts", () => {
 
     fireEvent.keyDown(canvas, { key: "3" });
     expect(props("StudioHeader").activeMode).toBe("designer");
+  });
+});
+
+describe("CRF Studio repository bar pre-hydration", () => {
+  it("renders study-repository-bar immediately on mount with disabled repository actions before hydration", () => {
+    cleanup();
+    resetStubs();
+    const pendingRepo = fromPartial<StudyRepositoryClient>({
+      subscribe: () => () => undefined,
+      getSnapshot: () => INITIAL_STUDY_REPOSITORY_SNAPSHOT,
+      initialize: () => new Promise(() => undefined),
+    });
+
+    render(<CRFStudioContainer repository={pendingRepo} />);
+
+    const bar = screen.getByTestId("study-repository-bar");
+    expect(bar).toBeTruthy();
+
+    const studySelect = within(bar).getByLabelText(
+      "Active study"
+    ) as HTMLSelectElement;
+    expect(studySelect.disabled).toBe(true);
+    expect(studySelect.value).toBeTruthy();
+
+    expect(
+      within(bar).getByTestId("study-repository-revision").textContent
+    ).toBe("R1");
+
+    expect(
+      (
+        within(bar).getByRole("button", {
+          name: "Import (.usdm / .study.json)",
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(false);
+
+    for (const label of [
+      "Export USDM (.usdm.json)",
+      "Export workspace (.study.json)",
+      "New blank study",
+      "Repository (3)",
+    ]) {
+      expect(
+        (within(bar).getByRole("button", { name: label }) as HTMLButtonElement)
+          .disabled
+      ).toBe(true);
+    }
+
+    expect(
+      within(bar).queryByTestId("study-repository-volatile-notice")
+    ).toBeNull();
   });
 });

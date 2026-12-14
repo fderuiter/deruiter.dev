@@ -1057,18 +1057,16 @@ export const CRFStudioContainer: React.FC<CRFStudioContainerProps> = ({
         onCommitToRepository={() => flushStudyToRepository()}
       />
 
-      {repoSnapshot.isHydrated ? (
-        <div className="border-b studio-border-default studio-surface-rail px-3 py-1.5 sm:px-4">
-          <StudyRepositoryBar
-            repository={repository}
-            currentStudyId={repoBinding?.studyId}
-            currentRevisionId={repoBinding?.baseRevisionId}
-            onSelectStudy={openRepositoryRecord}
-            onReloadLatest={openRepositoryRecord}
-            compact
-          />
-        </div>
-      ) : null}
+      <div className="border-b studio-border-default studio-surface-rail px-3 py-1.5 sm:px-4">
+        <StudyRepositoryBar
+          repository={repository}
+          currentStudyId={repoBinding?.studyId ?? study.id}
+          currentRevisionId={repoBinding?.baseRevisionId ?? "R1"}
+          onSelectStudy={openRepositoryRecord}
+          onReloadLatest={openRepositoryRecord}
+          compact
+        />
+      </div>
 
       {/* Local Draft Save Status */}
       <div

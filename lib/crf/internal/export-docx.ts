@@ -72,6 +72,21 @@ export const SDTM_COL_WIDTH_4 = 1872; // 20%
 export const SDTM_COL_WIDTH_5 = 936; // 10%
 export const SDTM_COL_WIDTH_6 = 936; // 10%
 
+const DATA_TABLE_BORDER = {
+  style: BorderStyle.SINGLE,
+  size: 1,
+  color: "CBD5E1",
+};
+
+const DATA_TABLE_BORDERS = {
+  top: DATA_TABLE_BORDER,
+  bottom: DATA_TABLE_BORDER,
+  left: DATA_TABLE_BORDER,
+  right: DATA_TABLE_BORDER,
+  insideHorizontal: DATA_TABLE_BORDER,
+  insideVertical: DATA_TABLE_BORDER,
+};
+
 /**
  * Decodes base64 image data to Uint8Array for docx ImageRun.
  */
@@ -226,13 +241,6 @@ function createSectionTable(
   accentColor: string,
   domain: string
 ): Table {
-  const cellBorder = {
-    top: { style: BorderStyle.SINGLE, size: 1, color: "CBD5E1" },
-    bottom: { style: BorderStyle.SINGLE, size: 1, color: "CBD5E1" },
-    left: { style: BorderStyle.SINGLE, size: 1, color: "CBD5E1" },
-    right: { style: BorderStyle.SINGLE, size: 1, color: "CBD5E1" },
-  };
-
   const rows: TableRow[] = [];
 
   // Table Column Headers
@@ -417,17 +425,14 @@ function createSectionTable(
         new TableRow({
           children: [
             new TableCell({
-              borders: cellBorder,
               children: labelParagraphs,
               width: { size: ANNOTATED_COL_WIDTH_1, type: WidthType.DXA },
             }),
             new TableCell({
-              borders: cellBorder,
               children: responseParagraphs,
               width: { size: ANNOTATED_COL_WIDTH_2, type: WidthType.DXA },
             }),
             new TableCell({
-              borders: cellBorder,
               children: [new Paragraph({ children: annotRuns })],
               shading: {
                 type: ShadingType.CLEAR,
@@ -443,12 +448,10 @@ function createSectionTable(
         new TableRow({
           children: [
             new TableCell({
-              borders: cellBorder,
               children: labelParagraphs,
               width: { size: STANDARD_COL_WIDTH_1, type: WidthType.DXA },
             }),
             new TableCell({
-              borders: cellBorder,
               children: responseParagraphs,
               width: { size: STANDARD_COL_WIDTH_2, type: WidthType.DXA },
             }),
@@ -460,6 +463,7 @@ function createSectionTable(
 
   return new Table({
     width: { size: TABLE_WIDTH_DXA, type: WidthType.DXA },
+    borders: DATA_TABLE_BORDERS,
     rows,
   });
 }
@@ -468,13 +472,6 @@ function createSectionTable(
  * Creates the Table of Contents table in docx.
  */
 function createTableOfContentsTable(forms: CRFForm[]): Table {
-  const cellBorder = {
-    top: { style: BorderStyle.SINGLE, size: 1, color: "CBD5E1" },
-    bottom: { style: BorderStyle.SINGLE, size: 1, color: "CBD5E1" },
-    left: { style: BorderStyle.SINGLE, size: 1, color: "CBD5E1" },
-    right: { style: BorderStyle.SINGLE, size: 1, color: "CBD5E1" },
-  };
-
   const rows: TableRow[] = [
     new TableRow({
       tableHeader: true,
@@ -569,7 +566,6 @@ function createTableOfContentsTable(forms: CRFForm[]): Table {
       new TableRow({
         children: [
           new TableCell({
-            borders: cellBorder,
             children: [
               new Paragraph({
                 children: [new TextRun({ text: `${idx + 1}`, size: 20 })],
@@ -577,7 +573,6 @@ function createTableOfContentsTable(forms: CRFForm[]): Table {
             ],
           }),
           new TableCell({
-            borders: cellBorder,
             children: [
               new Paragraph({
                 children: [
@@ -592,7 +587,6 @@ function createTableOfContentsTable(forms: CRFForm[]): Table {
             ],
           }),
           new TableCell({
-            borders: cellBorder,
             children: [
               new Paragraph({
                 children: [new TextRun({ text: f.name, size: 20 })],
@@ -600,7 +594,6 @@ function createTableOfContentsTable(forms: CRFForm[]): Table {
             ],
           }),
           new TableCell({
-            borders: cellBorder,
             children: [
               new Paragraph({
                 children: [
@@ -610,7 +603,6 @@ function createTableOfContentsTable(forms: CRFForm[]): Table {
             ],
           }),
           new TableCell({
-            borders: cellBorder,
             children: [
               new Paragraph({
                 children: [new TextRun({ text: `${totalFields}`, size: 20 })],
@@ -624,6 +616,7 @@ function createTableOfContentsTable(forms: CRFForm[]): Table {
 
   return new Table({
     width: { size: TABLE_WIDTH_DXA, type: WidthType.DXA },
+    borders: DATA_TABLE_BORDERS,
     rows,
   });
 }
@@ -632,13 +625,6 @@ function createTableOfContentsTable(forms: CRFForm[]): Table {
  * Builds the complete SDTM Appendix specification table.
  */
 function createSdtmSpecificationTable(forms: CRFForm[]): Table {
-  const cellBorder = {
-    top: { style: BorderStyle.SINGLE, size: 1, color: "CBD5E1" },
-    bottom: { style: BorderStyle.SINGLE, size: 1, color: "CBD5E1" },
-    left: { style: BorderStyle.SINGLE, size: 1, color: "CBD5E1" },
-    right: { style: BorderStyle.SINGLE, size: 1, color: "CBD5E1" },
-  };
-
   const rows: TableRow[] = [
     new TableRow({
       tableHeader: true,
@@ -755,7 +741,6 @@ function createSdtmSpecificationTable(forms: CRFForm[]): Table {
           new TableRow({
             children: [
               new TableCell({
-                borders: cellBorder,
                 children: [
                   new Paragraph({
                     children: [
@@ -770,7 +755,6 @@ function createSdtmSpecificationTable(forms: CRFForm[]): Table {
                 ],
               }),
               new TableCell({
-                borders: cellBorder,
                 children: [
                   new Paragraph({
                     children: [
@@ -784,7 +768,6 @@ function createSdtmSpecificationTable(forms: CRFForm[]): Table {
                 ],
               }),
               new TableCell({
-                borders: cellBorder,
                 children: [
                   new Paragraph({
                     children: [new TextRun({ text: field.label, size: 18 })],
@@ -792,7 +775,6 @@ function createSdtmSpecificationTable(forms: CRFForm[]): Table {
                 ],
               }),
               new TableCell({
-                borders: cellBorder,
                 children: [
                   new Paragraph({
                     children: [
@@ -806,7 +788,6 @@ function createSdtmSpecificationTable(forms: CRFForm[]): Table {
                 ],
               }),
               new TableCell({
-                borders: cellBorder,
                 children: [
                   new Paragraph({
                     children: [new TextRun({ text: origin, size: 18 })],
@@ -814,7 +795,6 @@ function createSdtmSpecificationTable(forms: CRFForm[]): Table {
                 ],
               }),
               new TableCell({
-                borders: cellBorder,
                 children: [
                   new Paragraph({
                     children: [new TextRun({ text: core, size: 18 })],
@@ -830,6 +810,7 @@ function createSdtmSpecificationTable(forms: CRFForm[]): Table {
 
   return new Table({
     width: { size: TABLE_WIDTH_DXA, type: WidthType.DXA },
+    borders: DATA_TABLE_BORDERS,
     rows,
   });
 }

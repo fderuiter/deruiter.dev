@@ -747,7 +747,7 @@ describe("SEO Architecture & JSON-LD Schemas", () => {
     expect(OG_IMAGE_SIZE).toEqual({ width: 1200, height: 630 });
     expect(OG_IMAGE_CONTENT_TYPE).toBe("image/png");
 
-    const res = createSocialImageResponse({
+    const res = await createSocialImageResponse({
       title: "Test Social Preview",
       description: "Test description",
       badge: "TEST // MODE",
@@ -795,7 +795,7 @@ describe("SEO Architecture & JSON-LD Schemas", () => {
       scheduleOg,
       caseStudiesOg,
     ]) {
-      const res = generator();
+      const res = await generator();
       expect(res).toBeDefined();
       expect(res.headers.get("content-type")).toContain("image/png");
       expect(res.headers.get("cache-control")).toContain("public");
@@ -828,7 +828,7 @@ describe("SEO Architecture & JSON-LD Schemas", () => {
     ];
 
     for (const item of targetedGenerators) {
-      const res = item.generator();
+      const res = await item.generator();
       expect(res).toBeDefined();
       expect(res.headers.get("content-type")).toContain("image/png");
 

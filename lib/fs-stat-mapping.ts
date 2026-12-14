@@ -1,5 +1,7 @@
-import fs from "fs";
-import path from "path";
+import fs from "node:fs";
+import path from "node:path";
+
+const routeLastModifiedCache = new Map<string, Date>();
 
 /**
  * Resolves the candidate source page file path on disk for a given static route path.
@@ -14,33 +16,37 @@ export function getRouteSourceFilePath(routePath: string): string {
 }
 
 /**
- * Inspects source file modification time (mtime) dynamically for a static route path.
- * Falls back open gracefully to the provided fallbackDate (server boot/generation timestamp)
- * if the file cannot be statted or does not exist.
+ * Inspects source file modification time (mtime) asynchronously for a static route path.
+ * Resolved modification times are cached in memory per `primaryPath`. Unresolvable
+ * routes fail open gracefully to the provided fallbackDate without caching misses.
  */
-export function getRouteLastModified(
+export async function getRouteLastModified(
   routePath: string,
   fallbackDate: Date = new Date()
-): Date {
-  try {
-    const primaryPath = getRouteSourceFilePath(routePath);
-    const candidatePaths = [
-      primaryPath,
-      primaryPath.replace(/\.tsx$/, ".ts"),
-      primaryPath.replace(/\.tsx$/, ".jsx"),
-      primaryPath.replace(/\.tsx$/, ".js"),
-    ];
+): Promise<Date> {
+  const primaryPath = getRouteSourceFilePath(routePath);
+  const cached = routeLastModifiedCache.get(primaryPath);
+  if (cached) {
+    return cached;
+  }
 
-    for (const filePath of candidatePaths) {
-      if (fs.existsSync(filePath)) {
-        const stats = fs.statSync(filePath);
-        if (stats && stats.mtime) {
-          return stats.mtime;
-        }
+  const candidatePaths = [
+    primaryPath,
+    primaryPath.replace(/\.tsx$/, ".ts"),
+    primaryPath.replace(/\.tsx$/, ".jsx"),
+    primaryPath.replace(/\.tsx$/, ".js"),
+  ];
+
+  for (const filePath of candidatePaths) {
+    try {
+      const stats = await fs.promises.stat(filePath);
+      if (stats && stats.mtime) {
+        routeLastModifiedCache.set(primaryPath, stats.mtime);
+        return stats.mtime;
       }
+    } catch {
+      // Candidate does not exist or cannot be statted; try next extension
     }
-  } catch {
-    // Fail open gracefully when path cannot be statted
   }
 
   return fallbackDate;

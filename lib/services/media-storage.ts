@@ -98,10 +98,8 @@ export class LocalStorageProvider implements MediaStorageProvider {
     this.baseDir = baseDir || path.resolve(process.cwd(), ".media-storage");
   }
 
-  private ensureDir(): void {
-    if (!fs.existsSync(this.baseDir)) {
-      fs.mkdirSync(this.baseDir, { recursive: true });
-    }
+  private async ensureDir(): Promise<void> {
+    await fs.promises.mkdir(this.baseDir, { recursive: true });
   }
 
   private getFilePath(key: string): string {
@@ -115,7 +113,7 @@ export class LocalStorageProvider implements MediaStorageProvider {
     _contentType: string
   ): Promise<MediaStorageResult<MediaUploadResult>> {
     try {
-      this.ensureDir();
+      await this.ensureDir();
       const filePath = this.getFilePath(filename);
       await fs.promises.writeFile(filePath, file);
     } catch (error) {

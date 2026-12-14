@@ -74,10 +74,11 @@ describe("OG font failure fallback (#1674)", () => {
     vi.resetModules();
     vi.doMock("node:fs", async (orig) => {
       const actual = await orig<typeof import("node:fs")>();
-      const readFileSync = () => {
-        throw new Error("ENOENT: no such file");
+      const promises = {
+        ...actual.promises,
+        readFile: vi.fn().mockRejectedValue(new Error("ENOENT: no such file")),
       };
-      return { ...actual, default: { ...actual, readFileSync }, readFileSync };
+      return { ...actual, default: { ...actual, promises }, promises };
     });
     const logger = (await import("@/lib/logger")).logger;
     const errorSpy = vi.spyOn(logger, "error").mockReturnValue({} as never);
@@ -87,8 +88,8 @@ describe("OG font failure fallback (#1674)", () => {
 
   it("redirects to a static PNG instead of throwing, logging once", async () => {
     const { og, errorSpy } = await loadWithBrokenFs();
-    const first = og.createSocialImageResponse({ title: "Hi" });
-    const second = og.createSocialImageResponse({ title: "Hi" });
+    const first = await og.createSocialImageResponse({ title: "Hi" });
+    const second = await og.createSocialImageResponse({ title: "Hi" });
     for (const res of [first, second]) {
       expect(res.status).toBe(302);
       expect(res.headers.get("location")).toBe(og.OG_FALLBACK_IMAGE_PATH);
@@ -100,10 +101,28 @@ describe("OG font failure fallback (#1674)", () => {
     ).toBe(true);
   });
 
+  it("clears the in-flight promise on failure so a subsequent call can retry", async () => {
+    vi.resetModules();
+    const readFileSpy = vi.spyOn(fs.promises, "readFile");
+    readFileSpy.mockRejectedValueOnce(new Error("transient EIO"));
+    const logger = (await import("@/lib/logger")).logger;
+    const errorSpy = vi.spyOn(logger, "error").mockReturnValue({} as never);
+    const og = await import("@/lib/og-image");
+
+    const failed = await og.createSocialImageResponse({ title: "Hi" });
+    expect(failed.status).toBe(302);
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+
+    readFileSpy.mockRestore();
+    const recovered = await og.createSocialImageResponse({ title: "Hi" });
+    expect(recovered.status).toBe(200);
+    expect(recovered.headers.get("location")).toBeNull();
+  });
+
   it("keeps returning an image response when fonts load", async () => {
     vi.resetModules();
     const og = await import("@/lib/og-image");
-    const res = og.createSocialImageResponse({ title: "Hi" });
+    const res = await og.createSocialImageResponse({ title: "Hi" });
     expect(res.status).toBe(200);
     expect(res.headers.get("location")).toBeNull();
   });

@@ -69,11 +69,12 @@ describe("Media Storage Provider Test Suite", () => {
       expect(provider.getUrl("sample.png")).toBe("/api/media/sample.png");
     });
 
-    it("creates storage directory if it does not exist during upload", async () => {
-      const existsSpy = vi.spyOn(fs, "existsSync").mockReturnValue(false);
+    it("creates storage directory recursively via fs.promises.mkdir during upload without sync fs calls", async () => {
+      const existsSpy = vi.spyOn(fs, "existsSync");
+      const mkdirSyncSpy = vi.spyOn(fs, "mkdirSync");
       const mkdirSpy = vi
-        .spyOn(fs, "mkdirSync")
-        .mockImplementation(() => undefined as unknown as string);
+        .spyOn(fs.promises, "mkdir")
+        .mockResolvedValue(undefined);
       const writeFileSpy = vi
         .spyOn(fs.promises, "writeFile")
         .mockResolvedValue(undefined);
@@ -86,7 +87,8 @@ describe("Media Storage Provider Test Suite", () => {
         "image/png"
       );
 
-      expect(existsSpy).toHaveBeenCalledWith(mockDir);
+      expect(existsSpy).not.toHaveBeenCalled();
+      expect(mkdirSyncSpy).not.toHaveBeenCalled();
       expect(mkdirSpy).toHaveBeenCalledWith(mockDir, { recursive: true });
       expect(writeFileSpy).toHaveBeenCalledWith(
         path.join(mockDir, "test-image.png"),
@@ -100,22 +102,29 @@ describe("Media Storage Provider Test Suite", () => {
       );
     });
 
-    it("skips creating directory if it already exists", async () => {
-      const existsSpy = vi.spyOn(fs, "existsSync").mockReturnValue(true);
-      const mkdirSpy = vi
-        .spyOn(fs, "mkdirSync")
-        .mockImplementation(() => undefined as unknown as string);
-      vi.spyOn(fs.promises, "writeFile").mockResolvedValue(undefined);
+    it("returns UPLOAD_FAILED when creating the storage directory fails", async () => {
+      const mkdirError = new Error("EACCES: permission denied");
+      vi.spyOn(fs.promises, "mkdir").mockRejectedValue(mkdirError);
+      const writeFileSpy = vi
+        .spyOn(fs.promises, "writeFile")
+        .mockResolvedValue(undefined);
 
       const provider = new LocalStorageProvider(mockDir);
-      await provider.upload(Buffer.from("data"), "existing.png", "image/png");
+      const result = await provider.upload(
+        Buffer.from("data"),
+        "blocked.png",
+        "image/png"
+      );
 
-      expect(existsSpy).toHaveBeenCalledWith(mockDir);
-      expect(mkdirSpy).not.toHaveBeenCalled();
+      expect(result).toMatchObject({
+        success: false,
+        error: { code: "UPLOAD_FAILED", details: mkdirError },
+      });
+      expect(writeFileSpy).not.toHaveBeenCalled();
     });
 
     it("sanitizes keys to prevent directory traversal in file paths", async () => {
-      vi.spyOn(fs, "existsSync").mockReturnValue(true);
+      vi.spyOn(fs.promises, "mkdir").mockResolvedValue(undefined);
       const writeFileSpy = vi
         .spyOn(fs.promises, "writeFile")
         .mockResolvedValue(undefined);
@@ -182,7 +191,7 @@ describe("Media Storage Provider Test Suite", () => {
     });
 
     it("returns an upload failure instead of throwing when the disk write fails", async () => {
-      vi.spyOn(fs, "existsSync").mockReturnValue(true);
+      vi.spyOn(fs.promises, "mkdir").mockResolvedValue(undefined);
       const diskError = new Error("EACCES: permission denied");
       vi.spyOn(fs.promises, "writeFile").mockRejectedValue(diskError);
 
@@ -496,7 +505,7 @@ describe("Media Storage Provider Test Suite", () => {
       expect(activeProvider).toBeInstanceOf(LocalStorageProvider);
 
       // Verify file operations work cleanly using local fallback
-      vi.spyOn(fs, "existsSync").mockReturnValue(true);
+      vi.spyOn(fs.promises, "mkdir").mockResolvedValue(undefined);
       const writeFileSpy = vi
         .spyOn(fs.promises, "writeFile")
         .mockResolvedValue(undefined);

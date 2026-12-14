@@ -35,50 +35,64 @@ interface OgFont {
 export const OG_FALLBACK_IMAGE_PATH = "/icon-512.png";
 
 let fontCache: OgFont[] | null = null;
+let fontLoadPromise: Promise<OgFont[]> | null = null;
 let fontFailureLogged = false;
 let laserLoonPreviewCache: string | null = null;
 
-function readAsset(...segments: string[]): Buffer {
-  return fs.readFileSync(path.join(process.cwd(), ...segments));
+async function readAsset(...segments: string[]): Promise<Buffer> {
+  return fs.promises.readFile(path.join(process.cwd(), ...segments));
 }
 
 /**
  * Brand font buffers for Satori (Lexend body, Geist Mono telemetry), read
- * once per server process and kept in memory. If the files cannot be read the
- * card falls back to the system sans-serif rather than failing the request,
- * and the next call tries again.
+ * concurrently once per server process and kept in memory. Concurrent
+ * cold-start calls share a single in-flight read promise that clears on
+ * failure so subsequent calls can retry. If the files cannot be read the
+ * card falls back to the static fallback image rather than failing the
+ * request.
  */
-export function getOgFonts(): OgFont[] {
+export async function getOgFonts(): Promise<OgFont[]> {
   if (fontCache) return fontCache;
-  try {
-    fontCache = OG_FONT_SOURCES.map((source) => ({
+  if (fontLoadPromise) return fontLoadPromise;
+
+  fontLoadPromise = Promise.all(
+    OG_FONT_SOURCES.map(async (source) => ({
       name: source.name,
-      data: new Uint8Array(readAsset(...OG_FONT_DIRECTORY, source.file)).buffer,
+      data: new Uint8Array(await readAsset(...OG_FONT_DIRECTORY, source.file))
+        .buffer,
       weight: source.weight,
       style: "normal" as const,
-    }));
-    return fontCache;
-  } catch (error) {
-    // Log once per process: a missing bundle asset would otherwise repeat on every request.
-    if (!fontFailureLogged) {
-      fontFailureLogged = true;
-      logger.error(
-        "OG brand fonts could not be read; serving fallback image",
-        error,
-        {
-          directory: OG_FONT_DIRECTORY.join("/"),
-        }
-      );
-    }
-    return [];
-  }
+    }))
+  )
+    .then((fonts) => {
+      fontCache = fonts;
+      return fonts;
+    })
+    .catch((error) => {
+      fontLoadPromise = null;
+      // Log once per process: a missing bundle asset would otherwise repeat on every request.
+      if (!fontFailureLogged) {
+        fontFailureLogged = true;
+        logger.error(
+          "OG brand fonts could not be read; serving fallback image",
+          error,
+          {
+            directory: OG_FONT_DIRECTORY.join("/"),
+          }
+        );
+      }
+      return [];
+    });
+
+  return fontLoadPromise;
 }
 
 /** Web-safe Laser Loon artwork as a data URI, cached in memory; null if unreadable. */
-function getLaserLoonPreview(): string | null {
+async function getLaserLoonPreview(): Promise<string | null> {
   if (laserLoonPreviewCache) return laserLoonPreviewCache;
   try {
-    laserLoonPreviewCache = `data:image/png;base64,${readAsset("public", "og", "laser-loon-preview.png").toString("base64")}`;
+    const data = await readAsset("public", "og", "laser-loon-preview.png");
+    laserLoonPreviewCache = `data:image/png;base64,${data.toString("base64")}`;
     return laserLoonPreviewCache;
   } catch {
     return null;
@@ -480,13 +494,13 @@ function DossierPanel({ dossier }: { dossier: DossierChips }) {
   );
 }
 
-function renderArtifact(
+async function renderArtifact(
   preset: SocialPreset | undefined,
   dossier: DossierChips | undefined
-): React.ReactNode {
+): Promise<React.ReactNode> {
   switch (preset) {
     case "VECTOR_ARTWORK": {
-      const src = getLaserLoonPreview();
+      const src = await getLaserLoonPreview();
       return src ? <LaserLoonArtwork src={src} /> : null;
     }
     case "CLINICAL_SYSTEMS":
@@ -504,13 +518,13 @@ function renderArtifact(
  * Generates an OpenGraph / Twitter Social Preview Card ImageResponse
  * featuring the Frederick de Ruiter systems architecture visual identity.
  */
-export function createSocialImageResponse(
+export async function createSocialImageResponse(
   options: SocialImageOptions
-): Response {
+): Promise<Response> {
   // Satori throws "No fonts are loaded" while streaming, after the 200 has
   // started, so a font failure must be caught here. Redirect crawlers to a
   // static PNG instead of a 500, without letting the redirect be cached.
-  const fonts = getOgFonts();
+  const fonts = await getOgFonts();
   if (fonts.length === 0) {
     return new Response(null, {
       status: 302,
@@ -539,7 +553,7 @@ export function createSocialImageResponse(
     systemStatus = presetConfig?.systemStatus || "SYSTEMS ONLINE // READY",
   } = options;
 
-  const artifact = renderArtifact(options.preset, options.dossier);
+  const artifact = await renderArtifact(options.preset, options.dossier);
 
   return new ImageResponse(
     <div

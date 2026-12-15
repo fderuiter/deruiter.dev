@@ -19,11 +19,12 @@ const vercelBypassSecret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
 const baseURL = externalBaseUrl || "http://localhost:3000";
 
 /**
- * Every game's guided tutorial (#2972) is offered once on a device's first
- * launch, and the offer takes focus. Specs start on a device that has already
- * answered it, so a launch lands on the game as before; the tutorial's own
- * spec clears this record. `arcade_tutorials_v1` mirrors
- * `lib/arcade/progress/tutorials-slice.ts`.
+ * Every game's guided tutorial (#2972) and first-run coach marks (#2361) are
+ * shown once on a device's first launch. Specs start on a device that has
+ * already seen them, so a launch lands on the game cleanly without onboarding
+ * overlays intercepting canvas swipes or taps; onboarding specs clear these
+ * records. `arcade_tutorials_v1` mirrors `lib/arcade/progress/tutorials-slice.ts`
+ * and `arcade_coach_marks_v1` mirrors `lib/arcade/progress/coach-marks-slice.ts`.
  */
 const TUTORIALS_ANSWERED = {
   cookies: [],
@@ -41,6 +42,13 @@ const TUTORIALS_ANSWERED = {
                 { version: 9999, outcome: "declined" },
               ])
             ),
+          }),
+        },
+        {
+          name: "arcade_coach_marks_v1",
+          value: JSON.stringify({
+            version: 1,
+            seen: ARCADE_REGISTRY.map((game) => game.slug).sort(),
           }),
         },
       ],

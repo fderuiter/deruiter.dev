@@ -53,6 +53,7 @@ describe("Retro Labyrinth views (#2859)", () => {
         mazeClassName: "",
         maxDpr: 2,
         orientationHint: false,
+        ownsOverlays: true,
         MazeOverlay: expect.any(Function),
         Stage: expect.any(Function),
       },

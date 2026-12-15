@@ -10,10 +10,27 @@ import {
   fireEvent,
   waitFor,
 } from "@testing-library/react";
-import { setDeviceSettings } from "@/lib/arcade";
+import { setCoachMarksSeen, setDeviceSettings } from "@/lib/arcade";
 import { RetroLabyrinth } from "@/components/RetroLabyrinth";
-import { RetroLabyrinthSessionProvider } from "@/components/retro-labyrinth/RetroLabyrinthSession";
+import {
+  RetroLabyrinthSessionProvider,
+  useLabyrinthSession,
+} from "@/components/retro-labyrinth/RetroLabyrinthSession";
 import { PhoneView } from "@/components/retro-labyrinth/views/PhoneView";
+import {
+  PhoneDeathCard,
+  PhoneHexTerminal,
+  PhoneRoomClearedCard,
+  PhoneRunCompleteCard,
+} from "@/components/retro-labyrinth/parts/PhoneScreens";
+import type { LabyrinthStageParts } from "@/components/retro-labyrinth/parts/LabyrinthLayout";
+import {
+  generateHexMatrixPuzzle,
+  generateRoguelikeCampaign,
+  startRunRoute,
+  describeRouteMap,
+  drawRunRewards,
+} from "@/lib/dungeon";
 import { CabinetTouchContext } from "@/components/arcade/mobile";
 import {
   CabinetPauseProvider,
@@ -444,10 +461,14 @@ describe("RetroLabyrinth phone input (ADR 0061)", () => {
       });
       expect(hands()).toEqual(["left", "left"]);
 
-      // The game's own Options sheet no longer offers the hand.
+      // The phone Options BottomSheet exposes device settings (#2380) and updates handedness live.
       fireEvent.click(screen.getByRole("button", { name: "Options" }));
-      expect(screen.getByTestId("labyrinth-options-sheet")).toBeTruthy();
-      expect(screen.queryByRole("group", { name: "Dominant hand" })).toBeNull();
+      const optionsSheet = screen.getByTestId("labyrinth-options-sheet");
+      expect(optionsSheet).toBeTruthy();
+      expect(optionsSheet.getAttribute("data-snap")).toBe("full");
+      expect(screen.getByRole("group", { name: "Dominant hand" })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Right" }));
+      expect(hands()).toEqual(["right", "right"]);
     } finally {
       window.history.replaceState(null, "", "/");
     }
@@ -527,5 +548,366 @@ describe("RetroLabyrinth phone input (ADR 0061)", () => {
     expect(desktopCanvas?.style.width).toBe("480px");
     expect(desktopCanvas?.style.height).toBe("288px");
     rectSpy.mockRestore();
+  });
+});
+
+function makeStubParts(
+  overrides: Partial<LabyrinthStageParts> = {}
+): LabyrinthStageParts {
+  return {
+    maze: null,
+    roomPanel: null,
+    threat: "none",
+    showKeyHints: false,
+    toast: null,
+    optionsOpen: false,
+    onOptions: vi.fn(),
+    onCloseOptions: vi.fn(),
+    optionsContent: null,
+    controlsPaused: false,
+    openMarket: vi.fn(),
+    openOverlay: vi.fn(),
+    closeOverlay: vi.fn(),
+    finishHack: vi.fn(),
+    chooseClass: vi.fn(),
+    refocus: vi.fn(),
+    hints: {
+      resume: "Tap Resume",
+      retry: "Tap Retry Breach",
+      roomClear: "Tap Next Room to continue",
+      finalRoom: "Tap New Run to start over from Room 01",
+    },
+    onAction: vi.fn(),
+    ...overrides,
+  };
+}
+
+describe("RetroLabyrinth phone non-maze screens (#2380)", () => {
+  beforeEach(() => {
+    stubCanvas();
+    stubPointer(true);
+    window.localStorage.clear();
+    setCoachMarksSeen("retro-labyrinth", false);
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("renders Class Select and Firmware Bay as full-height BottomSheets outside MazeCanvas and closes to paused on Escape", async () => {
+    const { container } = renderGame({ touch: true });
+    const mazeFrame = container.querySelector(".arcade-labyrinth-canvas")!;
+
+    // Open Options -> tap class badge -> Class Select BottomSheet
+    fireEvent.click(screen.getByRole("button", { name: "Options" }));
+    const classBadge = screen.getByRole("button", { name: /Script Kiddie/i });
+    fireEvent.click(classBadge);
+
+    const classSheet = screen.getByTestId("labyrinth-class-select");
+    expect(classSheet.getAttribute("data-snap")).toBe("full");
+    expect(mazeFrame.contains(classSheet)).toBe(false);
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Select Cyberdeck Class" })
+    ).toBeTruthy();
+    expect(screen.getAllByText(/Unlock:/).length).toBeGreaterThan(0);
+
+    // Switch to Firmware Bay BottomSheet
+    fireEvent.click(screen.getByRole("button", { name: "Firmware Upgrades" }));
+    const firmwareSheet = screen.getByTestId("labyrinth-firmware-bay");
+    expect(firmwareSheet.getAttribute("data-snap")).toBe("full");
+    expect(mazeFrame.contains(firmwareSheet)).toBe(false);
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Firmware Bay" })
+    ).toBeTruthy();
+    expect(screen.getByTestId("labyrinth-banked-crypto")).toBeTruthy();
+
+    // Escape closes Firmware Bay into paused state
+    fireEvent.keyDown(firmwareSheet, { key: "Escape" });
+    expect(screen.queryByTestId("labyrinth-firmware-bay")).toBeNull();
+    expect(screen.getByText("PAUSED")).toBeTruthy();
+  });
+
+  it("renders Darknet Market outside MazeCanvas with 2-column landscape grid", async () => {
+    const { container } = renderGame({ touch: true });
+    const mazeFrame = container.querySelector(".arcade-labyrinth-canvas")!;
+
+    // Switch to Subnet 01 where Market is open
+    fireEvent.click(screen.getByRole("button", { name: "Options" }));
+    fireEvent.click(screen.getByRole("button", { name: "Subnet 01" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close Options" }));
+
+    // Open More -> Market
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Market: open the darknet market" })
+    );
+
+    const market = await screen.findByTestId("labyrinth-darknet-market");
+    expect(mazeFrame.contains(market)).toBe(false);
+    expect(
+      screen.getByRole("heading", { level: 2, name: /DARKNET/ })
+    ).toBeTruthy();
+    const list = screen.getByRole("region", { name: "Market items" });
+    expect(list.className).toContain("grid-cols-2");
+
+    fireEvent.keyDown(market, { key: "Escape" });
+    expect(screen.queryByTestId("labyrinth-darknet-market")).toBeNull();
+  });
+
+  it("shows 3 skippable Room 01 coach marks remembered per game and restores them via Show tips again in Options", async () => {
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue({
+        x: 16,
+        y: 16,
+        top: 16,
+        left: 16,
+        right: 116,
+        bottom: 116,
+        width: 100,
+        height: 100,
+        toJSON: () => ({}),
+      } as DOMRect);
+
+    try {
+      renderGame({ touch: true });
+
+      // Step 1 of 3
+      const nextBtn = await screen.findByRole("button", { name: "Next tip" });
+      const tip1 = screen.getByTestId("coach-mark");
+      expect(tip1.textContent).toContain("Tip 1 of 3");
+      expect(tip1.textContent).toContain("Move");
+
+      // Step 2 of 3
+      fireEvent.click(nextBtn);
+      await waitFor(() =>
+        expect(screen.getByTestId("coach-mark").textContent).toContain(
+          "Tip 2 of 3"
+        )
+      );
+
+      // Skip dismisses and persists
+      fireEvent.click(await screen.findByRole("button", { name: "Skip tips" }));
+      expect(screen.queryByTestId("coach-mark")).toBeNull();
+
+      // Options exposes Show tips again once seen
+      fireEvent.click(screen.getByRole("button", { name: "Options" }));
+      const showAgain = screen.getByRole("button", { name: "Show tips again" });
+      fireEvent.click(showAgain);
+      fireEvent.click(screen.getByRole("button", { name: "Close Options" }));
+      fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+
+      // Coach marks reappear on Room 01
+      await waitFor(() =>
+        expect(screen.getByTestId("coach-mark")).toBeTruthy()
+      );
+    } finally {
+      rectSpy.mockRestore();
+    }
+  });
+
+  it("renders PhoneHexTerminal with 52px cells, active axis highlight, polite live region, and Finish button", () => {
+    const puzzle = generateHexMatrixPuzzle(2);
+    const onFinish = vi.fn();
+
+    function Harness() {
+      const ctx = useLabyrinthSession();
+      const customSession = {
+        ...ctx.session,
+        view: {
+          ...ctx.session.view,
+          gameStatus: "hacking" as const,
+          hexPuzzle: puzzle,
+          hackingFeedback: "Select a byte from ROW 1.",
+          bypassChips: 1,
+        },
+      };
+      return (
+        <PhoneHexTerminalWithSession
+          session={customSession}
+          onFinish={onFinish}
+        />
+      );
+    }
+
+    function PhoneHexTerminalWithSession({
+      session,
+      onFinish: finish,
+    }: {
+      readonly session: ReturnType<typeof useLabyrinthSession>["session"];
+      readonly onFinish: () => void;
+    }) {
+      return (
+        <RetroLabyrinthSessionProvider active sessionOverride={session}>
+          <PhoneHexTerminal onFinish={finish} />
+        </RetroLabyrinthSessionProvider>
+      );
+    }
+
+    render(
+      <RetroLabyrinthSessionProvider active>
+        <Harness />
+      </RetroLabyrinthSessionProvider>
+    );
+
+    expect(
+      screen.getByRole("heading", { level: 2, name: /HEX TERMINAL/ })
+    ).toBeTruthy();
+    const grid = screen.getByTestId("labyrinth-hex-grid");
+    const cells = Array.from(grid.querySelectorAll("button"));
+    expect(cells.length).toBeGreaterThanOrEqual(16);
+    for (const cell of cells) {
+      expect(cell.className).toContain("w-[52px]");
+      expect(cell.className).toContain("h-[52px]");
+    }
+    expect(
+      cells.some((c) => c.getAttribute("data-active-axis") === "true")
+    ).toBe(true);
+    const status = screen.getByTestId("labyrinth-hex-status");
+    expect(status.getAttribute("aria-live")).toBe("polite");
+    expect(
+      screen.getByRole("button", { name: /Hardware Chip \(1\)/ })
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId("labyrinth-hex-finish"));
+    expect(onFinish).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders PhoneRoomClearedCard with 64px route & reward cards, skip prompt, and Next Room", () => {
+    const library = generateRoguelikeCampaign();
+    const routeState = startRunRoute("LAB-TEST01");
+    const routeMap = describeRouteMap(library, routeState);
+    const options = routeMap[1]?.rooms ?? [];
+    const offer = drawRunRewards("LAB-TEST01", 0, ["emp_blast"]);
+    const parts = makeStubParts();
+
+    function Harness() {
+      const ctx = useLabyrinthSession();
+      const customSession = {
+        ...ctx.session,
+        view: {
+          ...ctx.session.view,
+          gameStatus: "victory" as const,
+          isFinalRoom: false,
+          gameMode: "roguelike" as const,
+          movesCount: 14,
+          roomCrypto: 45,
+          score: 320,
+          route: {
+            seed: "LAB-TEST01",
+            map: routeMap,
+            options,
+            selected: options[0]?.libraryIndex,
+          },
+          rewardOffer: offer,
+          pendingReward: null,
+          rewardPromptShown: true,
+          rewardUnavailable: [null, null, null],
+        },
+      };
+      return (
+        <RetroLabyrinthSessionProvider active sessionOverride={customSession}>
+          <PhoneRoomClearedCard parts={parts} />
+        </RetroLabyrinthSessionProvider>
+      );
+    }
+
+    render(
+      <RetroLabyrinthSessionProvider active>
+        <Harness />
+      </RetroLabyrinthSessionProvider>
+    );
+
+    expect(
+      screen.getByRole("heading", { level: 2, name: "MAINFRAME TIER BREACHED" })
+    ).toBeTruthy();
+    const routeGroup = screen.getByRole("group", {
+      name: /Choose the next room|Next room/,
+    });
+    const routeButtons = Array.from(routeGroup.querySelectorAll("button"));
+    expect(routeButtons.length).toBeGreaterThanOrEqual(2);
+    for (const btn of routeButtons) {
+      expect(btn.className).toContain("min-h-16");
+    }
+
+    const rewardGroup = screen.getByTestId("labyrinth-reward-pick");
+    const rewardButtons = Array.from(rewardGroup.querySelectorAll("button"));
+    expect(rewardButtons).toHaveLength(3);
+    for (const btn of rewardButtons) {
+      expect(btn.className).toContain("min-h-16");
+    }
+
+    expect(screen.getByTestId("labyrinth-reward-prompt")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Next Room" })).toBeTruthy();
+  });
+
+  it("renders PhoneDeathCard with >= 48px Retry and New Run actions plus Firmware Upgrades", () => {
+    const parts = makeStubParts();
+    render(
+      <RetroLabyrinthSessionProvider active>
+        <PhoneDeathCard parts={parts} />
+      </RetroLabyrinthSessionProvider>
+    );
+
+    expect(
+      screen.getByRole("heading", { level: 2, name: "IP TRACE INTERCEPTED" })
+    ).toBeTruthy();
+    const retry = screen.getByRole("button", { name: "RETRY BREACH" });
+    const newRun = screen.getByRole("button", { name: "New Run" });
+    const firmware = screen.getByRole("button", { name: "Firmware Upgrades" });
+    expect(retry.className).toContain("min-h-12");
+    expect(newRun.className).toContain("min-h-12");
+    expect(firmware.className).toContain("min-h-11");
+
+    fireEvent.click(firmware);
+    expect(parts.openOverlay).toHaveBeenCalledWith("firmware_bay");
+  });
+
+  it("renders PhoneRunCompleteCard using shared ResultCard with h2 title, stats, Firmware Upgrades, and New Run", () => {
+    const parts = makeStubParts();
+
+    function Harness() {
+      const ctx = useLabyrinthSession();
+      const customSession = {
+        ...ctx.session,
+        view: {
+          ...ctx.session.view,
+          gameStatus: "victory" as const,
+          isFinalRoom: true,
+          gameMode: "roguelike" as const,
+          runLength: 6,
+          runMoves: [10, 12, 9, 11, 8, 14],
+          runCrypto: 240,
+          runDamage: 25,
+          runTimeMs: 95000,
+          runRoomNames: ["DMZ", "Firewall", "Proxy", "Vault", "Core", "Boss"],
+          score: 1850,
+          highScore: 1500,
+        },
+      };
+      return (
+        <RetroLabyrinthSessionProvider active sessionOverride={customSession}>
+          <PhoneRunCompleteCard parts={parts} />
+        </RetroLabyrinthSessionProvider>
+      );
+    }
+
+    render(
+      <RetroLabyrinthSessionProvider active>
+        <Harness />
+      </RetroLabyrinthSessionProvider>
+    );
+
+    expect(
+      screen.getByRole("heading", { level: 2, name: "RUN COMPLETE" })
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "New Run" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Firmware Upgrades" })
+    ).toBeTruthy();
+    expect(screen.getByTestId("labyrinth-run-rooms").textContent).toContain(
+      "R01 DMZ 10"
+    );
   });
 });

@@ -23,6 +23,8 @@ interface DarknetMarketProps {
   readonly rows: ReadonlyArray<MarketRow>;
   readonly onBuy: (id: string) => void;
   readonly onClose: () => void;
+  /** Full-stage phone layout: no heavy blur and right-thumb-zone close button. */
+  readonly mobile?: boolean;
 }
 
 /**
@@ -38,6 +40,7 @@ export function DarknetMarket({
   rows,
   onBuy,
   onClose,
+  mobile = false,
 }: DarknetMarketProps) {
   const titleId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -79,7 +82,8 @@ export function DarknetMarket({
       aria-modal="true"
       aria-labelledby={titleId}
       onKeyDown={onKeyDown}
-      className="absolute inset-0 bg-neutral-950/98 backdrop-blur-md flex flex-col items-center justify-between p-2.5 rounded-lg border border-zinc-700 z-40"
+      data-testid="labyrinth-darknet-market"
+      className={`absolute inset-0 ${mobile ? "bg-[#0d0e11]" : "bg-neutral-950/98 backdrop-blur-md"} flex flex-col items-center justify-between p-2.5 rounded-lg border border-zinc-700 z-40`}
     >
       <div className="w-full flex justify-between items-center text-xs font-bold text-amber-300 border-b border-zinc-800 pb-1">
         <h2 id={titleId} className="flex items-center gap-1 text-xs font-bold">
@@ -116,7 +120,7 @@ export function DarknetMarket({
                 type="button"
                 onClick={() => onBuy(row.id)}
                 disabled={row.disabled}
-                className="shrink-0 min-h-11 min-w-11 px-2 rounded bg-amber-500/15 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30 disabled:opacity-40 font-bold cursor-pointer whitespace-nowrap [@media(pointer:fine)]:min-h-0 [@media(pointer:fine)]:min-w-0 [@media(pointer:fine)]:py-0.5"
+                className="shrink-0 min-h-11 min-w-11 px-2 rounded bg-amber-500/15 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30 disabled:opacity-40 font-bold cursor-pointer whitespace-nowrap touch-manipulation active:scale-[0.98] [@media(pointer:fine)]:min-h-0 [@media(pointer:fine)]:min-w-0 [@media(pointer:fine)]:py-0.5"
               >
                 {row.label}
               </button>
@@ -134,14 +138,16 @@ export function DarknetMarket({
         )}
       </div>
 
-      <button
-        ref={closeRef}
-        type="button"
-        onClick={onClose}
-        className="w-full min-h-11 py-0.5 bg-neutral-800 text-neutral-300 hover:bg-neutral-700 rounded text-xs font-bold cursor-pointer [@media(pointer:fine)]:min-h-0"
-      >
-        Close Darknet Market
-      </button>
+      <div className="flex w-full justify-end">
+        <button
+          ref={closeRef}
+          type="button"
+          onClick={onClose}
+          className={`${mobile ? "w-[clamp(160px,24vw,220px)]" : "w-full"} min-h-11 py-0.5 px-3 bg-neutral-800 text-neutral-300 hover:bg-neutral-700 rounded text-xs font-bold cursor-pointer touch-manipulation active:scale-[0.98] [@media(pointer:fine)]:min-h-0`}
+        >
+          Close Darknet Market
+        </button>
+      </div>
     </KeyboardRegion>
   );
 }

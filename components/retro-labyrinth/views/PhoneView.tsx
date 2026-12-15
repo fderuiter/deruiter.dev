@@ -11,7 +11,11 @@ import {
   DOCK_KEY_CLASS,
   DpadDock,
 } from "@/components/arcade/mobile/docks";
-import { BottomSheet } from "@/components/arcade/mobile/ui";
+import {
+  BottomSheet,
+  CoachMarks,
+  type CoachMarkStep,
+} from "@/components/arcade/mobile/ui";
 import { PhoneStage } from "@/components/arcade/stage";
 import {
   ActionSinkProvider,
@@ -29,7 +33,19 @@ import {
   type LabyrinthStage,
   type LabyrinthStageProps,
 } from "@/components/retro-labyrinth/parts/LabyrinthLayout";
+import { DarknetMarket } from "@/components/retro-labyrinth/parts/DarknetMarket";
 import { LabyrinthPhoneHud } from "@/components/retro-labyrinth/parts/LabyrinthPhoneHud";
+import {
+  PhoneClassSelectSheet,
+  PhoneDeathCard,
+  PhoneFirmwareBaySheet,
+  PhoneHexTerminal,
+  PhoneOptionsSheet,
+  PhonePauseCard,
+  PhoneRoomClearedCard,
+  PhoneRunCompleteCard,
+  PhoneTimesheetCard,
+} from "@/components/retro-labyrinth/parts/PhoneScreens";
 import { useDockSizeForPhone } from "@/components/retro-labyrinth/parts/phone-dock-size";
 import {
   PHONE_TOOL_LABELS,
@@ -44,6 +60,28 @@ const PHONE_DPAD_ACTIONS = {
   left: "move-left",
   right: "move-right",
 } as const satisfies Record<string, LabyrinthActionName>;
+
+/** Room 01 first-run coach marks pointing at the real phone controls (#2380). */
+const PHONE_COACH_MARKS: readonly CoachMarkStep[] = [
+  {
+    id: "move",
+    target: '[data-dock-preset="dpad"]',
+    title: "Move",
+    body: "Tap or hold the d-pad to step through the subnet, or swipe the maze.",
+  },
+  {
+    id: "tools",
+    target: '[data-tutorial-target="actions"]',
+    title: "Tools & EMP",
+    body: "Fire cyberdeck tools, stun patrols with EMP, or tap More for extra slots.",
+  },
+  {
+    id: "options",
+    target: 'button[aria-controls="labyrinth-options-sheet"]',
+    title: "Options & Loadout",
+    body: "Open Options to switch classes, calibrate CRT, or adjust device settings.",
+  },
+];
 
 /** One loadout slot as a touch key shows it. */
 interface ToolSlot {
@@ -115,8 +153,19 @@ function PhoneWallTelegraph({ toast }: { readonly toast: string | null }) {
  * maze takes the largest 5:3 box between the columns.
  */
 function PhoneLayoutStage({ parts, optionsButtonRef }: LabyrinthStageProps) {
-  const { view, intents } = useLabyrinthSession().session;
-  const { gameStatus, loadout, weapons, marketOpen } = view;
+  const { session, cabinetPause } = useLabyrinthSession();
+  const { view, intents } = session;
+  const {
+    gameStatus,
+    roomIndex,
+    isFinalRoom,
+    loadout,
+    weapons,
+    marketOpen,
+    cryptoBounty,
+    marketRows,
+    hexPuzzle,
+  } = view;
   const dockSize = useDockSizeForPhone();
   const toolSlots = useMemo(
     () => [0, 1, 2, 3, 4].map((slot) => toolSlot(loadout, weapons, slot)),
@@ -282,6 +331,53 @@ function PhoneLayoutStage({ parts, optionsButtonRef }: LabyrinthStageProps) {
           <p className="mt-2 text-xs text-zinc-400">{MARKET_CLOSED_REASON}</p>
         )}
       </BottomSheet>
+
+      {/* Dedicated stage-level phone non-maze screens (#2380), outside MazeCanvas */}
+      {gameStatus === "hacking" && hexPuzzle && (
+        <PhoneHexTerminal onFinish={parts.finishHack} />
+      )}
+      {gameStatus === "victory" && !isFinalRoom && (
+        <PhoneRoomClearedCard parts={parts} />
+      )}
+      {gameStatus === "victory" && isFinalRoom && (
+        <PhoneRunCompleteCard parts={parts} />
+      )}
+      {gameStatus === "caught" && <PhoneDeathCard parts={parts} />}
+      {gameStatus === "paused" && !cabinetPause && (
+        <PhonePauseCard parts={parts} />
+      )}
+      {gameStatus === "timesheet" && (
+        <PhoneTimesheetCard onSubmitted={parts.refocus} />
+      )}
+      {gameStatus === "darknet_shop" && (
+        <DarknetMarket
+          crypto={cryptoBounty}
+          rows={marketRows}
+          onBuy={intents.buy}
+          onClose={parts.closeOverlay}
+          mobile
+        />
+      )}
+      <PhoneClassSelectSheet
+        open={gameStatus === "class_select"}
+        parts={parts}
+      />
+      <PhoneFirmwareBaySheet
+        open={gameStatus === "firmware_bay"}
+        parts={parts}
+      />
+      <PhoneOptionsSheet parts={parts} optionsButtonRef={optionsButtonRef} />
+
+      <CoachMarks
+        gameId="retro-labyrinth"
+        steps={PHONE_COACH_MARKS}
+        active={
+          gameStatus === "playing" &&
+          roomIndex === 0 &&
+          !parts.optionsOpen &&
+          !moreOpen
+        }
+      />
     </ActionSinkProvider>
   );
 }
@@ -295,6 +391,7 @@ const PHONE_STAGE: LabyrinthStage = {
   mazeClassName: "",
   maxDpr: 2,
   orientationHint: false,
+  ownsOverlays: true,
   MazeOverlay: PhoneWallTelegraph,
   Stage: PhoneLayoutStage,
 };

@@ -41,6 +41,34 @@ const blogDraftTags = z
   )
   .min(1, "Add at least one tag.")
   .max(12, "Use at most 12 tags.");
+const MAX_HTTPS_URL_LENGTH = 2048;
+const ALLOWED_REDIS_URL_PROTOCOLS = new Set(["https:", "redis:", "rediss:"]);
+
+/**
+ * Validates an absolute `https:` URL with a hostname, at most 2048 characters,
+ * and no user name or password. Returns a human-readable error message or
+ * `null` when the URL is valid.
+ */
+export function httpsUrlIssue(value: string, label = "URL"): string | null {
+  const trimmed = value.trim();
+  if (trimmed.length > MAX_HTTPS_URL_LENGTH) {
+    return `${label} cannot exceed ${MAX_HTTPS_URL_LENGTH} characters.`;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return `${label} must be a valid URL.`;
+  }
+  if (parsed.protocol !== "https:" || !parsed.hostname) {
+    return `${label} must start with https://.`;
+  }
+  if (parsed.username || parsed.password) {
+    return `${label} cannot contain a user name or password.`;
+  }
+  return null;
+}
+
 /**
  * Checks a blog hero image URL against the one policy the authoring preview
  * and the admin blog routes share: an absolute `https:` URL with a host and
@@ -53,34 +81,25 @@ const blogDraftTags = z
  * server that fetches the image needs its own check.
  */
 export function blogHeroImageUrlIssue(value: string): string | null {
-  const trimmed = value.trim();
-  if (trimmed.length > 2048) {
-    return "Hero image URL cannot exceed 2048 characters.";
-  }
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    return "Hero image URL must be a valid URL.";
-  }
-  if (parsed.protocol !== "https:" || !parsed.hostname) {
-    return "Hero image URL must start with https://.";
-  }
-  if (parsed.username || parsed.password) {
-    return "Hero image URL cannot contain a user name or password.";
-  }
-  return null;
+  return httpsUrlIssue(value, "Hero image URL");
 }
 
-const blogDraftHeroImageUrl = z
-  .string()
-  .trim()
-  .check(z.url("Hero image URL must be a valid URL."))
-  .max(2048, "Hero image URL cannot exceed 2048 characters.")
-  .superRefine((value, ctx) => {
-    const issue = blogHeroImageUrlIssue(value);
-    if (issue) ctx.addIssue({ code: "custom", message: issue });
-  })
+function createHttpsUrlSchema(label: string) {
+  return z
+    .string()
+    .trim()
+    .check(z.url(`${label} must be a valid URL.`))
+    .max(
+      MAX_HTTPS_URL_LENGTH,
+      `${label} cannot exceed ${MAX_HTTPS_URL_LENGTH} characters.`
+    )
+    .superRefine((value, ctx) => {
+      const issue = httpsUrlIssue(value, label);
+      if (issue) ctx.addIssue({ code: "custom", message: issue });
+    });
+}
+
+const blogDraftHeroImageUrl = createHttpsUrlSchema("Hero image URL")
   .nullable()
   .optional();
 
@@ -164,7 +183,31 @@ export const RateLimitParamsSchema = z.object({
  * Schema for fallback secondary memory properties
  */
 export const FallbackMemorySchema = z.object({
-  redisUrl: z.url("Must be a valid redis connection URL").optional(),
+  redisUrl: z
+    .url("Must be a valid redis connection URL")
+    .superRefine((value, ctx) => {
+      let parsed: URL;
+      try {
+        parsed = new URL(value);
+      } catch {
+        ctx.addIssue({
+          code: "custom",
+          message: "Must be a valid redis connection URL",
+        });
+        return;
+      }
+      if (
+        !ALLOWED_REDIS_URL_PROTOCOLS.has(parsed.protocol) ||
+        !parsed.hostname
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          message:
+            "Redis URL must use an https:, redis:, or rediss: protocol with a valid hostname",
+        });
+      }
+    })
+    .optional(),
   redisToken: z.string().min(1, "Redis token cannot be empty").optional(),
   ttlSeconds: z.number().int().positive().default(172800), // 48 hours
 });
@@ -235,21 +278,21 @@ export const CaseStudySubmissionSchema = z
       ],
       { message: "Tags are required" }
     ),
-    github_url: z.string().trim().optional(),
-    hero_image_url: z
+    github_url: z
       .string()
       .trim()
-      .check(z.url())
-      .max(2048)
-      .nullable()
+      .max(
+        MAX_HTTPS_URL_LENGTH,
+        `GitHub URL cannot exceed ${MAX_HTTPS_URL_LENGTH} characters.`
+      )
+      .superRefine((value, ctx) => {
+        if (value.length === 0) return;
+        const issue = httpsUrlIssue(value, "GitHub URL");
+        if (issue) ctx.addIssue({ code: "custom", message: issue });
+      })
       .optional(),
-    heroImageUrl: z
-      .string()
-      .trim()
-      .check(z.url())
-      .max(2048)
-      .nullable()
-      .optional(),
+    hero_image_url: blogDraftHeroImageUrl,
+    heroImageUrl: blogDraftHeroImageUrl,
   })
   .superRefine((data, ctx) => {
     const lang = data.primary_language || data.language;
@@ -725,7 +768,7 @@ export const BlogDraftSchema = z.object({
   tags: z.string(),
   published: z.literal(false),
   reading_time_minutes: z.number().int().min(1).nullable().optional(),
-  hero_image_url: z.url().nullable().optional(),
+  hero_image_url: blogDraftHeroImageUrl,
   created_at: z.iso.datetime(),
   updated_at: z.iso.datetime(),
 });

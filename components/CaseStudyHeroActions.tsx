@@ -93,8 +93,11 @@ export function CaseStudyHeroActions({
   interactiveLabel = "Launch Interactive Studio",
   stats,
 }: CaseStudyHeroActionsProps) {
-  const parsed = githubUrl ? parseGitHubUrl(githubUrl) : null;
-  const repoDisplay = parsed ? `${parsed.owner}/${parsed.repo}` : githubUrl;
+  const validatedGithub = parseValidExternalPlatformUrl(githubUrl);
+  const parsed = validatedGithub ? parseGitHubUrl(validatedGithub.href) : null;
+  const repoDisplay = parsed
+    ? `${parsed.owner}/${parsed.repo}`
+    : validatedGithub?.href;
 
   const validatedExternalPlatform =
     parseValidExternalPlatformUrl(externalPlatformUrl);
@@ -115,9 +118,9 @@ export function CaseStudyHeroActions({
   return (
     <div className="flex flex-wrap items-center gap-3 my-6">
       {/* Primary Action: GitHub Repository */}
-      {githubUrl && (
+      {validatedGithub && (
         <a
-          href={githubUrl}
+          href={validatedGithub.href}
           target="_blank"
           rel="noopener noreferrer"
           aria-label={githubLinkName(repoDisplay, stats)}

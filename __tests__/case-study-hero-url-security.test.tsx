@@ -210,4 +210,60 @@ describe("CaseStudyHeroActions URL & platform hostname security", () => {
       expect(screen.queryByText(/external resource/i)).toBeNull();
     }
   );
+
+  it("renders the GitHub anchor for valid https githubUrl values", () => {
+    render(
+      <CaseStudyHeroActions
+        slug="valid-github"
+        githubUrl="  https://github.com/fderuiter/example  "
+      />
+    );
+
+    const link = screen.getByRole("link", { name: /fderuiter\/example/i });
+    expect(link.getAttribute("href")).toBe(
+      "https://github.com/fderuiter/example"
+    );
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+  });
+
+  it.each([
+    "javascript:alert(1)",
+    "JavaScript:alert(1)",
+    "data:text/html,<script>alert(1)</script>",
+    "http://github.com/fderuiter/example",
+    "https://user:pass@github.com/fderuiter/example",
+    "https://user@github.com/fderuiter/example",
+    "",
+    "   ",
+    "not-a-url",
+    null,
+    undefined,
+  ])(
+    "omits the GitHub anchor for unsafe or invalid githubUrl (%s) while preserving other actions",
+    (badGithubUrl) => {
+      render(
+        <CaseStudyHeroActions
+          slug="bad-github-url"
+          githubUrl={badGithubUrl}
+          externalPlatformUrl="https://www.kaggle.com/code/fredderuiter/example"
+          externalPlatformType="kaggle"
+          interactiveUrl="/simulator"
+          interactiveLabel="Launch Studio"
+        />
+      );
+
+      const links = screen.getAllByRole("link");
+      expect(links).toHaveLength(2);
+      expect(
+        screen.getByRole("link", { name: /explore on kaggle/i })
+      ).toBeDefined();
+      expect(
+        screen.getByRole("link", { name: /launch studio/i })
+      ).toBeDefined();
+      expect(
+        screen.queryByRole("link", { name: /view on github/i })
+      ).toBeNull();
+    }
+  );
 });

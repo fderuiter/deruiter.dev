@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { httpsUrlIssue } from "@/lib/schemas";
 import type { ServiceResult } from "@/lib/services/service-result";
 import type { RawCaseStudyRecord } from "../shared";
 
@@ -9,7 +10,16 @@ export const CreateCaseStudyDraftInputSchema = z.object({
   editorial_content: z.string(),
   architectural_narrative: z.string(),
   tags: z.string(),
-  github_url: z.string().nullable().optional(),
+  github_url: z
+    .string()
+    .trim()
+    .superRefine((value, ctx) => {
+      if (value.length === 0) return;
+      const issue = httpsUrlIssue(value, "GitHub URL");
+      if (issue) ctx.addIssue({ code: "custom", message: issue });
+    })
+    .nullable()
+    .optional(),
 });
 
 export type CreateCaseStudyDraftInput = z.infer<

@@ -246,7 +246,7 @@ export function CoachMarks({
             ? { top: placement.top, left: placement.left }
             : { top: 0, left: 0, visibility: "hidden" }
         }
-        className="absolute z-30 w-[min(18rem,calc(100%-1rem))] rounded-xl border border-amber-500/40 bg-[#13151a] p-3 font-mono text-sm text-zinc-200 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.9)]"
+        className="absolute z-30 w-[min(15rem,calc(100%-1rem))] rounded-xl border border-amber-500/40 bg-[#13151a] p-3 font-mono text-sm text-zinc-200 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.9)]"
       >
         <p className="flex items-center gap-1.5 text-xs uppercase tracking-wider text-amber-300">
           <IconBulb className="h-4 w-4" aria-hidden="true" />

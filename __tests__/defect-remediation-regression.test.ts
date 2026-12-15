@@ -125,6 +125,8 @@ import {
   advanceToNextLevel,
   shouldSyncDuckHudState,
   giveTreat,
+  applySqueakyToy,
+  applyKongToy,
   startDraggingDuck,
   releaseDuck,
   cancelDraggingDuck,
@@ -4341,5 +4343,32 @@ describe("Working With Duck bathtub geometry, phase order, and completion reward
     // Contrast: releaseDuck enters the bathtub
     const releasedTub = releaseDuck(overTub);
     expect(releasedTub.inBathtub).toBe(true);
+  });
+
+  it("blocks toys during active emergencies and enforces per-toy cooldowns", () => {
+    const emergencyBase: WorkingWithDuckState = {
+      ...createInitialDuckGameState(1, "campaign"),
+      status: "running",
+      ticks: 60,
+    };
+
+    for (const emergency of [
+      "SNIFFING_POTTY",
+      "ZOOMIES",
+      "NO_TAKE_THROW",
+    ] as const) {
+      const state: WorkingWithDuckState = {
+        ...emergencyBase,
+        duck: { ...emergencyBase.duck, state: emergency },
+      };
+      expect(applySqueakyToy(state, 300, 200)).toBe(state);
+      expect(applyKongToy(state, 300, 200)).toBe(state);
+    }
+
+    // Repeated Kong presses within cooldown cannot farm Good Boy multiplier
+    const firstKong = applyKongToy(emergencyBase, 300, 200);
+    expect(firstKong.naughtyVsGood).toBe(35);
+    expect(firstKong.comboTimer).toBe(0);
+    expect(applyKongToy(firstKong, 300, 200)).toBe(firstKong);
   });
 });

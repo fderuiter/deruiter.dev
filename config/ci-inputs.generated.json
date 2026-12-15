@@ -390,6 +390,7 @@
       "lib/services/service-result.ts",
       "lib/term-compiler.ts",
       "lib/term-glossary.ts",
+      "lib/trusted-types.ts",
       "lib/utils.ts",
       "lib/utils/clone.ts",
       "lib/utils/number-format.ts",

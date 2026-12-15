@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { MermaidConfig } from "mermaid";
 import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
+import { createTrustedMermaidSvg } from "@/lib/trusted-types";
 
 interface MermaidDiagramProps {
   source: string;
@@ -108,7 +109,7 @@ export function MermaidDiagram({ source }: MermaidDiagramProps) {
           throw new Error("Mermaid did not produce an SVG diagram.");
         }
 
-        host.innerHTML = svg;
+        host.innerHTML = createTrustedMermaidSvg(svg) as unknown as string;
         setRenderState("ready");
       } catch {
         if (!cancelled) {

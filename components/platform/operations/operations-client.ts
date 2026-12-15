@@ -11,6 +11,7 @@ import type {
 } from "@/lib/clinical-platform";
 import type { PlatformStudyInput } from "../study-context";
 import { createWorkerRpcClient } from "../worker-rpc";
+import { createTrustedWorker } from "@/lib/trusted-types";
 import type { OperationsRequest, OperationsResponse } from "./protocol";
 
 /** Asynchronous handle to the dashboard engine. */
@@ -32,7 +33,7 @@ export function createOperationsClient(): OperationsClient {
     OperationsResponse
   >({
     createWorker: () =>
-      new Worker(new URL("./operations.worker.ts", import.meta.url)),
+      createTrustedWorker(new URL("./operations.worker.ts", import.meta.url)),
     loadSession: () =>
       import("./operations-session").then((module) => {
         const session = module.createOperationsSession();

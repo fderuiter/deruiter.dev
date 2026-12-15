@@ -4,6 +4,7 @@ import React, { useId, useState } from "react";
 import { IconChevronDown } from "@tabler/icons-react";
 import { getFAQPageNode, getUnifiedGraphSchema } from "@/lib/seo";
 import type { FAQItem } from "@/lib/seo";
+import { createTrustedHTML } from "@/lib/trusted-types";
 
 interface FAQAccordionProps {
   /** The questions shown to the visitor and mirrored into the FAQPage JSON-LD. */
@@ -50,7 +51,9 @@ export function FAQAccordion({
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
-          __html: getUnifiedGraphSchema([getFAQPageNode(items, pageUrl)]),
+          __html: createTrustedHTML(
+            getUnifiedGraphSchema([getFAQPageNode(items, pageUrl)])
+          ) as unknown as string,
         }}
       />
       <h2

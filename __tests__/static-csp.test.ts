@@ -334,10 +334,35 @@ describe("baseline CSP directives and isolation headers (#3974)", () => {
   });
 });
 
-describe("Trusted Types report-only headers (#4071)", () => {
+describe("Trusted Types enforcement and retired report-only headers (#4071)", () => {
   const SAMPLE_DSN = "https://abc123def456@o123456.ingest.us.sentry.io/7890123";
   const EXPECTED_ENDPOINT =
     "https://o123456.ingest.us.sentry.io/api/7890123/security/?sentry_key=abc123def456&sentry_environment=production";
+
+  it("enforces require-trusted-types-for and the exact trusted-types allowlist on public, WASM, and admin surfaces", async () => {
+    const { buildContentSecurityPolicy } =
+      await import("@/lib/security-headers");
+    const { TRUSTED_TYPES_ALLOWLIST } = await import("@/lib/trusted-types");
+
+    for (const [admin, wasm] of [
+      [false, false],
+      [false, true],
+      [true, false],
+      [true, true],
+    ] as const) {
+      const directives = parseDirectives(
+        buildContentSecurityPolicy(admin, wasm)
+      );
+      expect(directives["require-trusted-types-for"]).toEqual(["'script'"]);
+      expect(directives["trusted-types"]).toEqual([...TRUSTED_TYPES_ALLOWLIST]);
+      expect(directives["trusted-types"]).toContain("default");
+      expect(directives["trusted-types"]).toContain("nextjs#bundler");
+      expect(directives["trusted-types"]).toContain("dompurify");
+      expect(directives["trusted-types"]).toContain("portfolio-html");
+      expect(directives["trusted-types"]).toContain("portfolio-mermaid");
+      expect(directives["trusted-types"]).toContain("portfolio-script-url");
+    }
+  });
 
   it("derives the Sentry security endpoint from a valid DSN and rejects invalid inputs", async () => {
     const { buildSentrySecurityEndpoint } =
@@ -367,7 +392,7 @@ describe("Trusted Types report-only headers (#4071)", () => {
     ).toBeNull();
   });
 
-  it("emits report-only Trusted Types and Reporting-Endpoints only in production with a DSN", async () => {
+  it("retires the temporary report-only Trusted Types and Reporting-Endpoints headers", async () => {
     const { buildSecurityHeaders, buildContentSecurityPolicy } =
       await import("@/lib/security-headers");
     const baselineCsp = buildContentSecurityPolicy(false);
@@ -375,36 +400,15 @@ describe("Trusted Types report-only headers (#4071)", () => {
     const prevVercelEnv = process.env.VERCEL_ENV;
     const prevDsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
     try {
-      process.env.VERCEL_ENV = "production";
-      process.env.NEXT_PUBLIC_SENTRY_DSN = SAMPLE_DSN;
-      const prodHeaders = buildSecurityHeaders(false);
-      expect(prodHeaders["Content-Security-Policy"]).toBe(baselineCsp);
-      expect(prodHeaders["Content-Security-Policy-Report-Only"]).toBe(
-        `require-trusted-types-for 'script'; trusted-types default nextjs#bundler 'allow-duplicates'; report-uri ${EXPECTED_ENDPOINT}; report-to csp;`
-      );
-      expect(prodHeaders["Reporting-Endpoints"]).toBe(
-        `csp="${EXPECTED_ENDPOINT}"`
-      );
-
-      // Production without DSN emits neither header.
-      delete process.env.NEXT_PUBLIC_SENTRY_DSN;
-      const noDsnHeaders = buildSecurityHeaders(false);
-      expect(noDsnHeaders["Content-Security-Policy"]).toBe(baselineCsp);
-      expect(noDsnHeaders).not.toHaveProperty(
-        "Content-Security-Policy-Report-Only"
-      );
-      expect(noDsnHeaders).not.toHaveProperty("Reporting-Endpoints");
-
-      // Preview and development with DSN emit neither header.
-      process.env.NEXT_PUBLIC_SENTRY_DSN = SAMPLE_DSN;
-      for (const envName of ["preview", "development"] as const) {
+      for (const envName of ["production", "preview", "development"] as const) {
         process.env.VERCEL_ENV = envName;
-        const nonProdHeaders = buildSecurityHeaders(false);
-        expect(nonProdHeaders["Content-Security-Policy"]).toBe(baselineCsp);
-        expect(nonProdHeaders).not.toHaveProperty(
+        process.env.NEXT_PUBLIC_SENTRY_DSN = SAMPLE_DSN;
+        const headers = buildSecurityHeaders(false);
+        expect(headers["Content-Security-Policy"]).toBe(baselineCsp);
+        expect(headers).not.toHaveProperty(
           "Content-Security-Policy-Report-Only"
         );
-        expect(nonProdHeaders).not.toHaveProperty("Reporting-Endpoints");
+        expect(headers).not.toHaveProperty("Reporting-Endpoints");
       }
     } finally {
       if (prevVercelEnv === undefined) delete process.env.VERCEL_ENV;

@@ -8,6 +8,7 @@
 import type { Exploration, ExplorationResult } from "@/lib/clinical-platform";
 import type { PlatformStudyInput } from "../study-context";
 import { createWorkerRpcClient } from "../worker-rpc";
+import { createTrustedWorker } from "@/lib/trusted-types";
 import type { ExploreRequest, ExploreResponse } from "./protocol";
 
 /** Asynchronous handle to the explorer engine. */
@@ -29,7 +30,7 @@ export function createExploreClient(): ExploreClient {
     ExploreResponse
   >({
     createWorker: () =>
-      new Worker(new URL("./explore.worker.ts", import.meta.url)),
+      createTrustedWorker(new URL("./explore.worker.ts", import.meta.url)),
     loadSession: () =>
       import("./explore-session").then((module) => {
         const session = module.createExploreSession();

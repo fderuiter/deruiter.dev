@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { TheoremId } from "@/lib/proof";
 import type { TerminalLog } from "@/components/proof/ProofTerminalConsole";
 import { makeLogId } from "./useProofSession";
+import { createTrustedWorker } from "@/lib/trusted-types";
 
 /** A worker that reports nothing for this long is presumed stuck and restarted. */
 export const SIMULATION_WATCHDOG_MS = 5000;
@@ -115,7 +116,9 @@ export function useProofSimulation({
     if (typeof window === "undefined" || typeof Worker === "undefined") return;
     workerRef.current?.terminate();
 
-    const worker = new Worker(new URL("./proof-worker.ts", import.meta.url));
+    const worker = createTrustedWorker(
+      new URL("./proof-worker.ts", import.meta.url)
+    );
 
     worker.onmessage = (event) => {
       const message = event.data;

@@ -140,10 +140,20 @@ The `jsdom` pin is not a vulnerability fix, and it is exact on purpose. jsdom 27
 
 `__tests__/package-overrides-documented.test.ts` fails when an override is added without a row here.
 
-## Trusted Types (Report-Only Rollout)
+## Trusted Types (Enforced)
 
-Production builds emit static `Content-Security-Policy-Report-Only` and `Reporting-Endpoints` headers through `buildSecurityHeaders()` in `lib/security-headers.ts` (`next.config.ts`), without modifying the enforced `Content-Security-Policy` or adding per-request nonces (#1902, #4071).
+All public, WASM, and admin routes emit enforced Trusted Types directives directly inside the static `Content-Security-Policy` header through `buildContentSecurityPolicy()` in `lib/security-headers.ts` (`next.config.ts`), preserving static/ISR page caching without per-request nonces (#1902, #4071). The temporary `Content-Security-Policy-Report-Only` and `Reporting-Endpoints` headers were retired after completing the production violation inventory.
 
-- **Scope & gating:** Emitted only when `VERCEL_ENV === "production"` and `NEXT_PUBLIC_SENTRY_DSN` is a valid HTTPS Sentry DSN. Local builds, previews, and builds without a DSN emit neither header.
-- **Policy:** `require-trusted-types-for 'script'; trusted-types default nextjs#bundler 'allow-duplicates'; report-uri <sentry>; report-to csp;` with `Reporting-Endpoints: csp="<sentry>"`.
-- **Quota governance (ADR 0036):** Expected volume is low-traffic portfolio baseline (estimated at 50 to 150 security reports/day across interactive routes with `dangerouslySetInnerHTML` and Mermaid SVG rendering). Operators should enable Sentry spike protection / inbound filtering for security reports before or immediately after enabling in production, and review or remove the report-only header after a 7-day violation-inventory window (target review date: 2026-12-07) if free-tier quota is at risk.
+- **Review completed:** `2026-12-15` (closing the 7-day report-only review window originally targeted for `2026-12-07`).
+- **Status:** Enforced across all routes (`require-trusted-types-for 'script'`; no report-only header or Sentry CSP reporting endpoint active, protecting Sentry free-tier quota under ADR 0036).
+- **Production violation inventory:**
+  - `PORTFOLIO-E` (`require-trusted-types-for`): Resolved by registering a fail-closed `default` policy at root client startup (`instrumentation-client.ts` -> `lib/trusted-types.ts`) for `@vercel/analytics/next`, `@vercel/speed-insights/next`, `/_next/static/*`, `/sw.js`, and benign empty/feature-detection probes, routing Service Worker and Web Worker URLs through `portfolio-script-url`, routing `DOMParser.parseFromString` and HTML/SVG sinks through `portfolio-html` and `portfolio-mermaid`, and replacing unnecessary `innerHTML = ""` clearing with `replaceChildren()`.
+  - `PORTFOLIO-F` (`trusted-types` policy allowlist): Resolved by allowlisting `dompurify` (created by `isomorphic-dompurify`) alongside the named first-party policies. Browser-injected Mobile Safari `decodeHTMLEntitiesPolicy` events are intentionally excluded from the allowlist.
+- **Active policy allowlist (`trusted-types` directive):**
+  - `default` — fail-closed root bootstrap policy allowing only validated same-origin `/_next/static/`, `/sw.js`, `/_vercel/insights/`, `/_vercel/speed-insights/`, and `https://va.vercel-scripts.com/v1/` script URLs, verified empty/`return this` feature probes, and tag-free strings (no `<` characters, required for Mermaid's internal `<style>` rules and entity decoding); rejects cross-origin scripts, arbitrary `createScript` strings, and all HTML element markup.
+  - `nextjs#bundler` — Next.js webpack runtime chunk and worker loader.
+  - `dompurify` — `isomorphic-dompurify` sanitization policy.
+  - `portfolio-html` — sanitized first-party HTML sinks (`components/RichNarrative.tsx`, `components/study-data/ReviewerGuidePanel.tsx`, `components/ui/FAQAccordion.tsx`).
+  - `portfolio-mermaid` — validated Mermaid SVG output (`components/MermaidDiagram.tsx`).
+  - `portfolio-script-url` — validated same-origin Service Worker and Web Worker script URLs (`components/providers/SerwistRegister.tsx`, `components/platform/sql/sql-engine.ts`, and all Web Worker clients).
+  - `'allow-duplicates'` — permits idempotent policy registration across chunk boundaries and HMR.

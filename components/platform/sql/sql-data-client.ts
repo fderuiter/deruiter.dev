@@ -8,6 +8,7 @@
 import type { WorkbenchLoad } from "@/lib/clinical-platform";
 import type { PlatformStudyInput } from "../study-context";
 import { createWorkerRpcClient } from "../worker-rpc";
+import { createTrustedWorker } from "@/lib/trusted-types";
 import type {
   SqlDataRequest,
   SqlDataResponse,
@@ -34,7 +35,7 @@ export function createSqlDataClient(): SqlDataClient {
     SqlDataResponse
   >({
     createWorker: () =>
-      new Worker(new URL("./sql-data.worker.ts", import.meta.url)),
+      createTrustedWorker(new URL("./sql-data.worker.ts", import.meta.url)),
     loadSession: () =>
       import("./sql-data-session").then((module) => {
         const session = module.createSqlDataSession();

@@ -11,6 +11,7 @@
  */
 
 import { logger } from "@/lib/logger";
+import { createTrustedWorker } from "@/lib/trusted-types";
 import {
   generateStudyPdf as generateStudyPdfInProcess,
   generateStudyPdfArrayBuffer,
@@ -80,7 +81,7 @@ function getPdfExportWorker(): Worker | null {
 
   if (!workerInstance) {
     try {
-      const worker = new Worker(
+      const worker = createTrustedWorker(
         new URL("./internal/export-pdf-worker.ts", import.meta.url)
       );
       worker.onmessage = (event: MessageEvent<ExportPdfWorkerResponse>) => {

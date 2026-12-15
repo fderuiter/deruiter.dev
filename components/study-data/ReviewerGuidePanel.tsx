@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ADRG_PATH, CSDRG_PATH } from "@/lib/study-data";
 import { BUTTON_SECONDARY } from "./ui";
 import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
+import { createTrustedHTML } from "@/lib/trusted-types";
 
 interface ReviewerGuidePanelProps {
   readonly guides: {
@@ -64,7 +65,9 @@ export function ReviewerGuidePanel({ guides }: ReviewerGuidePanelProps) {
           className={ARTICLE}
           // The article comes from renderReviewerGuideHtml, which escapes
           // every value it interpolates.
-          dangerouslySetInnerHTML={{ __html: guides[current] }}
+          dangerouslySetInnerHTML={{
+            __html: createTrustedHTML(guides[current]) as unknown as string,
+          }}
         />
       </ScrollableRegion>
     </div>

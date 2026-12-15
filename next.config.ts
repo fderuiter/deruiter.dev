@@ -97,6 +97,15 @@ const nextConfig: NextConfig = {
         "@duckdb/duckdb-wasm": false,
       };
     }
+    // Register createTrustedWorker with Webpack's WorkerPlugin so
+    // `createTrustedWorker(new URL("./x.worker.ts", import.meta.url))`
+    // continues compiling worker entrypoints into dedicated chunks.
+    config.module = config.module || {};
+    config.module.parser = config.module.parser || {};
+    config.module.parser.javascript = {
+      ...config.module.parser.javascript,
+      worker: ["...", "createTrustedWorker() from @/lib/trusted-types"],
+    };
     // Fails the build on a cycle between runtime chunks instead of letting
     // webpack print a warning (AGENTS.md section 21, #853).
     config.plugins = config.plugins || [];

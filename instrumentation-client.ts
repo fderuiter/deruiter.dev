@@ -1,5 +1,10 @@
 import { initClientSentry } from "@/lib/client-sentry";
 import { logger } from "@/lib/logger";
+import { initTrustedTypes } from "@/lib/trusted-types";
+
+if (typeof window !== "undefined") {
+  initTrustedTypes();
+}
 
 export { initClientSentry };
 

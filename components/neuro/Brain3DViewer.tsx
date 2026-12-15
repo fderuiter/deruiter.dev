@@ -320,7 +320,7 @@ export const Brain3DViewer: React.FC<Brain3DViewerProps> = ({
         renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
         renderer.setSize(width, height);
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-        container.innerHTML = "";
+        container.replaceChildren();
         container.appendChild(renderer.domElement);
         rendererRef.current = renderer;
         bindCanvas(renderer.domElement);

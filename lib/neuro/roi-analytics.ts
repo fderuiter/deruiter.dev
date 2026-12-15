@@ -5,6 +5,7 @@
  */
 
 import { logger } from "@/lib/logger";
+import { createTrustedWorker } from "@/lib/trusted-types";
 import {
   DEFAULT_ROI_INTENSITY_TOLERANCE,
   compute256BinHistogram,
@@ -81,7 +82,7 @@ function getROIWorker(): Worker | null {
 
   if (!workerInstance) {
     try {
-      workerInstance = new Worker(
+      workerInstance = createTrustedWorker(
         new URL("./roi-analytics-worker.ts", import.meta.url)
       );
       workerInstance.onmessage = (event: MessageEvent<ROIWorkerResponse>) => {

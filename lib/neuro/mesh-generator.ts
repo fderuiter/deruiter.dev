@@ -12,6 +12,7 @@
  */
 
 import { logger } from "@/lib/logger";
+import { createTrustedWorker } from "@/lib/trusted-types";
 import { createCorticalSurfaceMeshBuffers } from "./internal/mesh-geometry";
 import {
   computePreviewMarchingCubesStride,
@@ -83,7 +84,9 @@ function getMeshWorker(): Worker | null {
 
   if (!workerInstance) {
     try {
-      const worker = new Worker(new URL("./mesh-worker.ts", import.meta.url));
+      const worker = createTrustedWorker(
+        new URL("./mesh-worker.ts", import.meta.url)
+      );
       worker.onmessage = (event: MessageEvent<MeshWorkerResponse>) => {
         if (workerInstance !== worker) return;
         const { id } = event.data;

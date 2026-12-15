@@ -19,6 +19,7 @@
  * (#4007) uses `simulate` on its own client instance, so a simulation and a
  * generation never cancel each other.
  */
+import { createTrustedWorker } from "@/lib/trusted-types";
 import {
   computePlanDigest,
   type SimulationReport,
@@ -232,7 +233,9 @@ const CLEARED = {
 function defaultCreateWorker(): Worker | null {
   if (typeof Worker === "undefined") return null;
   try {
-    return new Worker(new URL("./randomization.worker.ts", import.meta.url));
+    return createTrustedWorker(
+      new URL("./randomization.worker.ts", import.meta.url)
+    );
   } catch {
     return null;
   }

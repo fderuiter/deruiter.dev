@@ -26,6 +26,7 @@ import {
   type WorkbenchResult,
 } from "@/lib/clinical-platform";
 import { ResultCollector } from "./arrow-result";
+import { createTrustedWorker } from "@/lib/trusted-types";
 
 /** Rows a result keeps for the grid and the CSV; the rest are counted. */
 export const SQL_MAX_ROWS = 10_000;
@@ -172,7 +173,7 @@ export async function startSqlEngine(
     );
   }
   onStep("download");
-  const worker = new Worker(ENGINE_FILES.worker);
+  const worker = createTrustedWorker(ENGINE_FILES.worker);
   const db = new AsyncDuckDB(new VoidLogger(), worker);
   // An error thrown inside the worker never settles DuckDB's own promises,
   // so it is caught here.

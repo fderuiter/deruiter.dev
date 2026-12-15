@@ -927,4 +927,120 @@ describe("Working With Duck - Deterministic Game Engine", () => {
       });
     });
   });
+
+  describe("Toy cooldowns, emergency guards, and scoped combo resets", () => {
+    it.each([
+      "SNIFFING_POTTY",
+      "ZOOMIES",
+      "NO_TAKE_THROW",
+      "NAP_TIME",
+      "DRAGGED",
+      "PERFORMING_TRICK",
+    ] as const)(
+      "rejects Squeaky Toy and Kong Toy while Duck is in %s",
+      (blockedState) => {
+        const base = createInitialDuckGameState(1, "campaign");
+        base.status = "running";
+        base.ticks = 50;
+        base.duck.state = blockedState;
+
+        expect(applySqueakyToy(base, 300, 200)).toBe(base);
+        expect(applyKongToy(base, 300, 200)).toBe(base);
+      }
+    );
+
+    it("rejects Squeaky Toy and Kong Toy while in the Dog Park or Bathtub", () => {
+      const inPark = {
+        ...createInitialDuckGameState(1, "campaign"),
+        status: "running" as const,
+        inDogPark: true,
+      };
+      expect(applySqueakyToy(inPark, 300, 200)).toBe(inPark);
+      expect(applyKongToy(inPark, 300, 200)).toBe(inPark);
+
+      const inTub = {
+        ...createInitialDuckGameState(1, "campaign"),
+        status: "running" as const,
+        inBathtub: true,
+      };
+      expect(applySqueakyToy(inTub, 300, 200)).toBe(inTub);
+      expect(applyKongToy(inTub, 300, 200)).toBe(inTub);
+    });
+
+    it("enforces independent per-toy tick cooldowns and unlocks once ready", () => {
+      const start = createInitialDuckGameState(1, "campaign");
+      start.status = "running";
+      start.ticks = 10;
+      start.excitement = 60;
+
+      // Squeaky Toy sets 180-tick cooldown (ready at tick 190)
+      const afterSqueaky = applySqueakyToy(start, 300, 200);
+      expect(afterSqueaky).not.toBe(start);
+      expect(afterSqueaky.squeakyReadyAtTick).toBe(190);
+      const squeakyBlocked = { ...afterSqueaky, ticks: 189 };
+      expect(applySqueakyToy(squeakyBlocked, 300, 200)).toBe(squeakyBlocked);
+
+      // Kong Toy has its own independent cooldown (300 ticks, ready at tick 310)
+      const afterKong = applyKongToy(afterSqueaky, 320, 210);
+      expect(afterKong).not.toBe(afterSqueaky);
+      expect(afterKong.kongReadyAtTick).toBe(310);
+      const kongBlocked = { ...afterKong, ticks: 309 };
+      expect(applyKongToy(kongBlocked, 320, 210)).toBe(kongBlocked);
+
+      // Both succeed again once their respective readyAtTick is reached
+      const squeakyReady = { ...afterKong, ticks: 190 };
+      const afterSecondSqueaky = applySqueakyToy(squeakyReady, 300, 200);
+      expect(afterSecondSqueaky).not.toBe(squeakyReady);
+      expect(afterSecondSqueaky.squeakyReadyAtTick).toBe(370);
+
+      const kongReady = { ...afterSecondSqueaky, ticks: 310 };
+      const afterSecondKong = applyKongToy(kongReady, 320, 210);
+      expect(afterSecondKong).not.toBe(kongReady);
+      expect(afterSecondKong.kongReadyAtTick).toBe(610);
+    });
+
+    it("resets comboTimer to 180 on SNEAKY_CHEW saves but leaves comboTimer unchanged on idle uses", () => {
+      // Idle Squeaky Toy preserves comboTimer
+      const idleSqueaky = createInitialDuckGameState(1, "campaign");
+      idleSqueaky.status = "running";
+      idleSqueaky.excitement = 40;
+      idleSqueaky.comboTimer = 42;
+      const afterIdleSqueaky = applySqueakyToy(idleSqueaky, 300, 200);
+      expect(afterIdleSqueaky.excitement).toBe(25);
+      expect(afterIdleSqueaky.comboTimer).toBe(42);
+
+      // Idle Kong Toy preserves comboTimer
+      const idleKong = createInitialDuckGameState(1, "campaign");
+      idleKong.status = "running";
+      idleKong.excitement = 40;
+      idleKong.comboTimer = 17;
+      const afterIdleKong = applyKongToy(idleKong, 300, 200);
+      expect(afterIdleKong.excitement).toBe(15);
+      expect(afterIdleKong.comboTimer).toBe(17);
+
+      // SNEAKY_CHEW save with Squeaky Toy sets comboTimer to 180 and awards toast
+      const chewSqueaky = createInitialDuckGameState(1, "campaign");
+      chewSqueaky.status = "running";
+      chewSqueaky.duck.state = "SNEAKY_CHEW";
+      chewSqueaky.activeHazardTarget = "power-cable";
+      chewSqueaky.comboTimer = 0;
+      const afterChewSqueaky = applySqueakyToy(chewSqueaky, 300, 200);
+      expect(afterChewSqueaky.activeHazardTarget).toBeNull();
+      expect(afterChewSqueaky.activeSkillToast).not.toBeNull();
+      expect(afterChewSqueaky.comboTimer).toBe(180);
+      expect(afterChewSqueaky.comboStreak).toBe(1);
+
+      // SNEAKY_CHEW save with Kong Toy sets comboTimer to 180 and awards toast
+      const chewKong = createInitialDuckGameState(1, "campaign");
+      chewKong.status = "running";
+      chewKong.duck.state = "SNEAKY_CHEW";
+      chewKong.activeHazardTarget = "pitch-deck";
+      chewKong.comboTimer = 0;
+      const afterChewKong = applyKongToy(chewKong, 300, 200);
+      expect(afterChewKong.activeHazardTarget).toBeNull();
+      expect(afterChewKong.activeSkillToast?.badge).toBe("Deck Saved!");
+      expect(afterChewKong.comboTimer).toBe(180);
+      expect(afterChewKong.totalScore).toBe(60);
+    });
+  });
 });

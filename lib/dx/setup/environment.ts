@@ -70,6 +70,7 @@ export const ENV_KEY_CLASSIFICATION: Readonly<
   ALLOW_FALLBACK_PRODUCTION_BUILD: { kind: "runtime-managed", secret: false },
   WS_NO_BUFFER_UTIL: { kind: "runtime-managed", secret: false },
   WS_NO_UTF_8_VALIDATE: { kind: "runtime-managed", secret: false },
+  TRUSTED_PROXY_HOPS: { kind: "optional", secret: false },
   NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: { kind: "public", secret: false },
 };
 

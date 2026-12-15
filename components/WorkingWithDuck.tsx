@@ -4192,8 +4192,13 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
               type="button"
               disabled={isPlayFrozen}
               onClick={() => {
-                applyTransition((state) => applySqueakyToy(state, 400, 250));
-                announce("Played with squeaky toy.", "polite");
+                const before = gameStateRef.current;
+                const after = applyTransition((state) =>
+                  applySqueakyToy(state, 400, 250)
+                );
+                if (after !== before) {
+                  announce("Played with squeaky toy.", "polite");
+                }
               }}
             >
               Use Squeaky Toy
@@ -4203,8 +4208,16 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
               type="button"
               disabled={isPlayFrozen}
               onClick={() => {
-                applyTransition((state) => applyKongToy(state, 400, 250));
-                announce("Gave Kong toy filled with peanut butter.", "polite");
+                const before = gameStateRef.current;
+                const after = applyTransition((state) =>
+                  applyKongToy(state, 400, 250)
+                );
+                if (after !== before) {
+                  announce(
+                    "Gave Kong toy filled with peanut butter.",
+                    "polite"
+                  );
+                }
               }}
             >
               Use Kong Toy

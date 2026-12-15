@@ -90,3 +90,23 @@ export function isProductionEnvironment(): boolean {
 export function isProductionBuild(): boolean {
   return process.env.NODE_ENV === "production";
 }
+
+/**
+ * Reads the configured number of trusted reverse-proxy hops (`TRUSTED_PROXY_HOPS`)
+ * without pulling `lib/env.ts` or Zod into client-shared utility graphs.
+ *
+ * On server and edge runtimes `TRUSTED_PROXY_HOPS` reflects the deployment
+ * configuration (positive integer, defaulting to `1`). In browser bundles it is
+ * intentionally not inlined and always resolves to `1`.
+ */
+export function getTrustedProxyHops(): number {
+  const raw =
+    typeof process !== "undefined"
+      ? process.env?.TRUSTED_PROXY_HOPS
+      : undefined;
+  if (typeof raw !== "string") return 1;
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return 1;
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) && parsed >= 1 ? parsed : 1;
+}

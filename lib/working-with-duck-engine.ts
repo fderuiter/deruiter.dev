@@ -356,6 +356,10 @@ export const DUCK_FACT_STAR_MILESTONES: Readonly<Record<number, number>> = {
 const NEGLECT_DRAIN_PER_TICK = 0.04;
 /** Ticks the Dog Park stays closed after a trip (60 ticks = 1 s). */
 const PARK_COOLDOWN_TICKS = 20 * 60;
+/** Ticks before the Squeaky Toy can be used again (60 ticks = 1 s). */
+const SQUEAKY_COOLDOWN_TICKS = 180;
+/** Ticks before the Kong toy can be used again (60 ticks = 1 s). */
+const KONG_COOLDOWN_TICKS = 300;
 /**
  * Points per work unit shipped (#2159), scaled by the multiplier. Passive
  * work and coding bursts pay the same rate, so a sprint's work is worth the
@@ -837,6 +841,10 @@ export interface WorkingWithDuckState {
   calmBuffTimer: number; // Ticks remaining for calm buff
   /** Sprint tick from which the Dog Park can be opened again (#1942). */
   parkReadyAtTick?: number;
+  /** Sprint tick from which the Squeaky Toy can be used again. */
+  squeakyReadyAtTick?: number;
+  /** Sprint tick from which the Kong toy can be used again. */
+  kongReadyAtTick?: number;
   lastImpulseTick: number;
   bellyRubScrubCount: number;
   bellyRubProgress: number; // 0 to 100%
@@ -3160,6 +3168,26 @@ export function throwBall(
   };
 }
 
+function canUseDistractionToy(
+  state: WorkingWithDuckState,
+  readyAtTick?: number
+): boolean {
+  if (isSprintPaused(state)) return false;
+  if (state.inDogPark || state.inBathtub) return false;
+  if (
+    state.activeTrick !== null ||
+    state.duck.state === "NAP_TIME" ||
+    state.duck.state === "DRAGGED" ||
+    state.duck.state === "PERFORMING_TRICK" ||
+    state.duck.state === "SNIFFING_POTTY" ||
+    state.duck.state === "ZOOMIES" ||
+    state.duck.state === "NO_TAKE_THROW"
+  ) {
+    return false;
+  }
+  return state.ticks >= (readyAtTick ?? 0);
+}
+
 /**
  * Player Action: Use Squeaky Toy to Recall and Redirect Duck
  */
@@ -3168,11 +3196,12 @@ export function applySqueakyToy(
   x: number,
   y: number
 ): WorkingWithDuckState {
-  if (isSprintPaused(state)) return state;
+  if (!canUseDistractionToy(state, state.squeakyReadyAtTick)) return state;
   let nextNaughtyVsGood = state.naughtyVsGood;
   let activeToast = state.activeSkillToast;
   let activeHazard = state.activeHazardTarget;
   let comboStreak = state.comboStreak;
+  let nextComboTimer = state.comboTimer;
   let nextScore = state.totalScore;
   const soundCues: Array<SoundCue> = ["squeak"];
   const clamped = clampBounds(x, y);
@@ -3186,6 +3215,7 @@ export function applySqueakyToy(
       );
       nextNaughtyVsGood = Math.min(100, nextNaughtyVsGood + 30);
       comboStreak += 1;
+      nextComboTimer = 180;
       nextScore += 50 * comboStreak;
       if (comboStreak >= 3) {
         soundCues.push("combo-fanfare");
@@ -3203,7 +3233,8 @@ export function applySqueakyToy(
     ...state,
     totalScore: nextScore,
     comboStreak,
-    comboTimer: 180,
+    comboTimer: nextComboTimer,
+    squeakyReadyAtTick: state.ticks + SQUEAKY_COOLDOWN_TICKS,
     excitement: Math.max(0, state.excitement - 15),
     naughtyVsGood: nextNaughtyVsGood,
     hazards: nextHazards,
@@ -3229,10 +3260,11 @@ export function applyKongToy(
   x: number,
   y: number
 ): WorkingWithDuckState {
-  if (isSprintPaused(state)) return state;
+  if (!canUseDistractionToy(state, state.kongReadyAtTick)) return state;
   const clamped = clampBounds(x, y);
   let activeHazard = state.activeHazardTarget;
   let activeToast = state.activeSkillToast;
+  let nextComboTimer = state.comboTimer;
   let nextScore = state.totalScore;
   let nextNaughty = Math.min(100, state.naughtyVsGood + 20);
   let nextHazards = state.hazards;
@@ -3244,6 +3276,7 @@ export function applyKongToy(
         h.id === activeHazard ? { ...h, isChewed: false } : h
       );
       nextNaughty = Math.min(100, nextNaughty + 25);
+      nextComboTimer = 180;
       nextScore += 60;
       activeToast = {
         badge: savedHazard.skillBadge,
@@ -3259,7 +3292,8 @@ export function applyKongToy(
     totalScore: nextScore,
     excitement: Math.max(0, state.excitement - 25),
     naughtyVsGood: nextNaughty,
-    comboTimer: 180,
+    comboTimer: nextComboTimer,
+    kongReadyAtTick: state.ticks + KONG_COOLDOWN_TICKS,
     hazards: nextHazards,
     activeHazardTarget: activeHazard,
     activeSkillToast: activeToast,

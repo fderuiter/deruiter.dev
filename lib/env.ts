@@ -65,6 +65,16 @@ export const serverEnvSchema = z.object({
   VITEST: z.string().optional(),
   WS_NO_BUFFER_UTIL: z.string().optional(),
   WS_NO_UTF_8_VALIDATE: z.string().optional(),
+  TRUSTED_PROXY_HOPS: z.preprocess((val) => {
+    if (val === undefined || val === "") return 1;
+    if (typeof val === "number") return val;
+    if (typeof val === "string") {
+      const trimmed = val.trim();
+      if (trimmed === "") return 1;
+      if (/^\d+$/.test(trimmed)) return Number(trimmed);
+    }
+    return val;
+  }, z.number().int().positive().default(1)),
 });
 
 // Enforce fallback WebSocket masking flags for bundled serverless runtimes

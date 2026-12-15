@@ -4,7 +4,7 @@
  * Never logs or persists raw IP addresses.
  */
 
-import { getEnv } from "@/lib/env";
+import { getTrustedProxyHops } from "@/lib/client-env";
 
 const DEFAULT_FALLBACK_IP = "127.0.0.1";
 const MAX_IP_TOKEN_LENGTH = 64;
@@ -182,18 +182,6 @@ function normalizeValidIp(rawToken: string): string | null {
   }
 
   return null;
-}
-
-function getTrustedProxyHops(): number {
-  const configured = getEnv().TRUSTED_PROXY_HOPS;
-  if (
-    typeof configured === "number" &&
-    Number.isInteger(configured) &&
-    configured >= 1
-  ) {
-    return configured;
-  }
-  return 1;
 }
 
 function extractValidIpFromForwardedHeader(

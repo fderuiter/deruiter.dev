@@ -43,20 +43,20 @@ describe("worker import graph (chunk cycle guard, #853)", () => {
     const imports = [...worker.matchAll(/from\s+"([^"]+)"/g)].map((m) => m[1]);
     expect(imports).toEqual(["./engine-core"]);
     expect(worker).not.toMatch(/engine-adapter/);
-    expect(worker).not.toMatch(/new Worker/);
+    expect(worker).not.toMatch(/new Worker|createTrustedWorker/);
   });
 
   it("the shared core imports only lib/protocol-drift and builds no Worker", () => {
     const core = read("components/protocol-drift/engine-core.ts");
     const imports = [...core.matchAll(/from\s+"([^"]+)"/g)].map((m) => m[1]);
     expect(imports).toEqual(["@/lib/protocol-drift"]);
-    expect(core).not.toMatch(/new Worker/);
+    expect(core).not.toMatch(/new Worker|createTrustedWorker/);
   });
 
   it("only the adapter constructs the worker, with a literal URL", () => {
     const adapter = read("components/protocol-drift/engine-adapter.ts");
-    expect(adapter).toContain(
-      'new Worker(new URL("./engine.worker.ts", import.meta.url))'
+    expect(adapter).toMatch(
+      /createTrustedWorker\(\s*new URL\("\.\/engine\.worker\.ts",\s*import\.meta\.url\)\s*\)/
     );
   });
 

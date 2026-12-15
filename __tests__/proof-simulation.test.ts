@@ -18,8 +18,8 @@ const read = (file: string) => fs.readFileSync(path.join(root, file), "utf-8");
 
 describe("proof simulation wiring", () => {
   it("keeps the Worker URL literal the bundler needs to emit the worker chunk", () => {
-    expect(read("app/proof/useProofSimulation.ts")).toContain(
-      'new Worker(new URL("./proof-worker.ts", import.meta.url))'
+    expect(read("app/proof/useProofSimulation.ts")).toMatch(
+      /createTrustedWorker\(\s*new URL\("\.\/proof-worker\.ts",\s*import\.meta\.url\)\s*\)/
     );
   });
 

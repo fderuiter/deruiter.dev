@@ -123,6 +123,7 @@ were removed after verifying the lockfile and rechecking the audit.
 | `micromark-extension-math > katex`  | `^0.18.11` | `markdownlint-cli` through `markdownlint` | 0.16.47                     | 1 new low advisory (GHSA-238p-pmpm-9mq7)                      | `micromark-extension-math` depends on katex 0.18.11 or later                             |
 | `@stryker-mutator/core > minimatch` | `^11.0.1`  | Stryker                                   | 10.2.6                      | 1 new moderate advisory (GHSA-g3hv-75wg-m249)                 | `@stryker-mutator/core` depends on minimatch 11.0.1 or later (10.1.1 asks for `~10.2.4`) |
 | `@prisma/config > effect`           | `^3.22.1`  | `prisma` through `@prisma/config` 7.10.1  | 3.20.0 (exact pin)          | 1 new high advisory (GHSA-7589-6fvf-x4pw)                     | `@prisma/config` depends on effect 3.22.1 or later                                       |
+| `@serwist/next > semver`            | `^7.8.6`   | `@serwist/next` 9.5.15                    | 7.8.5 (exact pin)           | 1 new moderate advisory (GHSA-rfgr-cjwv-66j6)                 | `@serwist/next` depends on semver 7.8.6 or later                                         |
 
 The `effect` pin answers a high ReDoS advisory in `Schema.TemplateLiteral` (GHSA-7589-6fvf-x4pw, #4064), which affects effect `<=3.22.0`. `@prisma/config` 7.10.1, the newest Prisma 7 release, pins effect `3.20.0` exactly, and the next Prisma release line is 8, a major migration. effect 3.22 is a minor release inside the same major line. The copy runs only in the Prisma CLI (`prisma generate`, `prisma validate` and migrations), which is a development dependency and never ships to the site.
 
@@ -150,10 +151,10 @@ All public, WASM, and admin routes emit enforced Trusted Types directives direct
   - `PORTFOLIO-E` (`require-trusted-types-for`): Resolved by registering a fail-closed `default` policy at root client startup (`instrumentation-client.ts` -> `lib/trusted-types.ts`) for `@vercel/analytics/next`, `@vercel/speed-insights/next`, `/_next/static/*`, `/sw.js`, and benign empty/feature-detection probes, routing Service Worker and Web Worker URLs through `portfolio-script-url`, routing `DOMParser.parseFromString` and HTML/SVG sinks through `portfolio-html` and `portfolio-mermaid`, and replacing unnecessary `innerHTML = ""` clearing with `replaceChildren()`.
   - `PORTFOLIO-F` (`trusted-types` policy allowlist): Resolved by allowlisting `dompurify` (created by `isomorphic-dompurify`) alongside the named first-party policies. Browser-injected Mobile Safari `decodeHTMLEntitiesPolicy` events are intentionally excluded from the allowlist.
 - **Active policy allowlist (`trusted-types` directive):**
-  - `default` — fail-closed root bootstrap policy allowing only validated same-origin `/_next/static/`, `/sw.js`, `/_vercel/insights/`, `/_vercel/speed-insights/`, and `https://va.vercel-scripts.com/v1/` script URLs, verified empty/`return this` feature probes, and tag-free strings (no `<` characters, required for Mermaid's internal `<style>` rules and entity decoding); rejects cross-origin scripts, arbitrary `createScript` strings, and all HTML element markup.
-  - `nextjs#bundler` — Next.js webpack runtime chunk and worker loader.
-  - `dompurify` — `isomorphic-dompurify` sanitization policy.
-  - `portfolio-html` — sanitized first-party HTML sinks (`components/RichNarrative.tsx`, `components/study-data/ReviewerGuidePanel.tsx`, `components/ui/FAQAccordion.tsx`).
-  - `portfolio-mermaid` — validated Mermaid SVG output (`components/MermaidDiagram.tsx`).
-  - `portfolio-script-url` — validated same-origin Service Worker and Web Worker script URLs (`components/providers/SerwistRegister.tsx`, `components/platform/sql/sql-engine.ts`, and all Web Worker clients).
-  - `'allow-duplicates'` — permits idempotent policy registration across chunk boundaries and HMR.
+  - `default`: fail-closed root bootstrap policy allowing only validated same-origin `/_next/static/`, `/sw.js`, `/_vercel/insights/`, `/_vercel/speed-insights/`, and `https://va.vercel-scripts.com/v1/` script URLs, verified empty/`return this` feature probes, and tag-free strings (no `<` characters, required for Mermaid's internal `<style>` rules and entity decoding); rejects cross-origin scripts, arbitrary `createScript` strings, and all HTML element markup.
+  - `nextjs#bundler`: Next.js webpack runtime chunk and worker loader.
+  - `dompurify`: `isomorphic-dompurify` sanitization policy.
+  - `portfolio-html`: sanitized first-party HTML sinks (`components/RichNarrative.tsx`, `components/study-data/ReviewerGuidePanel.tsx`, `components/ui/FAQAccordion.tsx`).
+  - `portfolio-mermaid`: validated Mermaid SVG output (`components/MermaidDiagram.tsx`).
+  - `portfolio-script-url`: validated same-origin Service Worker and Web Worker script URLs (`components/providers/SerwistRegister.tsx`, `components/platform/sql/sql-engine.ts`, and all Web Worker clients).
+  - `'allow-duplicates'`: permits idempotent policy registration across chunk boundaries and HMR.

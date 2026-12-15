@@ -107,6 +107,7 @@
       "lib/crf/types.ts",
       "lib/domain.ts",
       "lib/download.ts",
+      "lib/env.ts",
       "lib/error-sanitization.ts",
       "lib/game-utils.ts",
       "lib/logger.ts",
@@ -223,6 +224,7 @@
       "lib/crf/**",
       "lib/domain.ts",
       "lib/download.ts",
+      "lib/env.ts",
       "lib/error-sanitization.ts",
       "lib/game-utils.ts",
       "lib/logger.ts",
@@ -236,7 +238,7 @@
       "scripts/requirements.txt",
       "scripts/study-data-core*"
     ],
-    "scopePattern": "^(\\.github/workflows/study-data-core\\.yml$|lib/arcade/utils\\.ts$|lib/client-env\\.ts$|lib/clinical-standards/|lib/crf/|lib/domain\\.ts$|lib/download\\.ts$|lib/error-sanitization\\.ts$|lib/game-utils\\.ts$|lib/logger\\.ts$|lib/privacy\\.ts$|lib/randomization/|lib/safe-storage\\.ts$|lib/search-utils\\.ts$|lib/study-data/|lib/utils\\.ts$|lib/utils/|scripts/requirements\\.txt$|scripts/study-data-core)"
+    "scopePattern": "^(\\.github/workflows/study-data-core\\.yml$|lib/arcade/utils\\.ts$|lib/client-env\\.ts$|lib/clinical-standards/|lib/crf/|lib/domain\\.ts$|lib/download\\.ts$|lib/env\\.ts$|lib/error-sanitization\\.ts$|lib/game-utils\\.ts$|lib/logger\\.ts$|lib/privacy\\.ts$|lib/randomization/|lib/safe-storage\\.ts$|lib/search-utils\\.ts$|lib/study-data/|lib/utils\\.ts$|lib/utils/|scripts/requirements\\.txt$|scripts/study-data-core)"
   },
   "securityAudit": {
     "entrypoints": [

@@ -379,6 +379,7 @@ them.
 | `npm_config_user_agent` | Platform | None | Package manager user agent string set by npm/bun/pnpm. |
 | `ALLOW_FALLBACK_PRODUCTION_BUILD` | Optional | None | Emergency override that lets a build ship fallback content. Set it for one build only, then remove it. |
 | `ALLOW_DESTRUCTIVE_MIGRATIONS` | Optional | None | Emergency override for the migration safety check. Set it for one build only, then remove it. |
+| `TRUSTED_PROXY_HOPS` | Optional | None | Positive integer count of trusted reverse-proxy hops used when parsing `x-forwarded-for` from right to left (when `x-vercel-forwarded-for` is absent). Defaults to `1`. |
 
 ### QStash (optional sub-daily email retries)
 

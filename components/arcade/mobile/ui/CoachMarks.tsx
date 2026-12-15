@@ -77,7 +77,11 @@ function samePlacement(a: Placement | null, b: Placement | null): boolean {
   );
 }
 
-/** Where the tip goes: above its control when it fits, else below. */
+/**
+ * Where the tip goes: above its control when it fits, else below; when a tall
+ * landscape control leaves no vertical room above or below, place the tip to
+ * its right or left so it never clips off the bottom of the stage.
+ */
 function place(tip: HTMLElement, target: HTMLElement): Placement | null {
   const container = (tip.offsetParent as HTMLElement | null) ?? document.body;
   const box = container.getBoundingClientRect();
@@ -91,12 +95,45 @@ function place(tip: HTMLElement, target: HTMLElement): Placement | null {
   };
   const tipWidth = tip.offsetWidth;
   const tipHeight = tip.offsetHeight;
-  const above = ring.top - GAP_PX - tipHeight;
-  const top = above >= EDGE_PX ? above : ring.top + ring.height + GAP_PX;
-  const centred = ring.left + ring.width / 2 - tipWidth / 2;
   const maxLeft = Math.max(EDGE_PX, box.width - tipWidth - EDGE_PX);
-  const left = Math.round(clamp(centred, EDGE_PX, maxLeft));
-  return { ring, top: Math.round(top), left };
+  const maxTop = Math.max(EDGE_PX, box.height - tipHeight - EDGE_PX);
+  const above = ring.top - GAP_PX - tipHeight;
+  const below = ring.top + ring.height + GAP_PX;
+
+  if (above >= EDGE_PX) {
+    const centred = ring.left + ring.width / 2 - tipWidth / 2;
+    return {
+      ring,
+      top: Math.round(above),
+      left: Math.round(clamp(centred, EDGE_PX, maxLeft)),
+    };
+  }
+  if (below <= maxTop) {
+    const centred = ring.left + ring.width / 2 - tipWidth / 2;
+    return {
+      ring,
+      top: Math.round(below),
+      left: Math.round(clamp(centred, EDGE_PX, maxLeft)),
+    };
+  }
+
+  // Tall landscape dock: place beside the control (right if it fits, else left).
+  const rightSide = ring.left + ring.width + GAP_PX;
+  const leftSide = ring.left - GAP_PX - tipWidth;
+  let left: number;
+  if (rightSide <= maxLeft) {
+    left = rightSide;
+  } else if (leftSide >= EDGE_PX) {
+    left = leftSide;
+  } else {
+    left = clamp(ring.left + ring.width / 2 - tipWidth / 2, EDGE_PX, maxLeft);
+  }
+  const midTop = ring.top + ring.height / 2 - tipHeight / 2;
+  return {
+    ring,
+    top: Math.round(clamp(midTop, EDGE_PX, maxTop)),
+    left: Math.round(left),
+  };
 }
 
 /**

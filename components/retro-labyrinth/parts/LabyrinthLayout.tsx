@@ -131,10 +131,31 @@ export interface LabyrinthStageParts {
   readonly optionsOpen: boolean;
   /** Opens the options sheet. */
   readonly onOptions: () => void;
+  /** Closes the options sheet, keeping a sheet-paused room paused. */
+  readonly onCloseOptions: () => void;
+  /** Mode, class, phosphor theme and calibration controls for Options. */
+  readonly optionsContent: React.ReactNode;
   /** Whether held movement stops: the room is not running or a sheet is open. */
   readonly controlsPaused: boolean;
   /** Opens the darknet market. */
   readonly openMarket: () => void;
+  /** Opens a modal overlay (market, class select, or firmware bay). */
+  readonly openOverlay: (overlay: LabyrinthOverlay) => void;
+  /** Closes the active modal overlay and refocuses the board. */
+  readonly closeOverlay: () => void;
+  /** Closes the hex terminal and refocuses the board. */
+  readonly finishHack: () => void;
+  /** Selects a cyberdeck class and refocuses the board. */
+  readonly chooseClass: (classId: CyberdeckClassId) => void;
+  /** Refocuses the playfield container after closing a card or overlay. */
+  readonly refocus: () => void;
+  /** Resolved control hints for the status and result cards. */
+  readonly hints: {
+    readonly resume: string;
+    readonly retry: string;
+    readonly roomClear: string;
+    readonly finalRoom: string;
+  };
   /** The handler the keys and the gamepad act through, for a stage's docks. */
   readonly onAction: (input: ActionInput<LabyrinthActionName>) => void;
 }
@@ -163,6 +184,12 @@ export interface LabyrinthStage {
   readonly orientationHint: boolean;
   /** What the stage lays over the maze, beside the tool toast. */
   readonly MazeOverlay?: React.ComponentType<{ readonly toast: string | null }>;
+  /**
+   * When true, the stage renders all non-maze overlays (hex terminal, room
+   * cleared, run complete, death, pause, timesheet, market, class select,
+   * firmware bay, and options) at stage level outside MazeCanvas (#2380).
+   */
+  readonly ownsOverlays?: boolean;
   /** Lays the stage out around the shared parts. */
   readonly Stage: React.ComponentType<LabyrinthStageProps>;
 }
@@ -244,6 +271,7 @@ export function LabyrinthLayout({
   // Touch cabinet (ADR 0061): a compact layout with controls either side of
   // the maze. The options panel is a sheet there, not an inline disclosure.
   const touchCabinet = touchStage !== undefined;
+  const ownsOverlays = touchStage?.ownsOverlays ?? false;
   // Key numbers are keyboard hints, so they show only while a keyboard is in use.
   const showKeyHints = useInputModality() === "keyboard";
   const resumeHint = useControlHint(RESUME_HINT);
@@ -256,16 +284,17 @@ export function LabyrinthLayout({
   const optionsButtonRef = useRef<HTMLButtonElement>(null);
   const closeOptionsRef = useRef<HTMLButtonElement>(null);
   // The touch options sheet is a modal dialog: focus stays inside it while it is open
-  // and returns to the Options key when it closes.
+  // and returns to the Options key when it closes. Stages that own their overlays
+  // mount a BottomSheet with its own focus trap and sheet-pause lifecycle.
   const optionsSheetRef = useFocusTrap<HTMLDivElement>(
-    touchCabinet && optionsOpen,
+    touchCabinet && !ownsOverlays && optionsOpen,
     {
       initialFocusRef: closeOptionsRef,
       returnFocusTo: optionsButtonRef,
     }
   );
   const pauseController = useCabinetPauseController();
-  const sheetHoldsPause = touchCabinet && optionsOpen;
+  const sheetHoldsPause = touchCabinet && !ownsOverlays && optionsOpen;
   useEffect(() => {
     if (!sheetHoldsPause) return;
     pauseController.pause("sheet");
@@ -424,6 +453,12 @@ export function LabyrinthLayout({
         handled = intents.togglePause();
         break;
       case "escape":
+        // Let an open Options sheet or stage-owned modal sheet handle Escape
+        // through its own focus trap without also resuming the paused room.
+        if (optionsOpen) {
+          handled = false;
+          break;
+        }
         handled = intents.cancel();
         if (handled && (status === "hacking" || status === "darknet_shop"))
           refocus();
@@ -893,157 +928,165 @@ export function LabyrinthLayout({
             {/* Off-screen Accessible DOM Fallback Subtree */}
             <RoomTelemetry threatLevel={threatLevel} />
 
-            {/* Victory Overlay. Clearing the last campaign room ends the run
-              with its own card and a new run from Room 01 (#1668). */}
-            {gameStatus === "victory" && (
-              <RoomClearedCard
-                isFinalRoom={isFinalRoom}
-                campaignRoomCount={runLength}
-                runMoves={runMoves}
-                runCrypto={runCrypto}
-                movesCount={movesCount}
-                roomCrypto={roomCrypto}
-                score={score}
-                highScore={effectiveHighScore}
-                showNextRoom={gameMode === "roguelike" && !isFinalRoom}
-                hint={isFinalRoom ? finalRoomHint : roomClearHint}
-                route={
-                  gameMode === "roguelike"
-                    ? {
-                        seed: route.seed,
-                        map: route.map,
-                        options: route.options,
-                        selected: route.selected,
-                        onSelect: intents.chooseRoute,
+            {/* In-canvas overlays: rendered here for DesktopView and TabletView;
+                PhoneView sets ownsOverlays and mounts dedicated full-stage screens. */}
+            {!ownsOverlays && (
+              <>
+                {/* Victory Overlay. Clearing the last campaign room ends the run
+                  with its own card and a new run from Room 01 (#1668). */}
+                {gameStatus === "victory" && (
+                  <RoomClearedCard
+                    isFinalRoom={isFinalRoom}
+                    campaignRoomCount={runLength}
+                    runMoves={runMoves}
+                    runCrypto={runCrypto}
+                    movesCount={movesCount}
+                    roomCrypto={roomCrypto}
+                    score={score}
+                    highScore={effectiveHighScore}
+                    showNextRoom={gameMode === "roguelike" && !isFinalRoom}
+                    hint={isFinalRoom ? finalRoomHint : roomClearHint}
+                    route={
+                      gameMode === "roguelike"
+                        ? {
+                            seed: route.seed,
+                            map: route.map,
+                            options: route.options,
+                            selected: route.selected,
+                            onSelect: intents.chooseRoute,
+                          }
+                        : undefined
+                    }
+                    rewards={
+                      gameMode === "roguelike"
+                        ? {
+                            offer: rewardOffer,
+                            selected: pendingReward,
+                            onSelect: intents.pickReward,
+                            prompt: rewardPromptShown,
+                            unavailable: rewardUnavailable,
+                          }
+                        : undefined
+                    }
+                    notice={unlockNotice}
+                    summary={
+                      isFinalRoom
+                        ? {
+                            roomNames: runRoomNames,
+                            damageTaken: runDamage,
+                            runTime:
+                              runTimeMs === null
+                                ? null
+                                : formatRunTime(runTimeMs),
+                          }
+                        : undefined
+                    }
+                    onFirmware={
+                      isFinalRoom && gameMode === "roguelike"
+                        ? () => openOverlay("firmware_bay")
+                        : undefined
+                    }
+                    onNextRoom={() => {
+                      intents.continue();
+                      refocus();
+                    }}
+                    onRestart={() => {
+                      if (isFinalRoom) {
+                        intents.newRun();
+                      } else {
+                        intents.retry();
                       }
-                    : undefined
-                }
-                rewards={
-                  gameMode === "roguelike"
-                    ? {
-                        offer: rewardOffer,
-                        selected: pendingReward,
-                        onSelect: intents.pickReward,
-                        prompt: rewardPromptShown,
-                        unavailable: rewardUnavailable,
+                      refocus();
+                    }}
+                  />
+                )}
+
+                <RoomStatusCards
+                  touchCabinet={touchCabinet}
+                  resumeHint={resumeHint}
+                  retryHint={retryHint}
+                  openOverlay={openOverlay}
+                  refocus={refocus}
+                />
+
+                {/* Interactive Hex Matrix Hacking Modal Overlay */}
+                <HexTerminal
+                  closeButtonRef={hackCloseButtonRef}
+                  onFinish={finishHack}
+                />
+
+                {/* Darknet Vendor Shop Modal: a dialog with a focus trap (ADR 0061). */}
+                {gameStatus === "darknet_shop" && (
+                  <DarknetMarket
+                    crypto={cryptoBounty}
+                    rows={marketRows}
+                    onBuy={intents.buy}
+                    onClose={closeOverlay}
+                  />
+                )}
+
+                {/* Cyberdeck Class Select dialog (#2179). */}
+                {gameStatus === "class_select" && (
+                  <ClassSelect
+                    profile={profile}
+                    selectedClassId={selectedClassId}
+                    onChoose={chooseClass}
+                    onOpenFirmware={() => openOverlay("firmware_bay")}
+                    onClose={closeOverlay}
+                  />
+                )}
+
+                {/* Firmware Bay: spends banked crypto between runs (#2085). */}
+                {gameStatus === "firmware_bay" && (
+                  <FirmwareBay
+                    bankedCrypto={profile.totalCrypto}
+                    firmware={profile.firmwareUpgrades}
+                    onBuy={intents.buyFirmware}
+                    onClose={closeOverlay}
+                  />
+                )}
+
+                {/* Billable Hours Timesheet Modal (Room 4) */}
+                <TimesheetCard onSubmitted={refocus} />
+                {touchCabinet && optionsOpen && (
+                  <KeyboardRegion
+                    ref={optionsSheetRef}
+                    id="labyrinth-options-sheet"
+                    role="dialog"
+                    tabIndex={undefined}
+                    aria-modal="true"
+                    aria-labelledby="labyrinth-options-title"
+                    data-testid="labyrinth-options-sheet"
+                    onKeyDown={(event) => {
+                      // Escape closes the sheet here and stops there, so the game's own
+                      // Escape does not also resume the paused room.
+                      if (event.key === "Escape") {
+                        event.stopPropagation();
+                        closeOptionsSheet();
                       }
-                    : undefined
-                }
-                notice={unlockNotice}
-                summary={
-                  isFinalRoom
-                    ? {
-                        roomNames: runRoomNames,
-                        damageTaken: runDamage,
-                        runTime:
-                          runTimeMs === null ? null : formatRunTime(runTimeMs),
-                      }
-                    : undefined
-                }
-                onFirmware={
-                  isFinalRoom && gameMode === "roguelike"
-                    ? () => openOverlay("firmware_bay")
-                    : undefined
-                }
-                onNextRoom={() => {
-                  intents.continue();
-                  refocus();
-                }}
-                onRestart={() => {
-                  if (isFinalRoom) {
-                    intents.newRun();
-                  } else {
-                    intents.retry();
-                  }
-                  refocus();
-                }}
-              />
-            )}
-
-            <RoomStatusCards
-              touchCabinet={touchCabinet}
-              resumeHint={resumeHint}
-              retryHint={retryHint}
-              openOverlay={openOverlay}
-              refocus={refocus}
-            />
-
-            {/* Interactive Hex Matrix Hacking Modal Overlay */}
-            <HexTerminal
-              closeButtonRef={hackCloseButtonRef}
-              onFinish={finishHack}
-            />
-
-            {/* Darknet Vendor Shop Modal: a dialog with a focus trap (ADR 0061). */}
-            {gameStatus === "darknet_shop" && (
-              <DarknetMarket
-                crypto={cryptoBounty}
-                rows={marketRows}
-                onBuy={intents.buy}
-                onClose={closeOverlay}
-              />
-            )}
-
-            {/* Cyberdeck Class Select dialog (#2179). */}
-            {gameStatus === "class_select" && (
-              <ClassSelect
-                profile={profile}
-                selectedClassId={selectedClassId}
-                onChoose={chooseClass}
-                onOpenFirmware={() => openOverlay("firmware_bay")}
-                onClose={closeOverlay}
-              />
-            )}
-
-            {/* Firmware Bay: spends banked crypto between runs (#2085). */}
-            {gameStatus === "firmware_bay" && (
-              <FirmwareBay
-                bankedCrypto={profile.totalCrypto}
-                firmware={profile.firmwareUpgrades}
-                onBuy={intents.buyFirmware}
-                onClose={closeOverlay}
-              />
-            )}
-
-            {/* Billable Hours Timesheet Modal (Room 4) */}
-            <TimesheetCard onSubmitted={refocus} />
-            {touchCabinet && optionsOpen && (
-              <KeyboardRegion
-                ref={optionsSheetRef}
-                id="labyrinth-options-sheet"
-                role="dialog"
-                tabIndex={undefined}
-                aria-modal="true"
-                aria-labelledby="labyrinth-options-title"
-                data-testid="labyrinth-options-sheet"
-                onKeyDown={(event) => {
-                  // Escape closes the sheet here and stops there, so the game's own
-                  // Escape does not also resume the paused room.
-                  if (event.key === "Escape") {
-                    event.stopPropagation();
-                    closeOptionsSheet();
-                  }
-                }}
-                className="absolute inset-0 z-40 flex flex-col gap-2 overflow-y-auto rounded-lg border border-zinc-700 bg-black/90 p-2"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span
-                    id="labyrinth-options-title"
-                    className="text-xs font-bold uppercase tracking-wider text-amber-400"
+                    }}
+                    className="absolute inset-0 z-40 flex flex-col gap-2 overflow-y-auto rounded-lg border border-zinc-700 bg-black/90 p-2"
                   >
-                    Options
-                  </span>
-                  <button
-                    ref={closeOptionsRef}
-                    type="button"
-                    onClick={closeOptionsSheet}
-                    className="min-h-11 min-w-11 rounded-lg border border-zinc-700 bg-zinc-900 px-3 text-xs font-bold text-zinc-200"
-                  >
-                    Close options
-                  </button>
-                </div>
-                {optionsContent}
-              </KeyboardRegion>
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        id="labyrinth-options-title"
+                        className="text-xs font-bold uppercase tracking-wider text-amber-400"
+                      >
+                        Options
+                      </span>
+                      <button
+                        ref={closeOptionsRef}
+                        type="button"
+                        onClick={closeOptionsSheet}
+                        className="min-h-11 min-w-11 rounded-lg border border-zinc-700 bg-zinc-900 px-3 text-xs font-bold text-zinc-200"
+                      >
+                        Close options
+                      </button>
+                    </div>
+                    {optionsContent}
+                  </KeyboardRegion>
+                )}
+              </>
             )}
           </>
         )}
@@ -1236,8 +1279,21 @@ export function LabyrinthLayout({
               toast: phoneToast?.text ?? null,
               optionsOpen,
               onOptions: openOptionsSheet,
+              onCloseOptions: closeOptionsSheet,
+              optionsContent,
               controlsPaused: gameStatus !== "playing" || optionsOpen,
               openMarket: () => openOverlay("darknet_shop"),
+              openOverlay,
+              closeOverlay,
+              finishHack,
+              chooseClass,
+              refocus,
+              hints: {
+                resume: resumeHint,
+                retry: retryHint,
+                roomClear: roomClearHint,
+                finalRoom: finalRoomHint,
+              },
               onAction: handleAction,
             }}
             optionsButtonRef={optionsButtonRef}

@@ -52,6 +52,10 @@ export interface BottomSheetProps {
   pausesPlay?: boolean;
   /** The control to focus on open. Defaults to the close button. */
   initialFocusRef?: React.RefObject<HTMLElement | null>;
+  /** Fallback control to restore focus to when the sheet closes. */
+  returnFocusTo?: React.RefObject<HTMLElement | null>;
+  /** Optional id for the dialog element (e.g. matching aria-controls). */
+  id?: string;
   /** Test hook for the sheet; its backdrop gets `-backdrop`. */
   testId?: string;
   /**
@@ -131,6 +135,8 @@ function OpenSheet({
   onSnapChange,
   pausesPlay = true,
   initialFocusRef,
+  returnFocusTo,
+  id,
   testId = "bottom-sheet",
   portaled = false,
 }: BottomSheetProps) {
@@ -142,6 +148,7 @@ function OpenSheet({
   const suppressClickRef = useRef(false);
   const trapRef = useFocusTrap<HTMLDivElement>(true, {
     initialFocusRef: initialFocusRef ?? closeRef,
+    returnFocusTo,
     onEscape: onClose,
     preventScroll: true,
   });
@@ -242,6 +249,7 @@ function OpenSheet({
       />
       <div
         ref={trapRef}
+        id={id}
         role="dialog"
         aria-modal="true"
         aria-labelledby={headingId}

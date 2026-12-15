@@ -5,6 +5,7 @@ import { extractZodQueryParameters, zodToOpenApi } from "@/lib/zod-to-openapi";
 import {
   CaseStudySummarySchema,
   CaseStudySubmissionSchema,
+  BlogDraftSchema,
   BlogDraftCreateSchema,
   BlogDraftUpdateSchema,
   TelemetryEventSchema,
@@ -195,8 +196,69 @@ describe("zodToOpenApi Converter Engine", () => {
       }).success
     ).toBe(true);
     expect(
+      FallbackMemorySchema.safeParse({
+        redisUrl: "redis://localhost:6379",
+      }).success
+    ).toBe(true);
+    expect(
+      FallbackMemorySchema.safeParse({
+        redisUrl: "rediss://default:secret@redis.example.com:6379",
+      }).success
+    ).toBe(true);
+    expect(
       FallbackMemorySchema.safeParse({ redisUrl: "not-a-url" }).success
     ).toBe(false);
+    for (const unsafeRedisUrl of [
+      "javascript:alert(1)",
+      "data:text/plain,hello",
+      "http://redis.example.com",
+    ]) {
+      expect(
+        FallbackMemorySchema.safeParse({ redisUrl: unsafeRedisUrl }).success,
+        `Expected FallbackMemorySchema to reject ${unsafeRedisUrl}`
+      ).toBe(false);
+    }
+
+    const baseBlogDraft = {
+      id: "draft-1",
+      slug: "protocol-validation-draft",
+      title: "Protocol Validation Draft",
+      dek: "Ensuring persisted hero images enforce HTTPS.",
+      body: "Draft body content.",
+      pillar: "engineering",
+      tags: "security, zod",
+      published: false as const,
+      created_at: "2026-11-27T08:00:00.000Z",
+      updated_at: "2026-11-27T08:00:02.000Z",
+    };
+
+    expect(
+      BlogDraftSchema.safeParse({
+        ...baseBlogDraft,
+        hero_image_url: "https://images.example.com/hero.png",
+      }).success
+    ).toBe(true);
+    expect(
+      BlogDraftSchema.safeParse({
+        ...baseBlogDraft,
+        hero_image_url: null,
+      }).success
+    ).toBe(true);
+
+    for (const unsafeHeroUrl of [
+      "javascript:alert(1)",
+      "data:image/svg+xml,<svg onload=alert(1)>",
+      "http://images.example.com/hero.png",
+      "https://user:pass@images.example.com/hero.png",
+    ]) {
+      expect(
+        BlogDraftSchema.safeParse({
+          ...baseBlogDraft,
+          hero_image_url: unsafeHeroUrl,
+        }).success,
+        `Expected BlogDraftSchema to reject ${unsafeHeroUrl}`
+      ).toBe(false);
+    }
 
     expect(
       MaintenanceSummarySchema.safeParse({

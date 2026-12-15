@@ -33,4 +33,38 @@ describe("CreateCaseStudyDraftInputSchema (Contract Test)", () => {
       "DUPLICATE_CASE_STUDY_SLUG"
     );
   });
+
+  it("accepts null, undefined, empty, and whitespace github_url values", () => {
+    for (const github_url of [null, undefined, "", "   "]) {
+      const parsed = CreateCaseStudyDraftInputSchema.safeParse({
+        title: "CRF Studio",
+        slug: "crf-studio",
+        primary_language: "TypeScript",
+        editorial_content: "",
+        architectural_narrative: "",
+        tags: "clinical",
+        github_url,
+      });
+      expect(parsed.success).toBe(true);
+    }
+  });
+
+  it.each([
+    "javascript:alert(1)",
+    "data:text/html,<script>alert(1)</script>",
+    "http://github.com/fderuiter/crf-studio",
+    "https://user:pass@github.com/fderuiter/crf-studio",
+    "not-a-url",
+  ])("rejects unsafe or invalid github_url %s", (github_url) => {
+    const parsed = CreateCaseStudyDraftInputSchema.safeParse({
+      title: "CRF Studio",
+      slug: "crf-studio",
+      primary_language: "TypeScript",
+      editorial_content: "",
+      architectural_narrative: "",
+      tags: "clinical",
+      github_url,
+    });
+    expect(parsed.success).toBe(false);
+  });
 });

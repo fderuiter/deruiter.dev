@@ -2151,6 +2151,7 @@
                   "anyOf": [
                     {
                       "type": "string",
+                      "maxLength": 2048,
                       "format": "uri"
                     },
                     {
@@ -2328,6 +2329,7 @@
                 "anyOf": [
                   {
                     "type": "string",
+                    "maxLength": 2048,
                     "format": "uri"
                   },
                   {
@@ -2433,6 +2435,7 @@
                 "anyOf": [
                   {
                     "type": "string",
+                    "maxLength": 2048,
                     "format": "uri"
                   },
                   {
@@ -2580,6 +2583,7 @@
                 "anyOf": [
                   {
                     "type": "string",
+                    "maxLength": 2048,
                     "format": "uri"
                   },
                   {
@@ -2791,7 +2795,8 @@
             ]
           },
           "github_url": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 2048
           },
           "hero_image_url": {
             "anyOf": [

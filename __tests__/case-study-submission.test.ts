@@ -173,6 +173,136 @@ describe("Case Study Submission API Endpoint (POST /api/case-studies)", () => {
       expect(json.data.tags).toBe("distributed-systems, redis, post-mortem");
       expect(json.data.published).toBe(false);
     });
+
+    it("accepts valid https github_url and treats empty or whitespace github_url as null", async () => {
+      vi.mocked(prisma.caseStudy.create).mockImplementation(
+        (args: any) =>
+          Promise.resolve({
+            id: "cuid-url-1",
+            ...args.data,
+            created_at: new Date(),
+            updated_at: new Date(),
+          }) as any
+      );
+
+      const validHttpsReq = new NextRequest(
+        "http://localhost:3000/api/case-studies",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            title: "Valid GitHub URL Study",
+            slug: "valid-github-url-study",
+            primary_language: "TypeScript",
+            editorial_content: "Summary with a valid HTTPS GitHub link.",
+            architectural_narrative: "<p>Valid narrative.</p>",
+            tags: "security, urls",
+            github_url: "  https://github.com/fderuiter/deruiter.dev  ",
+          }),
+        }
+      );
+
+      const validHttpsRes = await POST(validHttpsReq);
+      expect(validHttpsRes.status).toBe(201);
+      expect(prisma.caseStudy.create).toHaveBeenLastCalledWith({
+        data: expect.objectContaining({
+          github_url: "https://github.com/fderuiter/deruiter.dev",
+        }),
+      });
+
+      for (const emptyGithubUrl of ["", "   "]) {
+        const emptyReq = new NextRequest(
+          "http://localhost:3000/api/case-studies",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              title: "Empty GitHub URL Study",
+              slug: "empty-github-url-study",
+              primary_language: "TypeScript",
+              editorial_content: "Summary with empty GitHub link.",
+              architectural_narrative: "<p>Valid narrative.</p>",
+              tags: "security, urls",
+              github_url: emptyGithubUrl,
+            }),
+          }
+        );
+
+        const emptyRes = await POST(emptyReq);
+        expect(emptyRes.status).toBe(201);
+        expect(prisma.caseStudy.create).toHaveBeenLastCalledWith({
+          data: expect.objectContaining({
+            github_url: null,
+          }),
+        });
+      }
+    });
+  });
+
+  describe("URL Protocol Validation", () => {
+    const unsafeUrls = [
+      "javascript:alert(1)",
+      "JavaScript:alert(1)",
+      "data:text/html,<script>alert(1)</script>",
+      "http://github.com/fderuiter/deruiter.dev",
+      "https://user:pass@github.com/fderuiter/deruiter.dev",
+      "https://user@github.com/fderuiter/deruiter.dev",
+    ];
+
+    it.each(unsafeUrls)(
+      "rejects unsafe github_url %s with HTTP 400",
+      async (unsafeUrl) => {
+        const req = new NextRequest("http://localhost:3000/api/case-studies", {
+          method: "POST",
+          body: JSON.stringify({
+            title: "Unsafe GitHub URL Study",
+            slug: "unsafe-github-url-study",
+            primary_language: "TypeScript",
+            editorial_content: "Testing protocol validation.",
+            architectural_narrative: "<p>Narrative text.</p>",
+            tags: "security",
+            github_url: unsafeUrl,
+          }),
+        });
+
+        const res = await POST(req);
+        expect(res.status).toBe(400);
+
+        const json = await res.json();
+        expect(json.details.some((d: any) => d.path === "github_url")).toBe(
+          true
+        );
+        expect(prisma.caseStudy.create).not.toHaveBeenCalled();
+      }
+    );
+
+    it.each(unsafeUrls)(
+      "rejects unsafe hero_image_url and heroImageUrl %s with HTTP 400",
+      async (unsafeUrl) => {
+        for (const field of ["hero_image_url", "heroImageUrl"] as const) {
+          const req = new NextRequest(
+            "http://localhost:3000/api/case-studies",
+            {
+              method: "POST",
+              body: JSON.stringify({
+                title: "Unsafe Hero URL Study",
+                slug: "unsafe-hero-url-study",
+                primary_language: "TypeScript",
+                editorial_content: "Testing hero image protocol validation.",
+                architectural_narrative: "<p>Narrative text.</p>",
+                tags: "security",
+                [field]: unsafeUrl,
+              }),
+            }
+          );
+
+          const res = await POST(req);
+          expect(res.status).toBe(400);
+
+          const json = await res.json();
+          expect(json.details.some((d: any) => d.path === field)).toBe(true);
+          expect(prisma.caseStudy.create).not.toHaveBeenCalled();
+        }
+      }
+    );
   });
 
   describe("HTML Sanitization & Anti-XSS Security", () => {

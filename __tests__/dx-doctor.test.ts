@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { execFileSync } from "child_process";
 import path from "path";
 import fs from "fs";
 import os from "os";
@@ -1342,6 +1343,92 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
       expect(result.status).toBe("fail");
       expect(result.message).toContain("not valid");
+    });
+
+    it("uses the extended CI freshness window under GITHUB_ACTIONS=true while keeping 15 minutes locally", () => {
+      const git = (...args: string[]) =>
+        execFileSync("git", args, { cwd: tempDir, encoding: "utf-8" });
+      git("init", "-q");
+      git("config", "user.email", "test@example.com");
+      git("config", "user.name", "Test");
+      fs.writeFileSync(
+        path.join(tempDir, ".gitignore"),
+        "/.benchmark-results/\n"
+      );
+      fs.writeFileSync(path.join(tempDir, "app.ts"), "export {};\n");
+      git("add", "-A");
+      git("commit", "-q", "-m", "init");
+      const revision = git("rev-parse", "HEAD").trim();
+
+      const evidenceDirectory = path.join(tempDir, ".benchmark-results");
+      fs.mkdirSync(evidenceDirectory, { recursive: true });
+      fs.writeFileSync(
+        path.join(evidenceDirectory, "benchmark-results.v1.json"),
+        JSON.stringify({
+          version: 1,
+          mode: "production",
+          capturedAt: "2026-09-09T12:00:00.000Z",
+          source: { revision, dirty: false },
+          build: {
+            mode: "production",
+            fresh: true,
+            sourceRevision: revision,
+            sourceDirty: false,
+            buildId: "next-build-id",
+            command: "npm run build",
+            completedAt: "2026-09-09T11:59:00.000Z",
+          },
+          target: {
+            url: "http://127.0.0.1:3210",
+            hostname: "127.0.0.1",
+            port: 3210,
+            ownership: "benchmark",
+            serverMode: "production",
+            startupDiagnostics: "ready",
+          },
+          browser: {
+            engine: "chromium",
+            headless: true,
+            viewport: { width: 1280, height: 800 },
+            isMobile: false,
+            hasTouch: false,
+          },
+          sampling: { warmupRuns: 1, measuredRuns: 3 },
+          assertion: { budgetEnabled: true, expectedRoutes: ["/"] },
+          routes: [
+            {
+              route: { path: "/", name: "Homepage", category: "top-level" },
+              runs: 3,
+              ttfb: { median: 120, min: 100, max: 130, p95: 130 },
+              fcp: { median: 300, min: 280, max: 320, p95: 320 },
+              lcp: { median: 650, min: 600, max: 700, p95: 700 },
+              cls: { median: 0.01, min: 0, max: 0.02, p95: 0.02 },
+              domContentLoaded: { median: 250, min: 230, max: 260, p95: 260 },
+              loadDuration: { median: 750, min: 720, max: 780, p95: 780 },
+              transferSizeKb: { median: 140, min: 130, max: 145, p95: 145 },
+              ratings: { ttfb: "good", fcp: "good", lcp: "good", cls: "good" },
+              passedBudget: true,
+            },
+          ],
+        })
+      );
+
+      const now = new Date("2026-09-09T12:31:00.000Z");
+
+      try {
+        vi.stubEnv("GITHUB_ACTIONS", "");
+        const localResult = checkSubRoutePerformance(tempDir, { now });
+        expect(localResult.status).toBe("fail");
+        expect(localResult.details).toContain(
+          "Evidence is older than 15 minutes."
+        );
+
+        vi.stubEnv("GITHUB_ACTIONS", "true");
+        const ciResult = checkSubRoutePerformance(tempDir, { now });
+        expect(ciResult.status).toBe("pass");
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
   });
 

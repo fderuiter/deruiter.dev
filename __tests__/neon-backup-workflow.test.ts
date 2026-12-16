@@ -40,7 +40,7 @@ describe("Neon backup workflow", () => {
   it("holds only the read-only backup credential", () => {
     const secrets = [...workflow.matchAll(/secrets\.(\w+)/g)].map((m) => m[1]);
     expect(new Set(secrets)).toEqual(new Set(["NEON_BACKUP_DATABASE_URL"]));
-    expect(workflow).toContain("permissions:\n  contents: read");
+    expect(workflow).toContain("permissions: {}");
   });
   // #3612: the schedule is not evidence of a backup. GitHub can delay or drop
   // a scheduled run and the train never checks for one, so the runbook must

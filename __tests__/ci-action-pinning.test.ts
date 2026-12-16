@@ -561,10 +561,21 @@ describe("CI & Release Supply-Chain Controls", () => {
     const cacheStep = steps.find((s) => s.uses?.startsWith("actions/cache@"));
     expect(cacheStep).toBeDefined();
 
-    const installStep = steps.find((s) => s.run?.includes("sha256sum -c"));
+    const installStep = steps.find(
+      (s) => s.run?.includes("sha256sum -c") && s.env?.ACTIONLINT_SHA256
+    );
     expect(installStep).toBeDefined();
     expect(installStep?.env?.ACTIONLINT_SHA256).toMatch(/^[a-f0-9]{64}$/);
     expect(installStep?.env?.ZIZMOR_SHA256).toMatch(/^[a-f0-9]{64}$/);
+    expect(installStep?.run).toContain("--proto '=https' --tlsv1.2");
+
+    const verifyBinStep = steps.find(
+      (s) => s.run?.includes("sha256sum -c") && s.env?.ACTIONLINT_BIN_SHA256
+    );
+    expect(verifyBinStep).toBeDefined();
+    expect(verifyBinStep?.if).toBeUndefined();
+    expect(verifyBinStep?.env?.ACTIONLINT_BIN_SHA256).toMatch(/^[a-f0-9]{64}$/);
+    expect(verifyBinStep?.env?.ZIZMOR_BIN_SHA256).toMatch(/^[a-f0-9]{64}$/);
 
     const actionlintStep = steps.find((s) => s.run?.includes("actionlint"));
     const zizmorStep = steps.find(

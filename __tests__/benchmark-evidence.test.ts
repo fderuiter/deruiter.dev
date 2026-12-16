@@ -162,11 +162,33 @@ describe("benchmark evidence contract", () => {
     );
   });
 
+  it("accepts clean same-revision reports across cross-job CI delays within the freshness window", () => {
+    const result = validateBenchmarkEvidence(productionEvidence(), {
+      revision: "abc123",
+      dirty: false,
+      now: new Date("2026-09-09T12:45:00.000Z"),
+    });
+
+    expect(result).toEqual({ valid: true, errors: [] });
+  });
+
   it("rejects reports that are older than the assertion freshness window", () => {
     const result = validateBenchmarkEvidence(productionEvidence(), {
       revision: "abc123",
       dirty: false,
-      now: new Date("2026-09-09T12:31:00.000Z"),
+      now: new Date("2026-09-09T14:01:00.000Z"),
+    });
+
+    expect(result.valid).toBe(false);
+    expect(result.errors).toContain("Evidence is older than 120 minutes.");
+  });
+
+  it("formats custom maxAgeMs windows accurately when rejecting stale evidence", () => {
+    const result = validateBenchmarkEvidence(productionEvidence(), {
+      revision: "abc123",
+      dirty: false,
+      now: new Date("2026-09-09T12:16:00.000Z"),
+      maxAgeMs: 15 * 60 * 1000,
     });
 
     expect(result.valid).toBe(false);

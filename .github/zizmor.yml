@@ -1,0 +1,7 @@
+# zizmor v1.33+ flags local './.github/...' uses with a low-severity
+# self-repository style suggestion ('$/...'). CI policy tests and
+# backwards compatibility require './.github/...', so disable only
+# this style rule while keeping all security audits active.
+rules:
+  self-repository:
+    disable: true

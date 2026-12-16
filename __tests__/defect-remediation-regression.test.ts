@@ -3567,6 +3567,7 @@ describe("GitHub Actions workflow security and determinism hardening", () => {
       "rc-browser",
       "rc-browser-report",
       "rc-failed",
+      "attest-release",
       "train",
       "probe",
       "publish",

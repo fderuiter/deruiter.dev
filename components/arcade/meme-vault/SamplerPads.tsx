@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React from "react";
 import type { SoundboardButton } from "@/lib/meme-data";
+import { memeVaultPadKeyLabel } from "./actions";
 import { renderPadPictogram } from "./pictograms";
-import { padIndexForKey, padKeyLabel } from "./vault-geometry";
 
 interface SamplerPadsProps {
   pads: readonly SoundboardButton[];
@@ -12,13 +12,6 @@ interface SamplerPadsProps {
   /** Id of the pad Echo wanted when the player missed, marked amber. */
   missedId?: string | null;
   onPress: (pad: SoundboardButton) => void;
-}
-
-function isTypingTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  if (target.isContentEditable) return true;
-  const tag = target.tagName;
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 }
 
 /**
@@ -32,38 +25,13 @@ export function SamplerPads({
   missedId = null,
   onPress,
 }: SamplerPadsProps) {
-  const onPressRef = useRef(onPress);
-  const padsRef = useRef(pads);
-  useEffect(() => {
-    onPressRef.current = onPress;
-    padsRef.current = pads;
-  });
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.repeat) return;
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
-      if (isTypingTarget(event.target)) return;
-      // A modal (command palette, chaos overlay) owns the keyboard.
-      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
-      const index = padIndexForKey(event.key);
-      if (index === null) return;
-      const pad = padsRef.current[index];
-      if (!pad) return;
-      event.preventDefault();
-      onPressRef.current(pad);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
-
   return (
     <div className="@container">
       <div className="grid grid-cols-2 gap-2.5 @lg:grid-cols-4 @lg:gap-3">
         {pads.map((pad, index) => {
           const isLit = activeId === pad.id;
           const isMissed = missedId === pad.id;
-          const key = padKeyLabel(index);
+          const key = memeVaultPadKeyLabel(index);
           return (
             <button
               key={pad.id}

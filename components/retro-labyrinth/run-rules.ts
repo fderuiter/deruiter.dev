@@ -178,7 +178,7 @@ export function bossVolleyHitLine(boss: Pick<BossState, "kind">): string {
 }
 
 /** Result of comparing a Quick Run score against the stored Quick Run best (#3467). */
-export interface QuickRunBestResult {
+interface QuickRunBestResult {
   readonly best: number;
   readonly isNewBest: boolean;
 }

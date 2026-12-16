@@ -32,6 +32,8 @@ interface RetroLabyrinthSessionProviderProps {
   readonly active?: boolean;
   /** Whether the cabinet shows the pause overlay. Defaults to false. */
   readonly cabinetPause?: boolean;
+  /** Optional session override for isolated screen unit tests. */
+  readonly sessionOverride?: RetroLabyrinthSession;
   readonly children: ReactNode;
 }
 
@@ -45,9 +47,21 @@ interface RetroLabyrinthSessionProviderProps {
 export function RetroLabyrinthSessionProvider({
   active = true,
   cabinetPause = false,
+  sessionOverride,
   children,
 }: RetroLabyrinthSessionProviderProps) {
   const controller = useCabinetPauseController();
+  if (sessionOverride) {
+    return (
+      <CabinetPauseProvider controller={controller}>
+        <LabyrinthSessionContext.Provider
+          value={{ session: sessionOverride, cabinetPause }}
+        >
+          {children}
+        </LabyrinthSessionContext.Provider>
+      </CabinetPauseProvider>
+    );
+  }
   return (
     <CabinetPauseProvider controller={controller}>
       <SessionHost active={active} cabinetPause={cabinetPause}>
@@ -61,7 +75,9 @@ function SessionHost({
   active,
   cabinetPause,
   children,
-}: Required<Omit<RetroLabyrinthSessionProviderProps, "children">> & {
+}: {
+  readonly active: boolean;
+  readonly cabinetPause: boolean;
   readonly children: ReactNode;
 }) {
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");

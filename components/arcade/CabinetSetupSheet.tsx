@@ -184,7 +184,7 @@ function VolumeRow({
 }
 
 /** The device settings, written as each control changes. */
-function DeviceSettingsForm({
+export function DeviceSettingsForm({
   settings,
   width,
 }: {

@@ -75,7 +75,7 @@ export const PretextBenchmarkLab: React.FC = () => {
       const domStart = performance.now();
       const testContainer = benchmarkDomContainerRef.current;
       if (testContainer) {
-        testContainer.innerHTML = "";
+        testContainer.replaceChildren();
         for (let i = 0; i < iterations; i++) {
           const div = document.createElement("div");
           div.style.width = `${targetWidth}px`;

@@ -26,6 +26,7 @@ import {
   decodeCodeEntities,
   highlightCodeBlocks,
 } from "@/lib/blog/syntax-highlighter";
+import { createTrustedHTML } from "@/lib/trusted-types";
 
 const emptySubscribe = () => () => {};
 
@@ -335,7 +336,7 @@ export function RichNarrative({ html, className }: RichNarrativeProps) {
       const parser = new DOMParser();
       // Preserve this safe wrapper: parseFromString(`<div>${cleanHtml}</div>`, "text/html")
       const doc = parser.parseFromString(
-        `<div>${cleanHtml}</div>`,
+        createTrustedHTML(`<div>${cleanHtml}</div>`) as unknown as string,
         "text/html"
       );
       const root = doc.body.firstChild;
@@ -422,7 +423,9 @@ export function RichNarrative({ html, className }: RichNarrativeProps) {
     return (
       <div
         className={className}
-        dangerouslySetInnerHTML={{ __html: fallbackHtml }}
+        dangerouslySetInnerHTML={{
+          __html: createTrustedHTML(fallbackHtml) as unknown as string,
+        }}
       />
     );
   }

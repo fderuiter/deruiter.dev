@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { getClientEnv } from "@/lib/client-env";
 import { logger } from "@/lib/logger";
+import { createTrustedScriptURL } from "@/lib/trusted-types";
 
 declare global {
   interface Window {
@@ -27,7 +28,10 @@ export function SerwistRegister(): null {
         if (window.serwist !== undefined) {
           await window.serwist.register();
         } else {
-          await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+          await navigator.serviceWorker.register(
+            createTrustedScriptURL("/sw.js") as unknown as string,
+            { scope: "/" }
+          );
         }
       } catch (err) {
         if (getClientEnv().NODE_ENV !== "production") {

@@ -1,6 +1,7 @@
 import type { NextRequest, NextResponse } from "next/server";
 // Relative so next.config.ts can load this module without path aliases.
 import { getEnv } from "./env";
+import { TRUSTED_TYPES_ALLOWLIST } from "./trusted-types";
 
 // A publishable key contains the instance hostname; never allow every Clerk tenant.
 function clerkOrigin(): string {
@@ -96,6 +97,8 @@ export function buildContentSecurityPolicy(
       "base-uri 'self'",
       `form-action ${formAction.join(" ")}`,
       "frame-ancestors 'none'",
+      "require-trusted-types-for 'script'",
+      `trusted-types ${TRUSTED_TYPES_ALLOWLIST.join(" ")}`,
     ].join("; ") + ";"
   );
 }
@@ -133,28 +136,6 @@ export function buildSentrySecurityEndpoint(
 }
 
 /**
- * Builds the report-only Trusted Types headers (`Content-Security-Policy-Report-Only`
- * and `Reporting-Endpoints`) when running in Vercel production with a valid
- * `NEXT_PUBLIC_SENTRY_DSN` (#4071).
- *
- * Returns an empty object in preview, development, or when the DSN is unset so
- * non-production traffic never spends Sentry free-tier quota (ADR 0036).
- */
-export function buildTrustedTypesReportOnlyHeaders(): Record<string, string> {
-  const env = getEnv();
-  if (env.VERCEL_ENV !== "production") return {};
-  const endpoint = buildSentrySecurityEndpoint(
-    env.NEXT_PUBLIC_SENTRY_DSN,
-    "production"
-  );
-  if (!endpoint) return {};
-  return {
-    "Content-Security-Policy-Report-Only": `require-trusted-types-for 'script'; trusted-types default nextjs#bundler 'allow-duplicates'; report-uri ${endpoint}; report-to csp;`,
-    "Reporting-Endpoints": `csp="${endpoint}"`,
-  };
-}
-
-/**
  * Builds the standard security header set for the public or admin surface.
  *
  * @param admin - Whether the headers are for the admin surface.
@@ -176,7 +157,6 @@ export function buildSecurityHeaders(
       ? "same-origin-allow-popups"
       : "same-origin",
     "Content-Security-Policy": buildContentSecurityPolicy(admin, wasm),
-    ...buildTrustedTypesReportOnlyHeaders(),
   };
 }
 

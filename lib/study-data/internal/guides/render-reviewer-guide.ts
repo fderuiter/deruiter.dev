@@ -4,32 +4,7 @@
  * article.
  */
 import type { ReviewerGuide } from "./reviewer-guides";
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function table(
-  caption: string,
-  headings: readonly string[],
-  rows: readonly (readonly string[])[]
-): string {
-  const head = headings
-    .map((heading) => `<th scope="col">${escapeHtml(heading)}</th>`)
-    .join("");
-  const body = rows
-    .map(
-      (cells) =>
-        `<tr>${cells.map((cell) => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`
-    )
-    .join("\n");
-  return `<table>\n<caption>${escapeHtml(caption)}</caption>\n<thead><tr>${head}</tr></thead>\n<tbody>\n${body}\n</tbody>\n</table>`;
-}
+import { escapeHtml, renderHtmlTable } from "../html-table";
 
 /**
  * Renders a reviewer guide as one HTML `article` element.
@@ -52,7 +27,7 @@ export function renderReviewerGuideHtml(guide: ReviewerGuide): string {
     "</section>",
     `<section aria-labelledby="${id("standards")}">`,
     `<h3 id="${id("standards")}">2. Standards and versions</h3>`,
-    table(
+    renderHtmlTable(
       "Standards applied",
       ["Standard", "Version"],
       guide.standards.map(({ standard, version }) => [standard, version])
@@ -70,7 +45,7 @@ export function renderReviewerGuideHtml(guide: ReviewerGuide): string {
     "</section>",
     `<section aria-labelledby="${id("datasets")}">`,
     `<h3 id="${id("datasets")}">4. Datasets</h3>`,
-    table(
+    renderHtmlTable(
       "Datasets in this folder",
       ["Dataset", "Label", "Class", "Structure", "Keys", "Records", "File"],
       guide.datasets.map((dataset) => [
@@ -103,7 +78,7 @@ export function renderReviewerGuideHtml(guide: ReviewerGuide): string {
     "</section>",
     `<section aria-labelledby="${id("derivations")}">`,
     `<h3 id="${id("derivations")}">6. Derivations</h3>`,
-    table(
+    renderHtmlTable(
       "Derivation methods",
       ["Method", "Derivation", "Variables"],
       guide.derivations.map((derivation) => [
@@ -119,7 +94,7 @@ export function renderReviewerGuideHtml(guide: ReviewerGuide): string {
       `<section aria-labelledby="${id("outputs")}">`,
       `<h3 id="${id("outputs")}">7. Analysis outputs</h3>`,
       "<p>Every table and figure, with the ARS analyses it displays.</p>",
-      table(
+      renderHtmlTable(
         "ARS output index",
         [
           "Output",

@@ -12,31 +12,13 @@ import type {
   DefineOrigin,
 } from "./model";
 
-/** Escapes text for HTML element content and quoted attribute values. */
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function table(
-  caption: string,
-  headings: readonly string[],
-  rows: readonly (readonly string[])[]
-): string {
-  const head = headings
-    .map((heading) => `<th scope="col">${escapeHtml(heading)}</th>`)
-    .join("");
-  const body = rows
-    .map(
-      (cells) => `<tr>${cells.map((cell) => `<td>${cell}</td>`).join("")}</tr>`
-    )
-    .join("\n");
-  return `<table>\n<caption>${escapeHtml(caption)}</caption>\n<thead><tr>${head}</tr></thead>\n<tbody>\n${body}\n</tbody>\n</table>`;
-}
+import {
+  escapeHtml,
+  renderHtmlTable,
+  safeHtml,
+  type HtmlTableCell,
+  type SafeHtml,
+} from "../html-table";
 
 /**
  * Renders a Define-XML document model as readable HTML.
@@ -53,8 +35,8 @@ function table(
 export function renderDefineHtml(define: DefineDocument): string {
   const prefix = `define-${define.layer}-`;
   const anchor = (oid: string) => `${prefix}${oid}`;
-  const link = (oid: string, text: string) =>
-    `<a href="#${escapeHtml(anchor(oid))}">${escapeHtml(text)}</a>`;
+  const link = (oid: string, text: string): SafeHtml =>
+    safeHtml(`<a href="#${escapeHtml(anchor(oid))}">${escapeHtml(text)}</a>`);
   const itemsByOid = new Map(define.items.map((item) => [item.oid, item]));
   const codeListsByOid = new Map(
     define.codeLists.map((list) => [list.oid, list])
@@ -68,29 +50,25 @@ export function renderDefineHtml(define: DefineDocument): string {
   const layerName = define.layer === "sdtm" ? "SDTM" : "ADaM";
 
   const originText = (origin: DefineOrigin) =>
-    escapeHtml(
-      [
-        origin.type,
-        origin.source ? `(${origin.source})` : "",
-        origin.description ?? "",
-      ]
-        .filter((part) => part !== "")
-        .join(" ")
-    );
+    [
+      origin.type,
+      origin.source ? `(${origin.source})` : "",
+      origin.description ?? "",
+    ]
+      .filter((part) => part !== "")
+      .join(" ");
   const typeText = (item: DefineItem) =>
-    escapeHtml(
-      item.displayFormat
-        ? `${item.dataType} (SAS ${item.displayFormat})`
-        : item.dataType
-    );
+    item.displayFormat
+      ? `${item.dataType} (SAS ${item.displayFormat})`
+      : item.dataType;
   const lengthText = (item: DefineItem) =>
     item.length === undefined
       ? ""
       : item.significantDigits === undefined
         ? String(item.length)
         : `${item.length} (${item.significantDigits} after the point)`;
-  const termsText = (item: DefineItem) => {
-    const parts: string[] = [];
+  const termsText = (item: DefineItem): HtmlTableCell => {
+    const parts: SafeHtml[] = [];
     if (item.codeListOid) {
       const list = codeListsByOid.get(item.codeListOid);
       parts.push(link(item.codeListOid, list?.name ?? item.codeListOid));
@@ -98,7 +76,9 @@ export function renderDefineHtml(define: DefineDocument): string {
     if (item.valueListOid) {
       parts.push(link(item.valueListOid, "Value-level metadata"));
     }
-    return parts.join("<br>");
+    return parts.length === 0
+      ? ""
+      : safeHtml(parts.map((part) => part.html).join("<br>"));
   };
 
   const sections: string[] = [];
@@ -107,24 +87,24 @@ export function renderDefineHtml(define: DefineDocument): string {
   );
 
   sections.push(
-    `<section aria-labelledby="${escapeHtml(anchor("standards"))}">\n<h3 id="${escapeHtml(anchor("standards"))}">Standards</h3>\n${table(
+    `<section aria-labelledby="${escapeHtml(anchor("standards"))}">\n<h3 id="${escapeHtml(anchor("standards"))}">Standards</h3>\n${renderHtmlTable(
       "Standards",
       ["Standard", "Type", "Publishing set", "Version", "Status", "Comment"],
       define.standards.map((standard) => [
-        escapeHtml(standard.name),
-        escapeHtml(standard.type),
-        escapeHtml(standard.publishingSet ?? ""),
-        escapeHtml(standard.version),
-        escapeHtml(standard.status),
+        standard.name,
+        standard.type,
+        standard.publishingSet ?? "",
+        standard.version,
+        standard.status,
         standard.commentOid
-          ? escapeHtml(commentsByOid.get(standard.commentOid)?.text ?? "")
+          ? (commentsByOid.get(standard.commentOid)?.text ?? "")
           : "",
       ])
     )}\n</section>`
   );
 
   sections.push(
-    `<section aria-labelledby="${escapeHtml(anchor("datasets"))}">\n<h3 id="${escapeHtml(anchor("datasets"))}">Datasets</h3>\n${table(
+    `<section aria-labelledby="${escapeHtml(anchor("datasets"))}">\n<h3 id="${escapeHtml(anchor("datasets"))}">Datasets</h3>\n${renderHtmlTable(
       "Datasets",
       [
         "Dataset",
@@ -138,42 +118,40 @@ export function renderDefineHtml(define: DefineDocument): string {
       ],
       define.itemGroups.map((group) => [
         link(group.oid, group.name),
-        escapeHtml(group.label),
-        escapeHtml(
-          group.subClassName
-            ? `${group.className} / ${group.subClassName}`
-            : group.className
-        ),
-        escapeHtml(group.structure),
-        escapeHtml(group.purpose),
-        escapeHtml(group.keys.join(", ")),
+        group.label,
+        group.subClassName
+          ? `${group.className} / ${group.subClassName}`
+          : group.className,
+        group.structure,
+        group.purpose,
+        group.keys.join(", "),
         String(group.records),
-        escapeHtml(group.leaf.href),
+        group.leaf.href,
       ])
     )}\n</section>`
   );
 
-  const variableRows = (group: DefineItemGroup) =>
+  const variableRows = (group: DefineItemGroup): HtmlTableCell[][] =>
     group.itemRefs.map((ref) => {
       const item = itemsByOid.get(ref.itemOid)!;
       const method = ref.methodOid
         ? methodsByOid.get(ref.methodOid)
         : undefined;
       return [
-        escapeHtml(item.name),
-        escapeHtml(item.label),
+        item.name,
+        item.label,
         ref.keySequence === undefined ? "" : String(ref.keySequence),
         typeText(item),
         lengthText(item),
         termsText(item),
         originText(item.origin),
         method ? link(method.oid, method.name) : "",
-        escapeHtml(ref.role ?? ""),
+        ref.role ?? "",
       ];
     });
   for (const group of define.itemGroups) {
     sections.push(
-      `<section aria-labelledby="${escapeHtml(anchor(group.oid))}">\n<h3 id="${escapeHtml(anchor(group.oid))}">${escapeHtml(`${group.name}: ${group.label}`)}</h3>\n${table(
+      `<section aria-labelledby="${escapeHtml(anchor(group.oid))}">\n<h3 id="${escapeHtml(anchor(group.oid))}">${escapeHtml(`${group.name}: ${group.label}`)}</h3>\n${renderHtmlTable(
         `${group.name} variables`,
         [
           "Variable",
@@ -197,7 +175,7 @@ export function renderDefineHtml(define: DefineDocument): string {
     );
     const lists = define.valueLists.map(
       (list) =>
-        `<section aria-labelledby="${escapeHtml(anchor(list.oid))}">\n<h4 id="${escapeHtml(anchor(list.oid))}">${escapeHtml(`${list.dataset}.${list.variable}`)}</h4>\n${table(
+        `<section aria-labelledby="${escapeHtml(anchor(list.oid))}">\n<h4 id="${escapeHtml(anchor(list.oid))}">${escapeHtml(`${list.dataset}.${list.variable}`)}</h4>\n${renderHtmlTable(
           `${list.dataset}.${list.variable} by parameter`,
           [
             "Where",
@@ -208,7 +186,7 @@ export function renderDefineHtml(define: DefineDocument): string {
             "Origin",
             "Method",
           ],
-          list.itemRefs.map((ref) => {
+          list.itemRefs.map((ref): HtmlTableCell[] => {
             const item = itemsByOid.get(ref.itemOid)!;
             const where = ref.whereClauseOid
               ? whereByOid.get(ref.whereClauseOid)
@@ -217,10 +195,8 @@ export function renderDefineHtml(define: DefineDocument): string {
               ? methodsByOid.get(ref.methodOid)
               : undefined;
             return [
-              escapeHtml(
-                where ? `${where.variable} = ${where.values.join(", ")}` : ""
-              ),
-              escapeHtml(item.label),
+              where ? `${where.variable} = ${where.values.join(", ")}` : "",
+              item.label,
               typeText(item),
               lengthText(item),
               item.codeListOid
@@ -253,13 +229,13 @@ export function renderDefineHtml(define: DefineDocument): string {
     ]
       .filter((part) => part !== "")
       .join(", ");
-    return `<section aria-labelledby="${escapeHtml(anchor(list.oid))}">\n<h4 id="${escapeHtml(anchor(list.oid))}">${escapeHtml(heading)}</h4>\n${table(
+    return `<section aria-labelledby="${escapeHtml(anchor(list.oid))}">\n<h4 id="${escapeHtml(anchor(list.oid))}">${escapeHtml(heading)}</h4>\n${renderHtmlTable(
       `${list.name} terms`,
       ["Value", "Decode", "NCI code", "Extended"],
       list.terms.map((term) => [
-        escapeHtml(term.codedValue),
-        escapeHtml(term.decode ?? ""),
-        escapeHtml(term.nciCode ?? ""),
+        term.codedValue,
+        term.decode ?? "",
+        term.nciCode ?? "",
         term.extended ? "Yes, not in the CT subset" : "",
       ])
     )}\n</section>`;

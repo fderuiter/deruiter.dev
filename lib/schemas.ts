@@ -451,16 +451,20 @@ export const FeedbackSubmissionSchema = z
     }
   });
 
+function createReactionSlugSchema(fieldName: string) {
+  return z
+    .string()
+    .trim()
+    .min(1, `${fieldName} must be a non-empty string`)
+    .max(120, `${fieldName} cannot exceed 120 characters`)
+    .regex(BLOG_SLUG_PATTERN, `${fieldName} must be lowercase kebab-case`);
+}
+
 /**
  * Schema for Reaction POST payload validation
  */
 export const ReactionSubmissionSchema = z.object({
-  caseStudySlug: z
-    .string()
-    .trim()
-    .min(1, "caseStudySlug must be a non-empty string")
-    .max(120, "caseStudySlug cannot exceed 120 characters")
-    .regex(BLOG_SLUG_PATTERN, "caseStudySlug must be lowercase kebab-case"),
+  caseStudySlug: createReactionSlugSchema("caseStudySlug"),
   reactionType: z.enum(ALLOWED_REACTIONS, {
     message:
       "Allowed reactionType values: 'insightful', 'mind_blowing', 'actionable', 'thorough'",
@@ -471,10 +475,7 @@ export const ReactionSubmissionSchema = z.object({
  * Schema for Blog Post Reaction POST payload validation
  */
 export const BlogPostReactionSubmissionSchema = z.object({
-  blogPostSlug: z
-    .string()
-    .trim()
-    .min(1, "blogPostSlug must be a non-empty string"),
+  blogPostSlug: createReactionSlugSchema("blogPostSlug"),
   reactionType: z.enum(ALLOWED_REACTIONS, {
     message:
       "Allowed reactionType values: 'insightful', 'mind_blowing', 'actionable', 'thorough'",

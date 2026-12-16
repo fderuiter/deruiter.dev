@@ -1,14 +1,16 @@
 // @vitest-environment node
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
 import { POST as reactionPOST } from "@/app/api/case-studies/reactions/route";
 import { resetSubmissionAttemptRateLimit } from "@/lib/moderation";
+import { resetDistributedRateLimiters } from "@/lib/rate-limit";
 import { prisma } from "@/lib/db";
 
 const {
   mockRedisConfigured,
-  mockRedisIncr,
-  mockRedisExpire,
+  mockRatelimitLimit,
+  mockSlidingWindow,
+  mockRatelimitCtor,
   mockRedisGet,
   mockRedisSet,
   mockRedisSismember,
@@ -25,8 +27,9 @@ const {
   };
   return {
     mockRedisConfigured: { value: false },
-    mockRedisIncr: vi.fn(),
-    mockRedisExpire: vi.fn(),
+    mockRatelimitLimit: vi.fn(),
+    mockSlidingWindow: vi.fn(() => "sliding-window-config"),
+    mockRatelimitCtor: vi.fn(),
     mockRedisGet: vi.fn(),
     mockRedisSet: vi.fn(),
     mockRedisSismember: vi.fn(),
@@ -35,6 +38,16 @@ const {
     mockPipeline: pipeline,
   };
 });
+
+vi.mock("@upstash/ratelimit", () => ({
+  Ratelimit: class MockRatelimit {
+    static slidingWindow = mockSlidingWindow;
+    limit = mockRatelimitLimit;
+    constructor(config: unknown) {
+      mockRatelimitCtor(config);
+    }
+  },
+}));
 
 vi.mock("@/lib/db", () => ({
   prisma: {
@@ -55,8 +68,6 @@ vi.mock("@/lib/redis", async (importOriginal) => {
     ...actual,
     isRedisConfigured: () => mockRedisConfigured.value,
     redis: {
-      incr: mockRedisIncr,
-      expire: mockRedisExpire,
       get: mockRedisGet,
       set: mockRedisSet,
       sismember: mockRedisSismember,
@@ -84,6 +95,8 @@ function buildRequest(
 describe("Case Study Reactions API hardening (POST /api/case-studies/reactions)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.unstubAllEnvs();
+    resetDistributedRateLimiters();
     resetSubmissionAttemptRateLimit();
     mockRedisConfigured.value = false;
 
@@ -100,16 +113,26 @@ describe("Case Study Reactions API hardening (POST /api/case-studies/reactions)"
 
     mockRedisGet.mockResolvedValue(null);
     mockRedisSet.mockResolvedValue("OK");
-    mockRedisExpire.mockResolvedValue(1);
     mockRedisSismember.mockResolvedValue(0);
     mockRedisSmembers.mockResolvedValue(["insightful"]);
     mockRedisHgetall.mockResolvedValue({ insightful: 1 });
     mockPipeline.exec.mockResolvedValue(["OK", 1, 1, 1, 1]);
   });
 
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    resetDistributedRateLimiters();
+    resetSubmissionAttemptRateLimit();
+  });
+
   it("returns 404 for nonexistent slugs without writing to Redis or PostgreSQL", async () => {
     mockRedisConfigured.value = true;
-    mockRedisIncr.mockResolvedValueOnce(1);
+    mockRatelimitLimit.mockResolvedValueOnce({
+      success: true,
+      limit: 10,
+      remaining: 9,
+      reset: Date.now() + 60_000,
+    });
 
     const res = await reactionPOST(
       buildRequest(
@@ -194,14 +217,19 @@ describe("Case Study Reactions API hardening (POST /api/case-studies/reactions)"
     );
   });
 
-  it("returns 429 after 10 attempts via the Redis sliding counter", async () => {
+  it("returns 429 after 10 attempts via the distributed Redis sliding window", async () => {
     mockRedisConfigured.value = true;
     const headers = {
       "x-forwarded-for": "203.0.113.30",
       "user-agent": "burst-redis-agent",
     };
 
-    mockRedisIncr.mockResolvedValueOnce(1);
+    mockRatelimitLimit.mockResolvedValueOnce({
+      success: true,
+      limit: 10,
+      remaining: 9,
+      reset: Date.now() + 60_000,
+    });
     const first = await reactionPOST(
       buildRequest(
         {
@@ -212,12 +240,19 @@ describe("Case Study Reactions API hardening (POST /api/case-studies/reactions)"
       )
     );
     expect(first.status).toBe(200);
-    expect(mockRedisExpire).toHaveBeenCalledWith(
-      expect.stringContaining("cs:ratelimit:"),
-      60
+    expect(mockSlidingWindow).toHaveBeenCalledWith(10, "60 s");
+    expect(mockRatelimitCtor).toHaveBeenCalledWith(
+      expect.objectContaining({
+        prefix: expect.stringContaining("ratelimit:case-study-reactions"),
+      })
     );
 
-    mockRedisIncr.mockResolvedValueOnce(11);
+    mockRatelimitLimit.mockResolvedValueOnce({
+      success: false,
+      limit: 10,
+      remaining: 0,
+      reset: Date.now() + 45_000,
+    });
     const throttled = await reactionPOST(
       buildRequest(
         {
@@ -228,14 +263,43 @@ describe("Case Study Reactions API hardening (POST /api/case-studies/reactions)"
       )
     );
     expect(throttled.status).toBe(429);
+    expect(throttled.headers.get("X-RateLimit-Limit")).toBe("10");
+    expect(throttled.headers.get("X-RateLimit-Remaining")).toBe("0");
+    expect(throttled.headers.get("Retry-After")).toBeTruthy();
     expect((await throttled.json()).error).toContain(
       "Too many submission attempts"
     );
   });
 
-  it("falls back to in-memory rate limiting when Redis errors so rate limiting never fails open", async () => {
+  it("returns fail-closed 503 with Retry-After when Redis rate limiting errors in production", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
     mockRedisConfigured.value = true;
-    mockRedisIncr.mockRejectedValue(new Error("Redis timeout"));
+    mockRatelimitLimit.mockRejectedValueOnce(new Error("Redis outage"));
+
+    const res = await reactionPOST(
+      buildRequest(
+        {
+          caseStudySlug: "clinical-data-mapper",
+          reactionType: "insightful",
+        },
+        {
+          "x-forwarded-for": "203.0.113.41",
+          "user-agent": "prod-redis-outage-agent",
+        }
+      )
+    );
+
+    expect(res.status).toBe(503);
+    expect(res.headers.get("Retry-After")).toBe("60");
+    expect((await res.json()).error).toContain("Rate limiting service");
+    expect(prisma.caseStudy.findUnique).not.toHaveBeenCalled();
+    expect(mockPipeline.exec).not.toHaveBeenCalled();
+  });
+
+  it("falls back to in-memory rate limiting when Redis errors outside production so rate limiting never fails open", async () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    mockRedisConfigured.value = true;
+    mockRatelimitLimit.mockRejectedValue(new Error("Redis timeout"));
     const headers = {
       "x-forwarded-for": "203.0.113.40",
       "user-agent": "burst-redis-failover-agent",
@@ -264,6 +328,7 @@ describe("Case Study Reactions API hardening (POST /api/case-studies/reactions)"
       )
     );
     expect(throttled.status).toBe(429);
+    expect(throttled.headers.get("Retry-After")).toBe("60");
     expect((await throttled.json()).error).toContain(
       "Too many submission attempts"
     );

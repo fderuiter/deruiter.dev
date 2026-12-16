@@ -1,13 +1,73 @@
 // @vitest-environment node
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
 import {
   POST as blogReactionPOST,
   GET as blogReactionGET,
 } from "@/app/api/blog/reactions/route";
 import { resetSubmissionAttemptRateLimit } from "@/lib/moderation";
+import { resetDistributedRateLimiters } from "@/lib/rate-limit";
 import { prisma } from "@/lib/db";
+
+const {
+  mockRedisConfigured,
+  mockRatelimitLimit,
+  mockSlidingWindow,
+  mockRatelimitCtor,
+  mockRedisGet,
+  mockRedisSet,
+  mockRedisSismember,
+  mockRedisSmembers,
+  mockRedisHgetall,
+  mockPipeline,
+} = vi.hoisted(() => {
+  const pipeline = {
+    sadd: vi.fn(),
+    expire: vi.fn(),
+    hincrby: vi.fn(),
+    rpush: vi.fn(),
+    exec: vi.fn(),
+  };
+  return {
+    mockRedisConfigured: { value: false },
+    mockRatelimitLimit: vi.fn(),
+    mockSlidingWindow: vi.fn(() => "sliding-window-config"),
+    mockRatelimitCtor: vi.fn(),
+    mockRedisGet: vi.fn(),
+    mockRedisSet: vi.fn(),
+    mockRedisSismember: vi.fn(),
+    mockRedisSmembers: vi.fn(),
+    mockRedisHgetall: vi.fn(),
+    mockPipeline: pipeline,
+  };
+});
+
+vi.mock("@upstash/ratelimit", () => ({
+  Ratelimit: class MockRatelimit {
+    static slidingWindow = mockSlidingWindow;
+    limit = mockRatelimitLimit;
+    constructor(config: unknown) {
+      mockRatelimitCtor(config);
+    }
+  },
+}));
+
+vi.mock("@/lib/redis", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/redis")>();
+  return {
+    ...actual,
+    isRedisConfigured: () => mockRedisConfigured.value,
+    redis: {
+      get: mockRedisGet,
+      set: mockRedisSet,
+      sismember: mockRedisSismember,
+      smembers: mockRedisSmembers,
+      hgetall: mockRedisHgetall,
+      pipeline: vi.fn(() => mockPipeline),
+    },
+  };
+});
 
 const mockPublishedPost = {
   id: "blog-1",
@@ -44,13 +104,28 @@ vi.mock("@/lib/db", () => ({
 describe("Blog Post Reactions API (/api/blog/reactions)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.unstubAllEnvs();
+    resetDistributedRateLimiters();
     resetSubmissionAttemptRateLimit();
+    mockRedisConfigured.value = false;
 
     vi.mocked(prisma.blogPost.findUnique).mockResolvedValue(
       mockPublishedPost as any
     );
     vi.mocked(prisma.blogPostReaction.groupBy).mockResolvedValue([] as never);
     vi.mocked(prisma.blogPostReaction.findMany).mockResolvedValue([] as never);
+    mockRedisGet.mockResolvedValue(null);
+    mockRedisSet.mockResolvedValue("OK");
+    mockRedisSismember.mockResolvedValue(0);
+    mockRedisSmembers.mockResolvedValue(["insightful"]);
+    mockRedisHgetall.mockResolvedValue({ insightful: 1 });
+    mockPipeline.exec.mockResolvedValue(["OK", 1, 1, 1, 1]);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    resetDistributedRateLimiters();
+    resetSubmissionAttemptRateLimit();
   });
 
   it("should reject GET requests missing slug parameter with 400", async () => {
@@ -92,6 +167,112 @@ describe("Blog Post Reactions API (/api/blog/reactions)", () => {
 
     const json = await res.json();
     expect(json.error).toBe("Validation failed");
+  });
+
+  it("should reject oversized (>120 chars) and malformed blog slugs with 400 without touching storage", async () => {
+    const oversizedReq = new NextRequest(
+      "http://localhost/api/blog/reactions",
+      {
+        method: "POST",
+        headers: { "x-forwarded-for": "10.0.0.11" },
+        body: JSON.stringify({
+          blogPostSlug: `oversized-blog-slug-${"a".repeat(120)}`,
+          reactionType: "insightful",
+        }),
+      }
+    );
+    const oversizedRes = await blogReactionPOST(oversizedReq);
+    expect(oversizedRes.status).toBe(400);
+    expect((await oversizedRes.json()).error).toBe("Validation failed");
+
+    const malformedReq = new NextRequest(
+      "http://localhost/api/blog/reactions",
+      {
+        method: "POST",
+        headers: { "x-forwarded-for": "10.0.0.12" },
+        body: JSON.stringify({
+          blogPostSlug: "Not_Valid/Blog-Slug!",
+          reactionType: "insightful",
+        }),
+      }
+    );
+    const malformedRes = await blogReactionPOST(malformedReq);
+    expect(malformedRes.status).toBe(400);
+    expect((await malformedRes.json()).error).toBe("Validation failed");
+
+    expect(prisma.blogPost.findUnique).not.toHaveBeenCalled();
+    expect(prisma.blogPostReaction.create).not.toHaveBeenCalled();
+  });
+
+  it("returns fail-closed 503 with Retry-After when Redis rate limiting errors in production", async () => {
+    mockRedisConfigured.value = true;
+    vi.stubEnv("VERCEL_ENV", "production");
+    mockRatelimitLimit.mockRejectedValueOnce(new Error("Upstash outage"));
+
+    const req = new NextRequest("http://localhost/api/blog/reactions", {
+      method: "POST",
+      headers: {
+        "x-forwarded-for": "10.0.0.70",
+        "user-agent": "prod-redis-error-agent",
+      },
+      body: JSON.stringify({
+        blogPostSlug: "cdisc-crf-compiler-architecture",
+        reactionType: "insightful",
+      }),
+    });
+
+    const res = await blogReactionPOST(req);
+    expect(res.status).toBe(503);
+    expect(res.headers.get("Retry-After")).toBe("60");
+    expect((await res.json()).error).toContain("Rate limiting service");
+    expect(mockRatelimitCtor).toHaveBeenCalledWith(
+      expect.objectContaining({
+        prefix: "ratelimit:blog-reactions",
+      })
+    );
+    expect(prisma.blogPost.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("falls back to in-memory 429 rate limiting when Redis errors outside production", async () => {
+    mockRedisConfigured.value = true;
+    vi.stubEnv("VERCEL_ENV", "preview");
+    mockRatelimitLimit.mockRejectedValue(new Error("Upstash timeout"));
+
+    const headers = {
+      "x-forwarded-for": "10.0.0.71",
+      "user-agent": "preview-redis-fallback-agent",
+    };
+
+    for (let i = 0; i < 10; i++) {
+      const req = new NextRequest("http://localhost/api/blog/reactions", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          blogPostSlug: "cdisc-crf-compiler-architecture",
+          reactionType: "insightful",
+        }),
+      });
+      const res = await blogReactionPOST(req);
+      expect(res.status).toBe(200);
+    }
+
+    const throttledReq = new NextRequest(
+      "http://localhost/api/blog/reactions",
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          blogPostSlug: "cdisc-crf-compiler-architecture",
+          reactionType: "actionable",
+        }),
+      }
+    );
+    const throttledRes = await blogReactionPOST(throttledReq);
+    expect(throttledRes.status).toBe(429);
+    expect(throttledRes.headers.get("Retry-After")).toBe("60");
+    expect((await throttledRes.json()).error).toContain(
+      "Too many submission attempts"
+    );
   });
 
   it("should return 404 for non-existent or unpublished blog post", async () => {

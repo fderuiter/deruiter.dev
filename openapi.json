@@ -746,7 +746,7 @@
             }
           },
           "503": {
-            "description": "Reaction storage temporarily unavailable",
+            "description": "Rate limiting service or reaction storage temporarily unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -1084,7 +1084,7 @@
             }
           },
           "503": {
-            "description": "Reaction storage temporarily unavailable",
+            "description": "Rate limiting service or reaction storage temporarily unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -2670,7 +2670,9 @@
         "properties": {
           "blogPostSlug": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
           },
           "reactionType": {
             "type": "string",

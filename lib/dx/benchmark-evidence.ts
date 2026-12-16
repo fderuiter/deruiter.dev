@@ -298,7 +298,8 @@ export function validateBenchmarkEvidence(
   if (!Number.isFinite(capturedAt)) {
     errors.push("Evidence timestamp is invalid.");
   } else if (now - capturedAt > maxAgeMs) {
-    errors.push("Evidence is older than 15 minutes.");
+    const maxAgeMinutes = Math.round(maxAgeMs / 60_000);
+    errors.push(`Evidence is older than ${maxAgeMinutes} minutes.`);
   } else if (capturedAt > now + 60_000) {
     errors.push("Evidence timestamp is in the future.");
   }

@@ -4429,6 +4429,16 @@ export function checkDirectoryTopology(root: string): DiagnosticCheckResult {
 }
 
 /**
+ * Same-run CI freshness window for downloaded `bench-evidence` artifacts.
+ * In GitHub Actions, `bench-gate` (~3 min) and `heavy-gate` (timeout 30 min)
+ * run in parallel after `build`, and `heavy-gate-report` runs `npm run verify`
+ * only after all `heavy-gate` shards finish. Under normal runner queuing and
+ * Playwright execution, elapsed time routinely exceeds the 15-minute local
+ * window even though revision, clean-tree state, and build provenance match.
+ */
+const CI_BENCHMARK_EVIDENCE_MAX_AGE_MS = 60 * 60 * 1000;
+
+/**
  * Real-Browser Sub-Route Web Vitals & SLA Performance Gate (AGENTS.md Invariant #14)
  */
 export function checkSubRoutePerformance(root: string): DiagnosticCheckResult {
@@ -4453,7 +4463,15 @@ export function checkSubRoutePerformance(root: string): DiagnosticCheckResult {
     // Same definition of "dirty" as the benchmark script that wrote the
     // evidence: rewritten build artifacts are not source changes (#1377).
     const { revision, dirty } = inspectSourceState(root);
-    const validation = validateBenchmarkEvidence(evidence, { revision, dirty });
+    const maxAgeMs =
+      getEnv().GITHUB_ACTIONS === "true"
+        ? CI_BENCHMARK_EVIDENCE_MAX_AGE_MS
+        : undefined;
+    const validation = validateBenchmarkEvidence(evidence, {
+      revision,
+      dirty,
+      ...(maxAgeMs !== undefined ? { maxAgeMs } : {}),
+    });
     if (!validation.valid) {
       return {
         id: "quality-subroute-performance",

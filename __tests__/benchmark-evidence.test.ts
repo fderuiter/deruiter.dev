@@ -172,6 +172,25 @@ describe("benchmark evidence contract", () => {
     expect(result.errors).toContain("Evidence is older than 15 minutes.");
   });
 
+  it("honors a custom maxAgeMs freshness window and reports that window in errors", () => {
+    const accepted = validateBenchmarkEvidence(productionEvidence(), {
+      revision: "abc123",
+      dirty: false,
+      now: new Date("2026-09-09T12:20:00.000Z"),
+      maxAgeMs: 60 * 60 * 1000,
+    });
+    expect(accepted).toEqual({ valid: true, errors: [] });
+
+    const rejected = validateBenchmarkEvidence(productionEvidence(), {
+      revision: "abc123",
+      dirty: false,
+      now: new Date("2026-09-09T13:01:00.000Z"),
+      maxAgeMs: 60 * 60 * 1000,
+    });
+    expect(rejected.valid).toBe(false);
+    expect(rejected.errors).toContain("Evidence is older than 60 minutes.");
+  });
+
   it("atomically writes and reads the versioned evidence artifact", () => {
     const outputDirectory = fs.mkdtempSync(
       path.join(os.tmpdir(), "benchmark-evidence-")

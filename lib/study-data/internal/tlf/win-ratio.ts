@@ -300,31 +300,27 @@ interface StratumWork {
 }
 
 /**
- * The parts of the U-statistic decomposition for one stratum's win (K) and
- * loss (L) indicators, centred on their pooled mean θ. For the rows (each
- * treatment subject's sums over controls) and the columns (each control
- * subject's sums over treatment subjects) it returns
- * `Σ_i Σ_{j≠j'} (K_ij - θ)(X_ij' - θ)` for X = K and X = L, and the same
- * for L with L, from the row or column sums alone, using that K and L are
- * 0 or 1 and never both 1.
+ * The U-statistic off-diagonal sum for one stratum's signed pair outcomes
+ * `D_ij = K_ij - L_ij ∈ {-1, 0, +1}`:
+ *
+ * `Σ_i Σ_{j≠j'} D_ij D_ij' = Σ_i [(k_i - l_i)² - (k_i + l_i)]`.
+ *
+ * Algebraically equal to `kk + ll - 2*kl` of the `θ`-centered win/loss
+ * decomposition because `(K_ij - θ) - (L_ij - θ) = K_ij - L_ij`, so the
+ * pooled mean `θ` cancels identically. Computing the integer form directly
+ * avoids floating-point cancellation when the true stratum variance is zero
+ * (where a ~1e-16 residual would otherwise yield a spurious ~1e-8 SE and
+ * subject-order drift).
  */
-function crossProducts(
-  sums: readonly { readonly k: number; readonly l: number }[],
-  others: number,
-  theta: number
-): { readonly kk: number; readonly ll: number; readonly kl: number } {
-  let kk = 0;
-  let ll = 0;
-  let kl = 0;
-  const thetaSquared = others * theta * theta;
+function signedCrossProducts(
+  sums: readonly { readonly k: number; readonly l: number }[]
+): number {
+  let total = 0;
   for (const { k, l } of sums) {
-    const dk = k - others * theta;
-    const dl = l - others * theta;
-    kk += dk * dk - (k * (1 - 2 * theta) + thetaSquared);
-    ll += dl * dl - (l * (1 - 2 * theta) + thetaSquared);
-    kl += dk * dl - (-theta * k - theta * l + thetaSquared);
+    const diff = k - l;
+    total += diff * diff - (k + l);
   }
-  return { kk, ll, kl };
+  return total;
 }
 
 /**
@@ -501,19 +497,11 @@ export function winStatistics(
 
     let variance: number | null = null;
     if (nt > 1 && nc > 1) {
-      const theta = (wins + losses) / (2 * pairs);
-      const byRow = crossProducts(rows, nc, theta);
-      const byColumn = crossProducts(columns, nt, theta);
-      const sigmaWin =
-        (pairs * byRow.kk) / (nc - 1) / nt +
-        (pairs * byColumn.kk) / (nt - 1) / nc;
-      const sigmaLoss =
-        (pairs * byColumn.ll) / (nt - 1) / nc +
-        (pairs * byRow.ll) / (nc - 1) / nt;
-      const sigmaCross =
-        (pairs * byRow.kl) / (nc - 1) / nt +
-        (pairs * byColumn.kl) / (nt - 1) / nc;
-      variance = sigmaWin + sigmaLoss - 2 * sigmaCross;
+      const byRow = signedCrossProducts(rows);
+      const byColumn = signedCrossProducts(columns);
+      variance =
+        (nc * (nt - 1) * byRow + nt * (nc - 1) * byColumn) /
+        ((nc - 1) * (nt - 1));
     }
     const unrestrictedLogVariance =
       winRatioVariance === "unrestricted"

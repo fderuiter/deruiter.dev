@@ -140,8 +140,12 @@ vi.mock("@/lib/redis", async (importOriginal) => {
       expire: mockRedisExpire,
       pipeline: vi.fn(() => ({
         sadd: mockRedisSadd,
+        srem: mockRedisSrem,
+        set: mockRedisSet,
         expire: mockRedisExpire,
+        hgetall: mockRedisHgetall,
         hincrby: mockRedisHincrby,
+        hdel: mockRedisHdel,
         rpush: mockRedisRpush,
         lmove: mockRedisLmove,
         lrem: mockRedisLrem,

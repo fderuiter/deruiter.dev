@@ -141,39 +141,61 @@ export class FlushCaseStudyReactionsHandler implements FlushCaseStudyReactionsSp
 
       await ack.exec();
 
-      for (const slug of Object.keys(flushedCountsBySlug)) {
-        const bufferKey = getScopedRedisKey(`cs:reactions_buffer:${slug}`);
-        let remainingBuffer: Record<string, string | number> | null = null;
+      const flushedSlugs = Object.keys(flushedCountsBySlug);
+      if (flushedSlugs.length > 0) {
+        let remainingBuffers: Array<Record<string, string | number> | null> =
+          [];
         try {
-          remainingBuffer =
-            await redis.hgetall<Record<string, string | number>>(bufferKey);
+          const inspect = redis.pipeline();
+          for (const slug of flushedSlugs) {
+            inspect.hgetall(getScopedRedisKey(`cs:reactions_buffer:${slug}`));
+          }
+          const inspectResults = await inspect.exec();
+          if (Array.isArray(inspectResults)) {
+            remainingBuffers = inspectResults as Array<Record<
+              string,
+              string | number
+            > | null>;
+          }
         } catch {
           // Tolerated
         }
 
-        let allZeroOrEmpty = true;
-        if (remainingBuffer && typeof remainingBuffer === "object") {
-          for (const [key, val] of Object.entries(remainingBuffer)) {
-            if (Number(val) <= 0) {
-              try {
-                await redis.hdel(bufferKey, key);
-              } catch {
-                // Tolerated
+        const hdelOps: Array<{ bufferKey: string; field: string }> = [];
+        const emptySlugs: Array<{ slug: string; bufferKey: string }> = [];
+
+        for (let i = 0; i < flushedSlugs.length; i++) {
+          const slug = flushedSlugs[i];
+          const bufferKey = getScopedRedisKey(`cs:reactions_buffer:${slug}`);
+          const remainingBuffer = remainingBuffers[i] ?? null;
+
+          let allZeroOrEmpty = true;
+          if (remainingBuffer && typeof remainingBuffer === "object") {
+            for (const [key, val] of Object.entries(remainingBuffer)) {
+              if (Number(val) <= 0) {
+                hdelOps.push({ bufferKey, field: key });
+              } else {
+                allZeroOrEmpty = false;
               }
-            } else {
-              allZeroOrEmpty = false;
             }
+          }
+
+          if (allZeroOrEmpty) {
+            emptySlugs.push({ slug, bufferKey });
           }
         }
 
-        if (allZeroOrEmpty) {
+        if (hdelOps.length > 0 || emptySlugs.length > 0) {
           try {
-            await redis.del(bufferKey);
-          } catch {
-            // Tolerated
-          }
-          try {
-            await redis.srem(dirtyKey, slug);
+            const cleanup = redis.pipeline();
+            for (const op of hdelOps) {
+              cleanup.hdel(op.bufferKey, op.field);
+            }
+            for (const { slug, bufferKey } of emptySlugs) {
+              cleanup.del(bufferKey);
+              cleanup.srem(dirtyKey, slug);
+            }
+            await cleanup.exec();
           } catch {
             // Tolerated
           }

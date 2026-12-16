@@ -394,6 +394,49 @@ describe("Working With Duck - Deterministic Game Engine", () => {
     expect(state.parkState.friends[0].greeted).toBe(true);
   });
 
+  it("should ignore midair re-jumps in Dog Park until Duck lands", () => {
+    let state = createInitialDuckGameState(1, "campaign");
+    state.status = "running";
+    state = enterDogPark(state);
+    state = {
+      ...state,
+      soundCueQueue: [],
+    };
+
+    state = jumpParkHurdle(state);
+    expect(state.parkState.duckIsJumping).toBe(true);
+    expect(state.parkState.jumpHeight).toBe(28);
+    expect(state.soundCueQueue).toEqual(["spin-whoosh"]);
+
+    // Step once so jumpHeight decays while Duck is still airborne
+    state = stepDuckGame({ ...state, soundCueQueue: [] });
+    const midairHeight = state.parkState.jumpHeight;
+    expect(state.parkState.duckIsJumping).toBe(true);
+    expect(midairHeight).toBeLessThan(28);
+    expect(midairHeight).toBeGreaterThan(0);
+
+    // Midair re-jump must be a pure no-op
+    const midairRetry = jumpParkHurdle(state);
+    expect(midairRetry).toBe(state);
+    expect(midairRetry.parkState.jumpHeight).toBe(midairHeight);
+    expect(midairRetry.soundCueQueue).not.toContain("spin-whoosh");
+
+    // Step until jumpHeight decays to 0 and Duck lands
+    for (let i = 0; i < 30 && state.parkState.duckIsJumping; i++) {
+      state = stepDuckGame(state);
+    }
+    expect(state.parkState.duckIsJumping).toBe(false);
+    expect(state.parkState.jumpHeight).toBe(0);
+
+    // Grounded jump works again after landing
+    const landed = { ...state, soundCueQueue: [] };
+    const jumpedAgain = jumpParkHurdle(landed);
+    expect(jumpedAgain).not.toBe(landed);
+    expect(jumpedAgain.parkState.duckIsJumping).toBe(true);
+    expect(jumpedAgain.parkState.jumpHeight).toBe(28);
+    expect(jumpedAgain.soundCueQueue).toContain("spin-whoosh");
+  });
+
   it("should transition to Dog Park, throw ball, steer duck, collect bones, and return with Tired Puppy buff", () => {
     let state = createInitialDuckGameState(1, "campaign");
     state.status = "running";
@@ -707,7 +750,9 @@ describe("Working With Duck - Deterministic Game Engine", () => {
     expect(state.parkState.bones[0].collected).toBe(true);
     expect(state.parkState.friends[0].greeted).toBe(true);
 
-    // Jump hurdle
+    // Jump hurdle (after landing from the earlier manual jump state)
+    state.parkState.duckIsJumping = false;
+    state.parkState.jumpHeight = 0;
     state = jumpParkHurdle(state);
     expect(state.parkState.duckIsJumping).toBe(true);
     expect(state.soundCueQueue).toContain("spin-whoosh");

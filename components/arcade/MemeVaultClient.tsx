@@ -31,6 +31,12 @@ import {
   IconMessage2,
   IconSchool,
 } from "@tabler/icons-react";
+import { useActionInput } from "@/lib/arcade";
+import {
+  MEME_VAULT_ACTIONS,
+  MEME_VAULT_CONTROLS,
+  memeVaultPadIndexForAction,
+} from "@/components/arcade/meme-vault/actions";
 import { Oscilloscope } from "@/components/arcade/meme-vault/Oscilloscope";
 import { SamplerPads } from "@/components/arcade/meme-vault/SamplerPads";
 import { TrophyShelf } from "@/components/arcade/meme-vault/TrophyShelf";
@@ -143,9 +149,11 @@ export const MemeVaultClient: React.FC = () => {
     echo,
     handlePadPress,
     missedPad,
+    pressPad,
     silentPress,
     stampId,
     startEcho,
+    stopAll,
     totalAchievements,
     triggerChaosMode,
     unlockedCount,
@@ -187,6 +195,29 @@ export const MemeVaultClient: React.FC = () => {
     // tutorial scrolls to its own card instead.
     if (!tutorialRun.value.active) requestAnimationFrame(revealPlayArea);
   };
+
+  useActionInput(
+    MEME_VAULT_ACTIONS,
+    (input) => {
+      if (input.phase !== "down") return;
+      // A modal (command palette, field manual, chaos overlay) owns the keyboard.
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      const padIndex = memeVaultPadIndexForAction(input.action);
+      if (padIndex !== null) {
+        pressPad(padIndex);
+        return;
+      }
+      if (input.action === "echo.start") {
+        if (echo.round && echo.round.phase !== "over") return;
+        onStartEcho();
+        return;
+      }
+      if (input.action === "stop.all") {
+        stopAll();
+      }
+    },
+    { enabled: !manualOpen }
+  );
 
   // React to meme card
   const handleReaction = (id: string) => {
@@ -390,18 +421,41 @@ export const MemeVaultClient: React.FC = () => {
                 soundLabel={activeSoundLabel}
                 silentReason={silentReason}
               />
-              <dl className="mt-3 hidden grid-cols-2 gap-px overflow-hidden rounded-lg border border-white/[0.08] bg-white/[0.08] font-mono text-[11px] pointer-coarse:text-xs max-md:text-xs tabular-nums xl:grid">
+              <dl
+                className="mt-3 hidden grid-cols-2 gap-px overflow-hidden rounded-lg border border-white/[0.08] bg-white/[0.08] font-mono text-[11px] pointer-coarse:text-xs max-md:text-xs tabular-nums xl:grid"
+                data-testid="meme-sampler-meta"
+              >
                 <div className="bg-[#0d0e11] p-2.5">
                   <dt className="uppercase tracking-wider text-zinc-400">
                     Pads
                   </dt>
-                  <dd className="mt-0.5 text-zinc-200">8 · keys 1–8</dd>
+                  <dd className="mt-0.5 text-zinc-200">
+                    {SOUNDBOARD_BUTTONS.length}
+                  </dd>
                 </div>
                 <div className="bg-[#0d0e11] p-2.5">
                   <dt className="uppercase tracking-wider text-zinc-400">
                     Output
                   </dt>
                   <dd className="mt-0.5 text-zinc-200">1 ch mono</dd>
+                </div>
+                <div className="col-span-2 bg-[#0d0e11] p-2.5">
+                  <dt className="uppercase tracking-wider text-zinc-400">
+                    Controls
+                  </dt>
+                  <dd className="mt-1.5 space-y-1 text-zinc-200">
+                    {MEME_VAULT_CONTROLS.map((control) => (
+                      <div
+                        key={`${control.key}-${control.action}`}
+                        className="flex items-center justify-between gap-2"
+                      >
+                        <span className="text-zinc-300">{control.action}</span>
+                        <kbd className="rounded border border-white/[0.12] bg-[#13151a] px-1.5 py-0.5 font-mono text-[10px] pointer-coarse:text-xs max-md:text-xs font-semibold text-zinc-200">
+                          {control.key}
+                        </kbd>
+                      </div>
+                    ))}
+                  </dd>
                 </div>
                 <div className="col-span-2 bg-[#0d0e11] p-2.5">
                   <dt className="uppercase tracking-wider text-zinc-400">

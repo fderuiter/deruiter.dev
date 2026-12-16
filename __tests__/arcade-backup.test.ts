@@ -3,30 +3,32 @@
 // #2549: Pure local backup, merge-safe restore, and confirmed reset engine.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  ARCADE_BACKUP_FORMAT,
-  ARCADE_BACKUP_VERSION,
   ARCADE_COACH_MARKS_KEY,
   ARCADE_DEVICE_SETTINGS_KEY,
   ARCADE_PROGRESS_CHANGED_EVENT,
   ARCADE_TUTORIALS_KEY,
-  PROTOCOL_DRIFT_AUTOSAVE_SLOT_ID,
-  applyArcadeBackupRestore,
   arcadeCoreSlice,
   arcadeDailySlice,
-  computeArcadeBackupChecksum,
-  exportArcadeBackup,
-  parseArcadeBackup,
-  previewArcadeBackupRestore,
   read,
-  resetAllArcadeProgress,
-  resetArcadeGameProgress,
-  serializeArcadeBackup,
   setCoachMarksSeen,
   setDeviceSettings,
   setTutorialOutcome,
   write,
-  type ProtocolDriftBackupAdapter,
 } from "@/lib/arcade";
+import {
+  ARCADE_BACKUP_FORMAT,
+  ARCADE_BACKUP_VERSION,
+  PROTOCOL_DRIFT_AUTOSAVE_SLOT_ID,
+  applyArcadeBackupRestore,
+  computeArcadeBackupChecksum,
+  exportArcadeBackup,
+  parseArcadeBackup,
+  previewArcadeBackupRestore,
+  resetAllArcadeProgress,
+  resetArcadeGameProgress,
+  serializeArcadeBackup,
+  type ProtocolDriftBackupAdapter,
+} from "@/lib/arcade/backup";
 import { GHOST_STORE_KEY } from "@/lib/garmin";
 import {
   createProtocolDriftEngine,

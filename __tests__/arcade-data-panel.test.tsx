@@ -12,13 +12,8 @@ import {
 import axe from "axe-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ArcadeDataPanel } from "@/components/arcade/ArcadeDataPanel";
-import {
-  arcadeCoreSlice,
-  exportArcadeBackup,
-  read,
-  serializeArcadeBackup,
-  write,
-} from "@/lib/arcade";
+import { arcadeCoreSlice, read, write } from "@/lib/arcade";
+import { exportArcadeBackup, serializeArcadeBackup } from "@/lib/arcade/backup";
 import { safeStorage } from "@/lib/safe-storage";
 
 vi.mock("@/hooks/useToast", () => ({

@@ -15,21 +15,23 @@ import {
   ARCADE_PROGRESS_CATALOG,
   ARCADE_REGISTRY,
   ARCADE_TROPHIES,
-  applyArcadeBackupRestore,
   arcadeCoreSlice,
   arcadeDailySlice,
+  useProgress,
+} from "@/lib/arcade";
+import {
+  applyArcadeBackupRestore,
   exportArcadeBackup,
   parseArcadeBackup,
   previewArcadeBackupRestore,
   resetAllArcadeProgress,
   resetArcadeGameProgress,
   serializeArcadeBackup,
-  useProgress,
   type ArcadeBackupFile,
   type ArcadeRestorePreview,
   type ProtocolDriftBackupAdapter,
   type SaveConflictResolution,
-} from "@/lib/arcade";
+} from "@/lib/arcade/backup";
 import {
   clearAutosave,
   readAutosave,

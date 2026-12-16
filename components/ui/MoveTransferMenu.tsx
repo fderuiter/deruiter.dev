@@ -221,7 +221,7 @@ export const MoveTransferMenu: React.FC<MoveTransferMenuProps> = ({
           setIsOpen((prev) => !prev);
         }}
         onKeyDown={handleTriggerKeyDown}
-        className={`inline-flex items-center justify-center gap-1 rounded transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed pointer-coarse:min-h-11 pointer-coarse:min-w-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan ${triggerClassName}`}
+        className={`inline-flex items-center justify-center gap-1 min-h-6 min-w-6 rounded transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed pointer-coarse:min-h-11 pointer-coarse:min-w-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan ${triggerClassName}`}
       >
         {triggerIcon}
         {triggerText ? <span>{triggerText}</span> : null}

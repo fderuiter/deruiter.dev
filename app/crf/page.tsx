@@ -46,7 +46,7 @@ export default function CRFStudioPage() {
       {/* The studio has three panes, so it takes the full width up to a
           comfortable maximum instead of the 1280px reading column (#1205). */}
       <div className="max-w-[1920px] mx-auto w-full">
-        <div className="rounded-3xl border border-zinc-800 bg-zinc-950 overflow-hidden shadow-2xl">
+        <div className="rounded-3xl border border-zinc-800 bg-zinc-950 overflow-clip shadow-2xl">
           <CRFStudioContainer />
         </div>
       </div>

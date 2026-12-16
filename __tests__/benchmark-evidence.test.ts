@@ -4,6 +4,7 @@ import os from "os";
 import path from "path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  BENCHMARK_EVIDENCE_CI_MAX_AGE_MS,
   BENCHMARK_EVIDENCE_VERSION,
   createBenchmarkTarget,
   readBenchmarkEvidence,
@@ -170,6 +171,29 @@ describe("benchmark evidence contract", () => {
 
     expect(result.valid).toBe(false);
     expect(result.errors).toContain("Evidence is older than 15 minutes.");
+  });
+
+  it("supports a bounded CI freshness window while rejecting reports beyond it", () => {
+    const withinCiWindow = validateBenchmarkEvidence(productionEvidence(), {
+      revision: "abc123",
+      dirty: false,
+      now: new Date("2026-09-09T13:05:00.000Z"),
+      maxAgeMs: BENCHMARK_EVIDENCE_CI_MAX_AGE_MS,
+    });
+
+    expect(withinCiWindow).toEqual({ valid: true, errors: [] });
+
+    const beyondCiWindow = validateBenchmarkEvidence(productionEvidence(), {
+      revision: "abc123",
+      dirty: false,
+      now: new Date("2026-09-09T18:01:00.000Z"),
+      maxAgeMs: BENCHMARK_EVIDENCE_CI_MAX_AGE_MS,
+    });
+
+    expect(beyondCiWindow.valid).toBe(false);
+    expect(beyondCiWindow.errors).toContain(
+      "Evidence is older than 360 minutes."
+    );
   });
 
   it("atomically writes and reads the versioned evidence artifact", () => {

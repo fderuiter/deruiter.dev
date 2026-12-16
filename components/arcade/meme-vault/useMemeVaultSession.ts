@@ -24,7 +24,7 @@ import { useAppEvent } from "@/hooks/useAppEvent";
 import { emitAppEvent } from "@/lib/event-bus";
 import { useEchoGame } from "@/components/arcade/meme-vault/useEchoGame";
 import type { EchoRound } from "@/lib/meme-echo";
-import { padKeyLabel } from "@/components/arcade/meme-vault/vault-geometry";
+import { memeVaultPadKeyLabel } from "@/components/arcade/meme-vault/actions";
 import type { CabinetTutorialValue } from "@/components/arcade/tutorial";
 import { MEME_VAULT_TUTORIAL_SIGNALS } from "@/lib/meme-vault";
 
@@ -235,7 +235,7 @@ export function useMemeVaultSession(options: MemeVaultSessionOptions) {
   const missedPad =
     missedIndex >= 0
       ? {
-          key: padKeyLabel(missedIndex),
+          key: memeVaultPadKeyLabel(missedIndex),
           label: SOUNDBOARD_BUTTONS[missedIndex].label,
         }
       : null;

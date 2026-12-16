@@ -233,7 +233,11 @@ vi.mock("@/lib/db", () => {
             data,
             skipDuplicates,
           }: {
-            data: Array<{ dispatchId: string; subscriberId: string }>;
+            data: Array<{
+              dispatchId: string;
+              subscriberId: string;
+              queueId?: string | null;
+            }>;
             skipDuplicates?: boolean;
           }) => {
             let count = 0;
@@ -365,6 +369,20 @@ vi.mock("@/lib/db", () => {
             const row = { ...data, id: id("q") };
             db.queue.push(row);
             return row;
+          }
+        ),
+        createManyAndReturn: vi.fn(
+          async ({
+            data,
+          }: {
+            data: Array<
+              Omit<QueueRow, "id"> & { headers?: Record<string, string> }
+            >;
+            select?: { id: true };
+          }) => {
+            const rows = data.map((item) => ({ ...item, id: id("q") }));
+            db.queue.push(...rows);
+            return rows.map((row) => ({ id: row.id }));
           }
         ),
         updateMany: vi.fn(
@@ -756,9 +774,10 @@ describe("Newsletter Vertical Slices (#841)", () => {
       publishPost("p1");
       confirmed("reader@example.com", new Date(0));
       await new QueuePostAnnouncementHandler().execute({ blogPostId: "p1" });
-      vi.spyOn(EnqueueEmailHandler.prototype, "execute").mockResolvedValueOnce(
-        createFailure("ENQUEUE_FAILED", "db down")
-      );
+      vi.spyOn(
+        EnqueueEmailHandler.prototype,
+        "enqueuePendingBatch"
+      ).mockResolvedValueOnce(createFailure("ENQUEUE_FAILED", "db down"));
 
       const result =
         await new DispatchNewsletterAnnouncementsHandler().execute();
@@ -894,13 +913,13 @@ describe("Newsletter Vertical Slices (#841)", () => {
     });
 
     describe("fault injection at transaction write boundaries (#3801)", () => {
-      it("Boundary 1 (before claim): rollback when delivery claim creation fails", async () => {
+      it("Boundary 1 (delivery batch insert fails): rolls back queue rows and retries cleanly", async () => {
         publishPost("p1");
         confirmed("reader@example.com", new Date(0));
         await new QueuePostAnnouncementHandler().execute({ blogPostId: "p1" });
 
         const { prisma } = await import("@/lib/db");
-        vi.spyOn(prisma.newsletterDelivery, "create").mockRejectedValueOnce(
+        vi.spyOn(prisma.newsletterDelivery, "createMany").mockRejectedValueOnce(
           new Error("Claim insert failed: connection reset")
         );
 
@@ -924,15 +943,16 @@ describe("Newsletter Vertical Slices (#841)", () => {
         expect(db.deliveries[0].queueId).toBe(db.queue[0].id);
       });
 
-      it("Boundary 2 (after claim, during enqueue): rollback when enqueue fails", async () => {
+      it("Boundary 2 (batch enqueue fails): returns ENQUEUE_FAILED with no orphaned rows", async () => {
         publishPost("p1");
         confirmed("reader@example.com", new Date(0));
         await new QueuePostAnnouncementHandler().execute({ blogPostId: "p1" });
 
         const { prisma } = await import("@/lib/db");
-        vi.spyOn(prisma.outboundEmailQueue, "create").mockRejectedValueOnce(
-          new Error("Queue disk full")
-        );
+        vi.spyOn(
+          prisma.outboundEmailQueue,
+          "createManyAndReturn"
+        ).mockRejectedValueOnce(new Error("Queue disk full"));
 
         const result =
           await new DispatchNewsletterAnnouncementsHandler().execute();
@@ -954,14 +974,15 @@ describe("Newsletter Vertical Slices (#841)", () => {
         expect(db.deliveries[0].queueId).toBe(db.queue[0].id);
       });
 
-      it("Boundary 3 (after outbound insert, before link): rollback when link update fails", async () => {
+      it("Boundary 3 (multi-recipient delivery batch rollback): rolls back all queued emails when delivery batch fails", async () => {
         publishPost("p1");
-        confirmed("reader@example.com", new Date(0));
+        confirmed("reader1@example.com", new Date(0));
+        confirmed("reader2@example.com", new Date(1));
         await new QueuePostAnnouncementHandler().execute({ blogPostId: "p1" });
 
         const { prisma } = await import("@/lib/db");
-        vi.spyOn(prisma.newsletterDelivery, "update").mockRejectedValueOnce(
-          new Error("Lock timeout on delivery link update")
+        vi.spyOn(prisma.newsletterDelivery, "createMany").mockRejectedValueOnce(
+          new Error("Lock timeout on delivery batch insert")
         );
 
         const result =
@@ -971,7 +992,7 @@ describe("Newsletter Vertical Slices (#841)", () => {
           success: false,
           error: {
             code: "DISPATCH_FAILED",
-            message: "Lock timeout on delivery link update",
+            message: "Lock timeout on delivery batch insert",
           },
         });
         expect(db.deliveries).toHaveLength(0);
@@ -979,9 +1000,11 @@ describe("Newsletter Vertical Slices (#841)", () => {
         expect(db.dispatches[0].completedAt ?? null).toBeNull();
 
         const retryCounts = await dispatchCounts();
-        expect(retryCounts.queued).toBe(1);
-        expect(db.deliveries).toHaveLength(1);
-        expect(db.deliveries[0].queueId).toBe(db.queue[0].id);
+        expect(retryCounts.queued).toBe(2);
+        expect(db.deliveries).toHaveLength(2);
+        expect(db.deliveries.map((d) => d.queueId)).toEqual(
+          db.queue.map((q) => q.id)
+        );
       });
 
       it("handles duplicate invocation and replay idempotently without double-queueing", async () => {
@@ -1010,7 +1033,7 @@ describe("Newsletter Vertical Slices (#841)", () => {
           ),
           { code: "P2002" }
         );
-        vi.spyOn(prisma.newsletterDelivery, "create").mockRejectedValueOnce(
+        vi.spyOn(prisma.newsletterDelivery, "createMany").mockRejectedValueOnce(
           uniqueErr
         );
 
@@ -1025,6 +1048,7 @@ describe("Newsletter Vertical Slices (#841)", () => {
               "Unique constraint failed on the fields: (`dispatchId`,`subscriberId`)",
           },
         });
+        expect(db.queue).toHaveLength(1);
       });
 
       it("cancels queued email when an unsubscribe races the dispatch", async () => {

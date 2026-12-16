@@ -173,27 +173,23 @@ describe("benchmark evidence contract", () => {
     expect(result.errors).toContain("Evidence is older than 15 minutes.");
   });
 
-  it("supports the extended CI freshness window and formats the configured limit in errors", () => {
-    const withinCiWindow = validateBenchmarkEvidence(productionEvidence(), {
+  it("supports the CI freshness window for same-revision evidence delayed by parallel shards", () => {
+    const delayed = validateBenchmarkEvidence(productionEvidence(), {
       revision: "abc123",
       dirty: false,
-      now: new Date("2026-09-09T12:31:00.000Z"),
+      now: new Date("2026-09-09T12:25:00.000Z"),
       maxAgeMs: CI_BENCHMARK_EVIDENCE_MAX_AGE_MS,
     });
+    expect(delayed).toEqual({ valid: true, errors: [] });
 
-    expect(withinCiWindow).toEqual({ valid: true, errors: [] });
-
-    const pastCiWindow = validateBenchmarkEvidence(productionEvidence(), {
+    const expired = validateBenchmarkEvidence(productionEvidence(), {
       revision: "abc123",
       dirty: false,
-      now: new Date("2026-09-09T14:01:00.000Z"),
+      now: new Date("2026-09-09T13:31:00.000Z"),
       maxAgeMs: CI_BENCHMARK_EVIDENCE_MAX_AGE_MS,
     });
-
-    expect(pastCiWindow.valid).toBe(false);
-    expect(pastCiWindow.errors).toContain(
-      "Evidence is older than 120 minutes."
-    );
+    expect(expired.valid).toBe(false);
+    expect(expired.errors).toContain("Evidence is older than 90 minutes.");
   });
 
   it("atomically writes and reads the versioned evidence artifact", () => {

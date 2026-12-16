@@ -9,13 +9,11 @@ export const BENCHMARK_EVIDENCE_VERSION = 1;
 export const BENCHMARK_EVIDENCE_MAX_AGE_MS = 15 * 60 * 1000;
 
 /**
- * Extended freshness window when verifying benchmark evidence across separate
- * CI jobs (for example, `bench-gate` followed by `heavy-gate-report` after
- * parallel Playwright shards and runner queue waits). Exact commit revision,
- * clean-tree, and fresh build provenance checks still bind the artifact to the
- * revision under test.
+ * Freshness window for CI verification jobs (e.g. `heavy-gate-report`) that
+ * wait for parallel Playwright shards (up to 30m) plus hosted runner queueing
+ * before validating `bench-gate`'s artifact for the exact same clean commit.
  */
-export const CI_BENCHMARK_EVIDENCE_MAX_AGE_MS = 2 * 60 * 60 * 1000;
+export const CI_BENCHMARK_EVIDENCE_MAX_AGE_MS = 90 * 60 * 1000;
 
 /** Ignored directory used by the benchmark command unless callers choose another output path. */
 export const DEFAULT_BENCHMARK_EVIDENCE_DIRECTORY = ".benchmark-results";

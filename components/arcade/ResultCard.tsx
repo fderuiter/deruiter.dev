@@ -58,6 +58,8 @@ interface ResultCardProps {
   children?: ReactNode;
   /** A stable id for the title, when tests or the game refer to it. */
   headingId?: string;
+  /** Heading level for the title. Defaults to 3; pass 2 for ADR 0061 overlays. */
+  headingLevel?: 2 | 3;
   /** Escape is left to the cabinet unless the game handles it here. */
   onEscape?: () => void;
   /**
@@ -203,9 +205,11 @@ export function ResultCard({
   share,
   children,
   headingId,
+  headingLevel = 3,
   onEscape,
   preventScroll = false,
 }: ResultCardProps) {
+  const Heading = headingLevel === 2 ? "h2" : "h3";
   const generatedId = useId();
   const titleId = headingId ?? generatedId;
   const best =
@@ -239,12 +243,12 @@ export function ResultCard({
         >
           {stamp}
         </span>
-        <h3
+        <Heading
           id={titleId}
           className="pr-24 font-mono text-xl font-bold tracking-[-0.035em] text-[#f4f4f6]"
         >
           {title}
-        </h3>
+        </Heading>
         <span className="sr-only">{stamp}.</span>
         {message && (
           <p className="mt-2 text-xs leading-relaxed text-zinc-400">

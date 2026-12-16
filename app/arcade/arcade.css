@@ -681,6 +681,18 @@
     font-size: 12px;
   }
 }
+@media (pointer: coarse) and (orientation: landscape) and ((max-width: 743px) or (max-height: 500px)) {
+  .arcade-labyrinth-phone-result .arcade-result-card {
+    padding: 0.75rem 1rem;
+  }
+  .arcade-labyrinth-phone-result .arcade-result-actions {
+    align-items: flex-end;
+    padding-top: 0.75rem;
+  }
+  .arcade-labyrinth-phone-result .arcade-result-actions > button {
+    width: clamp(140px, 24vw, 210px);
+  }
+}
 .arcade-shooter-playfield > .absolute.inset-0 > .loon-newsprint {
   max-width: min(100%, 36rem);
 }

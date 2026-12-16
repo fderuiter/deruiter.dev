@@ -25,8 +25,8 @@ export const MIN_SUPPORTED_R_MINOR = 3;
 
 /**
  * Explicit end-of-life dates (UTC ISO YYYY-MM-DD) per R minor release line.
- * R 4.3 is tracked to Ubuntu 24.04 LTS standard security maintenance
- * (2029-05-31) because `ubuntu-latest` ships and patches `r-base-core 4.3.3`.
+ * R 4.3 is tracked to Ubuntu 24.04 LTS (noble) standard security maintenance
+ * (2029-05-31), where `r-base-core 4.3.3` receives security backports.
  */
 export const R_MINOR_EOL_DATES: Readonly<Record<string, string>> = {
   "4.0": "2022-04-22",

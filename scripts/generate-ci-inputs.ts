@@ -14,6 +14,9 @@ export const STUDY_DATA_CORE_CONSTRAINTS_RELATIVE_PATH =
 /** Relative path to the generated pip manifest for Dependabot and Dependency Graph. */
 export const PYTHON_REQUIREMENTS_RELATIVE_PATH = "scripts/requirements.txt";
 
+/** Relative path to the pinned R CRAN lockfile audited against OSV. */
+export const R_RENV_LOCKFILE_RELATIVE_PATH = "scripts/r/renv.lock";
+
 /** Entrypoint script for CDISC CORE validation and findings recording. */
 export const STUDY_DATA_CORE_ENTRYPOINT = "scripts/study-data-core.ts";
 
@@ -22,6 +25,7 @@ export const SECURITY_AUDIT_ENTRYPOINTS = [
   "scripts/deps-fix.ts",
   "scripts/license-audit.ts",
   "scripts/overrides-audit.ts",
+  "scripts/r-renv-audit.ts",
   "scripts/security-audit.ts",
   "scripts/triage-security-issue.ts",
 ] as const;
@@ -42,6 +46,7 @@ export const STATIC_SECURITY_AUDIT_INPUTS = [
   "package.json",
   "scripts/ci-run-policy.mjs",
   PYTHON_REQUIREMENTS_RELATIVE_PATH,
+  R_RENV_LOCKFILE_RELATIVE_PATH,
   STUDY_DATA_CORE_CONSTRAINTS_RELATIVE_PATH,
 ] as const;
 

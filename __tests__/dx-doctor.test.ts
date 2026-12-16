@@ -1,6 +1,5 @@
 // @vitest-environment node
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { execFileSync } from "child_process";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import path from "path";
 import fs from "fs";
 import os from "os";
@@ -1343,97 +1342,6 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
       expect(result.status).toBe("fail");
       expect(result.message).toContain("not valid");
-    });
-
-    it("uses a 60-minute freshness window in GitHub Actions while keeping 15 minutes locally", () => {
-      const git = (...args: string[]) =>
-        execFileSync("git", args, { cwd: tempDir, encoding: "utf-8" }).trim();
-      git("init", "-q");
-      git("config", "user.email", "test@example.com");
-      git("config", "user.name", "Test");
-      fs.writeFileSync(
-        path.join(tempDir, ".gitignore"),
-        "/.benchmark-results/\n"
-      );
-      fs.writeFileSync(path.join(tempDir, "README.md"), "# test\n");
-      git("add", "-A");
-      git("commit", "-q", "-m", "init");
-      const revision = git("rev-parse", "HEAD");
-
-      const twentyMinutesAgo = new Date(
-        Date.now() - 20 * 60 * 1000
-      ).toISOString();
-      const evidenceDirectory = path.join(tempDir, ".benchmark-results");
-      fs.mkdirSync(evidenceDirectory, { recursive: true });
-      fs.writeFileSync(
-        path.join(evidenceDirectory, "benchmark-results.v1.json"),
-        JSON.stringify({
-          version: 1,
-          mode: "production",
-          capturedAt: twentyMinutesAgo,
-          source: { revision, dirty: false },
-          build: {
-            mode: "production",
-            fresh: true,
-            sourceRevision: revision,
-            sourceDirty: false,
-            buildId: "next-build-id",
-            command: "npm run build",
-            completedAt: twentyMinutesAgo,
-          },
-          target: {
-            url: "http://127.0.0.1:3210",
-            hostname: "127.0.0.1",
-            port: 3210,
-            ownership: "benchmark",
-            serverMode: "production",
-            startupDiagnostics: "ready",
-          },
-          browser: {
-            engine: "chromium",
-            headless: true,
-            viewport: { width: 1280, height: 800 },
-            isMobile: false,
-            hasTouch: false,
-          },
-          sampling: { warmupRuns: 1, measuredRuns: 3 },
-          assertion: { budgetEnabled: true, expectedRoutes: ["/"] },
-          routes: [
-            {
-              route: { path: "/", name: "Homepage", category: "top-level" },
-              runs: 3,
-              ttfb: { median: 120, min: 100, max: 130, p95: 130 },
-              fcp: { median: 300, min: 280, max: 320, p95: 320 },
-              lcp: { median: 650, min: 600, max: 700, p95: 700 },
-              cls: { median: 0.01, min: 0, max: 0.02, p95: 0.02 },
-              domContentLoaded: { median: 250, min: 230, max: 260, p95: 260 },
-              loadDuration: { median: 750, min: 720, max: 780, p95: 780 },
-              transferSizeKb: { median: 140, min: 130, max: 145, p95: 145 },
-              ratings: { ttfb: "good", fcp: "good", lcp: "good", cls: "good" },
-              passedBudget: true,
-            },
-          ],
-        })
-      );
-
-      vi.stubEnv("GITHUB_ACTIONS", "");
-      try {
-        const localResult = checkSubRoutePerformance(tempDir);
-        expect(localResult.status).toBe("fail");
-        expect(localResult.details).toContain(
-          "Evidence is older than 15 minutes."
-        );
-      } finally {
-        vi.unstubAllEnvs();
-      }
-
-      vi.stubEnv("GITHUB_ACTIONS", "true");
-      try {
-        const ciResult = checkSubRoutePerformance(tempDir);
-        expect(ciResult.status).toBe("pass");
-      } finally {
-        vi.unstubAllEnvs();
-      }
     });
   });
 

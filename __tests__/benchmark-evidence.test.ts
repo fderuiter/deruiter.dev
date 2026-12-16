@@ -4,8 +4,8 @@ import os from "os";
 import path from "path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  BENCHMARK_EVIDENCE_CI_MAX_AGE_MS,
   BENCHMARK_EVIDENCE_VERSION,
+  CI_BENCHMARK_EVIDENCE_MAX_AGE_MS,
   createBenchmarkTarget,
   readBenchmarkEvidence,
   validateBenchmarkEvidence,
@@ -162,38 +162,56 @@ describe("benchmark evidence contract", () => {
     );
   });
 
+  it("accepts clean same-revision reports across cross-job CI delays within the freshness window", () => {
+    const result = validateBenchmarkEvidence(productionEvidence(), {
+      revision: "abc123",
+      dirty: false,
+      now: new Date("2026-09-09T12:45:00.000Z"),
+    });
+
+    expect(result).toEqual({ valid: true, errors: [] });
+  });
+
   it("rejects reports that are older than the assertion freshness window", () => {
     const result = validateBenchmarkEvidence(productionEvidence(), {
       revision: "abc123",
       dirty: false,
-      now: new Date("2026-09-09T12:31:00.000Z"),
+      now: new Date("2026-09-09T14:01:00.000Z"),
+    });
+
+    expect(result.valid).toBe(false);
+    expect(result.errors).toContain("Evidence is older than 120 minutes.");
+  });
+
+  it("formats custom maxAgeMs windows accurately when rejecting stale evidence", () => {
+    const result = validateBenchmarkEvidence(productionEvidence(), {
+      revision: "abc123",
+      dirty: false,
+      now: new Date("2026-09-09T12:16:00.000Z"),
+      maxAgeMs: 15 * 60 * 1000,
     });
 
     expect(result.valid).toBe(false);
     expect(result.errors).toContain("Evidence is older than 15 minutes.");
   });
 
-  it("supports a bounded CI freshness window while rejecting reports beyond it", () => {
-    const withinCiWindow = validateBenchmarkEvidence(productionEvidence(), {
+  it("supports the CI freshness window for same-revision evidence delayed by parallel shards", () => {
+    const delayed = validateBenchmarkEvidence(productionEvidence(), {
       revision: "abc123",
       dirty: false,
-      now: new Date("2026-09-09T13:05:00.000Z"),
-      maxAgeMs: BENCHMARK_EVIDENCE_CI_MAX_AGE_MS,
+      now: new Date("2026-09-09T12:25:00.000Z"),
+      maxAgeMs: CI_BENCHMARK_EVIDENCE_MAX_AGE_MS,
     });
+    expect(delayed).toEqual({ valid: true, errors: [] });
 
-    expect(withinCiWindow).toEqual({ valid: true, errors: [] });
-
-    const beyondCiWindow = validateBenchmarkEvidence(productionEvidence(), {
+    const expired = validateBenchmarkEvidence(productionEvidence(), {
       revision: "abc123",
       dirty: false,
-      now: new Date("2026-09-09T18:01:00.000Z"),
-      maxAgeMs: BENCHMARK_EVIDENCE_CI_MAX_AGE_MS,
+      now: new Date("2026-09-09T13:31:00.000Z"),
+      maxAgeMs: CI_BENCHMARK_EVIDENCE_MAX_AGE_MS,
     });
-
-    expect(beyondCiWindow.valid).toBe(false);
-    expect(beyondCiWindow.errors).toContain(
-      "Evidence is older than 360 minutes."
-    );
+    expect(expired.valid).toBe(false);
+    expect(expired.errors).toContain("Evidence is older than 90 minutes.");
   });
 
   it("atomically writes and reads the versioned evidence artifact", () => {

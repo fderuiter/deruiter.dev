@@ -2434,10 +2434,13 @@ describe("Retro Labyrinth pass-4 playtest (#1665, #1667, #1668, #1669)", () => {
 
   it("leaves no static drone copy in campaign rooms (#1665)", () => {
     const code = labyrinth();
-    const roguelikeBranch = code.slice(
-      code.indexOf("const library = generateRoguelikeCampaign();"),
-      code.indexOf("const fov = calculateFOV(")
+    const branchStart = code.indexOf(
+      "const activeRunMode = targetRunMode ?? runModeRef.current;"
     );
+    const branchEnd = code.indexOf("const fov = calculateFOV(", branchStart);
+    expect(branchStart).toBeGreaterThan(-1);
+    expect(branchEnd).toBeGreaterThan(branchStart);
+    const roguelikeBranch = code.slice(branchStart, branchEnd);
     // Sweeping drones come only from the room's own list (#2273), never as a
     // copy of its patrol drones.
     expect(roguelikeBranch).toContain("setDrones(currentRoom.drones ?? []);");

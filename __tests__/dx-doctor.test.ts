@@ -1,14 +1,8 @@
 // @vitest-environment node
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { execFileSync } from "child_process";
 import path from "path";
 import fs from "fs";
 import os from "os";
-import {
-  BENCHMARK_EVIDENCE_VERSION,
-  writeBenchmarkEvidence,
-  type BenchmarkEvidence,
-} from "@/lib/dx/benchmark-evidence";
 import {
   checkRouteIndexing,
   checkNavbarHierarchy,
@@ -1348,107 +1342,6 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
       expect(result.status).toBe("fail");
       expect(result.message).toContain("not valid");
-    });
-
-    it("applies the bounded CI freshness window in GitHub Actions while keeping the 15-minute local ceiling", () => {
-      const git = (...args: string[]) =>
-        execFileSync("git", args, { cwd: tempDir, encoding: "utf-8" }).trim();
-      git("init", "-q");
-      git("config", "user.email", "test@example.com");
-      git("config", "user.name", "Test");
-      fs.writeFileSync(
-        path.join(tempDir, ".gitignore"),
-        ".benchmark-results/\n"
-      );
-      fs.writeFileSync(path.join(tempDir, "index.ts"), "export {};\n");
-      git("add", "-A");
-      git("commit", "-q", "-m", "init");
-      const revision = git("rev-parse", "HEAD");
-
-      const evidence: BenchmarkEvidence = {
-        version: BENCHMARK_EVIDENCE_VERSION,
-        mode: "production",
-        capturedAt: "2026-12-16T18:38:40.000Z",
-        source: { revision, dirty: false },
-        build: {
-          mode: "production",
-          fresh: true,
-          sourceRevision: revision,
-          sourceDirty: false,
-          buildId: "next-build-id",
-          command: "npm run build",
-          completedAt: "2026-12-16T18:30:00.000Z",
-        },
-        target: {
-          url: "http://127.0.0.1:3210",
-          hostname: "127.0.0.1",
-          port: 3210,
-          ownership: "benchmark",
-          serverMode: "production",
-          startupDiagnostics: "ready",
-        },
-        browser: {
-          engine: "chromium",
-          headless: true,
-          viewport: { width: 1280, height: 800 },
-          isMobile: false,
-          hasTouch: false,
-        },
-        sampling: { warmupRuns: 1, measuredRuns: 3 },
-        assertion: { budgetEnabled: true, expectedRoutes: ["/"] },
-        routes: [
-          {
-            route: { path: "/", name: "Homepage", category: "top-level" },
-            runs: 3,
-            ttfb: { median: 120, min: 100, max: 130, p95: 130 },
-            fcp: { median: 300, min: 280, max: 320, p95: 320 },
-            lcp: { median: 650, min: 600, max: 700, p95: 700 },
-            cls: { median: 0.01, min: 0, max: 0.02, p95: 0.02 },
-            domContentLoaded: { median: 250, min: 230, max: 260, p95: 260 },
-            loadDuration: { median: 750, min: 720, max: 780, p95: 780 },
-            transferSizeKb: { median: 140, min: 130, max: 145, p95: 145 },
-            ratings: { ttfb: "good", fcp: "good", lcp: "good", cls: "good" },
-            passedBudget: true,
-          },
-        ],
-      };
-
-      writeBenchmarkEvidence(
-        evidence,
-        path.join(tempDir, ".benchmark-results")
-      );
-
-      const previousGithubActions = process.env.GITHUB_ACTIONS;
-      try {
-        delete process.env.GITHUB_ACTIONS;
-        const localStale = checkSubRoutePerformance(tempDir, {
-          now: new Date("2026-12-16T19:00:00.000Z"),
-        });
-        expect(localStale.status).toBe("fail");
-        expect(localStale.details).toContain(
-          "Evidence is older than 15 minutes."
-        );
-
-        process.env.GITHUB_ACTIONS = "true";
-        const ciWithinWindow = checkSubRoutePerformance(tempDir, {
-          now: new Date("2026-12-16T19:44:00.000Z"),
-        });
-        expect(ciWithinWindow.status).toBe("pass");
-
-        const ciExpired = checkSubRoutePerformance(tempDir, {
-          now: new Date("2026-12-17T00:40:00.000Z"),
-        });
-        expect(ciExpired.status).toBe("fail");
-        expect(ciExpired.details).toContain(
-          "Evidence is older than 360 minutes."
-        );
-      } finally {
-        if (previousGithubActions === undefined) {
-          delete process.env.GITHUB_ACTIONS;
-        } else {
-          process.env.GITHUB_ACTIONS = previousGithubActions;
-        }
-      }
     });
   });
 

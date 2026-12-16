@@ -3,11 +3,13 @@
 import { useId } from "react";
 import { IconArrowRight, IconRefresh, IconTrophy } from "@tabler/icons-react";
 import type {
+  LabyrinthRunMode,
   RouteMapRoom,
   RouteMapStep,
   RouteTier,
   RunReward,
 } from "@/lib/dungeon";
+import { quickRunEndCardLine } from "@/components/retro-labyrinth/run-rules";
 
 /** The route map and the next-room choice (#2084). */
 interface RouteChoiceProps {
@@ -46,6 +48,8 @@ interface RunSummary {
 
 interface RoomClearedCardProps {
   readonly isFinalRoom: boolean;
+  /** Whether this roguelike run is the full 6-room campaign or a 3-room Quick Run (#3467). */
+  readonly runMode?: LabyrinthRunMode;
   readonly campaignRoomCount: number;
   readonly runMoves: ReadonlyArray<number>;
   readonly runCrypto: number;
@@ -151,6 +155,7 @@ function RouteMap({ seed, map }: Pick<RouteChoiceProps, "seed" | "map">) {
  */
 export function RoomClearedCard({
   isFinalRoom,
+  runMode = "full",
   campaignRoomCount,
   runMoves,
   runCrypto,
@@ -241,18 +246,28 @@ export function RoomClearedCard({
             <span className="font-bold text-amber-400">+{roomCrypto}</span>
           </p>
         )}
-        {/* "Final" only once the run is over (#2291). */}
-        <p className="text-xs text-neutral-400">
-          {isFinalRoom ? "Final Score" : "Score"}:{" "}
-          <span className="font-bold text-zinc-100">{score}</span>
-          {isFinalRoom && (
-            <>
-              {" "}
-              · High Score:{" "}
-              <span className="font-bold text-amber-400">{highScore}</span>
-            </>
-          )}
-        </p>
+        {/* "Final" only once the run is over (#2291). Quick Run shows its own
+            separate end-card line without overwriting full-run High Score (#3467). */}
+        {isFinalRoom && runMode === "quick" ? (
+          <p
+            className="text-xs text-amber-300 font-mono"
+            data-testid="labyrinth-quick-run-score"
+          >
+            {quickRunEndCardLine(score, highScore)}
+          </p>
+        ) : (
+          <p className="text-xs text-neutral-400">
+            {isFinalRoom ? "Final Score" : "Score"}:{" "}
+            <span className="font-bold text-zinc-100">{score}</span>
+            {isFinalRoom && (
+              <>
+                {" "}
+                · High Score:{" "}
+                <span className="font-bold text-amber-400">{highScore}</span>
+              </>
+            )}
+          </p>
+        )}
         {notice && (
           <p
             className="text-xs font-bold text-amber-300 mt-1"

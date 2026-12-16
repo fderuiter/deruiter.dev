@@ -13,6 +13,11 @@ import {
   DEFAULT_WEAPONS,
   FIRMWARE_MAX_TIER,
   FIRMWARE_UPGRADES,
+  QUICK_RUN_FIRMWARE_RATE,
+  QUICK_RUN_REWARD_RATE,
+  RETRO_LABYRINTH_HIGH_SCORE_KEY,
+  RETRO_LABYRINTH_QUICK_RUN_HIGH_SCORE_KEY,
+  RETRO_LABYRINTH_RUN_MODE_KEY,
   STORAGE_KEY_PROFILE,
   cyberdeckStartingStats,
   fireWeapon,
@@ -20,13 +25,20 @@ import {
   firmwareTierCost,
   generateHexMatrixPuzzle,
   isCyberdeckClassUnlocked,
+  isMilestoneEligibleForRunMode,
   loadCyberdeckProfile,
   purchaseFirmwareTier,
   recordCyberdeckMilestone,
+  recordCyberdeckRoomResult,
   saveCyberdeckProfile,
+  scaleCyberdeckCrypto,
   type CyberdeckProfile,
   type Enemy,
 } from "@/lib/dungeon";
+import {
+  loadSavedRunMode,
+  saveRunMode,
+} from "@/components/retro-labyrinth/run-rules";
 
 function profileWith(over: Partial<CyberdeckProfile>): CyberdeckProfile {
   return { ...DEFAULT_CYBERDECK_PROFILE, ...over };
@@ -350,5 +362,131 @@ describe("loading old and damaged profiles (#2085)", () => {
     expect(loaded.totalCrypto).toBe(200);
     expect(loaded.firmwareUpgrades.scanSpeedTier).toBe(1);
     expect(isCyberdeckClassUnlocked(loaded, "hardware_hacker")).toBe(true);
+  });
+
+  it("defaults missing quickRunHighScore to 0 on legacy saves without resetting highScore or classes (#3467)", () => {
+    store[STORAGE_KEY_PROFILE] = JSON.stringify({
+      totalCrypto: 640,
+      highScore: 5100,
+      runsCompleted: 4,
+      unlockedClasses: ["script_kiddie", "cryptanalyst", "apt_specialist"],
+      classUnlockRules: 1,
+      selectedClass: "apt_specialist",
+    });
+    const loaded = loadCyberdeckProfile();
+    expect(loaded.quickRunHighScore).toBe(0);
+    expect(loaded.highScore).toBe(5100);
+    expect(loaded.totalCrypto).toBe(640);
+    expect(loaded.unlockedClasses).toEqual([
+      "script_kiddie",
+      "cryptanalyst",
+      "apt_specialist",
+    ]);
+  });
+
+  it("persists explicit run mode choices and falls back cleanly on storage errors (#3467)", () => {
+    expect(loadSavedRunMode()).toBeNull();
+    saveRunMode("quick");
+    expect(store[RETRO_LABYRINTH_RUN_MODE_KEY]).toBe("quick");
+    expect(loadSavedRunMode()).toBe("quick");
+    saveRunMode("full");
+    expect(loadSavedRunMode()).toBe("full");
+
+    Object.defineProperty(window, "localStorage", {
+      configurable: true,
+      writable: true,
+      value: {
+        getItem: () => {
+          throw new Error("SecurityError");
+        },
+        setItem: () => {
+          throw new Error("QuotaExceededError");
+        },
+        removeItem: () => {},
+        clear: () => {},
+      },
+    });
+    expect(() => saveRunMode("quick")).not.toThrow();
+    expect(loadSavedRunMode()).toBe("quick");
+  });
+});
+
+describe("Quick Run scaled rewards, separate high scores, and trophy guards (#3467)", () => {
+  it("uses distinct storage keys and a reduced Crypto and firmware reward rate", () => {
+    expect(RETRO_LABYRINTH_QUICK_RUN_HIGH_SCORE_KEY).not.toBe(
+      RETRO_LABYRINTH_HIGH_SCORE_KEY
+    );
+    expect(QUICK_RUN_REWARD_RATE).toBeGreaterThan(0);
+    expect(QUICK_RUN_REWARD_RATE).toBeLessThan(1);
+    expect(QUICK_RUN_FIRMWARE_RATE).toBe(QUICK_RUN_REWARD_RATE);
+    expect(scaleCyberdeckCrypto(200, "full")).toBe(200);
+    expect(scaleCyberdeckCrypto(200, "quick")).toBe(
+      Math.floor(200 * QUICK_RUN_REWARD_RATE)
+    );
+    expect(scaleCyberdeckCrypto(-50, "quick")).toBe(0);
+  });
+
+  it("banks scaled Crypto and updates only quickRunHighScore in Quick Run", () => {
+    const before = profileWith({
+      totalCrypto: 100,
+      highScore: 3000,
+      quickRunHighScore: 900,
+    });
+    const afterQuick = recordCyberdeckRoomResult(before, {
+      crypto: 200,
+      score: 4500,
+      endsRun: true,
+      runMode: "quick",
+    });
+    expect(afterQuick.totalCrypto).toBe(
+      100 + Math.floor(200 * QUICK_RUN_REWARD_RATE)
+    );
+    expect(afterQuick.highScore).toBe(3000);
+    expect(afterQuick.quickRunHighScore).toBe(4500);
+    expect(afterQuick.runsCompleted).toBe(1);
+
+    const afterFull = recordCyberdeckRoomResult(afterQuick, {
+      crypto: 200,
+      score: 4200,
+      endsRun: true,
+      runMode: "full",
+    });
+    expect(afterFull.totalCrypto).toBe(afterQuick.totalCrypto + 200);
+    expect(afterFull.highScore).toBe(4200);
+    expect(afterFull.quickRunHighScore).toBe(4500);
+    expect(afterFull.runsCompleted).toBe(2);
+  });
+
+  it("restricts run_completed and Neural Warden unlocks to full runs", () => {
+    expect(isMilestoneEligibleForRunMode("run_completed", "quick")).toBe(false);
+    expect(isMilestoneEligibleForRunMode("run_completed", "full")).toBe(true);
+    expect(isMilestoneEligibleForRunMode("faceforge_cleared", "quick")).toBe(
+      true
+    );
+    expect(isMilestoneEligibleForRunMode("boss_no_hit", "quick")).toBe(true);
+
+    const blocked = recordCyberdeckMilestone(
+      DEFAULT_CYBERDECK_PROFILE,
+      "run_completed",
+      "quick"
+    );
+    expect(blocked.unlocked).toEqual([]);
+    expect(isCyberdeckClassUnlocked(blocked.profile, "hardware_hacker")).toBe(
+      false
+    );
+
+    const quickFaceForge = recordCyberdeckMilestone(
+      DEFAULT_CYBERDECK_PROFILE,
+      "faceforge_cleared",
+      "quick"
+    );
+    expect(quickFaceForge.unlocked).toEqual(["apt_specialist"]);
+
+    const fullComplete = recordCyberdeckMilestone(
+      quickFaceForge.profile,
+      "run_completed",
+      "full"
+    );
+    expect(fullComplete.unlocked).toEqual(["hardware_hacker"]);
   });
 });

@@ -84,6 +84,7 @@
     "oss:credits": "tsx scripts/oss-credits.ts",
     "deps:fix": "tsx scripts/deps-fix.ts",
     "audit:security": "tsx scripts/security-audit.ts",
+    "audit:r-renv": "tsx scripts/r-renv-audit.ts",
     "audit:secrets": "tsx scripts/audit-secret-history.ts",
     "audit:triage": "tsx scripts/triage-security-issue.ts",
     "probe:synthetic": "playwright test __tests__/e2e/synthetic-probes.spec.ts",

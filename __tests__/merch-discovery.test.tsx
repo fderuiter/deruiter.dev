@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 import MerchPage from "@/app/merch/page";
 import { ROUTE_METADATA_CONFIGS, buildRouteMetadata } from "@/lib/seo-metadata";
+import { getAllTaxonomyHrefs } from "@/lib/navigation";
 import { PUBLIC_ROUTE_REGISTRY } from "@/lib/public-routes";
 
 vi.mock("@/components/providers/AudioProvider", () => ({
@@ -45,7 +46,7 @@ describe("/merch discovery", () => {
     // Merch is reached from Laser Loon and the About menu (#1845, #2952); the
     // footer and drawer read the same navigation data, and the Arcade menu
     // keeps to games.
-    expect(read("lib/navigation.ts")).toMatch(/href: "\/merch"/);
+    expect(getAllTaxonomyHrefs()).toContain("/merch");
     expect(read("components/Footer.tsx")).toMatch(/getNavGroup\(id\)/);
     expect(read("components/arcade/LaserLoonClient.tsx")).toMatch(
       /href="\/merch"/

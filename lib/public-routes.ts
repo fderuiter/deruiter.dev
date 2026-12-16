@@ -1,8 +1,13 @@
+import { STATIC_NAVS, type StaticNavEntry } from "@/lib/command-palette";
+
 /**
  * The public route catalog shared by offline precaching and page benchmarks.
  *
  * Route membership belongs here so a first-class page cannot be benchmarked
  * without also being available to the service worker's application shell.
+ * Palette-backed entries resolve their canonical path from `STATIC_NAVS`
+ * (#3494); non-palette routes (`/`, `/offline`, `/m/*`, and dynamic case-study
+ * slugs outside the Command Palette) remain explicit entries.
  */
 export interface PublicRouteDefinition {
   path: string;
@@ -10,108 +15,137 @@ export interface PublicRouteDefinition {
   category: "top-level" | "case-study" | "arcade" | "tool";
 }
 
+const STATIC_NAV_BY_URL = new Map<string, StaticNavEntry>(
+  STATIC_NAVS.map((entry) => [entry.url, entry])
+);
+
+/**
+ * Derives a public route definition from its Command Palette entry in
+ * `STATIC_NAVS` (#3494), failing fast at module load time if missing.
+ */
+function palettePublicRoute(
+  url: string,
+  metadata: Omit<PublicRouteDefinition, "path">
+): PublicRouteDefinition {
+  const entry = STATIC_NAV_BY_URL.get(url);
+  if (!entry) {
+    throw new Error(
+      `Route "${url}" is not registered in STATIC_NAVS (lib/command-palette/static-navs.ts).`
+    );
+  }
+  return {
+    path: entry.url,
+    name: metadata.name,
+    category: metadata.category,
+  };
+}
+
 export const PUBLIC_ROUTE_REGISTRY = [
   { path: "/", name: "Homepage (Pretext & Bio)", category: "top-level" },
-  {
-    path: "/case-studies",
+  palettePublicRoute("/case-studies", {
     name: "Case Studies Index",
     category: "top-level",
-  },
-  {
-    path: "/blog",
+  }),
+  palettePublicRoute("/blog", {
     name: "Blog / Engineering Dispatches",
     category: "top-level",
-  },
-  { path: "/arcade", name: "Arcade Hub", category: "top-level" },
-  {
-    path: "/clinical",
+  }),
+  palettePublicRoute("/arcade", { name: "Arcade Hub", category: "top-level" }),
+  palettePublicRoute("/clinical", {
     name: "Clinical Journey Overview",
     category: "top-level",
-  },
-  {
-    path: "/clinical/standards",
+  }),
+  palettePublicRoute("/clinical/standards", {
     name: "CDISC Standards Conformance Matrix",
     category: "tool",
-  },
-  {
-    path: "/clinical/ai-governance",
+  }),
+  palettePublicRoute("/clinical/ai-governance", {
     name: "Clinical AI Governance",
     category: "tool",
-  },
-  { path: "/labs", name: "Labs Overview", category: "top-level" },
-  { path: "/proof", name: "Formal Proof Studio", category: "tool" },
+  }),
+  palettePublicRoute("/labs", { name: "Labs Overview", category: "top-level" }),
+  palettePublicRoute("/proof", {
+    name: "Formal Proof Studio",
+    category: "tool",
+  }),
   { path: "/m/proof", name: "Mobile Formal Proof Studio", category: "tool" },
-  { path: "/neuro", name: "Neuro 3D Simulator", category: "tool" },
+  palettePublicRoute("/neuro", {
+    name: "Neuro 3D Simulator",
+    category: "tool",
+  }),
   { path: "/m/neuro", name: "Mobile Neuro 3D Simulator", category: "tool" },
-  { path: "/crf", name: "CRF Builder & AST", category: "tool" },
-  { path: "/platform", name: "Clinical Data Platform", category: "tool" },
-  { path: "/study-data", name: "Study Data Pipeline", category: "tool" },
-  { path: "/study-studio", name: "Clinical Study Studio", category: "tool" },
-  {
-    path: "/platform/architecture",
+  palettePublicRoute("/crf", { name: "CRF Builder & AST", category: "tool" }),
+  palettePublicRoute("/platform", {
+    name: "Clinical Data Platform",
+    category: "tool",
+  }),
+  palettePublicRoute("/study-data", {
+    name: "Study Data Pipeline",
+    category: "tool",
+  }),
+  palettePublicRoute("/study-studio", {
+    name: "Clinical Study Studio",
+    category: "tool",
+  }),
+  palettePublicRoute("/platform/architecture", {
     name: "Platform Architecture Views",
     category: "tool",
-  },
-  {
-    path: "/platform/strategy",
+  }),
+  palettePublicRoute("/platform/strategy", {
     name: "Platform Strategy Toolkit",
     category: "tool",
-  },
-  {
-    path: "/platform/operations",
+  }),
+  palettePublicRoute("/platform/operations", {
     name: "Clinical Operations Dashboards",
     category: "tool",
-  },
-  {
-    path: "/platform/portfolio",
+  }),
+  palettePublicRoute("/platform/portfolio", {
     name: "Clinical Portfolio Dashboard",
     category: "tool",
-  },
-  {
-    path: "/platform/explore",
+  }),
+  palettePublicRoute("/platform/explore", {
     name: "Self-Service Clinical Metrics Explorer",
     category: "tool",
-  },
-  {
-    path: "/platform/sql",
+  }),
+  palettePublicRoute("/platform/sql", {
     name: "In-Browser Clinical SQL Workbench",
     category: "tool",
-  },
-  {
-    path: "/platform/governance",
+  }),
+  palettePublicRoute("/platform/governance", {
     name: "Clinical Data Governance & Catalog",
     category: "tool",
-  },
+  }),
   { path: "/m/crf", name: "Mobile CRF Builder & AST", category: "tool" },
-  { path: "/patrol", name: "Patrol Shift Studio", category: "tool" },
+  palettePublicRoute("/patrol", {
+    name: "Patrol Shift Studio",
+    category: "tool",
+  }),
   { path: "/m/patrol", name: "Mobile Patrol Shift Studio", category: "tool" },
-  {
-    path: "/simulator",
+  palettePublicRoute("/simulator", {
     name: "Architectural Archetype Simulator",
     category: "tool",
-  },
-  {
-    path: "/schedule",
+  }),
+  palettePublicRoute("/schedule", {
     name: "Schedule / Calendar",
     category: "top-level",
-  },
-  { path: "/contact", name: "Contact", category: "top-level" },
-  { path: "/stack", name: "Architecture & Stack", category: "top-level" },
-  {
-    path: "/acknowledgments",
+  }),
+  palettePublicRoute("/contact", { name: "Contact", category: "top-level" }),
+  palettePublicRoute("/stack", {
+    name: "Architecture & Stack",
+    category: "top-level",
+  }),
+  palettePublicRoute("/acknowledgments", {
     name: "Open Source Acknowledgments",
     category: "top-level",
-  },
-  {
-    path: "/merch",
+  }),
+  palettePublicRoute("/merch", {
     name: "Laser Loon Merch",
     category: "top-level",
-  },
-  {
-    path: "/wedding",
+  }),
+  palettePublicRoute("/wedding", {
     name: "Wedding Archive",
     category: "top-level",
-  },
+  }),
   {
     path: "/offline",
     name: "Offline Fallback View",
@@ -142,116 +176,95 @@ export const PUBLIC_ROUTE_REGISTRY = [
     name: "CS: Hono-Kiln Runtime",
     category: "case-study",
   },
-  {
-    path: "/case-studies/oxidizemath",
+  palettePublicRoute("/case-studies/oxidizemath", {
     name: "CS: OxidizeMath",
     category: "case-study",
-  },
+  }),
   {
     path: "/case-studies/laser-loon",
     name: "CS: Laser Loon",
     category: "case-study",
   },
-  {
-    path: "/work/laser-loon",
+  palettePublicRoute("/work/laser-loon", {
     name: "CS: Laser Loon Work Route",
     category: "case-study",
-  },
-  {
-    path: "/case-studies/equipose-randomization",
+  }),
+  palettePublicRoute("/case-studies/equipose-randomization", {
     name: "CS: Equipose Randomization",
     category: "case-study",
-  },
-  {
-    path: "/case-studies/lambda-wave",
+  }),
+  palettePublicRoute("/case-studies/lambda-wave", {
     name: "CS: Lambda-Wave Radar",
     category: "case-study",
-  },
-  {
-    path: "/case-studies/duckdeploy",
+  }),
+  palettePublicRoute("/case-studies/duckdeploy", {
     name: "CS: DuckDeploy Dynamic UI",
     category: "case-study",
-  },
-  {
-    path: "/case-studies/cardiac-risk-modeling",
+  }),
+  palettePublicRoute("/case-studies/cardiac-risk-modeling", {
     name: "CS: Cardiac Risk Modeling",
     category: "case-study",
-  },
-  {
-    path: "/case-studies/4glory",
+  }),
+  palettePublicRoute("/case-studies/4glory", {
     name: "CS: 4Glory Sports Analytics",
     category: "case-study",
-  },
-  {
-    path: "/case-studies/crf-xl",
+  }),
+  palettePublicRoute("/case-studies/crf-xl", {
     name: "CS: CRF.xl CDISC Compiler",
     category: "case-study",
-  },
-  {
-    path: "/case-studies/designing-for-my-brother",
+  }),
+  palettePublicRoute("/case-studies/designing-for-my-brother", {
     name: "CS: Designing for My Brother",
     category: "case-study",
-  },
-  {
-    path: "/arcade/working-with-duck",
+  }),
+  palettePublicRoute("/arcade/working-with-duck", {
     name: "Game: Duck Canvas Engine",
     category: "arcade",
-  },
-  {
-    path: "/arcade/laser-loon",
+  }),
+  palettePublicRoute("/arcade/laser-loon", {
     name: "Game: Laser Loon",
     category: "arcade",
-  },
-  {
-    path: "/arcade/quasi-puzzler",
+  }),
+  palettePublicRoute("/arcade/quasi-puzzler", {
     name: "Game: Quasi Puzzler",
     category: "arcade",
-  },
-  {
-    path: "/arcade/garmin-watch",
+  }),
+  palettePublicRoute("/arcade/garmin-watch", {
     name: "Game: Garmin Watch",
     category: "arcade",
-  },
-  {
-    path: "/arcade/clinical-chaos",
+  }),
+  palettePublicRoute("/arcade/clinical-chaos", {
     name: "Game: Clinical Chaos",
     category: "arcade",
-  },
-  {
-    path: "/arcade/trial-and-error",
+  }),
+  palettePublicRoute("/arcade/trial-and-error", {
     name: "Game: Trial & Error",
     category: "arcade",
-  },
-  {
-    path: "/arcade/study-director",
+  }),
+  palettePublicRoute("/arcade/study-director", {
     name: "Game: Study Director",
     category: "arcade",
-  },
-  {
-    path: "/arcade/patty-drive-thru",
+  }),
+  palettePublicRoute("/arcade/patty-drive-thru", {
     name: "Game: Patty's Drive-Thru",
     category: "arcade",
-  },
-  {
-    path: "/arcade/for-better-or-bulk",
+  }),
+  palettePublicRoute("/arcade/for-better-or-bulk", {
     name: "Game: For Better or Bulk",
     category: "arcade",
-  },
-  {
-    path: "/clinical/pipeline-simulator",
+  }),
+  palettePublicRoute("/clinical/pipeline-simulator", {
     name: "Trial Data Pipeline Simulator",
     category: "tool",
-  },
-  {
-    path: "/arcade/retro-labyrinth",
+  }),
+  palettePublicRoute("/arcade/retro-labyrinth", {
     name: "Game: Retro Labyrinth",
     category: "arcade",
-  },
-  {
-    path: "/arcade/meme-vault",
+  }),
+  palettePublicRoute("/arcade/meme-vault", {
     name: "Game: Secret Meme Vault",
     category: "arcade",
-  },
+  }),
 ] as const satisfies readonly PublicRouteDefinition[];
 
 export const PUBLIC_ROUTE_PATHS = PUBLIC_ROUTE_REGISTRY.map(({ path }) => path);

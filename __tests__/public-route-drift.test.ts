@@ -217,6 +217,66 @@ describe("checkPublicRouteRegistryDrift diagnostic check", () => {
     const recheckResult = checkPublicRouteRegistryDrift(root, false);
     expect(recheckResult.status).toBe("pass");
   });
+
+  it("recognizes palettePublicRoute(...) entries alongside explicit path literals and removes stale derived entries on fix", () => {
+    const { root, publicRoutesPath } = createFixtureWorkspace();
+
+    fs.writeFileSync(
+      publicRoutesPath,
+      `export interface PublicRouteDefinition {
+  path: string;
+  name: string;
+  category: "top-level" | "case-study" | "arcade" | "tool";
+}
+
+function palettePublicRoute(
+  url: string,
+  metadata: Omit<PublicRouteDefinition, "path">
+): PublicRouteDefinition {
+  return { path: url, ...metadata };
+}
+
+export const PUBLIC_ROUTE_REGISTRY = [
+  { path: "/", name: "Homepage", category: "top-level" },
+  palettePublicRoute("/arcade", { name: "Arcade Hub", category: "top-level" }),
+  palettePublicRoute("/arcade/trial-and-error", {
+    name: "Game: Trial & Error",
+    category: "arcade",
+  }),
+  { path: "/case-studies/clinical-data-mapper", name: "CS: Clinical Data Mapper", category: "case-study" },
+] as const satisfies readonly PublicRouteDefinition[];
+`,
+      "utf-8"
+    );
+
+    expect(checkPublicRouteRegistryDrift(root, false).status).toBe("pass");
+
+    const withStale = fs
+      .readFileSync(publicRoutesPath, "utf-8")
+      .replace(
+        '  palettePublicRoute("/arcade", { name: "Arcade Hub", category: "top-level" }),',
+        '  palettePublicRoute("/arcade", { name: "Arcade Hub", category: "top-level" }),\n  palettePublicRoute("/arcade/stale-derived", {\n    name: "Stale Derived",\n    category: "arcade",\n  }),'
+      );
+    fs.writeFileSync(publicRoutesPath, withStale, "utf-8");
+
+    const failResult = checkPublicRouteRegistryDrift(root, false);
+    expect(failResult.status).toBe("fail");
+    expect(failResult.details).toContain(
+      "Stale route entry in PUBLIC_ROUTE_REGISTRY: /arcade/stale-derived (no matching page file on disk)"
+    );
+
+    const fixResult = checkPublicRouteRegistryDrift(root, true);
+    expect(fixResult.status).toBe("fixed");
+    expect(fs.readFileSync(publicRoutesPath, "utf-8")).not.toContain(
+      "/arcade/stale-derived"
+    );
+    expect(checkPublicRouteRegistryDrift(root, false).status).toBe("pass");
+  });
+
+  it("passes on the real workspace with palette-backed PUBLIC_ROUTE_REGISTRY", () => {
+    const result = checkPublicRouteRegistryDrift(process.cwd(), false);
+    expect(result.status).toBe("pass");
+  });
 });
 
 describe("scripts/check-drift.ts integration with public routes", () => {

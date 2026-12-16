@@ -15,6 +15,37 @@ import { CLINICAL_JOURNEY, type JourneyStepId } from "./clinical-journey";
 import { PIPELINE_SIMULATOR_PATH } from "./clinical-tools/pipeline-simulator";
 import { ARCADE_REGISTRY } from "./arcade/registry";
 import { MERCH_STORE_STATUS, type MerchStoreStatus } from "./merch-data";
+import { STATIC_NAVS, type StaticNavEntry } from "@/lib/command-palette";
+
+const STATIC_NAV_BY_URL = new Map<string, StaticNavEntry>(
+  STATIC_NAVS.map((entry) => [entry.url, entry])
+);
+
+/**
+ * Resolves an internal route URL against `STATIC_NAVS` (#3494), failing fast
+ * at module load time if the route is missing from the Command Palette catalog.
+ */
+function paletteNavUrl(url: string): string {
+  const entry = STATIC_NAV_BY_URL.get(url);
+  if (!entry) {
+    throw new Error(
+      `Route "${url}" is not registered in STATIC_NAVS (lib/command-palette/static-navs.ts).`
+    );
+  }
+  return entry.url;
+}
+
+/**
+ * Derives an internal navigation item from its Command Palette entry in
+ * `STATIC_NAVS` (#3494) while keeping menu-specific presentation metadata
+ * (`icon`, `tone`, `mobileHref`, `badge`, `hiddenFor`, `step`) in this module.
+ */
+function paletteNavItem(url: string, config: Omit<NavItem, "href">): NavItem {
+  return {
+    ...config,
+    href: paletteNavUrl(url),
+  };
+}
 
 /** Names an icon the components know how to draw. */
 export type NavIconKey =
@@ -154,249 +185,230 @@ const JOURNEY_MENU_STYLE: Partial<
 const JOURNEY_ITEMS: NavItem[] = CLINICAL_JOURNEY.flatMap((step, index) => {
   const style = JOURNEY_MENU_STYLE[step.id];
   return style
-    ? [{ ...style, title: step.title, href: step.href, step: index + 1 }]
+    ? [
+        paletteNavItem(step.href, {
+          ...style,
+          title: step.title,
+          step: index + 1,
+        }),
+      ]
     : [];
 });
 
 /** Tools that hang off the Clinical Data Platform hub. */
 export const PLATFORM_TOOL_ITEMS: NavItem[] = [
-  {
+  paletteNavItem("/platform/portfolio", {
     id: "platform-portfolio",
     title: "Portfolio Dashboard",
     subtitle: "Every study's milestones and cycle times side by side",
-    href: "/platform/portfolio",
     icon: "activity",
     tone: "amber",
     badge: "Dashboards",
-  },
-  {
+  }),
+  paletteNavItem("/platform/operations", {
     id: "platform-operations",
     title: "Operations Dashboards",
     subtitle: "Portfolio to site drill-down from governed metrics",
-    href: "/platform/operations",
     icon: "activity",
     tone: "amber",
     badge: "Dashboards",
-  },
-  {
+  }),
+  paletteNavItem("/platform/explore", {
     id: "platform-explore",
     title: "Study metrics explorer (Metrics Explorer)",
     subtitle: "Group and filter any governed metric, and see its SQL",
-    href: "/platform/explore",
     icon: "spreadsheet",
     tone: "amber",
     badge: "Self-service",
-  },
-  {
+  }),
+  paletteNavItem("/platform/sql", {
     id: "platform-sql",
     title: "Query workbench (SQL Workbench)",
     subtitle: "Run read-only SQL on the warehouse in your browser",
-    href: "/platform/sql",
     icon: "terminal",
     tone: "amber",
     badge: "Runs in your browser",
-  },
-  {
+  }),
+  paletteNavItem("/platform/governance", {
     id: "platform-governance",
     title: "Data rules and catalog (Data Governance)",
     subtitle: "The catalog, glossary, stewardship and policies",
-    href: "/platform/governance",
     icon: "shield",
     tone: "amber",
-  },
-  {
+  }),
+  paletteNavItem("/platform/architecture", {
     id: "platform-architecture",
     title: "Architecture views",
     subtitle: "Conceptual, logical and physical views of the platform",
-    href: "/platform/architecture",
     icon: "cpu",
     tone: "amber",
-  },
-  {
+  }),
+  paletteNavItem("/platform/strategy", {
     id: "platform-strategy",
     title: "Vendor scoring (Platform Strategy)",
     subtitle: "Fictional vendor scoring and investment decisions",
-    href: "/platform/strategy",
     icon: "clipboard",
     tone: "amber",
     badge: "Toolkit",
-  },
+  }),
 ];
 
 /** Evidence about the clinical work as a whole, not one journey step. */
 const CLINICAL_EVIDENCE_ITEMS: NavItem[] = [
-  {
+  paletteNavItem("/clinical/standards", {
     id: "clinical-standards",
     title: "Standards Conformance",
     subtitle: "Every CDISC standard, its version and what checked it",
-    href: "/clinical/standards",
     icon: "shield",
     tone: "amber",
     badge: "CDISC",
-  },
-  {
+  }),
+  paletteNavItem("/clinical/ai-governance", {
     id: "clinical-ai-governance",
     title: "AI Governance",
     subtitle:
       "Failure modes, guidance references and validation checks for AI in clinical data",
-    href: "/clinical/ai-governance",
     icon: "shield",
     tone: "amber",
     badge: "AI",
-  },
+  }),
 ];
 
 const LABS_ITEMS: NavItem[] = [
-  {
+  paletteNavItem("/proof", {
     id: "proof-workspace",
     title: "Proof Workspace",
     subtitle: "Build a proof, one step at a time",
-    href: "/proof",
     mobileHref: "/m/proof",
     icon: "brain",
     tone: "purple",
     badge: "AST",
-  },
-  {
+  }),
+  paletteNavItem("/neuro", {
     id: "neuro-studio",
     title: "NeuroRecon Studio",
     subtitle: "Interactive 3D MRI brain viewer",
-    href: "/neuro",
     mobileHref: "/m/neuro",
     icon: "brain",
     tone: "emerald",
     badge: "3D MRI",
-  },
-  {
+  }),
+  paletteNavItem("/simulator", {
     id: "incident-simulator",
     title: "Incident Simulator",
     subtitle: "Architecture bias and outage triage",
-    href: "/simulator",
     icon: "activity",
     tone: "cyan",
     badge: "Outage Drill",
     hiddenFor: "behind-the-scenes",
-  },
-  {
+  }),
+  paletteNavItem("/patrol", {
     id: "patrol-shift",
     title: "Patrol Shift",
     subtitle: "Midwest ski-patrol operational judgment simulator",
-    href: "/patrol",
     mobileHref: "/m/patrol",
     icon: "shield",
     tone: "cyan",
     badge: "Judgment",
-  },
+  }),
 ];
 
 const ARCADE_HUB_ITEMS: NavItem[] = [
-  {
+  paletteNavItem("/arcade", {
     id: "arcade-hub",
     title: "Arcade Hub",
     subtitle: "Every game in one place",
-    href: "/arcade",
     icon: "arcade",
     tone: "cyan",
-  },
+  }),
 ];
 
 /** Games about clinical research and the work around it. */
 const ARCADE_CLINICAL_ITEMS: NavItem[] = [
-  {
+  paletteNavItem("/arcade/study-director", {
     id: "study-director",
     title: "Study Director",
     subtitle: "Run a clinical study. Everything is fine.",
-    href: "/arcade/study-director",
     icon: "clipboard",
     tone: "cyan",
-  },
-  {
+  }),
+  paletteNavItem("/arcade/trial-and-error", {
     id: "trial-and-error",
     title: "Trial & Error: Biostat Ops",
     subtitle: "Clinical-output roguelike deckbuilder",
-    href: "/arcade/trial-and-error",
     icon: "cards",
     tone: "cyan",
-  },
-  {
+  }),
+  paletteNavItem("/arcade/clinical-chaos", {
     id: "clinical-chaos",
     title: "Clinical Trial Chaos",
     subtitle: "Fast-paced medical trial simulator",
-    href: "/arcade/clinical-chaos",
     icon: "shield",
     tone: "cyan",
-  },
+  }),
 ];
 
 /** Games drawn from Fred's own life. */
 const ARCADE_LIFE_ITEMS: NavItem[] = [
-  {
+  paletteNavItem("/arcade/laser-loon", {
     id: "laser-loon",
     title: "Laser Loon",
     subtitle: "A loon, lasers, and a trip to the Capitol",
-    href: "/arcade/laser-loon",
     icon: "laser-loon",
     tone: "cyan",
-  },
-  {
+  }),
+  paletteNavItem("/arcade/patty-drive-thru", {
     id: "patty-drive-thru",
     title: "Patty's Drive-Thru",
     subtitle: "One shift at my first job, in first person",
-    href: "/arcade/patty-drive-thru",
     icon: "headset",
     tone: "cyan",
-  },
-  {
+  }),
+  paletteNavItem("/arcade/for-better-or-bulk", {
     id: "for-better-or-bulk",
     title: "For Better or Bulk",
     subtitle: "Set up our Costco wedding before 4:00",
-    href: "/arcade/for-better-or-bulk",
     icon: "rings",
     tone: "cyan",
-  },
-  {
+  }),
+  paletteNavItem("/arcade/working-with-duck", {
     id: "working-with-duck",
     title: "Working With Duck",
     subtitle: "You have work. Duck has other plans.",
-    href: "/arcade/working-with-duck",
     icon: "duck",
     tone: "cyan",
-  },
-  {
+  }),
+  paletteNavItem("/arcade/garmin-watch", {
     id: "garmin-watch",
     title: "Monkey C Mayhem",
     subtitle: "A Garmin 5K Platformer",
-    href: "/arcade/garmin-watch",
     icon: "watch",
     tone: "cyan",
-  },
+  }),
 ];
 
 const ARCADE_PUZZLE_ITEMS: NavItem[] = [
-  {
+  paletteNavItem("/arcade/retro-labyrinth", {
     id: "retro-labyrinth",
     title: "Retro Labyrinth",
     subtitle: "Retro procedural dungeon crawler",
-    href: "/arcade/retro-labyrinth",
     icon: "terminal",
     tone: "cyan",
-  },
-  {
+  }),
+  paletteNavItem("/arcade/quasi-puzzler", {
     id: "quasi-puzzler",
     title: "Quasi-Perfect Puzzler",
     subtitle: "Deductive logic puzzle assistant",
-    href: "/arcade/quasi-puzzler",
     icon: "puzzle",
     tone: "cyan",
-  },
-  {
+  }),
+  paletteNavItem("/arcade/meme-vault", {
     id: "meme-vault",
     title: "Meme Vault",
     subtitle: "Soundboard and easter egg trophies",
-    href: "/arcade/meme-vault",
     icon: "vault",
     tone: "emerald",
-  },
+  }),
 ];
 
 /**
@@ -436,95 +448,85 @@ const CLINICAL_GAME_ITEMS: NavItem[] = [
 ].filter(isClinicalGame);
 
 const WRITING_ITEMS: NavItem[] = [
-  {
+  paletteNavItem("/blog", {
     id: "blog",
     title: "Blog",
     subtitle: "Notes on what I'm building and why",
-    href: "/blog",
     icon: "article",
     tone: "cyan",
-  },
-  {
+  }),
+  paletteNavItem("/case-studies", {
     id: "case-studies",
     title: "Case Studies",
     subtitle: "Projects, the decisions behind them and their limits",
-    href: "/case-studies",
     icon: "article",
     tone: "cyan",
-  },
+  }),
 ];
 
 const FEATURED_WRITING_ITEMS: NavItem[] = [
-  {
+  paletteNavItem("/work/laser-loon", {
     id: "laser-loon-design",
     title: "The Laser Loon, by Design",
     subtitle: "How the flag-inspired loon artwork came together",
-    href: "/work/laser-loon",
     icon: "laser-loon",
     tone: "amber",
-  },
-  {
+  }),
+  paletteNavItem("/case-studies/designing-for-my-brother", {
     id: "brother-case-study",
     title: "Designing for My Brother",
     subtitle: "Dyslexia-first typography and cognitive accessibility",
-    href: "/case-studies/designing-for-my-brother",
     icon: "article",
     tone: "amber",
-  },
+  }),
 ];
 
 const ABOUT_ITEMS: NavItem[] = [
-  {
+  paletteNavItem("/#about", {
     id: "about-me",
     title: "About Fred",
     subtitle: "Background, experience and how I work",
-    href: "/#about",
     icon: "user",
     tone: "cyan",
-  },
-  {
+  }),
+  paletteNavItem("/schedule", {
     id: "schedule",
     title: "Office Hours",
     subtitle: "Book a chat and see the schedule",
-    href: "/schedule",
     icon: "calendar",
     tone: "cyan",
-  },
-  {
+  }),
+  paletteNavItem("/stack", {
     id: "stack",
     title: "Under the Hood",
     subtitle: "The tools and decisions behind this site",
-    href: "/stack",
     icon: "cpu",
     tone: "cyan",
     badge: "Architecture",
-  },
-  {
+  }),
+  paletteNavItem("/acknowledgments", {
     id: "credits",
     title: "Open Source Credits",
     subtitle: "The projects and licenses this site is built on",
-    href: "/acknowledgments",
     icon: "heart",
     tone: "emerald",
     badge: "Licenses",
-  },
-  {
+  }),
+  paletteNavItem("/wedding", {
     id: "wedding",
     title: "Our Wedding",
     subtitle: "An archive of Abbi and Fred's wedding website and photos",
-    href: "/wedding",
     icon: "heart",
     tone: "amber",
-  },
-  {
+  }),
+  paletteNavItem("/merch", {
     id: "merch",
     title: "Laser Loon Merch (soon)",
     subtitle: "Flag stickers, shirts and prints at cost, coming soon",
-    href: "/merch",
     icon: "merch",
     tone: "amber",
     badge: "Coming soon",
-  },
+  }),
   {
     id: "github",
     title: "GitHub",
@@ -560,7 +562,7 @@ export const SITE_NAV_TAXONOMY: readonly NavGroup[] = [
   {
     id: "clinical",
     label: "Clinical",
-    href: "/clinical",
+    href: paletteNavUrl("/clinical"),
     overviewLabel: "The whole clinical journey",
     sections: [
       { id: "journey", label: "The journey, in order", items: JOURNEY_ITEMS },
@@ -574,13 +576,13 @@ export const SITE_NAV_TAXONOMY: readonly NavGroup[] = [
     ],
     activeWhen: {
       exact: [
-        "/clinical",
-        "/clinical/standards",
-        "/clinical/ai-governance",
-        "/crf",
-        PIPELINE_SIMULATOR_PATH,
-        "/study-data",
-        "/study-studio",
+        paletteNavUrl("/clinical"),
+        paletteNavUrl("/clinical/standards"),
+        paletteNavUrl("/clinical/ai-governance"),
+        paletteNavUrl("/crf"),
+        paletteNavUrl(PIPELINE_SIMULATOR_PATH),
+        paletteNavUrl("/study-data"),
+        paletteNavUrl("/study-studio"),
         ...CLINICAL_GAME_ROUTES,
       ],
       prefixes: ["/platform", "/m/crf"],
@@ -589,18 +591,24 @@ export const SITE_NAV_TAXONOMY: readonly NavGroup[] = [
   {
     id: "labs",
     label: "Labs",
-    href: "/labs",
+    href: paletteNavUrl("/labs"),
     overviewLabel: "Every lab on one page",
     sections: [{ id: "labs", items: [...LABS_ITEMS, ...LABS_GAME_ITEMS] }],
     activeWhen: {
-      exact: ["/labs", "/simulator", "/proof", "/neuro", ...LABS_GAME_ROUTES],
+      exact: [
+        paletteNavUrl("/labs"),
+        paletteNavUrl("/simulator"),
+        paletteNavUrl("/proof"),
+        paletteNavUrl("/neuro"),
+        ...LABS_GAME_ROUTES,
+      ],
       prefixes: ["/patrol", "/m/proof", "/m/neuro", "/m/patrol"],
     },
   },
   {
     id: "arcade",
     label: "Arcade",
-    href: "/arcade",
+    href: paletteNavUrl("/arcade"),
     sections: [
       { id: "hub", items: ARCADE_HUB_ITEMS },
       {
@@ -627,7 +635,7 @@ export const SITE_NAV_TAXONOMY: readonly NavGroup[] = [
   {
     id: "writing",
     label: "Writing",
-    href: "/blog",
+    href: paletteNavUrl("/blog"),
     noBreadcrumb: true,
     sections: [
       { id: "writing", items: WRITING_ITEMS },
@@ -638,18 +646,24 @@ export const SITE_NAV_TAXONOMY: readonly NavGroup[] = [
   {
     id: "about",
     label: "About",
-    href: "/#about",
+    href: paletteNavUrl("/#about"),
     sections: [{ id: "about", items: ABOUT_ITEMS }],
     activeWhen: {
-      exact: ["/stack", "/acknowledgments", "/schedule", "/wedding", "/merch"],
+      exact: [
+        paletteNavUrl("/stack"),
+        paletteNavUrl("/acknowledgments"),
+        paletteNavUrl("/schedule"),
+        paletteNavUrl("/wedding"),
+        paletteNavUrl("/merch"),
+      ],
     },
   },
   {
     id: "contact",
     label: "Contact",
-    href: "/contact",
+    href: paletteNavUrl("/contact"),
     sections: [],
-    activeWhen: { exact: ["/contact"] },
+    activeWhen: { exact: [paletteNavUrl("/contact")] },
   },
 ];
 
@@ -665,7 +679,7 @@ export const PRIMARY_NAV: readonly NavGroup[] = [
   {
     id: "clinical",
     label: "Clinical",
-    href: "/clinical",
+    href: paletteNavUrl("/clinical"),
     overviewLabel: "The whole clinical journey",
     sections: [
       { id: "journey", label: "The journey, in order", items: JOURNEY_ITEMS },
@@ -673,13 +687,13 @@ export const PRIMARY_NAV: readonly NavGroup[] = [
     ],
     activeWhen: {
       exact: [
-        "/clinical",
-        "/clinical/standards",
-        "/clinical/ai-governance",
-        "/crf",
-        PIPELINE_SIMULATOR_PATH,
-        "/study-data",
-        "/study-studio",
+        paletteNavUrl("/clinical"),
+        paletteNavUrl("/clinical/standards"),
+        paletteNavUrl("/clinical/ai-governance"),
+        paletteNavUrl("/crf"),
+        paletteNavUrl(PIPELINE_SIMULATOR_PATH),
+        paletteNavUrl("/study-data"),
+        paletteNavUrl("/study-studio"),
         ...CLINICAL_GAME_ROUTES,
       ],
       prefixes: ["/platform", "/m/crf"],
@@ -688,18 +702,24 @@ export const PRIMARY_NAV: readonly NavGroup[] = [
   {
     id: "labs",
     label: "Labs",
-    href: "/labs",
+    href: paletteNavUrl("/labs"),
     overviewLabel: "Every lab on one page",
     sections: [{ id: "labs", items: LABS_ITEMS }],
     activeWhen: {
-      exact: ["/labs", "/simulator", "/proof", "/neuro", ...LABS_GAME_ROUTES],
+      exact: [
+        paletteNavUrl("/labs"),
+        paletteNavUrl("/simulator"),
+        paletteNavUrl("/proof"),
+        paletteNavUrl("/neuro"),
+        ...LABS_GAME_ROUTES,
+      ],
       prefixes: ["/patrol", "/m/proof", "/m/neuro", "/m/patrol"],
     },
   },
   {
     id: "arcade",
     label: "Arcade",
-    href: "/arcade",
+    href: paletteNavUrl("/arcade"),
     sections: [
       { id: "hub", items: ARCADE_HUB_ITEMS },
       { id: "featured", label: "Featured", items: ARCADE_FEATURED_ITEMS },
@@ -712,7 +732,7 @@ export const PRIMARY_NAV: readonly NavGroup[] = [
   {
     id: "writing",
     label: "Writing",
-    href: "/blog",
+    href: paletteNavUrl("/blog"),
     noBreadcrumb: true,
     sections: [{ id: "writing", items: WRITING_ITEMS }],
     activeWhen: { prefixes: ["/blog", "/case-studies", "/work"] },
@@ -720,18 +740,24 @@ export const PRIMARY_NAV: readonly NavGroup[] = [
   {
     id: "about",
     label: "About",
-    href: "/#about",
+    href: paletteNavUrl("/#about"),
     sections: [{ id: "about", items: CURATED_ABOUT_ITEMS }],
     activeWhen: {
-      exact: ["/stack", "/acknowledgments", "/schedule", "/wedding", "/merch"],
+      exact: [
+        paletteNavUrl("/stack"),
+        paletteNavUrl("/acknowledgments"),
+        paletteNavUrl("/schedule"),
+        paletteNavUrl("/wedding"),
+        paletteNavUrl("/merch"),
+      ],
     },
   },
   {
     id: "contact",
     label: "Contact",
-    href: "/contact",
+    href: paletteNavUrl("/contact"),
     sections: [],
-    activeWhen: { exact: ["/contact"] },
+    activeWhen: { exact: [paletteNavUrl("/contact")] },
   },
 ];
 

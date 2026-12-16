@@ -4,7 +4,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { scaffold, scaffoldArcadeGame } from "@/lib/dx/scaffolder";
-import { checkArcadeRegistryParity } from "@/lib/dx/doctor";
+import { checkRouteIndexing } from "@/lib/dx/doctor";
 import { checkArcadeThreeViews } from "@/lib/dx/three-view-guard";
 
 // `npm run scaffold game` writes a three-view game (#2846, ADR 0062).
@@ -73,11 +73,16 @@ describe("scaffold game (#2846)", () => {
     }
   });
 
-  it("passes the three-view guardrails and the registry parity check", () => {
+  it("passes the three-view guardrails and registers the route in the discovery catalogs", () => {
     scaffoldArcadeGame(root, "demo-check");
 
     expect(checkArcadeThreeViews(root)).toMatchObject({ status: "pass" });
-    expect(checkArcadeRegistryParity(root)).toMatchObject({ status: "pass" });
+    expect(checkRouteIndexing(root)).toMatchObject({ status: "pass" });
+    expect(read("lib/command-palette/static-navs.ts")).toContain(
+      '"/arcade/demo-check"'
+    );
+    expect(read("lib/public-routes.ts")).toContain('"/arcade/demo-check"');
+    expect(read("lib/seo-metadata.ts")).toContain('"/arcade/demo-check"');
   });
 
   it("gives the tablet and the phone their own views over one session", () => {

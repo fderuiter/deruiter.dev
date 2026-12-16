@@ -231,6 +231,7 @@ A file that still breaks a rule while its epic is open goes in
 `DesktopView.tsx` is listed until its phone view lands. Remove the row when
 the work is done; the check reports a row whose file is clean.
 
-`routes-arcade-registry-parity` fails when a registry route is missing from
-the sitemap metadata, the public route registry or the Command Palette. The
-scaffold adds all three.
+`routes-indexed` and `routes-public-registry-drift` verify that every
+first-class `app/` page is registered in `STATIC_NAVS` and
+`PUBLIC_ROUTE_REGISTRY` (which derives palette-backed routes from
+`STATIC_NAVS`). The scaffold adds all discovery entries.

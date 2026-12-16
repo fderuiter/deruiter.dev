@@ -141,7 +141,6 @@ export const AGENTS_SECTION_BY_CHECK: Readonly<Record<string, number>> = {
   "layout-top-padding": 2,
   "routes-command-palette-exists": 3,
   "routes-indexed": 3,
-  "routes-arcade-registry-parity": 3,
   "arcade-three-view-guardrails": 3,
   "hydration-safety": 4,
   "architecture-session-determinism": 4,
@@ -475,8 +474,10 @@ export function checkPublicRouteRegistryDrift(
   const fileContent = fs.readFileSync(publicRoutesFile, "utf-8");
 
   // Extract registered route paths from PUBLIC_ROUTE_REGISTRY in lib/public-routes.ts
+  // (both explicit `{ path: "..." }` entries and `palettePublicRoute("...", ...)` calls).
   const registeredPaths: string[] = [];
-  const routeRegex = /path:\s*["'\`]([^"'\`]+)["'\`]/g;
+  const routeRegex =
+    /(?:path:\s*|palettePublicRoute\(\s*)["'\`]([^"'\`]+)["'\`]/g;
   let match: RegExpExecArray | null;
   while ((match = routeRegex.exec(fileContent)) !== null) {
     registeredPaths.push(match[1]);
@@ -532,11 +533,11 @@ export function checkPublicRouteRegistryDrift(
   if (fix) {
     let updatedContent = fileContent;
 
-    // 1. Remove stale routes
+    // 1. Remove stale routes (explicit literals or palettePublicRoute calls)
     for (const staleRoute of staleRoutes) {
       const escaped = staleRoute.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const staleEntryRegex = new RegExp(
-        `\\n?\\s*\\{[^{}]*path:\\s*["'\`]${escaped}["'\`][^{}]*\\},?`,
+        `\\n?\\s*(?:\\{[^{}]*path:\\s*["'\`]${escaped}["'\`][^{}]*\\}|palettePublicRoute\\(\\s*["'\`]${escaped}["'\`],\\s*\\{[^{}]*\\}\\s*\\)),?`,
         "g"
       );
       updatedContent = updatedContent.replace(staleEntryRegex, "");
@@ -621,77 +622,6 @@ export function checkPublicRouteRegistryDrift(
     message: `${unregisteredRoutes.length + staleRoutes.length} public route registry drift issue(s) detected (${unregisteredRoutes.length} unregistered page(s), ${staleRoutes.length} stale entry/entries). Run 'npm run doctor:fix' to align.`,
     details,
     fixable: true,
-  };
-}
-
-/**
- * Check Arcade Registry Discovery Parity (#2353, ADR 0062).
- *
- * Every game route in `ARCADE_REGISTRY` (lib/arcade/registry.ts) must also be
- * in the route metadata that feeds the sitemap (`ROUTE_METADATA_CONFIGS`), the
- * public route registry that feeds `CANONICAL_ROUTES`, and the Command
- * Palette's `STATIC_NAVS`, so a game cannot be listed in one place and missing
- * from another.
- */
-export function checkArcadeRegistryParity(root: string): DiagnosticCheckResult {
-  const base = {
-    id: "routes-arcade-registry-parity",
-    name: "Arcade Registry Discovery Parity",
-    category: "routes" as const,
-  };
-  const registryFile = path.join(root, "lib", "arcade", "registry.ts");
-  if (!fs.existsSync(registryFile)) {
-    return {
-      ...base,
-      status: "fail",
-      message: "lib/arcade/registry.ts not found",
-      fixable: false,
-    };
-  }
-
-  const registryRoutes = Array.from(
-    fs.readFileSync(registryFile, "utf-8").matchAll(/route:\s*"([^"]+)"/g),
-    (m) => m[1]
-  );
-
-  const targets: Array<{ label: string; file: string }> = [
-    { label: "ROUTE_METADATA_CONFIGS", file: "lib/seo-metadata.ts" },
-    { label: "PUBLIC_ROUTE_REGISTRY", file: "lib/public-routes.ts" },
-    {
-      label: "Command Palette STATIC_NAVS",
-      file: "lib/command-palette/static-navs.ts",
-    },
-  ];
-
-  const details: string[] = [];
-  for (const target of targets) {
-    const targetPath = path.join(root, target.file);
-    const content = fs.existsSync(targetPath)
-      ? fs.readFileSync(targetPath, "utf-8")
-      : "";
-    for (const route of registryRoutes) {
-      if (!content.includes(`"${route}"`)) {
-        details.push(
-          `${route} is missing from ${target.label} (${target.file})`
-        );
-      }
-    }
-  }
-
-  if (details.length === 0) {
-    return {
-      ...base,
-      status: "pass",
-      message: `All ${registryRoutes.length} arcade registry routes are in the sitemap metadata, public route registry and Command Palette.`,
-    };
-  }
-
-  return {
-    ...base,
-    status: "fail",
-    message: `${details.length} arcade registry route(s) missing from a discovery surface (AGENTS.md #3).`,
-    details,
-    fixable: false,
   };
 }
 
@@ -5333,7 +5263,6 @@ export async function runDiagnostics(
   const rawChecks: DiagnosticCheckResult[] = [
     checkRouteIndexing(root, fix),
     checkPublicRouteRegistryDrift(root, fix),
-    checkArcadeRegistryParity(root),
     checkArcadeThreeViews(root),
     checkNavbarHierarchy(root),
     checkPageTopPadding(root),

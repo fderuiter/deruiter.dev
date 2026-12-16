@@ -122,11 +122,47 @@ describe("workspace version 2", () => {
     const workspace = {
       ...(await withPlan()),
     };
-    const withAnalysis = {
+    const withAnalysis: StudyWorkspace = {
       ...workspace,
-      analyses: [{ id: "AnalysisSpec_1", kind: "win-ratio", extra: [1, 2] }],
+      analyses: [
+        {
+          id: "AnalysisSpec_1",
+          kind: "win-ratio",
+          schemaVersion: 1,
+          studyVersionId: workspace.selection.studyVersionId,
+          studyDesignId: workspace.selection.studyDesignId,
+          objectiveId: "obj_rct_primary",
+          endpointId: "ep_rct_hce",
+          estimandId: "estimand_primary",
+          analysisSetId: "pop_itt",
+          methodVersion: "1.0",
+          comparison: {
+            groupingId: "AnlsGrouping_TRT01P",
+            treatmentGroupId: "arm_rct_tavr",
+            controlGroupId: "arm_rct_savr",
+          },
+          components: [
+            {
+              id: "comp_death",
+              endpointId: "ep_rct_death",
+              paramcd: "HCEDTH",
+              label: "Death from any cause",
+              kind: "time-to-event",
+              better: "higher",
+              margin: 0,
+              unit: "DAYS",
+            },
+          ],
+          strata: [],
+          weighting: "unstratified",
+          alpha: 0.05,
+          sided: "two-sided",
+          winRatioVariance: "restricted",
+          missingOutcomePolicy: "tie-at-component",
+        },
+      ],
     };
-    const rehashed = {
+    const rehashed: StudyWorkspace = {
       ...withAnalysis,
       revision: {
         ...withAnalysis.revision,

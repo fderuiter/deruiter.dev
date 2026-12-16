@@ -1,7 +1,7 @@
 {
   "tlf/ars-reporting-event.json": {
-    "bytes": 344704,
-    "sha256": "85d2f01502bb1d3ae03f72e895aa2427ea597e0ffb74c08c922c56d46e23904b"
+    "bytes": 344702,
+    "sha256": "6bbbbc61fc2e3248b35c413e3d0f09f363430764bf74e154dddee9ccc377239c"
   },
   "tlf/ars-result-lineage.json": {
     "bytes": 351634,

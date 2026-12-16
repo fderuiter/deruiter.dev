@@ -387,4 +387,22 @@ describe("RoomClearedCard copy (#2291)", () => {
     kit.click();
     expect(onSelect).not.toHaveBeenCalled();
   });
+
+  it("renders the dedicated Quick Run end-card line when runMode is quick (#3467)", () => {
+    render(
+      <RoomClearedCard
+        {...base}
+        campaignRoomCount={3}
+        runMode="quick"
+        isFinalRoom={true}
+        showNextRoom={false}
+        score={1320}
+        highScore={1500}
+      />
+    );
+    expect(screen.getByTestId("labyrinth-quick-run-score").textContent).toBe(
+      "Quick Run Score: 1320 · Quick Run Best: 1500"
+    );
+    expect(screen.queryByText(/High Score:/)).toBeNull();
+  });
 });

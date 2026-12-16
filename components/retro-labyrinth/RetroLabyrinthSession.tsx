@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, type ReactNode } from "react";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { useFormFactor } from "@/components/arcade/mobile";
 import { useCabinetTutorial } from "@/components/arcade/tutorial";
 import {
   CabinetPauseProvider,
@@ -81,10 +82,12 @@ function SessionHost({
   readonly children: ReactNode;
 }) {
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const formFactor = useFormFactor();
   const tutorial = useCabinetTutorial();
   const session = useRetroLabyrinthSession({
     active,
     reducedMotion,
+    formFactor,
     tutorial,
   });
   return (

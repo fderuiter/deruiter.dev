@@ -15,7 +15,7 @@ export const RETRO_LABYRINTH_MANUAL: FieldManualData = {
   objective:
     "Breach a corporate network as a Red Team Netrunner, routing from the DMZ Gateway to the NEURAL_WARDEN core and picking a reward after every room. Manage Cyberdeck RAM, weaponize zero-days and offensive exploits, bypass EDR sentinels, solve Hex Matrix buffer puzzles, and defeat two 3D wireframe bosses: FaceForge, then the Neural Warden.",
   quickSummary:
-    "Clear six hand-built rooms with WASD/Arrows, reaching each room's EXIT once its objective is done, then choose the next room on the route map and pick a weapon, a heal or a passive. Keys 1 to 3 fire your Cyberdeck class's tools, keys 4 and 5 the weapons you pick up on the route (the default Script Kiddie carries npm install, Nmap Port Recon and EMP), and Space fires an EMP, to exploit daemon CVEs and extract encrypted payloads.",
+    "Clear six hand-built rooms in a full run (or three rooms in Quick Run: DMZ Gateway, one seeded middle room, then FaceForge) with WASD/Arrows, reaching each room's EXIT once its objective is done, then choose the next room on the route map and pick a weapon, a heal or a passive. Keys 1 to 3 fire your Cyberdeck class's tools, keys 4 and 5 the weapons you pick up on the route (the default Script Kiddie carries npm install, Nmap Port Recon and EMP), and Space fires an EMP, to exploit daemon CVEs and extract encrypted payloads.",
   controls: [
     // The key column comes from the game's action map (#2376), so the
     // manual names the keys the game binds.
@@ -72,6 +72,12 @@ export const RETRO_LABYRINTH_MANUAL: FieldManualData = {
       badge: "Campaign",
     },
     {
+      title: "Quick Run Mode",
+      detail:
+        "Quick Run is a shorter three-room route drawn from the run seed: DMZ Gateway, one middle room (TSP Enclave, BlinkBrowse or Active Directory), then the FaceForge boss, with no rest stop and a two-card reward choice (Patch Kit plus one weapon or passive) after Room 2. Quick Run tracks its own best score separately from full-run high scores and shows its own Quick Run Score and Quick Run Best line on the end card. Crypto banked toward Firmware Bay upgrades is scaled to 50% of the full-run rate, and Neural Warden milestones (the Hardware Hacker class unlock and Root Access trophy) stay restricted to full runs. First launch on a phone defaults to Quick Run while desktop and tablet default to the six-room full run; switching modes saves your choice across reloads.",
+      badge: "Quick Run",
+    },
+    {
       title: "Room Rewards",
       detail:
         "Every cleared room before the last offers three rewards; pick one or none. A weapon joins your loadout in slot 4 or 5 at full ammo (with a full loadout it becomes an Ammo Cache that refills every tool). A Patch Kit restores 40 HP. A passive lasts the rest of the run and stacks: Overclocked Bus (+1 RAM regen per step), Chip Cache (+1 bypass chip on entering each room), Hardened Shell (+20 max HP) or DDR5 Bank (+16 max RAM).",
@@ -114,6 +120,7 @@ export const RETRO_LABYRINTH_MANUAL: FieldManualData = {
     "Take the Darknet Vault on the route when you are short of crypto or HP: its market and chest restock the deck before the bosses.",
     "The Darknet Market trades only at the Darknet Vault rest stop: buy DDR5 RAM overclocks and Airgap 0-Day payloads there with harvested Crypto.",
     "A lost run still banks the crypto of every room you cleared, so a few Firmware Bay tiers make the next attempt sturdier.",
+    "Use Quick Run for a fast three-room session on mobile or desktop, then switch to Graveyard Roguelike for full Crypto banking and Neural Warden unlocks.",
   ],
   lore: {
     title: "Red Team Infiltration & Legacy Code Archaeology",

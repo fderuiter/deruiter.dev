@@ -4,9 +4,12 @@ import { describe, it, expect } from "vitest";
 import { fromPartial } from "@total-typescript/shoehorn";
 import {
   MARKET_CLOSED_REASON,
+  compareQuickRunBest,
   formatRunTime,
   holdBossSpin,
   isMarketOpen,
+  quickRunEndCardLine,
+  resolveDefaultRunMode,
   rewardUnavailableReasons,
   slotUnavailableMessage,
   stillParticles,
@@ -138,5 +141,47 @@ describe("the run-complete card (N11, N12)", () => {
     expect(formatRunTime(65_000)).toBe("1:05");
     expect(formatRunTime(128_400)).toBe("2:08");
     expect(formatRunTime(-5)).toBe("0:00");
+  });
+});
+
+describe("Quick Run scoring, end-card line, and mode defaults (#3467)", () => {
+  it("tracks Quick Run best scores independently and flags new bests", () => {
+    expect(compareQuickRunBest(0, 1250)).toEqual({
+      best: 1250,
+      isNewBest: true,
+    });
+    expect(compareQuickRunBest(1500, 1250)).toEqual({
+      best: 1500,
+      isNewBest: false,
+    });
+    expect(compareQuickRunBest(1500, 1500)).toEqual({
+      best: 1500,
+      isNewBest: false,
+    });
+    expect(compareQuickRunBest(-10, Number.NaN)).toEqual({
+      best: 0,
+      isNewBest: false,
+    });
+  });
+
+  it("formats a dedicated Quick Run end-card line", () => {
+    expect(quickRunEndCardLine(1420, 1100)).toBe(
+      "Quick Run Score: 1420 · Quick Run Best: 1420"
+    );
+    expect(quickRunEndCardLine(980, 1420)).toBe(
+      "Quick Run Score: 980 · Quick Run Best: 1420"
+    );
+  });
+
+  it("defaults first launch on phones to Quick Run and keeps desktop/tablet full", () => {
+    expect(resolveDefaultRunMode("phone", null)).toBe("quick");
+    expect(resolveDefaultRunMode("tablet", null)).toBe("full");
+    expect(resolveDefaultRunMode("desktop", null)).toBe("full");
+  });
+
+  it("honors an explicit persisted mode choice on every device", () => {
+    expect(resolveDefaultRunMode("phone", "full")).toBe("full");
+    expect(resolveDefaultRunMode("desktop", "quick")).toBe("quick");
+    expect(resolveDefaultRunMode("tablet", "quick")).toBe("quick");
   });
 });

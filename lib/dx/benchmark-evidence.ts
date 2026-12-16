@@ -8,6 +8,14 @@ export const BENCHMARK_EVIDENCE_VERSION = 1;
 /** Assertion evidence is only useful while it still represents the active checkout. */
 export const BENCHMARK_EVIDENCE_MAX_AGE_MS = 15 * 60 * 1000;
 
+/**
+ * Freshness window for CI cross-job verification (`heavy-gate-report` verifying
+ * `bench-gate` evidence from the same workflow run). Matches
+ * `BUILD_PROVENANCE_MAX_AGE_MS` so long Playwright shards or runner queueing
+ * never falsely invalidate exact-SHA, clean-tree evidence from the same run.
+ */
+export const BENCHMARK_EVIDENCE_CI_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+
 /** Ignored directory used by the benchmark command unless callers choose another output path. */
 export const DEFAULT_BENCHMARK_EVIDENCE_DIRECTORY = ".benchmark-results";
 
@@ -298,7 +306,8 @@ export function validateBenchmarkEvidence(
   if (!Number.isFinite(capturedAt)) {
     errors.push("Evidence timestamp is invalid.");
   } else if (now - capturedAt > maxAgeMs) {
-    errors.push("Evidence is older than 15 minutes.");
+    const maxAgeMinutes = Math.max(1, Math.round(maxAgeMs / 60_000));
+    errors.push(`Evidence is older than ${maxAgeMinutes} minutes.`);
   } else if (capturedAt > now + 60_000) {
     errors.push("Evidence timestamp is in the future.");
   }

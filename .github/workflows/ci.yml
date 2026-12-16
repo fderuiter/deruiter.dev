@@ -435,11 +435,22 @@ jobs:
       # neither R nor root. `--require` fails the step when a runtime goes
       # missing, so the check can't pass by skipping. SAS and Stata need a
       # licensed runtime (#4014) and aren't run.
-      - name: Install R for Randomization Code Parity
+      - name: Validate R renv.lock Integrity (Offline)
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 2
+        run: npm run audit:r-renv -- --schema-only
+
+      - name: Install Pinned R for Randomization Code Parity
         if: github.event_name == 'pull_request'
         timeout-minutes: 5
         run: |
           set -euo pipefail
+          expected_r_version="$(node -e 'console.log(JSON.parse(require("node:fs").readFileSync("scripts/r/renv.lock", "utf8")).R.Version)')"
+          if ! [[ "$expected_r_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid R.Version in scripts/r/renv.lock: ${expected_r_version}"
+            exit 1
+          fi
+          source_opts=()
           apt_opts=(
             -o Acquire::Retries=5
             -o Acquire::http::Timeout=30
@@ -449,21 +460,33 @@ jobs:
             tmp_sources="$(mktemp -d)"
             trap 'rm -rf "$tmp_sources"' EXIT
             cp /etc/apt/sources.list.d/ubuntu.sources "$tmp_sources/"
-            apt_opts+=(-o Dir::Etc::sourcelist=/dev/null -o "Dir::Etc::sourceparts=$tmp_sources")
+            source_opts+=(-o Dir::Etc::sourcelist=/dev/null -o "Dir::Etc::sourceparts=$tmp_sources")
+            apt_opts+=("${source_opts[@]}")
           fi
           for attempt in 1 2 3; do
-            if sudo DEBIAN_FRONTEND=noninteractive apt-get update "${apt_opts[@]}" \
-              && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --fix-missing "${apt_opts[@]}" r-base-core; then
-              break
+            if sudo DEBIAN_FRONTEND=noninteractive apt-get update "${apt_opts[@]}"; then
+              pinned_pkg_version="$(apt-cache "${source_opts[@]}" madison r-base-core | awk -v ver="$expected_r_version" '$3 ~ ("^" ver "-") { print $3; exit }')"
+              if [ -z "$pinned_pkg_version" ]; then
+                echo "::error::No signed Ubuntu archive candidate for r-base-core matching scripts/r/renv.lock R.Version ${expected_r_version}."
+                exit 1
+              fi
+              if sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --fix-missing "${apt_opts[@]}" "r-base-core=${pinned_pkg_version}"; then
+                break
+              fi
             fi
             if [ "$attempt" -eq 3 ]; then
-              echo "::error::Failed to install r-base-core after 3 attempts."
+              echo "::error::Failed to install pinned r-base-core (${expected_r_version}) after 3 attempts."
               exit 1
             fi
-            echo "apt-get install r-base-core failed (attempt ${attempt}/3); refreshing indexes and retrying..."
+            echo "apt-get install r-base-core (${expected_r_version}) failed (attempt ${attempt}/3); refreshing indexes and retrying..."
             sleep 5
           done
           Rscript --version
+          actual_r_version="$(Rscript --version 2>&1 | sed -nE 's/.*version ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' | head -n 1)"
+          if [ "$actual_r_version" != "$expected_r_version" ]; then
+            echo "::error::Installed R version (${actual_r_version:-unknown}) does not match scripts/r/renv.lock (${expected_r_version})."
+            exit 1
+          fi
 
       - name: Randomization Code Parity (Python and R)
         if: github.event_name == 'pull_request'
@@ -527,6 +550,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npm run audit:security -- --fail-on-warning --severity=moderate
+
+      - name: Audit R renv.lock CRAN Dependencies (OSV)
+        if: github.event_name != 'pull_request' || needs.changes.outputs.run_security_audit == 'true'
+        run: npm run audit:r-renv
 
       - name: Verify npm Package Overrides
         if: (github.event_name != 'pull_request' || needs.changes.outputs.run_security_audit == 'true') && github.event.pull_request.user.login != 'dependabot[bot]'

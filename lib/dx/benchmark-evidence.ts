@@ -5,16 +5,22 @@ import type { PageBenchmarkSummary } from "./page-bench";
 /** The current on-disk schema for real-browser benchmark evidence. */
 export const BENCHMARK_EVIDENCE_VERSION = 1;
 
-/** Assertion evidence is only useful while it still represents the active checkout. */
-export const BENCHMARK_EVIDENCE_MAX_AGE_MS = 15 * 60 * 1000;
+/**
+ * Assertion evidence is only useful while it still represents the active checkout.
+ * Sized above the combined bench-gate + sharded heavy-gate + runner queue delay
+ * before heavy-gate-report runs `npm run verify`, while still rejecting stale
+ * artifacts from earlier sessions (exact revision and clean-tree checks remain enforced).
+ */
+export const BENCHMARK_EVIDENCE_MAX_AGE_MS = 2 * 60 * 60 * 1000;
 
 /**
- * Freshness window for CI cross-job verification (`heavy-gate-report` verifying
- * `bench-gate` evidence from the same workflow run). Matches
- * `BUILD_PROVENANCE_MAX_AGE_MS` so long Playwright shards or runner queueing
- * never falsely invalidate exact-SHA, clean-tree evidence from the same run.
+ * Freshness window for CI verification jobs (e.g. `heavy-gate-report`) that
+ * wait for parallel Playwright shards (up to 30m) plus hosted runner queueing
+ * before validating `bench-gate`'s artifact for the exact same clean commit.
+ * Matches `BUILD_PROVENANCE_MAX_AGE_MS` (12h) and is strictly >=
+ * `BENCHMARK_EVIDENCE_MAX_AGE_MS` so CI is never stricter than local runs.
  */
-export const BENCHMARK_EVIDENCE_CI_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+export const CI_BENCHMARK_EVIDENCE_MAX_AGE_MS = 12 * 60 * 60 * 1000;
 
 /** Ignored directory used by the benchmark command unless callers choose another output path. */
 export const DEFAULT_BENCHMARK_EVIDENCE_DIRECTORY = ".benchmark-results";

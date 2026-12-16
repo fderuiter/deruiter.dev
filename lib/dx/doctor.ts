@@ -78,8 +78,8 @@ export {
 import { checkBundleBudgets } from "./bundle-guard";
 import { checkArcadeThreeViews } from "./three-view-guard";
 import {
-  BENCHMARK_EVIDENCE_CI_MAX_AGE_MS,
   BENCHMARK_EVIDENCE_MAX_AGE_MS,
+  CI_BENCHMARK_EVIDENCE_MAX_AGE_MS,
   DEFAULT_BENCHMARK_EVIDENCE_DIRECTORY,
   readBenchmarkEvidence,
   validateBenchmarkEvidence,
@@ -214,6 +214,7 @@ export interface DoctorOptions {
   ci?: boolean;
   quiet?: boolean;
   workspaceRoot?: string;
+  benchmarkEvidenceMaxAgeMs?: number;
 }
 
 /**
@@ -4435,7 +4436,7 @@ export function checkDirectoryTopology(root: string): DiagnosticCheckResult {
  */
 export function checkSubRoutePerformance(
   root: string,
-  options?: { maxAgeMs?: number; now?: Date }
+  options: { maxAgeMs?: number; now?: Date } = {}
 ): DiagnosticCheckResult {
   const jsonPath = path.join(
     root,
@@ -4459,15 +4460,15 @@ export function checkSubRoutePerformance(
     // evidence: rewritten build artifacts are not source changes (#1377).
     const { revision, dirty } = inspectSourceState(root);
     const maxAgeMs =
-      options?.maxAgeMs ??
+      options.maxAgeMs ??
       (getEnv().GITHUB_ACTIONS === "true"
-        ? BENCHMARK_EVIDENCE_CI_MAX_AGE_MS
+        ? CI_BENCHMARK_EVIDENCE_MAX_AGE_MS
         : BENCHMARK_EVIDENCE_MAX_AGE_MS);
     const validation = validateBenchmarkEvidence(evidence, {
       revision,
       dirty,
       maxAgeMs,
-      ...(options?.now ? { now: options.now } : {}),
+      ...(options.now ? { now: options.now } : {}),
     });
     if (!validation.valid) {
       return {
@@ -5389,7 +5390,9 @@ export async function runDiagnostics(
     checkDesignTokens(root),
     checkDeadCode(root),
     checkBundleBudgets(root),
-    checkSubRoutePerformance(root),
+    checkSubRoutePerformance(root, {
+      maxAgeMs: options.benchmarkEvidenceMaxAgeMs,
+    }),
     checkModuleBoundaries(root),
     checkAgentSkillsIntegrity(root),
   ];

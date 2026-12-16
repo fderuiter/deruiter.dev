@@ -13,6 +13,7 @@ import {
   printDoctorReport,
   type DiagnosticSummary,
 } from "../lib/dx/doctor";
+import { CI_BENCHMARK_EVIDENCE_MAX_AGE_MS } from "../lib/dx/benchmark-evidence";
 import {
   scaffold,
   type GeneratedFile,
@@ -373,6 +374,10 @@ export async function handleVerifyCommand(
     workspaceRoot,
     fix: false,
     ci: true,
+    benchmarkEvidenceMaxAgeMs:
+      process.env.GITHUB_ACTIONS === "true"
+        ? CI_BENCHMARK_EVIDENCE_MAX_AGE_MS
+        : undefined,
   });
   const summary = skipBenchmarkEvidence
     ? withoutBenchmarkEvidenceCheck(fullSummary)

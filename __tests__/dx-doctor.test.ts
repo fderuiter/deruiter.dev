@@ -1345,7 +1345,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       expect(result.message).toContain("not valid");
     });
 
-    it("enforces 15-minute freshness locally but allows CI cross-job evidence within 12 hours", () => {
+    it("enforces local 120-minute freshness by default, allows CI cross-job evidence within 12 hours, and honors explicit maxAgeMs overrides", () => {
       const git = (...args: string[]) =>
         execFileSync("git", args, { cwd: tempDir, encoding: "utf-8" });
       git("init", "-q");
@@ -1414,22 +1414,40 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       );
 
       const previousGithubActions = process.env.GITHUB_ACTIONS;
-      const fiftyNineMinutesLater = new Date("2026-12-16T20:36:00.000Z");
+      const overTwoHoursLater = new Date("2026-12-16T21:38:00.000Z");
+      const overTwelveHoursLater = new Date("2026-12-17T07:38:00.000Z");
       try {
         delete process.env.GITHUB_ACTIONS;
         const localResult = checkSubRoutePerformance(tempDir, {
-          now: fiftyNineMinutesLater,
+          now: overTwoHoursLater,
         });
         expect(localResult.status).toBe("fail");
         expect(localResult.details).toContain(
-          "Evidence is older than 15 minutes."
+          "Evidence is older than 120 minutes."
         );
 
         process.env.GITHUB_ACTIONS = "true";
         const ciResult = checkSubRoutePerformance(tempDir, {
-          now: fiftyNineMinutesLater,
+          now: overTwoHoursLater,
         });
         expect(ciResult.status).toBe("pass");
+
+        const ciExpiredResult = checkSubRoutePerformance(tempDir, {
+          now: overTwelveHoursLater,
+        });
+        expect(ciExpiredResult.status).toBe("fail");
+        expect(ciExpiredResult.details).toContain(
+          "Evidence is older than 720 minutes."
+        );
+
+        const explicitOverrideResult = checkSubRoutePerformance(tempDir, {
+          now: overTwoHoursLater,
+          maxAgeMs: 15 * 60 * 1000,
+        });
+        expect(explicitOverrideResult.status).toBe("fail");
+        expect(explicitOverrideResult.details).toContain(
+          "Evidence is older than 15 minutes."
+        );
       } finally {
         if (previousGithubActions === undefined) {
           delete process.env.GITHUB_ACTIONS;

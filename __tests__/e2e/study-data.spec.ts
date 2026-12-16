@@ -180,6 +180,7 @@ test("recorded suggestion review keeps keyboard focus, passes axe at mobile and 
   ];
   for (const col of rowsToAccept) {
     await rawTable.getByRole("button", { name: col }).click();
+    await expect(activeReview).toContainText(col);
     await activeReview.getByRole("button", { name: /^Accept$/i }).click();
   }
   await expect(section.getByTestId("review-status-counts")).toContainText(
@@ -195,6 +196,7 @@ test("recorded suggestion review keeps keyboard focus, passes axe at mobile and 
 
   // Reload the page and confirm Accepted: 7 persists
   await page.reload({ waitUntil: "load" });
+  await waitForRun(page);
   await expect(
     page
       .getByTestId("recorded-suggestions-section")

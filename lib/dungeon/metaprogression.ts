@@ -9,6 +9,7 @@ import {
   CyberdeckClassId,
   CyberdeckProfile,
   DarknetItem,
+  LabyrinthRunMode,
 } from "./types";
 import { BASE_AOE_RADIUS } from "./weapons";
 import { safeGetItem, safeSetRawItem } from "@/lib/safe-storage";
@@ -162,6 +163,7 @@ export const DARKNET_VENDOR_CATALOG: DarknetItem[] = [
 export const DEFAULT_CYBERDECK_PROFILE: CyberdeckProfile = {
   totalCrypto: 0,
   highScore: 0,
+  quickRunHighScore: 0,
   runsCompleted: 0,
   unlockedClasses: ["script_kiddie", "cryptanalyst"],
   classUnlockRules: 1,
@@ -182,6 +184,52 @@ export const STORAGE_KEY_PROFILE = "retro_cyberdeck_profile";
  * name it (#1322).
  */
 export const RETRO_LABYRINTH_HIGH_SCORE_KEY = "retro_labyrinth_highscore";
+
+/**
+ * Separate localStorage key for Retro Labyrinth Quick Run best scores (#3467),
+ * so three-room runs never overwrite full-run high scores.
+ */
+export const RETRO_LABYRINTH_QUICK_RUN_HIGH_SCORE_KEY =
+  "retro_labyrinth_quick_run_highscore";
+
+/**
+ * localStorage key storing the player's explicit Retro Labyrinth run mode
+ * choice (`"full"` or `"quick"`) across reloads (#3467).
+ */
+export const RETRO_LABYRINTH_RUN_MODE_KEY = "retro_labyrinth_run_mode";
+
+/**
+ * Multiplier applied to banked Crypto earned in Quick Run mode (#3467).
+ * Because Firmware Bay tiers are funded from banked Crypto, this also scales
+ * firmware progression to half the full-run rate.
+ */
+export const QUICK_RUN_REWARD_RATE = 0.5;
+
+/**
+ * Effective Firmware Bay progression rate in Quick Run relative to full runs (#3467).
+ */
+export const QUICK_RUN_FIRMWARE_RATE = QUICK_RUN_REWARD_RATE;
+
+/**
+ * Scales room Crypto for the active run mode before banking into the
+ * persistent Cyberdeck profile (#3467). Full runs bank 100%; Quick Runs bank
+ * at {@link QUICK_RUN_REWARD_RATE}.
+ *
+ * @param crypto - Raw Crypto earned in the room.
+ * @param runMode - The roguelike run mode; defaults to `"full"`.
+ * @returns Non-negative whole Crypto to bank toward Firmware Bay upgrades.
+ */
+export function scaleCyberdeckCrypto(
+  crypto: number,
+  runMode: LabyrinthRunMode = "full"
+): number {
+  const safeCrypto =
+    typeof crypto === "number" && Number.isFinite(crypto)
+      ? Math.max(0, crypto)
+      : 0;
+  const multiplier = runMode === "quick" ? QUICK_RUN_REWARD_RATE : 1;
+  return Math.floor(safeCrypto * multiplier);
+}
 
 /**
  * Loads the persistent Cyberdeck profile from browser storage.
@@ -212,6 +260,7 @@ export function loadCyberdeckProfile(): CyberdeckProfile {
     return {
       ...merged,
       totalCrypto: wholeNumber(merged.totalCrypto),
+      quickRunHighScore: wholeNumber(merged.quickRunHighScore),
       unlockedClasses: legacySave
         ? (Object.keys(CYBERDECK_CLASSES) as CyberdeckClassId[])
         : sanitizeUnlockedClasses(merged.unlockedClasses),
@@ -250,16 +299,20 @@ export interface CyberdeckRoomResult {
   score: number;
   /** Whether this result ends the run: the last room cleared, or the run lost. */
   endsRun: boolean;
+  /** Which roguelike mode produced this result; defaults to `"full"`. */
+  runMode?: LabyrinthRunMode;
 }
 
 /**
  * Folds one room's result into the persistent Cyberdeck profile. Crypto and the
- * high score bank on every room, but `runsCompleted` counts runs, so it moves
- * only when the result ends one. It used to move on every room exit (#2048).
+ * matching mode's high score bank on every room, but `runsCompleted` counts
+ * runs, so it moves only when the result ends one. It used to move on every
+ * room exit (#2048).
  *
  * Banked crypto is lifetime earnings, by design: a room banks everything it
- * earned, and spending at the in-run Market does not lower it. The Market
- * spends the run's wallet; the Firmware Bay spends the bank (#2291).
+ * earned (scaled by {@link QUICK_RUN_REWARD_RATE} in Quick Run), and spending
+ * at the in-run Market does not lower it. The Market spends the run's wallet;
+ * the Firmware Bay spends the bank (#2291, #3467).
  *
  * @param profile - The profile before the room ended.
  * @param result - What the room earned, and whether the run is over.
@@ -269,10 +322,20 @@ export function recordCyberdeckRoomResult(
   profile: CyberdeckProfile,
   result: CyberdeckRoomResult
 ): CyberdeckProfile {
+  const runMode = result.runMode ?? "full";
+  const bankedCrypto = scaleCyberdeckCrypto(result.crypto, runMode);
+  const currentQuickBest = wholeNumber(profile.quickRunHighScore);
   return {
     ...profile,
-    totalCrypto: profile.totalCrypto + Math.max(0, result.crypto),
-    highScore: Math.max(profile.highScore, result.score),
+    totalCrypto: profile.totalCrypto + bankedCrypto,
+    highScore:
+      runMode === "quick"
+        ? profile.highScore
+        : Math.max(profile.highScore, result.score),
+    quickRunHighScore:
+      runMode === "quick"
+        ? Math.max(currentQuickBest, result.score)
+        : currentQuickBest,
     runsCompleted: profile.runsCompleted + (result.endsRun ? 1 : 0),
   };
 }
@@ -502,17 +565,40 @@ export function isCyberdeckClassUnlocked(
 }
 
 /**
- * Records a milestone, unlocking every class it opens.
+ * Whether a milestone or arcade trophy moment may unlock in the given run mode
+ * (#3467). Clearing the Neural Warden (`run_completed`) is restricted to full
+ * runs and never unlocks in Quick Run.
+ *
+ * @param milestone - The milestone or trophy moment.
+ * @param runMode - The roguelike run mode; defaults to `"full"`.
+ * @returns True when the milestone is eligible in this mode.
+ */
+export function isMilestoneEligibleForRunMode(
+  milestone: CyberdeckMilestone | "boss_no_hit",
+  runMode: LabyrinthRunMode = "full"
+): boolean {
+  if (runMode === "quick" && milestone === "run_completed") return false;
+  return true;
+}
+
+/**
+ * Records a milestone, unlocking every class it opens when eligible for the
+ * run mode (#2085, #3467).
  *
  * @param profile - The profile before the milestone.
  * @param milestone - What the run achieved.
+ * @param runMode - The roguelike run mode; defaults to `"full"`.
  * @returns The profile with the classes added (the input is not changed) and
  * the classes this call newly unlocked.
  */
 export function recordCyberdeckMilestone(
   profile: CyberdeckProfile,
-  milestone: CyberdeckMilestone
+  milestone: CyberdeckMilestone,
+  runMode: LabyrinthRunMode = "full"
 ): { profile: CyberdeckProfile; unlocked: CyberdeckClassId[] } {
+  if (!isMilestoneEligibleForRunMode(milestone, runMode)) {
+    return { profile, unlocked: [] };
+  }
   const unlocked = (
     Object.keys(CLASS_UNLOCK_MILESTONES) as CyberdeckClassId[]
   ).filter(

@@ -8,7 +8,6 @@
       "lib/clinical-standards/bom.ts",
       "lib/clinical-standards/codelists.ts",
       "lib/clinical-standards/index.ts",
-      "lib/clinical-standards/internal/sha256.ts",
       "lib/clinical-standards/profile.ts",
       "lib/clinical-standards/standards-latest.json",
       "lib/clinical-standards/terminology.ts",
@@ -136,6 +135,7 @@
       "lib/randomization/types.ts",
       "lib/safe-storage.ts",
       "lib/search-utils.ts",
+      "lib/sha256.ts",
       "lib/study-data/diff.ts",
       "lib/study-data/index.ts",
       "lib/study-data/internal/adam/core.ts",
@@ -166,6 +166,7 @@
       "lib/study-data/internal/export/xpt.ts",
       "lib/study-data/internal/guides/render-reviewer-guide.ts",
       "lib/study-data/internal/guides/reviewer-guides.ts",
+      "lib/study-data/internal/html-table.ts",
       "lib/study-data/internal/lineage/model.ts",
       "lib/study-data/internal/lineage/trace.ts",
       "lib/study-data/internal/sdtm/ae-dictionary.ts",
@@ -230,13 +231,14 @@
       "lib/randomization/**",
       "lib/safe-storage.ts",
       "lib/search-utils.ts",
+      "lib/sha256.ts",
       "lib/study-data/**",
       "lib/utils.ts",
       "lib/utils/**",
       "scripts/requirements.txt",
       "scripts/study-data-core*"
     ],
-    "scopePattern": "^(\\.github/workflows/study-data-core\\.yml$|lib/arcade/utils\\.ts$|lib/client-env\\.ts$|lib/clinical-standards/|lib/crf/|lib/domain\\.ts$|lib/download\\.ts$|lib/error-sanitization\\.ts$|lib/game-utils\\.ts$|lib/logger\\.ts$|lib/privacy\\.ts$|lib/randomization/|lib/safe-storage\\.ts$|lib/search-utils\\.ts$|lib/study-data/|lib/utils\\.ts$|lib/utils/|scripts/requirements\\.txt$|scripts/study-data-core)"
+    "scopePattern": "^(\\.github/workflows/study-data-core\\.yml$|lib/arcade/utils\\.ts$|lib/client-env\\.ts$|lib/clinical-standards/|lib/crf/|lib/domain\\.ts$|lib/download\\.ts$|lib/error-sanitization\\.ts$|lib/game-utils\\.ts$|lib/logger\\.ts$|lib/privacy\\.ts$|lib/randomization/|lib/safe-storage\\.ts$|lib/search-utils\\.ts$|lib/sha256\\.ts$|lib/study-data/|lib/utils\\.ts$|lib/utils/|scripts/requirements\\.txt$|scripts/study-data-core)"
   },
   "securityAudit": {
     "entrypoints": [
@@ -355,7 +357,6 @@
       "lib/clinical-standards/bom.ts",
       "lib/clinical-standards/codelists.ts",
       "lib/clinical-standards/index.ts",
-      "lib/clinical-standards/internal/sha256.ts",
       "lib/clinical-standards/profile.ts",
       "lib/clinical-standards/standards-latest.json",
       "lib/clinical-standards/terminology.ts",
@@ -388,6 +389,7 @@
       "lib/seo-metadata.ts",
       "lib/seo.ts",
       "lib/services/service-result.ts",
+      "lib/sha256.ts",
       "lib/term-compiler.ts",
       "lib/term-glossary.ts",
       "lib/trusted-types.ts",

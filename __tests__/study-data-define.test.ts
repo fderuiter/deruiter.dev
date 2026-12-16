@@ -967,4 +967,51 @@ describe("renderDefineHtml", () => {
       hostile
     );
   });
+
+  it("escapes hostile markup in table cells while preserving internal SafeHtml links and line breaks", () => {
+    const hostileCell = '<script>alert("xss")</script><img src=x onerror=1>';
+    const escapedCell =
+      "&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;&lt;img src=x onerror=1&gt;";
+    const document: DefineDocument = {
+      ...defines.adam,
+      standards: defines.adam.standards.map((standard, idx) =>
+        idx === 0 ? { ...standard, version: hostileCell } : standard
+      ),
+      itemGroups: defines.adam.itemGroups.map((group, idx) =>
+        idx === 0 ? { ...group, label: hostileCell } : group
+      ),
+      items: defines.adam.items.map((item, idx) =>
+        idx === 0
+          ? {
+              ...item,
+              label: hostileCell,
+              codeListOid: defines.adam.codeLists[0]?.oid,
+              valueListOid: defines.adam.valueLists[0]?.oid,
+            }
+          : item
+      ),
+      codeLists: defines.adam.codeLists.map((list, idx) =>
+        idx === 0
+          ? {
+              ...list,
+              terms: list.terms.map((term, termIdx) =>
+                termIdx === 0 ? { ...term, codedValue: hostileCell } : term
+              ),
+            }
+          : list
+      ),
+    };
+
+    const rendered = renderDefineHtml(document);
+    expect(rendered).not.toMatch(/<script|<img/i);
+    expect(rendered).toContain(`<td>${escapedCell}</td>`);
+    expect(rendered).toContain("<br>");
+    const parsed = new DOMParser().parseFromString(rendered, "text/html");
+    expect(parsed.querySelectorAll("script, img")).toHaveLength(0);
+    const internalLinks = parsed.querySelectorAll(
+      'td a[href^="#define-adam-"]'
+    );
+    expect(internalLinks.length).toBeGreaterThan(0);
+    expect(parsed.querySelectorAll("td br").length).toBeGreaterThan(0);
+  });
 });

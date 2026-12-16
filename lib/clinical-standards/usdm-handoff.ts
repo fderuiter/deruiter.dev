@@ -1,4 +1,4 @@
-import { sha256HexOfText } from "./internal/sha256";
+import { sha256Utf8Hex } from "@/lib/sha256";
 
 /**
  * One envelope for passing a USDM study between the clinical tools (#3083).
@@ -111,7 +111,7 @@ export function canonicalUsdmJson(usdm: unknown): string {
 
 /** Lowercase hex SHA-256 of a USDM document's canonical JSON. */
 export function usdmContentHash(usdm: unknown): string {
-  return sha256HexOfText(canonicalUsdmJson(usdm));
+  return sha256Utf8Hex(canonicalUsdmJson(usdm));
 }
 
 function stringOrNull(value: unknown): string | null {

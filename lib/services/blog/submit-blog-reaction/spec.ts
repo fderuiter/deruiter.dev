@@ -1,9 +1,14 @@
 import { z } from "zod";
-import { ALLOWED_REACTIONS } from "@/lib/schemas";
+import { ALLOWED_REACTIONS, BLOG_SLUG_PATTERN } from "@/lib/schemas";
 import type { ServiceResult } from "@/lib/services/service-result";
 
 export const SubmitBlogReactionInputSchema = z.object({
-  blogPostSlug: z.string().trim().min(1, "Blog post slug is required"),
+  blogPostSlug: z
+    .string()
+    .trim()
+    .min(1, "Blog post slug is required")
+    .max(120, "Blog post slug cannot exceed 120 characters")
+    .regex(BLOG_SLUG_PATTERN, "Blog post slug must be lowercase kebab-case"),
   reactionType: z.enum(ALLOWED_REACTIONS),
   connectionHash: z.string().min(1, "Connection hash is required"),
 });

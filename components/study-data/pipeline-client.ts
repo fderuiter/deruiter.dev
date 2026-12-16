@@ -5,7 +5,6 @@
  * unavailable (jsdom tests, very old browsers) the same session module is
  * loaded on demand and runs on the main thread.
  */
-import { createTrustedWorker } from "@/lib/trusted-types";
 import type {
   StudyDataRequest,
   StudyDataResponse,
@@ -83,9 +82,7 @@ interface Waiter {
 function createWorker(): Worker | null {
   if (typeof Worker === "undefined") return null;
   try {
-    return createTrustedWorker(
-      new URL("./pipeline.worker.ts", import.meta.url)
-    );
+    return new Worker(new URL("./pipeline.worker.ts", import.meta.url));
   } catch {
     return null;
   }

@@ -11,7 +11,6 @@ import type {
   PortfolioForecast,
 } from "@/lib/clinical-platform";
 import { createWorkerRpcClient } from "../worker-rpc";
-import { createTrustedWorker } from "@/lib/trusted-types";
 import type { PlatformStudyInput } from "../study-context";
 import type {
   PortfolioRequest,
@@ -41,7 +40,7 @@ export function createPortfolioClient(): PortfolioClient {
     PortfolioResponse
   >({
     createWorker: () =>
-      createTrustedWorker(new URL("./portfolio.worker.ts", import.meta.url)),
+      new Worker(new URL("./portfolio.worker.ts", import.meta.url)),
     loadSession: () =>
       import("./portfolio-session").then((module) => {
         const session = module.createPortfolioSession();

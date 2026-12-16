@@ -5,7 +5,6 @@
 import type { PlatformLineage } from "@/lib/clinical-platform";
 import type { PlatformStudyInput } from "../study-context";
 import { createWorkerRpcClient } from "../worker-rpc";
-import { createTrustedWorker } from "@/lib/trusted-types";
 import type {
   GovernanceContentPayload,
   GovernanceRequest,
@@ -29,7 +28,7 @@ export function createGovernanceClient(): GovernanceClient {
     GovernanceResponse
   >({
     createWorker: () =>
-      createTrustedWorker(new URL("./governance.worker.ts", import.meta.url)),
+      new Worker(new URL("./governance.worker.ts", import.meta.url)),
     loadSession: () =>
       import("./governance-session").then((module) => {
         const session = module.createGovernanceSession();

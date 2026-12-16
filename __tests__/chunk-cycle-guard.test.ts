@@ -240,7 +240,7 @@ describe("chunk-level circular dependency gate (#853)", () => {
 
   describe("static worker self-reference check", () => {
     const WORKER_URL =
-      /(?:new\s+(?:Shared)?Worker|createTrustedWorker)\(\s*new\s+URL\(\s*["'`]([^"'`]+)["'`]\s*,\s*import\.meta\.url/g;
+      /new\s+(?:Shared)?Worker\(\s*new\s+URL\(\s*["'`]([^"'`]+)["'`]\s*,\s*import\.meta\.url/g;
     const IMPORT_SPECIFIER =
       /(?:import|export)\s[^;]*?from\s+["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g;
     const EXTENSIONS = ["", ".ts", ".tsx", ".js", "/index.ts", "/index.tsx"];

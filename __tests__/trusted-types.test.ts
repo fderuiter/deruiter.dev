@@ -174,14 +174,20 @@ describe("lib/trusted-types", () => {
       expect(defaultPolicy).not.toBeNull();
       expect(defaultPolicy?.name).toBe(TRUSTED_TYPES_POLICY_NAMES.DEFAULT);
       // Fail-closed for HTML element markup; allows only tag-free strings
-      // (empty clears, Mermaid CSS rules, percent-escaped entity decode).
+      // (empty clears, Mermaid CSS rules, percent-escaped entity decode) and
+      // React DOM's exact inert `<script></script>` element-creation literal.
       expect(() => defaultPolicy?.createHTML?.("")).not.toThrow();
       expect(() =>
         defaultPolicy?.createHTML?.("#mermaid-1 > g { fill: #fff; }")
       ).not.toThrow();
+      expect(defaultPolicy?.createHTML?.("<script></script>")?.toString()).toBe(
+        "<script></script>"
+      );
       for (const badHtml of [
         "<img src=x onerror=alert(1)>",
         "<script>alert(1)</script>",
+        "<script src='/evil.js'></script>",
+        "<script> </script>",
         "<div>raw html</div>",
         "<svg onload=alert(1)>",
       ]) {

@@ -210,11 +210,16 @@ function validateDefaultScript(rawInput: string): string {
 
 /**
  * Validates HTML sink assignments routed through the fail-closed `default`
- * policy. Allows only tag-free strings (no `<` characters), such as empty
+ * policy. Allows only tag-free strings (no `<` characters, such as empty
  * clears, Mermaid's internal `<style>` rules, and percent-escaped entity
- * decoding, while rejecting any HTML element injection.
+ * decoding) and React DOM's inert `<script></script>` element-creation literal
+ * used during client-side navigation when mounting `<script type="application/ld+json">`
+ * nodes, while rejecting all other HTML element injection.
  */
 function validateDefaultHtml(rawInput: string): string {
+  if (rawInput === "<script></script>") {
+    return rawInput;
+  }
   if (rawInput.includes("<")) {
     throw new TypeError(
       "Trusted Types default policy rejected HTML markup; use a named policy."
@@ -362,10 +367,14 @@ export function createTrustedScriptURL(
 }
 
 /**
- * Creates a Web Worker after routing its script URL through the named
- * `portfolio-script-url` policy. Registered with Webpack's `WorkerPlugin` in
- * `next.config.ts` so `createTrustedWorker(new URL("./x.worker.ts", import.meta.url))`
- * continues bundling worker entrypoints cleanly.
+ * Creates a Web Worker from a runtime string or URL after routing its script
+ * URL through the named `portfolio-script-url` policy (for example, DuckDB's
+ * `/duckdb/*.worker.js` asset in `components/platform/sql/sql-engine.ts`).
+ *
+ * Module workers constructed with `new Worker(new URL("./x.worker.ts", import.meta.url))`
+ * must keep the literal `new Worker(...)` syntax so Webpack's `WorkerPlugin`
+ * compiles them into worker chunks and wraps the URL with Next.js's built-in
+ * `nextjs#bundler` Trusted Types policy (`output.trustedTypes`).
  */
 export function createTrustedWorker(
   url: URL | string | TrustedScriptURLValue,

@@ -4,6 +4,7 @@ import { waitForAnimationFrames } from "./helpers/settle";
 const TRUSTED_TYPES_ROUTES = [
   "/",
   "/arcade/laser-loon",
+  "/clinical/pipeline-simulator",
   "/study-data",
   "/platform/sql",
   "/neuro",

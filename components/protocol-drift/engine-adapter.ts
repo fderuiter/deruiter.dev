@@ -4,7 +4,6 @@
  * browsers) an in-thread adapter runs the same engine with the same protocol.
  */
 import type { PDCommand } from "@/lib/protocol-drift";
-import { createTrustedWorker } from "@/lib/trusted-types";
 import {
   answerRequest,
   createEngineHost,
@@ -53,9 +52,7 @@ function createWorkerAdapter(): EngineAdapter | null {
   if (typeof Worker === "undefined") return null;
   let worker: Worker;
   try {
-    worker = createTrustedWorker(
-      new URL("./engine.worker.ts", import.meta.url)
-    );
+    worker = new Worker(new URL("./engine.worker.ts", import.meta.url));
   } catch {
     return null;
   }

@@ -11,8 +11,9 @@ import {
 import {
   EnqueueEmailHandler,
   type EnqueueEmailPrismaPort,
+  type OutboundEmailQueueCreateData,
 } from "../../email/enqueue-email/handler";
-import type { EnqueueEmailResult } from "../../email/enqueue-email/spec";
+import type { EnqueueEmailBatchResult } from "../../email/enqueue-email/spec";
 import { GetSuppressedEmailsHandler } from "../../email/get-suppressed-emails/handler";
 import type { GetSuppressedEmailsResult } from "../../email/get-suppressed-emails/spec";
 import { QueuePostAnnouncementHandler } from "../queue-post-announcement/handler";
@@ -31,13 +32,19 @@ import {
 } from "./spec";
 
 export interface DispatchDeliveryTransactionClient extends EnqueueEmailPrismaPort {
+  outboundEmailQueue: EnqueueEmailPrismaPort["outboundEmailQueue"] & {
+    createManyAndReturn(args: {
+      data: OutboundEmailQueueCreateData[];
+      select?: { id: true };
+    }): Promise<Array<{ id: string }>>;
+  };
   newsletterDelivery: {
-    create(args: {
-      data: { dispatchId: string; subscriberId: string };
-    }): Promise<{ id: string }>;
-    update(args: {
-      where: { id: string };
-      data: { queueId: string };
+    createMany(args: {
+      data: Array<{
+        dispatchId: string;
+        subscriberId: string;
+        queueId: string;
+      }>;
     }): Promise<unknown>;
   };
 }
@@ -125,10 +132,10 @@ export interface DispatchNewsletterAnnouncementsDeps {
   getSuppressedEmails?: (
     emails: string[]
   ) => Promise<GetSuppressedEmailsResult>;
-  enqueueEmail?: (
-    options: RawEmailOptions,
+  enqueueEmailBatch?: (
+    optionsList: RawEmailOptions[],
     tx?: EnqueueEmailPrismaPort
-  ) => Promise<EnqueueEmailResult>;
+  ) => Promise<EnqueueEmailBatchResult>;
 }
 
 export class DispatchNewsletterAnnouncementsHandler implements DispatchNewsletterAnnouncementsSpec {
@@ -139,10 +146,10 @@ export class DispatchNewsletterAnnouncementsHandler implements DispatchNewslette
   private readonly getSuppressedEmails: (
     emails: string[]
   ) => Promise<GetSuppressedEmailsResult>;
-  private readonly enqueueEmail: (
-    options: RawEmailOptions,
+  private readonly enqueueEmailBatch: (
+    optionsList: RawEmailOptions[],
     tx?: EnqueueEmailPrismaPort
-  ) => Promise<EnqueueEmailResult>;
+  ) => Promise<EnqueueEmailBatchResult>;
 
   constructor(deps: DispatchNewsletterAnnouncementsDeps = {}) {
     this.db = deps.db ?? (prisma as unknown as DispatchNewsletterPrismaPort);
@@ -155,13 +162,13 @@ export class DispatchNewsletterAnnouncementsHandler implements DispatchNewslette
       deps.getSuppressedEmails ??
       ((emails) => defaultSuppression.execute({ emails }));
     const defaultEnqueue = new EnqueueEmailHandler();
-    this.enqueueEmail =
-      deps.enqueueEmail ??
-      ((options, tx) => {
+    this.enqueueEmailBatch =
+      deps.enqueueEmailBatch ??
+      ((optionsList, tx) => {
         const handler = tx
           ? new EnqueueEmailHandler({ prisma: tx })
           : defaultEnqueue;
-        return handler.execute({ options, mode: "pending" });
+        return handler.enqueuePendingBatch(optionsList);
       });
   }
 
@@ -186,20 +193,22 @@ export class DispatchNewsletterAnnouncementsHandler implements DispatchNewslette
         select: { id: true },
       });
 
-      for (const post of unannounced) {
-        const queuedRes = await this.queuePostAnnouncement(post.id);
-        if (
+      const queuedResults = await Promise.all(
+        unannounced.map((post) => this.queuePostAnnouncement(post.id))
+      );
+      const failedAnnouncement = queuedResults.find(
+        (queuedRes) =>
           queuedRes &&
           typeof queuedRes === "object" &&
           "success" in queuedRes &&
           queuedRes.success === false
-        ) {
-          return createFailure(
-            "DISPATCH_FAILED",
-            "Newsletter dispatch phase could not complete",
-            { details: queuedRes }
-          );
-        }
+      );
+      if (failedAnnouncement) {
+        return createFailure(
+          "DISPATCH_FAILED",
+          "Newsletter dispatch phase could not complete",
+          { details: failedAnnouncement }
+        );
       }
 
       const pendingInQueue = await this.db.outboundEmailQueue.count({
@@ -299,41 +308,46 @@ export class DispatchNewsletterAnnouncementsHandler implements DispatchNewslette
           counts.skippedSuppressed += suppressedRecipients.length;
         }
 
-        for (const subscriber of eligibleRecipients) {
-          if (remaining <= 0) break;
-
-          const template = renderNewsletterDispatchEmail({
-            title: dispatch.blogPost.title,
-            dek: dispatch.blogPost.dek,
-            postUrl: `${resolveBaseUrl()}/blog/${dispatch.blogPost.slug}`,
-            unsubscribeUrl: unsubscribeUrl(subscriber.unsubscribeToken),
-          });
+        const batchRecipients = eligibleRecipients.slice(0, remaining);
+        if (batchRecipients.length > 0) {
+          const postUrl = `${resolveBaseUrl()}/blog/${dispatch.blogPost.slug}`;
+          const emailPayloads: RawEmailOptions[] = batchRecipients.map(
+            (subscriber) => {
+              const template = renderNewsletterDispatchEmail({
+                title: dispatch.blogPost.title,
+                dek: dispatch.blogPost.dek,
+                postUrl,
+                unsubscribeUrl: unsubscribeUrl(subscriber.unsubscribeToken),
+              });
+              return {
+                to: subscriber.email,
+                subject: template.subject,
+                html: template.html,
+                text: template.text,
+                headers: listUnsubscribeHeaders(subscriber.unsubscribeToken),
+                tags: [
+                  { name: "category", value: "newsletter-dispatch" },
+                  { name: "dispatch", value: dispatch.id },
+                ],
+              };
+            }
+          );
 
           try {
             const txOutcome = await this.db.$transaction(async (tx) => {
-              const enqueued = await this.enqueueEmail(
-                {
-                  to: subscriber.email,
-                  subject: template.subject,
-                  html: template.html,
-                  text: template.text,
-                  headers: listUnsubscribeHeaders(subscriber.unsubscribeToken),
-                  tags: [
-                    { name: "category", value: "newsletter-dispatch" },
-                    { name: "dispatch", value: dispatch.id },
-                  ],
-                },
-                tx
-              );
-              if (!enqueued.success) {
+              const enqueued = await this.enqueueEmailBatch(emailPayloads, tx);
+              if (
+                !enqueued.success ||
+                enqueued.data.queueIds.length !== batchRecipients.length
+              ) {
                 return { enqueueFailed: true as const };
               }
-              const delivery = await tx.newsletterDelivery.create({
-                data: { dispatchId: dispatch.id, subscriberId: subscriber.id },
-              });
-              await tx.newsletterDelivery.update({
-                where: { id: delivery.id },
-                data: { queueId: enqueued.data.queueId },
+              await tx.newsletterDelivery.createMany({
+                data: batchRecipients.map((subscriber, index) => ({
+                  dispatchId: dispatch.id,
+                  subscriberId: subscriber.id,
+                  queueId: enqueued.data.queueIds[index]!,
+                })),
               });
               return { enqueueFailed: false as const };
             });
@@ -355,8 +369,8 @@ export class DispatchNewsletterAnnouncementsHandler implements DispatchNewslette
             );
           }
 
-          counts.queued++;
-          remaining--;
+          counts.queued += batchRecipients.length;
+          remaining -= batchRecipients.length;
         }
 
         const outstanding = await this.db.newsletterSubscriber.count({

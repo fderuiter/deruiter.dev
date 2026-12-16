@@ -44,6 +44,15 @@ export type EnqueueEmailResult = ServiceResult<
   EnqueueEmailErrorCode
 >;
 
+export interface EnqueueEmailBatchOutput {
+  queueIds: string[];
+}
+
+export type EnqueueEmailBatchResult = ServiceResult<
+  EnqueueEmailBatchOutput,
+  EnqueueEmailErrorCode
+>;
+
 export interface EnqueueEmailSpec {
   execute(input: EnqueueEmailInput): Promise<EnqueueEmailResult>;
 }

@@ -1,0 +1,61 @@
+name: Workflow Security Lint
+description: >-
+  Downloads version-pinned actionlint and zizmor Linux binaries, verifies each
+  release archive against hardcoded SHA-256 digests with sha256sum -c, caches
+  verified binaries via actions/cache, and runs both workflow linters offline.
+
+runs:
+  using: composite
+  steps:
+    - name: Restore Workflow Linter Binaries Cache
+      id: linter-cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/workflow-security-lint
+        key: workflow-security-lint-${{ runner.os }}-${{ runner.arch }}-actionlint-1.7.12-8aca8db96f1b-zizmor-1.33.1-3e6a301c7a82
+
+    - name: Download and Verify actionlint and zizmor Binaries
+      if: steps.linter-cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        ACTIONLINT_VERSION: "1.7.12"
+        ACTIONLINT_SHA256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+        ZIZMOR_VERSION: "1.33.1"
+        ZIZMOR_SHA256: "3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43"
+      run: |
+        set -euo pipefail
+        cache_dir="${HOME}/.cache/workflow-security-lint"
+        tmp_dir="$(mktemp -d)"
+        trap 'rm -rf "$tmp_dir"' EXIT
+        mkdir -p "$cache_dir"
+
+        actionlint_archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+        curl -fsSL --retry 3 \
+          "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${actionlint_archive}" \
+          -o "${tmp_dir}/${actionlint_archive}"
+        printf '%s  %s\n' "$ACTIONLINT_SHA256" "${tmp_dir}/${actionlint_archive}" | sha256sum -c -
+        tar -xzf "${tmp_dir}/${actionlint_archive}" -C "$cache_dir" actionlint
+        chmod +x "${cache_dir}/actionlint"
+
+        zizmor_archive="zizmor-x86_64-unknown-linux-gnu.tar.gz"
+        curl -fsSL --retry 3 \
+          "https://github.com/zizmorcore/zizmor/releases/download/v${ZIZMOR_VERSION}/${zizmor_archive}" \
+          -o "${tmp_dir}/${zizmor_archive}"
+        printf '%s  %s\n' "$ZIZMOR_SHA256" "${tmp_dir}/${zizmor_archive}" | sha256sum -c -
+        tar -xzf "${tmp_dir}/${zizmor_archive}" -C "$cache_dir" zizmor
+        chmod +x "${cache_dir}/zizmor"
+
+    - name: Lint GitHub Workflows (actionlint)
+      shell: bash
+      run: |
+        set -euo pipefail
+        "${HOME}/.cache/workflow-security-lint/actionlint" \
+          -shellcheck= \
+          -pyflakes= \
+          -ignore 'constant expression "false" in condition'
+
+    - name: Audit GitHub Workflows (zizmor)
+      shell: bash
+      run: |
+        set -euo pipefail
+        "${HOME}/.cache/workflow-security-lint/zizmor" --no-online-audits .github/workflows .github/actions

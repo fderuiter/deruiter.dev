@@ -6,18 +6,27 @@ import yaml from "yaml";
 
 interface WorkflowStep {
   name?: string;
+  if?: string;
   uses?: string;
   with?: Record<string, unknown>;
+  env?: Record<string, string>;
   run?: string;
 }
 
 interface WorkflowJob {
   needs?: string | string[];
   permissions?: Record<string, string>;
+  "timeout-minutes"?: number;
+  strategy?: {
+    matrix?: {
+      language?: string[];
+    };
+  };
   steps?: WorkflowStep[];
 }
 
 interface WorkflowDocument {
+  on?: Record<string, unknown>;
   permissions?: Record<string, string>;
   concurrency?: Record<string, unknown>;
   jobs?: Record<string, WorkflowJob>;
@@ -77,6 +86,27 @@ describe("GitHub Actions SHA Pinning & Dependabot Verification", () => {
       }
 
       expect(unpinnedActions).toEqual([]);
+    }
+  );
+
+  it.each(workflowFiles)(
+    "%s uses only GitHub-owned external actions (actions/* or github/*)",
+    (file) => {
+      const content = fs.readFileSync(path.join(workflowDir, file), "utf8");
+      const disallowed: string[] = [];
+
+      for (const rawLine of content.split("\n")) {
+        const line = rawLine.trim();
+        if (line.startsWith("uses:")) {
+          const usesValue = line.substring(5).trim();
+          if (usesValue.startsWith("./")) continue;
+          if (!/^(actions|github)\//.test(usesValue)) {
+            disallowed.push(usesValue);
+          }
+        }
+      }
+
+      expect(disallowed).toEqual([]);
     }
   );
 
@@ -184,11 +214,17 @@ describe("GitHub Actions SHA Pinning & Dependabot Verification", () => {
       contents: "read",
     });
     expect(doc.jobs?.["rc-failed"]?.permissions).toEqual({ issues: "write" });
+    expect(doc.jobs?.["attest-release"]?.permissions).toEqual({
+      contents: "read",
+      "id-token": "write",
+      attestations: "write",
+    });
     expect(doc.jobs?.train?.permissions).toEqual({
       contents: "write",
       issues: "write",
     });
     expect(doc.jobs?.train?.needs).toContain("rc-browser-report");
+    expect(doc.jobs?.train?.needs).toContain("attest-release");
     expect(doc.jobs?.probe?.permissions).toEqual({ contents: "read" });
     expect(doc.jobs?.publish?.permissions).toEqual({ contents: "write" });
     expect(doc.jobs?.["hold-after-probe"]?.permissions).toEqual({
@@ -376,6 +412,7 @@ describe("GitHub Composite Actions SHA Pinning & Hardening", () => {
 
   it("discovers composite actions under .github/actions", () => {
     expect(compositeActionFiles).toContain("setup-node-workspace/action.yml");
+    expect(compositeActionFiles).toContain("workflow-security-lint/action.yml");
   });
 
   it.each(compositeActionFiles)(
@@ -410,6 +447,27 @@ describe("GitHub Composite Actions SHA Pinning & Hardening", () => {
       }
 
       expect(unpinnedActions).toEqual([]);
+    }
+  );
+
+  it.each(compositeActionFiles)(
+    "%s uses only GitHub-owned external actions (actions/* or github/*)",
+    (relPath) => {
+      const content = fs.readFileSync(path.join(actionsDir, relPath), "utf8");
+      const disallowed: string[] = [];
+
+      for (const rawLine of content.split("\n")) {
+        const line = rawLine.trim();
+        if (line.startsWith("uses:")) {
+          const usesValue = line.substring(5).trim();
+          if (usesValue.startsWith("./")) continue;
+          if (!/^(actions|github)\//.test(usesValue)) {
+            disallowed.push(usesValue);
+          }
+        }
+      }
+
+      expect(disallowed).toEqual([]);
     }
   );
 
@@ -455,4 +513,168 @@ describe("GitHub Composite Actions SHA Pinning & Hardening", () => {
       expect(unsafeExpressions).toEqual([]);
     }
   );
+});
+
+describe("CI & Release Supply-Chain Controls", () => {
+  const workflowDir = path.join(process.cwd(), ".github/workflows");
+  const actionsDir = path.join(process.cwd(), ".github/actions");
+
+  const parseWorkflow = (file: string): WorkflowDocument =>
+    yaml
+      .parseDocument(fs.readFileSync(path.join(workflowDir, file), "utf8"), {
+        strict: true,
+        uniqueKeys: true,
+      })
+      .toJS() as WorkflowDocument;
+
+  const parseAction = (relPath: string): CompositeActionDocument =>
+    yaml
+      .parseDocument(fs.readFileSync(path.join(actionsDir, relPath), "utf8"), {
+        strict: true,
+        uniqueKeys: true,
+      })
+      .toJS() as CompositeActionDocument;
+
+  it("configures CodeQL SAST for javascript-typescript and actions with least-privilege permissions", () => {
+    const codeqlPath = path.join(workflowDir, "codeql.yml");
+    expect(fs.existsSync(codeqlPath)).toBe(true);
+
+    const doc = parseWorkflow("codeql.yml");
+    expect(doc.permissions).toEqual({});
+    expect(doc.on).toHaveProperty("push");
+    expect(doc.on).toHaveProperty("pull_request");
+    expect(doc.on).toHaveProperty("schedule");
+
+    const analyze = doc.jobs?.analyze;
+    expect(analyze).toBeDefined();
+    expect(analyze?.["timeout-minutes"]).toBeGreaterThan(0);
+    expect(analyze?.permissions).toEqual({
+      contents: "read",
+      "security-events": "write",
+    });
+    expect(analyze?.strategy?.matrix?.language).toEqual(
+      expect.arrayContaining(["javascript-typescript", "actions"])
+    );
+
+    const steps = analyze?.steps ?? [];
+    const checkout = steps.find((s) => s.uses?.startsWith("actions/checkout@"));
+    const init = steps.find((s) =>
+      s.uses?.startsWith("github/codeql-action/init@")
+    );
+    const analyzeStep = steps.find((s) =>
+      s.uses?.startsWith("github/codeql-action/analyze@")
+    );
+    expect(checkout?.with?.["persist-credentials"]).toBe(false);
+    expect(init).toBeDefined();
+    expect(analyzeStep).toBeDefined();
+  });
+
+  it("verifies actionlint and zizmor binaries by SHA-256 and runs offline in workflow-security-lint composite action", () => {
+    const actionPath = path.join(
+      actionsDir,
+      "workflow-security-lint/action.yml"
+    );
+    expect(fs.existsSync(actionPath)).toBe(true);
+
+    const doc = parseAction("workflow-security-lint/action.yml");
+    const steps = doc.runs?.steps ?? [];
+
+    const cacheStep = steps.find((s) => s.uses?.startsWith("actions/cache@"));
+    expect(cacheStep).toBeDefined();
+
+    const installStep = steps.find((s) => s.run?.includes("sha256sum -c"));
+    expect(installStep).toBeDefined();
+    expect(installStep?.env?.ACTIONLINT_SHA256).toMatch(/^[a-f0-9]{64}$/);
+    expect(installStep?.env?.ZIZMOR_SHA256).toMatch(/^[a-f0-9]{64}$/);
+
+    const actionlintStep = steps.find((s) => s.run?.includes("actionlint"));
+    const zizmorStep = steps.find(
+      (s) => s.run?.includes("zizmor") && s.run?.includes("--no-online-audits")
+    );
+    expect(actionlintStep).toBeDefined();
+    expect(zizmorStep).toBeDefined();
+  });
+
+  it("wires workflow-security-lint into static-gate in ci.yml", () => {
+    const doc = parseWorkflow("ci.yml");
+    const staticSteps = doc.jobs?.["static-gate"]?.steps ?? [];
+    const lintStep = staticSteps.find(
+      (s) => s.uses === "./.github/actions/workflow-security-lint"
+    );
+    expect(lintStep).toBeDefined();
+  });
+
+  it("runs actions/dependency-review-action in security-gate aligned with license-policy.json and read-only permissions", () => {
+    const doc = parseWorkflow("ci.yml");
+    const securityGate = doc.jobs?.["security-gate"];
+    expect(securityGate?.permissions).toEqual({ contents: "read" });
+
+    const reviewStep = (securityGate?.steps ?? []).find((s) =>
+      s.uses?.startsWith("actions/dependency-review-action@")
+    );
+    expect(reviewStep).toBeDefined();
+    expect(reviewStep?.if).toContain("github.event_name == 'pull_request'");
+    expect(reviewStep?.with?.["fail-on-severity"]).toBe("moderate");
+    expect(reviewStep?.with?.["comment-summary-in-pr"]).toBe("never");
+
+    const licensePolicy = JSON.parse(
+      fs.readFileSync(
+        path.join(process.cwd(), "config/license-policy.json"),
+        "utf8"
+      )
+    ) as { allowedLicenses: string[] };
+    const configuredLicenses = String(
+      reviewStep?.with?.["allow-licenses"] ?? ""
+    )
+      .split(",")
+      .map((entry) => entry.trim())
+      .filter(Boolean)
+      .sort();
+    expect(configuredLicenses).toEqual(
+      [...licensePolicy.allowedLicenses].sort()
+    );
+  });
+
+  it("generates CycloneDX SBOM, attaches it to drafted releases, and signs SLSA provenance in weekly-train.yml", () => {
+    const doc = parseWorkflow("weekly-train.yml");
+
+    const rcBuildSteps = doc.jobs?.["rc-build"]?.steps ?? [];
+    const sbomStep = rcBuildSteps.find((s) =>
+      s.run?.includes("npm sbom --sbom-format=cyclonedx")
+    );
+    expect(sbomStep).toBeDefined();
+
+    const attestJob = doc.jobs?.["attest-release"];
+    expect(attestJob).toBeDefined();
+    expect(attestJob?.["timeout-minutes"]).toBeGreaterThan(0);
+    expect(attestJob?.permissions).toEqual({
+      contents: "read",
+      "id-token": "write",
+      attestations: "write",
+    });
+
+    const attestStep = (attestJob?.steps ?? []).find((s) =>
+      s.uses?.startsWith("actions/attest-build-provenance@")
+    );
+    expect(attestStep).toBeDefined();
+    expect(String(attestStep?.with?.["subject-path"] ?? "")).toContain(
+      "release-artifacts/release-bundle.tar.gz"
+    );
+    expect(String(attestStep?.with?.["subject-path"] ?? "")).toContain(
+      "release-artifacts/sbom.cdx.json"
+    );
+
+    // Ensure no other job in weekly-train.yml holds id-token or attestations write.
+    for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
+      if (jobId === "attest-release") continue;
+      expect(job.permissions?.["id-token"], jobId).toBeUndefined();
+      expect(job.permissions?.attestations, jobId).toBeUndefined();
+    }
+
+    const trainSteps = doc.jobs?.train?.steps ?? [];
+    const draftStep = trainSteps.find((s) =>
+      s.run?.includes("gh release create")
+    );
+    expect(draftStep?.run).toContain("sbom.cdx.json");
+  });
 });

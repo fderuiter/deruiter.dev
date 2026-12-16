@@ -5,8 +5,13 @@ import type { PageBenchmarkSummary } from "./page-bench";
 /** The current on-disk schema for real-browser benchmark evidence. */
 export const BENCHMARK_EVIDENCE_VERSION = 1;
 
-/** Assertion evidence is only useful while it still represents the active checkout. */
-export const BENCHMARK_EVIDENCE_MAX_AGE_MS = 15 * 60 * 1000;
+/**
+ * Assertion evidence is only useful while it still represents the active checkout.
+ * Sized above the combined bench-gate + sharded heavy-gate + runner queue delay
+ * before heavy-gate-report runs `npm run verify`, while still rejecting stale
+ * artifacts from earlier sessions (exact revision and clean-tree checks remain enforced).
+ */
+export const BENCHMARK_EVIDENCE_MAX_AGE_MS = 2 * 60 * 60 * 1000;
 
 /** Ignored directory used by the benchmark command unless callers choose another output path. */
 export const DEFAULT_BENCHMARK_EVIDENCE_DIRECTORY = ".benchmark-results";
@@ -298,7 +303,8 @@ export function validateBenchmarkEvidence(
   if (!Number.isFinite(capturedAt)) {
     errors.push("Evidence timestamp is invalid.");
   } else if (now - capturedAt > maxAgeMs) {
-    errors.push("Evidence is older than 15 minutes.");
+    const maxAgeMinutes = Math.round(maxAgeMs / 60_000);
+    errors.push(`Evidence is older than ${maxAgeMinutes} minutes.`);
   } else if (capturedAt > now + 60_000) {
     errors.push("Evidence timestamp is in the future.");
   }

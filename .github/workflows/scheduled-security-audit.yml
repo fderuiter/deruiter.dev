@@ -89,6 +89,7 @@ jobs:
 
       - name: Audit R renv.lock CRAN Dependencies (OSV)
         id: r_renv_audit
+        timeout-minutes: 5
         run: npm run audit:r-renv
         continue-on-error: true
 

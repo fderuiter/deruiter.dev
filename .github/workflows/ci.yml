@@ -562,6 +562,7 @@ jobs:
 
       - name: Audit R renv.lock CRAN Dependencies (OSV)
         if: github.event_name != 'pull_request' || needs.changes.outputs.run_security_audit == 'true'
+        timeout-minutes: 5
         run: npm run audit:r-renv
 
       - name: Verify npm Package Overrides

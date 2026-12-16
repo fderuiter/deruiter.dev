@@ -29,8 +29,7 @@ concurrency:
   group: neon-backup
   cancel-in-progress: false
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   backup:
@@ -55,7 +54,26 @@ jobs:
           esac
 
       - name: Install age
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq age
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          apt_opts=(
+            -o Acquire::Retries=5
+            -o Acquire::http::Timeout=30
+            -o Dpkg::Use-Pty=0
+          )
+          for attempt in 1 2 3; do
+            if sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq "${apt_opts[@]}" \
+              && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends --fix-missing "${apt_opts[@]}" age; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Failed to install age after 3 attempts."
+              exit 1
+            fi
+            echo "apt-get install age failed (attempt ${attempt}/3); retrying..."
+            sleep 5
+          done
 
       - name: Dump, verify and encrypt
         run: |
@@ -66,15 +84,16 @@ jobs:
           mkdir -p backup
 
           # pg_dump must match the server's major version (Neon runs 17). The
-          # image digest matches the CI migration-replay service.
+          # image digest matches the CI migration-replay service and pulls from
+          # AWS Public ECR's official mirror to avoid Docker Hub 429 rate limits.
           docker run --rm -v "$RUNNER_TEMP:/out" \
             -e URL="$NEON_BACKUP_DATABASE_URL" -e OUT="/out/$(basename "$plain")" \
-            postgres:17@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f \
+            public.ecr.aws/docker/library/postgres:17@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f \
             sh -c 'pg_dump --format=custom --no-owner --no-privileges --schema=public --file="$OUT" "$URL"'
 
           # A dump pg_restore cannot list is not a backup.
           tables="$(docker run --rm -v "$RUNNER_TEMP:/out" \
-            postgres:17@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f \
+            public.ecr.aws/docker/library/postgres:17@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f \
             pg_restore --list "/out/$(basename "$plain")" | grep -c ' TABLE DATA ' || true)"
           if [ "$tables" -lt 1 ]; then
             echo "::error::The dump lists no table data."

@@ -197,7 +197,11 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f
+        # Pull the digest-pinned official image from AWS Public ECR's Docker
+        # Official Images mirror so shared GitHub-hosted runner IPs do not hit
+        # unauthenticated Docker Hub 429 pull rate limits. The SHA-256 index
+        # digest stays synced with infra/docker/postgres/Dockerfile via deps:fix.
+        image: public.ecr.aws/docker/library/postgres:17@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f
         env:
           POSTGRES_DB: portfolio_ci
           POSTGRES_PASSWORD: postgres

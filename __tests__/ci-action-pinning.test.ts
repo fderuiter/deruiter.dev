@@ -535,38 +535,17 @@ describe("CI & Release Supply-Chain Controls", () => {
       })
       .toJS() as CompositeActionDocument;
 
-  it("configures CodeQL SAST for javascript-typescript and actions with least-privilege permissions", () => {
+  it("does not define a custom CodeQL workflow that conflicts with GitHub CodeQL Default Setup", () => {
     const codeqlPath = path.join(workflowDir, "codeql.yml");
-    expect(fs.existsSync(codeqlPath)).toBe(true);
+    expect(fs.existsSync(codeqlPath)).toBe(false);
 
-    const doc = parseWorkflow("codeql.yml");
-    expect(doc.permissions).toEqual({});
-    expect(doc.on).toHaveProperty("push");
-    expect(doc.on).toHaveProperty("pull_request");
-    expect(doc.on).toHaveProperty("schedule");
-
-    const analyze = doc.jobs?.analyze;
-    expect(analyze).toBeDefined();
-    expect(analyze?.["timeout-minutes"]).toBeGreaterThan(0);
-    expect(analyze?.permissions).toEqual({
-      contents: "read",
-      "security-events": "write",
-    });
-    expect(analyze?.strategy?.matrix?.language).toEqual(
-      expect.arrayContaining(["javascript-typescript", "actions"])
-    );
-
-    const steps = analyze?.steps ?? [];
-    const checkout = steps.find((s) => s.uses?.startsWith("actions/checkout@"));
-    const init = steps.find((s) =>
-      s.uses?.startsWith("github/codeql-action/init@")
-    );
-    const analyzeStep = steps.find((s) =>
-      s.uses?.startsWith("github/codeql-action/analyze@")
-    );
-    expect(checkout?.with?.["persist-credentials"]).toBe(false);
-    expect(init).toBeDefined();
-    expect(analyzeStep).toBeDefined();
+    const workflowFiles = fs
+      .readdirSync(workflowDir)
+      .filter((f) => f.endsWith(".yml") || f.endsWith(".yaml"));
+    for (const file of workflowFiles) {
+      const content = fs.readFileSync(path.join(workflowDir, file), "utf8");
+      expect(content, file).not.toMatch(/github\/codeql-action\//);
+    }
   });
 
   it("verifies actionlint and zizmor binaries by SHA-256 and runs offline in workflow-security-lint composite action", () => {

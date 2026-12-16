@@ -182,3 +182,4 @@ export {
   type BrowserStudyWorkspaceStore,
   type BrowserStudyWorkspaceStoreOptions,
 } from "./internal/browser-store";
+export { STUDY_LENS_RULES, runStudyLensRules } from "./internal/lens";

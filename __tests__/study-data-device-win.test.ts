@@ -322,12 +322,13 @@ describe("DEMO-301", () => {
       createHash("sha256")
         .update(typeof value === "string" ? value : JSON.stringify(value))
         .digest("hex");
-    // Regenerated after #3019 corrected the randomized subjects' eligibility.
+    // Regenerated after #3019 corrected the randomized subjects' eligibility,
+    // and updated for exact integer cross-product win-ratio variance.
     expect(hash(run)).toBe(
       "428489ed8cf110355b7bd2a94057c51355964e22967c2f6ea91529f39212bb9e"
     );
     expect(hash(tlf)).toBe(
-      "72c657df75694fa900f3068b0134116156f2ff94ad777fdcff62fc94082be603"
+      "93191e4c0c572b09c85a999c87e04fdf1792d12c30a8c0e9f774d3f91533fbac"
     );
     expect(hash(tlf.tables.map(writeTableHtml).join(""))).toBe(
       "1710ab8f72ec44d052bfa5b9452c946fb7612fb4e227cb25d5c304a5b4a42751"

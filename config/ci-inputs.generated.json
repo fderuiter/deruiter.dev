@@ -245,6 +245,7 @@
       "scripts/deps-fix.ts",
       "scripts/license-audit.ts",
       "scripts/overrides-audit.ts",
+      "scripts/r-renv-audit.ts",
       "scripts/security-audit.ts",
       "scripts/triage-security-issue.ts"
     ],
@@ -259,6 +260,7 @@
       "scripts/deps-fix.ts",
       "scripts/license-audit.ts",
       "scripts/overrides-audit.ts",
+      "scripts/r-renv-audit.ts",
       "scripts/security-audit.ts",
       "scripts/triage-security-issue.ts"
     ],
@@ -287,6 +289,8 @@
       "scripts/deps-fix.ts",
       "scripts/license-audit.ts",
       "scripts/overrides-audit.ts",
+      "scripts/r-renv-audit.ts",
+      "scripts/r/renv.lock",
       "scripts/requirements.txt",
       "scripts/security-audit.ts",
       "scripts/study-data-core-constraints.txt",

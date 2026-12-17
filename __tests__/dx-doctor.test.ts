@@ -1148,37 +1148,53 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     });
 
     it("allows the existing callers until their game migrates, and warns about a stale entry", () => {
-      write(
-        "lib/laser-loon/engine.ts",
-        "export const r = () => Math.random();\n"
-      );
+      write("lib/garmin/engine.ts", "export const t = () => Date.now();\n");
       write(
         "components/retro-labyrinth/useRetroLabyrinthSession.ts",
-        "export const r = () => Math.random();\n"
+        "export const t = () => Date.now();\n"
       );
       expect(checkSessionDeterminism(tempDir).status).toBe("pass");
 
-      // Laser Loon migrates: its entry must leave the allow-list.
+      // Garmin migrates: its entry must leave the allow-list.
       write(
-        "lib/laser-loon/engine.ts",
+        "lib/garmin/engine.ts",
         "export const r = (rng: { next(): number }) => rng.next();\n"
       );
       const result = checkSessionDeterminism(tempDir);
       expect(result.status).toBe("warn");
-      expect(result.details).toEqual(["lib/laser-loon/engine.ts"]);
+      expect(result.details).toEqual(["lib/garmin/engine.ts"]);
     });
 
-    it("lists every caller #2544 found", () => {
-      expect(Object.keys(SESSION_DETERMINISM_ALLOWLIST)).toEqual(
+    it("scans lib/dungeon/ gameplay modules and excludes migrated engines from the allow-list", () => {
+      write("lib/dungeon/ai.ts", "export const dir = () => Math.random();\n");
+      write(
+        "lib/dungeon/hacking.ts",
+        "export const cell = () => Math.random();\n"
+      );
+      write(
+        "lib/dungeon/weapons.ts",
+        "export const spark = () => Math.random();\n"
+      );
+      const result = checkSessionDeterminism(tempDir);
+      expect(result.status).toBe("fail");
+      expect(result.details).toEqual(
         expect.arrayContaining([
-          "lib/working-with-duck-engine.ts",
-          "lib/laser-loon/engine.ts",
-          "lib/clinical-trial-chaos/engine.ts",
-          "lib/clinical-trial-chaos/scenarios.ts",
-          // The Labyrinth's game code moved here from its component (#2376).
-          "components/retro-labyrinth/useRetroLabyrinthSession.ts",
+          "lib/dungeon/ai.ts:1 -> Math.random() in session-owned code",
+          "lib/dungeon/hacking.ts:1 -> Math.random() in session-owned code",
+          "lib/dungeon/weapons.ts:1 -> Math.random() in session-owned code",
         ])
       );
+
+      for (const migrated of [
+        "lib/working-with-duck-engine.ts",
+        "lib/laser-loon/engine.ts",
+        "lib/clinical-trial-chaos/engine.ts",
+        "lib/clinical-trial-chaos/scenarios.ts",
+        "components/study-director/useStudyDirectorSession.ts",
+        "components/study-director-world/useStudyDirectorWorldSession.ts",
+      ]) {
+        expect(SESSION_DETERMINISM_ALLOWLIST).not.toHaveProperty(migrated);
+      }
     });
 
     it("passes on this repository", () => {

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { createFreshSeed } from "../arcade/rng";
 import { STUDY_24_081, STUDY_24_081_SITES, STUDY_24_081_TEAM } from "./presets";
 import { applyDifficulty, createStudy } from "./internal/model";
 import { beginStudy } from "./internal/events";
@@ -169,9 +170,7 @@ export function createStudyFromScenario(
 ): StudyState {
   const valid = validateScenario(scenario);
   const targetScenario = valid.success ? valid.data : DEFAULT_SCENARIO;
-  const runSeed =
-    seed ??
-    `sd-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`;
+  const runSeed = seed ?? createFreshSeed("sd");
 
   return beginStudy(
     applyDifficulty(

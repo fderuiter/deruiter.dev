@@ -2,8 +2,16 @@
  * Cybersecurity Hex Matrix Buffer & Sequence Bypass Minigame Engine
  */
 
+import { createRng, type SessionRng } from "../arcade/rng";
 import { clamp } from "../game-utils";
 import { HexCell, HexMatrixPuzzle } from "./types";
+
+const defaultHackingRng: SessionRng = createRng("dungeon-hacking-default");
+
+function drawHackingRandom(rng?: SessionRng | (() => number)): number {
+  if (!rng) return defaultHackingRng.next();
+  return typeof rng === "function" ? rng() : rng.next();
+}
 
 const HEX_BYTE_POOL = [
   "1C",
@@ -24,7 +32,8 @@ const HEX_BYTE_POOL = [
  */
 export function generateHexMatrixPuzzle(
   difficulty: number = 1,
-  extraBufferSlots: number = 0
+  extraBufferSlots: number = 0,
+  rng?: SessionRng | (() => number)
 ): HexMatrixPuzzle {
   const size = difficulty > 2 ? 5 : 4;
   const grid: HexCell[][] = [];
@@ -33,7 +42,9 @@ export function generateHexMatrixPuzzle(
     const row: HexCell[] = [];
     for (let c = 0; c < size; c++) {
       const randomByte =
-        HEX_BYTE_POOL[Math.floor(Math.random() * HEX_BYTE_POOL.length)];
+        HEX_BYTE_POOL[
+          Math.floor(drawHackingRandom(rng) * HEX_BYTE_POOL.length)
+        ];
       row.push({
         row: r,
         col: c,
@@ -60,7 +71,7 @@ export function generateHexMatrixPuzzle(
     candidates: Array<[number, number]>
   ): [number, number] => {
     const open = candidates.filter(([r, c]) => !used.has(`${r},${c}`));
-    return open[Math.floor(Math.random() * open.length)];
+    return open[Math.floor(drawHackingRandom(rng) * open.length)];
   };
 
   for (let i = 0; i < sequenceLength; i++) {

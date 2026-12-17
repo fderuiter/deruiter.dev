@@ -11,8 +11,7 @@ const repoRoot = path.resolve(import.meta.dirname, "../..");
 export default defineConfig({
   root: repoRoot,
   test: {
-    environment: "jsdom",
-    setupFiles: ["./vitest.setup.ts"],
+    environment: "node",
     testTimeout: 30000,
     include: [
       "**/__tests__/study-data-adam-core.test.ts",

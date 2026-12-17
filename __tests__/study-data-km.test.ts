@@ -101,11 +101,18 @@ const PUBLISHED_SIX_MP_LOG_LOG = [
   [23, 0.188052, 0.6801426],
 ] as const;
 
-const run = runPipeline(DEMO_301_STUDY, { seed: 301, nSubjects: 90 });
-const outputs = buildTlfOutputs(DEMO_301_STUDY, run);
-const event = outputs.reportingEvent;
-const rows = indexAdamRows(run.datasets);
-const figure = outputs.figures[0];
+function seedRun(): PipelineRun {
+  return runPipeline(DEMO_301_STUDY, { seed: 301, nSubjects: 90 });
+}
+
+function seedKm() {
+  const run = seedRun();
+  const outputs = buildTlfOutputs(DEMO_301_STUDY, run);
+  const event = outputs.reportingEvent;
+  const rows = indexAdamRows(run.datasets);
+  const figure = outputs.figures[0];
+  return { run, outputs, event, rows, figure };
+}
 
 function adam(source: PipelineRun, name: string): Dataset {
   const found = source.datasets.find(
@@ -181,10 +188,8 @@ function plottedValuesResolve(source: PipelineRun, built: TlfOutputs): void {
 }
 
 describe("Kaplan-Meier estimate: Freireich 6-MP worked example", () => {
-  const sixMp = kaplanMeierEstimate(SIX_MP);
-  const placebo = kaplanMeierEstimate(PLACEBO);
-
   it("matches the published survival estimates and Greenwood SEs to 4 decimals (6-MP: ties and censoring)", () => {
+    const sixMp = kaplanMeierEstimate(SIX_MP);
     for (const [time, atRisk, events, survival, se] of PUBLISHED_SIX_MP) {
       const step = sixMp.steps.find((item) => item.time === time)!;
       expect(step, `week ${time}`).toMatchObject({ atRisk, events });
@@ -195,6 +200,7 @@ describe("Kaplan-Meier estimate: Freireich 6-MP worked example", () => {
   });
 
   it("matches the published estimates for the placebo arm, tied events and no censoring, down to zero", () => {
+    const placebo = kaplanMeierEstimate(PLACEBO);
     expect(placebo.steps.map((step) => step.time)).toEqual(
       PUBLISHED_PLACEBO.map(([time]) => time)
     );
@@ -213,6 +219,7 @@ describe("Kaplan-Meier estimate: Freireich 6-MP worked example", () => {
   });
 
   it("matches the published log-log 95% limits", () => {
+    const sixMp = kaplanMeierEstimate(SIX_MP);
     expect(sixMp.confidenceTransform).toBe("log-log");
     expect(sixMp.confidenceLevel).toBe(KM_CONFIDENCE_LEVEL);
     expect(NORMAL_QUANTILE_975).toBeCloseTo(1.959964, 6);
@@ -224,6 +231,7 @@ describe("Kaplan-Meier estimate: Freireich 6-MP worked example", () => {
   });
 
   it("keeps censored subjects at risk at their own time and steps once per tied time", () => {
+    const sixMp = kaplanMeierEstimate(SIX_MP);
     // Stata sts list, lect2notes p. 27: Beg. Total, Fail, Net Lost.
     expect(
       sixMp.steps.map((step) => [
@@ -459,6 +467,7 @@ describe("boundary defences", () => {
   });
 
   it("builds the figure with an arm that has no subjects", () => {
+    const run = seedRun();
     const keepArm = DEMO_301_STUDY.design.arms[0].name;
     const adtte = adam(run, "ADTTE");
     const oneArm = withAdtte(
@@ -481,6 +490,7 @@ describe("boundary defences", () => {
   });
 
   it("builds the figure with every subject censored", () => {
+    const run = seedRun();
     const censored = withAdtte(
       run,
       () => true,
@@ -500,6 +510,7 @@ describe("boundary defences", () => {
   });
 
   it("builds the figure for a single subject", () => {
+    const run = seedRun();
     const parameters = run.datasets.find((dataset) => dataset.name === "ADTTE")!
       .columns.PARAMCD;
     const eighth = parameters
@@ -532,6 +543,7 @@ describe("boundary defences", () => {
   });
 
   it("refuses more groups than it has distinct line styles", () => {
+    const { figure } = seedKm();
     const crowded: TlfKmFigure = {
       ...figure,
       curves: Array.from({ length: 9 }, () => figure.curves[0]),
@@ -541,11 +553,10 @@ describe("boundary defences", () => {
 });
 
 describe("Figure 14.2.2 in the reporting event", () => {
-  const results = resultsOf(outputs);
-  const adtte = adam(run, "ADTTE");
   const arms = DEMO_301_STUDY.design.arms.map((arm) => arm.name);
 
   it("is declared as an ARS output with its analyses, method and analysis set", () => {
+    const { event } = seedKm();
     const output = event.outputs.find((item) => item.id === "Out_14_2_2")!;
     expect(output.fileSpecifications.map((file) => file.name)).toEqual([
       "f-14-2-2.html",
@@ -603,6 +614,8 @@ describe("Figure 14.2.2 in the reporting event", () => {
   });
 
   it("resolves every plotted value to a non-empty set of ADTTE rows", () => {
+    const { outputs, event, rows, figure } = seedKm();
+    const results = resultsOf(outputs);
     let points = 0;
     for (const curve of figure.curves) {
       for (const point of curve.points) {
@@ -628,6 +641,9 @@ describe("Figure 14.2.2 in the reporting event", () => {
   });
 
   it("links each at-risk, event and censoring count to exactly the rows it counts", () => {
+    const { run, outputs, event, rows, figure } = seedKm();
+    const results = resultsOf(outputs);
+    const adtte = adam(run, "ADTTE");
     for (const curve of figure.curves) {
       for (const point of curve.points) {
         const [risk, events, censored] = point.resultIds.map((id) =>
@@ -657,6 +673,9 @@ describe("Figure 14.2.2 in the reporting event", () => {
   });
 
   it("links each number-at-risk cell to the subjects still at risk", () => {
+    const { run, outputs, event, rows, figure } = seedKm();
+    const results = resultsOf(outputs);
+    const adtte = adam(run, "ADTTE");
     figure.atRisk.forEach((row, rowIndex) => {
       row.cells.forEach((cell, cellIndex) => {
         const day = figure.atRiskTimes[cellIndex].time;
@@ -681,6 +700,8 @@ describe("Figure 14.2.2 in the reporting event", () => {
   });
 
   it("matches estimates computed directly from ADTTE", () => {
+    const { run, figure } = seedKm();
+    const adtte = adam(run, "ADTTE");
     const n = adtte.rowCount;
     figure.curves.forEach((curve, index) => {
       const observations = Array.from({ length: n }, (_, row) => row)
@@ -729,6 +750,7 @@ describe("Figure 14.2.2 in the reporting event", () => {
   });
 
   it("gives byte-identical ARS JSON and figure files for the same seed", () => {
+    const { event, figure } = seedKm();
     const again = buildTlfOutputs(
       DEMO_301_STUDY,
       runPipeline(DEMO_301_STUDY, { seed: 301, nSubjects: 90 })
@@ -740,13 +762,13 @@ describe("Figure 14.2.2 in the reporting event", () => {
 });
 
 describe("compact risk sets in the reporting event (#2729)", () => {
-  const results = resultsOf(outputs);
-  const adtte = event.rowSets.filter((set) => set.dataset === "ADTTE");
   const analysisSet = (result: ArsOperationResult) =>
     result.rowReferences.find((reference) => reference.role === "analysis")
       ?.rowSetId;
 
   it("lists each ADTTE row once, however many risk sets hold it", () => {
+    const { event } = seedKm();
+    const adtte = event.rowSets.filter((set) => set.dataset === "ADTTE");
     const listed = adtte.flatMap((set) => set.rowIds);
     expect(new Set(listed).size).toBe(listed.length);
     expect(adtte.some((set) => (set.includes?.length ?? 0) > 0)).toBe(true);
@@ -758,6 +780,8 @@ describe("compact risk sets in the reporting event (#2729)", () => {
   });
 
   it("shares one row set between each number-at-risk cell and the Kaplan-Meier risk set on or after its day", () => {
+    const { outputs, figure } = seedKm();
+    const results = resultsOf(outputs);
     let shared = 0;
     figure.atRisk.forEach((row, rowIndex) => {
       const points = figure.curves[rowIndex].points;
@@ -777,6 +801,7 @@ describe("compact risk sets in the reporting event (#2729)", () => {
   });
 
   it("resolves composed sets to each row once, in dataset order", () => {
+    const { event, rows } = seedKm();
     for (const analysis of event.analyses.filter((item) =>
       item.id.startsWith("An_14_2_2_")
     )) {
@@ -800,6 +825,9 @@ describe("compact risk sets in the reporting event (#2729)", () => {
   });
 
   it("rejects an include that is missing, listed after its set, of another dataset, or the set itself", () => {
+    const { outputs, event, rows } = seedKm();
+    const results = resultsOf(outputs);
+    const adtte = event.rowSets.filter((set) => set.dataset === "ADTTE");
     const [first, second] = adtte.filter((set) => set.rowIds.length > 0);
     const adsl = event.rowSets.find((set) => set.dataset === "ADSL")!;
     const nesting = (sets: readonly ArsRowSet[]) => ({
@@ -839,10 +867,9 @@ describe("compact risk sets in the reporting event (#2729)", () => {
 });
 
 describe("accessible figure files", () => {
-  const svg = writeKmFigureSvg(figure);
-  const html = writeKmFigureHtml(figure);
-
   it("writes an SVG image with a text alternative and the notice", () => {
+    const { figure } = seedKm();
+    const svg = writeKmFigureSvg(figure);
     expect(
       svg.startsWith('<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns=')
     ).toBe(true);
@@ -862,6 +889,8 @@ describe("accessible figure files", () => {
   });
 
   it("marks censored times on the curves", () => {
+    const { figure } = seedKm();
+    const svg = writeKmFigureSvg(figure);
     const censoredTimes = figure.curves.flatMap((curve) =>
       curve.points.filter((point) => point.censored > 0)
     );
@@ -877,6 +906,9 @@ describe("accessible figure files", () => {
   });
 
   it("writes HTML with a captioned figure and a data-table fallback", () => {
+    const { figure } = seedKm();
+    const svg = writeKmFigureSvg(figure);
+    const html = writeKmFigureHtml(figure);
     expect(html).toMatch(/^<!DOCTYPE html>\n<html lang="en">/);
     expect(html).toContain(
       '<figure id="f-14-2-2" aria-describedby="f-14-2-2-notes">'
@@ -905,6 +937,9 @@ describe("accessible figure files", () => {
   });
 
   it("states the confidence method and makes no compliance claims", () => {
+    const { event, figure } = seedKm();
+    const svg = writeKmFigureSvg(figure);
+    const html = writeKmFigureHtml(figure);
     expect(figure.footnotes.join(" ")).toMatch(
       /Greenwood's variance on the log-log scale/
     );

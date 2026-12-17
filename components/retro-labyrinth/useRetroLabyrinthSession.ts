@@ -44,6 +44,7 @@ import {
   saveCRTCalibration,
 } from "@/lib/arcade/crt-pipeline";
 import { useCabinetSetup } from "@/components/arcade/CabinetSetupContext";
+import { useArcadeFx } from "@/hooks/useArcadeFx";
 import type { CabinetTutorialValue } from "@/components/arcade/tutorial";
 import { RETRO_LABYRINTH_TUTORIAL_SIGNALS } from "@/lib/retro-labyrinth";
 import { resolveLabyrinthCrt } from "@/components/retro-labyrinth/labyrinth-crt";
@@ -502,6 +503,8 @@ export function useRetroLabyrinthSession(
   options: RetroLabyrinthSessionOptions
 ): RetroLabyrinthSession {
   const { active, reducedMotion, formFactor = "desktop", tutorial } = options;
+  const { calmMotion: fxCalmMotion } = useArcadeFx();
+  const calmMotion = reducedMotion || fxCalmMotion;
   const practising = tutorial?.active ?? false;
   const tutorialSignal = tutorial?.signal;
   // Read by the save, score and damage paths, which run outside render.
@@ -1983,7 +1986,7 @@ export function useRetroLabyrinthSession(
 
       // Under reduced motion a tool's burst holds still and fades (#2291).
       particlesRef.current.push(
-        ...(reducedMotion ? stillParticles(res.particles) : res.particles)
+        ...(calmMotion ? stillParticles(res.particles) : res.particles)
       );
 
       floatingTextsRef.current.push({
@@ -2012,7 +2015,7 @@ export function useRetroLabyrinthSession(
       earnCrypto,
       selectedClassId,
       emit,
-      reducedMotion,
+      calmMotion,
     ]
   );
 
@@ -2393,7 +2396,7 @@ export function useRetroLabyrinthSession(
     : null;
   const loopState: LabyrinthLoopState = {
     wallTelegraph,
-    reducedMotion,
+    reducedMotion: calmMotion,
     currentMaze,
     playerPosition,
     visibleMap,
@@ -2448,7 +2451,6 @@ export function useRetroLabyrinthSession(
   useAnimationFrame(
     (frameDeltaMs) => {
       const deltaMs = Math.min(40, frameDeltaMs);
-      crtFrameRef.current += 1;
       const campaignRooms = campaignRoomsRef.current;
 
       const {
@@ -2464,6 +2466,10 @@ export function useRetroLabyrinthSession(
         playNote,
         takeContactHit,
       } = loopStateRef.current;
+
+      if (!reducedMotion) {
+        crtFrameRef.current += 1;
+      }
 
       if (gameStatus === "playing") {
         simClockMsRef.current += deltaMs;

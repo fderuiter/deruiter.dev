@@ -1,6 +1,8 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { useCabinetSetup } from "@/components/arcade/CabinetSetupContext";
+import { useDeviceSettings } from "@/lib/arcade";
 
 const CALM_QUERY = "(prefers-reduced-motion: reduce), (max-width: 767px)";
 
@@ -24,10 +26,17 @@ function getServerSnapshot(): boolean {
 
 /**
  * True when board motion should be skipped: the visitor prefers reduced
- * motion, or the viewport is narrower than 768px (AGENTS.md §16, §20).
- * Split, settle and card-lift animations read this and jump straight to
- * their end state instead.
+ * motion, cabinet `reducedEffects` is enabled, or the viewport is narrower
+ * than 768px (AGENTS.md §16, §20). Split, settle and card-lift animations
+ * read this and jump straight to their end state instead.
  */
 export function useCalmMotion(): boolean {
-  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const mediaCalm = useSyncExternalStore(
+    subscribe,
+    getSnapshot,
+    getServerSnapshot
+  );
+  const setup = useCabinetSetup();
+  const { reducedEffects } = useDeviceSettings();
+  return mediaCalm || (setup?.calmMotion ?? reducedEffects);
 }

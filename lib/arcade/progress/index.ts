@@ -70,3 +70,7 @@ export type {
   DeviceHandedness,
   DeviceLayout,
 } from "./device-settings-slice";
+// Backup, restore, and reset live in `./backup.ts` and are exposed through the
+// dedicated `@/lib/arcade/backup` entry point so root-layout consumers of
+// `@/lib/arcade` never pull `zod`, `@/lib/garmin`, or `@/lib/protocol-drift`
+// into the initial shared client bundle.

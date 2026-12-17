@@ -29,6 +29,7 @@ import {
   useProgress,
 } from "@/lib/arcade";
 import { ArcadeTrophyCabinet } from "@/components/arcade/ArcadeTrophyCabinet";
+import { ArcadeDataPanel } from "@/components/arcade/ArcadeDataPanel";
 import { ArcadeTrailer } from "@/components/arcade/ArcadeTrailer";
 import { ArcadeDailyPanel } from "@/components/arcade/ArcadeDailyPanel";
 import {
@@ -539,6 +540,9 @@ export const ArcadeHubClient: React.FC = () => {
 
         {/* Interactive Trophy Cabinet & Score Dashboard */}
         <ArcadeTrophyCabinet />
+
+        {/* Local Backup, Restore & Reset Panel */}
+        <ArcadeDataPanel />
       </div>
     </div>
   );

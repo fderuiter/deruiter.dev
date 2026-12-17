@@ -495,6 +495,93 @@ describe("winStatistics properties", () => {
     );
   });
 
+  it("reports exact zero variance (not floating-point noise) regardless of subject order", () => {
+    const subjects: WinRatioSubject[] = [
+      {
+        id: "S0",
+        group: "control",
+        stratum: "A",
+        outcomes: [{ value: 5, event: false }, { value: null }],
+      },
+      {
+        id: "S1",
+        group: "control",
+        stratum: "B",
+        outcomes: [{ value: 1, event: false }, { value: 0 }],
+      },
+      {
+        id: "S2",
+        group: "control",
+        stratum: "A",
+        outcomes: [{ value: 3, event: true }, { value: null }],
+      },
+      {
+        id: "S3",
+        group: "control",
+        stratum: "A",
+        outcomes: [{ value: 1, event: true }, { value: null }],
+      },
+      {
+        id: "S4",
+        group: "control",
+        stratum: "B",
+        outcomes: [{ value: 1, event: false }, { value: null }],
+      },
+      {
+        id: "S5",
+        group: "treatment",
+        stratum: "A",
+        outcomes: [{ value: 2, event: true }, { value: 6 }],
+      },
+      {
+        id: "S6",
+        group: "control",
+        stratum: "A",
+        outcomes: [{ value: 1, event: true }, { value: null }],
+      },
+      {
+        id: "S7",
+        group: "treatment",
+        stratum: "A",
+        outcomes: [{ value: 4, event: true }, { value: null }],
+      },
+      {
+        id: "S8",
+        group: "control",
+        stratum: "A",
+        outcomes: [{ value: 1, event: false }, { value: 0 }],
+      },
+      {
+        id: "S9",
+        group: "control",
+        stratum: "A",
+        outcomes: [{ value: 5, event: false }, { value: null }],
+      },
+      {
+        id: "S10",
+        group: "treatment",
+        stratum: "B",
+        outcomes: [{ value: 1, event: false }, { value: null }],
+      },
+      {
+        id: "S11",
+        group: "treatment",
+        stratum: "B",
+        outcomes: [{ value: 1, event: false }, { value: null }],
+      },
+    ];
+    const forward = winStatistics(subjects, { components, weighting: "equal" });
+    const reversed = winStatistics([...subjects].reverse(), {
+      components,
+      weighting: "equal",
+    });
+
+    expect(forward.winRatio.estimate).toBeCloseTo(1.2, 12);
+    expect(reversed.winRatio.estimate).toBeCloseTo(1.2, 12);
+    expect(forward.winRatio.standardError).toBeNull();
+    expect(reversed.winRatio.standardError).toBeNull();
+  });
+
   it("is unchanged by a component on which every pair ties", () => {
     const flat: WinRatioComponent = {
       id: "FLAT",

@@ -1,7 +1,8 @@
 # Monitor GitHub Actions Minutes
 
-Last verified: 2026-10-02 against GitHub repository metadata and current
-workflow configuration (the #1767 job split). The repository is public; standard hosted-runner
+Last verified: 2026-12-17 against GitHub repository metadata and current
+workflow configuration (including CodeQL Advanced Setup with concurrency and
+closed-PR cancellation). The repository is public; standard hosted-runner
 minutes are free for public repositories.
 
 Governing policy: [ADR 0039](../../adr/0039-github-pro-plan-capabilities-and-actions-minutes-governance.md).
@@ -119,6 +120,25 @@ a gate or lowering a threshold:
   changes to `main` and weekly, bounded at 45 minutes.
 - `security-gate` (vulnerability, license and secret audits) runs on every
   trigger.
+- `codeql.yml` (CodeQL Advanced Setup, named `CodeQL`) runs static analysis for
+  `javascript-typescript` and `actions` with `build-mode: none`, bounded at
+  `timeout-minutes: 45`, on `push` to `main`, `pull_request` targeting `main`
+  (with `paths-ignore` skipping docs-only edits), weekly `schedule`, and
+  `workflow_dispatch`. It declares top-level `permissions: {}` with
+  job-scoped `actions: read`, `contents: read`, and `security-events: write`,
+  and uses workflow-level concurrency
+  (`codeql-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}`
+  with `cancel-in-progress: true`) so superseding `main` pushes and duplicate
+  PR revisions cancel older in-flight runs. Its companion
+  `cancel-closed-pr-codeql.yml` joins the PR's concurrency group on
+  `pull_request: [closed]` into `main` with `permissions: {}` and a single
+  `if: false` (`timeout-minutes: 1`) job, cancelling active CodeQL runs without
+  allocating a runner. **Migration guardrail (PR #4350):** GitHub CodeQL
+  Default Setup (`dynamic/github-code-scanning/codeql`) must remain disabled in
+  **Settings -> Code security -> Code scanning** before merging or running
+  `.github/workflows/codeql.yml`, because GitHub Code Scanning rejects
+  duplicate SARIF uploads when Default Setup and Advanced Setup are active
+  together.
 - `build` runs `npm run build` once per PR, in parallel with `static-gate`
   (#2542), checks the bundle budgets, and uploads the build as an artifact
   (#1769).

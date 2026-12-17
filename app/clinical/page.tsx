@@ -120,6 +120,17 @@ export default function ClinicalPage() {
                     .map((kind) => JOURNEY_EVIDENCE_LABELS[kind])
                     .join(", ")}
                 </p>
+                {step.views && step.views.length > 0 ? (
+                  <ul className="mt-4 flex min-w-0 flex-wrap gap-x-5 gap-y-2 text-sm">
+                    {step.views.map((view) => (
+                      <li key={view.id} className="min-w-0">
+                        <IntentLink href={view.href} className={LINK}>
+                          Open {view.title} view
+                        </IntentLink>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
                 {step.id === "govern" && platformTools.length > 0 ? (
                   <ul className="mt-4 flex min-w-0 flex-wrap gap-x-5 gap-y-2 text-sm">
                     {platformTools.map((tool) => (

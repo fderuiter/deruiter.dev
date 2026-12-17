@@ -30,6 +30,13 @@ export const JOURNEY_EVIDENCE_LABELS: Readonly<
 export type JourneyStepId =
   "design" | "collect" | "consequences" | "tabulate" | "govern";
 
+/** A direct view entry within a journey step's canonical route. */
+export interface ClinicalJourneyStepView {
+  readonly id: string;
+  readonly title: string;
+  readonly href: string;
+}
+
 /** One step on the main path, each a page a visitor can open now. */
 export interface ClinicalJourneyStep {
   readonly id: JourneyStepId;
@@ -37,6 +44,8 @@ export interface ClinicalJourneyStep {
   readonly stage: string;
   readonly title: string;
   readonly href: string;
+  /** Direct view entries hosted on the step's canonical route. */
+  readonly views?: readonly ClinicalJourneyStepView[];
   /** Why a visitor would open this step. */
   readonly purpose: string;
   readonly evidence: readonly JourneyEvidence[];
@@ -81,6 +90,13 @@ export const CLINICAL_JOURNEY: readonly ClinicalJourneyStep[] = [
     stage: "Design the protocol",
     title: "Clinical Study Studio",
     href: "/study-studio",
+    views: [
+      {
+        id: "randomization",
+        title: "Randomization",
+        href: "/study-studio#view=randomization",
+      },
+    ],
     purpose:
       "Open a study defined in USDM and work on its design, schedule and randomization, the facts every later step reads.",
     evidence: ["synthetic"],
@@ -166,7 +182,7 @@ export const RELATED_CASE_STUDIES: readonly RelatedCaseStudy[] = [
   {
     slug: "equipose-randomization",
     title: "Equipose",
-    step: "tabulate",
+    step: "design",
     relation:
       "Builds the reproducible randomization schedules that assign subjects to arms.",
   },

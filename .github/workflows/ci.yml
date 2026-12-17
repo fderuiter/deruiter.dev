@@ -64,10 +64,9 @@ on:
     branches: ["main"]
   pull_request:
     branches: ["main"]
-    # #1773: ready_for_review re-runs a draft with every gate; labeled lets a
-    # maintainer promote a bot PR with the `ci:full` label by hand. A ready
-    # bot PR gets the label from `label-ready-bot-pr` without a new run.
-    types: [opened, synchronize, reopened, ready_for_review, labeled]
+    # #1773: ready_for_review re-runs a draft with every gate and promotes a
+    # ready bot PR automatically. Label edits do not trigger CI Pipeline.
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
       cross_device_matrix:
@@ -78,24 +77,19 @@ on:
 # ADR 0039 (Correction 2026-09-18): `cancel-in-progress` was previously
 # `${{ github.event_name == 'pull_request' }}`, i.e. false for `main` pushes.
 # Consecutive merges therefore produced consecutive complete runs that never
-# superseded one another — the fourteen `main` pushes on 2026-09-13 each got
+# superseded one another: the fourteen `main` pushes on 2026-09-13 each got
 # a full run, against a 2,000-minute monthly allowance. Only the newest state
 # of `main` is worth verifying, and GitHub bills a cancelled job's elapsed
 # time rather than its full cap, so superseding is strictly cheaper than
-# letting a stale run finish.
+# letting a stale run finish. Cancelling a superseded `push: main` run cannot
+# corrupt caches because `actions/cache/save` writes immutable commit-keyed and
+# content-keyed entries (`nextjs-*`, `static-incremental-*`, `stryker-incremental-*`).
 # #1389: `cancel-closed-pr-ci.yml` joins this group when a PR closes, so a
 # closed or merged PR's runs are cancelled too. Keep the two group strings
 # (and this workflow's name) in sync.
-# Non-promoting `labeled` events (any label other than `ci:full`, or `ci:full`
-# on a non-bot PR) are isolated into a run-scoped concurrency group so applying
-# a triage label never cancels an in-flight PR run, while every active PR run
-# stays in `ci-CI Pipeline-<pr_number>` so `cancel-closed-pr-ci.yml` still
-# cancels it when the PR closes. Only `pull_request` runs supersede in-flight
-# runs; `push` to `main` only warms `.next/cache` and saves the Stryker
-# incremental baseline, so it is never cancelled mid-write.
 concurrency:
-  group: ${{ (github.event_name == 'pull_request' && github.event.action == 'labeled' && !(github.event.label.name == 'ci:full' && (startsWith(github.head_ref, 'stitch/') || startsWith(github.head_ref, 'jules/')))) && format('ci-ignored-label-{0}', github.run_id) || format('ci-{0}-{1}', github.workflow, github.event.pull_request.number || github.ref) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ format('ci-{0}-{1}', github.workflow, github.event.pull_request.number || github.ref) }}
+  cancel-in-progress: true
 
 permissions: {}
 
@@ -105,7 +99,6 @@ jobs:
   # failure here makes Merge Gate require every gate.
   changes:
     name: Change Detection & Run Policy
-    if: github.event_name != 'pull_request' || github.event.action != 'labeled' || (github.event.label.name == 'ci:full' && (startsWith(github.head_ref, 'stitch/') || startsWith(github.head_ref, 'jules/')))
     runs-on: ubuntu-slim
     timeout-minutes: 5
     # #3185: pull-requests read lets the policy read the live draft flag.
@@ -1026,7 +1019,7 @@ jobs:
         heavy-gate-report,
         device-gate,
       ]
-    if: always() && (github.event_name != 'pull_request' || github.event.action != 'labeled' || (github.event.label.name == 'ci:full' && (startsWith(github.head_ref, 'stitch/') || startsWith(github.head_ref, 'jules/'))))
+    if: always()
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:

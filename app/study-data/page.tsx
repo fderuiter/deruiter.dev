@@ -93,8 +93,15 @@ export default function StudyDataPage() {
             className="text-slate-100 underline decoration-zinc-600 underline-offset-4 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
           >
             Clinical Study Studio
+          </IntentLink>
+          , open{" "}
+          <IntentLink
+            href="/study-studio#view=randomization"
+            className="text-slate-100 underline decoration-zinc-600 underline-offset-4 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+          >
+            Randomization
           </IntentLink>{" "}
-          or{" "}
+          directly, or open{" "}
           <IntentLink
             href="/crf"
             className="text-slate-100 underline decoration-zinc-600 underline-offset-4 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"

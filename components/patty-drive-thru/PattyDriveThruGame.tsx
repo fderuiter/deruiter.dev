@@ -27,10 +27,8 @@ import {
 } from "@/lib/patty-drive-thru";
 import { codeForKeyEvent } from "@/lib/arcade";
 import { getSoundEngine } from "@/lib/audio/sound-engine";
-import {
-  getMatchMediaMatches,
-  usePrefersReducedMotion,
-} from "@/hooks/useMediaQuery";
+import { useArcadeFx } from "@/hooks/useArcadeFx";
+import { usePrefersReducedMotion } from "@/hooks/useMediaQuery";
 import { useAnimationFrame } from "@/hooks/useAnimationFrame";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { useCabinetTouch } from "@/components/arcade/mobile";
@@ -118,6 +116,8 @@ export function PattyDriveThruGame({
   // and the attract screen read false, and none of the touch layout, dock or
   // dialog behaviour below applies to them (#2116).
   const touchCabinet = useCabinetTouch();
+  const fx = useArcadeFx();
+  const { stageRef: fxStageRef, flashRef: fxFlashRef } = fx;
   const boundaryRef = useRef<HTMLDivElement>(null);
   const registerRef = useRef<HTMLDivElement>(null);
   const drag = useRef({ yaw: 0, pitch: 0 });
@@ -285,18 +285,33 @@ export function PattyDriveThruGame({
     (first ?? boundaryRef.current)?.focus({ preventScroll: true });
   }, [posKey, phase, registerOpen, view]);
 
-  // Booth audio, panned headset-left and kitchen-right.
+  // Booth audio (panned headset-left and kitchen-right) and shared arcade FX
+  // for high-impact shift events.
   useEffect(() => {
-    const hoverNone = getMatchMediaMatches("(hover: none)");
     const engine = getSoundEngine();
-    const unsubscribe = store
-      .getState()
-      .onEvents((events) => playShiftEvents(events, engine, hoverNone));
+    const unsubscribe = store.getState().onEvents((events) => {
+      playShiftEvents(events, engine);
+      for (const event of events) {
+        if (event.type === "manager-yell") {
+          fx.shake(6);
+          fx.flash("#ef4444");
+        } else if (event.type === "order-expired") {
+          fx.shake(5);
+          fx.flash("#ef4444");
+        } else if (event.type === "drink-dropped") {
+          fx.shake(4);
+          fx.flash("#f59e0b");
+        } else if (event.type === "wrong-entry") {
+          fx.shake(3);
+          fx.flash("#f59e0b");
+        }
+      }
+    });
     return () => {
       unsubscribe();
       engine.stopAll();
     };
-  }, [store]);
+  }, [store, fx]);
 
   // Dialogs in the touch cabinet trap focus, close on Escape and hand focus
   // back to the booth. The booth's own key handler still sees their keys, so
@@ -523,6 +538,7 @@ export function PattyDriveThruGame({
   } else if (view === "3d") {
     body = (
       <div
+        ref={fxStageRef}
         className={
           touchCabinet
             ? "pdt-booth relative min-h-0 w-full flex-1 overflow-hidden"
@@ -531,6 +547,12 @@ export function PattyDriveThruGame({
         aria-describedby="pdt-booth-description"
         data-sheet={registerSheetOpen ? "open" : undefined}
       >
+        <div
+          ref={fxFlashRef}
+          aria-hidden="true"
+          data-testid="pdt-fx-flash"
+          className="pointer-events-none absolute inset-0 z-30 opacity-0"
+        />
         <p id="pdt-booth-description" className="sr-only">
           {BOOTH_DESCRIPTION}
         </p>
@@ -634,10 +656,17 @@ export function PattyDriveThruGame({
   } else {
     body = (
       <div
-        className={`flex w-full min-w-0 flex-col gap-3 p-2 sm:p-4${
+        ref={fxStageRef}
+        className={`relative flex w-full min-w-0 flex-col gap-3 p-2 sm:p-4${
           touchCabinet ? " pdt-flat" : ""
         }`}
       >
+        <div
+          ref={fxFlashRef}
+          aria-hidden="true"
+          data-testid="pdt-fx-flash"
+          className="pointer-events-none absolute inset-0 z-30 opacity-0"
+        />
         <ShiftHud
           store={store}
           hideWipe={touchCabinet}

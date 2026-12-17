@@ -8,16 +8,10 @@
  */
 
 import React, { useCallback, useEffect, useRef } from "react";
-import { useMediaQuery } from "@/hooks/useMediaQuery";
 
 /** Loud moments need a desktop-sized viewport and motion the viewer allows. */
 export const FBB_LOUD_QUERY =
   "(min-width: 768px) and (prefers-reduced-motion: no-preference)";
-
-/** Whether the cabinet may show loud effects. Hydration-safe (AGENTS.md section 4). */
-export function useFbbLoud(): boolean {
-  return useMediaQuery(FBB_LOUD_QUERY);
-}
 
 /** How long a DOM burst stays up if its animation never reports an end. */
 const BURST_FALLBACK_MS = 900;

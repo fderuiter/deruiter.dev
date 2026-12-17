@@ -874,7 +874,7 @@ export const VisitMatrixEditor: React.FC<VisitMatrixEditorProps> = ({
         </div>
       ) : (
         /* Interactive Matrix Table with Sticky Form Column */
-        <div className="rounded-2xl border studio-border-default studio-surface-subtle overflow-x-auto shadow-xl">
+        <div className="rounded-2xl border studio-border-default studio-surface-subtle overflow-x-auto scroll-pt-36 sm:scroll-pl-64 shadow-xl">
           <table
             className="w-full text-left border-collapse min-w-[700px]"
             role="grid"
@@ -888,7 +888,7 @@ export const VisitMatrixEditor: React.FC<VisitMatrixEditorProps> = ({
                 <th
                   scope="col"
                   role="columnheader"
-                  className="p-3.5 sm:p-4 text-xs font-mono font-bold studio-fg-muted w-60 sm:w-64 uppercase tracking-wider sticky left-0 studio-surface-subtle z-30 border-r studio-border-default"
+                  className="p-3.5 sm:p-4 text-xs font-mono font-bold studio-fg-muted w-60 sm:w-64 uppercase tracking-wider sm:sticky sm:left-0 studio-surface-subtle sm:z-30 border-r studio-border-default"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span>Forms ({study.forms.length})</span>
@@ -998,7 +998,7 @@ export const VisitMatrixEditor: React.FC<VisitMatrixEditorProps> = ({
                   <th
                     scope="row"
                     role="rowheader"
-                    className="p-3 sm:p-3.5 pl-3 sm:pl-4 sticky left-0 studio-surface-subtle z-10 border-r studio-border-default font-normal text-left"
+                    className="p-3 sm:p-3.5 pl-3 sm:pl-4 sm:sticky sm:left-0 studio-surface-subtle sm:z-10 border-r studio-border-default font-normal text-left"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">

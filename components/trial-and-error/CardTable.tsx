@@ -38,10 +38,14 @@ import { isAnyFocusTrapActive, useFocusTrap } from "@/hooks/useFocusTrap";
 import { useHotkeys } from "@/hooks/useHotkeys";
 import { useCabinetTouch } from "@/components/arcade/mobile";
 import {
+  AUTOMATIC_REASONS,
+  useCabinetPauseController,
+  type PauseReason,
+} from "@/components/arcade/pause";
+import {
   SheetHostContext,
   claimFocus,
 } from "@/components/trial-and-error/sheet-host";
-import { TE_AUTO_PAUSE_EVENT } from "@/components/trial-and-error/auto-pause";
 import {
   cardScaleFor,
   cardWidthScaleFor,
@@ -506,16 +510,21 @@ export function CardTable({
     },
   });
   const playing = playback.playing;
-  // The cabinet asks the game to stop when the app is backgrounded: a hand
-  // still scoring settles at once, so nothing animates unseen (#2120).
-  const settlePlayback = useEffectEvent(() => {
+  // The cabinet's pause service settles a hand still scoring when the tab
+  // hides, Setup opens, or a touch cabinet blurs/rotates (#2120). Because
+  // Trial & Error is turn-based with no pause menu, non-Setup automatic
+  // reasons release at once so the turn stays playable on return.
+  const pauseService = useCabinetPauseController();
+  const handleCabinetPause = useEffectEvent((reason: PauseReason) => {
+    if (reason === "user") {
+      if (playing) playback.skip();
+      return;
+    }
+    if (!AUTOMATIC_REASONS.has(reason)) return;
     if (playing) playback.skip();
+    if (reason !== "setup") pauseService.resume();
   });
-  useEffect(() => {
-    window.addEventListener(TE_AUTO_PAUSE_EVENT, settlePlayback);
-    return () =>
-      window.removeEventListener(TE_AUTO_PAUSE_EVENT, settlePlayback);
-  }, []);
+  useEffect(() => pauseService.onPause(handleCabinetPause), [pauseService]);
   useTeMusic({
     enabled: sound.musicEnabled,
     siteMuted: sound.siteMuted,

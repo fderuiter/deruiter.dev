@@ -11,6 +11,7 @@ import React, {
 import { safeIsAvailable, safeRawStorage } from "@/lib/safe-storage";
 import "./study-director-touch.css";
 import { recordArcadeMilestone } from "@/lib/arcade-achievements";
+import { createFreshSeed } from "@/lib/arcade";
 import { parseArcadeDailyTag } from "@/lib/arcade/daily";
 import { recordArcadeDailyResult } from "@/lib/arcade/daily-store";
 import {
@@ -76,9 +77,7 @@ function newStudy(
   sharedSeed: string | null,
   difficulty: Difficulty
 ): StudyState {
-  const seed =
-    sharedSeed ??
-    `sd-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`;
+  const seed = sharedSeed ?? createFreshSeed("sd");
   return createStudyFromScenario(scenario, seed, difficulty);
 }
 

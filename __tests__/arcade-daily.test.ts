@@ -316,7 +316,7 @@ describe("Arcade Daily bests", () => {
             "not-a-date": { score: 9 },
             "2026-10-13": { score: "lots" },
           },
-          "laser-loon": { "2026-10-14": { score: 1 } },
+          "clinical-chaos": { "2026-10-14": { score: 1 } },
         },
         played: ["2026-10-14", "2026-10-14", 3, "2026-10-13"],
         longest: -2,

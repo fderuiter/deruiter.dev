@@ -9,7 +9,6 @@ import { PlayCabinet } from "@/components/arcade/PlayCabinet";
 import { NextPrevNav } from "@/components/ui/NextPrevNav";
 import { controlsFromActions, getArcadeNeighbors } from "@/lib/arcade";
 import { PATTY_ACTIONS } from "@/components/patty-drive-thru/actions";
-import { requestPattyAutoPause } from "@/components/patty-drive-thru/auto-pause";
 import { COMPANION_POST_PATH, PATTY_TUTORIAL } from "@/lib/patty-drive-thru";
 
 const PattyDriveThruLoader = () =>
@@ -80,8 +79,6 @@ export const PattyDriveThruClient: React.FC = () => (
           // register sheet are built to fit the touch cabinet's viewport,
           // so the stage clips rather than scrolls (ADR 0061).
           mobileLayout="fit"
-          // A hidden tab or a backgrounded app pauses a shift in progress.
-          onAutoPause={requestPattyAutoPause}
           // A guided tutorial in a practice shift whose clock holds,
           // offered on first launch (#3451).
           tutorial={PATTY_TUTORIAL}

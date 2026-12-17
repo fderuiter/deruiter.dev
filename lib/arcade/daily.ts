@@ -22,6 +22,9 @@ export const ARCADE_DAILY_GAME_IDS = [
   "for-better-or-bulk",
   "study-director",
   "patty-drive-thru",
+  "working-with-duck",
+  "laser-loon",
+  "retro-labyrinth",
 ] as const;
 
 /** A game that takes part in the Arcade Daily. */
@@ -68,6 +71,27 @@ export const ARCADE_DAILY_GAMES: readonly ArcadeDailyGame[] = [
     route: "/arcade/patty-drive-thru",
     scoreLabel: "shift score",
     desktopOnly: isPhoneGated("patty-drive-thru"),
+  },
+  {
+    id: "working-with-duck",
+    title: "Working With Duck",
+    route: "/arcade/working-with-duck",
+    scoreLabel: "sprint score",
+    desktopOnly: isPhoneGated("working-with-duck"),
+  },
+  {
+    id: "laser-loon",
+    title: "Laser Loon",
+    route: "/arcade/laser-loon",
+    scoreLabel: "score",
+    desktopOnly: isPhoneGated("laser-loon"),
+  },
+  {
+    id: "retro-labyrinth",
+    title: "Retro Labyrinth",
+    route: "/arcade/retro-labyrinth",
+    scoreLabel: "score",
+    desktopOnly: isPhoneGated("retro-labyrinth"),
   },
 ];
 
@@ -195,6 +219,12 @@ export function arcadeDailyHref(game: ArcadeDailyGameId, date: string): string {
       return `/arcade/patty-drive-thru?seed=${arcadeDailyTag(date, game)}`;
     case "for-better-or-bulk":
       return `/arcade/for-better-or-bulk?daily=${date}`;
+    case "working-with-duck":
+      return `/arcade/working-with-duck?seed=${arcadeDailyTag(date, game)}`;
+    case "laser-loon":
+      return `/arcade/laser-loon?seed=${arcadeDailyTag(date, game)}`;
+    case "retro-labyrinth":
+      return `/arcade/retro-labyrinth?seed=${arcadeDailyTag(date, game)}`;
   }
 }
 

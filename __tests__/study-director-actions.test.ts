@@ -16,7 +16,6 @@ import {
   resolveStudyDirectorDeskEvent,
   resolveStudyDirectorWorldEvent,
 } from "@/components/study-director/actions";
-import { requestStudyDirectorAutoPause } from "@/components/study-director-world/auto-pause";
 
 const cabinetProps = vi.hoisted(() => ({
   current: null as Record<string, unknown> | null,
@@ -336,7 +335,7 @@ describe("STUDY_DIRECTOR_ACTIONS (#3446)", () => {
       expect(props?.children).toBeUndefined();
       expect(props?.fullscreenKey).toBe(false);
       expect(props?.mobileLayout).toBe("fit");
-      expect(props?.onAutoPause).toBe(requestStudyDirectorAutoPause);
+      expect(props?.onAutoPause).toBeUndefined();
 
       const views = props?.views as GameViews | undefined;
       expect(views).toBeDefined();

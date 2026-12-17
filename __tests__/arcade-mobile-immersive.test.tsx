@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-import React from "react";
+import React, { useEffect } from "react";
 import {
   render,
   screen,
@@ -14,6 +14,10 @@ import {
   cleanup,
 } from "@testing-library/react";
 import { PlayCabinet } from "../components/arcade/PlayCabinet";
+import {
+  useCabinetPauseController,
+  type PauseReason,
+} from "../components/arcade/pause";
 import {
   PHONE_QUERY,
   PHONE_ORIENTATION_QUERY,
@@ -95,9 +99,25 @@ function setRealFullscreen(element: Element | null) {
   });
 }
 
+function PauseObserver({
+  onPause,
+}: {
+  onPause?: (reason: PauseReason) => void;
+}) {
+  const pauseService = useCabinetPauseController();
+  useEffect(() => {
+    if (!onPause) return;
+    return pauseService.onPause(onPause);
+  }, [onPause, pauseService]);
+  return <div data-testid="game-content">Active Game Running</div>;
+}
+
 function renderCabinet(
-  props: Partial<React.ComponentProps<typeof PlayCabinet>> = {}
+  props: Partial<React.ComponentProps<typeof PlayCabinet>> & {
+    onPause?: (reason: PauseReason) => void;
+  } = {}
 ) {
+  const { onPause, ...cabinetProps } = props;
   return render(
     <PlayCabinet
       gameId="test-game"
@@ -107,9 +127,9 @@ function renderCabinet(
       controls={[{ key: "Space", action: "Jump" }]}
       importComponent={() => Promise.resolve({})}
       controlDock={<div data-testid="test-control-dock">Dock</div>}
-      {...props}
+      {...cabinetProps}
     >
-      <div data-testid="game-content">Active Game Running</div>
+      <PauseObserver onPause={onPause} />
     </PlayCabinet>
   );
 }
@@ -490,14 +510,16 @@ describe("PlayCabinet immersive touch mode (ADR 0061)", () => {
 
   it("auto-pauses the game on blur and page hide while immersive", async () => {
     installMatchMedia([TOUCH_DEVICE_QUERY]);
-    const onAutoPause = vi.fn();
-    renderCabinet({ onAutoPause });
+    const onPause = vi.fn();
+    renderCabinet({ onPause });
     await launch();
 
     fireEvent(window, new Event("blur"));
     fireEvent(window, new Event("pagehide"));
 
-    expect(onAutoPause).toHaveBeenCalledTimes(2);
+    expect(onPause).toHaveBeenCalledTimes(2);
+    expect(onPause).toHaveBeenNthCalledWith(1, "blur");
+    expect(onPause).toHaveBeenNthCalledWith(2, "hidden");
   });
 
   it("auto-pauses once on a rotation while immersive, on a phone", async () => {
@@ -506,23 +528,24 @@ describe("PlayCabinet immersive touch mode (ADR 0061)", () => {
       PHONE_QUERY,
       PHONE_ORIENTATION_QUERY,
     ]);
-    const onAutoPause = vi.fn();
-    renderCabinet({ onAutoPause });
+    const onPause = vi.fn();
+    renderCabinet({ onPause });
     await launch();
 
     fireEvent(window, new Event("orientationchange"));
 
-    expect(onAutoPause).toHaveBeenCalledTimes(1);
+    expect(onPause).toHaveBeenCalledTimes(1);
+    expect(onPause).toHaveBeenCalledWith("rotate");
   });
 
   it("does not pause on a rotation on a tablet, but still pauses on hide", async () => {
     installMatchMedia([TOUCH_DEVICE_QUERY]);
-    const onAutoPause = vi.fn();
-    renderCabinet({ onAutoPause });
+    const onPause = vi.fn();
+    renderCabinet({ onPause });
     await launch();
 
     fireEvent(window, new Event("orientationchange"));
-    expect(onAutoPause).not.toHaveBeenCalled();
+    expect(onPause).not.toHaveBeenCalled();
 
     Object.defineProperty(document, "visibilityState", {
       configurable: true,
@@ -533,7 +556,8 @@ describe("PlayCabinet immersive touch mode (ADR 0061)", () => {
     } finally {
       Reflect.deleteProperty(document, "visibilityState");
     }
-    expect(onAutoPause).toHaveBeenCalledTimes(1);
+    expect(onPause).toHaveBeenCalledTimes(1);
+    expect(onPause).toHaveBeenCalledWith("hidden");
   });
 
   it("gives the page its scroll anchoring back when unmounted mid-run (#2032)", async () => {
@@ -571,8 +595,8 @@ describe("PlayCabinet immersive touch mode (ADR 0061)", () => {
 
   it("auto-pauses when the tab is hidden", async () => {
     installMatchMedia([TOUCH_DEVICE_QUERY]);
-    const onAutoPause = vi.fn();
-    renderCabinet({ onAutoPause });
+    const onPause = vi.fn();
+    renderCabinet({ onPause });
     await launch();
 
     Object.defineProperty(document, "visibilityState", {
@@ -585,20 +609,23 @@ describe("PlayCabinet immersive touch mode (ADR 0061)", () => {
       Reflect.deleteProperty(document, "visibilityState");
     }
 
-    expect(onAutoPause).toHaveBeenCalledTimes(1);
+    expect(onPause).toHaveBeenCalledTimes(1);
+    expect(onPause).toHaveBeenCalledWith("hidden");
   });
 
-  it("never auto-pauses a desktop cabinet, even with a handler", async () => {
+  it("pauses a desktop cabinet on page hide, but not on blur or rotation", async () => {
     installMatchMedia([]);
-    const onAutoPause = vi.fn();
-    renderCabinet({ onAutoPause });
+    const onPause = vi.fn();
+    renderCabinet({ onPause });
     await launch();
 
     fireEvent(window, new Event("blur"));
-    fireEvent(window, new Event("pagehide"));
     fireEvent(window, new Event("orientationchange"));
+    expect(onPause).not.toHaveBeenCalled();
 
-    expect(onAutoPause).not.toHaveBeenCalled();
+    fireEvent(window, new Event("pagehide"));
+    expect(onPause).toHaveBeenCalledTimes(1);
+    expect(onPause).toHaveBeenCalledWith("hidden");
   });
 
   it("locks the orientation for a touch cabinet in real fullscreen", async () => {

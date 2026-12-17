@@ -2,6 +2,7 @@ import {
   CLINICAL_STANDARDS_PROFILE,
   standardCitation,
 } from "@/lib/clinical-standards";
+import { createRng, type SessionRng } from "../arcade/rng";
 import { clamp } from "../game-utils";
 import { escapeXml } from "../utils";
 import {
@@ -145,13 +146,16 @@ export function formatAuditTimestamp(date = new Date()): string {
   return `[${h}:${m}:${s}]`;
 }
 
+let auditLogCounter = 0;
+
 export function createAuditLogEntry(
   message: string,
   level: "INFO" | "WARN" | "CRITICAL" | "COMPLIANT",
   suspicionDelta = 0
 ): AuditLogEntry {
+  auditLogCounter += 1;
   return {
-    id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    id: `log-${auditLogCounter}`,
     timestamp: formatAuditTimestamp(),
     level,
     message,
@@ -824,12 +828,22 @@ export function getSubmissionMode(
   return "quick";
 }
 
+const defaultAmendmentRng: SessionRng = createRng("clinical-chaos-amendments");
+
 /**
  * Spawns a random mid-game protocol amendment.
+ *
+ * @param rng - Optional seeded SessionRng or random function.
  */
-export function triggerRandomAmendment(): ProtocolAmendment {
-  const picked =
-    AMENDMENT_PRESETS[Math.floor(Math.random() * AMENDMENT_PRESETS.length)];
+export function triggerRandomAmendment(
+  rng?: SessionRng | (() => number)
+): ProtocolAmendment {
+  const draw = !rng
+    ? defaultAmendmentRng.next()
+    : typeof rng === "function"
+      ? rng()
+      : rng.next();
+  const picked = AMENDMENT_PRESETS[Math.floor(draw * AMENDMENT_PRESETS.length)];
   return {
     ...picked,
     timeRemaining: picked.durationSeconds,
@@ -951,7 +965,7 @@ ${itemDataNodes}
      xmlns:ds="http://www.w3.org/2000/09/xmldsig#"
      ODMVersion="${CLINICAL_STANDARDS_PROFILE.ODM}"
      FileType="Snapshot"
-     FileOID="ODM.CTC.SNAPSHOT.${Date.now()}"
+     FileOID="ODM.CTC.SNAPSHOT.${timestamp.replace(/\D/g, "")}"
      CreationDateTime="${timestamp}">
   <Study OID="STUDY.CT-CHAOS-2026">
     <GlobalVariables>

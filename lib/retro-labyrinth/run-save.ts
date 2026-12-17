@@ -9,6 +9,7 @@ import {
   type RunPassiveId,
   type WeaponId,
 } from "@/lib/dungeon";
+import { isRngState } from "@/lib/arcade";
 import {
   safeGetRawItem,
   safeRemoveItem,
@@ -66,6 +67,12 @@ export interface RetroLabyrinthRunSave {
    * written before Quick Run leave it out and default to `"full"`.
    */
   readonly runMode?: LabyrinthRunMode;
+  /**
+   * The gameplay RNG stream state at the room boundary, so resuming continues
+   * the exact same Mulberry32 sequence. Saves written before it was added
+   * leave it out and still read.
+   */
+  readonly rngState?: number;
 }
 
 type Json = Record<string, unknown>;
@@ -152,7 +159,8 @@ function isRunSave(value: unknown): value is RetroLabyrinthRunSave {
     (value.runDamage === undefined || isCount(value.runDamage)) &&
     (value.runMode === undefined ||
       value.runMode === "full" ||
-      value.runMode === "quick")
+      value.runMode === "quick") &&
+    (value.rngState === undefined || isRngState(value.rngState))
   );
 }
 

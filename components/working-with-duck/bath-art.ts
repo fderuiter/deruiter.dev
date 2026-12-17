@@ -23,7 +23,16 @@ import {
   paintMudInPath,
   type MudBlob,
 } from "./duck-art";
-import { prefersReducedMotion } from "./office-art";
+import {
+  OffscreenSurfaceCache,
+  resolveReducedEffectsPolicy,
+} from "@/lib/arcade/polish";
+import {
+  computeBathRig,
+  createBathAnimState,
+  type BathRig,
+  type DuckSceneRig,
+} from "./duck-rig";
 import { drawBubbleGlyph, drawParticles } from "./particles-art";
 
 type Ctx = CanvasRenderingContext2D;
@@ -186,21 +195,16 @@ function paintRoom(ctx: Ctx) {
   ctx.fill();
 }
 
-let bathRoomCache: { scale: number; canvas: HTMLCanvasElement } | null = null;
+const bathRoomSurfaceCache = new OffscreenSurfaceCache<number>();
 
 function getBathRoom(scale: number): HTMLCanvasElement | null {
-  if (bathRoomCache?.scale === scale) return bathRoomCache.canvas;
-  if (typeof document === "undefined") return null;
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(CANVAS_WIDTH * scale);
-  canvas.height = Math.round(CANVAS_HEIGHT * scale);
-  const g = canvas.getContext("2d");
-  // Partial 2D contexts (headless test harnesses) fall back to direct painting.
-  if (!g || typeof g.clip !== "function") return null;
-  g.scale(scale, scale);
-  paintRoom(g);
-  bathRoomCache = { scale, canvas };
-  return canvas;
+  return bathRoomSurfaceCache.getOrCreate(
+    scale,
+    CANVAS_WIDTH,
+    CANVAS_HEIGHT,
+    paintRoom,
+    scale
+  );
 }
 
 const waterGradientCache = new WeakMap<Ctx, Map<number, CanvasGradient>>();
@@ -279,19 +283,27 @@ function paintWetDuck(
   lather: number,
   clean: boolean,
   ticks: number,
-  calm: boolean
+  calm: boolean,
+  bathRig: BathRig
 ) {
   const coat = DUCK_WET_COAT;
   ctx.save();
   ctx.translate(DUCK.x, DUCK.y);
   ctx.scale(DUCK.scale, DUCK.scale);
 
-  // Ripple at the waterline
+  // Ripple at the waterline stays anchored in the tub
   ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
   ctx.lineWidth = 2;
   const ripple = calm ? 0 : Math.sin(ticks * 0.06) * 2;
   ellipse(ctx, 0, 46, 54 + ripple, 12 + ripple / 2);
   ctx.stroke();
+
+  // Scrub wiggle & rinse shake-off transform on Duck's body
+  const motionX = bathRig.wiggleX + bathRig.shakeX;
+  const motionAngle = bathRig.wiggleAngle + bathRig.shakeAngle;
+  ctx.save();
+  if (motionX !== 0) ctx.translate(motionX, 0);
+  if (motionAngle !== 0) ctx.rotate(motionAngle);
 
   // Body: the wet coat clings, so he's slimmer than in the office
   ctx.fillStyle = coat.base;
@@ -443,18 +455,51 @@ function paintWetDuck(
   ctx.quadraticCurveTo(0, -8, 5, -6);
   ctx.stroke();
 
-  // Drips off the ears and chin
-  ctx.fillStyle = "rgba(125, 190, 220, 0.9)";
-  for (const [dx, dy] of [
-    [-24, 10],
-    [24, 10],
-    [0, 0],
-  ]) {
+  // Animated falling water drips off the ears and chin (static when calm)
+  for (const drip of bathRig.drips) {
+    ctx.save();
+    ctx.globalAlpha = drip.alpha;
+    ctx.fillStyle = "rgba(125, 190, 220, 0.9)";
+    const halfH = 3 * drip.stretch;
     ctx.beginPath();
-    ctx.moveTo(dx, dy - 3);
-    ctx.quadraticCurveTo(dx + 2.5, dy + 1, dx, dy + 2.5);
-    ctx.quadraticCurveTo(dx - 2.5, dy + 1, dx, dy - 3);
+    ctx.moveTo(drip.x, drip.y - halfH);
+    ctx.quadraticCurveTo(
+      drip.x + 2.5,
+      drip.y + 1,
+      drip.x,
+      drip.y + 2.5 * drip.stretch
+    );
+    ctx.quadraticCurveTo(drip.x - 2.5, drip.y + 1, drip.x, drip.y - halfH);
     ctx.fill();
+    if (drip.splashProgress > 0) {
+      ctx.globalAlpha = (1 - drip.splashProgress) * 0.55;
+      ctx.strokeStyle = "rgba(186, 230, 253, 0.85)";
+      ctx.lineWidth = 1;
+      ellipse(
+        ctx,
+        drip.x,
+        drip.y + 3,
+        2 + drip.splashProgress * 6,
+        1 + drip.splashProgress * 2.2
+      );
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Shake-off water spray droplets on rinse completion (suppressed when calm)
+  if (bathRig.shakeSpray > 0) {
+    ctx.save();
+    ctx.fillStyle = `rgba(186, 230, 253, ${(bathRig.shakeSpray * 0.85).toFixed(3)})`;
+    const spread = (1 - bathRig.shakeSpray) * 24 + 8;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + bathRig.shakeElapsed * 0.12;
+      const sx = Math.cos(a) * (34 + spread);
+      const sy = -6 + Math.sin(a) * (24 + spread * 0.7);
+      ellipse(ctx, sx, sy, 2.2, 1.6);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   // Lather over the coat
@@ -495,6 +540,7 @@ function paintWetDuck(
       ctx.fill();
     }
   }
+  ctx.restore();
   ctx.restore();
 }
 
@@ -681,9 +727,10 @@ export function drawBathtubScene(
   ctx: Ctx,
   state: WorkingWithDuckState,
   scale = 1,
-  reducedEffects = false
+  reducedEffects = false,
+  rig?: DuckSceneRig
 ) {
-  const calm = prefersReducedMotion() || reducedEffects;
+  const calm = resolveReducedEffectsPolicy({ reducedEffects }).reduced;
   const bath = state.bathtubState;
   const phase = getBathtubPhase(bath);
   const clean = isBathtubComplete(bath);
@@ -691,6 +738,17 @@ export function drawBathtubScene(
   const rinsed = canRinse ? Math.min(100, bath.rinseLevel) / 100 : 0;
   const mud = state.isMuddy ? 1 - rinsed : 0;
   const lather = (Math.min(100, bath.soapLather) / 100) * (1 - rinsed);
+  const bathRig = computeBathRig(
+    {
+      ticks: state.ticks,
+      calm,
+      phase,
+      lather,
+      clean,
+      scrubCount: bath.scrubCount,
+    },
+    rig?.bathAnim ?? createBathAnimState()
+  );
 
   const room = typeof ctx.drawImage === "function" ? getBathRoom(scale) : null;
   if (room) {
@@ -700,7 +758,7 @@ export function drawBathtubScene(
   }
   if (state.activeAccessory === "blue-cone") paintRestingCone(ctx);
   paintWater(ctx, state.ticks, calm, scale);
-  paintWetDuck(ctx, mud, lather, clean, state.ticks, calm);
+  paintWetDuck(ctx, mud, lather, clean, state.ticks, calm, bathRig);
   paintSprayer(ctx, phase === "rinse" && bath.rinseLevel > 0);
   paintBubbles(ctx, state, calm);
   drawParticles(ctx, state.particles, { reduced: calm });

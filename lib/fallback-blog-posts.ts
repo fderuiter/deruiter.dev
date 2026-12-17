@@ -22,6 +22,148 @@ export interface BlogPostData {
 // before it ships; the wording guards in __tests__/ still apply (#3041).
 const rawFallbackBlogPosts: BlogPostData[] = [
   {
+    id: "fallback-blog-24",
+    slug: "keyboard-and-svg-accessibility-patterns-that-hold-up",
+    title:
+      "Keyboard and SVG accessibility patterns that hold up under real state changes",
+    dek: "How I keep focus alive across dynamic SVG lineage graphs, filtered ARIA grids, and single-pointer directional canvases without losing tab stops or breaking voice control.",
+    pillar: "accessibility-engineering",
+    tags: "accessibility, svg, keyboard-navigation, roving-tabindex, wcag, aria, typescript, react",
+    published: true,
+    reading_time_minutes: 6,
+    hero_image_url: null,
+    created_at: new Date("2026-12-17T15:00:00.000Z"),
+    updated_at: new Date("2026-12-17T15:00:00.000Z"),
+    body: `
+<p>Static pages are easy to pass through a keyboard check. Tab moves from link to link, buttons fire on Enter, and nothing disappears underneath your cursor. Interactive engineering workspaces fail in subtler ways. A user filters a data table from six rows down to two and the only cell with <code>tabIndex={0}</code> vanishes from the DOM. An SVG lineage graph scales its <code>viewBox</code> to fit a narrow phone and shrinks column names to unreadable specks, or puts an accessible name on a node that disagrees with the visible SVG text. A canvas workspace expects mouse dragging and leaves keyboard and touch users stuck.</p>
+<p>Over the last few months I rebuilt three interaction layers on this site around those exact failure modes: the column lineage graph in <code>components/platform/LineageView.tsx</code>, the roving data grid hook in <code>components/study-data/useRovingGrid.ts</code>, and the shared directional input primitives in <code>hooks/useDirectionalKeyboard.ts</code> and <code>components/ui/DirectionalControlPad.tsx</code>. Each pattern solves a different piece of the same problem: keeping focus predictable and controls operable when layout, filters, or input devices change.</p>
+
+<h2>Interactive SVG graphs: 1:1 scaling, clipping, and Label in Name</h2>
+<p>Most interactive SVG diagrams break on mobile because they hardcode a wide <code>viewBox</code> like <code>0 0 1200 600</code> and let CSS shrink the image to fit a 375px viewport. Every stroke thins out and every 10.5px monospace column identifier drops below legible size. In <code>components/platform/LineageView.tsx</code>, I measure the container width directly with <code>useResizeObserver</code> (floored to whole pixels via <code>Math.floor(entry.contentRect.width)</code>) and feed that width straight into the SVG <code>viewBox</code>. Because the coordinate space matches the rendered pixel width 1:1, text stays at its designed pixel size at every viewport width.</p>
+<p>To keep stages readable inside that 1:1 coordinate system, the layout wraps stage columns into horizontal bands based on <code>TARGET_COLUMN_WIDTH = 168</code>. When the container narrows below <code>NARROW_BREAKPOINT = 640</code>, the component defaults to a semantic HTML <code>&lt;table&gt;</code> list view backed by the exact same filtered <code>displayedNodes</code> array, while still letting a user switch back to Graph view if they want the visual layout. Inside Graph view, each stage column defines a <code>&lt;clipPath&gt;</code> inset by 6px on both sides so long dataset or variable names stay inside their column boundary instead of colliding with neighbouring dividers.</p>
+<p>Exposing vector nodes to assistive technology requires explicit semantics. The W3C <a href="https://www.w3.org/TR/svg-aam-1.0/">SVG Accessibility API Mappings (SVG-AAM) | W3C</a> specification defines how SVG containers, <code>&lt;title&gt;</code> elements, and text nodes map to platform accessibility trees, and the <a href="https://www.w3.org/TR/graphics-aria-1.0/">WAI-ARIA Graphics Module | W3C</a> covers semantic roles for structured diagrams. In <code>LineageView.tsx</code>, the outer <code>&lt;svg&gt;</code> carries <code>role="group"</code> with <code>aria-labelledby</code> and <code>aria-describedby</code> pointing to its <code>&lt;title&gt;</code> and <code>&lt;desc&gt;</code>. Decorative column headers and connecting edges sit inside <code>&lt;g aria-hidden="true"&gt;</code> so screen readers skip visual scaffolding, while each interactive node is a focusable <code>&lt;g role="button"&gt;</code> with <code>aria-pressed={isSelected}</code> and a roving <code>tabIndex={isFocused ? 0 : -1}</code>.</p>
+<p>Keyboard movement inside the graph follows the composite widget approach in <a href="https://www.w3.org/WAI/ARIA/apg/practices/keyboard-interface/">Developing a Keyboard Interface | APG | WAI | W3C</a>. Only one node sits in the page Tab sequence at a time; once focus enters the graph, <code>handleGraphKeyDown</code> handles <code>ArrowUp</code> and <code>ArrowDown</code> within a column (wrapping cleanly to adjacent columns at the ends), <code>ArrowLeft</code> and <code>ArrowRight</code> across stage columns (clamping to the target column's last row when columns have different lengths), <code>Home</code> and <code>End</code> to jump to the first or last visible node, and <code>Enter</code> or <code>Space</code> to select the node and inspect its upstream and downstream impact.</p>
+<p>The subtlest bug in SVG accessibility showed up in automated testing against <a href="https://www.w3.org/WAI/WCAG22/Understanding/label-in-name.html">Understanding Success Criterion 2.5.3: Label in Name | WAI | W3C</a>. Speech-input users activate a control by speaking its visible text. If a node visibly displays <code>sdtm.dm.usubjid</code> on line one and <code>Downstream (1 hop)</code> on line two, its <code>aria-label</code> must contain that visible text in the same order. Worse, axe-core's visible-text computation concatenates sibling SVG <code>&lt;text&gt;</code> elements without inserting a space between them, so two adjacent text nodes can merge into one token unless the first line carries a trailing space.</p>
+
+<pre><code class="language-typescript">
+// components/platform/LineageView.tsx
+// Start the accessible name with the exact visible text
+// order (id, then subtitle) for WCAG 2.5.3 Label in Name.
+const ariaLabelParts = [node.id, subtitle];
+if (subtitle !== stageName) {
+  ariaLabelParts.push(stageName);
+}
+if (
+  stateText !== null &amp;&amp;
+  node.label !== node.field &amp;&amp;
+  node.label !== subtitle
+) {
+  ariaLabelParts.push(node.label);
+}
+const ariaLabel = ariaLabelParts.join(", ");
+
+return (
+  &lt;g
+    role="button"
+    tabIndex={isFocused ? 0 : -1}
+    aria-pressed={isSelected}
+    aria-label={ariaLabel}
+    data-lineage-node-id={node.id}
+    onFocus={() =&gt; setFocusedId(node.id)}
+    onClick={() =&gt; selectAndInspect(node.id)}
+  &gt;
+    &lt;g clipPath={\`url(#\${columnClipId})\`}&gt;
+      &lt;text x={x + 8} y={y + 19}&gt;{\`\${node.id} \`}&lt;/text&gt;
+      &lt;text x={x + 8} y={y + 36}&gt;{subtitle}&lt;/text&gt;
+    &lt;/g&gt;
+  &lt;/g&gt;
+);
+</code></pre>
+
+<p>That trailing space inside <code>{\`\${node.id} \`}</code> looks odd until you read <code>__tests__/lineage-view.test.tsx</code>. The test joins every <code>&lt;text&gt;</code> element inside each <code>svg g[role="button"]</code> with an empty string, normalizes whitespace, and asserts that the node's <code>aria-label</code> contains the visible text both before and after clicking a node to reveal Selected, Downstream, and Upstream subtitles. You can try the live lineage graph and its narrow-viewport list toggle on <a href="/platform/governance">/platform/governance</a>.</p>
+
+<h2>Roving tabindex grids that survive filtering</h2>
+<p>Interactive data tables have a different failure mode. Under the <a href="https://www.w3.org/WAI/ARIA/apg/patterns/grid/">Grid (Interactive Tabular Data and Layout Containers) Pattern | APG | WAI | W3C</a>, a grid is a single Tab stop: one cell has <code>tabIndex={0}</code>, every other cell has <code>tabIndex={-1}</code>, and arrow keys, <code>Home</code>, <code>End</code>, <code>Ctrl+Home</code>, <code>Ctrl+End</code>, <code>PageUp</code>, and <code>PageDown</code> move focus across rows and columns.</p>
+<p>The trap appears as soon as the user filters the table. Suppose a reviewer focuses row 5, column 2 in a 6-row queue, then clicks a status filter that leaves only 2 rows visible. If the hook stores <code>active = { r: 5, c: 2 }</code> in React state and relies on an effect to reset it, there is a render pass where no cell matches <code>(5, 2)</code>. Every rendered cell gets <code>tabIndex={-1}</code>, and if the effect is forgotten or misses an edge case, the entire grid drops out of the keyboard Tab order.</p>
+<p>In <code>components/study-data/useRovingGrid.ts</code>, I avoided effect synchronization altogether by accepting optional <code>rowCount</code> and <code>colCount</code> bounds and clamping the active coordinates during render.</p>
+
+<pre><code class="language-typescript">
+// components/study-data/useRovingGrid.ts
+function clampIndex(value: number, count: number | undefined): number {
+  if (count === undefined) return value;
+  if (count &lt;= 0) return 0;
+  if (value &lt; 0) return 0;
+  if (value &gt;= count) return count - 1;
+  return value;
+}
+
+export function useRovingGrid(gridBounds?: RovingGridBounds) {
+  const [active, setActive] = useState&lt;GridPosition&gt;({ r: 0, c: 0 });
+  const clampedR = clampIndex(active.r, gridBounds?.rowCount);
+  const clampedC = clampIndex(active.c, gridBounds?.colCount);
+
+  const cellProps = useCallback(
+    (r: number, c: number) =&gt; ({
+      "data-r": r,
+      "data-c": c,
+      tabIndex: clampedR === r &amp;&amp; clampedC === c ? 0 : -1,
+      onFocus: () =&gt; setActive({ r, c }),
+    }),
+    [clampedC, clampedR]
+  );
+
+  return { onKeyDown, cellProps };
+}
+</code></pre>
+
+<p>Clamping during render has two practical advantages. First, there is no stale intermediate render and no <code>setState</code> inside <code>useEffect</code>. Second, if the user switches a filter back to "All" before touching the grid again, the stored coordinate is still intact, while the rendered grid always exposes exactly one <code>tabIndex={0}</code> cell inside the current bounds. The unit test in <code>__tests__/use-roving-grid.test.tsx</code> focuses <code>r5c2</code> in a 6x3 grid, shrinks the grid to 2x2, then shrinks it to a 1-row header-only grid, asserting after each rerender that <code>querySelectorAll('[tabindex="0"]')</code> has length 1 and lands on the clamped cell.</p>
+<p>This hook powers the suggestion review table in <code>components/study-data/SuggestionReviewQueue.tsx</code>, where <code>useRovingGrid({ rowCount: visibleSuggestions.length + 1, colCount: 3 })</code> accounts for the header row plus the filtered body rows, and <code>activeSuggestion</code> falls back cleanly to <code>visibleSuggestions[0]</code> (or <code>undefined</code> when empty) so the detail panel never references a hidden row. Its parent, <code>components/study-data/RecordedSuggestionsSection.tsx</code>, reads review decisions through <code>useSyncExternalStore</code> and calls <code>useAnnouncer()</code> with a polite live-region message whenever the user resets all decisions to pending. You can test the filtered grid and review workflow on <a href="/study-data">/study-data</a>.</p>
+
+<h2>One keyboard and single-pointer primitive for five canvases</h2>
+<p>Drag-heavy canvases (3D brain viewers, multi-planar slice viewers, trail maps, and proof flow graphs) often end up with five incompatible keyboard listeners and no touch-friendly alternative to dragging. WCAG 2.2 Success Criterion 2.5.7 (Dragging Movements) asks for a single-pointer way to perform dragging operations without requiring a path gesture, and keyboard users need the same directional steps without fighting embedded inputs.</p>
+<p>I extracted the shared behavior into two small primitives: <code>hooks/useDirectionalKeyboard.ts</code> for keyboard input and <code>components/ui/DirectionalControlPad.tsx</code> for single-pointer buttons.</p>
+
+<pre><code class="language-typescript">
+// hooks/useDirectionalKeyboard.ts
+if (disabled) return;
+if (event.ctrlKey || event.metaKey || event.altKey) return;
+if (isEditableTarget(event.target)) return;
+
+if (
+  key === "ArrowUp" ||
+  key === "ArrowDown" ||
+  key === "ArrowLeft" ||
+  key === "ArrowRight"
+) {
+  if (requireShift &amp;&amp; !shiftKey) return;
+  const delta = !requireShift &amp;&amp; shiftKey ? step * shiftMultiplier : step;
+  const dx = key === "ArrowLeft" ? -delta : key === "ArrowRight" ? delta : 0;
+  const dy = key === "ArrowUp" ? -delta : key === "ArrowDown" ? delta : 0;
+
+  event.preventDefault();
+  if (stopPropagation) event.stopPropagation();
+  const message = onStep(dx, dy, event);
+  if (typeof message === "string" &amp;&amp; message.length &gt; 0) {
+    announcePolite(message);
+  }
+  return;
+}
+</code></pre>
+
+<p>A few small guards in <code>useDirectionalKeyboard</code> prevent most real-world focus conflicts:</p>
+<ul>
+  <li><code>isEditableTarget</code> checks <code>isContentEditable</code>, native form tags (<code>input</code>, <code>textarea</code>, <code>select</code>), and ARIA roles (<code>textbox</code>, <code>combobox</code>, <code>spinbutton</code>) so typing inside an overlay filter never pans the canvas underneath.</li>
+  <li><code>isInteractiveDescendant</code> skips <code>Enter</code> and <code>Space</code> when the event target sits inside a child button, link, or menu item, preventing a workspace primary action from hijacking a toolbar click.</li>
+  <li>Holding <code>Shift</code> multiplies the base step (default <code>shiftMultiplier = 5</code>), <code>Home</code> or <code>0</code> triggers <code>onReset</code>, and any non-empty string returned from <code>onStep</code>, <code>onReset</code>, or <code>onPrimaryAction</code> is routed straight to <code>useAnnouncer()</code> as a polite live-region update.</li>
+</ul>
+<p>On the pointer side, <code>DirectionalControlPad</code> wraps four native <code>&lt;button type="button"&gt;</code> controls and an optional center action inside a <code>role="group"</code> container. Each button stops click propagation to the parent canvas, carries a visible <code>focus-visible:ring-2</code> indicator, and expands to 44x44px on coarse pointers with Tailwind's <code>pointer-coarse:min-h-11 pointer-coarse:min-w-11</code> classes while staying compact (28px or 32px) on desktop overlays. Both primitives are verified together in <code>__tests__/directional-transfer-primitives.test.tsx</code>, and they drive the interactive canvases across <a href="/proof">/proof</a> (<code>ProofFlowCanvas</code>), <a href="/neuro">/neuro</a> (<code>Brain3DViewer</code> and <code>MultiPlanarSliceViewer</code>), and <a href="/patrol">/patrol</a> (<code>MountainMap</code>).</p>
+
+<h2>What keeps these patterns working</h2>
+<p>None of these three subsystems relies on a heavy accessibility framework. They hold up because each failure mode is turned into a small invariant and pinned with a test: visible SVG <code>&lt;text&gt;</code> order inside <code>aria-label</code>, a single <code>tabIndex={0}</code> cell after shrinking a grid, editable-target isolation, and 44x44px coarse-pointer button classes. Once those invariants live in the same hook or component that renders the pixels, adding a new filter, stage column, or canvas view does not silently break keyboard or voice users a month later.</p>
+<p>If you want to inspect the typography side of this work as well, <a href="/blog/typography-as-accessibility-infrastructure">Typography Is Infrastructure, Not Decoration</a> covers the zero-layout-shift font hierarchy used across these same routes.</p>
+`.trim(),
+  },
+  {
     id: "fallback-blog-23",
     slug: "validating-a-clinical-suggestion-tool-by-context-of-use",
     title: "Validating a clinical suggestion tool by context of use",

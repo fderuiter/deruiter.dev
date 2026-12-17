@@ -398,25 +398,22 @@ describe("Risk tab (#2631)", () => {
     expect(screen.queryByText(/A limit applies to the whole study/)).toBeNull();
   });
 
-  it("links what cannot be watched yet to the issue that adds the data", () => {
+  it("marks what cannot be watched yet as planned without linking to GitHub issues", () => {
     view({ study: "DEMO-302" }, "risk");
     const gaps = screen.getByRole("complementary", {
       name: "Risk: not in the governed model yet",
     });
     // The weekday calendar; adverse events (#2956), entry hours (#2955) and
     // vital signs (#2957) are tested now.
-    expect(
-      within(gaps).getAllByRole("link", { name: "Planned in #2776" })
-    ).toHaveLength(1);
+    expect(within(gaps).getAllByText("Planned")).toHaveLength(1);
+    expect(within(gaps).queryAllByRole("link")).toHaveLength(0);
     // DEMO-302 is a drug study, so its safety factor is watched by the
     // adverse event KRIs and has no gap left (#3218).
     const factor = screen.getByText("Adverse event reporting").closest("li")!;
     expect(factor.textContent).toContain(
       "KRIs: Adverse events per 10 entered visits, Adverse event report time (median days)"
     );
-    expect(
-      within(factor).queryByRole("link", { name: "Planned in #2980" })
-    ).toBeNull();
+    expect(within(factor).queryByText("Planned")).toBeNull();
   });
 });
 

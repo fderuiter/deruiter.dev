@@ -159,9 +159,10 @@ export default function ArchitectureViews() {
           <>
             <p className="mt-4 max-w-3xl text-sm text-slate-400">
               No visitor request reaches these resources and no page reads them
-              yet. Under ADR 0070 only GitHub Actions writes to them and pages
+              yet. By design, only automated CI builds write to them and pages
               would read them at build time; the rest of the platform runs in
-              the browser or at build time. Issue #2974 moves both to Neon.
+              the browser or at build time. Both stores are planned to move to a
+              dedicated Neon Postgres project.
             </p>
             <h4 className="mt-6 font-mono text-xs uppercase tracking-[0.16em] text-slate-400">
               Proposed, not provisioned
@@ -180,12 +181,9 @@ export default function ArchitectureViews() {
                   </p>
                   <p className="mt-1 text-sm text-slate-400">
                     {resource.summary}{" "}
-                    <a
-                      href={`https://github.com/fderuiter/deruiter.dev/issues/${resource.issue}`}
-                      className="text-amber-300 underline underline-offset-2"
-                    >
-                      Issue #{resource.issue}
-                    </a>
+                    <span className="inline-block rounded border border-zinc-700/80 bg-zinc-800/60 px-2 py-0.5 font-mono text-[11px] text-slate-300">
+                      Planned
+                    </span>
                   </p>
                 </li>
               ))}

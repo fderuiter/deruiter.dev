@@ -143,17 +143,15 @@ export const Footer: React.FC = () => {
               </p>
             </div>
 
-            {/* Live Operational Status Badge */}
+            {/* Architecture & Stack Link */}
             <IntentLink
               href="/stack"
               onMouseEnter={handleHover}
               className="inline-flex items-center gap-2 px-3 py-1.5 pointer-coarse:min-h-11 rounded-full bg-zinc-900/80 hover:bg-zinc-900 border border-zinc-800 hover:border-accent/40 text-[11px] font-mono text-zinc-300 hover:text-white transition-all w-fit group"
             >
               <span className="w-2 h-2 rounded-full bg-emerald-500 group-hover:motion-safe:animate-pulse" />
-              <span>Explore the projects</span>
-              <span className="text-zinc-600">|</span>
-              <span className="text-zinc-400 group-hover:text-accent transition-colors">
-                Inspect Stack ↗
+              <span className="group-hover:text-accent transition-colors">
+                Inspect the stack
               </span>
             </IntentLink>
           </div>

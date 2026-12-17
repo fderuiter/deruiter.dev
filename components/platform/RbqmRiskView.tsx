@@ -9,8 +9,6 @@ import type {
 } from "@/lib/clinical-platform";
 import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
-const ISSUES_URL = "https://github.com/fderuiter/deruiter.dev/issues";
-
 /** Each status has its own shape and word, so none is told by color alone. */
 const KRI_STATUS: Readonly<
   Record<KriStatus, { label: string; glyph: string; cell: string }>
@@ -630,9 +628,9 @@ function Plan({ risk }: { risk: OperationsRisk }) {
             {factor.gap !== null && (
               <p className="mt-2 border-l-2 border-dashed border-white/[0.2] pl-2 text-slate-300">
                 Not watched yet. {factor.gap.reason}{" "}
-                <a href={`${ISSUES_URL}/${factor.gap.issue}`} className={LINK}>
-                  Planned in #{factor.gap.issue}
-                </a>
+                <span className="inline-block rounded border border-zinc-700/80 bg-zinc-800/60 px-2 py-0.5 font-mono text-[11px] text-slate-300">
+                  Planned
+                </span>
               </p>
             )}
           </li>

@@ -139,7 +139,7 @@ export const CLINICAL_JOURNEY: readonly ClinicalJourneyStep[] = [
   },
 ];
 
-/** Planned additions, shown with their issue and never as live links. */
+/** Planned additions, shown as plain planned status labels and never as live links. */
 export const PLANNED_JOURNEY_ITEMS: readonly PlannedJourneyItem[] = [
   {
     title: "Modernizing a clinical data platform: a case study",
@@ -201,11 +201,6 @@ export const RELATED_GAMES: readonly RelatedGame[] = [
 
 /** Visible label for a related game, so it never reads as a demo. */
 export const RELATED_GAME_LABEL = "Arcade game";
-
-/** The URL of the GitHub issue that tracks a planned item. */
-export function journeyIssueUrl(issue: number): string {
-  return `https://github.com/fderuiter/deruiter.dev/issues/${issue}`;
-}
 
 /**
  * The step a page belongs to: the step it is, or the step a related case

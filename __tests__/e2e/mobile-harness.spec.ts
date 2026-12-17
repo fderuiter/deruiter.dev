@@ -11,6 +11,7 @@ import {
   expectView,
   interruptAndResume,
   launchCabinet,
+  measureFrames,
   swapViewMidRun,
 } from "./mobile-harness";
 
@@ -349,5 +350,26 @@ test.describe("Mobile harness self-tests: taps only without touch", () => {
       })
     );
     expect(failure).toContain("a taps-only run needs a touch project");
+  });
+});
+
+test.describe("Mobile harness self-tests: frame-time probe", () => {
+  test("measureFrames passes the fixture game and fails an impossibly tight budget", async ({
+    page,
+  }) => {
+    await serve(page, fixtureGame());
+    await launchCabinet(page, FIXTURE_SLUG);
+
+    const stats = await measureFrames(page, 350);
+    expect(stats.samples).toBeGreaterThan(0);
+    expect(stats.p50).toBeGreaterThan(0);
+    expect(stats.p95).toBeLessThanOrEqual(20);
+    expect(stats.droppedFrameRatio).toBeGreaterThanOrEqual(0);
+    expect(stats.droppedFrameRatio).toBeLessThanOrEqual(1);
+
+    const failure = await failureOf(() =>
+      measureFrames(page, 200, { maxP95Ms: 1 })
+    );
+    expect(failure).toContain("frame pacing p95");
   });
 });

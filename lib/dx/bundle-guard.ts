@@ -10,6 +10,7 @@ export interface ChunkInfo {
   rawBytes: number;
   gzipBytes: number;
   isInitial: boolean;
+  phoneView?: string;
 }
 
 export interface BundleBudgetReport {
@@ -27,12 +28,14 @@ export interface BundleBudgetOptions {
   limit?: number;
   filter?: string;
   strict?: boolean;
+  maxPhoneViewChunkGzip?: number;
 }
 
 export const DEFAULT_BUDGETS = {
   maxRootMainFilesGzip: 220 * 1024, // 220 KB
   maxInitialSharedGzip: 525 * 1024, // 525 KB
   maxSingleChunkGzip: 350 * 1024, // 350 KB
+  maxPhoneViewChunkGzip: 150 * 1024, // 150 KB
 };
 
 /**
@@ -48,6 +51,13 @@ export const LAZY_VENDOR_CHUNK_BUDGETS: ReadonlyArray<{
   maxGzip: number;
 }> = [{ name: "elkjs", marker: "elk.alg.common", maxGzip: 500 * 1024 }];
 
+/** A registered Arcade phone view discovered from workspace source. */
+export interface PhoneViewModuleInfo {
+  game: string;
+  viewName: string;
+  modulePath: string;
+}
+
 /**
  * Returns the gzip ceiling that applies to one chunk: a lazy vendor ceiling
  * when a non-initial chunk carries that vendor's marker, otherwise the
@@ -61,6 +71,217 @@ export function chunkGzipBudget(source: string, isInitial: boolean): number {
     if (vendor) return vendor.maxGzip;
   }
   return DEFAULT_BUDGETS.maxSingleChunkGzip;
+}
+
+const PHONE_VIEW_PATH_PATTERN =
+  /components\/([a-z0-9-]+)\/views\/(PhoneView(?:\.[a-z]+)?)/i;
+const PHONE_VIEW_CHUNK_NAME_PATTERN =
+  /components[_-]([a-z0-9-]+)[_-]views[_-]PhoneView/i;
+const PHONE_VIEW_SHORT_NAME_PATTERN =
+  /(?:^|\/)([a-z0-9-]+)[_-]phone[_-]?view(?:[.-]|$)/i;
+const SESSION_OR_ENGINE_CHUNK_PATTERN =
+  /(?:^|\/)(?:[^/]*Session[^/]*|lib[_/](?:arcade|[a-z0-9-]+)[_/].*)\.(?:[cm]?js|tsx?)$/i;
+
+/**
+ * Discovers Arcade phone view modules wired under `components/<game>/views/PhoneView`
+ * and lazy `phone:` imports inside `defineGameViews(...)` calls.
+ */
+export function discoverPhoneViewModules(
+  workspaceRoot: string
+): PhoneViewModuleInfo[] {
+  const componentsDir = path.join(workspaceRoot, "components");
+  if (!fs.existsSync(componentsDir)) {
+    return [];
+  }
+
+  const discovered = new Map<string, PhoneViewModuleInfo>();
+  const register = (game: string, modulePath: string): void => {
+    const normalized = modulePath
+      .replace(/\\/g, "/")
+      .replace(/\.(tsx?|jsx?)$/, "");
+    if (!discovered.has(game)) {
+      discovered.set(game, {
+        game,
+        viewName: `${game}/PhoneView`,
+        modulePath: normalized,
+      });
+    }
+  };
+
+  const walk = (dir: string): void => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === "node_modules" || entry.name.startsWith(".")) continue;
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(fullPath);
+        continue;
+      }
+      if (!/\.(tsx?|jsx?)$/.test(entry.name)) continue;
+
+      const relPath = path
+        .relative(workspaceRoot, fullPath)
+        .replace(/\\/g, "/");
+      const directMatch = PHONE_VIEW_PATH_PATTERN.exec(relPath);
+      if (directMatch && directMatch[1] !== "arcade") {
+        register(directMatch[1], relPath);
+      }
+
+      if (
+        relPath.startsWith("components/arcade/") &&
+        relPath.endsWith(".tsx")
+      ) {
+        const content = fs.readFileSync(fullPath, "utf-8");
+        if (!content.includes("defineGameViews")) continue;
+        const phoneImportPattern =
+          /\bphone\s*:\s*\(\)\s*=>[\s\S]{0,160}?import\(\s*["']([^"']+)["']\s*\)/g;
+        let match: RegExpExecArray | null;
+        while ((match = phoneImportPattern.exec(content)) !== null) {
+          const specifier = match[1].replace(/^@\//, "");
+          const viewMatch = PHONE_VIEW_PATH_PATTERN.exec(specifier);
+          if (viewMatch && viewMatch[1] !== "arcade") {
+            register(viewMatch[1], specifier);
+          }
+        }
+      }
+    }
+  };
+
+  walk(componentsDir);
+  return Array.from(discovered.values());
+}
+
+function loadPhoneViewManifestMap(nextDir: string): Map<string, string> {
+  const chunkToView = new Map<string, string>();
+  const loadablePath = path.join(nextDir, "react-loadable-manifest.json");
+  if (!fs.existsSync(loadablePath)) {
+    return chunkToView;
+  }
+  try {
+    const raw = JSON.parse(fs.readFileSync(loadablePath, "utf-8")) as Record<
+      string,
+      { id?: string | number; files?: string[] }
+    >;
+    for (const [key, entry] of Object.entries(raw)) {
+      const match = PHONE_VIEW_PATH_PATTERN.exec(key.replace(/\\/g, "/"));
+      if (!match || match[1] === "arcade") continue;
+      const viewName = `${match[1]}/PhoneView`;
+      for (const file of entry.files ?? []) {
+        chunkToView.set(normalizeNextRelativePath(file), viewName);
+      }
+    }
+  } catch {
+    // Ignore malformed loadable manifest
+  }
+  return chunkToView;
+}
+
+function detectPhoneViewFromSourceMap(chunkFilePath: string): string | null {
+  const mapPath = `${chunkFilePath}.map`;
+  if (!fs.existsSync(mapPath)) return null;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(mapPath, "utf-8")) as {
+      sources?: unknown;
+    };
+    if (!Array.isArray(parsed.sources)) return null;
+    for (const src of parsed.sources) {
+      if (typeof src !== "string") continue;
+      const normalized = src.replace(/\\/g, "/");
+      const match = PHONE_VIEW_PATH_PATTERN.exec(normalized);
+      if (match && match[1] !== "arcade") {
+        return `${match[1]}/PhoneView`;
+      }
+    }
+  } catch {
+    // Ignore malformed sourcemap
+  }
+  return null;
+}
+
+/**
+ * Identifies whether a non-initial JS chunk belongs to an Arcade phone view
+ * (excluding shared session and engine chunks). Returns the view name
+ * (`<game>/PhoneView`) or `null` when the chunk is not a phone view chunk.
+ */
+export function detectPhoneViewChunk(
+  chunkRelativePath: string,
+  source: string,
+  isInitial: boolean,
+  options: {
+    manifestMap?: ReadonlyMap<string, string>;
+    knownViews?: ReadonlyArray<PhoneViewModuleInfo>;
+    sourceMapView?: string | null;
+  } = {}
+): string | null {
+  if (isInitial) return null;
+  const normalizedPath = normalizeNextRelativePath(chunkRelativePath);
+  if (!normalizedPath.endsWith(".js")) return null;
+
+  const manifestView = options.manifestMap?.get(normalizedPath);
+  if (manifestView) return manifestView;
+
+  if (options.sourceMapView) return options.sourceMapView;
+
+  const chunkNameMatch = PHONE_VIEW_CHUNK_NAME_PATTERN.exec(normalizedPath);
+  if (chunkNameMatch && chunkNameMatch[1] !== "arcade") {
+    return `${chunkNameMatch[1]}/PhoneView`;
+  }
+
+  const shortNameMatch = PHONE_VIEW_SHORT_NAME_PATTERN.exec(normalizedPath);
+  if (shortNameMatch && shortNameMatch[1] !== "arcade") {
+    return `${shortNameMatch[1]}/PhoneView`;
+  }
+
+  if (SESSION_OR_ENGINE_CHUNK_PATTERN.test(normalizedPath)) {
+    return null;
+  }
+
+  const sourcePathMatch = PHONE_VIEW_PATH_PATTERN.exec(source);
+  if (sourcePathMatch && sourcePathMatch[1] !== "arcade") {
+    return `${sourcePathMatch[1]}/PhoneView`;
+  }
+
+  if (options.knownViews) {
+    for (const view of options.knownViews) {
+      if (source.includes(view.modulePath)) {
+        return view.viewName;
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Resolves the gzip budget and optional phone view name for a single chunk.
+ */
+export function resolveChunkBudget(
+  chunkRelativePath: string,
+  source: string,
+  isInitial: boolean,
+  options: {
+    manifestMap?: ReadonlyMap<string, string>;
+    knownViews?: ReadonlyArray<PhoneViewModuleInfo>;
+    sourceMapView?: string | null;
+    maxPhoneViewChunkGzip?: number;
+  } = {}
+): { budget: number; phoneViewName: string | null } {
+  const phoneViewName = detectPhoneViewChunk(
+    chunkRelativePath,
+    source,
+    isInitial,
+    options
+  );
+  if (phoneViewName) {
+    return {
+      budget:
+        options.maxPhoneViewChunkGzip ?? DEFAULT_BUDGETS.maxPhoneViewChunkGzip,
+      phoneViewName,
+    };
+  }
+  return {
+    budget: chunkGzipBudget(source, isInitial),
+    phoneViewName: null,
+  };
 }
 
 function normalizeNextRelativePath(relPath: string): string {
@@ -198,6 +419,8 @@ export function inspectBundleChunks(
     };
 
     const chunkFiles = findChunksRecursively(chunksDir);
+    const knownViews = discoverPhoneViewModules(workspaceRoot);
+    const phoneViewManifestMap = loadPhoneViewManifestMap(nextDir);
 
     const polyfillChunks = new Set(
       (buildManifest.polyfillFiles ?? []).map(normalizeNextRelativePath)
@@ -245,19 +468,40 @@ export function inspectBundleChunks(
       totalRaw += rawBytes;
       totalGzip += gzipBytes;
 
+      const sourceMapView = isInitial
+        ? null
+        : detectPhoneViewFromSourceMap(file);
+      const { budget, phoneViewName } = resolveChunkBudget(
+        normalizedRelative,
+        rawContent.toString("utf-8"),
+        isInitial,
+        {
+          manifestMap: phoneViewManifestMap,
+          knownViews,
+          sourceMapView,
+          maxPhoneViewChunkGzip: options.maxPhoneViewChunkGzip,
+        }
+      );
+
       const chunkInfo: ChunkInfo = {
         name: path.basename(file),
         relativePath: relative,
         rawBytes,
         gzipBytes,
         isInitial,
+        ...(phoneViewName ? { phoneView: phoneViewName } : {}),
       };
 
-      const budget = chunkGzipBudget(rawContent.toString("utf-8"), isInitial);
       if (gzipBytes > budget) {
-        violations.push(
-          `Chunk '${path.basename(file)}' (${(gzipBytes / 1024).toFixed(1)} kB gzip) exceeds maximum chunk budget of ${(budget / 1024).toFixed(0)} kB.`
-        );
+        if (phoneViewName) {
+          violations.push(
+            `Arcade phone view '${phoneViewName}' chunk '${path.basename(file)}' (${(gzipBytes / 1024).toFixed(1)} kB gzip) exceeds maximum phone view budget of ${(budget / 1024).toFixed(0)} kB.`
+          );
+        } else {
+          violations.push(
+            `Chunk '${path.basename(file)}' (${(gzipBytes / 1024).toFixed(1)} kB gzip) exceeds maximum chunk budget of ${(budget / 1024).toFixed(0)} kB.`
+          );
+        }
       }
 
       chunks.push(chunkInfo);

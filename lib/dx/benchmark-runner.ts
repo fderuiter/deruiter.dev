@@ -4,7 +4,11 @@ import {
   type BenchmarkEvidence,
   type BenchmarkTarget,
 } from "./benchmark-evidence";
-import type { PageBenchmarkSummary } from "./page-bench";
+import {
+  PHONE_DEVICE_PROFILE,
+  type BenchmarkProfile,
+  type PageBenchmarkSummary,
+} from "./page-bench";
 
 export interface BenchmarkSourceState {
   revision: string;
@@ -34,6 +38,7 @@ export interface ProductionBenchmarkOptions {
   routes: string[];
   isMobile?: boolean;
   throttled?: boolean;
+  profile?: BenchmarkProfile;
 }
 
 /** Where `scripts/build.js` records build provenance, relative to the root. */
@@ -153,23 +158,40 @@ export interface BenchmarkExecutionDependencies {
     runs: number;
     isMobile: boolean;
     throttled?: boolean;
+    profile?: BenchmarkProfile;
   }) => Promise<PageBenchmarkSummary[]>;
   now?: () => Date;
 }
 
-function browserSettings(isMobile: boolean, throttled = false) {
-  return isMobile
+function browserSettings(
+  isMobile: boolean,
+  throttled = false,
+  profile?: BenchmarkProfile
+) {
+  if (profile === "phone") {
+    return {
+      viewport: { ...PHONE_DEVICE_PROFILE.viewport },
+      deviceScaleFactor: PHONE_DEVICE_PROFILE.deviceScaleFactor,
+      isMobile: true,
+      hasTouch: true,
+      throttled: true,
+      profile: "phone" as const,
+    };
+  }
+  return isMobile || profile === "mobile"
     ? {
         viewport: { width: 390, height: 844 },
         isMobile: true,
         hasTouch: true,
         throttled,
+        ...(profile ? { profile } : {}),
       }
     : {
         viewport: { width: 1280, height: 800 },
         isMobile: false,
         hasTouch: false,
         throttled,
+        ...(profile ? { profile } : {}),
       };
 }
 
@@ -238,17 +260,26 @@ export async function runProductionBenchmark(
       );
     }
 
+    const effectiveIsMobile =
+      options.profile === "phone" ||
+      options.profile === "mobile" ||
+      (options.isMobile ?? false);
+    const effectiveThrottled =
+      options.profile === "phone" || (options.throttled ?? false);
+
     const summaries = await dependencies.runPageBenchmarks({
       baseUrl: target.url,
       runs: options.runs,
-      isMobile: options.isMobile ?? false,
-      throttled: options.throttled ?? false,
+      isMobile: effectiveIsMobile,
+      throttled: effectiveThrottled,
+      ...(options.profile ? { profile: options.profile } : {}),
     });
     const sourceAfterMeasurement = dependencies.inspectSource();
     const capturedAt = (dependencies.now?.() ?? new Date()).toISOString();
     const viewport = browserSettings(
-      options.isMobile ?? false,
-      options.throttled ?? false
+      effectiveIsMobile,
+      effectiveThrottled,
+      options.profile
     );
     const evidence: BenchmarkEvidence = {
       version: 1,

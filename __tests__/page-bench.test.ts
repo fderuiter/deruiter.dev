@@ -6,7 +6,9 @@ import {
   buildBenchmarkContextOptions,
   calculateSummary,
   isTransientNavigationError,
+  measureLaunchToFirstFrame,
   measurePageRoute,
+  PHONE_DEVICE_PROFILE,
   rateTtfb,
   rateFcp,
   rateLcp,
@@ -16,6 +18,7 @@ import {
   type PageBenchmarkSummary,
   THROTTLED_MOBILE_PROFILE,
 } from "../lib/dx/page-bench";
+import { parseOptions } from "../scripts/benchmark-pages";
 
 describe("Page Benchmark Suite Utilities & Statistical Aggregator", () => {
   describe("calculateSummary", () => {
@@ -256,6 +259,99 @@ describe("Page Benchmark Suite Utilities & Statistical Aggregator", () => {
         measurePageRoute(timeoutPage, "http://localhost:3000/")
       ).rejects.toThrow("Timeout 30000ms exceeded.");
       expect(timeoutGoto).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("Phone Profile & Launch-to-First-Frame (#2366)", () => {
+    it("configures 393x852 DPR 3 touch context options for --profile phone", () => {
+      expect(PHONE_DEVICE_PROFILE.viewport).toEqual({
+        width: 393,
+        height: 852,
+      });
+      expect(PHONE_DEVICE_PROFILE.deviceScaleFactor).toBe(3);
+      expect(PHONE_DEVICE_PROFILE.hasTouch).toBe(true);
+      expect(PHONE_DEVICE_PROFILE.isMobile).toBe(true);
+
+      const contextOptions = buildBenchmarkContextOptions({ profile: "phone" });
+      expect(contextOptions).toMatchObject({
+        viewport: { width: 393, height: 852 },
+        deviceScaleFactor: 3,
+        isMobile: true,
+        hasTouch: true,
+        serviceWorkers: "block",
+      });
+    });
+
+    it("parses --profile phone in benchmark-pages CLI and rejects invalid profiles", () => {
+      const parsed = parseOptions(["--profile", "phone", "--runs", "2"]);
+      expect(parsed).not.toBeNull();
+      expect(parsed?.profile).toBe("phone");
+      expect(parsed?.isMobile).toBe(true);
+      expect(parsed?.throttled).toBe(true);
+      expect(parsed?.runs).toBe(2);
+
+      expect(() => parseOptions(["--profile", "watch"])).toThrow(
+        /--profile must be one of/
+      );
+    });
+
+    it("measures launchToFirstFrame on Arcade routes when Launch Cabinet is present", async () => {
+      const click = vi.fn().mockResolvedValue(undefined);
+      const waitFor = vi.fn().mockResolvedValue(undefined);
+      const tryAnywayBtn = {
+        first: () => ({
+          isVisible: vi.fn().mockResolvedValue(false),
+          click: vi.fn(),
+        }),
+      };
+      const launchBtn = {
+        first: () => ({
+          isVisible: vi.fn().mockResolvedValue(true),
+          click,
+        }),
+      };
+      const getByRole = vi
+        .fn()
+        .mockImplementation((_role: string, opts: { name: RegExp }) =>
+          opts.name.test("Try it anyway") ? tryAnywayBtn : launchBtn
+        );
+      const locator = vi.fn().mockReturnValue({ first: () => ({ waitFor }) });
+      const evaluate = vi.fn().mockResolvedValue(undefined);
+
+      const page = fromPartial<Page>({ getByRole, locator, evaluate });
+      const elapsed = await measureLaunchToFirstFrame(page);
+
+      expect(typeof elapsed).toBe("number");
+      expect(elapsed).toBeGreaterThanOrEqual(0);
+      expect(click).toHaveBeenCalledOnce();
+      expect(waitFor).toHaveBeenCalledWith({
+        state: "visible",
+        timeout: 15000,
+      });
+    });
+
+    it("includes Launch to First Frame column in markdown reports when present", () => {
+      const summary: PageBenchmarkSummary = {
+        route: {
+          path: "/arcade/retro-labyrinth",
+          name: "Retro Labyrinth",
+          category: "arcade",
+        },
+        runs: 2,
+        ttfb: { median: 80, min: 70, max: 90, p95: 90 },
+        fcp: { median: 400, min: 380, max: 420, p95: 420 },
+        lcp: { median: 700, min: 680, max: 720, p95: 720 },
+        cls: { median: 0, min: 0, max: 0, p95: 0 },
+        domContentLoaded: { median: 350, min: 340, max: 360, p95: 360 },
+        loadDuration: { median: 800, min: 780, max: 820, p95: 820 },
+        transferSizeKb: { median: 95, min: 95, max: 95, p95: 95 },
+        launchToFirstFrame: { median: 145, min: 130, max: 160, p95: 160 },
+        ratings: { ttfb: "good", fcp: "good", lcp: "good", cls: "good" },
+        passedBudget: true,
+      };
+      const md = generateMarkdownReport([summary], "http://localhost:3000");
+      expect(md).toContain("Launch to First Frame");
+      expect(md).toContain("145ms");
     });
   });
 });

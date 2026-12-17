@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import type { PageBenchmarkSummary } from "./page-bench";
+import type { BenchmarkProfile, PageBenchmarkSummary } from "./page-bench";
 
 /** The current on-disk schema for real-browser benchmark evidence. */
 export const BENCHMARK_EVIDENCE_VERSION = 1;
@@ -54,9 +54,11 @@ export interface BenchmarkEvidence {
     engine: "chromium";
     headless: boolean;
     viewport: { width: number; height: number };
+    deviceScaleFactor?: number;
     isMobile: boolean;
     hasTouch: boolean;
     throttled?: boolean;
+    profile?: BenchmarkProfile;
   };
   sampling: {
     warmupRuns: number;
@@ -118,6 +120,8 @@ function isBenchmarkRoute(value: unknown): value is PageBenchmarkSummary {
     isMetricSummary(value.domContentLoaded) &&
     isMetricSummary(value.loadDuration) &&
     isMetricSummary(value.transferSizeKb) &&
+    (value.launchToFirstFrame === undefined ||
+      isMetricSummary(value.launchToFirstFrame)) &&
     typeof value.passedBudget === "boolean"
   );
 }
@@ -156,6 +160,9 @@ function isBenchmarkEvidence(value: unknown): value is BenchmarkEvidence {
     typeof browser.viewport.height === "number" &&
     typeof browser.isMobile === "boolean" &&
     typeof browser.hasTouch === "boolean" &&
+    (browser.deviceScaleFactor === undefined ||
+      typeof browser.deviceScaleFactor === "number") &&
+    (browser.profile === undefined || typeof browser.profile === "string") &&
     typeof sampling.warmupRuns === "number" &&
     typeof sampling.measuredRuns === "number" &&
     typeof assertion.budgetEnabled === "boolean" &&

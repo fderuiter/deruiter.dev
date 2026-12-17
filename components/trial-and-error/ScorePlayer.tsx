@@ -13,6 +13,7 @@ import {
   type TimelineStep,
 } from "@/lib/trial-and-error";
 import { useArcadeFx } from "@/hooks/useArcadeFx";
+import { triggerHaptic } from "@/lib/haptics";
 import { LOUD_PRESETS } from "@/components/trial-and-error/LoudLayer";
 import { ScoreCounters } from "@/components/trial-and-error/ScoreStage";
 import {
@@ -292,12 +293,21 @@ export function ScorePlayer({
   const fire = loudEffectsEnabled && progress?.crossed;
   const width = counterWidth(steps);
 
-  // Each loud step shakes or flashes the stage once, as it lands.
+  // Each loud step shakes or flashes the stage once, as it lands, and triggers
+  // tactile haptics so compact viewports still feel scoring impacts.
   const land = useEffectEvent((step: TimelineStep) => {
     const intensity = shakeIntensity(step);
     if (intensity > 0) fx.shake(intensity);
-    if (step.kind === "ZERO_RULE") fx.flash("#fb7185");
-    if (step.kind === "BLIND_PROGRESS" && step.crossed) fx.flash("#34d399");
+    if (step.kind === "ZERO_RULE") {
+      fx.flash("#fb7185");
+      triggerHaptic("heavy");
+    } else if (step.kind === "X_MULT" && step.factor !== 1) {
+      triggerHaptic("tap");
+    }
+    if (step.kind === "BLIND_PROGRESS" && step.crossed) {
+      fx.flash("#34d399");
+      triggerHaptic("success");
+    }
   });
   useEffect(() => {
     const step = steps[shown - 1];

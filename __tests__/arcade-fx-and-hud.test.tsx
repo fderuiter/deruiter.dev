@@ -3,6 +3,7 @@ import React from "react";
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, cleanup, fireEvent, renderHook } from "@testing-library/react";
 import { useArcadeFx, ARCADE_FX_MAX_SHAKE_PX } from "@/hooks/useArcadeFx";
+import { HitStopClock } from "@/lib/arcade/polish";
 import { ArcadeHud } from "@/components/arcade/ArcadeHud";
 import { CabinetSetupContext } from "@/components/arcade/CabinetSetupContext";
 import type { GameSetupConfig } from "@/components/arcade/PreGameSetupWizard";
@@ -167,6 +168,41 @@ describe("useArcadeFx (#1598)", () => {
     vi.advanceTimersByTime(150);
     expect(result.current.isHitStopped()).toBe(false);
     vi.useRealTimers();
+  });
+
+  it("produces deterministic shake keyframes for identical seeds", () => {
+    const first = renderHook(
+      () => useArcadeFx({ seed: "deterministic-seed" }),
+      {
+        wrapper: withSetup("high"),
+      }
+    );
+    const second = renderHook(
+      () => useArcadeFx({ seed: "deterministic-seed" }),
+      { wrapper: withSetup("high") }
+    );
+    const a = attach(first.result.current);
+    const b = attach(second.result.current);
+    first.result.current.shake(6);
+    second.result.current.shake(6);
+    expect(a.animateStage.mock.calls[0][0]).toEqual(
+      b.animateStage.mock.calls[0][0]
+    );
+  });
+
+  it("bridges hitStop and isHitStopped to an optional HitStopClock", () => {
+    const clock = new HitStopClock();
+    const { result } = renderHook(() => useArcadeFx({ hitStopClock: clock }));
+    expect(result.current.isHitStopped()).toBe(false);
+    result.current.hitStop(50);
+    expect(result.current.isHitStopped()).toBe(true);
+    expect(clock.isFrozen()).toBe(true);
+
+    clock.step(0.025);
+    expect(result.current.isHitStopped()).toBe(true);
+
+    clock.step(0.03);
+    expect(result.current.isHitStopped()).toBe(false);
   });
 });
 

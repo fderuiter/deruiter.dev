@@ -35,6 +35,11 @@ import {
   type ActionInput,
 } from "@/lib/arcade";
 import {
+  FloatingTextPool,
+  HitStopClock,
+  ParticleEmitter,
+} from "@/lib/arcade/polish";
+import {
   DUCK_ACTIONS,
   duckInputContext,
   type DuckActionName,
@@ -614,7 +619,18 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
   const [mobileTab, setMobileTab] = useState<"toys" | "tricks" | "actions">(
     "toys"
   );
-  const fx = useArcadeFx({ enabled: !reducedEffects });
+  const [hitStopClock] = useState(() => new HitStopClock());
+  const [polishParticles] = useState(
+    () => new ParticleEmitter({ capacity: 96, seed: "working-with-duck-fx" })
+  );
+  const [polishFloatingText] = useState(
+    () => new FloatingTextPool({ capacity: 24 })
+  );
+  const fx = useArcadeFx({
+    enabled: !reducedEffects,
+    seed: "working-with-duck",
+    hitStopClock,
+  });
   const { stageRef: fxStageRef, flashRef: fxFlashRef } = fx;
   const fxRef = useRef(fx);
   useEffect(() => {
@@ -1051,16 +1067,59 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
   // cap below is the only clamp, as before. The session's advanceClock
   // steps the engine; the loop draws the frame after it (#3430).
   useAnimationFrame(
-    (_deltaMs, clockMs) => {
+    (deltaMs, clockMs) => {
       if (contextLostRef.current) return;
+
+      const frameDtSec = clamp(deltaMs / 1000, 0, 0.1);
+      const frozenThisFrame = hitStopClock.step(frameDtSec);
 
       advanceClock(
         clockMs,
         (cue) => playSoundCueRef.current(cue),
         (prev, next) =>
-          emitDuckStepFx(prev, next, fxRef.current, reducedEffectsRef.current),
-        () => fxRef.current.isHitStopped()
+          emitDuckStepFx(
+            prev,
+            next,
+            {
+              shake: fxRef.current.shake,
+              flash: fxRef.current.flash,
+              hitStop: fxRef.current.hitStop,
+              burst: (x, y, color, count = 12) => {
+                polishParticles.emit({
+                  x,
+                  y,
+                  count,
+                  color,
+                  shape: "spark",
+                  speedMin: 45,
+                  speedMax: 135,
+                  lifeMin: 0.25,
+                  lifeMax: 0.55,
+                  sizeMin: 4,
+                  sizeMax: 8,
+                  gravity: 90,
+                  reducedEffects: reducedEffectsRef.current,
+                });
+              },
+              callout: (x, y, text, color) => {
+                polishFloatingText.spawn({
+                  x,
+                  y,
+                  text,
+                  color,
+                  vy: -42,
+                  life: 0.75,
+                  fontSize: 13,
+                });
+              },
+            },
+            reducedEffectsRef.current
+          ),
+        () => frozenThisFrame || fxRef.current.isHitStopped()
       );
+
+      polishParticles.update(frameDtSec);
+      polishFloatingText.update(frameDtSec);
 
       // Draw canvas frame
       const canvas = canvasRef.current;
@@ -1078,6 +1137,8 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
             halloweenRef.current,
             reducedEffectsRef.current
           );
+          polishParticles.render(ctx);
+          polishFloatingText.render(ctx);
         }
       }
     },

@@ -14,8 +14,12 @@ import {
   type ParkHurdle,
   type WorkingWithDuckState,
 } from "@/lib/working-with-duck-engine";
+import {
+  OffscreenSurfaceCache,
+  resolveReducedEffectsPolicy,
+} from "@/lib/arcade/polish";
 import { drawHalloweenPark } from "./halloween-art";
-import { drawDuck, prefersReducedMotion } from "./office-art";
+import { drawDuck } from "./office-art";
 import { drawHeartGlyph, drawParticles } from "./particles-art";
 
 type Ctx = CanvasRenderingContext2D;
@@ -105,21 +109,16 @@ function paintParkGround(g: Ctx): void {
   }
 }
 
-let parkGroundCache: { scale: number; canvas: HTMLCanvasElement } | null = null;
+const parkGroundSurfaceCache = new OffscreenSurfaceCache<number>();
 
 function getParkGround(scale: number): HTMLCanvasElement | null {
-  if (parkGroundCache?.scale === scale) return parkGroundCache.canvas;
-  if (typeof document === "undefined") return null;
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(CANVAS_WIDTH * scale);
-  canvas.height = Math.round(CANVAS_HEIGHT * scale);
-  const g = canvas.getContext("2d");
-  // Partial 2D contexts (headless test harnesses) fall back to a flat lawn.
-  if (!g || typeof g.clip !== "function") return null;
-  g.scale(scale, scale);
-  paintParkGround(g);
-  parkGroundCache = { scale, canvas };
-  return canvas;
+  return parkGroundSurfaceCache.getOrCreate(
+    scale,
+    CANVAS_WIDTH,
+    CANVAS_HEIGHT,
+    paintParkGround,
+    scale
+  );
 }
 
 function drawMudPuddle(ctx: Ctx, x: number, y: number, radius: number): void {
@@ -492,7 +491,7 @@ export function drawDogParkScene(
   reducedEffects = false
 ): void {
   const park = state.parkState;
-  const calm = prefersReducedMotion() || reducedEffects;
+  const calm = resolveReducedEffectsPolicy({ reducedEffects }).reduced;
 
   // Cached grass, turf accents, and park border
   const ground =

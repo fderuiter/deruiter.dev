@@ -11,12 +11,17 @@ import {
 } from "@/lib/study-data";
 import { TAVR_SAVR_USDM } from "@/lib/study-workspace";
 
-const run = runPipeline(DEMO_301_STUDY, { seed: 301, nSubjects: 90 });
-const source = run.datasets.filter((dataset) => dataset.layer === "collected");
-const sdtm = run.datasets.filter(
-  (dataset) => dataset.layer === "sdtm" && dataset.class !== "Trial Design"
-);
-const get = (name: string) => sdtm.find((dataset) => dataset.name === name)!;
+function seedRun() {
+  const run = runPipeline(DEMO_301_STUDY, { seed: 301, nSubjects: 90 });
+  const source = run.datasets.filter(
+    (dataset) => dataset.layer === "collected"
+  );
+  const sdtm = run.datasets.filter(
+    (dataset) => dataset.layer === "sdtm" && dataset.class !== "Trial Design"
+  );
+  const get = (name: string) => sdtm.find((dataset) => dataset.name === name)!;
+  return { run, source, sdtm, get };
+}
 const records = (dataset: Dataset) =>
   Array.from({ length: dataset.rowCount }, (_, index) =>
     Object.fromEntries(
@@ -26,6 +31,7 @@ const records = (dataset: Dataset) =>
 
 describe("SDTM subject tabulation", () => {
   it("matches the seed-301 golden file for every SDTM subject domain", () => {
+    const { sdtm } = seedRun();
     const expected = JSON.parse(
       readFileSync(
         resolve(
@@ -103,6 +109,7 @@ describe("SDTM subject tabulation", () => {
   });
 
   it("preserves row lineage in metadata and keeps analysis variables out of SDTM", () => {
+    const { source, sdtm } = seedRun();
     const ids = new Set(
       source.flatMap((dataset) => dataset.columns.SRCID as string[])
     );
@@ -123,6 +130,7 @@ describe("SDTM subject tabulation", () => {
   });
 
   it("maps screen failures without reference treatment dates or exposure", () => {
+    const { get } = seedRun();
     const dm = records(get("DM"));
     const failures = dm.filter((record) => record.ARMNRS === "SCREEN FAILURE");
     expect(failures.length).toBeGreaterThan(0);
@@ -136,6 +144,7 @@ describe("SDTM subject tabulation", () => {
   });
 
   it("leaves a screen failure's arms null and says why in ARMNRS (#2802)", () => {
+    const { source, get } = seedRun();
     const dm = records(get("DM"));
     const collectedDm = records(source.find((d) => d.name === "DM")!);
     const failed = new Set(
@@ -192,6 +201,7 @@ describe("SDTM subject tabulation", () => {
   });
 
   it("gives every subject the site and site country the EDC recorded (#2801)", () => {
+    const { source, get } = seedRun();
     const dm = records(get("DM"));
     const collectedDm = source.find((dataset) => dataset.name === "DM")!;
     const recorded = new Map(
@@ -234,6 +244,7 @@ describe("SDTM subject tabulation", () => {
   });
 
   it("records no death for a study in which nobody died (#2787)", () => {
+    const { get } = seedRun();
     const deaths = records(get("DS")).filter(
       (record) => record.DSDECOD === "DEATH"
     );
@@ -266,6 +277,7 @@ describe("SDTM subject tabulation", () => {
   });
 
   it("gives every complete end date its study day (#2804)", () => {
+    const { get } = seedRun();
     const fullDate = (value: unknown) =>
       typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
         ? value
@@ -312,6 +324,7 @@ describe("SDTM subject tabulation", () => {
   });
 
   it("collects RACE as Race As Collected and carries it to ADSL (#2804)", () => {
+    const { run, source, get } = seedRun();
     const races = new Set([
       "AMERICAN INDIAN OR ALASKA NATIVE",
       "ASIAN",
@@ -348,6 +361,7 @@ describe("SDTM subject tabulation", () => {
   });
 
   it("ends each subject's participation on their last complete date (#2804)", () => {
+    const { source, get } = seedRun();
     const fullDate = (value: unknown) =>
       typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
         ? value
@@ -395,6 +409,7 @@ describe("SDTM subject tabulation", () => {
   });
 
   it("records why each serious AE is serious, and nothing for the rest (#2803)", () => {
+    const { get } = seedRun();
     const criteria = [
       "AESCONG",
       "AESDISAB",
@@ -443,6 +458,7 @@ describe("SDTM subject tabulation", () => {
   });
 
   it("has ISO partial AE dates, no study day zero, and sequential per-subject records", () => {
+    const { sdtm, get } = seedRun();
     const ae = records(get("AE"));
     expect(
       ae.some(
@@ -481,6 +497,7 @@ describe("SDTM subject tabulation", () => {
   });
 
   it("uses TV visits and TA epochs, including unscheduled visits", () => {
+    const { run, get } = seedRun();
     const sv = records(get("SV"));
     const tv = run.datasets.find((dataset) => dataset.name === "TV")!;
     const planned = new Map(
@@ -509,6 +526,7 @@ describe("SDTM subject tabulation", () => {
   });
 
   it("says whether each visit was planned and whether it happened (#2886)", () => {
+    const { get } = seedRun();
     const sv = records(get("SV"));
     const unscheduled = sv.filter((record) => record.VISITNUM === 99);
     const planned = sv.filter((record) => record.VISITNUM !== 99);
@@ -530,6 +548,7 @@ describe("SDTM subject tabulation", () => {
   });
 
   it("writes the dose form and lab ranges that agree with LBNRIND", () => {
+    const { get } = seedRun();
     expect(
       records(get("EX")).every((record) => record.EXDOSFRM === "TABLET")
     ).toBe(true);
@@ -553,6 +572,7 @@ describe("SDTM subject tabulation", () => {
   });
 
   it("codes every adverse event to the fictional dictionary's five levels", () => {
+    const { get } = seedRun();
     const ae = records(get("AE"));
     expect(ae.length).toBeGreaterThan(0);
     for (const record of ae) {
@@ -574,6 +594,7 @@ describe("SDTM subject tabulation", () => {
   });
 
   it("flags the last pre-dose observation per subject and test", () => {
+    const { get } = seedRun();
     for (const domain of ["VS", "LB", "EG"] as const) {
       const data = records(get(domain));
       const flagged = data.filter(
@@ -591,6 +612,7 @@ describe("SDTM subject tabulation", () => {
   });
 
   it("tabulates each collected ECG interval as one EG record (#2942)", () => {
+    const { source, get } = seedRun();
     const collectedEg = source.find((dataset) => dataset.name === "EG")!;
     const eg = get("EG");
     expect(eg.rowCount).toBe(collectedEg.rowCount);

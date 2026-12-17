@@ -45,15 +45,27 @@ import {
   type TlfTable,
 } from "@/lib/study-data";
 
-const run = runPipeline(DEMO_301_STUDY, { seed: 301, nSubjects: 90 });
-const outputs = buildTlfOutputs(DEMO_301_STUDY, run);
-const event = outputs.reportingEvent;
-const rows = indexAdamRows(run.datasets);
-const results = new Map(
-  event.analyses.flatMap((analysis) =>
-    analysis.results.map((result) => [result.id, result] as const)
-  )
-);
+function seedRun(): PipelineRun {
+  return runPipeline(DEMO_301_STUDY, { seed: 301, nSubjects: 90 });
+}
+
+function seedTlf() {
+  const run = seedRun();
+  const outputs = buildTlfOutputs(DEMO_301_STUDY, run);
+  const event = outputs.reportingEvent;
+  const rows = indexAdamRows(run.datasets);
+  const results = new Map(
+    event.analyses.flatMap((analysis) =>
+      analysis.results.map((result) => [result.id, result] as const)
+    )
+  );
+  const result = (id: string): ArsOperationResult => {
+    const found = results.get(id);
+    if (!found) throw new Error(`No result ${id}`);
+    return found;
+  };
+  return { run, outputs, event, rows, results, result };
+}
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 const sha256 = (bytes: Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex");
@@ -77,7 +89,10 @@ function records(dataset: Dataset): Record<string, CellValue>[] {
   );
 }
 
-function table(number: string, source = outputs): TlfTable {
+function table(
+  number: string,
+  source: { tables: readonly TlfTable[] }
+): TlfTable {
   const found = source.tables.find((item) => item.number === number);
   if (!found) throw new Error(`No table ${number}`);
   return found;
@@ -95,12 +110,6 @@ function row(source: TlfTable, section: string, label: string): string[] {
   const found = block?.rows.find((item) => item.label === label);
   if (!found) throw new Error(`No row ${section} / ${label}`);
   return found.cells.map((cell) => cell.text);
-}
-
-function result(id: string): ArsOperationResult {
-  const found = results.get(id);
-  if (!found) throw new Error(`No result ${id}`);
-  return found;
 }
 
 describe("descriptive statistics", () => {
@@ -328,6 +337,7 @@ describe("display precision", () => {
 
 describe("ADaM row identity", () => {
   it("names a row by dataset and its keys other than STUDYID", () => {
+    const run = seedRun();
     const adsl = adam(run, "ADSL");
     const advs = adam(run, "ADVS");
     expect(adamRowId(adsl, 0)).toBe(`ADSL:${adsl.columns.USUBJID[0]}`);
@@ -338,6 +348,8 @@ describe("ADaM row identity", () => {
   });
 
   it("gives every ADaM row of a run a unique id", () => {
+    const run = seedRun();
+    const rows = indexAdamRows(run.datasets);
     const total = run.datasets
       .filter((dataset) => dataset.layer === "adam")
       .reduce((sum, dataset) => sum + dataset.rowCount, 0);
@@ -351,6 +363,7 @@ describe("ADaM row identity", () => {
 
 describe("ARS reporting event", () => {
   it("resolves every result to a non-empty set of ADaM rows", () => {
+    const { event, rows, results } = seedTlf();
     expect(results.size).toBeGreaterThan(300);
     for (const item of results.values()) {
       const resolved = resolveResultRows(event, rows, item);
@@ -364,6 +377,7 @@ describe("ARS reporting event", () => {
   });
 
   it("resolves every displayed cell, header N included, through its results", () => {
+    const { outputs, event, rows, result } = seedTlf();
     for (const source of outputs.tables) {
       for (const column of source.columns) {
         const linked = resolveResultRows(
@@ -461,6 +475,7 @@ describe("ARS reporting event", () => {
   });
 
   it("declares the analysis sets, methods and percentage denominators as data", () => {
+    const { event } = seedTlf();
     expect(event.analysisSets.map((set) => set.id)).toEqual([
       "AnalysisSet_SAF",
       "AnalysisSet_FAS",
@@ -499,6 +514,7 @@ describe("ARS reporting event", () => {
   });
 
   it("lists every output with the analyses it displays", () => {
+    const { outputs, event } = seedTlf();
     const items = event.mainListOfContents.contentsList.listItems;
     expect(items.map((item) => item.outputId)).toEqual([
       "Out_14_1_1",
@@ -534,6 +550,7 @@ describe("ARS reporting event", () => {
   });
 
   it("refuses a run of another study", () => {
+    const run = seedRun();
     expect(() =>
       buildTlfOutputs({ ...DEMO_301_STUDY, studyId: "OTHER-1" }, run)
     ).toThrow(RangeError);
@@ -541,10 +558,17 @@ describe("ARS reporting event", () => {
 });
 
 describe("Table 14.1.1, demographics", () => {
-  const adsl = records(adam(run, "ADSL")).filter((item) => item.SAFFL === "Y");
-  const demog = table("14.1.1");
+  function fixture() {
+    const tlf = seedTlf();
+    const adsl = records(adam(tlf.run, "ADSL")).filter(
+      (item) => item.SAFFL === "Y"
+    );
+    const demog = table("14.1.1", tlf.outputs);
+    return { ...tlf, adsl, demog };
+  }
 
   it("has N per arm from the Safety Set by treatment received", () => {
+    const { adsl, demog } = fixture();
     expect(demog.columns.map((column) => [column.label, column.bigN])).toEqual(
       DEMO_301_STUDY.design.arms.map((arm) => [
         arm.name,
@@ -554,6 +578,7 @@ describe("Table 14.1.1, demographics", () => {
   });
 
   it("matches statistics computed directly from ADSL", () => {
+    const { adsl, demog } = fixture();
     const arms = DEMO_301_STUDY.design.arms.map((arm) => arm.name);
     const ages = arms.map((arm) =>
       adsl
@@ -581,6 +606,7 @@ describe("Table 14.1.1, demographics", () => {
   });
 
   it("matches the seed-301 values", () => {
+    const { demog } = fixture();
     expect(row(demog, "Age (years)", "Mean")).toEqual(["49.4", "48.4", "50.6"]);
     expect(row(demog, "Age (years)", "SD")).toEqual([
       "16.14",
@@ -603,6 +629,7 @@ describe("Table 14.1.1, demographics", () => {
   });
 
   it("links a percentage to the treatment group's ADSL rows and the counted subjects", () => {
+    const { run, event, rows, result, demog } = fixture();
     const female = demog.sections
       .find((section) => section.label === "Sex, n (%)")!
       .rows.find((item) => item.label === "Female")!.cells[0];
@@ -623,12 +650,17 @@ describe("Table 14.1.1, demographics", () => {
 });
 
 describe("Table 14.3.1, TEAEs by SOC and PT", () => {
-  const adae = records(adam(run, "ADAE")).filter(
-    (item) => item.TRTEMFL === "Y" && item.SAFFL === "Y"
-  );
-  const teae = table("14.3.1");
+  function fixture() {
+    const tlf = seedTlf();
+    const adae = records(adam(tlf.run, "ADAE")).filter(
+      (item) => item.TRTEMFL === "Y" && item.SAFFL === "Y"
+    );
+    const teae = table("14.3.1", tlf.outputs);
+    return { ...tlf, adae, teae };
+  }
 
   it("counts each subject once per SOC and once per PT, as a share of N", () => {
+    const { adae, teae } = fixture();
     for (const section of teae.sections.slice(1)) {
       teae.columns.forEach((column, index) => {
         const inArm = adae.filter(
@@ -656,6 +688,7 @@ describe("Table 14.3.1, TEAEs by SOC and PT", () => {
   });
 
   it("orders SOCs alphabetically and PTs by descending total", () => {
+    const { teae } = fixture();
     const socs = teae.sections.slice(1).map((section) => section.label);
     expect(socs).toEqual([...socs].sort());
     expect(socs).toEqual([
@@ -682,6 +715,7 @@ describe("Table 14.3.1, TEAEs by SOC and PT", () => {
   });
 
   it("links a PT cell to every TEAE record of that term in the arm", () => {
+    const { run, event, rows, result, teae } = fixture();
     const headache = teae.sections.at(-1)!.rows[0].cells[0];
     const analysed = resolveResultRows(
       event,
@@ -703,13 +737,18 @@ describe("Table 14.3.1, TEAEs by SOC and PT", () => {
 });
 
 describe("Table 14.2.1, change from baseline in SYSBP", () => {
-  const advs = records(adam(run, "ADVS")).filter(
-    (item) =>
-      item.PARAMCD === "SYSBP" && item.ANL01FL === "Y" && item.ITTFL === "Y"
-  );
-  const cfb = table("14.2.1");
+  function fixture() {
+    const tlf = seedTlf();
+    const advs = records(adam(tlf.run, "ADVS")).filter(
+      (item) =>
+        item.PARAMCD === "SYSBP" && item.ANL01FL === "Y" && item.ITTFL === "Y"
+    );
+    const cfb = table("14.2.1", tlf.outputs);
+    return { ...tlf, advs, cfb };
+  }
 
   it("reports baseline and every later visit, observed and change", () => {
+    const { cfb } = fixture();
     expect(cfb.sections.map((section) => section.label)).toEqual([
       "Baseline, observed value",
       "Week 2, observed value",
@@ -736,6 +775,7 @@ describe("Table 14.2.1, change from baseline in SYSBP", () => {
   });
 
   it("matches statistics computed directly from ADVS ANL01FL records", () => {
+    const { advs, cfb } = fixture();
     const change = cfb.columns.map((column) =>
       descriptiveStatistics(
         advs
@@ -768,6 +808,7 @@ describe("Table 14.2.1, change from baseline in SYSBP", () => {
   });
 
   it("excludes carried-forward rows", () => {
+    const { run, event, rows, result, cfb } = fixture();
     const data = adam(run, "ADVS");
     for (const section of cfb.sections) {
       for (const item of section.rows) {
@@ -784,9 +825,9 @@ describe("Table 14.2.1, change from baseline in SYSBP", () => {
 });
 
 describe("HTML, RTF and ARS JSON files", () => {
-  const files = writeTlfFiles(outputs);
-
   it("writes each table as HTML and RTF, and the figure as HTML and SVG, next to the ARS JSON", () => {
+    const { outputs, event } = seedTlf();
+    const files = writeTlfFiles(outputs);
     expect(files.map((file) => [file.path, file.mediaType])).toEqual([
       [ARS_REPORTING_EVENT_PATH, "application/json"],
       [ARS_RESULT_LINEAGE_PATH, "application/json"],
@@ -806,12 +847,16 @@ describe("HTML, RTF and ARS JSON files", () => {
   });
 
   it("carries the synthetic-data notice in every file", () => {
+    const { outputs } = seedTlf();
+    const files = writeTlfFiles(outputs);
     for (const file of files) {
       expect(text(file.bytes), file.path).toContain(SYNTHETIC_DATA_NOTICE);
     }
   });
 
   it("holds no clock time; the RTF creation time is the fixed 1980 date", () => {
+    const { outputs } = seedTlf();
+    const files = writeTlfFiles(outputs);
     for (const file of files) {
       expect(text(file.bytes), file.path).not.toMatch(
         /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/
@@ -825,6 +870,8 @@ describe("HTML, RTF and ARS JSON files", () => {
   });
 
   it("gives byte-identical files for the same seed and different ones for another", () => {
+    const { outputs, event } = seedTlf();
+    const files = writeTlfFiles(outputs);
     const again = writeTlfFiles(
       buildTlfOutputs(
         DEMO_301_STUDY,
@@ -845,6 +892,8 @@ describe("HTML, RTF and ARS JSON files", () => {
   });
 
   it("matches the seed-301 golden hashes", () => {
+    const { outputs } = seedTlf();
+    const files = writeTlfFiles(outputs);
     const expected = JSON.parse(
       readFileSync(
         resolve(
@@ -865,7 +914,8 @@ describe("HTML, RTF and ARS JSON files", () => {
   });
 
   it("marks up an accessible table", () => {
-    const demog = table("14.1.1");
+    const { outputs } = seedTlf();
+    const demog = table("14.1.1", outputs);
     const html = writeTableHtml(demog);
     expect(html).toMatch(/^<!DOCTYPE html>\n<html lang="en">/);
     expect(html).toContain(
@@ -886,6 +936,7 @@ describe("HTML, RTF and ARS JSON files", () => {
   });
 
   it("escapes text in HTML and RTF", () => {
+    const { outputs } = seedTlf();
     expect(escapeHtml(`<b> & "q" 'a'`)).toBe(
       "&lt;b&gt; &amp; &quot;q&quot; &#39;a&#39;"
     );
@@ -893,7 +944,7 @@ describe("HTML, RTF and ARS JSON files", () => {
     expect(escapeRtf("n − 1 ≥ é")).toBe("n \\u8722? 1 \\u8805? \\u233?");
     expect(escapeRtf("￿")).toBe("\\u-1?");
     const tricky: TlfTable = {
-      ...table("14.3.1"),
+      ...table("14.3.1", outputs),
       title: "Events <script> & {braces} \\ 5 µg",
     };
     expect(writeTableHtml(tricky)).toContain(
@@ -905,6 +956,7 @@ describe("HTML, RTF and ARS JSON files", () => {
   });
 
   it("writes plain-ASCII RTF 1.x with balanced groups and a repeating header row", () => {
+    const { outputs } = seedTlf();
     for (const source of outputs.tables) {
       const rtf = writeTableRtf(source);
       expect(rtf.startsWith("{\\rtf1\\ansi")).toBe(true);
@@ -929,8 +981,6 @@ describe("HTML, RTF and ARS JSON files", () => {
 });
 
 describe("where clauses", () => {
-  const adsl = adam(run, "ADSL");
-  const adae = adam(run, "ADAE");
   const where = (
     dataset: string,
     variable: string,
@@ -954,6 +1004,8 @@ describe("where clauses", () => {
     ["IN", ["32", "68"], (age) => age === 32 || age === 68],
     ["NOTIN", ["32", "68"], (age) => age !== 32 && age !== 68],
   ])("compares a numeric variable with %s", (comparator, value, keep) => {
+    const run = seedRun();
+    const adsl = adam(run, "ADSL");
     expect(
       selectAdamRows(
         run.datasets,
@@ -964,6 +1016,8 @@ describe("where clauses", () => {
   });
 
   it("compares text by code point and treats missing values as unequal", () => {
+    const run = seedRun();
+    const adsl = adam(run, "ADSL");
     expect(
       selectAdamRows(run.datasets, "ADSL", where("ADSL", "TRT01A", "GE", "P"))
     ).toEqual(indexes(adsl, (item) => item.TRT01A === "Placebo"));
@@ -984,6 +1038,9 @@ describe("where clauses", () => {
   });
 
   it("applies ADSL conditions to records through the subject and combines clauses", () => {
+    const run = seedRun();
+    const adsl = adam(run, "ADSL");
+    const adae = adam(run, "ADAE");
     const female = { level: 2, order: 1, ...where("ADSL", "SEX", "EQ", "F") };
     const teae = { level: 2, order: 2, ...where("ADAE", "TRTEMFL", "EQ", "Y") };
     const subjects = new Map(records(adsl).map((item) => [item.USUBJID, item]));
@@ -1026,6 +1083,7 @@ describe("where clauses", () => {
   });
 
   it("rejects clauses it cannot evaluate", () => {
+    const run = seedRun();
     expect(() =>
       selectAdamRows(run.datasets, "ADXX", where("ADSL", "AGE", "EQ", "1"))
     ).toThrow(RangeError);
@@ -1046,6 +1104,8 @@ describe("where clauses", () => {
   });
 
   it("selects the populations the reporting event declares", () => {
+    const { run, event } = seedTlf();
+    const adsl = adam(run, "ADSL");
     for (const set of event.analysisSets) {
       const flag = set.id === "AnalysisSet_SAF" ? "SAFFL" : "ITTFL";
       expect(selectAdamRows(run.datasets, "ADSL", set)).toEqual(
@@ -1056,16 +1116,6 @@ describe("where clauses", () => {
 });
 
 describe("a treatment received that no arm plans (#3673)", () => {
-  const unplanned = runPipeline(DEMO_301_STUDY, {
-    seed: 301,
-    nSubjects: 90,
-    scenarios: ["unplanned-treatment"],
-  });
-  const built = buildTlfOutputs(DEMO_301_STUDY, unplanned);
-  const adsl = unplanned.datasets.find(
-    (dataset) => dataset.layer === "adam" && dataset.name === "ADSL"
-  )!;
-  const safety = adsl.columns.SAFFL.filter((flag) => flag === "Y").length;
   const arms = DEMO_301_STUDY.design.arms.map((arm) => arm.name);
   // The tables whose columns are treatment received.
   const byReceived = (tables: readonly TlfTable[]) =>
@@ -1076,8 +1126,22 @@ describe("a treatment received that no arm plans (#3673)", () => {
           (column) => column.groupingId === "AnlsGrouping_TRT01A"
         )
     );
+  function unplannedFixture() {
+    const unplanned = runPipeline(DEMO_301_STUDY, {
+      seed: 301,
+      nSubjects: 90,
+      scenarios: ["unplanned-treatment"],
+    });
+    const built = buildTlfOutputs(DEMO_301_STUDY, unplanned);
+    const adsl = unplanned.datasets.find(
+      (dataset) => dataset.layer === "adam" && dataset.name === "ADSL"
+    )!;
+    const safety = adsl.columns.SAFFL.filter((flag) => flag === "Y").length;
+    return { unplanned, built, safety };
+  }
 
   it("gives the unplanned treatment its own column after the planned arms", () => {
+    const { built } = unplannedFixture();
     for (const table of byReceived(built.tables)) {
       expect(table.columns.map((column) => column.label)).toEqual([
         ...arms,
@@ -1088,6 +1152,7 @@ describe("a treatment received that no arm plans (#3673)", () => {
   });
 
   it("adds up the safety columns' N to the Safety Set", () => {
+    const { built, safety } = unplannedFixture();
     const safetyTables = byReceived(built.tables).filter(
       (table) => table.population === "Safety Set"
     );
@@ -1108,6 +1173,7 @@ describe("a treatment received that no arm plans (#3673)", () => {
   });
 
   it("leaves the planned-treatment grouping to the planned arms", () => {
+    const { built } = unplannedFixture();
     const planned = built.reportingEvent.analysisGroupings.find(
       (factor) => factor.groupingVariable === "TRT01P"
     )!;
@@ -1115,12 +1181,14 @@ describe("a treatment received that no arm plans (#3673)", () => {
   });
 
   it("reproduces the reporting event it wrote", () => {
+    const { unplanned, built } = unplannedFixture();
     expect(
       checkReportingEvent(built.reportingEvent, unplanned, DEMO_301_STUDY)
     ).toEqual([]);
   });
 
   it("adds no column to a run where every treatment is planned", () => {
+    const { outputs } = seedTlf();
     expect(byReceived(outputs.tables).length).toBeGreaterThan(1);
     for (const table of byReceived(outputs.tables)) {
       expect(table.columns.map((column) => column.label)).toEqual(arms);
@@ -1129,32 +1197,36 @@ describe("a treatment received that no arm plans (#3673)", () => {
 });
 
 describe("checkReportingEvent (#2932)", () => {
-  const event = outputs.reportingEvent;
   const ruleIds = (findings: readonly { ruleId: string }[]) =>
     findings.map((finding) => finding.ruleId);
-  /** The event with one result replaced. */
-  const withResult = (
-    id: string,
-    change: (result: ArsOperationResult) => ArsOperationResult
-  ): ArsReportingEvent => ({
-    ...event,
-    analyses: event.analyses.map((analysis) => ({
-      ...analysis,
-      results: analysis.results.map((result) =>
-        result.id === id ? change(result) : result
-      ),
-    })),
-  });
-  const counted = event.analyses
-    .flatMap((analysis) => analysis.results)
-    .find(
-      (result) =>
-        result.rowReferences.length === 2 &&
-        result.rawValue !== undefined &&
-        Number(result.rawValue) > 1
-    )!;
+  function fixture() {
+    const { run, event } = seedTlf();
+    /** The event with one result replaced. */
+    const withResult = (
+      id: string,
+      change: (result: ArsOperationResult) => ArsOperationResult
+    ): ArsReportingEvent => ({
+      ...event,
+      analyses: event.analyses.map((analysis) => ({
+        ...analysis,
+        results: analysis.results.map((result) =>
+          result.id === id ? change(result) : result
+        ),
+      })),
+    });
+    const counted = event.analyses
+      .flatMap((analysis) => analysis.results)
+      .find(
+        (result) =>
+          result.rowReferences.length === 2 &&
+          result.rawValue !== undefined &&
+          Number(result.rawValue) > 1
+      )!;
+    return { run, event, withResult, counted };
+  }
 
   it("finds every seed-301 result resolves and reproduces", () => {
+    const { run, event } = fixture();
     expect(checkReportingEvent(event, run, DEMO_301_STUDY)).toEqual([]);
   });
 
@@ -1182,6 +1254,7 @@ describe("checkReportingEvent (#2932)", () => {
   }, 120_000);
 
   it("reports a result that names a row set the event does not hold", () => {
+    const { run, withResult, counted } = fixture();
     const findings = checkReportingEvent(
       withResult(counted.id, (result) => ({
         ...result,
@@ -1203,6 +1276,7 @@ describe("checkReportingEvent (#2932)", () => {
   });
 
   it("reports a result with no rows that is not a zero count, and allows one that is", () => {
+    const { run, withResult, counted } = fixture();
     const empty = (rawValue: string) =>
       checkReportingEvent(
         withResult(counted.id, (result) => ({
@@ -1219,6 +1293,7 @@ describe("checkReportingEvent (#2932)", () => {
   });
 
   it("reports a result whose value disagrees with its rows", () => {
+    const { run, withResult, counted } = fixture();
     const findings = checkReportingEvent(
       withResult(counted.id, (result) => ({
         ...result,
@@ -1239,6 +1314,7 @@ describe("checkReportingEvent (#2932)", () => {
   });
 
   it("reports a result whose rows are another result's rows", () => {
+    const { run, event, withResult, counted } = fixture();
     const other = event.analyses
       .flatMap((analysis) => analysis.results)
       .find(
@@ -1266,6 +1342,7 @@ describe("checkReportingEvent (#2932)", () => {
   });
 
   it("reports a result the analyses produce but the event lacks", () => {
+    const { run, event, counted } = fixture();
     const findings = checkReportingEvent(
       {
         ...event,
@@ -1288,6 +1365,7 @@ describe("checkReportingEvent (#2932)", () => {
   });
 
   it("puts unresolved results in the package manifest", async () => {
+    const { run, withResult, counted } = fixture();
     const pkg = await buildStudyDataPackage(run, {
       generatedAt: "2026-10-23T12:00:00.000Z",
       reportingEvent: withResult(counted.id, (result) => ({

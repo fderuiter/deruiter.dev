@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import {
   DEMO_301_STUDY,
   deriveAdamDatasets,
@@ -43,11 +43,15 @@ function withRows(dataset: Dataset, data: readonly Row[]): Dataset {
   };
 }
 
-const templates = new Map(
-  runPipeline(DEMO_301_STUDY, { seed: 301, nSubjects: 4 })
-    .datasets.filter((dataset) => dataset.layer === "sdtm")
-    .map((dataset) => [dataset.name, dataset])
-);
+let templates: Map<string, Dataset>;
+
+beforeEach(() => {
+  templates = new Map(
+    runPipeline(DEMO_301_STUDY, { seed: 301, nSubjects: 4 })
+      .datasets.filter((dataset) => dataset.layer === "sdtm")
+      .map((dataset) => [dataset.name, dataset])
+  );
+});
 const FIRST_DOSE = "2030-01-10";
 const SUBJECT = "DEMO-301-9001";
 

@@ -40,114 +40,118 @@ function withRows(dataset: Dataset, data: readonly Row[]): Dataset {
   };
 }
 
-const seedRun = runPipeline(DEMO_301_STUDY, { seed: 301, nSubjects: 20 });
-const dosed = records(
-  seedRun.datasets.find((dataset) => dataset.name === "ADSL")!
-).find((row) => row.SAFFL === "Y")!;
-const subject = String(dosed.USUBJID);
-const firstDose = String(dosed.TRTSDT);
-const templates = new Map(
-  seedRun.datasets
-    .filter((dataset) => dataset.layer === "sdtm")
-    .map((dataset) => [dataset.name, dataset])
-);
-
-function scenario(options: {
-  start?: string;
-  end?: string;
-  action?: string;
-  disposition?: string;
-  dispositionDay?: number;
-  contactDay?: number;
-  lastDoseDay?: number;
-  noAe?: boolean;
-  otherDispositionDay?: number;
-}) {
-  const sdtm = ["DM", "EX", "SV", "AE", "VS", "LB", "DS"].map((name) => {
-    const dataset = templates.get(name)!;
-    const data = records(dataset).filter((row) => row.USUBJID === subject);
-    return withRows(dataset, data);
-  });
-  const replace = (name: string, data: Row[]) => {
-    const index = sdtm.findIndex((dataset) => dataset.name === name);
-    sdtm[index] = withRows(sdtm[index], data);
-  };
-  const ae = sdtm.find((dataset) => dataset.name === "AE")!;
-  const ex = sdtm.find((dataset) => dataset.name === "EX")!;
-  const ds = sdtm.find((dataset) => dataset.name === "DS")!;
-  const sv = sdtm.find((dataset) => dataset.name === "SV")!;
-  const blank = (dataset: Dataset): Row =>
-    Object.fromEntries(dataset.variables.map(({ name }) => [name, null]));
-  if (options.lastDoseDay !== undefined) {
-    replace(
-      "EX",
-      records(ex).map((row) => ({
-        ...row,
-        EXENDTC: addDays(firstDose, options.lastDoseDay!),
-      }))
-    );
-  }
-  replace(
-    "AE",
-    options.noAe
-      ? []
-      : [
-          {
-            ...blank(ae),
-            STUDYID: DEMO_301_STUDY.studyId,
-            DOMAIN: "AE",
-            USUBJID: subject,
-            AESEQ: 1,
-            AETERM: "Headache",
-            AEDECOD: "Headache",
-            AEBODSYS: "Nervous system disorders",
-            AEACN: options.action ?? "DRUG WITHDRAWN",
-            AESTDTC: options.start ?? firstDose,
-            AEENDTC: options.end ?? addDays(firstDose, 2),
-          },
-        ]
+function seedFixture() {
+  const seedRun = runPipeline(DEMO_301_STUDY, { seed: 301, nSubjects: 20 });
+  const dosed = records(
+    seedRun.datasets.find((dataset) => dataset.name === "ADSL")!
+  ).find((row) => row.SAFFL === "Y")!;
+  const subject = String(dosed.USUBJID);
+  const firstDose = String(dosed.TRTSDT);
+  const templates = new Map(
+    seedRun.datasets
+      .filter((dataset) => dataset.layer === "sdtm")
+      .map((dataset) => [dataset.name, dataset])
   );
-  replace("DS", [
-    {
-      ...blank(ds),
-      STUDYID: DEMO_301_STUDY.studyId,
-      DOMAIN: "DS",
-      USUBJID: subject,
-      DSSEQ: 1,
-      DSCAT: "DISPOSITION EVENT",
-      DSDECOD: options.disposition ?? "ADVERSE EVENT",
-      DSSTDTC: addDays(firstDose, options.dispositionDay ?? 10),
-    },
-    ...(options.otherDispositionDay === undefined
-      ? []
-      : [
-          {
-            ...blank(ds),
-            STUDYID: DEMO_301_STUDY.studyId,
-            DOMAIN: "DS",
-            USUBJID: subject,
-            DSSEQ: 2,
-            DSCAT: "DISPOSITION EVENT",
-            DSDECOD: "WITHDRAWAL BY SUBJECT",
-            DSSTDTC: addDays(firstDose, options.otherDispositionDay),
-          },
-        ]),
-  ]);
-  replace("SV", [
-    {
-      ...blank(sv),
-      STUDYID: DEMO_301_STUDY.studyId,
-      DOMAIN: "SV",
-      USUBJID: subject,
-      VISITNUM: 99,
-      VISIT: "UNSCHEDULED",
-      SVSTDTC: addDays(firstDose, options.contactDay ?? 25),
-    },
-  ]);
-  const result = deriveAdamDatasets(DEMO_301_STUDY, sdtm);
-  const get = (name: string) =>
-    records(result.datasets.find((dataset) => dataset.name === name)!);
-  return { result, get };
+
+  function scenario(options: {
+    start?: string;
+    end?: string;
+    action?: string;
+    disposition?: string;
+    dispositionDay?: number;
+    contactDay?: number;
+    lastDoseDay?: number;
+    noAe?: boolean;
+    otherDispositionDay?: number;
+  }) {
+    const sdtm = ["DM", "EX", "SV", "AE", "VS", "LB", "DS"].map((name) => {
+      const dataset = templates.get(name)!;
+      const data = records(dataset).filter((row) => row.USUBJID === subject);
+      return withRows(dataset, data);
+    });
+    const replace = (name: string, data: Row[]) => {
+      const index = sdtm.findIndex((dataset) => dataset.name === name);
+      sdtm[index] = withRows(sdtm[index], data);
+    };
+    const ae = sdtm.find((dataset) => dataset.name === "AE")!;
+    const ex = sdtm.find((dataset) => dataset.name === "EX")!;
+    const ds = sdtm.find((dataset) => dataset.name === "DS")!;
+    const sv = sdtm.find((dataset) => dataset.name === "SV")!;
+    const blank = (dataset: Dataset): Row =>
+      Object.fromEntries(dataset.variables.map(({ name }) => [name, null]));
+    if (options.lastDoseDay !== undefined) {
+      replace(
+        "EX",
+        records(ex).map((row) => ({
+          ...row,
+          EXENDTC: addDays(firstDose, options.lastDoseDay!),
+        }))
+      );
+    }
+    replace(
+      "AE",
+      options.noAe
+        ? []
+        : [
+            {
+              ...blank(ae),
+              STUDYID: DEMO_301_STUDY.studyId,
+              DOMAIN: "AE",
+              USUBJID: subject,
+              AESEQ: 1,
+              AETERM: "Headache",
+              AEDECOD: "Headache",
+              AEBODSYS: "Nervous system disorders",
+              AEACN: options.action ?? "DRUG WITHDRAWN",
+              AESTDTC: options.start ?? firstDose,
+              AEENDTC: options.end ?? addDays(firstDose, 2),
+            },
+          ]
+    );
+    replace("DS", [
+      {
+        ...blank(ds),
+        STUDYID: DEMO_301_STUDY.studyId,
+        DOMAIN: "DS",
+        USUBJID: subject,
+        DSSEQ: 1,
+        DSCAT: "DISPOSITION EVENT",
+        DSDECOD: options.disposition ?? "ADVERSE EVENT",
+        DSSTDTC: addDays(firstDose, options.dispositionDay ?? 10),
+      },
+      ...(options.otherDispositionDay === undefined
+        ? []
+        : [
+            {
+              ...blank(ds),
+              STUDYID: DEMO_301_STUDY.studyId,
+              DOMAIN: "DS",
+              USUBJID: subject,
+              DSSEQ: 2,
+              DSCAT: "DISPOSITION EVENT",
+              DSDECOD: "WITHDRAWAL BY SUBJECT",
+              DSSTDTC: addDays(firstDose, options.otherDispositionDay),
+            },
+          ]),
+    ]);
+    replace("SV", [
+      {
+        ...blank(sv),
+        STUDYID: DEMO_301_STUDY.studyId,
+        DOMAIN: "SV",
+        USUBJID: subject,
+        VISITNUM: 99,
+        VISIT: "UNSCHEDULED",
+        SVSTDTC: addDays(firstDose, options.contactDay ?? 25),
+      },
+    ]);
+    const result = deriveAdamDatasets(DEMO_301_STUDY, sdtm);
+    const get = (name: string) =>
+      records(result.datasets.find((dataset) => dataset.name === name)!);
+    return { result, get };
+  }
+
+  return { firstDose, scenario };
 }
 
 describe("ADAE and ADTTE", () => {
@@ -182,6 +186,7 @@ describe("ADAE and ADTTE", () => {
   });
 
   it("counts a same-day AE with corroborated withdrawal as an event on day 1", () => {
+    const { firstDose, scenario } = seedFixture();
     const { get } = scenario({ start: firstDose });
     expect(get("ADAE")[0]).toMatchObject({
       TRTEMFL: "Y",
@@ -200,6 +205,7 @@ describe("ADAE and ADTTE", () => {
   });
 
   it("does not count an AE starting before first dose", () => {
+    const { firstDose, scenario } = seedFixture();
     const { result, get } = scenario({ start: addDays(firstDose, -1) });
     expect(get("ADAE")[0].TRTEMFL).toBe("N");
     expect(get("ADTTE")[0].CNSR).toBe(1);
@@ -209,6 +215,7 @@ describe("ADAE and ADTTE", () => {
   });
 
   it("includes the last safety-window day and excludes the next day", () => {
+    const { firstDose, scenario } = seedFixture();
     const lastDay = scenario({
       start: addDays(firstDose, 24),
       end: addDays(firstDose, 25),
@@ -228,6 +235,7 @@ describe("ADAE and ADTTE", () => {
   });
 
   it("imputes month-only start and end dates and caps the end at last contact", () => {
+    const { firstDose, scenario } = seedFixture();
     const { get } = scenario({
       start: firstDose.slice(0, 7),
       end: firstDose.slice(0, 7),
@@ -245,6 +253,7 @@ describe("ADAE and ADTTE", () => {
   });
 
   it("reports an impossible imputed interval and leaves analysis end missing", () => {
+    const { firstDose, scenario } = seedFixture();
     const { result, get } = scenario({
       start: addDays(firstDose, 20),
       end: firstDose.slice(0, 7),
@@ -257,6 +266,7 @@ describe("ADAE and ADTTE", () => {
   });
 
   it("censors at competing discontinuation rather than later contact", () => {
+    const { firstDose, scenario } = seedFixture();
     const { get } = scenario({
       noAe: true,
       disposition: "WITHDRAWAL BY SUBJECT",
@@ -274,6 +284,7 @@ describe("ADAE and ADTTE", () => {
   });
 
   it("censors before a later corroborated event but counts a same-day event", () => {
+    const { firstDose, scenario } = seedFixture();
     const earlier = scenario({
       start: addDays(firstDose, 10),
       end: addDays(firstDose, 11),
@@ -301,6 +312,7 @@ describe("ADAE and ADTTE", () => {
   });
 
   it("censors at last contact and identifies an SV record with its visit key", () => {
+    const { firstDose, scenario } = seedFixture();
     const { get } = scenario({
       noAe: true,
       disposition: "COMPLETED",

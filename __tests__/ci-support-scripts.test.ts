@@ -4,6 +4,7 @@ import { execFileSync } from "child_process";
 import fs from "fs";
 import os from "os";
 import path from "path";
+import ts from "typescript";
 import {
   BENCHMARK_EVIDENCE_CHECK_ID,
   withoutBenchmarkEvidenceCheck,
@@ -301,6 +302,84 @@ describe("CI support scripts (#1767)", () => {
 
     it("refuses a layer it does not know", () => {
       expect(() => load("bogus")).toThrow(/must be one of sdtm, adam, tlf/);
+    });
+
+    it("runs study-data suites in Node without vitest.setup.ts or eager pipeline derivations", () => {
+      const vitestConfigPath = path.join(
+        process.cwd(),
+        "config/stryker/vitest.stryker-study-data.config.mts"
+      );
+      const vitestConfig = fs.readFileSync(vitestConfigPath, "utf8");
+      expect(vitestConfig).toMatch(/environment:\s*["']node["']/);
+      expect(vitestConfig).not.toContain("vitest.setup.ts");
+
+      const includedFiles = [
+        ...vitestConfig.matchAll(/"\*\*\/(__tests__\/[^"]+\.test\.ts)"/g),
+      ].map((match) => match[1]);
+      expect(includedFiles.length).toBeGreaterThanOrEqual(8);
+
+      const eagerCalls: string[] = [];
+      const EAGER_FUNCTIONS = new Set(["runPipeline", "buildTlfOutputs"]);
+      const EAGER_CALLBACK_OWNERS = new Set(["describe", "beforeAll"]);
+
+      const callbackOwnerName = (node: ts.Node): string | null => {
+        const parent = node.parent;
+        if (!ts.isCallExpression(parent)) return null;
+        const expr = parent.expression;
+        if (ts.isIdentifier(expr)) return expr.text;
+        if (
+          ts.isPropertyAccessExpression(expr) &&
+          ts.isIdentifier(expr.expression)
+        ) {
+          return expr.expression.text;
+        }
+        return null;
+      };
+
+      const isEagerScope = (node: ts.Node): boolean => {
+        let current: ts.Node | undefined = node.parent;
+        while (current) {
+          if (
+            ts.isFunctionDeclaration(current) ||
+            ts.isFunctionExpression(current) ||
+            ts.isArrowFunction(current) ||
+            ts.isMethodDeclaration(current)
+          ) {
+            const owner = callbackOwnerName(current);
+            return owner !== null && EAGER_CALLBACK_OWNERS.has(owner);
+          }
+          current = current.parent;
+        }
+        return true;
+      };
+
+      for (const relPath of includedFiles) {
+        const fullPath = path.join(process.cwd(), relPath);
+        const sourceText = fs.readFileSync(fullPath, "utf8");
+        const sourceFile = ts.createSourceFile(
+          fullPath,
+          sourceText,
+          ts.ScriptTarget.Latest,
+          true
+        );
+        const visit = (node: ts.Node) => {
+          if (
+            ts.isCallExpression(node) &&
+            ts.isIdentifier(node.expression) &&
+            EAGER_FUNCTIONS.has(node.expression.text) &&
+            isEagerScope(node)
+          ) {
+            const { line } = sourceFile.getLineAndCharacterOfPosition(
+              node.getStart(sourceFile)
+            );
+            eagerCalls.push(`${relPath}:${line + 1} ${node.expression.text}()`);
+          }
+          ts.forEachChild(node, visit);
+        };
+        visit(sourceFile);
+      }
+
+      expect(eagerCalls).toEqual([]);
     });
   });
 

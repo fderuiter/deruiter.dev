@@ -157,6 +157,49 @@ describe("production benchmark runner", () => {
     expect(evidence.browser.throttled).toBe(true);
     expect(setup.stop).toHaveBeenCalledOnce();
   });
+
+  it("passes phone profile (393x852, DPR 3, touch, throttled) and validates launchToFirstFrame evidence", async () => {
+    const arcadeRoute: PageBenchmarkSummary = {
+      ...passingRoute(),
+      route: {
+        path: "/arcade/retro-labyrinth",
+        name: "Retro Labyrinth",
+        category: "arcade",
+      },
+      launchToFirstFrame: { median: 180, min: 180, max: 180, p95: 180 },
+    };
+    const setup = dependencies({
+      runPageBenchmarks: vi.fn(async () => [arcadeRoute]),
+    });
+
+    const evidence = await runProductionBenchmark(
+      {
+        url: "http://localhost:4312",
+        runs: 1,
+        routes: ["/arcade/retro-labyrinth"],
+        profile: "phone",
+      },
+      setup.dependencies
+    );
+
+    expect(setup.dependencies.runPageBenchmarks).toHaveBeenCalledWith({
+      baseUrl: "http://localhost:4312/",
+      runs: 1,
+      isMobile: true,
+      throttled: true,
+      profile: "phone",
+    });
+    expect(evidence.browser).toMatchObject({
+      viewport: { width: 393, height: 852 },
+      deviceScaleFactor: 3,
+      isMobile: true,
+      hasTouch: true,
+      throttled: true,
+      profile: "phone",
+    });
+    expect(evidence.routes[0].launchToFirstFrame?.median).toBe(180);
+    expect(setup.stop).toHaveBeenCalledOnce();
+  });
 });
 
 /**

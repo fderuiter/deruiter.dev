@@ -19,6 +19,8 @@ export const CANONICAL_ROUTES: PageBenchmarkRoute[] = PUBLIC_ROUTE_REGISTRY.map(
   (route) => ({ ...route })
 );
 
+export type BenchmarkProfile = "desktop" | "mobile" | "phone";
+
 export interface SingleRunMetrics {
   ttfb: number; // Time to First Byte (ms)
   fcp: number; // First Contentful Paint (ms)
@@ -27,6 +29,7 @@ export interface SingleRunMetrics {
   domContentLoaded: number; // DOMContentLoaded (ms)
   loadDuration: number; // Full Load (ms)
   transferSizeKb: number; // Total transfer size (KB)
+  launchToFirstFrame?: number; // Cabinet Launch to first painted frame (ms)
 }
 
 export interface MetricSummary {
@@ -48,6 +51,7 @@ export interface PageBenchmarkSummary {
   domContentLoaded: MetricSummary;
   loadDuration: MetricSummary;
   transferSizeKb: MetricSummary;
+  launchToFirstFrame?: MetricSummary;
   ratings: {
     ttfb: WebVitalRating;
     fcp: WebVitalRating;
@@ -147,12 +151,66 @@ export function isTransientNavigationError(message: string): boolean {
   return TRANSIENT_NAVIGATION_ERRORS.some((token) => message.includes(token));
 }
 
+/** Options controlling per-route measurement behavior. */
+export interface MeasurePageRouteOptions {
+  /** When true, clicks the Arcade cabinet launch control and measures time to first painted frame. */
+  measureLaunch?: boolean;
+}
+
+/**
+ * Clicks the cabinet launch control on an Arcade route and measures elapsed
+ * time until `[data-arcade-cabinet][data-view]` mounts and paints its first
+ * animation frame. Returns `undefined` when no launch control is present.
+ */
+export async function measureLaunchToFirstFrame(
+  page: Page
+): Promise<number | undefined> {
+  if (typeof page.getByRole !== "function") {
+    return undefined;
+  }
+
+  const tryAnyway = page
+    .getByRole("button", { name: /Try it anyway/i })
+    .first();
+  if (await tryAnyway.isVisible().catch(() => false)) {
+    await tryAnyway.click({ timeout: 5000 }).catch(() => {});
+  }
+
+  const launchButton = page
+    .getByRole("button", { name: /Launch Cabinet/i })
+    .first();
+  const hasLaunch = await launchButton.isVisible().catch(() => false);
+  if (!hasLaunch) {
+    return undefined;
+  }
+
+  const startedAt = Date.now();
+  await launchButton.click({ timeout: 10000 });
+
+  const cabinet = page
+    .locator("[data-arcade-cabinet][data-view], [data-arcade-cabinet]")
+    .first();
+  await cabinet.waitFor({ state: "visible", timeout: 15000 });
+
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => resolve());
+        });
+      })
+  );
+
+  return Number(Math.max(0, Date.now() - startedAt).toFixed(1));
+}
+
 /**
  * Capture raw performance metrics for a single navigation via Playwright
  */
 export async function measurePageRoute(
   page: Page,
-  url: string
+  url: string,
+  options: MeasurePageRouteOptions = {}
 ): Promise<SingleRunMetrics> {
   // Navigate and wait for page to reach load state
   try {
@@ -245,6 +303,14 @@ export async function measurePageRoute(
     };
   });
 
+  const launchToFirstFrame = options.measureLaunch
+    ? await measureLaunchToFirstFrame(page)
+    : undefined;
+
+  if (typeof launchToFirstFrame === "number") {
+    return { ...metrics, launchToFirstFrame };
+  }
+
   return metrics;
 }
 
@@ -255,6 +321,16 @@ export const THROTTLED_MOBILE_PROFILE = {
   latency: 150, // 150 ms RTT
 } as const;
 
+/** Phone benchmark viewport and DPR profile (393x852, DPR 3, touch). */
+export const PHONE_DEVICE_PROFILE = {
+  viewport: { width: 393, height: 852 },
+  deviceScaleFactor: 3,
+  isMobile: true,
+  hasTouch: true,
+  userAgent:
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+} as const;
+
 export interface RunOptions {
   baseUrl?: string;
   runs?: number;
@@ -262,8 +338,10 @@ export interface RunOptions {
   thresholds?: BenchmarkThresholds;
   isMobile?: boolean;
   throttled?: boolean;
+  profile?: BenchmarkProfile;
   device?: {
     viewport: { width: number; height: number };
+    deviceScaleFactor?: number;
     isMobile?: boolean;
     hasTouch?: boolean;
     userAgent?: string;
@@ -277,9 +355,10 @@ export interface RunOptions {
 }
 
 export function buildBenchmarkContextOptions(
-  options: Pick<RunOptions, "device" | "isMobile"> = {}
+  options: Pick<RunOptions, "device" | "isMobile" | "profile"> = {}
 ): {
   viewport: { width: number; height: number };
+  deviceScaleFactor?: number;
   isMobile?: boolean;
   hasTouch?: boolean;
   userAgent?: string;
@@ -287,19 +366,27 @@ export function buildBenchmarkContextOptions(
 } {
   const baseOptions =
     options.device ||
-    (options.isMobile
+    (options.profile === "phone"
       ? {
-          viewport: { width: 390, height: 844 },
-          isMobile: true,
-          hasTouch: true,
-          userAgent:
-            "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+          viewport: { ...PHONE_DEVICE_PROFILE.viewport },
+          deviceScaleFactor: PHONE_DEVICE_PROFILE.deviceScaleFactor,
+          isMobile: PHONE_DEVICE_PROFILE.isMobile,
+          hasTouch: PHONE_DEVICE_PROFILE.hasTouch,
+          userAgent: PHONE_DEVICE_PROFILE.userAgent,
         }
-      : {
-          viewport: { width: 1280, height: 800 },
-          isMobile: false,
-          hasTouch: false,
-        });
+      : options.isMobile || options.profile === "mobile"
+        ? {
+            viewport: { width: 390, height: 844 },
+            isMobile: true,
+            hasTouch: true,
+            userAgent:
+              "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+          }
+        : {
+            viewport: { width: 1280, height: 800 },
+            isMobile: false,
+            hasTouch: false,
+          });
 
   return {
     ...baseOptions,
@@ -319,8 +406,10 @@ export async function runPageBenchmarks(
   const runs = options.runs || 3;
   const routes = options.routes || CANONICAL_ROUTES;
   const thresholds = options.thresholds || DEFAULT_THRESHOLDS;
-  const isMobile = options.isMobile || false;
-  const throttled = options.throttled || false;
+  const profile = options.profile;
+  const isMobile =
+    options.isMobile || profile === "phone" || profile === "mobile";
+  const throttled = options.throttled || profile === "phone";
 
   let browser: Browser | null = null;
   const summaries: PageBenchmarkSummary[] = [];
@@ -339,6 +428,7 @@ export async function runPageBenchmarks(
     const contextOptions = buildBenchmarkContextOptions({
       device: options.device,
       isMobile,
+      profile,
     });
 
     let currentContext = await browser.newContext(contextOptions);
@@ -392,6 +482,9 @@ export async function runPageBenchmarks(
         return page;
       };
 
+      const measureLaunch =
+        route.category === "arcade" && route.path !== "/arcade";
+
       // Warmup run
       if (options.onProgress) {
         options.onProgress({ route, currentRun: 0, totalRuns: runs });
@@ -399,7 +492,7 @@ export async function runPageBenchmarks(
       try {
         const warmupPage = await createAndConfigurePage();
         try {
-          await measurePageRoute(warmupPage, pageUrl);
+          await measurePageRoute(warmupPage, pageUrl, { measureLaunch });
         } finally {
           await warmupPage.close();
         }
@@ -412,7 +505,9 @@ export async function runPageBenchmarks(
       for (let run = 1; run <= runs; run++) {
         const runPage = await createAndConfigurePage();
         try {
-          const metrics = await measurePageRoute(runPage, pageUrl);
+          const metrics = await measurePageRoute(runPage, pageUrl, {
+            measureLaunch,
+          });
           samples.push(metrics);
           if (options.onProgress) {
             options.onProgress({
@@ -438,6 +533,11 @@ export async function runPageBenchmarks(
       const sizeSummary = calculateSummary(
         samples.map((s) => s.transferSizeKb)
       );
+      const launchSamples = samples
+        .map((s) => s.launchToFirstFrame)
+        .filter((v): v is number => typeof v === "number");
+      const launchSummary =
+        launchSamples.length > 0 ? calculateSummary(launchSamples) : undefined;
 
       const ratings = {
         ttfb: rateTtfb(ttfbSummary.median),
@@ -462,6 +562,7 @@ export async function runPageBenchmarks(
         domContentLoaded: domSummary,
         loadDuration: loadSummary,
         transferSizeKb: sizeSummary,
+        ...(launchSummary ? { launchToFirstFrame: launchSummary } : {}),
         ratings,
         passedBudget,
       });
@@ -495,6 +596,10 @@ export function printPageBenchmarkReport(
     `${colors.dim}Legend: ${colors.brightGreen}■ Good${colors.reset} ${colors.dim}|${colors.reset} ${colors.brightYellow}■ Needs Improvement${colors.reset} ${colors.dim}|${colors.reset} ${colors.brightRed}■ Poor${colors.reset}\n`
   );
 
+  const hasLaunchMetric = summaries.some(
+    (s) => s.launchToFirstFrame !== undefined
+  );
+
   const rows = summaries.map((s) => {
     const ttfbStr = formatRatingColor(`${s.ttfb.median}ms`, s.ratings.ttfb);
     const fcpStr = formatRatingColor(`${s.fcp.median}ms`, s.ratings.fcp);
@@ -502,6 +607,10 @@ export function printPageBenchmarkReport(
     const clsStr = formatRatingColor(s.cls.median.toFixed(3), s.ratings.cls);
     const domStr = `${s.domContentLoaded.median}ms`;
     const loadStr = `${s.loadDuration.median}ms`;
+    const launchStr =
+      s.launchToFirstFrame !== undefined
+        ? `${s.launchToFirstFrame.median}ms`
+        : "n/a";
     const budgetStr = s.passedBudget
       ? `${colors.brightGreen}PASS${colors.reset}`
       : `${colors.brightRed}FAIL${colors.reset}`;
@@ -515,26 +624,37 @@ export function printPageBenchmarkReport(
       cls: clsStr,
       dcl: domStr,
       load: loadStr,
+      launch: launchStr,
       budget: budgetStr,
     };
   });
 
-  console.log(
-    renderTable(
-      [
-        { header: "Route", key: "route", width: 28 },
-        { header: "Page Name", key: "name", width: 26 },
-        { header: "TTFB (med)", key: "ttfb", width: 12, align: "right" },
-        { header: "FCP (med)", key: "fcp", width: 12, align: "right" },
-        { header: "LCP (med)", key: "lcp", width: 12, align: "right" },
-        { header: "CLS", key: "cls", width: 10, align: "right" },
-        { header: "DCL (med)", key: "dcl", width: 12, align: "right" },
-        { header: "Load (med)", key: "load", width: 12, align: "right" },
-        { header: "Budget", key: "budget", width: 8, align: "right" },
-      ],
-      rows
-    )
-  );
+  const columns: Array<{
+    header: string;
+    key: string;
+    width: number;
+    align?: "left" | "right";
+  }> = [
+    { header: "Route", key: "route", width: 28 },
+    { header: "Page Name", key: "name", width: 26 },
+    { header: "TTFB (med)", key: "ttfb", width: 12, align: "right" },
+    { header: "FCP (med)", key: "fcp", width: 12, align: "right" },
+    { header: "LCP (med)", key: "lcp", width: 12, align: "right" },
+    { header: "CLS", key: "cls", width: 10, align: "right" },
+    { header: "DCL (med)", key: "dcl", width: 12, align: "right" },
+    { header: "Load (med)", key: "load", width: 12, align: "right" },
+  ];
+  if (hasLaunchMetric) {
+    columns.push({
+      header: "Launch (med)",
+      key: "launch",
+      width: 13,
+      align: "right",
+    });
+  }
+  columns.push({ header: "Budget", key: "budget", width: 8, align: "right" });
+
+  console.log(renderTable(columns, rows));
 
   // Group Summary Stats
   const avgLcp =
@@ -589,9 +709,17 @@ export function generateMarkdownReport(
   md += `**Generated**: ${new Date().toISOString()}  \n`;
   md += `**Sampling**: 1 warmup + ${summaries[0]?.runs || 3} measured runs per route (Median / P95 values reported)\n\n`;
 
+  const hasLaunchMetric = summaries.some(
+    (s) => s.launchToFirstFrame !== undefined
+  );
+
   md += `## Route Performance Matrix\n\n`;
-  md += `| Route | Page / Feature | TTFB (Median) | FCP (Median) | LCP (Median) | CLS | DOMContentLoaded | Full Load | Budget |\n`;
-  md += `| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n`;
+  md += hasLaunchMetric
+    ? `| Route | Page / Feature | TTFB (Median) | FCP (Median) | LCP (Median) | CLS | DOMContentLoaded | Full Load | Launch to First Frame | Budget |\n`
+    : `| Route | Page / Feature | TTFB (Median) | FCP (Median) | LCP (Median) | CLS | DOMContentLoaded | Full Load | Budget |\n`;
+  md += hasLaunchMetric
+    ? `| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n`
+    : `| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n`;
 
   for (const s of summaries) {
     const ttfbIcon =
@@ -619,8 +747,11 @@ export function generateMarkdownReport(
           ? "🟡"
           : "🔴";
     const budgetStatus = s.passedBudget ? "✅ PASS" : "❌ FAIL";
+    const launchCol = hasLaunchMetric
+      ? ` ${s.launchToFirstFrame !== undefined ? `${s.launchToFirstFrame.median}ms` : "n/a"} |`
+      : "";
 
-    md += `| \`${s.route.path}\` | ${s.route.name} | ${ttfbIcon} ${s.ttfb.median}ms | ${fcpIcon} ${s.fcp.median}ms | ${lcpIcon} ${s.lcp.median}ms | ${clsIcon} ${s.cls.median.toFixed(3)} | ${s.domContentLoaded.median}ms | ${s.loadDuration.median}ms | ${budgetStatus} |\n`;
+    md += `| \`${s.route.path}\` | ${s.route.name} | ${ttfbIcon} ${s.ttfb.median}ms | ${fcpIcon} ${s.fcp.median}ms | ${lcpIcon} ${s.lcp.median}ms | ${clsIcon} ${s.cls.median.toFixed(3)} | ${s.domContentLoaded.median}ms | ${s.loadDuration.median}ms |${launchCol} ${budgetStatus} |\n`;
   }
 
   const avgLcp =

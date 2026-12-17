@@ -166,4 +166,103 @@ describe("ArcadeGameLoop", () => {
 
     loop.stop();
   });
+
+  describe("rAF pause and document visibility lifecycle (#2366)", () => {
+    let nextFrameId = 1;
+    let scheduledCallbacks = new Map<number, FrameRequestCallback>();
+    let hidden = false;
+    let visibilityListeners = new Set<() => void>();
+
+    beforeEach(() => {
+      nextFrameId = 1;
+      scheduledCallbacks = new Map();
+      hidden = false;
+      visibilityListeners = new Set();
+
+      vi.stubGlobal(
+        "requestAnimationFrame",
+        vi.fn((cb: FrameRequestCallback) => {
+          const id = nextFrameId++;
+          scheduledCallbacks.set(id, cb);
+          return id;
+        })
+      );
+      vi.stubGlobal(
+        "cancelAnimationFrame",
+        vi.fn((id: number) => {
+          scheduledCallbacks.delete(id);
+        })
+      );
+      vi.stubGlobal("document", {
+        get hidden() {
+          return hidden;
+        },
+        addEventListener: vi.fn((event: string, listener: () => void) => {
+          if (event === "visibilitychange") visibilityListeners.add(listener);
+        }),
+        removeEventListener: vi.fn((event: string, listener: () => void) => {
+          if (event === "visibilitychange")
+            visibilityListeners.delete(listener);
+        }),
+      });
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it("cancels active rAF on pause() and reschedules on resume() only when running and visible", () => {
+      const engine = new TestArcadeEngine();
+      const loop = new ArcadeGameLoop(engine);
+
+      loop.start();
+      expect(scheduledCallbacks.size).toBe(1);
+      const firstId = Array.from(scheduledCallbacks.keys())[0];
+
+      loop.pause();
+      expect(cancelAnimationFrame).toHaveBeenCalledWith(firstId);
+      expect(scheduledCallbacks.size).toBe(0);
+
+      // Resume while hidden must NOT reschedule rAF
+      hidden = true;
+      loop.resume();
+      expect(scheduledCallbacks.size).toBe(0);
+
+      // Becoming visible while unpaused reschedules rAF
+      hidden = false;
+      for (const listener of visibilityListeners) listener();
+      expect(scheduledCallbacks.size).toBe(1);
+
+      loop.stop();
+      expect(scheduledCallbacks.size).toBe(0);
+    });
+
+    it("suspends rAF when document.hidden becomes true and removes listener on stop()", () => {
+      const engine = new TestArcadeEngine();
+      const loop = new ArcadeGameLoop(engine);
+
+      loop.start();
+      expect(visibilityListeners.size).toBe(1);
+      expect(scheduledCallbacks.size).toBe(1);
+
+      hidden = true;
+      for (const listener of visibilityListeners) listener();
+      expect(scheduledCallbacks.size).toBe(0);
+
+      hidden = false;
+      for (const listener of visibilityListeners) listener();
+      expect(scheduledCallbacks.size).toBe(1);
+
+      // Pause while hidden -> becoming visible stays paused without scheduling rAF
+      hidden = true;
+      for (const listener of visibilityListeners) listener();
+      loop.pause();
+      hidden = false;
+      for (const listener of visibilityListeners) listener();
+      expect(scheduledCallbacks.size).toBe(0);
+
+      loop.stop();
+      expect(visibilityListeners.size).toBe(0);
+    });
+  });
 });

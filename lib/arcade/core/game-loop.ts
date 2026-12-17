@@ -54,11 +54,13 @@ export class ArcadeGameLoop {
     this.engine.init();
 
     if (
-      typeof window !== "undefined" &&
-      typeof requestAnimationFrame === "function"
+      typeof document !== "undefined" &&
+      typeof document.addEventListener === "function"
     ) {
-      this.animFrameId = requestAnimationFrame(this.onFrame);
+      document.addEventListener("visibilitychange", this.onVisibilityChange);
     }
+
+    this.scheduleFrame();
   }
 
   /**
@@ -68,28 +70,30 @@ export class ArcadeGameLoop {
     this.running = false;
     this.paused = false;
     if (
-      this.animFrameId !== null &&
-      typeof cancelAnimationFrame === "function"
+      typeof document !== "undefined" &&
+      typeof document.removeEventListener === "function"
     ) {
-      cancelAnimationFrame(this.animFrameId);
-      this.animFrameId = null;
+      document.removeEventListener("visibilitychange", this.onVisibilityChange);
     }
+    this.cancelFrame();
   }
 
   /**
-   * Pauses simulation updates without tearing down the loop.
+   * Pauses simulation updates and cancels any pending animation frame without tearing down the loop.
    */
   public pause(): void {
     this.paused = true;
+    this.cancelFrame();
   }
 
   /**
-   * Resumes simulation updates and resets frame timestamps to prevent jump spikes.
+   * Resumes simulation updates and reschedules animation frames when running and visible.
    */
   public resume(): void {
     if (!this.paused) return;
     this.paused = false;
     this.lastTimestamp = 0;
+    this.scheduleFrame();
   }
 
   public isRunning(): boolean {
@@ -140,8 +144,45 @@ export class ArcadeGameLoop {
     }
   }
 
-  private onFrame = (timestamp: number): void => {
+  private isDocumentHidden(): boolean {
+    return typeof document !== "undefined" && Boolean(document.hidden);
+  }
+
+  private scheduleFrame(): void {
+    if (
+      this.animFrameId === null &&
+      this.running &&
+      !this.paused &&
+      !this.isDocumentHidden() &&
+      typeof requestAnimationFrame === "function"
+    ) {
+      this.animFrameId = requestAnimationFrame(this.onFrame);
+    }
+  }
+
+  private cancelFrame(): void {
+    if (
+      this.animFrameId !== null &&
+      typeof cancelAnimationFrame === "function"
+    ) {
+      cancelAnimationFrame(this.animFrameId);
+    }
+    this.animFrameId = null;
+  }
+
+  private onVisibilityChange = (): void => {
     if (!this.running) return;
+    if (this.isDocumentHidden()) {
+      this.cancelFrame();
+    } else if (!this.paused) {
+      this.lastTimestamp = 0;
+      this.scheduleFrame();
+    }
+  };
+
+  private onFrame = (timestamp: number): void => {
+    this.animFrameId = null;
+    if (!this.running || this.paused || this.isDocumentHidden()) return;
 
     if (this.lastTimestamp === 0) {
       this.lastTimestamp = timestamp;
@@ -152,8 +193,6 @@ export class ArcadeGameLoop {
 
     this.tick(deltaMs);
 
-    if (this.running && typeof requestAnimationFrame === "function") {
-      this.animFrameId = requestAnimationFrame(this.onFrame);
-    }
+    this.scheduleFrame();
   };
 }

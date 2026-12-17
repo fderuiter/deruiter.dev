@@ -9,6 +9,38 @@
  */
 
 import type { ArcadeSliceInfo } from "./slice";
+import {
+  clinicalChaosEndlessBestSlice,
+  forBetterOrBulkBestTimesSlice,
+  garminBadgesSlice,
+  garminBestSplitsSlice,
+  garminRaceBoardsSlice,
+  garminTrainingPlanSlice,
+  laserLoonStarsSlice,
+  memeVaultEchoBestSlice,
+  memeVaultUnlockedSlice,
+  pattyDriveThruWeekBestSlice,
+  pattyDriveThruWeekSaveSlice,
+  protocolDriftEfficiencyBestsSlice,
+  quasiPuzzlerCustomTheoremsSlice,
+  quasiPuzzlerSandboxSlice,
+  retroLabyrinthProfileSlice,
+  retroLabyrinthQuickRunBestSlice,
+  retroLabyrinthRunSaveSlice,
+  studyDirectorCareerSlice,
+  studyDirectorSaveSlice,
+  studyDirectorWorldSaveSlice,
+  trialAndErrorAct1SaveSlice,
+  trialAndErrorAct2SaveSlice,
+  trialAndErrorAct3SaveSlice,
+  trialAndErrorCampaignSaveSlice,
+  trialAndErrorCodexSlice,
+  workingWithDuckAccessoriesSlice,
+  workingWithDuckBestStarsSlice,
+  workingWithDuckEndlessBestSlice,
+  workingWithDuckSprintBestsSlice,
+  workingWithDuckUnlockedFactsSlice,
+} from "./game-slices";
 
 /** One game's progress. */
 export interface ArcadeCatalogEntry {
@@ -34,65 +66,94 @@ export interface ArcadeCatalogEntry {
 export const ARCADE_PROGRESS_CATALOG: readonly ArcadeCatalogEntry[] = [
   {
     slug: "working-with-duck",
-    slices: [],
+    slices: [
+      workingWithDuckSprintBestsSlice,
+      workingWithDuckEndlessBestSlice,
+      workingWithDuckUnlockedFactsSlice,
+      workingWithDuckAccessoriesSlice,
+      workingWithDuckBestStarsSlice,
+    ],
     scoreKey: "working_with_duck_high_score",
     legacyScoreKeys: ["working_duck_high_score"],
   },
-  { slug: "laser-loon", slices: [], scoreKey: "laser_loon_high_score" },
+  {
+    slug: "laser-loon",
+    slices: [laserLoonStarsSlice],
+    scoreKey: "laser_loon_high_score",
+  },
   {
     slug: "quasi-puzzler",
-    slices: [],
+    slices: [quasiPuzzlerSandboxSlice, quasiPuzzlerCustomTheoremsSlice],
     scoreKey: "quasi_perfect_puzzler_progress_v1",
     legacyScoreKeys: ["quasi_puzzle_high_score"],
     scoreKeyIsSave: true,
   },
   {
     slug: "garmin-watch",
-    slices: [],
+    slices: [
+      garminTrainingPlanSlice,
+      garminBadgesSlice,
+      garminBestSplitsSlice,
+      garminRaceBoardsSlice,
+    ],
     scoreKey: "garmin_simulator_high_score",
     legacyScoreKeys: ["garmin_runner_high_score"],
   },
   {
     slug: "clinical-chaos",
-    slices: [],
+    slices: [clinicalChaosEndlessBestSlice],
     scoreKey: "clinical_chaos_highscore",
     legacyScoreKeys: ["clinical_chaos_high_score"],
   },
   {
     slug: "trial-and-error",
-    slices: [],
+    slices: [
+      trialAndErrorCodexSlice,
+      trialAndErrorAct1SaveSlice,
+      trialAndErrorAct2SaveSlice,
+      trialAndErrorAct3SaveSlice,
+      trialAndErrorCampaignSaveSlice,
+    ],
     scoreKey: "trial_and_error_high_score",
   },
   {
     slug: "study-director",
-    slices: [],
+    slices: [
+      studyDirectorSaveSlice,
+      studyDirectorCareerSlice,
+      studyDirectorWorldSaveSlice,
+    ],
     scoreKey: "study_director_high_score",
   },
   {
     slug: "patty-drive-thru",
-    slices: [],
+    slices: [pattyDriveThruWeekSaveSlice, pattyDriveThruWeekBestSlice],
     scoreKey: "patty_drive_thru_high_score",
   },
   {
     slug: "for-better-or-bulk",
-    slices: [],
+    slices: [forBetterOrBulkBestTimesSlice],
     scoreKey: "for_better_or_bulk_high_score",
   },
   {
     slug: "retro-labyrinth",
-    slices: [],
+    slices: [
+      retroLabyrinthProfileSlice,
+      retroLabyrinthQuickRunBestSlice,
+      retroLabyrinthRunSaveSlice,
+    ],
     scoreKey: "retro_labyrinth_highscore",
   },
   {
     // The vault's score counts its trophies, so the trophy list is read.
     slug: "meme-vault",
-    slices: [],
+    slices: [memeVaultUnlockedSlice, memeVaultEchoBestSlice],
     scoreKey: "meme_achievements_unlocked",
     scoreKeyIsSave: true,
   },
   {
     slug: "protocol-drift",
-    slices: [],
+    slices: [protocolDriftEfficiencyBestsSlice],
     scoreKey: "protocol_drift_high_score",
   },
 ];

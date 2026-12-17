@@ -1,4 +1,5 @@
 import type { FormFactor } from "../form-factor";
+import type { RunTags } from "../run-tags";
 
 /** Trophy definition structure. */
 export interface ArcadeTrophy {
@@ -29,4 +30,6 @@ export interface ArcadeRun {
   mode?: string;
   /** How long the run took, in milliseconds. */
   durationMs?: number;
+  /** How the run was played (#2547), kept with a new best score. */
+  tags?: RunTags;
 }

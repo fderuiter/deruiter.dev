@@ -1,4 +1,11 @@
 import {
+  ARCADE_PROGRESS_CHANGED_EVENT,
+  read,
+  retroLabyrinthRunSaveSlice,
+  write,
+} from "@/lib/arcade";
+import { emitAppEvent } from "@/lib/event-bus";
+import {
   CYBERDECK_CLASSES,
   DEFAULT_WEAPONS,
   RUN_PASSIVES,
@@ -9,11 +16,7 @@ import {
   type RunPassiveId,
   type WeaponId,
 } from "@/lib/dungeon";
-import {
-  safeGetRawItem,
-  safeRemoveItem,
-  safeSetRawItem,
-} from "@/lib/safe-storage";
+import { safeRemoveItem } from "@/lib/safe-storage";
 
 /**
  * The saved Retro Labyrinth run (#3460, part of #2381): enough to restart
@@ -166,9 +169,10 @@ function isRunSave(value: unknown): value is RetroLabyrinthRunSave {
  */
 export function saveRun(run: Omit<RetroLabyrinthRunSave, "version">): boolean {
   const record: RetroLabyrinthRunSave = { ...run, version: RUN_SAVE_VERSION };
-  return safeSetRawItem(RUN_SAVE_KEY, JSON.stringify(record), {
-    retainInMemory: false,
-  });
+  return write(
+    retroLabyrinthRunSaveSlice,
+    record as unknown as Record<string, unknown>
+  );
 }
 
 /**
@@ -178,8 +182,8 @@ export function saveRun(run: Omit<RetroLabyrinthRunSave, "version">): boolean {
  * @returns The saved run, or null when there is none to trust.
  */
 export function loadRun(): RetroLabyrinthRunSave | null {
-  const raw = safeGetRawItem(RUN_SAVE_KEY);
-  return raw === null ? null : parseRunSave(raw);
+  const raw = read(retroLabyrinthRunSaveSlice);
+  return raw && isRunSave(raw) ? raw : null;
 }
 
 /**
@@ -201,6 +205,7 @@ export function parseRunSave(raw: string): RetroLabyrinthRunSave | null {
 /** Removes the saved run, if any. */
 export function clearRun(): void {
   safeRemoveItem(RUN_SAVE_KEY);
+  emitAppEvent(ARCADE_PROGRESS_CHANGED_EVENT, { key: RUN_SAVE_KEY });
 }
 
 let pendingResume: RetroLabyrinthRunSave | null = null;

@@ -21,4 +21,5 @@ export {
   type ArcadeProgress,
   type ArcadeRun,
   type ArcadeTrophy,
+  type RunTags,
 } from "@/lib/arcade";

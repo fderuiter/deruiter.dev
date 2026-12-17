@@ -81,8 +81,9 @@ export const ArcadeTrophyCabinet: React.FC = () => {
   );
   const unlockedCount = Object.keys(progress.unlockedTrophies).length;
   const totalTrophies = ARCADE_TROPHIES.length;
-  const gamesPlayedCount = Object.values(progress.highScores).filter(
-    (s) => s > 0
+  const totalTrackedGames = ARCADE_GAMES_METADATA.length;
+  const gamesPlayedCount = ARCADE_GAMES_METADATA.filter(
+    (game) => (progress.highScores[game.id] ?? 0) > 0
   ).length;
 
   const filteredTrophies = ARCADE_TROPHIES.filter((trophy) => {
@@ -155,7 +156,7 @@ export const ArcadeTrophyCabinet: React.FC = () => {
               Games Played
             </span>
             <span className="text-lg sm:text-xl font-bold text-emerald-400">
-              {gamesPlayedCount} / 9
+              {gamesPlayedCount} / {totalTrackedGames}
             </span>
           </div>
         </div>

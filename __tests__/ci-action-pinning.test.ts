@@ -626,11 +626,18 @@ describe("CI & Release Supply-Chain Controls", () => {
     expect(verifyBinStep?.env?.ACTIONLINT_BIN_SHA256).toMatch(/^[a-f0-9]{64}$/);
     expect(verifyBinStep?.env?.ZIZMOR_BIN_SHA256).toMatch(/^[a-f0-9]{64}$/);
 
-    const actionlintStep = steps.find((s) => s.run?.includes("actionlint"));
+    const actionlintStep = steps.find(
+      (s) =>
+        s.run?.includes("/actionlint") &&
+        !s.run?.includes("sha256sum -c") &&
+        !s.env?.ACTIONLINT_SHA256
+    );
     const zizmorStep = steps.find(
       (s) => s.run?.includes("zizmor") && s.run?.includes("--no-online-audits")
     );
     expect(actionlintStep).toBeDefined();
+    expect(actionlintStep?.run).not.toMatch(/-shellcheck=/);
+    expect(actionlintStep?.run).toContain("command -v shellcheck");
     expect(zizmorStep).toBeDefined();
   });
 

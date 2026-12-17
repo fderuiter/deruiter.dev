@@ -34,8 +34,10 @@ import {
   relicPhase,
 } from "@/lib/trial-and-error";
 import { useAnnouncer } from "@/hooks/useAnnouncer";
+import { useArcadeFx } from "@/hooks/useArcadeFx";
 import { isAnyFocusTrapActive, useFocusTrap } from "@/hooks/useFocusTrap";
 import { useHotkeys } from "@/hooks/useHotkeys";
+import { triggerHaptic } from "@/lib/haptics";
 import { useCabinetTouch } from "@/components/arcade/mobile";
 import {
   AUTOMATIC_REASONS,
@@ -501,6 +503,8 @@ export function CardTable({
     : 1;
   const timeline = view.lastTimeline;
   const sound = useTeSound();
+  const tableFx = useArcadeFx({ enabled: loudEffectsEnabled });
+  const { stageRef: tableStageRef, flashRef: tableFlashRef } = tableFx;
   const playback = useScorePlayback(timeline, view.lastPlay, {
     speed,
     reducedMotion,
@@ -593,7 +597,23 @@ export function CardTable({
   const [actIntroSeen, setActIntroSeen] = useState<string | null>(null);
   const showActIntro =
     runView.actIntro !== null && view.untouched && actIntroSeen !== actIntroKey;
-  const playBossStinger = useEffectEvent(() => sound.play("bossStinger"));
+  const playBossStinger = useEffectEvent(() => {
+    sound.play("bossStinger");
+    tableFx.shake(5);
+    tableFx.flash("#fb7185");
+    triggerHaptic("warning");
+  });
+  const playShopBell = useEffectEvent(() => {
+    sound.play("shopBell");
+    triggerHaptic("tap");
+  });
+  const prevPhaseRef = useRef(runView.phase);
+  useEffect(() => {
+    if (prevPhaseRef.current !== "SHOP" && runView.phase === "SHOP") {
+      playShopBell();
+    }
+    prevPhaseRef.current = runView.phase;
+  }, [runView.phase]);
   // Dismissing the intro hands focus to the table: a crisis's first choice
   // when one must be answered first, otherwise the first card in hand.
   const focusTable = useEffectEvent(() => {
@@ -721,13 +741,27 @@ export function CardTable({
       AMENDED: ["cardFlip"],
     };
     cues[kind]?.forEach((cue) => sound.play(cue));
+    if (kind === "SOLD") {
+      triggerHaptic("tap");
+    }
     if (kind === "PLAYED" || kind === "DISCARDED") {
       // The lock is the run's victory: it gets its own cue and the flame.
       if (view.outcome === "LOCKED") {
         sound.play("csrLocked");
         sound.play("fireIgnite");
-      } else if (view.outcome === "CLEARED") sound.play("blindCleared");
-      if (view.outcome === "FAILED") sound.play("blindFailed");
+        tableFx.shake(6);
+        tableFx.flash("#34d399");
+        triggerHaptic("success");
+      } else if (view.outcome === "CLEARED") {
+        sound.play("blindCleared");
+        triggerHaptic("success");
+      }
+      if (view.outcome === "FAILED") {
+        sound.play("blindFailed");
+        tableFx.shake(5);
+        tableFx.flash("#fb7185");
+        triggerHaptic("fail");
+      }
     }
   });
 
@@ -1064,6 +1098,12 @@ export function CardTable({
           : {})}
       >
         <LoudLayer loud={playing} enabled={loudEffectsEnabled} />
+        <div
+          ref={tableFlashRef}
+          aria-hidden="true"
+          data-testid="card-table-flash"
+          className="pointer-events-none absolute inset-0 z-30 opacity-0"
+        />
         <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-zinc-800 px-3 py-2">
           <div className="min-w-0 flex-1 basis-64">
             <h2
@@ -1155,7 +1195,11 @@ export function CardTable({
         {/* One screen at 1280x800 (#1524): the Blind panel down the left, the
           play zone and a slim relic rail across the top, and the hand docked
           along the bottom. The areas are laid out in arcade.css. */}
-        <div className="te-table-grid grid gap-px bg-zinc-800">
+        <div
+          ref={tableStageRef}
+          className="te-table-grid grid gap-px bg-zinc-800"
+          data-testid="card-table-stage"
+        >
           <aside
             aria-label="Blind"
             className="te-area-blind min-w-0 bg-[color:var(--te-surface-1)] p-3 text-xs"
@@ -2330,9 +2374,27 @@ export function CardTable({
                     <Shop
                       view={shopView}
                       budget={view.budget}
-                      onBuy={(slot) => send({ type: "BUY", slot })}
-                      onBuyPack={(slot) => send({ type: "BUY_PACK", slot })}
-                      onReroll={() => send({ type: "REROLL" })}
+                      onBuy={(slot) => {
+                        if (shopView.items[slot]?.refusal === null) {
+                          sound.play("buy");
+                          triggerHaptic("tap");
+                        }
+                        send({ type: "BUY", slot });
+                      }}
+                      onBuyPack={(slot) => {
+                        if (shopView.packs[slot]?.refusal === null) {
+                          sound.play("buy");
+                          triggerHaptic("tap");
+                        }
+                        send({ type: "BUY_PACK", slot });
+                      }}
+                      onReroll={() => {
+                        if (shopView.rerollRefusal === null) {
+                          sound.play("reroll");
+                          triggerHaptic("tap");
+                        }
+                        send({ type: "REROLL" });
+                      }}
                       deck={runView.deck}
                       onArchive={(cardId) =>
                         send({ type: "ARCHIVE_CARD", cardId })

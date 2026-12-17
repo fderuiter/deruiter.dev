@@ -4,6 +4,7 @@ import { DEVICE_CARDIOVASCULAR_IMPLANT_PRESET } from "./device-cardiovascular-im
 import { CNS_NEURO_PRESET } from "./cns-neuro";
 import { PK_ESCALATION_PRESET } from "./pk-dose-escalation";
 import { CLINICAL_INSTRUMENTS_PRESET } from "./clinical-instruments";
+import { DEMO_301_PRESET } from "./demo-301";
 import { EMPTY_STUDY_PRESET } from "./empty-study";
 
 export interface PresetCatalogItem {
@@ -60,6 +61,15 @@ export const STUDY_PRESETS: PresetCatalogItem[] = [
     description:
       "Intensive serial pharmacokinetic blood sampling matrix with DLT monitoring and strict dosing condition rules.",
     study: PK_ESCALATION_PRESET,
+  },
+  {
+    id: "demo_301",
+    name: "Phase III Hypertension Study (DEMO-301 / Demoxacin)",
+    phase: "Phase III",
+    therapeuticArea: "Cardiovascular / Hypertension",
+    description:
+      "Randomised, double-blind, placebo-controlled three-arm Demoxacin trial built from DEMO-301 USDM v4 with forms for every scheduled activity.",
+    study: DEMO_301_PRESET,
   },
   {
     id: "custom_blank",

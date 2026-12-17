@@ -3,6 +3,7 @@
 import React from "react";
 import { clamp } from "@/lib/game-utils";
 import { ramChipFill } from "./boardArt";
+import { useCalmMotion } from "./useCalmMotion";
 
 interface RAMGaugeProps {
   currentRam: number;
@@ -22,11 +23,19 @@ export const RAMGauge: React.FC<RAMGaugeProps> = ({
   currentRam,
   initialRam,
 }) => {
+  const calm = useCalmMotion();
   const percentage =
     initialRam > 0 ? clamp((currentRam / initialRam) * 100, 0, 100) : 0;
   const isOOM = currentRam <= 0;
+  const isCriticalMemory = isOOM || percentage <= 15;
   const isLowMemory = currentRam > 0 && percentage <= 30;
   const tone = isOOM ? "out" : isLowMemory ? "low" : "nominal";
+  const pressure = isCriticalMemory
+    ? "critical"
+    : isLowMemory
+      ? "warning"
+      : "nominal";
+  const shouldPulse = !calm && pressure !== "nominal";
   const fills = ramChipFill(currentRam, initialRam, CHIPS);
 
   const statusText = isOOM
@@ -68,6 +77,8 @@ export const RAMGauge: React.FC<RAMGaugeProps> = ({
         aria-valuemax={initialRam}
         aria-valuenow={Math.max(0, Number(currentRam.toFixed(1)))}
         aria-valuetext={`${currentRam.toFixed(1)} of ${initialRam} GB, ${statusText.toLowerCase()}`}
+        data-pressure={pressure}
+        data-pulse={shouldPulse ? "true" : undefined}
         className="qp-stick relative rounded-md px-1.5 pt-1.5 pb-2"
       >
         <div className="flex gap-1">
@@ -78,6 +89,8 @@ export const RAMGauge: React.FC<RAMGaugeProps> = ({
             >
               <div
                 data-tone={tone}
+                data-pressure={pressure}
+                data-pulse={shouldPulse ? "true" : undefined}
                 className="qp-stick-fill absolute inset-0 origin-left"
                 style={{ transform: `scaleX(${fill})` }}
               />

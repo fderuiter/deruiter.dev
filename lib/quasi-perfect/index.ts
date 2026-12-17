@@ -8,3 +8,4 @@ export * from "./compiler";
 export * from "./sandbox";
 export * from "./variants";
 export * from "./tutorial";
+export * from "./foley";

@@ -3789,6 +3789,7 @@ export function jumpParkHurdle(
 ): WorkingWithDuckState {
   if (isSprintPaused(state)) return state;
   if (!state.inDogPark) return state;
+  if (state.parkState.duckIsJumping) return state;
 
   return {
     ...state,
@@ -4028,7 +4029,7 @@ export function exitDogPark(
       )
     : state.naughtyVsGood;
   const calmTimer = isSuccess ? 1800 : fetched ? 600 : 0;
-  const isMuddy = state.parkState.status === "muddy";
+  const isMuddy = state.isMuddy || state.parkState.status === "muddy";
 
   return {
     ...state,

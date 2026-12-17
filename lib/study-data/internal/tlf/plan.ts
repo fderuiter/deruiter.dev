@@ -21,9 +21,15 @@ import type {
   Dataset,
   StratificationFactorDefinition,
   StudyDefinition,
+  TlfOutputsOptions,
   VisitDefinition,
   WinRatioComponentKind,
+  WinRatioMissingOutcomePolicy,
   WinRatioStratumWeighting,
+  WinRatioVariance,
+  WorkspaceWinRatioExecutionFinding,
+  WorkspaceWinRatioExecutionSpec,
+  WorkspaceWinRatioSpecComponent,
 } from "../../types";
 import { hierarchyFor } from "../adam/hierarchy";
 
@@ -55,6 +61,28 @@ export type AnalysisSpec = Omit<ArsAnalysis, "results" | "rawDecimals"> & {
   readonly hierarchy?: HceComparison;
 };
 
+/** Resolved win-ratio table entry carried on a reporting plan for Table 14.2.3. */
+export interface WinRatioTableEntry {
+  readonly specId?: string;
+  readonly treatmentIndex: number;
+  readonly controlIndex: number;
+  readonly treatmentName: string;
+  readonly controlName: string;
+  readonly groupingId: string;
+  readonly analysisSetId: string;
+  readonly componentGroupingId: string;
+  readonly componentGroupPrefix: string;
+  readonly stratumGroupingId?: string;
+  readonly stratumGroupPrefix?: string;
+  readonly ids: {
+    readonly subset: string;
+    readonly components: string;
+    readonly overall: string;
+    readonly strata: string;
+  };
+  readonly hierarchy: HceComparison;
+}
+
 /** Everything the engine needs to run the analyses. */
 export interface ReportingPlan {
   readonly analysisSets: readonly ArsAnalysisSet[];
@@ -62,6 +90,7 @@ export interface ReportingPlan {
   readonly dataSubsets: readonly ArsDataSubset[];
   readonly methods: readonly ArsAnalysisMethod[];
   readonly analyses: readonly AnalysisSpec[];
+  readonly winRatioEntries?: readonly WinRatioTableEntry[];
 }
 
 /** Ids the table builders look results up by. */
@@ -181,6 +210,14 @@ export interface HceComparison {
    * empty when the analysis is unstratified.
    */
   readonly strata: readonly StratificationFactorDefinition[];
+  /** Two-sided significance level in `(0, 1)`. */
+  readonly alpha?: number;
+  /** Sidedness of win-ratio and Finkelstein-Schoenfeld p-values. */
+  readonly sided?: "two-sided" | "one-sided";
+  /** Win-ratio variance estimator. */
+  readonly winRatioVariance?: WinRatioVariance;
+  /** Missing-outcome handling policy. */
+  readonly missingOutcomePolicy?: WinRatioMissingOutcomePolicy;
 }
 
 /**
@@ -957,26 +994,649 @@ function stratifiedMethods(comparison: HceComparison): ArsAnalysisMethod[] {
   ];
 }
 
+function sanitizeToken(raw: string): string {
+  return raw.replace(/[^A-Za-z0-9_]+/g, "_").replace(/^_+|_+$/g, "") || "SPEC";
+}
+
+function resolveAnalysisSetId(
+  definition: StudyDefinition,
+  analysisSetId: string
+): string | null {
+  if (analysisSetId === IDS.fas || analysisSetId === IDS.saf) {
+    return analysisSetId;
+  }
+  const pop = definition.design.analysisPopulations.find(
+    (item) => item.id === analysisSetId
+  );
+  if (!pop) return null;
+  const text = `${pop.id} ${pop.name}`.toLowerCase();
+  if (
+    text.includes("saf") ||
+    text.includes("as-treated") ||
+    text.includes("as_treated")
+  ) {
+    return IDS.saf;
+  }
+  if (
+    text.includes("fas") ||
+    text.includes("full analysis") ||
+    text.includes("itt") ||
+    text.includes("intention-to-treat")
+  ) {
+    return IDS.fas;
+  }
+  return null;
+}
+
+function resolveGroupingId(groupingId: string): {
+  readonly id: string;
+  readonly variable: "TRT01P" | "TRT01A";
+} | null {
+  if (groupingId === IDS.trt01p || groupingId === "TRT01P") {
+    return { id: IDS.trt01p, variable: "TRT01P" };
+  }
+  if (groupingId === IDS.trt01a || groupingId === "TRT01A") {
+    return { id: IDS.trt01a, variable: "TRT01A" };
+  }
+  return null;
+}
+
+function resolveArmIndex(
+  definition: StudyDefinition,
+  groupId: string,
+  variable: "TRT01P" | "TRT01A"
+): number {
+  const byArmId = definition.design.arms.findIndex((arm) => arm.id === groupId);
+  if (byArmId !== -1) return byArmId;
+  const match = new RegExp(`^Grp_${variable}_(\\d+)$`).exec(groupId);
+  if (match) {
+    const idx = Number(match[1]) - 1;
+    if (idx >= 0 && idx < definition.design.arms.length) return idx;
+  }
+  return -1;
+}
+
+function componentRule(component: WorkspaceWinRatioSpecComponent): string {
+  if (component.kind === "time-to-event") {
+    return component.better === "higher"
+      ? "a later event, or no event, is better"
+      : "an earlier event is better";
+  }
+  const direction =
+    component.better === "higher"
+      ? "a higher value is better"
+      : "a lower value is better";
+  if (component.margin > 0) {
+    return `${direction}, and differences of ${component.margin} ${component.unit} or less tie`;
+  }
+  return direction;
+}
+
+function formatConfidencePercent(alpha: number): string {
+  const pct = (1 - alpha) * 100;
+  return Number.isInteger(pct) ? String(pct) : String(Number(pct.toFixed(2)));
+}
+
+/**
+ * Validates workspace win-ratio specifications against the study definition
+ * (and optional ADaM datasets) before adapting them to a reporting plan.
+ * Returns structured findings for unsupported options or invalid references.
+ */
+export function validateWorkspaceWinRatioSpecs(
+  definition: StudyDefinition,
+  specs: readonly WorkspaceWinRatioExecutionSpec[],
+  datasets?: readonly Dataset[]
+): WorkspaceWinRatioExecutionFinding[] {
+  const findings: WorkspaceWinRatioExecutionFinding[] = [];
+  const adhce = datasets?.find(
+    (dataset) => dataset.layer === "adam" && dataset.name === "ADHCE"
+  );
+  const adhceParams = adhce
+    ? new Set(
+        (adhce.columns.PARAMCD ?? []).filter(
+          (value): value is string => typeof value === "string"
+        )
+      )
+    : null;
+  if (datasets && specs.length > 0 && !adhce) {
+    findings.push({
+      code: "missing-dataset",
+      message: "The run has no ADaM ADHCE dataset for win-ratio evaluation.",
+    });
+  }
+
+  const definedStrata = new Map(
+    (definition.design.randomisation?.strata ?? []).map((stratum) => [
+      stratum.adslVariable,
+      stratum,
+    ])
+  );
+
+  for (const spec of specs) {
+    const analysisId = spec.id;
+    if (spec.kind !== "win-ratio" || spec.schemaVersion !== 1) {
+      findings.push({
+        code: "unsupported-spec",
+        analysisId,
+        message: `Unsupported analysis specification kind "${String(spec.kind)}" or schemaVersion ${String(spec.schemaVersion)}.`,
+      });
+      continue;
+    }
+
+    if (resolveAnalysisSetId(definition, spec.analysisSetId) === null) {
+      findings.push({
+        code: "unknown-analysis-set",
+        analysisId,
+        message: `Analysis set "${spec.analysisSetId}" does not resolve to a supported population in ${definition.studyId}.`,
+      });
+    }
+
+    const grouping = resolveGroupingId(spec.comparison.groupingId);
+    if (!grouping) {
+      findings.push({
+        code: "unknown-grouping",
+        analysisId,
+        message: `Treatment grouping "${spec.comparison.groupingId}" is not supported; use TRT01P or TRT01A.`,
+      });
+    } else {
+      const treatmentIdx = resolveArmIndex(
+        definition,
+        spec.comparison.treatmentGroupId,
+        grouping.variable
+      );
+      const controlIdx = resolveArmIndex(
+        definition,
+        spec.comparison.controlGroupId,
+        grouping.variable
+      );
+      if (treatmentIdx === -1) {
+        findings.push({
+          code: "unknown-group",
+          analysisId,
+          message: `Treatment group "${spec.comparison.treatmentGroupId}" is not an arm in ${definition.studyId}.`,
+        });
+      }
+      if (controlIdx === -1) {
+        findings.push({
+          code: "unknown-group",
+          analysisId,
+          message: `Control group "${spec.comparison.controlGroupId}" is not an arm in ${definition.studyId}.`,
+        });
+      }
+      if (treatmentIdx !== -1 && treatmentIdx === controlIdx) {
+        findings.push({
+          code: "identical-comparison-groups",
+          analysisId,
+          message: "Treatment and control groups must be distinct arms.",
+        });
+      }
+    }
+
+    if (spec.components.length === 0) {
+      findings.push({
+        code: "empty-components",
+        analysisId,
+        message: "Win-ratio specification must include at least one component.",
+      });
+    }
+    const seenIds = new Set<string>();
+    const seenParams = new Set<string>();
+    for (const component of spec.components) {
+      if (seenIds.has(component.id) || seenParams.has(component.paramcd)) {
+        findings.push({
+          code: "duplicate-component",
+          analysisId,
+          message: `Component "${component.id}" (${component.paramcd}) is duplicated in the hierarchy.`,
+        });
+      }
+      seenIds.add(component.id);
+      seenParams.add(component.paramcd);
+
+      if (!Number.isFinite(component.margin) || component.margin < 0) {
+        findings.push({
+          code: "invalid-margin",
+          analysisId,
+          message: `Component "${component.id}" has invalid margin ${component.margin}; must be finite and non-negative.`,
+        });
+      }
+      if (!component.unit.trim()) {
+        findings.push({
+          code: "missing-unit",
+          analysisId,
+          message: `Component "${component.id}" must specify a unit.`,
+        });
+      }
+      if (component.horizon !== undefined) {
+        findings.push({
+          code: "unsupported-horizon",
+          analysisId,
+          message: `Component "${component.id}" specifies a horizon (${component.horizon.value} ${component.horizon.unit}), which is not supported by the reporting adapter.`,
+        });
+      }
+      if (adhceParams && !adhceParams.has(component.paramcd)) {
+        findings.push({
+          code: "unknown-paramcd",
+          analysisId,
+          message: `Component "${component.id}" references ADHCE PARAMCD "${component.paramcd}", which is not present in ADHCE.`,
+        });
+      }
+    }
+
+    if (spec.weighting === "unstratified" && spec.strata.length > 0) {
+      findings.push({
+        code: "incompatible-strata-weighting",
+        analysisId,
+        message:
+          "Unstratified weighting cannot be paired with stratification factors.",
+      });
+    }
+    if (spec.weighting !== "unstratified" && spec.strata.length === 0) {
+      findings.push({
+        code: "incompatible-strata-weighting",
+        analysisId,
+        message: `Stratified weighting "${spec.weighting}" requires at least one stratification factor.`,
+      });
+    }
+    for (const stratum of spec.strata) {
+      if (!definedStrata.has(stratum.adslVariable)) {
+        findings.push({
+          code: "unknown-stratum",
+          analysisId,
+          message: `Stratification variable "${stratum.adslVariable}" is not defined in ${definition.studyId}.`,
+        });
+      }
+    }
+
+    if (!Number.isFinite(spec.alpha) || !(spec.alpha > 0 && spec.alpha < 1)) {
+      findings.push({
+        code: "invalid-alpha",
+        analysisId,
+        message: `Alpha must be strictly between 0 and 1, got ${spec.alpha}.`,
+      });
+    }
+    if (spec.sided !== "two-sided" && spec.sided !== "one-sided") {
+      findings.push({
+        code: "invalid-sided",
+        analysisId,
+        message: `Sidedness "${String(spec.sided)}" is not supported.`,
+      });
+    }
+    if (
+      spec.winRatioVariance !== "restricted" &&
+      spec.winRatioVariance !== "unrestricted"
+    ) {
+      findings.push({
+        code: "unsupported-variance",
+        analysisId,
+        message: `Win-ratio variance "${String(spec.winRatioVariance)}" is not supported.`,
+      });
+    } else if (
+      spec.winRatioVariance === "unrestricted" &&
+      spec.weighting !== "unstratified"
+    ) {
+      findings.push({
+        code: "unsupported-variance",
+        analysisId,
+        message: `Unrestricted win-ratio variance is not supported for stratified ("${spec.weighting}") analyses.`,
+      });
+    }
+
+    if (spec.missingOutcomePolicy !== "tie-at-component") {
+      findings.push({
+        code: "unsupported-missing-outcome-policy",
+        analysisId,
+        message: `Missing outcome policy "${spec.missingOutcomePolicy}" is not supported; only "tie-at-component" is allowed.`,
+      });
+    }
+  }
+
+  return findings;
+}
+
+function workspaceWinMethods(
+  entries: readonly WinRatioTableEntry[]
+): readonly ArsAnalysisMethod[] {
+  const representative = entries[0]?.hierarchy;
+  if (!representative) return METHODS;
+  const alpha = representative.alpha ?? 0.05;
+  const ciPct = formatConfidencePercent(alpha);
+  const sided = representative.sided ?? "two-sided";
+  const variance = representative.winRatioVariance ?? "restricted";
+  const varianceText =
+    variance === "unrestricted"
+      ? "the unrestricted large-sample variance of Bebu and Lachin (2016)"
+      : representative.strata.length > 0
+        ? "the stratified U-statistic variances of Dong et al. (2018)"
+        : "the U-statistic variances of Dong et al. (2016)";
+  const missingText =
+    "Missing outcomes follow the tie-at-component policy: a missing value ties with every value on that component and the pair proceeds to the next component.";
+
+  const baseMethods =
+    representative.strata.length === 0
+      ? METHODS
+      : stratifiedMethods(representative);
+
+  return baseMethods.map((method) => {
+    if (method.id === IDS.winComp) {
+      return {
+        ...method,
+        description: `${method.description} ${missingText}`,
+      };
+    }
+    if (method.id === IDS.winStat) {
+      return {
+        ...method,
+        label: `Win ratio, net benefit and win odds with ${ciPct}% CIs (${sided}), and the Finkelstein-Schoenfeld test`,
+        description: `${method.description} Inference uses alpha=${alpha} (${ciPct}% intervals), ${sided} p-values, and ${varianceText}. ${missingText}`,
+      };
+    }
+    return method;
+  });
+}
+
+function adaptWorkspaceWinRatioSpecs(
+  definition: StudyDefinition,
+  specs: readonly WorkspaceWinRatioExecutionSpec[],
+  exploratory: AnalysisSpec["purpose"]
+): {
+  readonly groupings: ArsGroupingFactor[];
+  readonly subsets: ArsDataSubset[];
+  readonly analyses: AnalysisSpec[];
+  readonly entries: WinRatioTableEntry[];
+  readonly methods: ArsAnalysisMethod[];
+} {
+  const arms = definition.design.arms;
+  const definedStrata = new Map(
+    (definition.design.randomisation?.strata ?? []).map((stratum) => [
+      stratum.adslVariable,
+      stratum,
+    ])
+  );
+
+  const groupings: ArsGroupingFactor[] = [];
+  const subsets: ArsDataSubset[] = [];
+  const analyses: AnalysisSpec[] = [];
+  const entries: WinRatioTableEntry[] = [];
+  const addedGroupingIds = new Set<string>();
+
+  const multi = specs.length > 1;
+  const componentSignatures = new Set(
+    specs.map((spec) =>
+      JSON.stringify(
+        spec.components.map((c) => [
+          c.paramcd,
+          c.label,
+          c.kind,
+          c.better,
+          c.margin,
+          c.unit,
+        ])
+      )
+    )
+  );
+  const sharedComponentGrouping = componentSignatures.size <= 1;
+
+  const strataSignatures = new Set(
+    specs
+      .filter((spec) => spec.strata.length > 0)
+      .map((spec) => JSON.stringify(spec.strata.map((s) => s.adslVariable)))
+  );
+  const sharedStratumGrouping = strataSignatures.size <= 1;
+
+  specs.forEach((spec, specIndex) => {
+    const token = sanitizeToken(spec.id);
+    const analysisSetId = resolveAnalysisSetId(definition, spec.analysisSetId)!;
+    const grouping = resolveGroupingId(spec.comparison.groupingId)!;
+    const treatmentIndex = resolveArmIndex(
+      definition,
+      spec.comparison.treatmentGroupId,
+      grouping.variable
+    );
+    const controlIndex = resolveArmIndex(
+      definition,
+      spec.comparison.controlGroupId,
+      grouping.variable
+    );
+    const treatmentArm = arms[treatmentIndex];
+    const controlArm = arms[controlIndex];
+
+    const resolvedStrata: StratificationFactorDefinition[] = spec.strata.map(
+      (stratum) => {
+        const defined = definedStrata.get(stratum.adslVariable)!;
+        return {
+          factor: stratum.factor,
+          adslVariable: stratum.adslVariable,
+          levels:
+            stratum.levels && stratum.levels.length > 0
+              ? stratum.levels
+              : defined.levels,
+        };
+      }
+    );
+
+    const hierarchy: HceComparison = {
+      components: spec.components.map((component) => ({
+        paramcd: component.paramcd,
+        label: component.label,
+        kind: component.kind,
+        better: component.better,
+        ...(component.margin > 0 ? { margin: component.margin } : {}),
+        rule: componentRule(component),
+      })),
+      weighting: spec.weighting,
+      strata: resolvedStrata,
+      alpha: spec.alpha,
+      sided: spec.sided,
+      winRatioVariance: spec.winRatioVariance,
+      missingOutcomePolicy: "tie-at-component",
+    };
+
+    const componentGroupingId = sharedComponentGrouping
+      ? IDS.hceComponent
+      : `${IDS.hceComponent}_${token}`;
+    const componentGroupPrefix = sharedComponentGrouping
+      ? "HCE"
+      : `HCE_${token}`;
+
+    if (!addedGroupingIds.has(componentGroupingId)) {
+      addedGroupingIds.add(componentGroupingId);
+      groupings.push({
+        id: componentGroupingId,
+        name: "Hierarchy component",
+        label:
+          "Component of the hierarchical composite (PARAMCD), in priority order",
+        groupingDataset: "ADHCE",
+        groupingVariable: "PARAMCD",
+        dataDriven: false,
+        groups: hierarchy.components.map((component, index) =>
+          group(
+            componentGroupPrefix,
+            component.paramcd,
+            component.paramcd,
+            `${component.label}: ${component.rule}`,
+            index + 1,
+            where("ADHCE", "PARAMCD", "EQ", component.paramcd)
+          )
+        ),
+      });
+    }
+
+    const strataList = hceStrata(hierarchy);
+    const stratumGroupingId =
+      strataList.length === 0
+        ? undefined
+        : sharedStratumGrouping
+          ? IDS.hceStratum
+          : `${IDS.hceStratum}_${token}`;
+    const stratumGroupPrefix =
+      strataList.length === 0
+        ? undefined
+        : sharedStratumGrouping
+          ? "STRATUM"
+          : `STRATUM_${token}`;
+
+    if (
+      stratumGroupingId &&
+      stratumGroupPrefix &&
+      !addedGroupingIds.has(stratumGroupingId)
+    ) {
+      addedGroupingIds.add(stratumGroupingId);
+      groupings.push({
+        id: stratumGroupingId,
+        name: "Randomisation stratum",
+        label: `Stratum at randomisation (${hierarchy.strata.map((factor) => `ADSL.${factor.adslVariable}`).join(", ")})`,
+        groupingDataset: "ADSL",
+        groupingVariable: hierarchy.strata[0].adslVariable,
+        dataDriven: false,
+        groups: strataList.map((stratum, index) =>
+          group(
+            stratumGroupPrefix,
+            String(index + 1),
+            stratum.label,
+            stratum.label,
+            index + 1,
+            stratum.clause
+          )
+        ),
+      });
+    }
+
+    const ids = winRatioIds(multi ? `${token}_${specIndex + 1}` : token);
+    subsets.push({
+      id: ids.subset,
+      name: `${treatmentArm.name} and ${controlArm.name}`,
+      label: `${grouping.variable} IN (${treatmentArm.name}, ${controlArm.name})`,
+      level: 1,
+      order: 5 + specIndex,
+      ...where(
+        "ADHCE",
+        grouping.variable,
+        "IN",
+        treatmentArm.name,
+        controlArm.name
+      ),
+    });
+
+    const versus = `${treatmentArm.name} vs ${controlArm.name}`;
+    const comparison = {
+      groupingId: grouping.id,
+      treatmentGroupId: `Grp_${grouping.variable}_${treatmentIndex + 1}`,
+      controlGroupId: `Grp_${grouping.variable}_${controlIndex + 1}`,
+    };
+    const common = {
+      version: 1,
+      reason: SPECIFIED_IN_SAP,
+      purpose: exploratory,
+      dataset: "ADHCE",
+      variable: "AVAL",
+      analysisSetId,
+      dataSubsetId: ids.subset,
+      comparison,
+      hierarchy,
+    };
+
+    analyses.push(
+      {
+        ...common,
+        id: ids.components,
+        name: `Hierarchical composite, pairs decided on each component: ${versus}`,
+        methodId: IDS.winComp,
+        orderedGroupings: [
+          { order: 1, groupingId: grouping.id, resultsByGroup: false },
+          {
+            order: 2,
+            groupingId: componentGroupingId,
+            resultsByGroup: true,
+          },
+        ],
+      },
+      {
+        ...common,
+        id: ids.overall,
+        name: `Hierarchical composite, win statistics: ${versus}`,
+        methodId: IDS.winStat,
+        orderedGroupings: [
+          { order: 1, groupingId: grouping.id, resultsByGroup: false },
+          {
+            order: 2,
+            groupingId: componentGroupingId,
+            resultsByGroup: false,
+          },
+        ],
+        referencedAnalysisOperations: [
+          {
+            referencedOperationRelationshipId: IDS.winRatioNum,
+            analysisId: ids.overall,
+          },
+          {
+            referencedOperationRelationshipId: IDS.winRatioDen,
+            analysisId: ids.overall,
+          },
+        ],
+      }
+    );
+
+    if (stratumGroupingId) {
+      analyses.push({
+        ...common,
+        id: ids.strata,
+        name: `Hierarchical composite, pairs by randomisation stratum: ${versus}`,
+        methodId: IDS.winStrata,
+        orderedGroupings: [
+          { order: 1, groupingId: grouping.id, resultsByGroup: false },
+          {
+            order: 2,
+            groupingId: stratumGroupingId,
+            resultsByGroup: true,
+          },
+        ],
+      });
+    }
+
+    entries.push({
+      specId: spec.id,
+      treatmentIndex,
+      controlIndex,
+      treatmentName: treatmentArm.name,
+      controlName: controlArm.name,
+      groupingId: grouping.id,
+      analysisSetId,
+      componentGroupingId,
+      componentGroupPrefix,
+      ...(stratumGroupingId ? { stratumGroupingId } : {}),
+      ...(stratumGroupPrefix ? { stratumGroupPrefix } : {}),
+      ids,
+      hierarchy,
+    });
+  });
+
+  return {
+    groupings,
+    subsets,
+    analyses,
+    entries,
+    methods: [...workspaceWinMethods(entries)],
+  };
+}
+
 /**
  * The reporting plan for a study: Table 14.1.1 (demographics, Safety Set),
  * Table 14.2.1 (systolic blood pressure change from baseline, Full Analysis
  * Set), Table 14.3.1 (TEAEs by system organ class and preferred term,
  * Safety Set), Figure 14.2.2 (Kaplan-Meier estimate of time to first TEAE
  * leading to discontinuation, Safety Set) and, when the study has a
- * comparator arm, Table 14.2.3 (win statistics for the hierarchical
- * composite, each other arm against the comparator, Full Analysis Set).
- * Treatment groups, visits and the days of the number-at-risk table come
- * from the study definition. A treatment a Safety Set subject received that
- * no arm plans adds a treatment-received group after the planned arms, so
- * the groups' N add up to the Safety Set.
+ * comparator arm (or explicit workspace win-ratio specifications are supplied),
+ * Table 14.2.3 (win statistics for the hierarchical composite).
  *
  * @param definition - The study the run was made from.
  * @param unplanned - Treatments received that no arm plans, from
  *   {@link unplannedTreatments}; none by default.
+ * @param options - Optional workspace win-ratio specifications.
  */
 export function buildReportingPlan(
   definition: StudyDefinition,
-  unplanned: readonly string[] = []
+  unplanned: readonly string[] = [],
+  options?: TlfOutputsOptions
 ): ReportingPlan {
   const { baseline, post } = reportedVisits(definition);
   const countPct = (
@@ -1093,156 +1753,205 @@ export function buildReportingPlan(
   const exploratory = {
     controlledTerm: "EXPLORATORY OUTCOME MEASURE",
   } as const;
-  const compared = comparisons(definition);
-  const arms = definition.design.arms;
-  const trt01pGroup = (index: number) => `Grp_TRT01P_${index + 1}`;
-  const hce = hceComparison(definition);
-  const strata = hceStrata(hce);
-  const winRatio = compared
-    ? {
-        groupings: [
-          {
-            id: IDS.hceComponent,
-            name: "Hierarchy component",
-            label:
-              "Component of the hierarchical composite (PARAMCD), in priority order",
-            groupingDataset: "ADHCE",
-            groupingVariable: "PARAMCD",
-            dataDriven: false,
-            groups: hce.components.map((component, index) =>
-              group(
-                "HCE",
-                component.paramcd,
-                component.paramcd,
-                `${component.label}: ${component.rule}`,
-                index + 1,
-                where("ADHCE", "PARAMCD", "EQ", component.paramcd)
-              )
-            ),
-          },
-          ...(strata.length === 0
-            ? []
-            : [
-                {
-                  id: IDS.hceStratum,
-                  name: "Randomisation stratum",
-                  label: `Stratum at randomisation (${hce.strata.map((factor) => `ADSL.${factor.adslVariable}`).join(", ")})`,
-                  groupingDataset: "ADSL",
-                  groupingVariable: hce.strata[0].adslVariable,
-                  dataDriven: false,
-                  groups: strata.map((stratum, index) =>
-                    group(
-                      "STRATUM",
-                      String(index + 1),
-                      stratum.label,
-                      stratum.label,
-                      index + 1,
-                      stratum.clause
-                    )
-                  ),
-                },
-              ]),
-        ] satisfies ArsGroupingFactor[],
-        subsets: compared.treatments.map((treatment, index): ArsDataSubset => ({
-          id: winRatioIds(arms[treatment].armCode).subset,
-          name: `${arms[treatment].name} and ${arms[compared.control].name}`,
-          label: `TRT01P IN (${arms[treatment].name}, ${arms[compared.control].name})`,
-          level: 1,
-          order: 5 + index,
-          ...where(
-            "ADHCE",
-            "TRT01P",
-            "IN",
-            arms[treatment].name,
-            arms[compared.control].name
+  const workspaceSpecs = options?.winRatioSpecs;
+  let winRatio: {
+    readonly groupings: ArsGroupingFactor[];
+    readonly subsets: ArsDataSubset[];
+    readonly analyses: AnalysisSpec[];
+    readonly entries: WinRatioTableEntry[];
+    readonly methods: readonly ArsAnalysisMethod[];
+  };
+  if (workspaceSpecs !== undefined) {
+    const findings = validateWorkspaceWinRatioSpecs(definition, workspaceSpecs);
+    if (findings.length > 0) {
+      throw new RangeError(
+        `Invalid workspace win-ratio specification: ${findings.map((f) => f.message).join(" ")}`
+      );
+    }
+    winRatio = adaptWorkspaceWinRatioSpecs(
+      definition,
+      workspaceSpecs,
+      exploratory
+    );
+  } else {
+    const compared = comparisons(definition);
+    const arms = definition.design.arms;
+    const trt01pGroup = (index: number) => `Grp_TRT01P_${index + 1}`;
+    const hce = hceComparison(definition);
+    const strata = hceStrata(hce);
+    winRatio = compared
+      ? {
+          groupings: [
+            {
+              id: IDS.hceComponent,
+              name: "Hierarchy component",
+              label:
+                "Component of the hierarchical composite (PARAMCD), in priority order",
+              groupingDataset: "ADHCE",
+              groupingVariable: "PARAMCD",
+              dataDriven: false,
+              groups: hce.components.map((component, index) =>
+                group(
+                  "HCE",
+                  component.paramcd,
+                  component.paramcd,
+                  `${component.label}: ${component.rule}`,
+                  index + 1,
+                  where("ADHCE", "PARAMCD", "EQ", component.paramcd)
+                )
+              ),
+            },
+            ...(strata.length === 0
+              ? []
+              : [
+                  {
+                    id: IDS.hceStratum,
+                    name: "Randomisation stratum",
+                    label: `Stratum at randomisation (${hce.strata.map((factor) => `ADSL.${factor.adslVariable}`).join(", ")})`,
+                    groupingDataset: "ADSL",
+                    groupingVariable: hce.strata[0].adslVariable,
+                    dataDriven: false,
+                    groups: strata.map((stratum, index) =>
+                      group(
+                        "STRATUM",
+                        String(index + 1),
+                        stratum.label,
+                        stratum.label,
+                        index + 1,
+                        stratum.clause
+                      )
+                    ),
+                  },
+                ]),
+          ] satisfies ArsGroupingFactor[],
+          subsets: compared.treatments.map(
+            (treatment, index): ArsDataSubset => ({
+              id: winRatioIds(arms[treatment].armCode).subset,
+              name: `${arms[treatment].name} and ${arms[compared.control].name}`,
+              label: `TRT01P IN (${arms[treatment].name}, ${arms[compared.control].name})`,
+              level: 1,
+              order: 5 + index,
+              ...where(
+                "ADHCE",
+                "TRT01P",
+                "IN",
+                arms[treatment].name,
+                arms[compared.control].name
+              ),
+            })
           ),
-        })),
-        analyses: [
-          ...compared.treatments.flatMap((treatment): AnalysisSpec[] => {
-            const ids = winRatioIds(arms[treatment].armCode);
-            const versus = `${arms[treatment].name} vs ${arms[compared.control].name}`;
-            const comparison = {
-              groupingId: IDS.trt01p,
-              treatmentGroupId: trt01pGroup(treatment),
-              controlGroupId: trt01pGroup(compared.control),
-            };
-            const common = {
-              version: 1,
-              reason: SPECIFIED_IN_SAP,
-              purpose: exploratory,
-              dataset: "ADHCE",
-              variable: "AVAL",
-              analysisSetId: IDS.fas,
-              dataSubsetId: ids.subset,
-              comparison,
-              hierarchy: hce,
-            };
-            return [
-              {
-                ...common,
-                id: ids.components,
-                name: `Hierarchical composite, pairs decided on each component: ${versus}`,
-                methodId: IDS.winComp,
-                orderedGroupings: [
-                  { order: 1, groupingId: IDS.trt01p, resultsByGroup: false },
-                  {
-                    order: 2,
-                    groupingId: IDS.hceComponent,
-                    resultsByGroup: true,
-                  },
-                ],
-              },
-              {
-                ...common,
-                id: ids.overall,
-                name: `Hierarchical composite, win statistics: ${versus}`,
-                methodId: IDS.winStat,
-                orderedGroupings: [
-                  { order: 1, groupingId: IDS.trt01p, resultsByGroup: false },
-                  {
-                    order: 2,
-                    groupingId: IDS.hceComponent,
-                    resultsByGroup: false,
-                  },
-                ],
-                referencedAnalysisOperations: [
-                  {
-                    referencedOperationRelationshipId: IDS.winRatioNum,
-                    analysisId: ids.overall,
-                  },
-                  {
-                    referencedOperationRelationshipId: IDS.winRatioDen,
-                    analysisId: ids.overall,
-                  },
-                ],
-              },
-              ...(strata.length === 0
-                ? []
-                : [
+          analyses: [
+            ...compared.treatments.flatMap((treatment): AnalysisSpec[] => {
+              const ids = winRatioIds(arms[treatment].armCode);
+              const versus = `${arms[treatment].name} vs ${arms[compared.control].name}`;
+              const comparison = {
+                groupingId: IDS.trt01p,
+                treatmentGroupId: trt01pGroup(treatment),
+                controlGroupId: trt01pGroup(compared.control),
+              };
+              const common = {
+                version: 1,
+                reason: SPECIFIED_IN_SAP,
+                purpose: exploratory,
+                dataset: "ADHCE",
+                variable: "AVAL",
+                analysisSetId: IDS.fas,
+                dataSubsetId: ids.subset,
+                comparison,
+                hierarchy: hce,
+              };
+              return [
+                {
+                  ...common,
+                  id: ids.components,
+                  name: `Hierarchical composite, pairs decided on each component: ${versus}`,
+                  methodId: IDS.winComp,
+                  orderedGroupings: [
+                    { order: 1, groupingId: IDS.trt01p, resultsByGroup: false },
                     {
-                      ...common,
-                      id: ids.strata,
-                      name: `Hierarchical composite, pairs by randomisation stratum: ${versus}`,
-                      methodId: IDS.winStrata,
-                      orderedGroupings: [
-                        {
-                          order: 1,
-                          groupingId: IDS.trt01p,
-                          resultsByGroup: false,
-                        },
-                        {
-                          order: 2,
-                          groupingId: IDS.hceStratum,
-                          resultsByGroup: true,
-                        },
-                      ],
+                      order: 2,
+                      groupingId: IDS.hceComponent,
+                      resultsByGroup: true,
                     },
-                  ]),
-            ];
-          }),
-        ],
-      }
-    : { groupings: [], subsets: [], analyses: [] };
+                  ],
+                },
+                {
+                  ...common,
+                  id: ids.overall,
+                  name: `Hierarchical composite, win statistics: ${versus}`,
+                  methodId: IDS.winStat,
+                  orderedGroupings: [
+                    { order: 1, groupingId: IDS.trt01p, resultsByGroup: false },
+                    {
+                      order: 2,
+                      groupingId: IDS.hceComponent,
+                      resultsByGroup: false,
+                    },
+                  ],
+                  referencedAnalysisOperations: [
+                    {
+                      referencedOperationRelationshipId: IDS.winRatioNum,
+                      analysisId: ids.overall,
+                    },
+                    {
+                      referencedOperationRelationshipId: IDS.winRatioDen,
+                      analysisId: ids.overall,
+                    },
+                  ],
+                },
+                ...(strata.length === 0
+                  ? []
+                  : [
+                      {
+                        ...common,
+                        id: ids.strata,
+                        name: `Hierarchical composite, pairs by randomisation stratum: ${versus}`,
+                        methodId: IDS.winStrata,
+                        orderedGroupings: [
+                          {
+                            order: 1,
+                            groupingId: IDS.trt01p,
+                            resultsByGroup: false,
+                          },
+                          {
+                            order: 2,
+                            groupingId: IDS.hceStratum,
+                            resultsByGroup: true,
+                          },
+                        ],
+                      },
+                    ]),
+              ];
+            }),
+          ],
+          entries: compared.treatments.map((treatment) => ({
+            treatmentIndex: treatment,
+            controlIndex: compared.control,
+            treatmentName: arms[treatment].name,
+            controlName: arms[compared.control].name,
+            groupingId: IDS.trt01p,
+            analysisSetId: IDS.fas,
+            componentGroupingId: IDS.hceComponent,
+            componentGroupPrefix: "HCE",
+            ...(strata.length > 0
+              ? {
+                  stratumGroupingId: IDS.hceStratum,
+                  stratumGroupPrefix: "STRATUM",
+                }
+              : {}),
+            ids: winRatioIds(arms[treatment].armCode),
+            hierarchy: hce,
+          })),
+          methods: strata.length === 0 ? METHODS : stratifiedMethods(hce),
+        }
+      : {
+          groupings: [],
+          subsets: [],
+          analyses: [],
+          entries: [],
+          methods: METHODS,
+        };
+  }
 
   return {
     analysisSets: [
@@ -1391,7 +2100,8 @@ export function buildReportingPlan(
       },
       ...winRatio.subsets,
     ],
-    methods: strata.length === 0 ? METHODS : stratifiedMethods(hce),
+    methods: winRatio.methods,
+    winRatioEntries: winRatio.entries,
     analyses: [
       bigN(
         IDS.demogN,

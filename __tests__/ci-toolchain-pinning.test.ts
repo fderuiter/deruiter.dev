@@ -361,6 +361,14 @@ describe("CI Workflow Toolchain Pinning", () => {
         expect(pin).toBe(canonicalPin);
       }
       expect(content).not.toMatch(/postgres:17(?!@sha256:[0-9a-f]{64})/);
+      // Guard against unauthenticated Docker Hub 429 pull rate limits on shared
+      // GitHub Actions runners by requiring the mirror.gcr.io/library prefix.
+      const mirroredPins = [
+        ...content.matchAll(
+          /mirror\.gcr\.io\/library\/postgres:17@sha256:[0-9a-f]{64}/g
+        ),
+      ];
+      expect(mirroredPins.length).toBe(pins.length);
     });
 
     it("tracks github-actions, docker, pip, nextjs (@next/env), and duckdb-wasm in .github/dependabot.yml", () => {

@@ -2,7 +2,10 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { DynamicTabletOrientationHint as TabletOrientationHint } from "@/components/arcade/DynamicTabletOrientationHint";
+import { useArcadeFx } from "@/hooks/useArcadeFx";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
+import { usePrefersReducedMotion } from "@/hooks/useMediaQuery";
+import { clamp } from "@/lib/game-utils";
 import { IconDeviceTv } from "@tabler/icons-react";
 import { DpadActionDock } from "@/components/arcade/ControlDocks";
 import { FieldManualButton } from "@/components/FieldManualButton";
@@ -344,16 +347,26 @@ export function LabyrinthLayout({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const { isFullscreen, toggleFullscreen } = useFullscreen(containerRef);
+  const reducedMotion = usePrefersReducedMotion();
+  const fx = useArcadeFx();
   // Focus the board so its keys work at once. Focus no longer changes the
   // board's size (#1693).
   const refocus = useCallback(() => {
     containerRef.current?.focus({ preventScroll: true });
   }, []);
 
-  // The phone answers each tool press, and the opening exit, with a toast.
+  // Damage bumps trigger shared tactile FX on all views; phone toasts stay
+  // scoped to the touch cabinet.
   useEffect(
     () =>
       session.subscribe((event) => {
+        if (event.type === "bump") {
+          const intensity = clamp(Math.round(event.damage / 5), 3, 6);
+          fx.shake(intensity);
+          fx.flash("#ef4444");
+          if (!reducedMotion) fx.hitStop(60);
+          return;
+        }
         if (!touchCabinet) return;
         if (event.type === "toolResult") {
           showPhoneToast(
@@ -365,7 +378,7 @@ export function LabyrinthLayout({
           showPhoneToast("Exit open: reach the EXIT");
         }
       }),
-    [session, touchCabinet, showPhoneToast]
+    [session, touchCabinet, showPhoneToast, fx, reducedMotion]
   );
 
   const openOverlay = useCallback(
@@ -865,6 +878,8 @@ export function LabyrinthLayout({
             stage fits a launched 1280x800 viewport (#1552). */}
       <MazeCanvas
         onFrame={session.onFrame}
+        stageRef={fx.stageRef}
+        isHitStopped={fx.isHitStopped}
         scale={touchCabinet ? "fractional" : "integer"}
         maxDpr={touchStage?.maxDpr}
         grid={{
@@ -904,6 +919,12 @@ export function LabyrinthLayout({
       >
         {(canvasSize) => (
           <>
+            <div
+              ref={fx.flashRef}
+              aria-hidden="true"
+              data-testid="labyrinth-fx-flash"
+              className="pointer-events-none absolute inset-0 z-30 rounded-[inherit] opacity-0"
+            />
             {/* Active side-effect strip: it overlays the top of the board, so
             the maze does not move while it shows (#2291). It clears with
             the run, so nothing sits behind the run-complete card (#2841). */}

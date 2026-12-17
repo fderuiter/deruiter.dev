@@ -4,6 +4,7 @@ import {
   formatCampaignRoomBadge,
   getExitLockState,
   renderWireframeMesh,
+  type CRTThemeConfig,
 } from "@/lib/dungeon";
 import {
   GRID_COLS,
@@ -42,19 +43,74 @@ import {
 } from "@/components/retro-labyrinth/useRetroLabyrinthSession";
 
 /**
- * The fog texture and the maps it was painted from, rebuilt only when the
- * field of view changes. Each canvas keeps its own.
+ * Per-canvas paint caches: the fog texture, the static tile-layer offscreen
+ * canvas, and memoized TSP route dots. Rebuilt only when their inputs change.
  */
 interface FogCache {
   canvas: HTMLCanvasElement | null;
   visible: boolean[][] | null;
   explored: boolean[][] | null;
   hasFog: boolean;
+  tileCanvas: HTMLCanvasElement | null;
+  tileMaze: string[][] | null;
+  tileTheme: CRTThemeConfig | null;
+  tileExitLocked: boolean;
+  tileCols: number;
+  tileRows: number;
+  tileWidth: number;
+  tileHeight: number;
+  dotsMaze: string[][] | null;
+  dotsTour: LabyrinthFrame["state"]["tspTour"] | null;
+  dots: ReturnType<typeof routeDots>;
 }
 
-/** A fog cache with nothing painted yet. */
+/** A paint cache with nothing rendered yet. */
 export function createFogCache(): FogCache {
-  return { canvas: null, visible: null, explored: null, hasFog: false };
+  return {
+    canvas: null,
+    visible: null,
+    explored: null,
+    hasFog: false,
+    tileCanvas: null,
+    tileMaze: null,
+    tileTheme: null,
+    tileExitLocked: false,
+    tileCols: 0,
+    tileRows: 0,
+    tileWidth: 0,
+    tileHeight: 0,
+    dotsMaze: null,
+    dotsTour: null,
+    dots: [],
+  };
+}
+
+function paintStaticTiles(
+  ctx: CanvasRenderingContext2D,
+  atlas: HTMLCanvasElement,
+  currentMaze: string[][],
+  cols: number,
+  rows: number,
+  exitLocked: boolean
+): void {
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const cell = currentMaze[y][x];
+      let slot: number = ATLAS.FLOOR + floorVariant(x, y);
+      if (cell === "#") {
+        slot = ATLAS.WALL + wallEdgeMask(currentMaze, x, y);
+      } else if (cell === "W") {
+        slot = ATLAS.AIRGAP;
+      } else if (cell === "H") {
+        slot = ATLAS.TERMINAL;
+      } else if (cell === "T") {
+        slot = ATLAS.CHEST;
+      } else if (x === EXIT_X && y === EXIT_Y) {
+        slot = exitLocked ? ATLAS.EXIT_LOCKED : ATLAS.EXIT_OPEN;
+      }
+      drawTile(ctx, atlas, slot, x, y);
+    }
+  }
 }
 
 /**
@@ -115,23 +171,46 @@ export function paintMaze(
   ctx.fillRect(0, 0, width, height);
   ctx.scale(scale, scale);
 
-  // Tiles from the atlas
-  for (let y = 0; y < rows; y++) {
-    for (let x = 0; x < cols; x++) {
-      const cell = currentMaze[y][x];
-      let slot: number = ATLAS.FLOOR + floorVariant(x, y);
-      if (cell === "#") {
-        slot = ATLAS.WALL + wallEdgeMask(currentMaze, x, y);
-      } else if (cell === "W") {
-        slot = ATLAS.AIRGAP;
-      } else if (cell === "H") {
-        slot = ATLAS.TERMINAL;
-      } else if (cell === "T") {
-        slot = ATLAS.CHEST;
-      } else if (x === EXIT_X && y === EXIT_Y) {
-        slot = exitLocked ? ATLAS.EXIT_LOCKED : ATLAS.EXIT_OPEN;
+  // Static tile layer: cached on an offscreen canvas at art-pixel size and
+  // rebuilt only when the maze, theme, exit lock, or dimensions change.
+  if (atlas) {
+    const tilesDirty =
+      fog.tileMaze !== currentMaze ||
+      fog.tileTheme !== currentTheme ||
+      fog.tileExitLocked !== exitLocked ||
+      fog.tileCols !== cols ||
+      fog.tileRows !== rows ||
+      fog.tileWidth !== width ||
+      fog.tileHeight !== height ||
+      !fog.tileCanvas;
+
+    if (tilesDirty && typeof document !== "undefined") {
+      const tileCanvas = fog.tileCanvas ?? document.createElement("canvas");
+      tileCanvas.width = cols * TILE;
+      tileCanvas.height = rows * TILE;
+      const tileCtx = tileCanvas.getContext("2d");
+      if (tileCtx) {
+        tileCtx.imageSmoothingEnabled = false;
+        tileCtx.fillStyle = LABYRINTH_INK.stage;
+        tileCtx.fillRect(0, 0, tileCanvas.width, tileCanvas.height);
+        paintStaticTiles(tileCtx, atlas, currentMaze, cols, rows, exitLocked);
+        fog.tileCanvas = tileCanvas;
+        fog.tileMaze = currentMaze;
+        fog.tileTheme = currentTheme;
+        fog.tileExitLocked = exitLocked;
+        fog.tileCols = cols;
+        fog.tileRows = rows;
+        fog.tileWidth = width;
+        fog.tileHeight = height;
+      } else {
+        fog.tileCanvas = null;
       }
-      if (atlas) drawTile(ctx, atlas, slot, x, y);
+    }
+
+    if (fog.tileCanvas) {
+      ctx.drawImage(fog.tileCanvas, 0, 0);
+    } else {
+      paintStaticTiles(ctx, atlas, currentMaze, cols, rows, exitLocked);
     }
   }
 
@@ -191,7 +270,12 @@ export function paintMaze(
     ctx.save();
     ctx.globalAlpha = 0.55;
     const tour = tspTour;
-    routeDots(routeTiles(currentMaze, tour)).forEach((dot) => {
+    if (fog.dotsMaze !== currentMaze || fog.dotsTour !== tour) {
+      fog.dots = routeDots(routeTiles(currentMaze, tour));
+      fog.dotsMaze = currentMaze;
+      fog.dotsTour = tour;
+    }
+    fog.dots.forEach((dot) => {
       ctx.fillRect(dot.x - 1, dot.y - 1, 2, 2);
     });
     ctx.restore();

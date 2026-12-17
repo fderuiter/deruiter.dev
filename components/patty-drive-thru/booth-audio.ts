@@ -123,15 +123,14 @@ export function cueFor(event: ShiftEvent): SequenceNote[] | null {
 
 /**
  * Plays the cues for a batch of shift events through the site's sound
- * engine, which owns muting, volume and the accessibility bypass. Touch
- * devices without hover get no booth audio (AGENTS.md section 16).
+ * engine, which owns muting, volume and the accessibility bypass.
+ * Intentional shift cues play on both desktop and touch devices.
  */
 export function playShiftEvents(
   events: readonly ShiftEvent[],
   engine: Pick<SoundEngine, "playSequence" | "playNoise">,
-  hoverNone: boolean
+  _hoverNone?: boolean
 ): void {
-  if (hoverNone) return;
   for (const event of events) {
     if (event.type === "wiped") {
       engine.playNoise({

@@ -12,12 +12,19 @@ import {
   safeRawStorage,
   type RawStorage,
 } from "@/lib/safe-storage";
+import { mulberry32Stream } from "@/lib/utils/prng";
 import {
   closeSharedAudioContext,
   getAudioGainNode,
   getSharedAudioContext,
   notifyAudioPlaybackStarted,
 } from "./unlock";
+
+/** Fixed seed for deterministic procedural white-noise AudioBuffer generation. */
+const NOISE_BUFFER_SEED = 0x534f554e;
+
+/** Duration in seconds of each cached mono white-noise AudioBuffer. */
+const NOISE_BUFFER_DURATION_SEC = 2;
 
 export type WaveformType = OscillatorType;
 
@@ -60,6 +67,14 @@ export interface ToneOptions {
   sustain?: number;
   /** Release time in seconds (linear ramp to 0) */
   release?: number;
+  /** Optional biquad filter type for shaping oscillator harmonics and formants */
+  filterType?: BiquadFilterType;
+  /** Initial biquad filter cutoff or center frequency in Hz */
+  filterFrequency?: number;
+  /** Target biquad filter frequency in Hz at note end for filter sweeps */
+  filterEndFrequency?: number;
+  /** Biquad filter resonance / quality factor Q */
+  filterQ?: number;
   /** Audio channel multiplier to apply (default: "sfx") */
   channel?: SoundChannel;
 }
@@ -69,7 +84,7 @@ export interface SequenceNote {
   frequency: number;
   /** Target frequency in Hz at note end for pitch sweeps */
   endFrequency?: number;
-  /** Ramp curve type for endFrequency */
+  /** Ramp curve type for endFrequency and filterEndFrequency */
   rampType?: "exponential" | "linear";
   /** Note duration in seconds */
   duration: number;
@@ -81,6 +96,22 @@ export interface SequenceNote {
   volume?: number;
   /** Stereo pan position (-1.0 to 1.0) */
   pan?: number;
+  /** Attack time in seconds (linear ramp up) */
+  attack?: number;
+  /** Decay time in seconds (linear ramp down to sustain level) */
+  decay?: number;
+  /** Sustain volume level multiplier (0.0 to 1.0) */
+  sustain?: number;
+  /** Release time in seconds (linear ramp to 0) */
+  release?: number;
+  /** Optional biquad filter type for this note */
+  filterType?: BiquadFilterType;
+  /** Initial biquad filter cutoff or center frequency in Hz */
+  filterFrequency?: number;
+  /** Target biquad filter frequency in Hz at note end for filter sweeps */
+  filterEndFrequency?: number;
+  /** Biquad filter resonance / quality factor Q */
+  filterQ?: number;
   /** Audio channel multiplier to apply (default: "sfx") */
   channel?: SoundChannel;
 }
@@ -95,7 +126,7 @@ export interface SequenceOptions {
 }
 
 export interface SequenceHandle {
-  /** Cancel any pending unplayed notes in this sequence */
+  /** Cancel any pending or active scheduled notes in this sequence immediately */
   cancel: () => void;
 }
 
@@ -108,10 +139,22 @@ export interface NoiseOptions {
   volume?: number;
   /** Optional filter type */
   filterType?: BiquadFilterType;
-  /** Filter cutoff / center frequency in Hz */
+  /** Initial filter cutoff / center frequency in Hz */
   filterFrequency?: number;
+  /** Target filter frequency in Hz at noise end for filter sweeps */
+  filterEndFrequency?: number;
+  /** Ramp curve type for filterEndFrequency (default: 'exponential') */
+  rampType?: "exponential" | "linear";
   /** Filter resonance / quality factor Q */
   filterQ?: number;
+  /** Attack time in seconds (linear ramp up) */
+  attack?: number;
+  /** Decay time in seconds (linear ramp down to sustain level) */
+  decay?: number;
+  /** Sustain volume level multiplier (0.0 to 1.0) */
+  sustain?: number;
+  /** Release time in seconds (linear ramp to 0) */
+  release?: number;
   /** Stereo pan position (-1.0 to 1.0) */
   pan?: number;
   /** Audio channel multiplier to apply (default: "sfx") */
@@ -130,7 +173,10 @@ export class SoundEngine {
   private audioCtx: AudioContext | null = null;
   private usesSharedContext = false;
   private activeSources = new Set<AudioScheduledSourceNode>();
-  private activeSequenceTimeouts = new Set<NodeJS.Timeout | number>();
+  private noiseBufferCache = new WeakMap<
+    AudioContext,
+    Map<number, AudioBuffer>
+  >();
   private outputTap: AudioNode | null = null;
 
   constructor(options: SoundEngineOptions = {}) {
@@ -399,67 +445,117 @@ export class SoundEngine {
     return source;
   }
 
-  /**
-   * Synthesizes and plays a customizable frequency pulse.
-   */
-  public playTone(options: ToneOptions): void;
-  public playTone(
-    frequency: number,
-    duration?: number,
-    type?: OscillatorType,
-    volume?: number,
-    pan?: number
-  ): void;
-  public playTone(
-    firstArg: ToneOptions | number,
-    durationArg?: number,
-    typeArg?: OscillatorType,
-    volumeArg?: number,
-    panArg?: number
-  ): void {
-    if (!this.isSoundAllowed()) return;
-
-    let frequency: number;
-    let endFrequency: number | undefined;
-    let rampType: "exponential" | "linear" = "exponential";
-    let duration = 0.08;
-    let delay = 0;
-    let type: OscillatorType = "sine";
-    let volume = 0.5;
-    let pan: number | undefined;
-    let attack: number | undefined;
-    let decay: number | undefined;
-    let sustain: number | undefined;
-    let release: number | undefined;
-    let channel: SoundChannel = "sfx";
-
-    if (typeof firstArg === "object" && firstArg !== null) {
-      frequency = firstArg.frequency;
-      endFrequency = firstArg.endFrequency;
-      rampType = firstArg.rampType ?? rampType;
-      duration = firstArg.duration ?? duration;
-      delay = firstArg.delay ?? delay;
-      type = firstArg.type ?? type;
-      volume = firstArg.volume ?? volume;
-      pan = firstArg.pan;
-      attack = firstArg.attack;
-      decay = firstArg.decay;
-      sustain = firstArg.sustain;
-      release = firstArg.release;
-      channel = firstArg.channel ?? channel;
-    } else {
-      frequency = firstArg;
-      duration = durationArg ?? duration;
-      type = typeArg ?? type;
-      volume = volumeArg ?? volume;
-      pan = panArg;
+  private applyBiquadFilter(
+    ctx: AudioContext,
+    source: AudioNode,
+    destination: AudioNode,
+    startTime: number,
+    duration: number,
+    filterType: BiquadFilterType | undefined,
+    filterFrequency: number | undefined,
+    filterEndFrequency: number | undefined,
+    filterQ: number | undefined,
+    rampType: "exponential" | "linear"
+  ): BiquadFilterNode | null {
+    if (!filterType || typeof ctx.createBiquadFilter !== "function") {
+      source.connect(destination);
+      return null;
     }
 
+    const filter = ctx.createBiquadFilter();
+    filter.type = filterType;
+    if (filterFrequency !== undefined) {
+      filter.frequency.setValueAtTime(filterFrequency, startTime);
+    } else if (
+      typeof filterEndFrequency === "number" &&
+      filterEndFrequency > 0
+    ) {
+      filter.frequency.setValueAtTime(filter.frequency.value, startTime);
+    }
+
+    if (typeof filterEndFrequency === "number" && filterEndFrequency > 0) {
+      if (
+        rampType === "linear" &&
+        typeof filter.frequency.linearRampToValueAtTime === "function"
+      ) {
+        filter.frequency.linearRampToValueAtTime(
+          filterEndFrequency,
+          startTime + duration
+        );
+      } else if (
+        typeof filter.frequency.exponentialRampToValueAtTime === "function"
+      ) {
+        filter.frequency.exponentialRampToValueAtTime(
+          Math.max(1, filterEndFrequency),
+          startTime + duration
+        );
+      }
+    }
+
+    if (filterQ !== undefined) {
+      filter.Q.setValueAtTime(filterQ, startTime);
+    }
+
+    source.connect(filter);
+    filter.connect(destination);
+    return filter;
+  }
+
+  private getOrCreateNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    const sampleRate = ctx.sampleRate || 44100;
+    let byRate = this.noiseBufferCache.get(ctx);
+    if (!byRate) {
+      byRate = new Map<number, AudioBuffer>();
+      this.noiseBufferCache.set(ctx, byRate);
+    }
+
+    const cached = byRate.get(sampleRate);
+    if (cached) {
+      return cached;
+    }
+
+    const bufferSize = Math.max(
+      1,
+      Math.floor(sampleRate * NOISE_BUFFER_DURATION_SEC)
+    );
+    const buffer = ctx.createBuffer(1, bufferSize, sampleRate);
+
+    if (typeof buffer.getChannelData === "function") {
+      const channelData = buffer.getChannelData(0);
+      if (channelData) {
+        const nextRandom = mulberry32Stream(NOISE_BUFFER_SEED);
+        for (let i = 0; i < bufferSize; i++) {
+          channelData[i] = nextRandom() * 2 - 1;
+        }
+      }
+    }
+
+    byRate.set(sampleRate, buffer);
+    return buffer;
+  }
+
+  private scheduleTone(options: ToneOptions): AudioScheduledSourceNode | null {
+    if (!this.isSoundAllowed()) return null;
+
+    const frequency = options.frequency;
+    const endFrequency = options.endFrequency;
+    const rampType = options.rampType ?? "exponential";
+    const duration = options.duration ?? 0.08;
+    const delay = Math.max(0, options.delay ?? 0);
+    const type = options.type ?? "sine";
+    const volume = options.volume ?? 0.5;
+    const pan = options.pan;
+    const attack = options.attack;
+    const decay = options.decay;
+    const sustain = options.sustain;
+    const release = options.release;
+    const channel = options.channel ?? "sfx";
+
     const channelVolume = this.getChannelVolume(channel);
-    if (channelVolume <= 0) return;
+    if (channelVolume <= 0) return null;
 
     const ctx = this.getAudioContext();
-    if (!ctx) return;
+    if (!ctx) return null;
 
     try {
       const masterVolume = this.getVolume();
@@ -530,7 +626,19 @@ export class SoundEngine {
       }
 
       lastNode.connect(this.outputFor(ctx, channel));
-      osc.connect(gainNode);
+
+      const filterNode = this.applyBiquadFilter(
+        ctx,
+        osc,
+        gainNode,
+        startTime,
+        duration,
+        options.filterType,
+        options.filterFrequency,
+        options.filterEndFrequency,
+        options.filterQ,
+        rampType
+      );
 
       osc.start(startTime);
       osc.stop(startTime + totalDuration);
@@ -540,6 +648,9 @@ export class SoundEngine {
         () => {
           try {
             osc.disconnect();
+            if (filterNode) {
+              filterNode.disconnect();
+            }
             gainNode.disconnect();
             if (lastNode !== gainNode) {
               lastNode.disconnect();
@@ -548,13 +659,48 @@ export class SoundEngine {
         },
         (delay + totalDuration + 0.1) * 1000
       );
+
+      return osc;
     } catch {
       // Ignore audio synthesis exceptions
+      return null;
     }
   }
 
   /**
-   * Plays an ordered sequence or arpeggio of notes.
+   * Synthesizes and plays a customizable frequency pulse.
+   */
+  public playTone(options: ToneOptions): void;
+  public playTone(
+    frequency: number,
+    duration?: number,
+    type?: OscillatorType,
+    volume?: number,
+    pan?: number
+  ): void;
+  public playTone(
+    firstArg: ToneOptions | number,
+    durationArg?: number,
+    typeArg?: OscillatorType,
+    volumeArg?: number,
+    panArg?: number
+  ): void {
+    const options: ToneOptions =
+      typeof firstArg === "object" && firstArg !== null
+        ? firstArg
+        : {
+            frequency: firstArg,
+            duration: durationArg,
+            type: typeArg,
+            volume: volumeArg,
+            pan: panArg,
+          };
+
+    this.scheduleTone(options);
+  }
+
+  /**
+   * Plays an ordered sequence or arpeggio of notes scheduled on the Web Audio clock.
    */
   public playSequence(
     notes: SequenceNote[],
@@ -564,21 +710,12 @@ export class SoundEngine {
       return { cancel: () => {} };
     }
 
-    const timeouts = new Set<NodeJS.Timeout | number>();
-
-    const cancel = () => {
-      timeouts.forEach((t) => {
-        clearTimeout(t as NodeJS.Timeout);
-        this.activeSequenceTimeouts.delete(t);
-      });
-      timeouts.clear();
-    };
+    const scheduledSources = new Set<AudioScheduledSourceNode>();
+    const defaultType = options.defaultType ?? "sine";
+    const seqVolMultiplier = options.volume !== undefined ? options.volume : 1;
 
     notes.forEach((note) => {
-      const delay = note.delay ?? 0;
-      const defaultType = options.defaultType ?? "sine";
-      const seqVolMultiplier =
-        options.volume !== undefined ? options.volume : 1;
+      const delay = Math.max(0, note.delay ?? 0);
       const noteBaseVol =
         note.volume !== undefined
           ? note.volume
@@ -586,38 +723,59 @@ export class SoundEngine {
             ? 1
             : 0.5;
 
-      const playNoteAction = () => {
-        this.playTone({
-          frequency: note.frequency,
-          endFrequency: note.endFrequency,
-          rampType: note.rampType,
-          duration: note.duration,
-          type: note.type ?? defaultType,
-          volume: noteBaseVol * seqVolMultiplier,
-          pan: note.pan,
-          channel: note.channel ?? options.channel,
-        });
-      };
+      const source = this.scheduleTone({
+        frequency: note.frequency,
+        endFrequency: note.endFrequency,
+        rampType: note.rampType,
+        duration: note.duration,
+        delay,
+        type: note.type ?? defaultType,
+        volume: noteBaseVol * seqVolMultiplier,
+        pan: note.pan,
+        attack: note.attack,
+        decay: note.decay,
+        sustain: note.sustain,
+        release: note.release,
+        filterType: note.filterType,
+        filterFrequency: note.filterFrequency,
+        filterEndFrequency: note.filterEndFrequency,
+        filterQ: note.filterQ,
+        channel: note.channel ?? options.channel,
+      });
 
-      if (delay <= 0) {
-        playNoteAction();
-      } else {
-        const timeoutId = setTimeout(() => {
-          timeouts.delete(timeoutId);
-          this.activeSequenceTimeouts.delete(timeoutId);
-          playNoteAction();
-        }, delay * 1000);
-
-        timeouts.add(timeoutId);
-        this.activeSequenceTimeouts.add(timeoutId);
+      if (source) {
+        scheduledSources.add(source);
+        try {
+          if (typeof source.addEventListener === "function") {
+            source.addEventListener("ended", () => {
+              scheduledSources.delete(source);
+            });
+          }
+        } catch {}
       }
     });
+
+    const cancel = () => {
+      const ctx = this.audioCtx;
+      const now = ctx ? ctx.currentTime : 0;
+      scheduledSources.forEach((src) => {
+        try {
+          src.stop(now);
+        } catch {}
+        try {
+          src.disconnect();
+        } catch {}
+        this.activeSources.delete(src);
+      });
+      scheduledSources.clear();
+    };
 
     return { cancel };
   }
 
   /**
-   * Synthesizes and plays procedural white noise with optional filter resonance.
+   * Synthesizes and plays deterministic cached procedural white noise with optional
+   * biquad filter sweep and ADSR gain envelope.
    */
   public playNoise(options: NoiseOptions): void {
     if (!this.isSoundAllowed()) return;
@@ -634,47 +792,64 @@ export class SoundEngine {
     }
 
     try {
-      const sampleRate = ctx.sampleRate || 44100;
-      const bufferSize = Math.max(1, Math.floor(sampleRate * options.duration));
-      const buffer = ctx.createBuffer(1, bufferSize, sampleRate);
-
-      if (typeof buffer.getChannelData === "function") {
-        const channelData = buffer.getChannelData(0);
-        if (channelData) {
-          for (let i = 0; i < bufferSize; i++) {
-            channelData[i] = Math.random() * 2 - 1;
-          }
-        }
-      }
-
+      const buffer = this.getOrCreateNoiseBuffer(ctx);
       const source = this.trackSource(ctx.createBufferSource());
       source.buffer = buffer;
+      source.loop = true;
 
       const masterVolume = this.getVolume();
       const gainNode = ctx.createGain();
       const effectiveGain =
         (options.volume ?? 0.3) * masterVolume * channelVolume;
       const now = ctx.currentTime;
-      const startTime = now + (options.delay ?? 0);
+      const delay = Math.max(0, options.delay ?? 0);
+      const startTime = now + delay;
+      const duration = options.duration;
+      const rampType = options.rampType ?? "exponential";
 
-      gainNode.gain.setValueAtTime(effectiveGain, startTime);
+      let totalDuration = duration;
+
+      if (
+        typeof options.attack === "number" ||
+        typeof options.decay === "number" ||
+        typeof options.sustain === "number" ||
+        typeof options.release === "number"
+      ) {
+        const att = options.attack ?? 0.005;
+        const dec = options.decay ?? 0.05;
+        const sus = options.sustain ?? 0.5;
+        const rel = options.release ?? 0.05;
+
+        gainNode.gain.setValueAtTime(0, startTime);
+        gainNode.gain.linearRampToValueAtTime(effectiveGain, startTime + att);
+        gainNode.gain.linearRampToValueAtTime(
+          effectiveGain * sus,
+          startTime + att + dec
+        );
+
+        const sustainEndTime = startTime + att + dec + duration;
+        gainNode.gain.setValueAtTime(effectiveGain * sus, sustainEndTime);
+        gainNode.gain.linearRampToValueAtTime(0, sustainEndTime + rel);
+
+        totalDuration = att + dec + duration + rel;
+      } else {
+        gainNode.gain.setValueAtTime(effectiveGain, startTime);
+      }
 
       let lastNode: AudioNode = gainNode;
 
-      if (options.filterType && typeof ctx.createBiquadFilter === "function") {
-        const filter = ctx.createBiquadFilter();
-        filter.type = options.filterType;
-        if (options.filterFrequency !== undefined) {
-          filter.frequency.setValueAtTime(options.filterFrequency, startTime);
-        }
-        if (options.filterQ !== undefined) {
-          filter.Q.setValueAtTime(options.filterQ, startTime);
-        }
-        source.connect(filter);
-        filter.connect(gainNode);
-      } else {
-        source.connect(gainNode);
-      }
+      const filterNode = this.applyBiquadFilter(
+        ctx,
+        source,
+        gainNode,
+        startTime,
+        duration,
+        options.filterType,
+        options.filterFrequency,
+        options.filterEndFrequency,
+        options.filterQ,
+        rampType
+      );
 
       if (
         typeof options.pan === "number" &&
@@ -691,20 +866,23 @@ export class SoundEngine {
       lastNode.connect(this.outputFor(ctx, options.channel ?? "sfx"));
 
       source.start(startTime);
-      source.stop(startTime + options.duration);
+      source.stop(startTime + totalDuration);
       notifyAudioPlaybackStarted();
 
       setTimeout(
         () => {
           try {
             source.disconnect();
+            if (filterNode) {
+              filterNode.disconnect();
+            }
             gainNode.disconnect();
             if (lastNode !== gainNode) {
               lastNode.disconnect();
             }
           } catch {}
         },
-        ((options.delay ?? 0) + options.duration + 0.1) * 1000
+        (delay + totalDuration + 0.1) * 1000
       );
     } catch {
       // Ignore audio synthesis exceptions
@@ -712,16 +890,9 @@ export class SoundEngine {
   }
 
   /**
-   * Immediately halts all active playing oscillators, noise sources, and sequence timers.
+   * Immediately halts all active playing oscillators and noise sources.
    */
   public stopAll(): void {
-    this.activeSequenceTimeouts.forEach((t) => {
-      try {
-        clearTimeout(t as NodeJS.Timeout);
-      } catch {}
-    });
-    this.activeSequenceTimeouts.clear();
-
     const ctx = this.audioCtx;
     const now = ctx ? ctx.currentTime : 0;
 

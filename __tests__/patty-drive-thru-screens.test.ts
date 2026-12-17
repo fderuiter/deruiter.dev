@@ -223,15 +223,16 @@ describe("Patty's Drive-Thru booth audio", () => {
     expect(late).toBeLessThan(onTime);
   });
 
-  it("gives every event a cue, a wipe a burst of noise, and touch devices silence", () => {
+  it("gives every event a cue, a wipe a burst of noise, and plays cues on touch devices too", () => {
     const engine = { playSequence: vi.fn(), playNoise: vi.fn() };
     playShiftEvents([...EVENTS, { type: "wiped" }], engine, false);
     expect(engine.playSequence).toHaveBeenCalledTimes(EVENTS.length);
     expect(engine.playNoise).toHaveBeenCalledTimes(1);
 
-    const silent = { playSequence: vi.fn(), playNoise: vi.fn() };
-    playShiftEvents(EVENTS, silent, true);
-    expect(silent.playSequence).not.toHaveBeenCalled();
+    const touchEngine = { playSequence: vi.fn(), playNoise: vi.fn() };
+    playShiftEvents([...EVENTS, { type: "wiped" }], touchEngine, true);
+    expect(touchEngine.playSequence).toHaveBeenCalledTimes(EVENTS.length);
+    expect(touchEngine.playNoise).toHaveBeenCalledTimes(1);
   });
 
   it("leaves the wipe to the noise burst rather than a tone", () => {

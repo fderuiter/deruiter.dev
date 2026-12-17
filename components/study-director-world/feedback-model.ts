@@ -1,3 +1,4 @@
+import { inbox, type StudyState } from "@/lib/study-director";
 import {
   deskView,
   guestScene,
@@ -169,18 +170,54 @@ export function feedbackBetween(
   return out;
 }
 
+function totalDeviations(study: StudyState): number {
+  let sum = 0;
+  for (const site of study.sites) sum += site.deviations;
+  return sum;
+}
+
+function hasNewCriticalEvent(prev: StudyState, next: StudyState): boolean {
+  const prevCritical = new Set(
+    inbox(prev)
+      .filter((e) => e.urgency === "critical")
+      .map((e) => e.id)
+  );
+  return inbox(next).some(
+    (e) => e.urgency === "critical" && !prevCritical.has(e.id)
+  );
+}
+
 /**
- * The sounds a change makes, in order: a footstep every second tile, a door
- * when the player enters a new room, the phone starting to ring, a new email
- * on the desk, a coffee and a stamp when something is dealt with. Pure, so
- * the mapping is testable without any audio.
+ * The sounds a change makes, in order: across day boundaries, closeout,
+ * day-rollover, crisis, and deviation cues; within a day, a footstep every
+ * second tile, a door when the player enters a new room, the phone starting
+ * to ring, a new email on the desk, a coffee, a stamp when something is dealt
+ * with, and crisis/deviation/closeout escalations. Pure, so the mapping is
+ * testable without any audio.
  */
 export function cuesBetween(
   prev: WorldState,
   next: WorldState
 ): WorldSoundCue[] {
-  if (prev.study.day !== next.study.day) return [];
   const cues: WorldSoundCue[] = [];
+  const justCompleted =
+    prev.study.status !== "complete" && next.study.status === "complete";
+  const newCritical = hasNewCriticalEvent(prev.study, next.study);
+  const newDeviation =
+    totalDeviations(next.study) > totalDeviations(prev.study);
+
+  if (prev.study.day !== next.study.day) {
+    if (justCompleted) {
+      cues.push("closeout");
+      return cues;
+    }
+    cues.push("dayRollover");
+    if (newCritical) cues.push("crisis");
+    if (newDeviation) cues.push("deviation");
+    return cues;
+  }
+
+  if (justCompleted) cues.push("closeout");
   if (next.walked > prev.walked && next.walked % 2 === 0) cues.push("footstep");
   if (next.location !== prev.location && next.location !== "home")
     cues.push("door");
@@ -190,5 +227,7 @@ export function cuesBetween(
   if (next.coffees > prev.coffees) cues.push("coffee");
   const open = todaysTasks(next).length;
   if (open < todaysTasks(prev).length) cues.push("stamp");
+  if (newCritical) cues.push("crisis");
+  if (newDeviation) cues.push("deviation");
   return cues;
 }

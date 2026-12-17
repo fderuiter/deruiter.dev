@@ -59,6 +59,7 @@ import {
 } from "@/lib/arcade/daily";
 import { recordArcadeDailyResult } from "@/lib/arcade/daily-store";
 import { useCabinetSetup } from "@/components/arcade/CabinetSetupContext";
+import type { ArcadeFx } from "@/hooks/useArcadeFx";
 import { FBB_AUTO_PAUSE_EVENT } from "./auto-pause";
 import { readBestTimes, saveBestTime } from "./best-time-storage";
 import type { TimeChallenge } from "./ChallengeStrip";
@@ -240,6 +241,8 @@ interface ForBetterOrBulkSessionOptions {
    * actions.
    */
   readonly tutorial?: CabinetTutorialValue;
+  /** Shared tactile arcade effects (shake, flash, hitStop) from useArcadeFx. */
+  readonly fx?: Pick<ArcadeFx, "shake" | "flash" | "hitStop">;
 }
 
 /**
@@ -252,7 +255,7 @@ interface ForBetterOrBulkSessionOptions {
 export function useForBetterOrBulkSession(
   options: ForBetterOrBulkSessionOptions
 ) {
-  const { initialSetup, initialMode, loud, touch, boundaryRef, tutorial } =
+  const { initialSetup, initialMode, loud, touch, boundaryRef, tutorial, fx } =
     options;
   const [phase, setPhase] = useState<Phase>("setup");
   const [setup, setSetup] = useState<Setup>(() => {
@@ -353,6 +356,9 @@ export function useForBetterOrBulkSession(
 
   const finish = useCallback(
     (state: GameState) => {
+      fx?.shake(4);
+      fx?.flash("#f59e0b");
+      if (loud) fx?.hitStop(70);
       const result = computeReceipt(state);
       setReceipt(result);
       setPhase("playback");
@@ -405,7 +411,7 @@ export function useForBetterOrBulkSession(
         run: { finishedAt: state.finishedAt, record },
       });
     },
-    [speed]
+    [speed, fx, loud]
   );
 
   const removeTextBurst = useCallback((id: number) => {
@@ -428,6 +434,36 @@ export function useForBetterOrBulkSession(
     ) => {
       if (speed === 1) playStepSounds(events, playSfx);
       for (const event of events) {
+        if (event.type === "burnt") {
+          fx?.shake(5);
+          fx?.flash("#ef4444");
+          if (loud) {
+            fx?.hitStop(55);
+            const station = state.stations.find((s) => s.id === event.station);
+            if (station) {
+              canvasBursts.current = withBurst(canvasBursts.current, {
+                kind: "charcoal",
+                x: station.x,
+                y: station.y,
+                startedAt: state.time,
+              });
+            }
+          }
+          continue;
+        }
+        if (event.type === "category-complete") {
+          fx?.shake(2.5);
+          fx?.flash("#10b981");
+          if (loud) {
+            burstId.current += 1;
+            const id = burstId.current;
+            setRowFlashes((current) => [
+              ...current,
+              { id, category: event.category },
+            ]);
+          }
+          continue;
+        }
         if (!loud) continue;
         if (event.type === "target-filled") {
           const target = state.targets.find((t) => t.id === event.target);
@@ -436,16 +472,6 @@ export function useForBetterOrBulkSession(
               kind: "ring",
               x: target.x,
               y: target.y,
-              startedAt: state.time,
-            });
-          }
-        } else if (event.type === "burnt") {
-          const station = state.stations.find((s) => s.id === event.station);
-          if (station) {
-            canvasBursts.current = withBurst(canvasBursts.current, {
-              kind: "charcoal",
-              x: station.x,
-              y: station.y,
               startedAt: state.time,
             });
           }
@@ -473,17 +499,10 @@ export function useForBetterOrBulkSession(
             ...current,
             { id, text: "The brothers are texting" },
           ]);
-        } else if (event.type === "category-complete") {
-          burstId.current += 1;
-          const id = burstId.current;
-          setRowFlashes((current) => [
-            ...current,
-            { id, category: event.category },
-          ]);
         }
       }
     },
-    [speed, loud]
+    [speed, loud, fx]
   );
 
   /**

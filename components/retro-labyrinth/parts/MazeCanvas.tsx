@@ -1,11 +1,13 @@
 "use client";
 
 import React, {
+  useCallback,
   useEffect,
   useRef,
   useState,
   type CSSProperties,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { clamp } from "@/lib/game-utils";
 import type { StageFit } from "@/lib/arcade";
@@ -61,6 +63,10 @@ interface MazeCanvasProps {
   /** Classes for the canvas in every state. */
   readonly canvasClassName: string;
   readonly ariaLabel: string;
+  /** Optional stage ref for shared arcade FX (shake) attached to the frame. */
+  readonly stageRef?: RefObject<HTMLDivElement | null>;
+  /** Returns true while a hit-stop freeze should hold the previous frame. */
+  readonly isHitStopped?: () => boolean;
   /** What sits over the maze, given the board's fitted box. */
   readonly children?: (fit: StageFit | null) => ReactNode;
 }
@@ -85,9 +91,18 @@ export function MazeCanvas({
   unfittedClassName,
   canvasClassName,
   ariaLabel,
+  stageRef,
+  isHitStopped,
   children,
 }: MazeCanvasProps) {
   const frameRef = useRef<HTMLDivElement>(null);
+  const setFrameNode = useCallback(
+    (node: HTMLDivElement | null) => {
+      frameRef.current = node;
+      if (stageRef) stageRef.current = node;
+    },
+    [stageRef]
+  );
   const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null);
   const { fit, toGame } = useStageFit(frameRef, {
     aspect: MAZE_ASPECT,
@@ -99,8 +114,11 @@ export function MazeCanvas({
   useEffect(() => {
     if (!canvas) return;
     const fog = createFogCache();
-    return onFrame((frame) => paintMaze(canvas, frame, fog));
-  }, [canvas, onFrame]);
+    return onFrame((frame) => {
+      if (isHitStopped?.()) return;
+      paintMaze(canvas, frame, fog);
+    });
+  }, [canvas, onFrame, isHitStopped]);
 
   const handleMouseMove = (event: React.MouseEvent<HTMLCanvasElement>) => {
     const point = toGame(
@@ -123,7 +141,7 @@ export function MazeCanvas({
   };
 
   return (
-    <div ref={frameRef} className={frameClassName} style={frameStyle}>
+    <div ref={setFrameNode} className={frameClassName} style={frameStyle}>
       <InteractiveCanvas
         ref={setCanvas}
         width={fit?.backingWidth ?? LOGICAL_WIDTH}

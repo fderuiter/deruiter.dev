@@ -166,7 +166,7 @@ describe("asset generation and staging workflow", () => {
     expect(designManifest.motion.springs).toBeDefined();
   });
 
-  it("runs formatting before linting, covers .mts and .cts files, and skips generated artifacts", () => {
+  it("runs formatting before linting, covers .mts, .cts, and .md files, and skips generated artifacts", () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const lintStagedConfig = require("../lint-staged.config.cjs") as Record<
       string,
@@ -182,11 +182,12 @@ describe("asset generation and staging workflow", () => {
       "/repo/docs/guide.md",
     ]);
 
-    expect(commands).toHaveLength(2);
+    expect(commands).toHaveLength(3);
     expect(commands[0]).toContain("prettier");
     expect(commands[0]).toContain("Example File.tsx");
     expect(commands[0]).toContain("vitest.config.mts");
     expect(commands[0]).toContain("custom.cts");
+    expect(commands[0]).toContain("guide.md");
     expect(commands[0]).not.toContain("icon-maskable-512.png");
     expect(commands[0]).not.toContain("design-manifest.ts");
     expect(commands[0]).not.toContain("icon.svg");
@@ -197,6 +198,60 @@ describe("asset generation and staging workflow", () => {
     expect(commands[1]).toContain("custom.cts");
     expect(commands[1]).not.toContain("design-manifest.ts");
     expect(commands[1]).not.toContain("guide.md");
+    expect(commands[2]).toContain("markdownlint");
+    expect(commands[2]).toContain("guide.md");
+    expect(commands[2]).not.toContain("Example File.tsx");
+    expect(commands[2]).not.toContain("design-manifest.ts");
+    expect(commands).not.toContain("npm run lint:readme");
+  });
+
+  it("appends npm run lint:readme once when root docs or docs/assets SVGs are staged", () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const lintStagedConfig = require("../lint-staged.config.cjs") as Record<
+      string,
+      (files: string[]) => string[]
+    >;
+
+    const matchedCases = [
+      ["/repo/README.md"],
+      ["C:\\repo\\CONTRIBUTING.md"],
+      [path.join(workspaceRoot, "SECURITY.md")],
+      ["/repo/docs/assets/architecture.svg"],
+      ["C:\\repo\\docs\\assets\\banner.svg"],
+      ["docs/assets/diagram.svg"],
+    ];
+
+    for (const files of matchedCases) {
+      const commands = lintStagedConfig["*"](files);
+      expect(
+        commands.filter((command) => command === "npm run lint:readme")
+      ).toHaveLength(1);
+    }
+
+    const multiFileCommands = lintStagedConfig["*"]([
+      "/repo/README.md",
+      "C:\\repo\\CONTRIBUTING.md",
+      "/repo/SECURITY.md",
+      "/repo/docs/assets/architecture.svg",
+    ]);
+    expect(multiFileCommands[0]).toContain("prettier");
+    expect(multiFileCommands[1]).toContain("markdownlint");
+    expect(multiFileCommands[1]).toContain("README.md");
+    expect(multiFileCommands[1]).toContain("CONTRIBUTING.md");
+    expect(multiFileCommands[1]).toContain("SECURITY.md");
+    expect(multiFileCommands[1]).not.toContain("architecture.svg");
+    expect(multiFileCommands[2]).toBe("npm run lint:readme");
+    expect(
+      multiFileCommands.filter((command) => command === "npm run lint:readme")
+    ).toHaveLength(1);
+
+    const unrelatedCommands = lintStagedConfig["*"]([
+      "/repo/docs/guide.md",
+      "/repo/docs/README.md",
+      path.join(workspaceRoot, "docs/agents/invariants/README.md"),
+      "/repo/app/icon.svg",
+    ]);
+    expect(unrelatedCommands).not.toContain("npm run lint:readme");
   });
 
   it("reports unused eslint-disable directives in eslint.config.mjs", async () => {

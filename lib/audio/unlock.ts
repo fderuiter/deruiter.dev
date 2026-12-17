@@ -12,7 +12,7 @@ import {
   arcadeDeviceSettingsSlice,
   getDeviceSettings,
   subscribe,
-} from "@/lib/arcade";
+} from "@/lib/arcade/device-settings";
 import { clamp } from "@/lib/game-utils";
 
 /** Shared output bus name corresponding to device `sound` and `music` settings. */

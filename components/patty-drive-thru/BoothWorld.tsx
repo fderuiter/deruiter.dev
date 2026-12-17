@@ -13,11 +13,14 @@
  * moves, a screen changes or the booth changes.
  */
 
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import {
   CanvasTexture,
+  type Group,
+  type Mesh,
   type MeshBasicMaterial,
+  type MeshStandardMaterial,
   type PerspectiveCamera,
   type PointLight,
   RepeatWrapping,
@@ -25,6 +28,8 @@ import {
   SRGBColorSpace,
   Vector2,
 } from "three";
+import { usePrefersReducedMotion } from "@/hooks/useMediaQuery";
+import { clamp } from "@/lib/game-utils";
 import {
   formatClock,
   getKdsTickets,
@@ -541,8 +546,102 @@ function BoothShell() {
   );
 }
 
+const RAG_REST_X = 0.42;
+const RAG_REST_Y = 0.932;
+const RAG_REST_Z = -0.55;
+const RAG_REST_ROT_Y = 0.4;
+const RAG_WIPE_DURATION_SEC = 0.55;
+
+/** The counter rag; sweeps smoothly across the steel counter on `wiped`. */
+function CounterRag({
+  store,
+  reducedMotion,
+}: {
+  store: BoothStore;
+  reducedMotion: boolean;
+}) {
+  const invalidate = useThree((state) => state.invalidate);
+  const ragRef = useRef<Mesh>(null);
+  const wipeRef = useRef({ active: false, elapsed: 0 });
+  const reducedMotionRef = useRef(reducedMotion);
+
+  useEffect(() => {
+    reducedMotionRef.current = reducedMotion;
+    if (reducedMotion && wipeRef.current.active) {
+      wipeRef.current.active = false;
+      if (ragRef.current) {
+        ragRef.current.position.set(RAG_REST_X, RAG_REST_Y, RAG_REST_Z);
+        ragRef.current.rotation.set(0, RAG_REST_ROT_Y, 0);
+      }
+      invalidate();
+    }
+  }, [reducedMotion, invalidate]);
+
+  useEffect(
+    () =>
+      store.getState().onEvents((events) => {
+        if (reducedMotionRef.current) return;
+        if (!events.some((event) => event.type === "wiped")) return;
+        wipeRef.current = { active: true, elapsed: 0 };
+        invalidate();
+      }),
+    [store, invalidate]
+  );
+
+  useFrame((_, delta) => {
+    if (!wipeRef.current.active) return;
+    wipeRef.current.elapsed += Math.min(delta, 0.05);
+    const progress = clamp(
+      wipeRef.current.elapsed / RAG_WIPE_DURATION_SEC,
+      0,
+      1
+    );
+    const mesh = ragRef.current;
+    if (mesh) {
+      if (progress >= 1) {
+        mesh.position.set(RAG_REST_X, RAG_REST_Y, RAG_REST_Z);
+        mesh.rotation.set(0, RAG_REST_ROT_Y, 0);
+      } else {
+        mesh.position.set(
+          RAG_REST_X + Math.sin(progress * Math.PI * 2) * 0.16,
+          RAG_REST_Y,
+          RAG_REST_Z - Math.sin(progress * Math.PI) * 0.08
+        );
+        mesh.rotation.set(
+          0,
+          RAG_REST_ROT_Y + Math.sin(progress * Math.PI * 2) * 0.35,
+          0
+        );
+      }
+    }
+    if (progress >= 1) {
+      wipeRef.current.active = false;
+    } else {
+      invalidate();
+    }
+  });
+
+  return (
+    <mesh
+      ref={ragRef}
+      name="counter-rag"
+      position={[RAG_REST_X, RAG_REST_Y, RAG_REST_Z]}
+      rotation={[0, RAG_REST_ROT_Y, 0]}
+    >
+      <boxGeometry args={[0.22, 0.015, 0.16]} />
+      <meshStandardMaterial color={COLORS.rag} roughness={1} />
+    </mesh>
+  );
+}
+
 /** The counter under the register, the heat shelf and what sits on them. */
-function Counters() {
+function Counters({
+  store,
+  reducedMotion,
+}: {
+  store: BoothStore;
+  reducedMotion: boolean;
+}) {
   return (
     <group>
       {/* Front counter. */}
@@ -605,10 +704,7 @@ function Counters() {
         <boxGeometry args={[0.16, 0.24, 0.1]} />
         <meshStandardMaterial color={COLORS.bag} roughness={1} />
       </mesh>
-      <mesh position={[0.42, 0.932, -0.55]} rotation={[0, 0.4, 0]}>
-        <boxGeometry args={[0.22, 0.015, 0.16]} />
-        <meshStandardMaterial color={COLORS.rag} roughness={1} />
-      </mesh>
+      <CounterRag store={store} reducedMotion={reducedMotion} />
     </group>
   );
 }
@@ -793,14 +889,117 @@ const CAR_CABIN_PROFILE = new Shape(
 const CAR_WIDTH = 1.75;
 const CABIN_WIDTH = 1.5;
 
+const CAR_STOP_Z = -0.2;
+const CAR_ARRIVE_START_Z = 5.2;
+const CAR_DEPART_END_Z = -6.2;
+const CAR_ARRIVE_SEC = 0.65;
+const CAR_DEPART_SEC = 0.55;
+
+type CarMotionMode = "arriving" | "parked" | "departing";
+
+interface LaneCar {
+  readonly orderId: number;
+  readonly color: string;
+  readonly mode: CarMotionMode;
+}
+
+function carColorFor(orderId: number): string {
+  return CAR_COLORS[(orderId - 1 + CAR_COLORS.length) % CAR_COLORS.length];
+}
+
 /**
  * The car at the window, built from two extruded side profiles so the
  * windscreen slopes and it reads as a car through the window. The driver sits
- * on the near side, by the booth.
+ * on the near side, by the booth. Eases smoothly up to the window on arrival
+ * and forward down the lane on departure when reduced motion is off.
  */
-function WaitingCar({ color }: { color: string }) {
+function WaitingCar({
+  orderId,
+  color,
+  mode,
+  reducedMotion,
+  onDeparted,
+}: {
+  orderId: number;
+  color: string;
+  mode: CarMotionMode;
+  reducedMotion: boolean;
+  onDeparted: () => void;
+}) {
+  const invalidate = useThree((state) => state.invalidate);
+  const groupRef = useRef<Group>(null);
+  const motionRef = useRef<{
+    orderId: number;
+    mode: CarMotionMode;
+    elapsed: number;
+    settled: boolean;
+  }>({
+    orderId,
+    mode,
+    elapsed: 0,
+    settled: reducedMotion || mode === "parked",
+  });
+  const onDepartedRef = useRef(onDeparted);
+
+  useEffect(() => {
+    onDepartedRef.current = onDeparted;
+  }, [onDeparted]);
+
+  useEffect(() => {
+    const group = groupRef.current;
+    if (reducedMotion || mode === "parked") {
+      motionRef.current = { orderId, mode, elapsed: 0, settled: true };
+      if (group) group.position.z = CAR_STOP_Z;
+      if (mode === "departing") onDepartedRef.current();
+      invalidate();
+      return;
+    }
+    motionRef.current = { orderId, mode, elapsed: 0, settled: false };
+    if (group) {
+      group.position.z = mode === "arriving" ? CAR_ARRIVE_START_Z : CAR_STOP_Z;
+    }
+    invalidate();
+  }, [orderId, mode, reducedMotion, invalidate]);
+
+  useFrame((_, delta) => {
+    const motion = motionRef.current;
+    const group = groupRef.current;
+    if (motion.settled || !group) return;
+    motion.elapsed += Math.min(delta, 0.05);
+    if (motion.mode === "arriving") {
+      const progress = clamp(motion.elapsed / CAR_ARRIVE_SEC, 0, 1);
+      const eased = 1 - (1 - progress) ** 3;
+      group.position.z =
+        CAR_ARRIVE_START_Z + (CAR_STOP_Z - CAR_ARRIVE_START_Z) * eased;
+      if (progress >= 1) {
+        group.position.z = CAR_STOP_Z;
+        motion.settled = true;
+      } else {
+        invalidate();
+      }
+    } else if (motion.mode === "departing") {
+      const progress = clamp(motion.elapsed / CAR_DEPART_SEC, 0, 1);
+      const eased = progress ** 3;
+      group.position.z = CAR_STOP_Z + (CAR_DEPART_END_Z - CAR_STOP_Z) * eased;
+      if (progress >= 1) {
+        group.position.z = CAR_DEPART_END_Z;
+        motion.settled = true;
+        onDepartedRef.current();
+      } else {
+        invalidate();
+      }
+    }
+  });
+
+  const initialZ =
+    !reducedMotion && mode === "arriving" ? CAR_ARRIVE_START_Z : CAR_STOP_Z;
+
   return (
-    <group position={[-2.4, LANE_Y, -0.2]}>
+    <group
+      ref={groupRef}
+      name="waiting-car"
+      position={[-2.4, LANE_Y, initialZ]}
+    >
       <mesh rotation={[0, -Math.PI / 2, 0]} position={[CAR_WIDTH / 2, 0, 0]}>
         <extrudeGeometry
           args={[CAR_BODY_PROFILE, { depth: CAR_WIDTH, bevelEnabled: false }]}
@@ -873,12 +1072,51 @@ function WaitingCar({ color }: { color: string }) {
 }
 
 /** Outside: the lane, the sodium lamp, the night and, if one is open, a car. */
-function DriveThruLane({ store }: { store: BoothStore }) {
-  const firstOrder = useBooth(store, (s) => s.shift.orders[0]?.id ?? null);
-  const carColor =
-    firstOrder === null
+function DriveThruLane({
+  store,
+  reducedMotion,
+}: {
+  store: BoothStore;
+  reducedMotion: boolean;
+}) {
+  const reducedMotionRef = useRef(reducedMotion);
+  useEffect(() => {
+    reducedMotionRef.current = reducedMotion;
+  }, [reducedMotion]);
+
+  const [laneCar, setLaneCar] = useState<LaneCar | null>(() => {
+    const id = store.getState().shift.orders[0]?.id ?? null;
+    return id === null
       ? null
-      : CAR_COLORS[(firstOrder - 1 + CAR_COLORS.length) % CAR_COLORS.length];
+      : {
+          orderId: id,
+          color: carColorFor(id),
+          mode: reducedMotion ? "parked" : "arriving",
+        };
+  });
+
+  useEffect(
+    () =>
+      store.subscribe((state) => {
+        const nextId = state.shift.orders[0]?.id ?? null;
+        setLaneCar((prev) => {
+          if (nextId === null) {
+            if (!prev || reducedMotionRef.current) return null;
+            if (prev.mode === "departing") return prev;
+            return { ...prev, mode: "departing" };
+          }
+          if (prev && prev.orderId === nextId && prev.mode !== "departing") {
+            return prev;
+          }
+          return {
+            orderId: nextId,
+            color: carColorFor(nextId),
+            mode: reducedMotionRef.current ? "parked" : "arriving",
+          };
+        });
+      }),
+    [store]
+  );
 
   return (
     <group>
@@ -920,13 +1158,33 @@ function DriveThruLane({ store }: { store: BoothStore }) {
         distance={3}
         decay={2}
       />
-      {carColor ? <WaitingCar color={carColor} /> : null}
+      {laneCar ? (
+        <WaitingCar
+          orderId={laneCar.orderId}
+          color={laneCar.color}
+          mode={laneCar.mode}
+          reducedMotion={reducedMotion}
+          onDeparted={() =>
+            setLaneCar((prev) => (prev?.mode === "departing" ? null : prev))
+          }
+        />
+      ) : null}
     </group>
   );
 }
 
+const POUR_DURATION_SEC = 1.2;
+const STEAM_OFFSETS = [-0.04, 0, 0.04] as const;
+
 /** The drink station on the right: dispenser, cups and the coffee brewer. */
-function DrinkStation({ store }: { store: BoothStore }) {
+function DrinkStation({
+  store,
+  reducedMotion,
+}: {
+  store: BoothStore;
+  reducedMotion: boolean;
+}) {
+  const invalidate = useThree((state) => state.invalidate);
   const dropped = useBooth(store, (s) =>
     s.shift.orders.some((order) => order.items.some((item) => item.dropped))
   );
@@ -936,6 +1194,132 @@ function DrinkStation({ store }: { store: BoothStore }) {
         order.coworkerReadyAt !== null && s.shift.time < order.coworkerReadyAt
     )
   );
+  const droppedRef = useRef(dropped);
+  const brewingRef = useRef(brewing);
+  const reducedMotionRef = useRef(reducedMotion);
+  const pourRef = useRef({ active: false, elapsed: 0 });
+  const pourMeshRef = useRef<Mesh>(null);
+  const pourMatRef = useRef<MeshStandardMaterial>(null);
+  const pourTimerRef = useRef<number | null>(null);
+  const steamTimeRef = useRef(0);
+  const steamMeshesRef = useRef<(Mesh | null)[]>([]);
+  const steamMatsRef = useRef<(MeshStandardMaterial | null)[]>([]);
+
+  useEffect(() => {
+    droppedRef.current = dropped;
+    if (dropped && pourRef.current.active) {
+      pourRef.current.active = false;
+      if (pourMeshRef.current) pourMeshRef.current.visible = false;
+      invalidate();
+    }
+  }, [dropped, invalidate]);
+
+  useEffect(() => {
+    brewingRef.current = brewing;
+    if (brewing) invalidate();
+  }, [brewing, invalidate]);
+
+  useEffect(() => {
+    reducedMotionRef.current = reducedMotion;
+  }, [reducedMotion]);
+
+  useEffect(() => {
+    const unsubscribe = store.getState().onEvents((events) => {
+      if (droppedRef.current) return;
+      const shouldPour = events.some(
+        (event) =>
+          event.type === "item-rung" ||
+          event.type === "drink-reentered" ||
+          event.type === "order-arrived"
+      );
+      if (!shouldPour) return;
+      if (pourTimerRef.current !== null) {
+        window.clearTimeout(pourTimerRef.current);
+        pourTimerRef.current = null;
+      }
+      if (reducedMotionRef.current) {
+        pourRef.current = { active: false, elapsed: 0 };
+        if (pourMeshRef.current) {
+          pourMeshRef.current.visible = true;
+          pourMeshRef.current.scale.set(1, 1, 1);
+        }
+        if (pourMatRef.current) pourMatRef.current.opacity = 0.7;
+        invalidate();
+        pourTimerRef.current = window.setTimeout(() => {
+          pourTimerRef.current = null;
+          if (pourMeshRef.current) pourMeshRef.current.visible = false;
+          invalidate();
+        }, POUR_DURATION_SEC * 1000);
+        return;
+      }
+      pourRef.current = { active: true, elapsed: 0 };
+      if (pourMeshRef.current) pourMeshRef.current.visible = true;
+      invalidate();
+    });
+    return () => {
+      unsubscribe();
+      if (pourTimerRef.current !== null) {
+        window.clearTimeout(pourTimerRef.current);
+        pourTimerRef.current = null;
+      }
+    };
+  }, [store, invalidate]);
+
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.05);
+    let keepDrawing = false;
+
+    if (pourRef.current.active) {
+      if (droppedRef.current) {
+        pourRef.current.active = false;
+        if (pourMeshRef.current) pourMeshRef.current.visible = false;
+      } else {
+        pourRef.current.elapsed += dt;
+        const progress = clamp(
+          pourRef.current.elapsed / POUR_DURATION_SEC,
+          0,
+          1
+        );
+        const mesh = pourMeshRef.current;
+        const mat = pourMatRef.current;
+        if (progress >= 1) {
+          pourRef.current.active = false;
+          if (mesh) mesh.visible = false;
+        } else {
+          const pulse = Math.sin(progress * Math.PI);
+          if (mesh) {
+            mesh.visible = true;
+            mesh.scale.set(1, 0.25 + pulse * 0.75, 1);
+          }
+          if (mat) {
+            mat.opacity = 0.25 + pulse * 0.55;
+          }
+          keepDrawing = true;
+        }
+      }
+    }
+
+    if (brewingRef.current && !reducedMotionRef.current) {
+      steamTimeRef.current += dt;
+      for (let i = 0; i < STEAM_OFFSETS.length; i += 1) {
+        const phase =
+          (steamTimeRef.current * 0.45 + i / STEAM_OFFSETS.length) % 1;
+        const mesh = steamMeshesRef.current[i];
+        const mat = steamMatsRef.current[i];
+        if (mesh) {
+          mesh.position.y = 0.58 + phase * 0.24;
+          const s = 0.7 + phase * 0.55;
+          mesh.scale.set(s, s, s);
+        }
+        if (mat) {
+          mat.opacity = Math.sin(phase * Math.PI) * 0.45;
+        }
+      }
+      keepDrawing = true;
+    }
+
+    if (keepDrawing) invalidate();
+  });
 
   return (
     <group>
@@ -979,6 +1363,24 @@ function DrinkStation({ store }: { store: BoothStore }) {
             <meshStandardMaterial color={COLORS.steelDark} />
           </mesh>
         ))}
+        {/* Dispenser pour stream beneath the center nozzle. */}
+        <mesh
+          ref={pourMeshRef}
+          name="dispenser-pour-stream"
+          position={[0, 0.12, 0.2]}
+          visible={false}
+        >
+          <cylinderGeometry args={[0.008, 0.011, 0.16, 8]} />
+          <meshStandardMaterial
+            ref={pourMatRef}
+            color="#d97706"
+            emissive="#b45309"
+            emissiveIntensity={0.35}
+            transparent
+            opacity={0.7}
+            depthWrite={false}
+          />
+        </mesh>
       </group>
 
       {/* Sleeves of cups. */}
@@ -989,7 +1391,7 @@ function DrinkStation({ store }: { store: BoothStore }) {
         </mesh>
       ))}
 
-      {/* The coffee brewer, amber while Dale brews. */}
+      {/* The coffee brewer, amber while Dale brews, with rising steam wisps. */}
       <group position={[1.32, 0.925, 0.42]} rotation={[0, -Math.PI / 2, 0]}>
         <mesh position={[0, 0.27, 0]}>
           <boxGeometry args={[0.3, 0.54, 0.34]} />
@@ -1002,6 +1404,29 @@ function DrinkStation({ store }: { store: BoothStore }) {
             toneMapped={false}
           />
         </mesh>
+        {brewing
+          ? STEAM_OFFSETS.map((offsetX, index) => (
+              <mesh
+                key={offsetX}
+                name={`brewer-steam-${index}`}
+                ref={(mesh) => {
+                  steamMeshesRef.current[index] = mesh;
+                }}
+                position={[offsetX, 0.58 + index * 0.07, 0.02]}
+              >
+                <sphereGeometry args={[0.024, 8, 8]} />
+                <meshStandardMaterial
+                  ref={(mat) => {
+                    steamMatsRef.current[index] = mat;
+                  }}
+                  color="#e6e2d8"
+                  transparent
+                  opacity={0.35}
+                  depthWrite={false}
+                />
+              </mesh>
+            ))
+          : null}
       </group>
     </group>
   );
@@ -1018,6 +1443,8 @@ interface BoothWorldProps {
  * fixture. Kept apart from the canvas so tests can render it without WebGL.
  */
 export function BoothWorld({ store, onOpenRegister }: BoothWorldProps) {
+  const reducedMotion = usePrefersReducedMotion();
+
   return (
     <>
       <color attach="background" args={[COLORS.background]} />
@@ -1025,10 +1452,10 @@ export function BoothWorld({ store, onOpenRegister }: BoothWorldProps) {
       <CameraRig store={store} />
       <FluorescentLights store={store} />
       <BoothShell />
-      <Counters />
+      <Counters store={store} reducedMotion={reducedMotion} />
       <DriveThruWindow store={store} />
-      <DriveThruLane store={store} />
-      <DrinkStation store={store} />
+      <DriveThruLane store={store} reducedMotion={reducedMotion} />
+      <DrinkStation store={store} reducedMotion={reducedMotion} />
       <KitchenDisplay store={store} />
       <RegisterTerminal store={store} onOpen={onOpenRegister} />
     </>

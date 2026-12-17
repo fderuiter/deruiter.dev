@@ -55,6 +55,12 @@ describe("world sound cues", () => {
     expect(tone).not.toHaveBeenCalled();
     playWorldCue("door");
     expect(tone).toHaveBeenCalled();
+    tone.mockClear();
+    playWorldCue("dayRollover");
+    expect(tone).toHaveBeenCalled();
+    tone.mockClear();
+    playWorldCue("crisis");
+    expect(tone).toHaveBeenCalled();
     vi.unstubAllGlobals();
   });
 
@@ -135,15 +141,43 @@ describe("cuesBetween", () => {
     expect(cuesBetween(w, drunk.world)).toContain("coffee");
   });
 
-  it("is silent across a new day", () => {
+  it("emits dayRollover (and never door) across a normal new day", () => {
     const w = fresh();
-    expect(
-      cuesBetween(w, {
-        ...w,
-        location: "kitchen",
-        study: { ...w.study, day: w.study.day + 1 },
-      })
-    ).toEqual([]);
+    const cues = cuesBetween(w, {
+      ...w,
+      location: "kitchen",
+      study: { ...w.study, day: w.study.day + 1 },
+    });
+    expect(cues).toContain("dayRollover");
+    expect(cues).not.toContain("door");
+  });
+
+  it("emits closeout across a day boundary when the study completes", () => {
+    const w = fresh();
+    const cues = cuesBetween(w, {
+      ...w,
+      location: "home",
+      study: { ...w.study, day: w.study.day + 1, status: "complete" },
+    });
+    expect(cues).toEqual(["closeout"]);
+  });
+
+  it("emits deviation alongside dayRollover when site deviations increase overnight", () => {
+    const w = fresh();
+    const nextSites = w.study.sites.map((site, idx) =>
+      idx === 0 ? { ...site, deviations: site.deviations + 2 } : site
+    );
+    const cues = cuesBetween(w, {
+      ...w,
+      location: "home",
+      study: {
+        ...w.study,
+        day: w.study.day + 1,
+        sites: nextSites,
+      },
+    });
+    expect(cues).toContain("dayRollover");
+    expect(cues).toContain("deviation");
   });
 });
 

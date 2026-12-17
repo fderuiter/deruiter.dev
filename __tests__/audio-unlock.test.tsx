@@ -465,4 +465,56 @@ describe("Shared audio unlock module (lib/audio/unlock.ts, #2363)", () => {
       }
     }
   });
+
+  it("keeps window free of keydown listeners when PlayCabinet mounts muted and unlocks on document gesture once unmuted", async () => {
+    vi.useFakeTimers();
+    const engine = getSoundEngine();
+    engine.setMuted(true);
+    engine.close();
+    resetAudioUnlockState();
+    MockAudioContext.instances = [];
+
+    const add = vi.spyOn(window, "addEventListener");
+    const remove = vi.spyOn(window, "removeEventListener");
+
+    try {
+      render(
+        <PlayCabinet
+          title="Desktop Listener Isolation"
+          instructions="Test"
+          controls={[{ key: "Space", action: "Act" }]}
+          importComponent={() => Promise.resolve({})}
+        >
+          <div>Game</div>
+        </PlayCabinet>
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: /Launch Cabinet/i }));
+      await act(async () => {
+        await Promise.resolve();
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+
+      const removed = new Set(
+        remove.mock.calls
+          .filter(([type]) => type === "keydown")
+          .map(([, listener]) => listener)
+      );
+      const activeWindowKeyListeners = add.mock.calls.filter(
+        ([type, listener]) => type === "keydown" && !removed.has(listener)
+      );
+      expect(activeWindowKeyListeners).toHaveLength(0);
+      expect(MockAudioContext.instances).toHaveLength(0);
+
+      // Once unmuted, a document-level gesture still unlocks the shared AudioContext
+      engine.setMuted(false);
+      fireEvent.keyDown(document, { key: "Space" });
+      expect(MockAudioContext.instances).toHaveLength(1);
+    } finally {
+      add.mockRestore();
+      remove.mockRestore();
+    }
+  });
 });

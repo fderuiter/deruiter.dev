@@ -327,6 +327,7 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
   useEffect(
     () =>
       installAudioUnlockListeners({
+        target: typeof document !== "undefined" ? document : undefined,
         shouldUnlock: () => getSoundEngine().isSoundAllowed(),
       }),
     []

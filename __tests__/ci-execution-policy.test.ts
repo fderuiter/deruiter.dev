@@ -45,36 +45,60 @@ import {
 describe("CI Execution Policy", () => {
   const ciPath = path.join(process.cwd(), ".github/workflows/ci.yml");
   const ci = fs.readFileSync(ciPath, "utf8");
-  const lines = ci.split("\n");
+  /** Parses a workflow's `jobs:` section into `{ name, block }` entries. */
+  const parseWorkflowJobs = (
+    text: string
+  ): {
+    jobsSectionStart: number;
+    jobs: Array<{ name: string; block: string }>;
+  } => {
+    const workflowLines = text.split(/\r?\n/);
+    const jobsSectionStart = workflowLines.findIndex(
+      (line) => line === "jobs:"
+    );
+    if (jobsSectionStart === -1) {
+      return { jobsSectionStart, jobs: [] };
+    }
 
-  const jobsSectionStart = lines.findIndex((line) => line === "jobs:");
+    const nextTopLevelOffset = workflowLines
+      .slice(jobsSectionStart + 1)
+      .findIndex((line) => /^[a-zA-Z0-9_-]+:/.test(line));
+    const jobsSectionEnd =
+      nextTopLevelOffset === -1
+        ? workflowLines.length
+        : jobsSectionStart + 1 + nextTopLevelOffset;
 
-  /** Every top-level job id and the line index its header starts at. */
-  const jobHeaders = lines
-    .map((line, index) => ({ line, index }))
-    .filter(
-      ({ line, index }) =>
-        index > jobsSectionStart && /^ {2}[a-zA-Z0-9_-]+:\s*$/.test(line)
-    )
-    .map(({ line, index }) => ({
-      name: line.trim().replace(/:$/, ""),
-      index,
-    }));
+    const headers = workflowLines
+      .slice(jobsSectionStart + 1, jobsSectionEnd)
+      .map((line, offset) => ({ line, index: jobsSectionStart + 1 + offset }))
+      .filter(({ line }) => /^ {2}[a-zA-Z0-9_-]+:\s*(?:#.*)?$/.test(line))
+      .map(({ line, index }) => ({
+        name: line.trim().replace(/:.*$/, ""),
+        index,
+      }));
+
+    const jobs = headers.map((header, i) => {
+      const end =
+        i + 1 < headers.length ? headers[i + 1].index : jobsSectionEnd;
+      return {
+        name: header.name,
+        block: workflowLines.slice(header.index, end).join("\n"),
+      };
+    });
+
+    return { jobsSectionStart, jobs };
+  };
+
+  const { jobsSectionStart, jobs: ciJobs } = parseWorkflowJobs(ci);
+  const ciJobBlocks = new Map(ciJobs.map((job) => [job.name, job.block]));
 
   it("finds the jobs: section and at least one job in it", () => {
     expect(jobsSectionStart).toBeGreaterThan(-1);
-    expect(jobHeaders.length).toBeGreaterThan(0);
+    expect(ciJobs.length).toBeGreaterThan(0);
   });
 
   /** Raw text of one job block, from its header to the next job's header. */
-  const jobBlock = (name: string): string => {
-    const i = jobHeaders.findIndex((h) => h.name === name);
-    if (i === -1) return "";
-    const start = jobHeaders[i].index;
-    const end =
-      i + 1 < jobHeaders.length ? jobHeaders[i + 1].index : lines.length;
-    return lines.slice(start, end).join("\n");
-  };
+  const jobBlock = (name: string): string => ciJobBlocks.get(name) ?? "";
 
   /** The single-line value of a `key:` field at 4-space indent in a block. */
   const field = (block: string, key: string): string | undefined =>
@@ -101,13 +125,10 @@ describe("CI Execution Policy", () => {
     '--project="Mobile Chrome"',
   ];
 
-  const LABELED_GUARD =
-    "github.event_name != 'pull_request' || github.event.action != 'labeled' || (github.event.label.name == 'ci:full' && (startsWith(github.head_ref, 'stitch/') || startsWith(github.head_ref, 'jules/')))";
-
   const BROWSER_GATE_IF =
     "github.event_name == 'pull_request' && needs.changes.outputs.run_browser == 'true'";
 
-  const jobNames = jobHeaders.map((h) => h.name);
+  const jobNames = ciJobs.map((job) => job.name);
 
   describe("regression: targeted device coverage is present on pull_request", () => {
     it("finds at least one job that runs both device-engine dependent specs", () => {
@@ -439,7 +460,7 @@ describe("CI Execution Policy", () => {
       (job, row) => {
         const condition = field(jobBlock(job), "if");
         if (row.runFlag === null) {
-          expect(condition).toBe(LABELED_GUARD);
+          expect(condition).toBeUndefined();
         } else {
           expect(condition).toContain(
             `needs.changes.outputs.${row.runFlag} == 'true'`
@@ -496,8 +517,8 @@ describe("CI Execution Policy", () => {
       expect(needsList(block).sort()).toEqual([...GATES].sort());
     });
 
-    it("runs with if: always() gated only by the non-promoting labeled trigger guard (no other event carve-out)", () => {
-      expect(field(block, "if")).toBe(`always() && (${LABELED_GUARD})`);
+    it("runs unconditionally with if: always() (no event carve-out)", () => {
+      expect(field(block, "if")).toBe("always()");
     });
 
     it("hands GitHub's whole needs context to the run policy instead of restating each result (#3601)", () => {
@@ -941,7 +962,7 @@ describe("CI Execution Policy", () => {
   describe("#1773: triggers and policy wiring", () => {
     it("runs pull requests on the activity types that can change the verdict", () => {
       expect(ci).toMatch(
-        /pull_request:\n\s+branches: \["main"\]\n(?:\s+#.*\n)*\s+types: \[opened, synchronize, reopened, ready_for_review, labeled\]/
+        /pull_request:\n\s+branches: \["main"\]\n(?:\s+#.*\n)*\s+types: \[opened, synchronize, reopened, ready_for_review\]/
       );
     });
 
@@ -1013,9 +1034,9 @@ describe("CI Execution Policy", () => {
   });
 
   /**
-   * Step 3 concurrency policy: `pull_request` runs cancel superseded in-flight
-   * runs, while `push: main` (which only warms `.next/cache` and saves the
-   * Stryker incremental baseline) is never cancelled mid-write.
+   * ADR 0039 concurrency policy: superseded runs cancel automatically on both
+   * `pull_request` and `push: main`, using a single per-PR or per-ref group
+   * with no `ci-ignored-label-` split.
    */
   describe("redundant runs supersede rather than accumulate", () => {
     const concurrency = ci.slice(
@@ -1023,19 +1044,15 @@ describe("CI Execution Policy", () => {
       ci.indexOf("\npermissions:")
     );
 
-    it("cancels superseded pull_request runs while preserving main cache-warm and baseline writes", () => {
-      expect(concurrency).toMatch(
-        /^\s+cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}$/m
-      );
+    it("cancels superseded runs on both pull_request and push to main", () => {
+      expect(concurrency).toMatch(/^\s+cancel-in-progress: true$/m);
     });
 
-    it("keys the concurrency group per active pull request or per ref while isolating ignored labeled runs", () => {
-      expect(concurrency).toContain(
-        "format('ci-{0}-{1}', github.workflow, github.event.pull_request.number || github.ref)"
+    it("keys the concurrency group per active pull request or per ref without label isolation", () => {
+      expect(concurrency).toMatch(
+        /^\s+group: \$\{\{ format\('ci-\{0\}-\{1\}', github\.workflow, github\.event\.pull_request\.number \|\| github\.ref\) \}\}$/m
       );
-      expect(concurrency).toContain(
-        "format('ci-ignored-label-{0}', github.run_id)"
-      );
+      expect(concurrency).not.toContain("ci-ignored-label-");
     });
   });
 
@@ -1106,6 +1123,37 @@ describe("CI Execution Policy", () => {
       for (const file of workflowFiles) {
         const text = fs.readFileSync(path.join(workflowsDir, file), "utf8");
         expect(text, file).toMatch(/^(?: {4})?concurrency:\n {2,6}group: /m);
+      }
+    });
+
+    it("declares a positive timeout-minutes on every non-reusable job across all workflow files", () => {
+      expect(workflowFiles.length).toBeGreaterThanOrEqual(13);
+      for (const file of workflowFiles) {
+        const text = fs.readFileSync(path.join(workflowsDir, file), "utf8");
+        const { jobsSectionStart: sectionStart, jobs } =
+          parseWorkflowJobs(text);
+        expect(sectionStart, `${file} missing jobs: section`).toBeGreaterThan(
+          -1
+        );
+        expect(jobs.length, `${file} has no jobs`).toBeGreaterThan(0);
+
+        for (const { name, block } of jobs) {
+          if (field(block, "uses")) {
+            continue;
+          }
+          const rawTimeout = field(block, "timeout-minutes");
+          const location = `${file}:${name}`;
+          expect(
+            rawTimeout,
+            `${location} must declare timeout-minutes`
+          ).toBeDefined();
+          const cleaned = rawTimeout?.replace(/\s*#.*$/, "").trim();
+          const value = Number(cleaned);
+          expect(
+            Number.isFinite(value) && value > 0,
+            `${location} must declare a positive numeric timeout-minutes (got ${rawTimeout})`
+          ).toBe(true);
+        }
       }
     });
 

@@ -87,8 +87,12 @@ on:
 # #1389: `cancel-closed-pr-ci.yml` joins this group when a PR closes, so a
 # closed or merged PR's runs are cancelled too. Keep the two group strings
 # (and this workflow's name) in sync.
+# Manual `workflow_dispatch` runs (such as the 70-minute `cross-device-matrix`
+# job) are routed into a per-run `dispatch-<run_id>` group so they never cancel
+# active `push: main` runs (such as `cache-warm`) or get cancelled by merges to
+# `main` or other manual dispatches.
 concurrency:
-  group: ${{ format('ci-{0}-{1}', github.workflow, github.event.pull_request.number || github.ref) }}
+  group: ${{ github.event_name == 'workflow_dispatch' && format('ci-{0}-dispatch-{1}', github.workflow, github.run_id) || format('ci-{0}-{1}', github.workflow, github.event.pull_request.number || github.ref) }}
   cancel-in-progress: true
 
 permissions: {}

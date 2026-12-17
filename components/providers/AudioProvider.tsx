@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect } from "react";
-import { getSoundEngine, type SoundChannel } from "@/lib/audio/sound-engine";
+import { getSoundEngine, type SoundChannel } from "@/lib/audio";
 import { getMatchMediaMatches } from "@/hooks/useMediaQuery";
 import { safeGetItem, safeSetRawItem } from "@/lib/safe-storage";
 

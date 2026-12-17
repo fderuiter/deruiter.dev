@@ -87,7 +87,13 @@ import {
   type FormFactor,
   type TutorialScript,
 } from "@/lib/arcade";
-import { getSoundEngine } from "@/lib/audio/sound-engine";
+import {
+  getSoundEngine,
+  installAudioUnlockListeners,
+  IOS_SILENT_SWITCH_HINT,
+  resumeAudio,
+  subscribeIosSoundHint,
+} from "@/lib/audio";
 
 import { TooltipButton } from "@/components/ui/Tooltip";
 /** Lifecycle phases of the arcade cabinet launch gate (#3794). */
@@ -315,6 +321,32 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
       engine.setChannelVolume("music", 1);
     };
   }, []);
+
+  const [showIosSoundHint, setShowIosSoundHint] = useState(false);
+
+  useEffect(
+    () =>
+      installAudioUnlockListeners({
+        target: typeof document !== "undefined" ? document : undefined,
+        shouldUnlock: () => getSoundEngine().isSoundAllowed(),
+      }),
+    []
+  );
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const unsubscribe = subscribeIosSoundHint(() => {
+      setShowIosSoundHint(true);
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        setShowIosSoundHint(false);
+      }, 5000);
+    });
+    return () => {
+      unsubscribe();
+      if (timer) clearTimeout(timer);
+    };
+  }, []);
   const launchAttemptRef = useRef(0);
   const isLaunchingRef = useRef(false);
   const inFlightRef = useRef<Promise<{ ok: boolean; error?: unknown }> | null>(
@@ -384,6 +416,14 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
   useEffect(() => {
     pauseController.setInfo({ gameId, view: activeView ?? "desktop" });
   }, [pauseController, gameId, activeView]);
+
+  useEffect(
+    () =>
+      pauseController.onResume(() => {
+        void resumeAudio();
+      }),
+    [pauseController]
+  );
 
   const lastTargetRef = useRef<FormFactor | undefined>(undefined);
   useEffect(() => {
@@ -1533,6 +1573,25 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
                 exitOffered={exitOffered}
                 returnFocusTo={cabinetRef}
               />
+            )}
+
+            {showIosSoundHint && (
+              <div
+                role="status"
+                aria-live="polite"
+                data-testid="ios-sound-hint"
+                className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100%-1.5rem)] rounded-xl border border-amber-500/40 bg-[#13151a]/95 px-3.5 py-2 text-xs font-mono text-[#f4f4f6] shadow-lg flex items-center gap-2.5"
+              >
+                <span className="min-w-0">{IOS_SILENT_SWITCH_HINT}</span>
+                <button
+                  type="button"
+                  onClick={() => setShowIosSoundHint(false)}
+                  className="shrink-0 rounded-md px-1.5 py-0.5 text-amber-400 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                  aria-label="Dismiss sound hint"
+                >
+                  OK
+                </button>
+              </div>
             )}
 
             {/* The game's guided tutorial (#2972): the offer, the coach card

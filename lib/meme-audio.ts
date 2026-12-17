@@ -3,7 +3,7 @@
  */
 
 import { useEffect } from "react";
-import { getSoundEngine } from "@/lib/audio/sound-engine";
+import { getSoundEngine, unlockAudio } from "@/lib/audio";
 
 export function stopAllMemeSounds(): void {
   getSoundEngine().stopAll();
@@ -85,8 +85,7 @@ export function releaseMemeAnalyser(): void {
 export function unlockMemeAudio(): void {
   const engine = getSoundEngine();
   if (!engine.isSoundAllowed()) return;
-  const ctx = engine.getAudioContext();
-  if (ctx && ctx.state !== "running") ctx.resume().catch(() => {});
+  unlockAudio();
 }
 
 export function isSoundAllowed(): boolean {

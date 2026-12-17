@@ -1,4 +1,8 @@
-import type { SoundEngine } from "@/lib/audio/sound-engine";
+import {
+  getAudioGainNode,
+  notifyAudioPlaybackStarted,
+  type SoundEngine,
+} from "@/lib/audio";
 import { clamp } from "@/lib/game-utils";
 import type { TimelineStep } from "@/lib/trial-and-error";
 
@@ -298,7 +302,8 @@ export class TeMusicLoop {
     this.output.gain.value =
       (this.ducked ? 0.02 : 0.06) * this.engine.getVolume() * this.musicVolume;
     this.filter.connect(this.output);
-    this.output.connect(ctx.destination);
+    this.output.connect(getAudioGainNode("music", ctx) ?? ctx.destination);
+    notifyAudioPlaybackStarted();
     this.nextTime = ctx.currentTime + 0.05;
     this.beat = 0;
     this.timer = setInterval(() => this.schedule(ctx), TICK_MS);

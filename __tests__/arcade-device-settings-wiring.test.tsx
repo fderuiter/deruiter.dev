@@ -383,7 +383,8 @@ describe("AudioProvider, TeMusicLoop, Clinical Trial Chaos BGM, and WorkingWithD
     result.current.playNote(440, 0.1);
     expect(createdOscillators).toHaveLength(1);
     // 8-bit profileVolume (0.25) * masterVolume (1) * sfx (0.5) = 0.125
-    expect(createdGains[0].gain.linearRampToValueAtTime).toHaveBeenCalledWith(
+    // Indices 0 and 1 are the shared sound/music gain buses; index 2 is the tone gain.
+    expect(createdGains[2].gain.linearRampToValueAtTime).toHaveBeenCalledWith(
       expect.closeTo(0.125, 5),
       expect.any(Number)
     );
@@ -397,18 +398,18 @@ describe("AudioProvider, TeMusicLoop, Clinical Trial Chaos BGM, and WorkingWithD
     const engine = getSoundEngine();
     engine.close();
 
-    // Direct TeMusicLoop unit verification
+    // Direct TeMusicLoop unit verification (indices 0, 1 are shared buses; 2 is loop output)
     const directLoop = new TeMusicLoop(engine);
     directLoop.start();
     expect(directLoop.running).toBe(true);
     directLoop.setMusicVolume(0.5);
-    expect(createdGains[0].gain.setTargetAtTime).toHaveBeenCalledWith(
+    expect(createdGains[2].gain.setTargetAtTime).toHaveBeenCalledWith(
       expect.closeTo(0.03, 5),
       0,
       0.08
     );
     directLoop.duck(true);
-    expect(createdGains[0].gain.setTargetAtTime).toHaveBeenLastCalledWith(
+    expect(createdGains[2].gain.setTargetAtTime).toHaveBeenLastCalledWith(
       expect.closeTo(0.01, 5),
       0,
       0.08
@@ -436,7 +437,7 @@ describe("AudioProvider, TeMusicLoop, Clinical Trial Chaos BGM, and WorkingWithD
     change({ music: 0.5 });
     const outputGain = createdGains.find(
       (g) =>
-        g.gain.setTargetAtTime.mock.calls.length > 0 && g !== createdGains[0]
+        g.gain.setTargetAtTime.mock.calls.length > 0 && g !== createdGains[2]
     );
     expect(outputGain?.gain.setTargetAtTime).toHaveBeenCalledWith(
       expect.closeTo(0.03, 5),
@@ -465,12 +466,13 @@ describe("AudioProvider, TeMusicLoop, Clinical Trial Chaos BGM, and WorkingWithD
     engine.setChannelVolume("music", 0.5);
     startProceduralBGM(100);
     // First beat plays melody (0.05 * 1 * 0.5 = 0.025) and bass (0.04 * 1 * 0.5 = 0.02)
+    // Indices 0 and 1 are the shared sound/music gain buses.
     expect(createdOscillators.length).toBe(2);
-    expect(createdGains[0].gain.setValueAtTime).toHaveBeenCalledWith(
+    expect(createdGains[2].gain.setValueAtTime).toHaveBeenCalledWith(
       expect.closeTo(0.025, 5),
       0
     );
-    expect(createdGains[1].gain.setValueAtTime).toHaveBeenCalledWith(
+    expect(createdGains[3].gain.setValueAtTime).toHaveBeenCalledWith(
       expect.closeTo(0.02, 5),
       0
     );

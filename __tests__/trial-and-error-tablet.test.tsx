@@ -24,8 +24,12 @@ import {
   within,
 } from "@testing-library/react";
 import { CabinetTouchContext } from "@/components/arcade/mobile";
+import {
+  CabinetPauseProvider,
+  createPauseController,
+  type PauseController,
+} from "@/components/arcade/pause";
 import { CardTable } from "@/components/trial-and-error/CardTable";
-import { requestTeAutoPause } from "@/components/trial-and-error/auto-pause";
 import {
   cardScaleFor,
   cardWidthScaleFor,
@@ -83,12 +87,20 @@ const table = () =>
     'section[aria-labelledby="card-table-heading"]'
   )!;
 
-function renderTable(touch: boolean) {
-  return render(
-    <CabinetTouchContext.Provider value={touch}>
-      <CardTable act={AUTHORED_CAMPAIGN} />
-    </CabinetTouchContext.Provider>
-  );
+function renderTable(
+  touch: boolean,
+  pauseController: PauseController = createPauseController()
+) {
+  return {
+    pauseController,
+    ...render(
+      <CabinetPauseProvider controller={pauseController}>
+        <CabinetTouchContext.Provider value={touch}>
+          <CardTable act={AUTHORED_CAMPAIGN} />
+        </CabinetTouchContext.Provider>
+      </CabinetPauseProvider>
+    ),
+  };
 }
 
 describe("the touch table's scoped layer", () => {
@@ -242,8 +254,8 @@ describe("the hand scales to the stage", () => {
   });
 });
 
-describe("auto-pause", () => {
-  it("settles a hand that is still scoring when the cabinet asks", () => {
+describe("cabinet pause service", () => {
+  it("settles a hand that is still scoring on hidden and releases pause without wake lock", () => {
     // Motion on, so the hand scores as a timed playback.
     Object.defineProperty(window, "matchMedia", {
       configurable: true,
@@ -255,12 +267,36 @@ describe("auto-pause", () => {
         removeEventListener: () => {},
       }),
     });
-    renderTable(true);
+    const { pauseController } = renderTable(false);
+    expect(pauseController.getState().running).toBe(false);
     const card = document.querySelector<HTMLButtonElement>("[data-card-id]")!;
     fireEvent.click(card);
     fireEvent.click(screen.getByRole("button", { name: /^play hand/i }));
     expect(screen.queryByRole("button", { name: /skip/i })).not.toBeNull();
-    act(() => requestTeAutoPause());
+    act(() => pauseController.pause("hidden"));
     expect(screen.queryByRole("button", { name: /skip/i })).toBeNull();
+    expect(pauseController.getState().paused).toBe(false);
+    expect(pauseController.getState().running).toBe(false);
+  });
+
+  it("settles a scoring hand on setup without clearing the setup pause reason", () => {
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: (query: string) => ({
+        matches: false,
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }),
+    });
+    const { pauseController } = renderTable(false);
+    const card = document.querySelector<HTMLButtonElement>("[data-card-id]")!;
+    fireEvent.click(card);
+    fireEvent.click(screen.getByRole("button", { name: /^play hand/i }));
+    expect(screen.queryByRole("button", { name: /skip/i })).not.toBeNull();
+    act(() => pauseController.pause("setup"));
+    expect(screen.queryByRole("button", { name: /skip/i })).toBeNull();
+    expect(pauseController.getState().reasons.has("setup")).toBe(true);
   });
 });

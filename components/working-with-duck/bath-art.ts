@@ -24,12 +24,15 @@ import {
   type MudBlob,
 } from "./duck-art";
 import {
+  OffscreenSurfaceCache,
+  resolveReducedEffectsPolicy,
+} from "@/lib/arcade/polish";
+import {
   computeBathRig,
   createBathAnimState,
   type BathRig,
   type DuckSceneRig,
 } from "./duck-rig";
-import { prefersReducedMotion } from "./office-art";
 import { drawBubbleGlyph, drawParticles } from "./particles-art";
 
 type Ctx = CanvasRenderingContext2D;
@@ -192,21 +195,16 @@ function paintRoom(ctx: Ctx) {
   ctx.fill();
 }
 
-let bathRoomCache: { scale: number; canvas: HTMLCanvasElement } | null = null;
+const bathRoomSurfaceCache = new OffscreenSurfaceCache<number>();
 
 function getBathRoom(scale: number): HTMLCanvasElement | null {
-  if (bathRoomCache?.scale === scale) return bathRoomCache.canvas;
-  if (typeof document === "undefined") return null;
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(CANVAS_WIDTH * scale);
-  canvas.height = Math.round(CANVAS_HEIGHT * scale);
-  const g = canvas.getContext("2d");
-  // Partial 2D contexts (headless test harnesses) fall back to direct painting.
-  if (!g || typeof g.clip !== "function") return null;
-  g.scale(scale, scale);
-  paintRoom(g);
-  bathRoomCache = { scale, canvas };
-  return canvas;
+  return bathRoomSurfaceCache.getOrCreate(
+    scale,
+    CANVAS_WIDTH,
+    CANVAS_HEIGHT,
+    paintRoom,
+    scale
+  );
 }
 
 const waterGradientCache = new WeakMap<Ctx, Map<number, CanvasGradient>>();
@@ -732,7 +730,7 @@ export function drawBathtubScene(
   reducedEffects = false,
   rig?: DuckSceneRig
 ) {
-  const calm = prefersReducedMotion() || reducedEffects;
+  const calm = resolveReducedEffectsPolicy({ reducedEffects }).reduced;
   const bath = state.bathtubState;
   const phase = getBathtubPhase(bath);
   const clean = isBathtubComplete(bath);

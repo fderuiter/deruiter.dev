@@ -127,10 +127,7 @@ describe("view contract (#2355)", () => {
     window.history.replaceState(null, "", "/");
   });
 
-  function renderCabinet(
-    onAutoPause = vi.fn(),
-    views: GameViews = fixtureViews
-  ) {
+  function renderCabinet(views: GameViews = fixtureViews) {
     render(
       <PlayCabinet
         gameId="fixture"
@@ -140,10 +137,8 @@ describe("view contract (#2355)", () => {
         controls={[{ key: "Space", action: "Add one" }]}
         importComponent={() => Promise.resolve({})}
         views={views}
-        onAutoPause={onAutoPause}
       />
     );
-    return onAutoPause;
   }
 
   async function resizeTo(width: number, height: number) {
@@ -165,7 +160,7 @@ describe("view contract (#2355)", () => {
   });
 
   it("swaps views live, keeps the session and pauses first", async () => {
-    const onAutoPause = renderCabinet();
+    renderCabinet();
     await launch();
     fireEvent.click(screen.getByRole("button", { name: "Add one" }));
     fireEvent.click(screen.getByRole("button", { name: "Add one" }));
@@ -181,7 +176,7 @@ describe("view contract (#2355)", () => {
     expect(screen.queryByText(/Desktop view/)).toBeNull();
     expect(cabinetRoot().getAttribute("data-view")).toBe("phone");
     expect(loadPhone).toHaveBeenCalled();
-    expect(onAutoPause).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("dialog", { name: /Paused/i })).toBeTruthy();
     expect(announce).toHaveBeenCalledWith("phone layout");
   });
 
@@ -196,7 +191,7 @@ describe("view contract (#2355)", () => {
       tablet: loadTablet,
       phone,
     });
-    renderCabinet(vi.fn(), views);
+    renderCabinet(views);
     await launch();
     fireEvent.click(await screen.findByRole("button", { name: "Add one" }));
 
@@ -231,7 +226,7 @@ describe("view contract (#2355)", () => {
       phone,
     });
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    renderCabinet(vi.fn(), views);
+    renderCabinet(views);
     await launch();
 
     expect(await screen.findByText(/This layout did not load/)).toBeTruthy();

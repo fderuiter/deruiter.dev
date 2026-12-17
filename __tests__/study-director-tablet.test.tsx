@@ -9,11 +9,15 @@ import {
   within,
 } from "@testing-library/react";
 import { CabinetTouchContext } from "@/components/arcade/mobile";
+import {
+  CabinetPauseProvider,
+  createPauseController,
+  type PauseController,
+} from "@/components/arcade/pause";
 import { ShortcutSheet } from "@/components/study-director/ShortcutSheet";
 import { DialogueBox } from "@/components/study-director-world/DialogueBox";
 import { StudyDirectorWorld } from "@/components/study-director-world/StudyDirectorWorld";
 import { StudyDirectorGame } from "@/components/study-director/StudyDirectorGame";
-import { requestStudyDirectorAutoPause } from "@/components/study-director-world/auto-pause";
 import { followCamera } from "@/components/study-director-world/camera";
 import {
   WORLD_SAVE_KEY,
@@ -45,15 +49,23 @@ function fingerDown() {
   });
 }
 
-function renderTouchWorld() {
+function renderTouchWorld(
+  pauseController: PauseController = createPauseController()
+) {
   const onExit = vi.fn();
   render(
-    <CabinetTouchContext.Provider value>
-      <StudyDirectorWorld onExit={onExit} />
-    </CabinetTouchContext.Provider>
+    <CabinetPauseProvider controller={pauseController}>
+      <CabinetTouchContext.Provider value>
+        <StudyDirectorWorld onExit={onExit} />
+      </CabinetTouchContext.Provider>
+    </CabinetPauseProvider>
   );
   fingerDown();
-  return { onExit, playfield: screen.getByTestId("world-playfield") };
+  return {
+    onExit,
+    pauseController,
+    playfield: screen.getByTestId("world-playfield"),
+  };
 }
 
 /** The first live region: what the office just said. */
@@ -202,47 +214,64 @@ describe("Study Director office on the touch cabinet (#2076)", () => {
     expect(said()).toMatch(/no way to walk there|Walking to/);
   });
 
-  it("auto-pause stops a walk in progress", () => {
+  it("cabinet pause (user, hidden, setup) stops a walk in progress and keeps PauseOverlay open", () => {
     vi.useFakeTimers();
-    renderTouchWorld();
-    const world = savedWorld();
-    const map = currentMap(world);
-    const view = followCamera(world.player, map);
-    const station = map.stations.find(
-      (s) =>
-        s.x >= view.x &&
-        s.x < view.x + view.w &&
-        s.y >= view.y &&
-        s.y < view.y + view.h
-    )!;
-    const canvas = screen.getByTestId("world-canvas");
-    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({
-      left: 0,
-      top: 0,
-      right: 1100,
-      bottom: 650,
-      width: 1100,
-      height: 650,
-      x: 0,
-      y: 0,
-      toJSON: () => ({}),
-    });
-    fireEvent.click(canvas, {
-      clientX: ((station.x + 0.5 - view.x) / view.w) * 1100,
-      clientY: ((station.y + 0.5 - view.y) / view.h) * 650,
-    });
+    const { pauseController } = renderTouchWorld();
+    const startWalk = () => {
+      const world = savedWorld();
+      const map = currentMap(world);
+      const view = followCamera(world.player, map);
+      const station = map.stations.find(
+        (s) =>
+          s.x >= view.x &&
+          s.x < view.x + view.w &&
+          s.y >= view.y &&
+          s.y < view.y + view.h
+      )!;
+      const canvas = screen.getByTestId("world-canvas");
+      vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({
+        left: 0,
+        top: 0,
+        right: 1100,
+        bottom: 650,
+        width: 1100,
+        height: 650,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+      fireEvent.click(canvas, {
+        clientX: ((station.x + 0.5 - view.x) / view.w) * 1100,
+        clientY: ((station.y + 0.5 - view.y) / view.h) * 650,
+      });
+      act(() => {
+        vi.advanceTimersByTime(110);
+      });
+    };
+
+    for (const reason of ["user", "hidden", "setup"] as const) {
+      startWalk();
+      act(() => {
+        pauseController.pause(reason);
+      });
+      expect(said()).toMatch(/Paused/);
+      expect(pauseController.getState().reasons.has(reason)).toBe(true);
+      const stopped = savedWorld().minute;
+      act(() => {
+        vi.advanceTimersByTime(110 * 10);
+      });
+      expect(savedWorld().minute).toBe(stopped);
+      act(() => {
+        pauseController.resume(reason);
+      });
+    }
+
+    // Standing still never calls pauseService.resume() so PauseOverlay stays open.
     act(() => {
-      vi.advanceTimersByTime(110);
+      pauseController.pause("user");
     });
-    act(() => {
-      requestStudyDirectorAutoPause();
-    });
-    expect(said()).toMatch(/Paused/);
-    const stopped = savedWorld().minute;
-    act(() => {
-      vi.advanceTimersByTime(110 * 10);
-    });
-    expect(savedWorld().minute).toBe(stopped);
+    expect(pauseController.getState().paused).toBe(true);
+    expect(pauseController.getState().reasons.has("user")).toBe(true);
   });
 
   it("an open result takes the first Escape from the game, not the cabinet", () => {

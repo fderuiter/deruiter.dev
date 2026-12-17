@@ -55,6 +55,10 @@ import {
   drawTrickOrTreaters,
 } from "./halloween-art";
 import { mulberry32Stream } from "@/lib/utils/prng";
+import {
+  OffscreenSurfaceCache,
+  resolveReducedEffectsPolicy,
+} from "@/lib/arcade/polish";
 import { drawParticles } from "./particles-art";
 
 type Ctx = CanvasRenderingContext2D;
@@ -74,13 +78,8 @@ function tone(color: string): string {
 }
 
 export function prefersReducedMotion(): boolean {
-  if (
-    typeof window !== "undefined" &&
-    typeof window.matchMedia === "function"
-  ) {
-    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  }
-  return false;
+  return resolveReducedEffectsPolicy({ reducedEffects: false })
+    .prefersReducedMotion;
 }
 
 function ellipse(ctx: Ctx, x: number, y: number, rx: number, ry: number) {
@@ -676,42 +675,39 @@ function paintPlant(g: Ctx) {
   }
 }
 
-let roomCache: { scale: number; canvas: HTMLCanvasElement } | null = null;
+const roomSurfaceCache = new OffscreenSurfaceCache<number>();
 
 function getRoom(scale: number): HTMLCanvasElement | null {
-  if (roomCache?.scale === scale) return roomCache.canvas;
-  if (typeof document === "undefined") return null;
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(CANVAS_WIDTH * scale);
-  canvas.height = Math.round(CANVAS_HEIGHT * scale);
-  const g = canvas.getContext("2d");
-  // Partial 2D contexts (headless test harnesses) fall back to a flat floor.
-  if (!g || typeof g.clip !== "function") return null;
-  g.scale(scale, scale);
-  paintFloor(g);
-  paintWall(g);
-  paintWindow(g);
-  paintRug(g);
-  paintDesk(g);
-  paintDogBed(g);
-  paintBowls(g);
-  paintBathroom(g);
-  paintBackDoor(g);
-  paintPlant(g);
-  const vignette = g.createRadialGradient(
-    CANVAS_WIDTH / 2,
-    CANVAS_HEIGHT / 2,
-    CANVAS_HEIGHT * 0.45,
-    CANVAS_WIDTH / 2,
-    CANVAS_HEIGHT / 2,
-    CANVAS_WIDTH * 0.62
+  return roomSurfaceCache.getOrCreate(
+    scale,
+    CANVAS_WIDTH,
+    CANVAS_HEIGHT,
+    (g) => {
+      paintFloor(g);
+      paintWall(g);
+      paintWindow(g);
+      paintRug(g);
+      paintDesk(g);
+      paintDogBed(g);
+      paintBowls(g);
+      paintBathroom(g);
+      paintBackDoor(g);
+      paintPlant(g);
+      const vignette = g.createRadialGradient(
+        CANVAS_WIDTH / 2,
+        CANVAS_HEIGHT / 2,
+        CANVAS_HEIGHT * 0.45,
+        CANVAS_WIDTH / 2,
+        CANVAS_HEIGHT / 2,
+        CANVAS_WIDTH * 0.62
+      );
+      vignette.addColorStop(0, "rgba(0, 0, 0, 0)");
+      vignette.addColorStop(1, "rgba(0, 0, 0, 0.35)");
+      g.fillStyle = vignette;
+      g.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    },
+    scale
   );
-  vignette.addColorStop(0, "rgba(0, 0, 0, 0)");
-  vignette.addColorStop(1, "rgba(0, 0, 0, 0.35)");
-  g.fillStyle = vignette;
-  g.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-  roomCache = { scale, canvas };
-  return canvas;
 }
 
 // --- Props that Duck can chew ---
@@ -2232,7 +2228,7 @@ export function drawOfficeScene(
   reducedEffects = false,
   rig?: DuckSceneRig
 ) {
-  const calm = prefersReducedMotion() || reducedEffects;
+  const calm = resolveReducedEffectsPolicy({ reducedEffects }).reduced;
   const room = typeof ctx.drawImage === "function" ? getRoom(scale) : null;
   if (room) {
     ctx.drawImage(room, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);

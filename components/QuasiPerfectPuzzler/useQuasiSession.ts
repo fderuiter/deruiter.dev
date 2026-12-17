@@ -161,6 +161,7 @@ interface StepHistory {
   ram: number;
   proofSteps: LeanProofStep[];
   logText: string;
+  solvedScore?: LevelScore | null;
 }
 
 /** What the session needs from the view. */
@@ -851,6 +852,7 @@ export function useQuasiSession(options: QuasiSessionOptions) {
         ram: currentRam,
         proofSteps: [...proofSteps],
         logText: "Undo",
+        solvedScore: levelSolved ? currentScore : null,
       },
     ]);
     setSubgoals(last.subgoals);
@@ -862,7 +864,16 @@ export function useQuasiSession(options: QuasiSessionOptions) {
     setCurrentScore(null);
     addLog("Reverted last tactic step via undo.", "info");
     playQuasiHistoryStepFoley("undo");
-  }, [history, subgoals, activeGoalIndex, currentRam, proofSteps, addLog]);
+  }, [
+    history,
+    subgoals,
+    activeGoalIndex,
+    currentRam,
+    proofSteps,
+    levelSolved,
+    currentScore,
+    addLog,
+  ]);
 
   // Redo step
   const handleRedo = useCallback(() => {
@@ -887,9 +898,49 @@ export function useQuasiSession(options: QuasiSessionOptions) {
     setCurrentRam(next.ram);
     setProofSteps(next.proofSteps);
     setRedoHistory((prev) => prev.slice(0, -1));
+
+    if (areAllSubgoalsClosed(next.subgoals)) {
+      setLevelSolved(true);
+      const restoredScore: LevelScore =
+        next.solvedScore ??
+        (() => {
+          const usedSorry = next.proofSteps.some((s) => s.tacticId === "sorry");
+          const steps = next.proofSteps.length;
+          return {
+            levelId: currentLevel.id,
+            completed: true,
+            usedSorry,
+            remainingRam: next.ram,
+            stars: computeLevelStars(
+              currentLevel,
+              gameMode,
+              next.ram,
+              usedSorry
+            ),
+            morality: usedSorry ? -100 : 100,
+            timestamp: Date.now(),
+            golfed: isGolfedRun(steps, getLevelPar(currentLevel), usedSorry),
+            steps,
+          };
+        })();
+      setCurrentScore(restoredScore);
+    } else {
+      setLevelSolved(false);
+      setCurrentScore(null);
+    }
+
     addLog("Restored tactic step via redo.", "info");
     playQuasiHistoryStepFoley("redo");
-  }, [redoHistory, subgoals, activeGoalIndex, currentRam, proofSteps, addLog]);
+  }, [
+    redoHistory,
+    subgoals,
+    activeGoalIndex,
+    currentRam,
+    proofSteps,
+    currentLevel,
+    gameMode,
+    addLog,
+  ]);
 
   const handleResetLevel = useCallback(() => {
     loadLevel(currentLevelIndex, undefined, activeVariantKind);

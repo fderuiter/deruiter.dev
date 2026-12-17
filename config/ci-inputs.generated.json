@@ -97,6 +97,7 @@
       "lib/crf/presets.ts",
       "lib/crf/presets/clinical-instruments.ts",
       "lib/crf/presets/cns-neuro.ts",
+      "lib/crf/presets/demo-301.ts",
       "lib/crf/presets/device-cardiovascular-implant.ts",
       "lib/crf/presets/empty-study.ts",
       "lib/crf/presets/index.ts",

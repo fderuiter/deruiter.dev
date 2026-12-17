@@ -8,6 +8,7 @@
  * at a parallax offset. With motion reduced, the offsets stay at zero.
  */
 import type { CampaignAct, CivicEnemyType, Target } from "@/lib/laser-loon";
+import { clamp } from "@/lib/game-utils";
 import { mulberry32Stream } from "@/lib/utils/prng";
 
 type Ctx = CanvasRenderingContext2D;
@@ -380,16 +381,64 @@ export function drawActBackdrop(
   });
 }
 
+export interface DrawLoonOptions {
+  /** Elapsed time in ms driving wingbeat and wake ripples. */
+  timeMs?: number;
+  /** Whether the loon is actively firing a laser (triggers muzzle flash). */
+  isFiring?: boolean;
+  /** Recoil intensity in [0, 1] immediately after firing. */
+  recoil?: number;
+  /** Freeze motion and suppress muzzle flash under prefers-reduced-motion. */
+  reducedMotion?: boolean;
+}
+
 /**
  * Draws the loon in its own coordinate space: facing right, body centred on
  * the origin, eye at (30, -10), which is where the laser leaves from.
  */
-export function drawLoon(ctx: Ctx, eyeColor: string): void {
-  // Wake on the water.
-  ctx.fillStyle = "rgba(148, 197, 222, 0.14)";
-  ctx.beginPath();
-  ctx.ellipse(-14, 24, 40, 6, 0, 0, Math.PI * 2);
-  ctx.fill();
+export function drawLoon(
+  ctx: Ctx,
+  eyeColor: string,
+  options: DrawLoonOptions = {}
+): void {
+  const reduced = Boolean(options.reducedMotion);
+  const t = reduced ? 0 : (options.timeMs ?? 0) / 1000;
+  const recoil = reduced
+    ? 0
+    : clamp(options.recoil ?? (options.isFiring ? 0.55 : 0), 0, 1);
+  const firing = !reduced && (Boolean(options.isFiring) || recoil > 0.25);
+
+  const bobY = reduced ? 0 : Math.sin(t * 4.2) * 1.8;
+  const wingBeat = reduced ? 0 : Math.sin(t * 9.5);
+  const headKickX = -recoil * 3.2;
+  const headKickY = -recoil * 1.1;
+
+  // Wake ripples on the water.
+  if (reduced) {
+    ctx.fillStyle = "rgba(148, 197, 222, 0.14)";
+    ctx.beginPath();
+    ctx.ellipse(-14, 24, 40, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    for (let i = 0; i < 3; i++) {
+      const cycle = (t * 0.9 + i / 3) % 1;
+      const rx = 28 + cycle * 26;
+      const ry = 4 + cycle * 3.5;
+      const alpha = (1 - cycle) * 0.2;
+      ctx.strokeStyle = `rgba(148, 197, 222, ${alpha.toFixed(3)})`;
+      ctx.lineWidth = 1.4 - cycle * 0.6;
+      ctx.beginPath();
+      ctx.ellipse(-12 - cycle * 16, 24, rx, ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.fillStyle = "rgba(148, 197, 222, 0.12)";
+    ctx.beginPath();
+    ctx.ellipse(-14, 24, 38 + Math.sin(t * 5) * 3, 5.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.save();
+  ctx.translate(0, bobY);
 
   // White underside, then the black back over it.
   ctx.fillStyle = "#e5e7eb";
@@ -416,6 +465,31 @@ export function drawLoon(ctx: Ctx, eyeColor: string): void {
     }
   }
   ctx.restore();
+
+  // Animated wingbeat layered over the mantle.
+  ctx.save();
+  ctx.translate(-6, 4);
+  ctx.rotate(wingBeat * 0.24 - 0.08);
+  ctx.fillStyle = "#111827";
+  ctx.beginPath();
+  ctx.moveTo(8, -2);
+  ctx.quadraticCurveTo(-10, -10 - wingBeat * 9, -30, 2 - wingBeat * 6);
+  ctx.quadraticCurveTo(-14, 10 - wingBeat * 2, 10, 6);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = "rgba(244, 244, 246, 0.55)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(-2, -1 - wingBeat * 2);
+  ctx.lineTo(-22, 2 - wingBeat * 5);
+  ctx.moveTo(2, 2 - wingBeat);
+  ctx.lineTo(-16, 5 - wingBeat * 3);
+  ctx.stroke();
+  ctx.restore();
+
+  // Neck, head, bill and eye (with recoil kickback on firing).
+  ctx.save();
+  ctx.translate(headKickX, headKickY);
 
   // Neck and head, with a faint green sheen.
   ctx.fillStyle = "#05080b";
@@ -451,19 +525,40 @@ export function drawLoon(ctx: Ctx, eyeColor: string): void {
   ctx.closePath();
   ctx.fill();
 
-  // Red eye, lit by the active laser.
+  // Red eye, lit by the active laser (dilates slightly on recoil).
+  const eyeRadius = 4 + recoil * 1.2;
   ctx.save();
   ctx.fillStyle = eyeColor;
   ctx.shadowColor = eyeColor;
-  ctx.shadowBlur = 12;
+  ctx.shadowBlur = firing ? 18 : 12;
   ctx.beginPath();
-  ctx.arc(30, -10, 4, 0, Math.PI * 2);
+  ctx.arc(30, -10, eyeRadius, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
   ctx.fillStyle = "#ffffff";
   ctx.beginPath();
-  ctx.arc(31, -11, 1.4, 0, Math.PI * 2);
+  ctx.arc(31, -11, 1.4 + recoil * 0.5, 0, Math.PI * 2);
   ctx.fill();
+
+  // Laser muzzle flash at the eye when firing.
+  if (firing) {
+    const flashScale = 0.85 + Math.abs(Math.sin(t * 40)) * 0.45 + recoil * 0.4;
+    ctx.save();
+    ctx.translate(32, -10);
+    ctx.rotate(t * 14);
+    ctx.fillStyle = eyeColor;
+    ctx.globalAlpha = 0.72;
+    drawStarPath(ctx, 11 * flashScale, 4, 0.28);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.globalAlpha = 0.9;
+    drawStarPath(ctx, 5.5 * flashScale, 4, 0.35);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  ctx.restore();
+  ctx.restore();
 }
 
 type Painter = (ctx: Ctx, r: number, color: string, phase: number) => void;
@@ -509,7 +604,8 @@ function mosquito(ctx: Ctx, r: number, color: string, phase: number) {
   ctx.stroke();
 }
 
-function hail(ctx: Ctx, r: number) {
+function hail(ctx: Ctx, r: number, _color: string, phase: number) {
+  const puff = 1 + Math.sin(phase * 1.6) * 0.06;
   ctx.fillStyle = "#475569";
   for (const [x, y, s] of [
     [-0.4, 0, 0.45],
@@ -517,22 +613,27 @@ function hail(ctx: Ctx, r: number) {
     [0.5, 0.05, 0.4],
   ]) {
     ctx.beginPath();
-    ctx.arc(x * r, y * r, s * r, 0, Math.PI * 2);
+    ctx.arc(x * r, y * r, s * r * puff, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.fillStyle = "#e0f2fe";
-  for (const [x, y] of [
-    [-0.4, 0.6],
-    [0.1, 0.8],
-    [0.5, 0.55],
-  ]) {
+  const drops: readonly [number, number, number][] = [
+    [-0.4, 0.45, 0],
+    [0.1, 0.55, 0.33],
+    [0.5, 0.4, 0.66],
+  ];
+  for (const [x, baseY, offset] of drops) {
+    const fall = ((phase * 0.45 + offset) % 1) * 0.42;
     ctx.beginPath();
-    ctx.arc(x * r, y * r, r * 0.12, 0, Math.PI * 2);
+    ctx.arc(x * r, (baseY + fall) * r, r * 0.12, 0, Math.PI * 2);
     ctx.fill();
   }
 }
 
-function jetski(ctx: Ctx, r: number, color: string) {
+function jetski(ctx: Ctx, r: number, color: string, phase: number) {
+  ctx.save();
+  ctx.translate(0, Math.sin(phase * 2.2) * r * 0.08);
+  ctx.rotate(Math.sin(phase * 2.2) * 0.09);
   ctx.fillStyle = color;
   ctx.beginPath();
   ctx.moveTo(-r, r * 0.2);
@@ -546,16 +647,18 @@ function jetski(ctx: Ctx, r: number, color: string) {
   ctx.beginPath();
   ctx.arc(-r * 0.1, -r * 0.4, r * 0.22, 0, Math.PI * 2);
   ctx.fill();
+  const spray = 0.85 + Math.abs(Math.sin(phase * 3.5)) * 0.35;
   ctx.fillStyle = "rgba(186, 230, 253, 0.6)";
   ctx.beginPath();
   ctx.moveTo(-r, r * 0.5);
-  ctx.lineTo(-r * 1.5, r * 0.1);
-  ctx.lineTo(-r * 1.3, r * 0.6);
+  ctx.lineTo(-r * (1 + 0.5 * spray), r * (0.3 - 0.2 * spray));
+  ctx.lineTo(-r * (1 + 0.3 * spray), r * 0.6);
   ctx.closePath();
   ctx.fill();
+  ctx.restore();
 }
 
-function butterBlock(ctx: Ctx, r: number) {
+function butterBlock(ctx: Ctx, r: number, phase = 0) {
   ctx.fillStyle = "#fde68a";
   ctx.strokeStyle = "#d97706";
   ctx.lineWidth = 1.5;
@@ -563,25 +666,36 @@ function butterBlock(ctx: Ctx, r: number) {
   ctx.roundRect(-r * 0.8, -r * 0.5, r * 1.6, r, r * 0.15);
   ctx.fill();
   ctx.stroke();
+  const sheenOffset = Math.sin(phase * 1.5) * r * 0.08;
   ctx.fillStyle = "rgba(255, 255, 255, 0.5)";
-  ctx.fillRect(-r * 0.7, -r * 0.4, r * 1.4, r * 0.15);
+  ctx.fillRect(-r * 0.7 + sheenOffset, -r * 0.4, r * 1.25, r * 0.15);
 }
 
-function butterBomb(ctx: Ctx, r: number) {
-  butterBlock(ctx, r);
+function butterBomb(ctx: Ctx, r: number, _color: string, phase: number) {
+  ctx.save();
+  ctx.rotate(Math.sin(phase * 2) * 0.07);
+  butterBlock(ctx, r, phase);
   ctx.strokeStyle = "#78350f";
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.moveTo(r * 0.5, -r * 0.5);
   ctx.quadraticCurveTo(r * 0.7, -r, r * 0.95, -r * 0.85);
   ctx.stroke();
+  const sparkR = r * (0.11 + Math.abs(Math.sin(phase * 5)) * 0.08);
   ctx.fillStyle = "#f59e0b";
   ctx.beginPath();
-  ctx.arc(r * 0.95, -r * 0.85, r * 0.12, 0, Math.PI * 2);
+  ctx.arc(r * 0.95, -r * 0.85, sparkR, 0, Math.PI * 2);
   ctx.fill();
+  ctx.fillStyle = "#fef08a";
+  ctx.beginPath();
+  ctx.arc(r * 0.95, -r * 0.85, sparkR * 0.45, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
 }
 
-function prontoPup(ctx: Ctx, r: number) {
+function prontoPup(ctx: Ctx, r: number, _color: string, phase: number) {
+  ctx.save();
+  ctx.rotate(Math.sin(phase * 1.8) * 0.14);
   ctx.strokeStyle = "#d6d3d1";
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -600,9 +714,14 @@ function prontoPup(ctx: Ctx, r: number) {
     ctx.lineTo(i % 2 ? -r * 0.15 : r * 0.15, -r * 0.4 + i * r * 0.22);
   }
   ctx.stroke();
+  ctx.restore();
 }
 
-function livestock(ctx: Ctx, r: number) {
+function livestock(ctx: Ctx, r: number, _color: string, phase: number) {
+  ctx.save();
+  ctx.translate(0, r * 0.8);
+  ctx.rotate(Math.sin(phase * 1.5) * 0.09);
+  ctx.translate(0, -r * 0.8);
   ctx.fillStyle = "#e7e5e4";
   ctx.beginPath();
   ctx.roundRect(-r * 0.8, -r * 0.35, r * 1.3, r * 0.7, r * 0.25);
@@ -619,6 +738,7 @@ function livestock(ctx: Ctx, r: number) {
   // Plywood stand: it's a decoy.
   ctx.fillStyle = "#78716c";
   ctx.fillRect(-r * 0.9, r * 0.75, r * 1.8, r * 0.12);
+  ctx.restore();
 }
 
 function redTape(ctx: Ctx, r: number, color: string, phase: number) {
@@ -636,7 +756,10 @@ function redTape(ctx: Ctx, r: number, color: string, phase: number) {
   ctx.lineCap = "butt";
 }
 
-function vetoStamp(ctx: Ctx, r: number, color: string) {
+function vetoStamp(ctx: Ctx, r: number, color: string, phase: number) {
+  const thump = -Math.abs(Math.sin(phase * 2.2)) * r * 0.18;
+  ctx.save();
+  ctx.translate(0, thump);
   ctx.fillStyle = "#44403c";
   ctx.beginPath();
   ctx.arc(0, -r * 0.65, r * 0.3, 0, Math.PI * 2);
@@ -646,6 +769,7 @@ function vetoStamp(ctx: Ctx, r: number, color: string) {
   ctx.fillRect(-r * 0.75, 0, r * 1.5, r * 0.35);
   ctx.fillStyle = color;
   ctx.fillRect(-r * 0.8, r * 0.35, r * 1.6, r * 0.25);
+  ctx.restore();
 }
 
 function tricolorFlag(ctx: Ctx, r: number, _c: string, phase: number) {
@@ -660,7 +784,9 @@ function tricolorFlag(ctx: Ctx, r: number, _c: string, phase: number) {
   });
 }
 
-function clipboard(ctx: Ctx, r: number) {
+function clipboard(ctx: Ctx, r: number, _color: string, phase: number) {
+  ctx.save();
+  ctx.rotate(Math.sin(phase * 1.4) * 0.1);
   ctx.fillStyle = "#92400e";
   ctx.beginPath();
   ctx.roundRect(-r * 0.6, -r * 0.8, r * 1.2, r * 1.6, r * 0.1);
@@ -678,9 +804,12 @@ function clipboard(ctx: Ctx, r: number) {
       1.5
     );
   }
+  ctx.restore();
 }
 
-function amendment(ctx: Ctx, r: number, color: string) {
+function amendment(ctx: Ctx, r: number, color: string, phase: number) {
+  ctx.save();
+  ctx.rotate(Math.sin(phase * 1.6) * 0.08);
   ctx.fillStyle = "#f5f5f4";
   ctx.beginPath();
   ctx.moveTo(-r * 0.6, -r * 0.8);
@@ -694,13 +823,21 @@ function amendment(ctx: Ctx, r: number, color: string) {
   for (let i = 0; i < 4; i++) {
     ctx.fillRect(-r * 0.45, -r * 0.45 + i * r * 0.22, r * 0.8, 1.5);
   }
+  const sealScale = 1 + Math.sin(phase * 3) * 0.12;
   ctx.fillStyle = color;
   ctx.beginPath();
-  ctx.arc(r * 0.25, r * 0.5, r * 0.2, 0, Math.PI * 2);
+  ctx.arc(r * 0.25, r * 0.5, r * 0.2 * sealScale, 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
 }
 
-function star(ctx: Ctx, r: number, points = 5, inner = 0.45) {
+/** Builds a closed star polygon path centred on the origin. */
+export function drawStarPath(
+  ctx: Ctx,
+  r: number,
+  points = 5,
+  inner = 0.45
+): void {
   ctx.beginPath();
   for (let i = 0; i < points * 2; i++) {
     const rad = i % 2 === 0 ? r : r * inner;
@@ -711,7 +848,8 @@ function star(ctx: Ctx, r: number, points = 5, inner = 0.45) {
   ctx.closePath();
 }
 
-function seal(ctx: Ctx, r: number, color: string) {
+function seal(ctx: Ctx, r: number, color: string, phase: number) {
+  const rimPulse = 1 + Math.sin(phase * 2) * 0.05;
   ctx.fillStyle = "#b45309";
   ctx.beginPath();
   ctx.arc(0, 0, r * 0.85, 0, Math.PI * 2);
@@ -719,11 +857,14 @@ function seal(ctx: Ctx, r: number, color: string) {
   ctx.strokeStyle = "#fbbf24";
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.arc(0, 0, r * 0.7, 0, Math.PI * 2);
+  ctx.arc(0, 0, r * 0.7 * rimPulse, 0, Math.PI * 2);
   ctx.stroke();
+  ctx.save();
+  ctx.rotate(phase * 0.5);
   ctx.fillStyle = color;
-  star(ctx, r * 0.45);
+  drawStarPath(ctx, r * 0.45);
   ctx.fill();
+  ctx.restore();
 }
 
 function vortex(ctx: Ctx, r: number, color: string, phase: number) {
@@ -746,21 +887,38 @@ function vortex(ctx: Ctx, r: number, color: string, phase: number) {
   ctx.fill();
 }
 
-function butterColossus(ctx: Ctx, r: number) {
-  butterBlock(ctx, r);
+function butterColossus(ctx: Ctx, r: number, _color: string, phase: number) {
+  ctx.save();
+  ctx.rotate(Math.sin(phase * 1.2) * 0.05);
+  butterBlock(ctx, r, phase);
   ctx.fillStyle = "#78350f";
   ctx.beginPath();
   ctx.arc(-r * 0.3, -r * 0.05, r * 0.08, 0, Math.PI * 2);
   ctx.arc(r * 0.3, -r * 0.05, r * 0.08, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillRect(-r * 0.25, r * 0.2, r * 0.5, r * 0.06);
-  // A crown of melt drips.
+  // Animated melt drips sliding from the base.
   ctx.fillStyle = "#fde68a";
-  for (const x of [-0.5, -0.1, 0.35]) {
+  const drips: readonly [number, number][] = [
+    [-0.5, 0],
+    [-0.1, 0.35],
+    [0.35, 0.7],
+  ];
+  for (const [x, offset] of drips) {
+    const stretch = ((phase * 0.4 + offset) % 1) * 0.22;
     ctx.beginPath();
-    ctx.ellipse(x * r, r * 0.55, r * 0.07, r * 0.15, 0, 0, Math.PI * 2);
+    ctx.ellipse(
+      x * r,
+      r * (0.5 + stretch),
+      r * 0.07,
+      r * (0.12 + stretch * 0.4),
+      0,
+      0,
+      Math.PI * 2
+    );
     ctx.fill();
   }
+  ctx.restore();
 }
 
 function starflake(ctx: Ctx, r: number, color: string, phase: number) {
@@ -782,14 +940,14 @@ function starflake(ctx: Ctx, r: number, color: string, phase: number) {
     ctx.restore();
   }
   ctx.fillStyle = color;
-  star(ctx, r * 0.35, 4, 0.4);
+  drawStarPath(ctx, r * 0.35, 4, 0.4);
   ctx.fill();
   ctx.restore();
 }
 
-function gavel(ctx: Ctx, r: number, color: string) {
+function gavel(ctx: Ctx, r: number, color: string, phase: number) {
   ctx.save();
-  ctx.rotate(-0.5);
+  ctx.rotate(-0.5 + Math.sin(phase * 2.2) * 0.25);
   ctx.fillStyle = "#78350f";
   ctx.fillRect(-r * 0.08, -r * 0.1, r * 0.16, r * 1.05);
   ctx.fillStyle = "#451a03";
@@ -829,14 +987,23 @@ export const ENEMY_SILHOUETTE_TYPES = Object.keys(PAINTERS) as CivicEnemyType[];
  * Draws a target's silhouette centred on its position, sized to its hit
  * radius so the art matches the hitbox. A frozen target is drawn in ice.
  */
-export function drawEnemySilhouette(ctx: Ctx, target: Target): void {
+export function drawEnemySilhouette(
+  ctx: Ctx,
+  target: Target,
+  reducedMotion = false
+): void {
   const paint = PAINTERS[target.type] ?? PAINTERS.mosquito;
   ctx.save();
   ctx.translate(target.x, target.y);
   // A soft contact shadow keeps shapes readable on busy backdrops.
   ctx.shadowColor = "rgba(0, 0, 0, 0.6)";
   ctx.shadowBlur = 6;
-  paint(ctx, target.radius, target.color, target.pulsePhase);
+  paint(
+    ctx,
+    target.radius,
+    target.color,
+    reducedMotion ? 0 : target.pulsePhase
+  );
   ctx.restore();
   if (target.frozenTimer > 0) {
     ctx.save();

@@ -1,3 +1,4 @@
+import { createRng, ObjectPool, type SessionRng } from "@/lib/arcade";
 import { buildGameFont, clamp, resolveGameFontFamily } from "@/lib/game-utils";
 import {
   drawOutfitAvatar,
@@ -10,6 +11,8 @@ import {
 } from "@/lib/clinical-trial-chaos";
 import {
   AUDITOR_SCALE,
+  FLOOR_LOGICAL_HEIGHT,
+  FLOOR_LOGICAL_WIDTH,
   FOLDER_FX_MS,
   getAuditorX,
   getChuteSlots,
@@ -40,6 +43,49 @@ const MANILA_EDGE = "#a8894f";
 const MANILA_BACK = "#c7ad74";
 const INK = "#2b2418";
 
+/** One pooled canvas particle rendered on the Clinical Trial Chaos floor. */
+export interface FloorParticle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  color: string;
+  alpha: number;
+  decay: number;
+  shape: "spark" | "stamp" | "puff";
+}
+
+function createFloorParticlePool(): ObjectPool<FloorParticle> {
+  return new ObjectPool<FloorParticle>({
+    initialCapacity: 48,
+    maxCapacity: 140,
+    overflowPolicy: "fifo",
+    factory: () => ({
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      radius: 2,
+      color: AMBER,
+      alpha: 1,
+      decay: 2.2,
+      shape: "spark",
+    }),
+    reset: (p) => {
+      p.x = 0;
+      p.y = 0;
+      p.vx = 0;
+      p.vy = 0;
+      p.radius = 2;
+      p.color = AMBER;
+      p.alpha = 1;
+      p.decay = 2.2;
+      p.shape = "spark";
+    },
+  });
+}
+
 /** Mutable, per-canvas animation state the component keeps in a ref. */
 export interface FloorAnimState {
   /** Drawn left edge of each folder, eased toward its slot. */
@@ -47,6 +93,16 @@ export interface FloorAnimState {
   lastDrawAt: number;
   fx: FolderFx[];
   chuteFlash: { domain: CDISCDomain; until: number; tone: "good" | "bad" }[];
+  /** Timestamp until which the player's stamping arm animation plays. */
+  stampUntil: number;
+  /** Timestamp until which the player's active typing cadence plays. */
+  typingUntil: number;
+  /** Deterministic seeded RNG for floor particle bursts. */
+  rng: SessionRng;
+  /** Pre-allocated object pool for stamp and chute particles. */
+  particlePool: ObjectPool<FloorParticle>;
+  /** Currently active pooled particles updated in-place each frame. */
+  particles: FloorParticle[];
   /**
    * Pre-rendered static art (wall, catwalk, floor, chutes, the player), one
    * bitmap per layer, rebuilt only when what it shows changes. Redrawing it
@@ -61,8 +117,109 @@ export function createFloorAnimState(): FloorAnimState {
     lastDrawAt: 0,
     fx: [],
     chuteFlash: [],
+    stampUntil: 0,
+    typingUntil: 0,
+    rng: createRng("clinical-trial-chaos-floor"),
+    particlePool: createFloorParticlePool(),
+    particles: [],
     layers: new Map(),
   };
+}
+
+/**
+ * Spawns deterministic pooled particles for folder stamps and chute launches.
+ * Suppressed cleanly when `calm` (prefers-reduced-motion) is active.
+ */
+export function spawnFloorParticles(
+  anim: FloorAnimState,
+  kind: "stamp" | "chute" | "reject",
+  x: number,
+  y: number,
+  color: string,
+  calm: boolean
+): void {
+  if (calm) return;
+  const count = kind === "chute" ? 12 : kind === "stamp" ? 10 : 8;
+  for (let i = 0; i < count; i++) {
+    const p = anim.particlePool.acquire();
+    if (!p) continue;
+    const angle =
+      kind === "chute"
+        ? -Math.PI * 0.85 + anim.rng.next() * Math.PI * 0.7
+        : anim.rng.next() * Math.PI * 2;
+    const speed =
+      kind === "chute" ? 38 + anim.rng.next() * 58 : 28 + anim.rng.next() * 52;
+    p.x = x + (anim.rng.next() - 0.5) * 8;
+    p.y = y + (anim.rng.next() - 0.5) * 6;
+    p.vx = Math.cos(angle) * speed;
+    p.vy = Math.sin(angle) * speed - (kind === "chute" ? 20 : 8);
+    p.radius =
+      kind === "chute" && i % 3 === 0
+        ? 3.2 + anim.rng.next() * 2.2
+        : 1.8 + anim.rng.next() * 1.8;
+    p.color =
+      kind === "chute" && i % 3 === 0 ? "rgba(226, 232, 240, 0.85)" : color;
+    p.alpha = 1;
+    p.decay =
+      kind === "chute"
+        ? 1.8 + anim.rng.next() * 1.1
+        : 2.3 + anim.rng.next() * 1.2;
+    p.shape =
+      kind === "chute" && i % 3 === 0
+        ? "puff"
+        : kind === "stamp"
+          ? "stamp"
+          : "spark";
+    if (!anim.particles.includes(p)) {
+      anim.particles.push(p);
+    }
+  }
+}
+
+function updateAndDrawFloorParticles(
+  ctx: CanvasRenderingContext2D,
+  anim: FloorAnimState,
+  dt: number,
+  calm: boolean
+): void {
+  if (calm) {
+    if (anim.particles.length > 0) {
+      anim.particlePool.clear();
+      anim.particles.length = 0;
+    }
+    return;
+  }
+  const step = clamp(dt, 0, 0.1);
+  let write = 0;
+  for (let i = 0; i < anim.particles.length; i++) {
+    const p = anim.particles[i];
+    p.x += p.vx * step;
+    p.y += p.vy * step;
+    p.vy += (p.shape === "puff" ? -18 : 95) * step;
+    p.alpha -= p.decay * step;
+    if (p.alpha > 0.02) {
+      anim.particles[write++] = p;
+      ctx.save();
+      ctx.globalAlpha = clamp(p.alpha, 0, 1);
+      ctx.fillStyle = p.color;
+      if (p.shape === "stamp") {
+        ctx.fillRect(
+          p.x - p.radius,
+          p.y - p.radius,
+          p.radius * 2,
+          p.radius * 2
+        );
+      } else {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    } else {
+      anim.particlePool.release(p);
+    }
+  }
+  anim.particles.length = write;
 }
 
 /** What the floor frame shows beyond the simulation state. */
@@ -811,7 +968,7 @@ function withAlpha(hex: string, alpha: number): string {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha.toFixed(3)})`;
 }
 
-function drawPlayer(
+function drawPlayerBase(
   ctx: CanvasRenderingContext2D,
   g: ConveyorGeometry,
   outfit: OutfitConfig
@@ -823,7 +980,7 @@ function drawPlayer(
   ctx.fillRect(4, foot, g.beltLeft - 8, g.floorY - foot);
   ctx.fillStyle = "#2c313b";
   ctx.fillRect(4, foot, g.beltLeft - 8, 2);
-  drawOutfitAvatar(ctx, cx, foot, outfit, 1.5);
+  drawOutfitAvatar(ctx, cx, foot, outfit, 1.5, { omitArms: true });
   ctx.fillStyle = "#3a404c";
   ctx.fillRect(cx + 10, g.beltY + 2, g.beltLeft - cx - 10, 4);
   ctx.fillStyle = "#2c313b";
@@ -845,6 +1002,148 @@ function drawPlayer(
   ctx.textAlign = "center";
   ctx.fillText(label, cx, foot - 78.5);
   ctx.textAlign = "left";
+}
+
+/**
+ * Dynamic arm overlay drawn over the cached player body: rhythmic typing
+ * cadence while working and a stamping slam onto the desk pad on validation
+ * or routing. Holds a steady resting pose when `calm` is active.
+ */
+function drawPlayerArms(
+  ctx: CanvasRenderingContext2D,
+  g: ConveyorGeometry,
+  outfit: OutfitConfig,
+  anim: FloorAnimState,
+  now: number,
+  calm: boolean
+) {
+  const cx = g.beltLeft * 0.5;
+  const foot = g.beltY + 44;
+  const s = 1.5;
+  const { palette } = outfit;
+
+  const isStamping = !calm && anim.stampUntil > now;
+  const isTyping = !calm && !isStamping && anim.typingUntil > now;
+
+  // Left arm (resting or tapping rhythmically while typing).
+  const leftTap = isTyping
+    ? Math.sin(now * 0.024) * 2.5
+    : calm
+      ? 0
+      : Math.sin(now * 0.008) * 0.8;
+  ctx.fillStyle = palette.top;
+  ctx.fillRect(cx - 11 * s, foot - 29 * s, 3 * s, (12 - leftTap * 0.35) * s);
+  ctx.fillStyle = palette.skin;
+  ctx.beginPath();
+  ctx.arc(
+    cx - 9.5 * s,
+    foot - (16 + leftTap * 0.5) * s,
+    1.8 * s,
+    0,
+    Math.PI * 2
+  );
+  ctx.fill();
+
+  // Right arm (reaches forward to type or slams rubber stamp onto the desk pad).
+  const shoulderX = cx + 9.5 * s;
+  const shoulderY = foot - 27 * s;
+  const padX = g.beltLeft - 15.5;
+  const padY = g.beltY - 2;
+
+  if (isStamping) {
+    const progress = clamp(1 - (anim.stampUntil - now) / 320, 0, 1);
+    // Raise quickly, slam down at mid-progress, then lift slightly.
+    const slam =
+      progress < 0.45 ? 1 - progress / 0.45 : (progress - 0.45) / 0.55;
+    const handX = padX;
+    const handY = padY - slam * 11;
+
+    ctx.strokeStyle = palette.top;
+    ctx.lineWidth = 3 * s;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(shoulderX, shoulderY);
+    ctx.lineTo(handX, handY);
+    ctx.stroke();
+    ctx.lineCap = "butt";
+
+    ctx.fillStyle = palette.skin;
+    ctx.beginPath();
+    ctx.arc(handX, handY, 1.8 * s, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rubber stamp in hand.
+    ctx.fillStyle = "#44403c";
+    ctx.fillRect(handX - 3, handY + 1, 6, 3);
+    ctx.fillStyle = STAMP_RED;
+    ctx.fillRect(handX - 4, handY + 4, 8, 2);
+  } else {
+    const rightTap = isTyping
+      ? Math.cos(now * 0.024) * 2.5
+      : calm
+        ? 0
+        : Math.cos(now * 0.008) * 0.8;
+    const reachX = isTyping ? cx + 13.5 * s : cx + 9.5 * s;
+    const reachY = isTyping
+      ? g.beltY - 1 - Math.abs(rightTap)
+      : foot - (16 + rightTap * 0.5) * s;
+
+    ctx.strokeStyle = palette.top;
+    ctx.lineWidth = 3 * s;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(shoulderX, shoulderY);
+    ctx.lineTo(reachX, reachY);
+    ctx.stroke();
+    ctx.lineCap = "butt";
+
+    ctx.fillStyle = palette.skin;
+    ctx.beginPath();
+    ctx.arc(reachX, reachY, 1.8 * s, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+/** Paints a scaled desktop office scene into a compact-mode offscreen layer. */
+function drawCompactOfficeBackdrop(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  g: ConveyorGeometry,
+  style: OfficeFloorStyle
+) {
+  const fullG = getConveyorGeometry(FLOOR_LOGICAL_WIDTH, FLOOR_LOGICAL_HEIGHT);
+  ctx.save();
+  ctx.scale(width / FLOOR_LOGICAL_WIDTH, height / FLOOR_LOGICAL_HEIGHT);
+  drawWall(ctx, FLOOR_LOGICAL_WIDTH, fullG, style);
+  drawCatwalk(ctx, FLOOR_LOGICAL_WIDTH, fullG, "deck");
+  drawCatwalk(ctx, FLOOR_LOGICAL_WIDTH, fullG, "rail");
+  drawFloor(ctx, FLOOR_LOGICAL_WIDTH, FLOOR_LOGICAL_HEIGHT, fullG, style);
+  ctx.restore();
+
+  // Subtle dark scrim so the compact belt and folders remain high-contrast.
+  ctx.fillStyle = "rgba(13, 14, 17, 0.38)";
+  ctx.fillRect(0, 0, width, height);
+
+  // Compact conveyor belt track with rollers aligned to historical hit geometry.
+  ctx.fillStyle = "#161920";
+  ctx.fillRect(20, g.beltY, width - 40, g.beltHeight);
+  ctx.fillStyle = "#101217";
+  ctx.fillRect(20, g.beltY, width - 40, 4);
+  ctx.strokeStyle = "#333946";
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(20, g.beltY, width - 40, g.beltHeight);
+  const rollerY = g.beltY + Math.min(g.beltHeight * 0.55, 16);
+  ctx.fillStyle = "#2b303c";
+  for (let rx = 32; rx < width - 28; rx += 26) {
+    ctx.beginPath();
+    ctx.arc(rx, rollerY, 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Top translucent HUD header bar for compact suspicion & queue readouts.
+  ctx.fillStyle = "rgba(13, 14, 17, 0.72)";
+  ctx.fillRect(0, 0, width, 26);
 }
 
 // --------------------------------------------------------------- folders --
@@ -1095,25 +1394,28 @@ export function drawConveyor(
 
   ctx.clearRect(0, 0, width, height);
 
+  const ratio = opts.pixelRatio ?? 1;
+  const size = `${width}x${height}@${ratio}`;
+  const office = `${size}|${opts.officeId}|${opts.floorColor}|${fontFamily}`;
   const cone = getSightCone(auditorState, g, width);
   if (g.compact) {
-    ctx.fillStyle = style.wallBase;
-    ctx.fillRect(0, 0, width, height);
-    ctx.fillStyle = "#1a1d24";
-    ctx.fillRect(20, g.beltY, width - 40, g.beltHeight);
-    ctx.strokeStyle = "#2c313b";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(20, g.beltY, width - 40, g.beltHeight);
+    drawLayer(
+      ctx,
+      anim,
+      "compact-office",
+      office,
+      width,
+      height,
+      ratio,
+      (layer) => drawCompactOfficeBackdrop(layer, width, height, g, style)
+    );
     ctx.fillStyle = "#f4f4f6";
     ctx.font = monoFont(11);
-    ctx.fillText(`FDA ${Math.round(auditorState.suspicion)}%`, 20, 20);
+    ctx.fillText(`FDA ${Math.round(auditorState.suspicion)}%`, 20, 18);
     ctx.textAlign = "right";
-    ctx.fillText(`QUEUE ${subjects.length}/5`, width - 24, 20);
+    ctx.fillText(`QUEUE ${subjects.length}/5`, width - 24, 18);
     ctx.textAlign = "left";
   } else {
-    const ratio = opts.pixelRatio ?? 1;
-    const size = `${width}x${height}@${ratio}`;
-    const office = `${size}|${opts.officeId}|${opts.floorColor}|${fontFamily}`;
     drawLayer(ctx, anim, "back", office, width, height, ratio, (layer) => {
       drawWall(layer, width, g, style);
       drawCatwalk(layer, width, g, "deck");
@@ -1152,8 +1454,9 @@ export function drawConveyor(
       width,
       height,
       ratio,
-      (layer) => drawPlayer(layer, g, opts.outfit)
+      (layer) => drawPlayerBase(layer, g, opts.outfit)
     );
+    drawPlayerArms(ctx, g, opts.outfit, anim, now, calm);
   }
 
   // Folders resting on the belt. Each eases toward its slot so the belt
@@ -1241,4 +1544,7 @@ export function drawConveyor(
     });
     ctx.restore();
   }
+
+  // Pooled stamp and chute particles rendered over folders.
+  updateAndDrawFloorParticles(ctx, anim, dt, calm);
 }

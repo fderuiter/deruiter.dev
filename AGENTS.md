@@ -59,7 +59,7 @@ One line per rule. The reasons, examples and incident history behind each sectio
 - Run `npm run quality` (or `npm run verify`) before a PR: types, zero ESLint warnings, docs (`npm run lint:docs`, `npm run lint:readme`) and every DX Doctor invariant.
 - Create new games, APIs, ADRs, case studies and components with `npm run scaffold <type> <name>`.
 - Run `npm run check-docs-drift` when a public signature changes (section 9).
-- When editing `.github/workflows/` or `.github/actions/`, run `actionlint -pyflakes= -ignore 'constant expression "false" in condition'` (with `shellcheck` on `PATH`) and `zizmor --no-online-audits .github/workflows .github/actions`.
+- When editing `.github/workflows/` or `.github/actions/`, run `actionlint -pyflakes= -ignore 'constant expression "false" in condition'` (with `shellcheck` on `PATH`) and `zizmor --no-online-audits .github/workflows .github/actions`; `npm run test:staged` also runs the workflow contract suites when `.github/workflows/`, `.github/actions/`, or `config/ci-inputs.generated.json` is staged.
 
 ### 7. Headless Canvas 2D & DOM Observer Testing Lifecycle
 

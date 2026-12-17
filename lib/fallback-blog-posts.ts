@@ -22,6 +22,65 @@ export interface BlogPostData {
 // before it ships; the wording guards in __tests__/ still apply (#3041).
 const rawFallbackBlogPosts: BlogPostData[] = [
   {
+    id: "fallback-blog-24",
+    slug: "browser-odm-parsing-and-document-export-performance",
+    title: "Making browser ODM parsing and clinical document export fast",
+    dek: "How four changes in CRF Studio cut stress ODM XML reimport by 42.5%, shrank PDF exports by 89.4% inside a Web Worker, sped up DOCX generation by 1.91x, and cut scenario evaluation latency by 46.6%.",
+    pillar: "clinical-data-engineering",
+    tags: "clinical-data-engineering, cdisc, odm, cdash, sdtm, crf, performance, web-workers, pdf, docx",
+    published: true,
+    reading_time_minutes: 5,
+    hero_image_url: null,
+    created_at: new Date("2026-12-17T16:00:00.000Z"),
+    updated_at: new Date("2026-12-17T16:00:00.000Z"),
+    body: `
+<p><a href="/crf">CRF Studio</a> runs in the browser. A study author imports an ODM XML file, edits CDASH forms and conditional rules, runs test scenarios, and exports annotated PDF or DOCX specification books with SDTM mappings without sending study metadata to a server. On a small demo protocol, almost any naive implementation feels instant. On a large stress study with dozens of forms, hundreds of fields, and dense codelists, the browser tab starts to drag.</p>
+<p>Over four merged commits on main, I went through the hottest browser paths in CRF Studio with a benchmark harness and fixed the bottlenecks that showed up in the numbers. Every figure below comes from the stress workload in the repository, and every change is live on main.</p>
+
+<h2>Tokenizing and indexing ODM XML in one pass</h2>
+<p>CDISC defines <a href="https://www.cdisc.org/standards/data-exchange/odm">ODM-XML</a> as the shared base structure extended by Define-XML, SDM-XML, Dataset-XML, CTR-XML, and CT-XML. In CRF Studio, ODM XML is the round-trip format for study metadata, so reimporting a large file exercises both the XML tokenizer and the metadata linker.</p>
+<p>The pure TypeScript XML parser in <code>lib/crf/internal/codecs/xml-parser.ts</code> avoids browser DOM APIs to keep parsing deterministic and isolated from entity expansion. The original tokenizer checked every character of every tag and attribute name with single-character regular expressions and substring slices. On a large ODM file, that work runs hundreds of thousands of times.</p>
+<p>In commit <code>7056dab1</code> (#4330), I replaced those regex checks with numeric <code>charCodeAt</code> helpers (<code>isNameStartCharCode</code>, <code>isNameCharCode</code>, and <code>isWhitespaceAt</code>). ASCII letters, digits, underscores, colons, dots, hyphens, and common whitespace are tested with integer comparisons, falling back to <code>/\\s/</code> only when a character code is <code>0x80</code> or higher. Inside <code>readName</code>, the scanner now advances over character codes directly and tracks colon offsets without allocating single-character slices:</p>
+<pre><code class="language-ts">function isNameStartCharCode(code: number): boolean {
+  return (
+    (code &gt;= 0x41 &amp;&amp; code &lt;= 0x5a) ||
+    (code &gt;= 0x61 &amp;&amp; code &lt;= 0x7a) ||
+    code === 0x5f ||
+    code === 0x3a ||
+    code &gt;= 0xc0
+  );
+}</code></pre>
+<p>I also added <code>groupDirectChildElementsByLocalName</code> to bucket direct child elements by lowercase local name in a single pass. Upstairs in <code>lib/crf/internal/odm-xml-parser.ts</code>, the importer had been scanning <code>MetaDataVersion</code> children eight separate times to gather codelists, methods, conditions, items, item groups, forms, study events, and audit records, and then running <code>sections.flatMap((s) =&gt; s.fields).find(...)</code> whenever a repeating table linked back to its parent field.</p>
+<p>Grouping <code>MetaDataVersion</code> children once and keeping a per-form <code>Map</code> (<code>fieldsById</code>) for <code>parentTableFieldId</code> lookups removed the repeated scans while preserving first-match behavior on duplicate IDs. On the stress ODM XML reimport benchmark, median latency dropped by 42.5%, from 496.6 ms to 285.3 ms (and max latency fell from 535.5 ms to 290.8 ms).</p>
+
+<h2>Compressing PDFs inside a Web Worker</h2>
+<p>Exporting an annotated CRF book to PDF with <code>jsPDF</code> had two separate problems: it blocked the browser UI thread while laying out every form, and it wrote uncompressed PDF streams that inflated large studies into multi-megabyte downloads.</p>
+<p>In commit <code>d878ba47</code> (#4326), I enabled stream deflation by passing <code>compress: true</code> to <code>jsPDF</code> inside <code>lib/crf/internal/export-pdf.ts</code> and added <code>generateStudyPdfArrayBuffer</code> so the generator returns raw bytes directly, skipping an intermediate <code>Blob</code>.</p>
+<p>To keep the tab responsive during export, <code>lib/crf/internal/export-pdf-worker.ts</code> runs PDF generation in a background thread following the <a href="https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API/Using_web_workers">MDN Web Workers</a> model. Once the bytes are ready, the worker posts the <code>ArrayBuffer</code> back in the transferables list (<code>target.postMessage(response, transferables)</code>). Under the <a href="https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API/Transferable_objects">MDN Transferable objects</a> rules, transferring ownership moves the buffer to the main thread with zero memory copy and detaches it in the worker.</p>
+<p>In <code>lib/crf/export-pdf.ts</code>, the public facade constructs the worker lazily and keeps an in-process fallback (<code>generateStudyPdfInProcess</code>) for Node, server rendering, or environments where worker creation fails. Enabling stream compression shrank the stress study PDF by 89.4%, from 11.63 MiB down to 1.23 MiB, while the worker keeps the rest of the page interactive while those bytes are built.</p>
+
+<h2>Moving DOCX borders from every cell to the table</h2>
+<p>Annotated DOCX export was the slowest operation in CRF Studio. Profiling pointed straight at the XML volume inside <code>document.xml</code>.</p>
+<p>In WordprocessingML, the Open XML SDK distinguishes table-level borders (<a href="https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.wordprocessing.tableborders"><code>TableBorders</code></a>, serialized as <code>w:tblBorders</code>) from per-cell overrides (<a href="https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.wordprocessing.tablecellborders"><code>TableCellBorders</code></a>, serialized as <code>w:tcBorders</code>). Our original exporter attached full border objects to every individual cell across section tables, the table of contents, and the SDTM specification appendix. On a large study, thousands of cells repeated identical border markup.</p>
+<p>In commit <code>87eae34f</code> (#4327), I defined a single shared <code>DATA_TABLE_BORDERS</code> object in <code>lib/crf/internal/export-docx.ts</code> (setting outer borders plus <code>insideHorizontal</code> and <code>insideVertical</code>) and attached it once at the table level for section field tables, the table of contents, and SDTM specification tables. The rendered document looks the same in Word, with far fewer XML nodes to serialize and compress.</p>
+<p>On the stress DOCX benchmark, export latency sped up by 1.91x, dropping from 6067.6 ms to 3183.9 ms, and the resulting annotated DOCX file shrank by 23.8%, from 319 KiB to 243 KiB.</p>
+
+<h2>Indexing conditional rules and reusing form fingerprints</h2>
+<p>CRF Studio lets authors save test scenarios against a form to check how edit checks and conditional show, hide, or require rules behave under specific inputs. Running all scenarios for a form after an amendment was doing quadratic work inside the browser.</p>
+<p>Three repeated operations accounted for most of the runtime in commit <code>b7f53f7a</code> (#4254):</p>
+<ul>
+  <li>Field lookup inside <code>lib/crf/internal/expression-evaluator.ts</code> scanned the full field array on every reference. Adding <code>buildFieldLookupMap</code> indexes fields once by both <code>field.id</code> and <code>field.variableName</code> while preserving first-match precedence.</li>
+  <li>Conditional state resolution in <code>lib/crf/internal/conditional-logic.ts</code> filtered all rules for every field on the form. Inside <code>resolveFormConditionalState</code>, rules are now bucketed once into a <code>Map</code> keyed by <code>targetFieldId</code>, so each field only visits rules that target its ID or variable name.</li>
+  <li>Scenario execution in <code>lib/crf/internal/test-scenarios.ts</code> recomputed the form's structural fingerprint for every scenario in a batch. Passing a single <code>precomputedFingerprint</code> into <code>runScenario</code>, <code>isEvidenceStale</code>, and <code>getScenarioStanding</code> inside <code>runScenariosForForm</code> computes it once per form run.</li>
+</ul>
+<p>Those three changes cut median <code>runScenariosForForm</code> runtime on the stress workload by 46.6%, from 240.2 ms to 128.3 ms.</p>
+
+<h2>What held up across all four passes</h2>
+<p>Every bottleneck turned out to be the same kind of mundane work: repeated linear scans over structures that stay fixed during a pass, per-character regex allocation in a hot loop, or redundant XML emitted for every cell.</p>
+<p>If you are building clinical authoring or CDISC inspection tools that run in the browser, three habits saved the most time here: keep a stress fixture in the repository so regressions show up as numbers, check the generated XML or PDF payload size before tuning JavaScript loops, and push blocking document serialization into a Web Worker with an in-process fallback so tests and server environments still run the exact same code.</p>
+`.trim(),
+  },
+  {
     id: "fallback-blog-23",
     slug: "validating-a-clinical-suggestion-tool-by-context-of-use",
     title: "Validating a clinical suggestion tool by context of use",

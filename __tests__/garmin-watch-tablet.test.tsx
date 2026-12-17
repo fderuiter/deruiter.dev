@@ -16,11 +16,12 @@ import {
   within,
 } from "@testing-library/react";
 import { CabinetTouchContext } from "@/components/arcade/mobile";
-import { GarminWatchSimulator } from "@/components/GarminWatchSimulator";
 import {
-  GARMIN_AUTO_PAUSE_EVENT,
-  requestGarminAutoPause,
-} from "@/components/garmin-watch/auto-pause";
+  CabinetPauseProvider,
+  createPauseController,
+  type PauseController,
+} from "@/components/arcade/pause";
+import { GarminWatchSimulator } from "@/components/GarminWatchSimulator";
 import {
   GROUND_Y,
   pauseGame,
@@ -83,12 +84,20 @@ vi.mock("@/lib/garmin/engine", async (importOriginal) => {
   };
 });
 
-function renderSim(touch: boolean) {
-  return render(
-    <CabinetTouchContext.Provider value={touch}>
-      <GarminWatchSimulator />
-    </CabinetTouchContext.Provider>
-  );
+function renderSim(
+  touch: boolean,
+  pauseController: PauseController = createPauseController()
+) {
+  return {
+    pauseController,
+    ...render(
+      <CabinetPauseProvider controller={pauseController}>
+        <CabinetTouchContext.Provider value={touch}>
+          <GarminWatchSimulator />
+        </CabinetTouchContext.Provider>
+      </CabinetPauseProvider>
+    ),
+  };
 }
 
 const root = () => document.querySelector(".garmin-sim") as HTMLElement;
@@ -246,27 +255,53 @@ describe("Monkey C Mayhem in the touch cabinet (#2122)", () => {
     expect(face().getAttribute("aria-label")).toContain("Status: playing");
   });
 
-  it("the cabinet's auto-pause pauses a run and lets go of held keys", () => {
-    renderSim(true);
+  it("the cabinet's pause service pauses a run on desktop and touch, lets go of held keys, and tracks wake lock", () => {
+    const { pauseController } = renderSim(false);
+    expect(pauseController.getState().running).toBe(false);
+    fireEvent.keyDown(watch(), { key: "Enter" });
+    expect(pauseController.getState().running).toBe(true);
+    act(() => pauseController.pause("hidden"));
+    // Marked as the cabinet's own pause, so the face reads AUTO PAUSE (#2239).
+    expect(pauseGame).toHaveBeenCalledWith(expect.anything(), undefined, true);
+    expect(face().getAttribute("aria-label")).toContain("Status: paused");
+    expect(pauseController.getState().running).toBe(false);
+    expect(pauseController.getState().paused).toBe(true);
+    // A second automatic pause while already paused keeps the run paused.
+    act(() => pauseController.pause("hidden"));
+    expect(face().getAttribute("aria-label")).toContain("Status: paused");
+    expect(pauseController.getState().paused).toBe(true);
+    // Explicit resume clears pause and restores wake lock.
+    fireEvent.keyDown(watch(), { key: "Escape" });
+    expect(face().getAttribute("aria-label")).toContain("Status: playing");
+    expect(pauseController.getState().paused).toBe(false);
+    expect(pauseController.getState().running).toBe(true);
+  });
+
+  it("releases held dock keys on pause and keeps run paused after Setup closes until player resumes", () => {
+    const { pauseController } = renderSim(true);
     touchInput();
     startRun();
     hold("sprint");
     expect(lastRunInput()).toBe(1);
-    act(() => requestGarminAutoPause());
-    // Marked as the cabinet's own pause, so the face reads AUTO PAUSE (#2239).
-    expect(pauseGame).toHaveBeenCalledWith(expect.anything(), undefined, true);
+    act(() => pauseController.pause("setup"));
     expect(lastRunInput()).toBe(0);
     expect(face().getAttribute("aria-label")).toContain("Status: paused");
-    // A second request leaves the paused run paused.
-    act(() => window.dispatchEvent(new Event(GARMIN_AUTO_PAUSE_EVENT)));
+    // Closing Setup clears only the setup reason; explicit resume is required.
+    act(() => pauseController.resume("setup"));
     expect(face().getAttribute("aria-label")).toContain("Status: paused");
+    expect(pauseController.getState().paused).toBe(true);
   });
 
-  it("auto-pause does nothing before a run starts", () => {
-    renderSim(true);
-    act(() => requestGarminAutoPause());
+  it("releases non-setup automatic pauses when idle, but leaves setup owned by PlayCabinet", () => {
+    const { pauseController } = renderSim(true);
+    act(() => pauseController.pause("hidden"));
     expect(pauseGame).not.toHaveBeenCalled();
     expect(face().getAttribute("aria-label")).toContain("Status: idle");
+    expect(pauseController.getState().paused).toBe(false);
+
+    act(() => pauseController.pause("setup"));
+    expect(pauseGame).not.toHaveBeenCalled();
+    expect(pauseController.getState().reasons.has("setup")).toBe(true);
   });
 
   it("a Training Plan screen takes the dock as its arrows, Select, Back and bag", () => {

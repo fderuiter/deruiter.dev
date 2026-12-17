@@ -21,8 +21,10 @@ import {
   createCabinetHistory,
   isCabinetHistoryState,
   resolveBack,
+  useCabinetPauseController,
   type BackOutcome,
   type CabinetHistoryTarget,
+  type PauseReason,
 } from "@/components/arcade/pause";
 import { EDGE_KEEP_OUT_PX, inEdgeKeepOut } from "@/components/arcade/mobile";
 import { CounterSessionHolder } from "./fixtures/three-view-game/session";
@@ -294,9 +296,22 @@ async function launch() {
   await flush();
 }
 
+function LegacyGame({ onPause }: { onPause?: (reason: PauseReason) => void }) {
+  const pauseService = useCabinetPauseController();
+  useEffect(() => {
+    if (!onPause) return;
+    return pauseService.onPause(onPause);
+  }, [onPause, pauseService]);
+  return (
+    <div data-keyboard-boundary="true" tabIndex={-1}>
+      Legacy game
+    </div>
+  );
+}
+
 function renderCabinet(extra: {
   withViews?: boolean;
-  onAutoPause?: () => void;
+  onPause?: (reason: PauseReason) => void;
 }) {
   render(
     <PlayCabinet
@@ -306,13 +321,10 @@ function renderCabinet(extra: {
       instructions="Count to ten."
       controls={[{ key: "Space", action: "Add one" }]}
       importComponent={() => Promise.resolve({})}
-      onAutoPause={extra.onAutoPause}
       {...(extra.withViews === false ? {} : { views })}
     >
       {extra.withViews === false ? (
-        <div data-keyboard-boundary="true" tabIndex={-1}>
-          Legacy game
-        </div>
+        <LegacyGame onPause={extra.onPause} />
       ) : null}
     </PlayCabinet>
   );
@@ -434,13 +446,14 @@ describe("PlayCabinet phone Back (#2545)", () => {
   });
 
   it("without views, Back pauses and says so, and a second Back exits", async () => {
-    const onAutoPause = vi.fn();
-    renderCabinet({ withViews: false, onAutoPause });
+    const onPause = vi.fn();
+    renderCabinet({ withViews: false, onPause });
     await launch();
     await screen.findByText("Legacy game");
 
     await pressBack();
-    expect(onAutoPause).toHaveBeenCalledTimes(1);
+    expect(onPause).toHaveBeenCalledTimes(1);
+    expect(onPause).toHaveBeenCalledWith("user");
     expect(screen.getByTestId("cabinet-back-hint").textContent).toMatch(
       /Back again to exit/
     );
@@ -453,7 +466,7 @@ describe("PlayCabinet phone Back (#2545)", () => {
   });
 
   it("without views, touching the game disarms the second Back", async () => {
-    renderCabinet({ withViews: false, onAutoPause: vi.fn() });
+    renderCabinet({ withViews: false });
     await launch();
     await screen.findByText("Legacy game");
 

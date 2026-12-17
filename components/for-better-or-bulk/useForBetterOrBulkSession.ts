@@ -59,8 +59,12 @@ import {
 } from "@/lib/arcade/daily";
 import { recordArcadeDailyResult } from "@/lib/arcade/daily-store";
 import { useCabinetSetup } from "@/components/arcade/CabinetSetupContext";
+import {
+  AUTOMATIC_REASONS,
+  useCabinetPauseController,
+  useCabinetRunActive,
+} from "@/components/arcade/pause";
 import type { ArcadeFx } from "@/hooks/useArcadeFx";
-import { FBB_AUTO_PAUSE_EVENT } from "./auto-pause";
 import { readBestTimes, saveBestTime } from "./best-time-storage";
 import type { TimeChallenge } from "./ChallengeStrip";
 import { resolvePlayerActions, type ControlMode } from "./input";
@@ -697,7 +701,7 @@ export function useForBetterOrBulkSession(
   };
 
   /** Pauses or resumes the clock and says so to screen readers. */
-  const setPaused = (next: boolean) => {
+  const setPaused = useCallback((next: boolean) => {
     // Keys held when the clock stops would otherwise still be "down" on resume.
     // A floor hold needs E down on every tick, so clearing the keys here also
     // ends any floor hold in progress: a pause resets it.
@@ -706,7 +710,7 @@ export function useForBetterOrBulkSession(
     pressed.current.clear();
     setUserPaused(next);
     setAnnouncement(next ? "Paused. Choose Resume to continue." : "Resumed.");
-  };
+  }, []);
 
   /**
    * Swaps the person being played in solo, from Tab or the dock's Swap key.
@@ -754,25 +758,40 @@ export function useForBetterOrBulkSession(
     tapped.current.add(code);
   };
 
-  // A hidden tab or a backgrounded iPad app pauses a day in progress. The
-  // brothers' text already stops the clock, so it is left as it is.
-  const autoPauseRef = useRef<() => void>(() => {});
+  // The cabinet's pause service pauses a day in progress when the tab hides,
+  // Setup opens, or a touch cabinet blurs/rotates. The brothers' text already
+  // stops the clock, so it is left as it is; with no active day, automatic
+  // reasons other than Setup release the cabinet at once.
+  const pauseService = useCabinetPauseController();
+  useEffect(
+    () =>
+      pauseService.onPause((reason) => {
+        const activeDay =
+          phase === "playing" && stateRef.current?.phase === "playing";
+        if (reason === "user") {
+          if (activeDay && !userPaused) setPaused(true);
+          return;
+        }
+        if (!AUTOMATIC_REASONS.has(reason)) return;
+        if (activeDay) {
+          if (!userPaused) setPaused(true);
+        } else if (reason !== "setup") {
+          pauseService.resume();
+        }
+      }),
+    [pauseService, phase, setPaused, userPaused]
+  );
+  // Mirror manual pause state to the cabinet so P, Escape, Resume, and
+  // automatic pauses agree on whether the day is paused.
   useEffect(() => {
-    autoPauseRef.current = () => {
-      if (
-        phase === "playing" &&
-        !userPaused &&
-        stateRef.current?.phase === "playing"
-      ) {
-        setPaused(true);
-      }
-    };
-  });
-  useEffect(() => {
-    const onAutoPause = () => autoPauseRef.current();
-    window.addEventListener(FBB_AUTO_PAUSE_EVENT, onAutoPause);
-    return () => window.removeEventListener(FBB_AUTO_PAUSE_EVENT, onAutoPause);
-  }, []);
+    if (userPaused && phase === "playing") {
+      pauseService.pause("user");
+    } else {
+      pauseService.resume();
+    }
+  }, [userPaused, phase, pauseService]);
+  // Keep the screen awake while a day plays.
+  useCabinetRunActive(phase === "playing");
 
   /** Opens a replay of a verified run: from the receipt or a shared link. */
   const beginReplay = (run: SharedRun, origin: ReplayOrigin) => {

@@ -61,8 +61,6 @@ vi.mock("@/lib/dungeon", async (importOriginal) => {
   };
 });
 
-let contactSkew = 0;
-
 import { RetroLabyrinth } from "@/components/RetroLabyrinth";
 import { RoomClearedCard } from "@/components/retro-labyrinth/parts/RoomClearedCard";
 import {
@@ -137,11 +135,6 @@ describe("Retro Labyrinth polish in play (#2291)", () => {
     vi.useFakeTimers({
       toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"],
     });
-    contactSkew = 0;
-    const fakeNow = performance.now.bind(performance);
-    vi.spyOn(performance, "now").mockImplementation(
-      () => fakeNow() + contactSkew
-    );
     vi.spyOn(Math, "random").mockReturnValue(0);
     announced.messages = [];
     store = {};
@@ -204,11 +197,16 @@ describe("Retro Labyrinth polish in play (#2291)", () => {
   }
 
   async function press(key: string) {
-    contactSkew += 1000;
     await act(async () => {
       board().dispatchEvent(
         new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })
       );
+    });
+  }
+
+  async function advance(ms: number) {
+    await act(async () => {
+      vi.advanceTimersByTime(ms);
     });
   }
 
@@ -286,7 +284,10 @@ describe("Retro Labyrinth polish in play (#2291)", () => {
   it("reports damage, run time and room names, and ignores R once the run is over (N11, N12)", async () => {
     mockCampaign.build = bruisingRun;
     await mount();
-    for (let i = 0; i < 3; i++) await press("ArrowLeft");
+    for (let i = 0; i < 3; i++) {
+      await advance(1050);
+      await press("ArrowLeft");
+    }
     await press("ArrowDown");
     await press("ArrowRight");
     for (let room = 1; room < 4; room++) {

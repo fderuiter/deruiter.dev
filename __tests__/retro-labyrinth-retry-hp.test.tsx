@@ -70,8 +70,6 @@ vi.mock("@/lib/dungeon", async (importOriginal) => {
   };
 });
 
-let contactSkew = 0;
-
 import { RetroLabyrinth } from "@/components/RetroLabyrinth";
 
 describe("RetroLabyrinth drone contact and retry HP (#1310)", () => {
@@ -86,14 +84,6 @@ describe("RetroLabyrinth drone contact and retry HP (#1310)", () => {
     vi.useFakeTimers({
       toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"],
     });
-    // A contact hit protects the player for a moment (#2176). Each key
-    // press here moves the contact clock past it, without running frames,
-    // so repeated bumps each land.
-    contactSkew = 0;
-    const fakeNow = performance.now.bind(performance);
-    vi.spyOn(performance, "now").mockImplementation(
-      () => fakeNow() + contactSkew
-    );
     const store: Record<string, string> = {};
     Object.defineProperty(window, "localStorage", {
       configurable: true,
@@ -142,8 +132,12 @@ describe("RetroLabyrinth drone contact and retry HP (#1310)", () => {
     return Number(label?.parentElement?.lastElementChild?.textContent);
   }
 
-  async function stepRight() {
-    contactSkew += 1000;
+  async function stepRight(advanceImmunity = true) {
+    if (advanceImmunity) {
+      await act(async () => {
+        vi.advanceTimersByTime(1050);
+      });
+    }
     const boundary = container.querySelector(
       '[data-keyboard-boundary="true"]'
     ) as HTMLElement;
@@ -179,10 +173,8 @@ describe("RetroLabyrinth drone contact and retry HP (#1310)", () => {
 
     await stepRight();
     // Key repeat: more bumps inside the window cost nothing more.
-    contactSkew -= 1000;
-    await stepRight();
-    contactSkew -= 1000;
-    await stepRight();
+    await stepRight(false);
+    await stepRight(false);
     expect(hp()).toBe(startHp - 25);
 
     // Once the window has passed, the next bump lands.

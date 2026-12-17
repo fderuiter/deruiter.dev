@@ -6,10 +6,17 @@ import { useEffect } from "react";
 import { clamp } from "../game-utils";
 import { getSoundEngine, type SoundChannel } from "@/lib/audio/sound-engine";
 
-let bgmTimer: NodeJS.Timeout | number | null = null;
+let bgmSchedulerInterval: NodeJS.Timeout | number | null = null;
 let bgmStep = 0;
 let bgmTempoMs = 280; // milliseconds per beat
 let isBgmPlaying = false;
+let bgmNextNoteTime = 0;
+let bgmInitialCtxTime = 0;
+let bgmStartWallMs = 0;
+
+/** Web Audio lookahead window (seconds) and scheduler poll interval (ms). */
+const BGM_LOOKAHEAD_SEC = 0.08;
+const BGM_SCHEDULER_INTERVAL_MS = 25;
 
 /**
  * Play a short custom synthetic beep/tone routed through SoundEngine governance.
@@ -19,7 +26,8 @@ export function playSyntheticTone(
   durationSeconds: number,
   type: OscillatorType = "square",
   gainLevel = 0.15,
-  channel: SoundChannel = "sfx"
+  channel: SoundChannel = "sfx",
+  delaySeconds = 0
 ): void {
   const engine = getSoundEngine();
   if (!engine.isSoundAllowed()) return;
@@ -27,15 +35,24 @@ export function playSyntheticTone(
   engine.playTone({
     frequency,
     duration: durationSeconds,
+    delay: delaySeconds,
     type,
     volume: gainLevel,
     channel,
   });
 }
 
-/** Sound: Stamp / Validation Success (quick ascending 2-tone) */
+/** Sound: Stamp / Validation Success (quick ascending 2-tone + crisp stamp foley) */
 export function playValidationSound(): void {
+  const engine = getSoundEngine();
   playSyntheticTone(523.25, 0.08, "triangle", 0.18); // C5
+  engine.playNoise({
+    duration: 0.045,
+    volume: 0.14,
+    filterType: "bandpass",
+    filterFrequency: 1800,
+    filterQ: 2.0,
+  });
   setTimeout(() => {
     playSyntheticTone(659.25, 0.1, "triangle", 0.18); // E5
   }, 70);
@@ -54,21 +71,42 @@ export function playSignatureVerifiedSound(): void {
   setTimeout(() => playSyntheticTone(1046.5, 0.25, "triangle", 0.25), 180); // C6
 }
 
-/** Sound: Error / Query Rejection (buzzing low tone) */
+/** Sound: Error / Query Rejection (buzzing low tone + filtered grit) */
 export function playAuditErrorBuzz(): void {
   playSyntheticTone(164.81, 0.22, "sawtooth", 0.2); // E3
+  getSoundEngine().playNoise({
+    duration: 0.14,
+    volume: 0.12,
+    filterType: "lowpass",
+    filterFrequency: 600,
+    filterQ: 1.5,
+  });
 }
 
-/** Sound: Protocol Amendment Siren Alert */
+/** Sound: Protocol Amendment Siren Alert (siren + filtered alert burst) */
 export function playAmendmentSirenSound(): void {
   playSyntheticTone(880, 0.15, "square", 0.2);
+  getSoundEngine().playNoise({
+    duration: 0.09,
+    volume: 0.1,
+    filterType: "bandpass",
+    filterFrequency: 2200,
+    filterQ: 2.5,
+  });
   setTimeout(() => playSyntheticTone(440, 0.18, "square", 0.22), 140);
   setTimeout(() => playSyntheticTone(880, 0.15, "square", 0.2), 300);
 }
 
-/** Sound: FDA Form 483 Issued Alarm (alarm horn) */
+/** Sound: FDA Form 483 Issued Alarm (alarm horn + heavy filtered burst) */
 export function playForm483AlarmSound(): void {
   playSyntheticTone(220, 0.35, "sawtooth", 0.3);
+  getSoundEngine().playNoise({
+    duration: 0.25,
+    volume: 0.16,
+    filterType: "bandpass",
+    filterFrequency: 850,
+    filterQ: 1.4,
+  });
   setTimeout(() => playSyntheticTone(185, 0.5, "sawtooth", 0.3), 320);
 }
 
@@ -80,9 +118,25 @@ export function playPowerUpSound(): void {
   });
 }
 
-/** Sound: Pneumatic chute delivery whoosh */
+/** Sound: Pneumatic chute delivery whoosh (filtered air burst + chime) */
 export function playPneumaticChuteSound(): void {
+  const engine = getSoundEngine();
   playSyntheticTone(300, 0.18, "triangle", 0.15);
+  engine.playNoise({
+    duration: 0.18,
+    volume: 0.2,
+    filterType: "bandpass",
+    filterFrequency: 1200,
+    filterQ: 1.2,
+  });
+  engine.playNoise({
+    duration: 0.1,
+    delay: 0.07,
+    volume: 0.12,
+    filterType: "highpass",
+    filterFrequency: 2600,
+    filterQ: 1.0,
+  });
   setTimeout(() => playSyntheticTone(600, 0.12, "sine", 0.12), 60);
 }
 
@@ -109,17 +163,36 @@ const BGM_MELODY = [
 const BGM_BASS = [130.81, 146.83, 164.81, 130.81]; // C3, D3, E3, C3
 
 /**
- * Starts the procedural retro 8-bit chiptune background synth loop.
+ * Starts the procedural retro 8-bit chiptune background synth loop using
+ * Web Audio lookahead scheduling on `AudioContext.currentTime` (zero drift).
  */
 export function startProceduralBGM(initialTempoMs = 280): void {
   const engine = getSoundEngine();
   if (!engine.isSoundAllowed() || engine.getChannelVolume("music") <= 0) return;
   if (isBgmPlaying) return;
-  isBgmPlaying = true;
-  bgmTempoMs = initialTempoMs;
-  bgmStep = 0;
 
-  const tickBgm = () => {
+  const ctx = engine.getAudioContext();
+  if (!ctx) return;
+
+  isBgmPlaying = true;
+  bgmTempoMs = Math.max(80, initialTempoMs);
+  bgmStep = 0;
+  bgmInitialCtxTime = ctx.currentTime;
+  bgmStartWallMs = Date.now();
+  bgmNextNoteTime = bgmInitialCtxTime;
+
+  const getAudioNow = (activeCtx: AudioContext): number => {
+    // In real browsers, AudioContext.currentTime advances on the hardware clock.
+    // In headless fake-timer tests where currentTime is static, fall back to wall elapsed time.
+    if (activeCtx.currentTime > bgmInitialCtxTime) {
+      return activeCtx.currentTime;
+    }
+    return (
+      bgmInitialCtxTime + Math.max(0, (Date.now() - bgmStartWallMs) / 1000)
+    );
+  };
+
+  const scheduleNotes = () => {
     if (
       !isBgmPlaying ||
       !engine.isSoundAllowed() ||
@@ -129,21 +202,35 @@ export function startProceduralBGM(initialTempoMs = 280): void {
       return;
     }
 
-    // Play melody note
-    const noteFreq = BGM_MELODY[bgmStep % BGM_MELODY.length];
-    playSyntheticTone(noteFreq, 0.08, "triangle", 0.05, "music");
-
-    // Play bass note every 4 steps
-    if (bgmStep % 4 === 0) {
-      const bassFreq = BGM_BASS[Math.floor(bgmStep / 4) % BGM_BASS.length];
-      playSyntheticTone(bassFreq, 0.18, "square", 0.04, "music");
+    const activeCtx = engine.getAudioContext();
+    if (!activeCtx) {
+      stopProceduralBGM();
+      return;
     }
 
-    bgmStep++;
-    bgmTimer = setTimeout(tickBgm, bgmTempoMs);
+    const audioNow = getAudioNow(activeCtx);
+    // Clamp catch-up if the tab was backgrounded so we never burst stale notes.
+    if (bgmNextNoteTime < audioNow - 0.5) {
+      bgmNextNoteTime = audioNow;
+    }
+
+    while (bgmNextNoteTime < audioNow + BGM_LOOKAHEAD_SEC) {
+      const delaySec = Math.max(0, bgmNextNoteTime - audioNow);
+      const noteFreq = BGM_MELODY[bgmStep % BGM_MELODY.length];
+      playSyntheticTone(noteFreq, 0.08, "triangle", 0.05, "music", delaySec);
+
+      if (bgmStep % 4 === 0) {
+        const bassFreq = BGM_BASS[Math.floor(bgmStep / 4) % BGM_BASS.length];
+        playSyntheticTone(bassFreq, 0.18, "square", 0.04, "music", delaySec);
+      }
+
+      bgmStep++;
+      bgmNextNoteTime += bgmTempoMs / 1000;
+    }
   };
 
-  tickBgm();
+  scheduleNotes();
+  bgmSchedulerInterval = setInterval(scheduleNotes, BGM_SCHEDULER_INTERVAL_MS);
 }
 
 /**
@@ -156,13 +243,13 @@ export function updateBGMTempo(suspicion: number): void {
 }
 
 /**
- * Stops procedural background music and clears active timers.
+ * Stops procedural background music and clears active lookahead scheduler timers.
  */
 export function stopProceduralBGM(): void {
   isBgmPlaying = false;
-  if (bgmTimer !== null) {
-    clearTimeout(bgmTimer as NodeJS.Timeout);
-    bgmTimer = null;
+  if (bgmSchedulerInterval !== null) {
+    clearInterval(bgmSchedulerInterval as NodeJS.Timeout);
+    bgmSchedulerInterval = null;
   }
 }
 

@@ -29,8 +29,11 @@ import { useResponsiveCanvas } from "@/hooks/useResponsiveCanvas";
 import { useCanvasResolution } from "@/hooks/useCanvasResolution";
 import {
   applyCanvasScale,
+  createRng,
   useActionInput,
   type ActionInput,
+  type ObjectPool,
+  type SessionRng,
 } from "@/lib/arcade";
 import {
   LASER_LOON_ACTIONS,
@@ -41,6 +44,7 @@ import {
   drawActBackdrop,
   drawEnemySilhouette,
   drawLoon,
+  drawStarPath,
 } from "@/components/laser-loon/scene-art";
 import {
   AUTOMATIC_REASONS,
@@ -71,8 +75,9 @@ import {
   triggerUltimateTremolo,
   calculateNextComboAndMultiplier,
   classifyCampaignKill,
-  createExplosionParticles,
-  updateParticles,
+  createLaserLoonParticlePool,
+  spawnPooledExplosionParticles,
+  updatePooledParticles,
   updateShockwaves,
   updateFloatingTexts,
   WEAPONS,
@@ -336,7 +341,19 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
   const targetsRef = useRef<Target[]>([]);
   const iceBlocksRef = useRef<IceBlock[]>([]);
   const powerUpsRef = useRef<PowerUp[]>([]);
-  const particlesRef = useRef<Particle[]>([]);
+  const particlePoolRef = useRef<ObjectPool<Particle> | null>(null);
+  const activeParticlesRef = useRef<Particle[]>([]);
+  const sessionRngRef = useRef<SessionRng>(createRng("laser-loon-session"));
+  const getParticlePool = useCallback((): ObjectPool<Particle> => {
+    if (!particlePoolRef.current) {
+      particlePoolRef.current = createLaserLoonParticlePool();
+    }
+    return particlePoolRef.current;
+  }, []);
+  const clearParticles = useCallback(() => {
+    particlePoolRef.current?.clear();
+    activeParticlesRef.current.length = 0;
+  }, []);
   const shockwavesRef = useRef<Shockwave[]>([]);
   const floatingTextsRef = useRef<FloatingText[]>([]);
   const loonPosRef = useRef({ x: 120, y: 180, targetX: 120, targetY: 180 });
@@ -471,24 +488,53 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
     } catch {}
   }, [soundEnabled]);
 
-  // Audio synthesis helpers
+  // Audio synthesis helpers (oscillator + filtered noise foley via SoundEngine)
   const playLaserSound = useCallback(
     (type: LaserType) => {
       if (!soundEnabled) return;
       try {
+        const engine = getSoundEngine();
         if (type === "ruby-laser") {
           playNote(740, 0.05);
           setTimeout(() => playNote(440, 0.04), 25);
+          engine.playNoise({
+            duration: 0.055,
+            volume: 0.14,
+            filterType: "bandpass",
+            filterFrequency: 2400,
+            filterQ: 2.2,
+          });
         } else if (type === "cyan-pulse") {
           playNote(880, 0.03);
           setTimeout(() => playNote(587.33, 0.03), 15);
+          engine.playNoise({
+            duration: 0.04,
+            volume: 0.12,
+            filterType: "highpass",
+            filterFrequency: 3200,
+            filterQ: 1.5,
+          });
         } else if (type === "aurora-wave") {
           playNote(523.25, 0.05);
           playNote(659.25, 0.05);
           playNote(783.99, 0.05);
+          engine.playNoise({
+            duration: 0.08,
+            volume: 0.11,
+            filterType: "bandpass",
+            filterFrequency: 1800,
+            filterQ: 3.0,
+          });
         } else if (type === "ice-cannon") {
           playNote(330, 0.08);
           setTimeout(() => playNote(660, 0.06), 30);
+          engine.playNoise({
+            duration: 0.09,
+            volume: 0.16,
+            filterType: "bandpass",
+            filterFrequency: 1100,
+            filterQ: 1.4,
+          });
         }
       } catch {}
     },
@@ -498,9 +544,25 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
   const playIceShatterSound = useCallback(() => {
     if (!soundEnabled) return;
     try {
+      const engine = getSoundEngine();
       const freqs = [1046.5, 1318.5, 1567.98, 2093.0];
       freqs.forEach((f, idx) => {
         setTimeout(() => playNote(f, 0.05), idx * 22);
+      });
+      engine.playNoise({
+        duration: 0.09,
+        volume: 0.18,
+        filterType: "highpass",
+        filterFrequency: 3600,
+        filterQ: 1.8,
+      });
+      engine.playNoise({
+        duration: 0.07,
+        delay: 0.035,
+        volume: 0.13,
+        filterType: "bandpass",
+        filterFrequency: 2600,
+        filterQ: 2.5,
       });
     } catch {}
   }, [soundEnabled, playNote]);
@@ -509,13 +571,36 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
     (isBoss = false) => {
       if (!soundEnabled) return;
       try {
+        const engine = getSoundEngine();
         if (isBoss) {
           playNote(110, 0.2);
           setTimeout(() => playNote(82.4, 0.25), 50);
           setTimeout(() => playNote(55, 0.3), 120);
+          engine.playNoise({
+            duration: 0.35,
+            volume: 0.32,
+            filterType: "lowpass",
+            filterFrequency: 420,
+            filterQ: 1.2,
+          });
+          engine.playNoise({
+            duration: 0.18,
+            delay: 0.05,
+            volume: 0.2,
+            filterType: "bandpass",
+            filterFrequency: 700,
+            filterQ: 1.0,
+          });
         } else {
           playNote(220, 0.08);
           setTimeout(() => playNote(110, 0.1), 35);
+          engine.playNoise({
+            duration: 0.14,
+            volume: 0.22,
+            filterType: "lowpass",
+            filterFrequency: 650,
+            filterQ: 1.0,
+          });
         }
       } catch {}
     },
@@ -525,8 +610,17 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
   const playPowerUpSound = useCallback(() => {
     if (!soundEnabled) return;
     try {
+      const engine = getSoundEngine();
       [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
         setTimeout(() => playNote(f, 0.06), idx * 35);
+      });
+      engine.playNoise({
+        duration: 0.1,
+        delay: 0.04,
+        volume: 0.1,
+        filterType: "highpass",
+        filterFrequency: 4200,
+        filterQ: 2.0,
       });
     } catch {}
   }, [soundEnabled, playNote]);
@@ -534,8 +628,16 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
   const playLoonHitSound = useCallback(() => {
     if (!soundEnabled) return;
     try {
+      const engine = getSoundEngine();
       [330, 247, 185].forEach((f, idx) => {
         setTimeout(() => playNote(f, 0.07), idx * 60);
+      });
+      engine.playNoise({
+        duration: 0.16,
+        volume: 0.25,
+        filterType: "lowpass",
+        filterFrequency: 520,
+        filterQ: 1.4,
       });
     } catch {}
   }, [soundEnabled, playNote]);
@@ -584,7 +686,7 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
     []
   );
 
-  // Particle helper
+  // Pooled particle helper (zero per-frame heap churn, respects reduced motion)
   const spawnExplosion = useCallback(
     (
       x: number,
@@ -594,17 +696,22 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
       isIce = false,
       isStar = false
     ) => {
-      const newParticles = createExplosionParticles(
+      const effectiveCount = prefersReducedMotion
+        ? clamp(Math.floor(count * 0.25), 1, 4)
+        : count;
+      spawnPooledExplosionParticles(
+        getParticlePool(),
+        activeParticlesRef.current,
         x,
         y,
         color,
-        count,
+        effectiveCount,
         isIce,
-        isStar
+        isStar,
+        sessionRngRef.current
       );
-      particlesRef.current.push(...newParticles);
     },
-    []
+    [getParticlePool, prefersReducedMotion]
   );
 
   // Weapon counter feedback (#2052): every countered hit sparks, a steel
@@ -656,7 +763,9 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
         fromY,
         targetX,
         targetY,
-        nextIceIdRef.current
+        nextIceIdRef.current,
+        undefined,
+        sessionRngRef.current
       );
       nextIceIdRef.current = nextId;
       iceBlocksRef.current.push(iceBlock);
@@ -703,7 +812,8 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
         width,
         height,
         undefined,
-        rosterAct ?? currentActNum
+        rosterAct ?? currentActNum,
+        sessionRngRef.current
       );
       targetsRef.current = updatedTargets;
       nextTargetIdRef.current = nextId;
@@ -744,7 +854,9 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
       powerUpsRef.current,
       nextPowerUpIdRef.current,
       width,
-      height
+      height,
+      undefined,
+      sessionRngRef.current
     );
     powerUpsRef.current = updatedPowerUps;
     nextPowerUpIdRef.current = nextId;
@@ -921,30 +1033,33 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
   ]);
 
   // Start campaign act
-  const startAct = useCallback((actNum: number) => {
-    setCurrentActNum(actNum);
-    setActKills(0);
-    actKillsRef.current = 0;
-    actPlayMsRef.current = 0;
-    actStartScoreRef.current = scoreRef.current;
-    setActResult(null);
-    setHitsLeft(LOON_MAX_HITS);
-    hitsLeftRef.current = LOON_MAX_HITS;
-    invulnerableUntilRef.current = 0;
-    activePowerUpRef.current = null;
-    setActivePowerUpType(null);
-    bossSpawnedRef.current = false;
-    setBossActive(false);
-    setIsPaused(false);
-    setGameState("playing");
-    targetsRef.current = [];
-    iceBlocksRef.current = [];
-    powerUpsRef.current = [];
-    particlesRef.current = [];
-    shockwavesRef.current = [];
-    floatingTextsRef.current = [];
-    loonPosRef.current = { x: 120, y: 180, targetX: 120, targetY: 180 };
-  }, []);
+  const startAct = useCallback(
+    (actNum: number) => {
+      setCurrentActNum(actNum);
+      setActKills(0);
+      actKillsRef.current = 0;
+      actPlayMsRef.current = 0;
+      actStartScoreRef.current = scoreRef.current;
+      setActResult(null);
+      setHitsLeft(LOON_MAX_HITS);
+      hitsLeftRef.current = LOON_MAX_HITS;
+      invulnerableUntilRef.current = 0;
+      activePowerUpRef.current = null;
+      setActivePowerUpType(null);
+      bossSpawnedRef.current = false;
+      setBossActive(false);
+      setIsPaused(false);
+      setGameState("playing");
+      targetsRef.current = [];
+      iceBlocksRef.current = [];
+      powerUpsRef.current = [];
+      clearParticles();
+      shockwavesRef.current = [];
+      floatingTextsRef.current = [];
+      loonPosRef.current = { x: 120, y: 180, targetX: 120, targetY: 180 };
+    },
+    [clearParticles]
+  );
 
   // A retry starts from the score the act began with, so points scored in a
   // failed attempt never stack into the run total or the best (#2140).
@@ -997,14 +1112,14 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
       targetsRef.current = [];
       iceBlocksRef.current = [];
       powerUpsRef.current = [];
-      particlesRef.current = [];
+      clearParticles();
       shockwavesRef.current = [];
       floatingTextsRef.current = [];
       loonPosRef.current = { x: 120, y: 180, targetX: 120, targetY: 180 };
     }
 
     recordEvent("laser_loon_start", "project_click").catch(() => {});
-  }, [mode, recordEvent, loadedHighScore]);
+  }, [mode, recordEvent, loadedHighScore, clearParticles]);
 
   // One title screen per game (#1516): inside a cabinet, the attract screen
   // was the title, so Launch opens the campaign straight on the Act 1
@@ -1037,10 +1152,10 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
     targetsRef.current = [];
     iceBlocksRef.current = [];
     powerUpsRef.current = [];
-    particlesRef.current = [];
+    clearParticles();
     shockwavesRef.current = [];
     floatingTextsRef.current = [];
-  }, []);
+  }, [clearParticles]);
 
   // Screen reader announcements for major game transitions
   const lastGameStateRef = useRef<string | null>(null);
@@ -1305,14 +1420,14 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
             if (
               boss &&
               minions < cap &&
-              Math.random() < BOSS_MINION_SPAWN_RATE * dt
+              sessionRngRef.current.next() < BOSS_MINION_SPAWN_RATE * dt
             ) {
               spawnTarget(width, height);
             }
           } else if (
             !bossSpawnedRef.current &&
             targetsRef.current.length < 5 &&
-            Math.random() < 0.032 * dt
+            sessionRngRef.current.next() < 0.032 * dt
           ) {
             spawnTarget(width, height);
           }
@@ -1325,14 +1440,17 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
           if (
             targetsRef.current.filter((t) => !t.isProjectile).length <
               maxTargets &&
-            Math.random() < chance * dt
+            sessionRngRef.current.next() < chance * dt
           ) {
             spawnTarget(width, height, arcade ? wave.rosterAct : undefined);
           }
         }
 
         // Random power-up spawns (Hotdish, Pronto Pup, North Star)
-        if (powerUpsRef.current.length < 2 && Math.random() < 0.005 * dt) {
+        if (
+          powerUpsRef.current.length < 2 &&
+          sessionRngRef.current.next() < 0.005 * dt
+        ) {
           spawnRandomPowerUp(width, height);
         }
       }
@@ -1536,7 +1654,8 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
           loon.x,
           loon.y,
           currentActNum,
-          nextTargetIdRef.current
+          nextTargetIdRef.current,
+          sessionRngRef.current
         );
         targetsRef.current = attack.targets;
         nextTargetIdRef.current = attack.nextId;
@@ -1558,7 +1677,8 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
           loon.x,
           loon.y,
           mode === "arcade" ? wave.fireLevel : currentActNum,
-          nextTargetIdRef.current
+          nextTargetIdRef.current,
+          sessionRngRef.current
         );
         targetsRef.current = minionFire.targets;
         nextTargetIdRef.current = minionFire.nextId;
@@ -1579,7 +1699,7 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
         ctx.save();
         const pulse = Math.sin(t.pulsePhase) * 3;
         // Shape-coded silhouette sized to the hit radius (#1597).
-        drawEnemySilhouette(ctx, t);
+        drawEnemySilhouette(ctx, t, prefersReducedMotion);
 
         // A boss flashes white for a moment whenever it loses HP (#1598).
         if (t.isBoss) {
@@ -1815,14 +1935,23 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
           : laserType === "ice-cannon"
             ? "#38bdf8"
             : "#22d3ee";
+      const recoil =
+        lastFireTimeRef.current > 0
+          ? clamp(1 - (time - lastFireTimeRef.current) / 110, 0, 1)
+          : 0;
       // The loon, eye at (30, -10) where the laser leaves (#1597).
-      drawLoon(ctx, eyeGlowColor);
+      drawLoon(ctx, eyeGlowColor, {
+        timeMs: time,
+        isFiring: isFiringRef.current && laserType !== "ice-cannon",
+        recoil,
+        reducedMotion: prefersReducedMotion,
+      });
 
       ctx.restore();
 
-      // 10. Update & Draw Particles
-      particlesRef.current = updateParticles(particlesRef.current, dt);
-      particlesRef.current.forEach((p) => {
+      // 10. Update & Draw Pooled Particles (zero per-frame array allocations)
+      updatePooledParticles(getParticlePool(), activeParticlesRef.current, dt);
+      activeParticlesRef.current.forEach((p) => {
         ctx.save();
         ctx.globalAlpha = Math.max(0, p.alpha);
         ctx.fillStyle = p.color;
@@ -1835,8 +1964,8 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
           ctx.fillRect(-p.radius, -p.radius, p.radius * 2, p.radius * 2);
         } else if (p.shape === "star") {
           ctx.translate(p.x, p.y);
-          ctx.beginPath();
-          ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
+          if (p.rotation !== undefined) ctx.rotate(p.rotation);
+          drawStarPath(ctx, p.radius, 5, 0.45);
           ctx.fill();
         } else {
           ctx.beginPath();

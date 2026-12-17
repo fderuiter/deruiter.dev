@@ -1,6 +1,15 @@
 // @vitest-environment node
-import { describe, it, expect } from "vitest";
-import { LaserLoonEngine } from "@/lib/laser-loon/engine";
+import { describe, it, expect, vi } from "vitest";
+import { createRng } from "@/lib/arcade";
+import {
+  LaserLoonEngine,
+  createExplosionParticles,
+  createLaserLoonParticlePool,
+  spawnPooledExplosionParticles,
+  spawnTarget,
+  updatePooledParticles,
+  type Particle,
+} from "@/lib/laser-loon";
 
 describe("LaserLoonEngine", () => {
   it("initializes with starting campaign act and ruby-laser weapon", () => {
@@ -76,5 +85,84 @@ describe("LaserLoonEngine", () => {
     // Advance 2 seconds so particles expire
     engine.update(2.0);
     expect(engine.getSnapshot().activeParticleCount).toBe(0);
+  });
+
+  it("produces deterministic enemy spawns and particles with SessionRng and zero Math.random calls", () => {
+    const randomSpy = vi.spyOn(Math, "random");
+
+    const rngA = createRng("laser-loon-deterministic-seed");
+    const rngB = createRng("laser-loon-deterministic-seed");
+
+    const targetA = spawnTarget([], 1, 768, 420, undefined, 1, rngA).newTarget;
+    const targetB = spawnTarget([], 1, 768, 420, undefined, 1, rngB).newTarget;
+    expect(targetA).toEqual(targetB);
+
+    const particlesA = createExplosionParticles(
+      200,
+      150,
+      "#f59e0b",
+      12,
+      false,
+      true,
+      rngA
+    );
+    const particlesB = createExplosionParticles(
+      200,
+      150,
+      "#f59e0b",
+      12,
+      false,
+      true,
+      rngB
+    );
+    expect(particlesA).toEqual(particlesB);
+    expect(particlesA.every((p) => p.shape === "star")).toBe(true);
+    expect(randomSpy).not.toHaveBeenCalled();
+
+    randomSpy.mockRestore();
+  });
+
+  it("recycles pooled particle objects in-place without reallocating the active array", () => {
+    const pool = createLaserLoonParticlePool(24, 48);
+    const active: Particle[] = [];
+    const rng = createRng("pool-recycle");
+
+    spawnPooledExplosionParticles(
+      pool,
+      active,
+      120,
+      180,
+      "#38bdf8",
+      12,
+      true,
+      false,
+      rng
+    );
+    expect(active).toHaveLength(12);
+    expect(pool.getActiveCount()).toBe(12);
+    const firstParticle = active[0];
+    const arrayIdentity = active;
+
+    // Expire all active particles in-place.
+    updatePooledParticles(pool, active, 120);
+    expect(active).toBe(arrayIdentity);
+    expect(active).toHaveLength(0);
+    expect(pool.getActiveCount()).toBe(0);
+
+    // Next burst reuses recycled pool objects without increasing capacity.
+    const capBefore = pool.getCapacity();
+    spawnPooledExplosionParticles(
+      pool,
+      active,
+      200,
+      200,
+      "#f59e0b",
+      12,
+      false,
+      true,
+      rng
+    );
+    expect(pool.getCapacity()).toBe(capBefore);
+    expect(active).toContain(firstParticle);
   });
 });

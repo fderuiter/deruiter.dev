@@ -189,6 +189,12 @@ export type AvatarCanvas = Pick<
   | "stroke"
 >;
 
+/** Rendering options for {@link drawOutfitAvatar}. */
+export interface OutfitAvatarOptions {
+  /** Omit static arms and hands when a caller renders an animated arm overlay. */
+  omitArms?: boolean;
+}
+
 /**
  * Draws the player avatar in the given outfit. (`x`, `baseY`) is the point
  * between the feet; the sprite is 22 units wide and 44 tall at `scale` 1.
@@ -198,7 +204,8 @@ export function drawOutfitAvatar(
   x: number,
   baseY: number,
   outfit: OutfitConfig,
-  scale = 1
+  scale = 1,
+  options: OutfitAvatarOptions = {}
 ): void {
   const s = scale;
   const { palette } = outfit;
@@ -243,10 +250,12 @@ export function drawOutfitAvatar(
   if (outfit.accessory === "hood") circle(0, -35, 8, palette.top);
 
   // Arms, hands and torso
-  rect(-11, -29, 3, 12, palette.top);
-  rect(8, -29, 3, 12, palette.top);
-  circle(-9.5, -16, 1.8, palette.skin);
-  circle(9.5, -16, 1.8, palette.skin);
+  if (!options.omitArms) {
+    rect(-11, -29, 3, 12, palette.top);
+    rect(8, -29, 3, 12, palette.top);
+    circle(-9.5, -16, 1.8, palette.skin);
+    circle(9.5, -16, 1.8, palette.skin);
+  }
   rect(-8, -30, 16, outfit.longCoat ? 22 : 16, palette.top);
   if (outfit.longCoat)
     line(

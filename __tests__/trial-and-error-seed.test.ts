@@ -2,10 +2,12 @@
 import { describe, it, expect } from "vitest";
 import {
   ACT_I,
+  DEMOGRAPHICS_SCENARIO,
   challengeChoice,
   challengeHash,
   challengeOrigin,
   dailySeed,
+  encodeCustomScenario,
   isIsoDate,
   normalizeSeed,
   parseChallengeHash,
@@ -16,6 +18,7 @@ import {
   serializeRun,
   utcDate,
   type Act,
+  type CustomScenarioSpec,
   type RunLog,
 } from "@/lib/trial-and-error";
 
@@ -266,5 +269,46 @@ describe("challenge links with a sponsor and stake (#950)", () => {
         `#seed=${daily}&daily=2026-09-30&sponsor=ONCOLOGY_PHARMA&stake=5`
       )
     ).toEqual({ seed: daily, daily: "2026-09-30" });
+  });
+
+  it("strips custom scenarios from Daily Protocol links while keeping them on seeded links", () => {
+    const daily = dailySeed("2026-09-30");
+    const customSpec: CustomScenarioSpec = {
+      id: "daily-custom-exploit",
+      title: "Custom Daily",
+      quota: 50,
+      startingCpu: 100,
+      rulebook: {
+        percentPrecision: 1,
+        meanPrecision: 2,
+        roundingMode: "HALF_EVEN",
+        populationSuit: "FAS",
+      },
+      cardIds: DEMOGRAPHICS_SCENARIO.deck.slice(0, 8).map((c) => c.id),
+    };
+    const encoded = encodeCustomScenario(customSpec);
+
+    expect(parseChallengeHash(`#daily=2026-09-30&custom=${encoded}`)).toEqual({
+      seed: daily,
+      daily: "2026-09-30",
+    });
+    expect(
+      parseChallengeHash(`#seed=${daily}&daily=2026-09-30&custom=${encoded}`)
+    ).toEqual({
+      seed: daily,
+      daily: "2026-09-30",
+    });
+    expect(
+      parseChallengeHash(`#seed=${daily}&daily=2026-09-30&scenario=${encoded}`)
+    ).toEqual({
+      seed: daily,
+      daily: "2026-09-30",
+    });
+
+    expect(parseChallengeHash(`#seed=7K3M-Q9PX&custom=${encoded}`)).toEqual({
+      seed: "7K3M-Q9PX",
+      daily: null,
+      customScenario: customSpec,
+    });
   });
 });

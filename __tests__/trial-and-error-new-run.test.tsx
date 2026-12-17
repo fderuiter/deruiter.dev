@@ -12,11 +12,17 @@ import {
   within,
 } from "@testing-library/react";
 import { CardTable } from "@/components/trial-and-error/CardTable";
+import { NewRun } from "@/components/trial-and-error/NewRun";
 import {
   ACT_I,
+  DEFAULT_RUN_CHOICE,
+  DEMOGRAPHICS_SCENARIO,
   DOSE_ESCALATION_SCENARIO,
   dailySeed,
+  defaultUnlocks,
+  encodeCustomScenario,
   type Act,
+  type CustomScenarioSpec,
 } from "@/lib/trial-and-error";
 
 const announce = vi.fn();
@@ -343,6 +349,79 @@ describe("New Run (#1528)", () => {
     const info = openRunInfo();
     expect(within(info).getByTestId("run-seed").textContent).toMatch(
       /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/
+    );
+  });
+
+  it("ignores custom scenarios on Daily Protocol links and never forwards customScenario for DAILY runs", () => {
+    const seed = dailySeed("2026-09-29");
+    const customSpec: CustomScenarioSpec = {
+      id: "daily-custom-link",
+      title: "Custom Daily Exploit",
+      quota: 50,
+      startingCpu: 100,
+      rulebook: {
+        percentPrecision: 1,
+        meanPrecision: 2,
+        roundingMode: "HALF_EVEN",
+        populationSuit: "FAS",
+      },
+      cardIds: DEMOGRAPHICS_SCENARIO.deck.slice(0, 8).map((c) => c.id),
+    };
+    const encoded = encodeCustomScenario(customSpec);
+
+    window.history.replaceState(
+      null,
+      "",
+      `/arcade/trial-and-error#seed=${seed}&daily=2026-09-29&custom=${encoded}`
+    );
+    const { unmount } = render(<CardTable act={act1} persist />);
+    const dialog = screen.getByRole("dialog", { name: "New run" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Start run" }));
+    const info = openRunInfo();
+    expect(within(info).getByTestId("run-seed").textContent).toBe(seed);
+    expect(within(info).getByTestId("run-daily").textContent).toContain(
+      "2026-09-29"
+    );
+    expect(document.body.textContent).not.toContain("Custom Daily Exploit");
+    unmount();
+
+    // Even if NewRun receives a synthetic Daily challenge with customScenario,
+    // neither Daily nor Enter-a-seed with the Daily seed forwards it.
+    const onStart = vi.fn();
+    render(
+      <NewRun
+        challenge={{
+          seed,
+          daily: "2026-09-29",
+          customScenario: customSpec,
+        }}
+        discards={false}
+        unlocks={defaultUnlocks()}
+        onStart={onStart}
+        onClose={() => {}}
+      />
+    );
+    const syntheticDialog = screen.getByRole("dialog", { name: "New run" });
+    fireEvent.click(
+      within(syntheticDialog).getByRole("button", { name: "Start run" })
+    );
+    expect(onStart).toHaveBeenLastCalledWith(
+      seed,
+      { kind: "DAILY", date: "2026-09-29" },
+      DEFAULT_RUN_CHOICE
+    );
+
+    fireEvent.click(
+      within(syntheticDialog).getByRole("radio", { name: /Enter a seed/ })
+    );
+    fireEvent.click(
+      within(syntheticDialog).getByRole("button", { name: "Start run" })
+    );
+    expect(onStart).toHaveBeenLastCalledWith(
+      seed,
+      { kind: "DAILY", date: "2026-09-29" },
+      DEFAULT_RUN_CHOICE,
+      undefined
     );
   });
 });

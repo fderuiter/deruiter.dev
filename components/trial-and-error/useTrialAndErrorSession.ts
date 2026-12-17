@@ -434,6 +434,7 @@ export function useTrialAndErrorSession(options: TrialAndErrorSessionOptions) {
     const win = summarizeCampaignWin(activeAct, log, utcDate(Date.now()));
     if (win) updateCodex((current) => recordRun(current, win));
   }, [codexEnabled, offerResume, continuedRun, activeAct, log]);
+  const campaignRun = runView.act.count > 1;
   // A finished run is summarized once, from its log, into the history.
   const recordedRun = useRef<RunLog | null>(null);
   useEffect(() => {
@@ -444,12 +445,12 @@ export function useTrialAndErrorSession(options: TrialAndErrorSessionOptions) {
     if (!entry) return;
     updateCodex((current) => recordRun(current, entry));
     // A Daily Protocol run is Trial & Error's Arcade Daily (#2113).
-    if (entry.origin?.kind === "DAILY") {
+    if (entry.origin?.kind === "DAILY" && campaignRun && !log.customScenario) {
       recordArcadeDailyResult("trial-and-error", entry.origin.date, {
         score: entry.bestHand?.score ?? 0,
       });
     }
-  }, [codexEnabled, offerResume, runOver, activeAct, log]);
+  }, [codexEnabled, offerResume, runOver, activeAct, log, campaignRun]);
   const scenario = runView.blind;
   // The reducer state goes only to domain helpers and the tutorial; every
   // render decision reads the derived view (#996).
@@ -469,7 +470,6 @@ export function useTrialAndErrorSession(options: TrialAndErrorSessionOptions) {
   // Trophies follow progress through the run, not the round score: one
   // Small Blind hand already scores thousands (#2047).
   const bossBlind = scenario.blind.tier === "BOSS_BLIND";
-  const campaignRun = runView.act.count > 1;
   useEffect(() => {
     if (runView.phase === "BLIND_CLEARED") {
       recordArcadeMilestone("trial-and-error", "blind_cleared");

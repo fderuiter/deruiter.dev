@@ -185,9 +185,7 @@ export function NewRun({
         onStart(
           dailySeed(dailyDate),
           { kind: "DAILY", date: dailyDate },
-          DEFAULT_RUN_CHOICE,
-          // A Daily link starts exactly as its link says (#2333).
-          linkedDaily ? challenge?.customScenario : undefined
+          DEFAULT_RUN_CHOICE
         );
       }
       return;
@@ -212,7 +210,7 @@ export function NewRun({
       seed,
       origin,
       origin.kind === "DAILY" ? DEFAULT_RUN_CHOICE : runChoice,
-      challenge?.customScenario
+      origin.kind === "DAILY" ? undefined : challenge?.customScenario
     );
   };
 

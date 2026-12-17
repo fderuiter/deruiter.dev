@@ -1,7 +1,7 @@
 {
-  "engine": "CDISC CORE v0.17.1",
+  "engine": "CDISC CORE v1.0.0",
   "standard": "SDTMIG 3.4",
-  "terminology": "SDTM CT 2026-03-27",
+  "terminology": "SDTM CT 2026-09-25",
   "method": "For each SDTM rule, the defect in `planted` was written into one record of the seed-301 export, CORE was run, and its findings were compared with the unchanged export's. `same-defect`: the CORE rules listed report the planted defect. `related`: they report a consequence of it but not the defect itself. `none`: CORE raised nothing for it.",
   "entries": [
     {
@@ -104,58 +104,58 @@
     },
     {
       "ruleId": "SD-014",
-      "core": [],
-      "coverage": "none",
-      "reason": "No CORE finding: CORE v0.17.1 does not check that a --DTC value is a valid ISO 8601 date, and no other rule reads this variable in a way an impossible date breaks.",
+      "core": ["CORE-000370"],
+      "coverage": "related",
+      "reason": "CORE v1.0.0 does not report the date format directly because CORE-002121 (CG0011) hits an execution error; it reports the consequence on DS, where DM.RFICDTC no longer matches the informed-consent DSSTDTC (CG0143).",
       "planted": "Set DM.RFICDTC to 2030-13-45 on one record."
     },
     {
       "ruleId": "SD-015",
-      "core": [],
-      "coverage": "none",
-      "reason": "No CORE finding: CORE v0.17.1 does not check that a --DTC value is a valid ISO 8601 date, and no other rule reads this variable in a way an impossible date breaks.",
+      "core": ["CORE-000138"],
+      "coverage": "related",
+      "reason": "CORE v1.0.0 does not report the date format directly because CORE-002121 (CG0011) hits an execution error; it reports the consequence, a study day (SVSTDY) beside an incomplete start date (CG0221).",
       "planted": "Set SV.SVSTDTC to 2030-13-45 on one record."
     },
     {
       "ruleId": "SD-016",
-      "core": ["CORE-000138", "CORE-000238", "CORE-000239"],
+      "core": ["CORE-000138"],
       "coverage": "related",
       "planted": "Set EX.EXSTDTC to 2030-13-45 on one record.",
-      "reason": "CORE does not check the date's format; it reports the consequences: a study day beside an incomplete date (CG0221) and DM.RFXSTDTC/RFXENDTC no longer matching EX (CG0147, CG0148)."
+      "reason": "CORE v1.0.0 does not report the date format directly (CORE-002121 hits an execution error), and CORE-000238 (CG0147) and CORE-000239 (CG0148) no longer catch this defect because their max_date/min_date operations hit an execution error on the non-ISO-8601 EXSTDTC (#3710 class). CORE still reports the consequence, a study day beside an incomplete start date (CG0221)."
     },
     {
       "ruleId": "SD-017",
       "core": ["CORE-000138"],
       "coverage": "related",
       "planted": "Set AE.AESTDTC to 2030-13-45 on one record.",
-      "reason": "CORE does not check the date's format; it reports the consequence, a study day beside an incomplete date (CG0221)."
+      "reason": "CORE v1.0.0 does not report the date format directly because CORE-002121 (CG0011) hits an execution error; it reports the consequence, a study day beside an incomplete start date (CG0221)."
     },
     {
       "ruleId": "SD-018",
-      "core": [],
-      "coverage": "none",
-      "reason": "No CORE finding: CORE v0.17.1 does not check that a --DTC value is a valid ISO 8601 date, and no other rule reads this variable in a way an impossible date breaks.",
+      "core": ["CORE-000354"],
+      "coverage": "related",
+      "reason": "CORE v1.0.0 does not report the date format directly because CORE-002121 (CG0011) hits an execution error; it reports the consequence, a study day (VSDY) beside an incomplete date (CG0007).",
       "planted": "Set VS.VSDTC to 2030-13-45 on one record."
     },
     {
       "ruleId": "SD-019",
-      "core": [],
-      "coverage": "none",
-      "reason": "No CORE finding: CORE v0.17.1 does not check that a --DTC value is a valid ISO 8601 date, and no other rule reads this variable in a way an impossible date breaks.",
+      "core": ["CORE-000354"],
+      "coverage": "related",
+      "reason": "CORE v1.0.0 does not report the date format directly because CORE-002121 (CG0011) hits an execution error; it reports the consequence, a study day (LBDY) beside an incomplete date (CG0007).",
       "planted": "Set LB.LBDTC to 2030-13-45 on one record."
     },
     {
       "ruleId": "SD-020",
-      "core": ["CORE-000363", "CORE-000370"],
+      "core": ["CORE-000138"],
       "coverage": "related",
       "planted": "Set DS.DSSTDTC to 2030-13-45 on one record.",
-      "reason": "CORE does not check the date's format; it reports the consequence, the informed-consent disposition date no longer matching DM.RFICDTC (CG0068, CG0143)."
+      "reason": "CORE v1.0.0 does not report the date format directly (CORE-002121 hits an execution error), and CORE-000363 (CG0068) and CORE-000370 (CG0143) no longer catch this defect because their min_date operation hits an execution error on the non-ISO-8601 DSSTDTC (#3710 class). CORE now reports the consequence, a study day (DSSTDY) beside an incomplete start date (CG0221)."
     },
     {
       "ruleId": "SD-021",
       "core": [],
       "coverage": "none",
-      "reason": "No CORE finding: run against SDTM CT 2026-03-27, CORE v0.17.1 raised nothing for this off-codelist value, so the local terminology check stays.",
+      "reason": "No CORE finding: run against SDTM CT 2026-09-25, CORE v1.0.0 raised nothing for this off-codelist value, so the local terminology check stays.",
       "planted": "Set DM.SEX to INVALID on one record."
     },
     {
@@ -169,14 +169,14 @@
       "ruleId": "SD-023",
       "core": [],
       "coverage": "none",
-      "reason": "No CORE finding: run against SDTM CT 2026-03-27, CORE v0.17.1 raised nothing for this off-codelist value, so the local terminology check stays.",
+      "reason": "No CORE finding: run against SDTM CT 2026-09-25, CORE v1.0.0 raised nothing for this off-codelist value, so the local terminology check stays.",
       "planted": "Set AE.AEREL to INVALID on one record."
     },
     {
       "ruleId": "SD-024",
       "core": [],
       "coverage": "none",
-      "reason": "No CORE finding: run against SDTM CT 2026-03-27, CORE v0.17.1 raised nothing for this off-codelist value, so the local terminology check stays.",
+      "reason": "No CORE finding: run against SDTM CT 2026-09-25, CORE v1.0.0 raised nothing for this off-codelist value, so the local terminology check stays.",
       "planted": "Set EX.EXDOSU to INVALID on one record."
     },
     {
@@ -225,7 +225,7 @@
       "ruleId": "SD-031",
       "core": [],
       "coverage": "none",
-      "reason": "A planted review warning (visit outside its window), not a conformance defect. CORE's only finding on this record, CORE-000138, concerns the incomplete date beside the changed day.",
+      "reason": "A planted review warning (visit outside its window), not a conformance defect. CORE v1.0.0's findings on this record (CORE-000552, CORE-000708) concern the deliberately wrong study day and SVSTDY > SVENDY, not the visit window.",
       "planted": "Set SVSTDY to 999 on one record."
     },
     {
@@ -253,28 +253,28 @@
       "ruleId": "SD-036",
       "core": [],
       "coverage": "none",
-      "reason": "No CORE finding: CORE v0.17.1 has no rule for a repeated test, date and result under a new sequence number.",
+      "reason": "No CORE finding: CORE v1.0.0 has no rule for a repeated test, date and result under a new sequence number.",
       "planted": "Appended a copy of one VS record with a new VSSEQ."
     },
     {
       "ruleId": "SD-037",
       "core": [],
       "coverage": "none",
-      "reason": "No CORE finding: CORE v0.17.1 has no rule for a repeated test, date and result under a new sequence number.",
+      "reason": "No CORE finding: CORE v1.0.0 has no rule for a repeated test, date and result under a new sequence number.",
       "planted": "Appended a copy of one LB record with a new LBSEQ."
     },
     {
       "ruleId": "SD-038",
       "core": [],
       "coverage": "none",
-      "reason": "No CORE finding: CORE v0.17.1 does not compare the collected unit with the standard unit.",
+      "reason": "No CORE finding: CORE v1.0.0 does not compare the collected unit with the standard unit.",
       "planted": "Set VSORRESU to mg/dL on one record."
     },
     {
       "ruleId": "SD-039",
       "core": [],
       "coverage": "none",
-      "reason": "No CORE finding: CORE v0.17.1 does not compare the collected unit with the standard unit.",
+      "reason": "No CORE finding: CORE v1.0.0 does not compare the collected unit with the standard unit.",
       "planted": "Set LBORRESU to mg/dL on one record."
     },
     {
@@ -293,9 +293,9 @@
     },
     {
       "ruleId": "SD-050",
-      "core": [],
-      "coverage": "none",
-      "reason": "No CORE finding: CORE v0.17.1 does not check that a --DTC value is a valid ISO 8601 date, and no other rule reads this variable in a way an impossible date breaks.",
+      "core": ["CORE-000354"],
+      "coverage": "related",
+      "reason": "CORE v1.0.0 does not report the date format directly because CORE-002121 (CG0011) hits an execution error; it reports the consequence, a study day (EGDY) beside an incomplete date (CG0007).",
       "planted": "Set EG.EGDTC to 2030-13-45 on one record."
     },
     {
@@ -309,14 +309,14 @@
       "ruleId": "SD-052",
       "core": [],
       "coverage": "none",
-      "reason": "No CORE finding: CORE v0.17.1 has no rule for a repeated test, date and result under a new sequence number.",
+      "reason": "No CORE finding: CORE v1.0.0 has no rule for a repeated test, date and result under a new sequence number.",
       "planted": "Appended a copy of one EG record with a new EGSEQ."
     },
     {
       "ruleId": "SD-053",
       "core": [],
       "coverage": "none",
-      "reason": "No CORE finding: CORE v0.17.1 does not compare the collected unit with the standard unit.",
+      "reason": "No CORE finding: CORE v1.0.0 does not compare the collected unit with the standard unit.",
       "planted": "Set EGORRESU to mg/dL on one record."
     },
     {
@@ -341,16 +341,16 @@
     },
     {
       "ruleId": "SD-057",
-      "core": [],
-      "coverage": "none",
-      "reason": "No CORE finding: CORE v0.17.1 does not check that a --DTC value is a valid ISO 8601 date, and no other rule reads this variable in a way an impossible date breaks.",
+      "core": ["CORE-000138"],
+      "coverage": "related",
+      "reason": "CORE v1.0.0 does not report the date format directly because CORE-002121 (CG0011) hits an execution error; it reports the consequence, a study day (CMSTDY) beside an incomplete start date (CG0221).",
       "planted": "Set CM.CMSTDTC to 2030-13-45 on one record."
     },
     {
       "ruleId": "SD-058",
-      "core": [],
-      "coverage": "none",
-      "reason": "No CORE finding: CORE v0.17.1 does not check that a --DTC value is a valid ISO 8601 date, and no other rule reads this variable in a way an impossible date breaks.",
+      "core": ["CORE-000139"],
+      "coverage": "related",
+      "reason": "CORE v1.0.0 does not report the date format directly because CORE-002121 (CG0011) hits an execution error; it reports the consequence, a study day (CMENDY) beside an incomplete end date (CG0223).",
       "planted": "Set CM.CMENDTC to 2030-13-45 on one record."
     },
     {
@@ -371,14 +371,14 @@
       "ruleId": "SD-061",
       "core": [],
       "coverage": "none",
-      "reason": "No CORE finding: run against SDTM CT 2026-03-27, CORE v0.17.1 raised nothing for this off-codelist value, so the local terminology check stays.",
+      "reason": "No CORE finding: run against SDTM CT 2026-09-25, CORE v1.0.0 raised nothing for this off-codelist value, so the local terminology check stays.",
       "planted": "Set CM.CMDOSU to INVALID on one record."
     },
     {
       "ruleId": "SD-062",
       "core": [],
       "coverage": "none",
-      "reason": "No CORE finding: run against SDTM CT 2026-03-27, CORE v0.17.1 raised nothing for this off-codelist value, so the local terminology check stays.",
+      "reason": "No CORE finding: run against SDTM CT 2026-09-25, CORE v1.0.0 raised nothing for this off-codelist value, so the local terminology check stays.",
       "planted": "Set CM.CMROUTE to INVALID on one record."
     },
     {
@@ -403,23 +403,23 @@
     },
     {
       "ruleId": "SD-066",
-      "core": [],
-      "coverage": "none",
-      "reason": "No CORE finding: CORE v0.17.1 does not check that a --DTC value is a valid ISO 8601 date, and no other rule reads this variable in a way an impossible date breaks.",
+      "core": ["CORE-000354"],
+      "coverage": "related",
+      "reason": "CORE v1.0.0 does not report the date format directly because CORE-002121 (CG0011) hits an execution error; it reports the consequence, a study day (MHDY) beside an incomplete date (CG0007).",
       "planted": "Set MH.MHDTC to 2030-13-45 on one record."
     },
     {
       "ruleId": "SD-067",
       "core": [],
       "coverage": "none",
-      "reason": "No CORE finding: CORE v0.17.1 does not check that a --DTC value is a valid ISO 8601 date, and no other rule reads this variable in a way an impossible date breaks.",
+      "reason": "No CORE finding: CORE v1.0.0's ISO 8601 format rule (CORE-002121, CG0011) hits an execution error, and MH has no MHSTDY or other rule that reads MHSTDTC in a way an impossible date breaks.",
       "planted": "Set MH.MHSTDTC to 2030-13-45 on one record."
     },
     {
       "ruleId": "SD-068",
       "core": [],
       "coverage": "none",
-      "reason": "No CORE finding: CORE v0.17.1 does not check that a --DTC value is a valid ISO 8601 date, and no other rule reads this variable in a way an impossible date breaks.",
+      "reason": "No CORE finding: CORE v1.0.0's ISO 8601 format rule (CORE-002121, CG0011) hits an execution error, and MH has no MHENDY or other rule that reads MHENDTC in a way an impossible date breaks.",
       "planted": "Set MH.MHENDTC to 2030-13-45 on one record."
     },
     {
@@ -439,29 +439,29 @@
       "ruleId": "SD-071",
       "core": ["CORE-000355"],
       "coverage": "same-defect",
-      "planted": "Drop IE.IEORRES.",
-      "reason": "CG0014: a Required variable is missing from the dataset. CORE checks the variable's presence once per dataset, as the local rule does. Paired by reading the rule's definition in the CORE v0.17.1 cache (domains ALL), the same pairing planting measured for every other domain; not yet planted for IE."
+      "planted": "Dropped IE.IEORRES.",
+      "reason": "CG0014: a Required variable is missing from the dataset. CORE checks the variable's presence once per dataset, as the local rule does. CORE also reports CORE-000025 (IESTRESC != IEORRES) on every IE row."
     },
     {
       "ruleId": "SD-072",
       "core": ["CORE-000544"],
       "coverage": "same-defect",
-      "planted": "Give a second IE record of one subject the same IESEQ.",
-      "reason": "CG0028: --SEQ is not unique within USUBJID. CORE reports both records; the local rule reports the repeat. Paired by reading the rule's definition in the CORE v0.17.1 cache (every domain but TS); not yet planted for IE."
+      "planted": "Gave a second IE record of one subject the same IESEQ.",
+      "reason": "CG0028: --SEQ is not unique within USUBJID. CORE reports both records; the local rule reports the repeat."
     },
     {
       "ruleId": "SD-073",
       "core": [],
       "coverage": "none",
       "planted": "Set IE.IEDTC to 2030-13-45 on one record.",
-      "reason": "No CORE finding expected: CORE v0.17.1 does not check that a --DTC value is a valid ISO 8601 date (measured on MH, CM, EG and the other domains), and IE has no --DY for an impossible date to break."
+      "reason": "No CORE finding: CORE v1.0.0's ISO 8601 format rule (CORE-002121, CG0011) hits an execution error, and IE has no --DY for an impossible date to break."
     },
     {
       "ruleId": "SD-074",
       "core": [],
       "coverage": "none",
-      "planted": "Give an enrolled subject an IE record, or drop a screen failure's only IE record.",
-      "reason": "No CORE v0.17.1 rule relates IE to disposition: its IE rules (CORE-000001, -000011, -000025, -000227, -000228) check results and TI, and its screen-failure rules read DM and EX only. Found by searching the rule cache."
+      "planted": "Gave an enrolled subject an IE record, and dropped a screen failure's only IE record.",
+      "reason": "No CORE finding: CORE v1.0.0 has no rule relating IE presence to disposition; its IE rules check results and TI, and its screen-failure rules read DM and EX only."
     },
     {
       "ruleId": "SD-075",
@@ -473,15 +473,15 @@
       "ruleId": "SD-076",
       "core": ["CORE-000355"],
       "coverage": "same-defect",
-      "planted": "Drop RELREC.RELID.",
-      "reason": "CG0014: a Required variable is missing from the dataset. CORE checks the variable's presence once per dataset, as the local rule does. Paired by the same reading of CORE-000355 (domains ALL) used for IE; not yet planted for RELREC."
+      "planted": "Dropped RELREC.RELID.",
+      "reason": "CG0014: a Required variable is missing from the dataset. CORE checks the variable's presence once per dataset, as the local rule does."
     },
     {
       "ruleId": "SD-077",
       "core": ["CORE-000206", "CORE-000916", "CORE-000484"],
       "coverage": "same-defect",
-      "planted": "Point one RELREC row at an AESEQ the subject does not have, or leave a RELID with one record.",
-      "reason": "CORE-000206 reports an IDVARVAL that is not a value of the IDVAR variable in the RDOMAIN dataset, which is the local rule's main check, and CORE-000484 a RELID that is not on more than one RELREC record within a subject. CORE-000916 (Part B) checks that IDVAR names a variable of the RDOMAIN dataset. None checks that a RELID pairs exactly one AE with one CM, which the local rule also requires. Paired by reading the rules' definitions in the CORE v0.17.1 cache; not yet planted."
+      "planted": "Pointed one RELREC row at an AESEQ the subject does not have, and left another RELID with one record.",
+      "reason": "CORE-000206 reports an IDVARVAL that is not a value of the IDVAR variable in the RDOMAIN dataset, and CORE-000484 reports a RELID that is not on more than one RELREC record within a subject (both measured on CORE v1.0.0). CORE-000916 (Part B, paired from the v1.0.0 cache) checks that IDVAR names a variable of the RDOMAIN dataset. None checks that a RELID pairs exactly one AE with one CM, which the local rule also requires."
     },
     {
       "ruleId": "SD-078",
@@ -493,36 +493,36 @@
       "ruleId": "SD-079",
       "core": ["CORE-000355"],
       "coverage": "same-defect",
-      "planted": "Drop SE.SESTDTC.",
-      "reason": "CG0014: a Required variable is missing from the dataset. CORE checks the variable's presence once per dataset, as the local rule does. Paired by the same reading of CORE-000355 (domains ALL) used for IE and RELREC; not yet planted for SE."
+      "planted": "Dropped SE.SESTDTC.",
+      "reason": "CG0014: a Required variable is missing from the dataset. CORE checks the variable's presence once per dataset, as the local rule does."
     },
     {
       "ruleId": "SD-080",
       "core": ["CORE-000544"],
       "coverage": "same-defect",
-      "planted": "Give a second SE record of one subject the same SESEQ.",
-      "reason": "CG0028: --SEQ is not unique within USUBJID. CORE reports both records; the local rule reports the repeat. Paired by reading the rule's definition in the CORE v0.17.1 cache (every domain but TS); not yet planted for SE."
+      "planted": "Gave a second SE record of one subject the same SESEQ.",
+      "reason": "CG0028: --SEQ is not unique within USUBJID. CORE reports both records; the local rule reports the repeat."
     },
     {
       "ruleId": "SD-081",
       "core": ["CORE-000352", "CORE-000002"],
       "coverage": "same-defect",
-      "planted": "Set a subject's first SEENDTC to a day before their second element starts, or blank an SESTDTC.",
-      "reason": "CORE-000352 reports an SEENDTC that is not the next element's SESTDTC, and CORE-000002 a null SESTDTC: together the local rule's two checks. Paired by reading the rules' definitions in the CORE v0.17.1 cache; not yet planted."
+      "planted": "Set a subject's first SEENDTC to a date before their second element starts, and blanked another subject's SESTDTC.",
+      "reason": "CORE-000352 reports an SEENDTC that is not the next element's SESTDTC, and CORE-000002 reports a blank SESTDTC: together the local rule's two checks (both measured on CORE v1.0.0)."
     },
     {
       "ruleId": "SD-082",
       "core": [],
       "coverage": "none",
-      "planted": "Give one SE record an ETCD that is not in the subject's arm in TA.",
-      "reason": "No CORE v0.17.1 rule compares a subject's SE elements with the planned elements of their arm in TA. Its SE element rules check unplanned elements only (CORE-000020, -000095 and -000256, on ETCD = UNPLAN, TAETORD and SEUPDES), and CORE-000097 and -000784 compare SV's EPOCH and TAETORD, which SV does not carry here, with SE. Found by searching the rule cache; not yet planted."
+      "planted": "Gave one PBO subject's SE record an ETCD from another arm in TA (present in TE).",
+      "reason": "No CORE finding: CORE v1.0.0's TAETORD arm-order rule (CORE-002101, CG0418) hits an execution error (#3710 class), and CORE-000173 checks ETCD against TE only rather than the subject's arm in TA."
     },
     {
       "ruleId": "SD-083",
-      "core": [],
-      "coverage": "none",
+      "core": ["CORE-000138", "CORE-000352", "CORE-000535"],
+      "coverage": "related",
       "planted": "Set SE.SESTDTC to 2030-13-45 on one record.",
-      "reason": "No CORE finding expected: CORE v0.17.1 does not check that a --DTC value is a valid ISO 8601 date (measured on MH, CM, EG and the other domains). Not yet planted for SE."
+      "reason": "CORE v1.0.0 does not report the date format directly because CORE-002121 (CG0011) hits an execution error; it reports the consequences on SE: a study day beside an incomplete start date (CG0221), broken element continuity (CG0207), and non-chronological SESEQ (CG0620)."
     },
     {
       "ruleId": "SD-084",
@@ -534,22 +534,22 @@
       "ruleId": "SD-085",
       "core": ["CORE-000355"],
       "coverage": "same-defect",
-      "planted": "Drop CO.COVAL.",
-      "reason": "CG0014: a Required variable is missing from the dataset. CORE checks the variable's presence once per dataset, as the local rule does. Paired by the same reading of CORE-000355 (domains ALL) used for IE and RELREC; not yet planted for CO."
+      "planted": "Dropped CO.COVAL.",
+      "reason": "CG0014: a Required variable is missing from the dataset. CORE checks the variable's presence once per dataset, as the local rule does."
     },
     {
       "ruleId": "SD-086",
       "core": ["CORE-000544"],
       "coverage": "same-defect",
-      "planted": "Give a second CO record of one subject the same COSEQ.",
-      "reason": "CG0028: --SEQ is not unique within USUBJID. CORE reports both records; the local rule reports the repeat. Paired by reading the rule's definition in the CORE v0.17.1 cache (every domain but TS); not yet planted for CO."
+      "planted": "Gave a second CO record of one subject the same COSEQ.",
+      "reason": "CG0028: --SEQ is not unique within USUBJID. CORE reports both records; the local rule reports the repeat."
     },
     {
       "ruleId": "SD-087",
       "core": ["CORE-000206", "CORE-000953"],
       "coverage": "same-defect",
-      "planted": "Point one CO record at a VISITNUM the subject does not have.",
-      "reason": "CORE-000206 reports an IDVARVAL that is not a value of the IDVAR variable in the RDOMAIN dataset, which is the local rule's check, and CORE-000953 (Part C) an IDVAR that is not a variable of that dataset. Paired by reading the rules' definitions in the CORE v0.17.1 cache; not yet planted."
+      "planted": "Pointed one CO record at a VISITNUM the subject does not have.",
+      "reason": "CORE-000206 reports an IDVARVAL that is not a value of the IDVAR variable in the RDOMAIN dataset (measured on CORE v1.0.0), and CORE-000953 (Part C, paired from the v1.0.0 cache) checks that IDVAR names a variable of that dataset."
     },
     {
       "ruleId": "SD-088",
@@ -574,14 +574,14 @@
       "core": ["CORE-000355"],
       "coverage": "same-defect",
       "planted": "Drop DI.DIPARM.",
-      "reason": "CG0014: a Required variable is missing from the dataset. CORE checks the variable's presence once per dataset, as the local rule does. Paired by reading CORE-000355 in the v0.17.1 cache; not yet planted for DI."
+      "reason": "CG0014: a Required variable is missing from the dataset. CORE checks the variable's presence once per dataset, as the local rule does. Paired by reading CORE-000355 in the v1.0.0 cache; not yet planted for DI."
     },
     {
       "ruleId": "SD-092",
       "core": [],
       "coverage": "none",
       "planted": "Give a second DI record of one device the same DISEQ.",
-      "reason": "DI is an SDTMIG-MD Study Reference domain keyed by SPDEVID rather than USUBJID; CORE v0.17.1 checks --SEQ uniqueness within USUBJID only, so the local DISEQ check stays."
+      "reason": "DI is an SDTMIG-MD Study Reference domain keyed by SPDEVID rather than USUBJID; CORE v1.0.0 checks --SEQ uniqueness within USUBJID only, so the local DISEQ check stays."
     },
     {
       "ruleId": "SD-093",
@@ -594,28 +594,28 @@
       "core": ["CORE-000334"],
       "coverage": "same-defect",
       "planted": "Drop DU.DUORRES.",
-      "reason": "CG0016: an Expected variable is missing from the dataset. CORE checks the variable's presence once per dataset, as the local rule does. Paired by reading CORE-000334 in the v0.17.1 cache; not yet planted for DU."
+      "reason": "CG0016: an Expected variable is missing from the dataset. CORE checks the variable's presence once per dataset, as the local rule does. Paired by reading CORE-000334 in the v1.0.0 cache; not yet planted for DU."
     },
     {
       "ruleId": "SD-095",
       "core": ["CORE-000544"],
       "coverage": "same-defect",
       "planted": "Give a second DU record of one subject the same DUSEQ.",
-      "reason": "CG0028: --SEQ is not unique within USUBJID. CORE reports both records; the local rule reports the repeat. Paired by reading CORE-000544 in the v0.17.1 cache; not yet planted for DU."
+      "reason": "CG0028: --SEQ is not unique within USUBJID. CORE reports both records; the local rule reports the repeat. Paired by reading CORE-000544 in the v1.0.0 cache; not yet planted for DU."
     },
     {
       "ruleId": "SD-096",
-      "core": [],
-      "coverage": "none",
+      "core": ["CORE-000354"],
+      "coverage": "related",
       "planted": "Set DU.DUDTC to 2030-13-45 on one record.",
-      "reason": "No CORE finding: CORE v0.17.1 does not check that a --DTC value is a valid ISO 8601 date, and no other rule reads this variable in a way an impossible date breaks."
+      "reason": "CORE v1.0.0 does not report the date format directly (CORE-002121 hits an execution error), but CORE-000354 (CG0007, domains ALL) reports a study day (DUDY) beside an incomplete date. Paired by reading CORE-000354 in the v1.0.0 cache, matching measured behavior on VS, LB, EG and MH; not yet planted for DU."
     },
     {
       "ruleId": "SD-097",
       "core": ["CORE-000529"],
       "coverage": "same-defect",
       "planted": "Added 5 to DUDY on one record with a full date.",
-      "reason": "CG0006: --DY is not calculated per the study day algorithm. Paired by reading CORE-000529 in the v0.17.1 cache; not yet planted for DU."
+      "reason": "CG0006: --DY is not calculated per the study day algorithm. Paired by reading CORE-000529 in the v1.0.0 cache; not yet planted for DU."
     },
     {
       "ruleId": "SD-098",
@@ -628,42 +628,42 @@
       "core": ["CORE-000355"],
       "coverage": "same-defect",
       "planted": "Drop DE.DETERM.",
-      "reason": "CG0014: a Required variable is missing from the dataset. CORE checks the variable's presence once per dataset, as the local rule does. Paired by reading CORE-000355 in the v0.17.1 cache; not yet planted for DE."
+      "reason": "CG0014: a Required variable is missing from the dataset. CORE checks the variable's presence once per dataset, as the local rule does. Paired by reading CORE-000355 in the v1.0.0 cache; not yet planted for DE."
     },
     {
       "ruleId": "SD-100",
       "core": ["CORE-000544"],
       "coverage": "same-defect",
       "planted": "Give a second DE record of one subject the same DESEQ.",
-      "reason": "CG0028: --SEQ is not unique within USUBJID. CORE reports both records; the local rule reports the repeat. Paired by reading CORE-000544 in the v0.17.1 cache; not yet planted for DE."
+      "reason": "CG0028: --SEQ is not unique within USUBJID. CORE reports both records; the local rule reports the repeat. Paired by reading CORE-000544 in the v1.0.0 cache; not yet planted for DE."
     },
     {
       "ruleId": "SD-101",
       "core": ["CORE-000138"],
       "coverage": "related",
       "planted": "Set DE.DESTDTC to 2030-13-45 on one record.",
-      "reason": "CORE does not check the date's format; it reports the consequence, a study day beside an incomplete date (CG0221)."
+      "reason": "CORE v1.0.0 does not report the date format directly (CORE-002121 hits an execution error); CORE-000138 (CG0221, domains ALL) reports the consequence, a study day (DESTDY) beside an incomplete start date. Paired from the v1.0.0 cache, matching measured behavior on AE, EX and CM; not yet planted for DE."
     },
     {
       "ruleId": "SD-102",
-      "core": [],
-      "coverage": "none",
+      "core": ["CORE-000139"],
+      "coverage": "related",
       "planted": "Set DE.DEENDTC to 2030-13-45 on one record.",
-      "reason": "No CORE finding: CORE v0.17.1 does not check that a --DTC value is a valid ISO 8601 date, and no other rule reads this variable in a way an impossible date breaks."
+      "reason": "CORE v1.0.0 does not report the date format directly (CORE-002121 hits an execution error), but CORE-000139 (CG0223, domains excluding DM) reports a study day (DEENDY) beside an incomplete end date. Paired by reading CORE-000139 in the v1.0.0 cache, matching measured behavior on CM; not yet planted for DE."
     },
     {
       "ruleId": "SD-103",
       "core": ["CORE-000552"],
       "coverage": "same-defect",
       "planted": "Added 5 to DESTDY on one record with a full date.",
-      "reason": "CG0220: --STDY is not calculated per the study day algorithm. Paired by reading CORE-000552 in the v0.17.1 cache; not yet planted for DE."
+      "reason": "CG0220: --STDY is not calculated per the study day algorithm. Paired by reading CORE-000552 in the v1.0.0 cache; not yet planted for DE."
     },
     {
       "ruleId": "SD-104",
       "core": ["CORE-000553"],
       "coverage": "same-defect",
       "planted": "Added 5 to DEENDY on one record with a full date.",
-      "reason": "CG0222: --ENDY is not calculated per the study day algorithm. Paired by reading CORE-000553 in the v0.17.1 cache; not yet planted for DE."
+      "reason": "CG0222: --ENDY is not calculated per the study day algorithm. Paired by reading CORE-000553 in the v1.0.0 cache; not yet planted for DE."
     },
     {
       "ruleId": "SD-105",
@@ -676,28 +676,28 @@
       "core": ["CORE-000334"],
       "coverage": "same-defect",
       "planted": "Drop TR.TRORRES.",
-      "reason": "CG0016: an Expected variable is missing from the dataset. CORE checks the variable's presence once per dataset, as the local rule does. Paired by reading CORE-000334 in the v0.17.1 cache; not yet planted for TR."
+      "reason": "CG0016: an Expected variable is missing from the dataset. CORE checks the variable's presence once per dataset, as the local rule does. Paired by reading CORE-000334 in the v1.0.0 cache; not yet planted for TR."
     },
     {
       "ruleId": "SD-107",
       "core": ["CORE-000544"],
       "coverage": "same-defect",
       "planted": "Give a second TR record of one subject the same TRSEQ.",
-      "reason": "CG0028: --SEQ is not unique within USUBJID. CORE reports both records; the local rule reports the repeat. Paired by reading CORE-000544 in the v0.17.1 cache; not yet planted for TR."
+      "reason": "CG0028: --SEQ is not unique within USUBJID. CORE reports both records; the local rule reports the repeat. Paired by reading CORE-000544 in the v1.0.0 cache; not yet planted for TR."
     },
     {
       "ruleId": "SD-108",
-      "core": [],
-      "coverage": "none",
+      "core": ["CORE-000354"],
+      "coverage": "related",
       "planted": "Set TR.TRDTC to 2030-13-45 on one record.",
-      "reason": "No CORE finding: CORE v0.17.1 does not check that a --DTC value is a valid ISO 8601 date, and no other rule reads this variable in a way an impossible date breaks."
+      "reason": "CORE v1.0.0 does not report the date format directly (CORE-002121 hits an execution error), but CORE-000354 (CG0007, domains ALL) reports a study day (TRDY) beside an incomplete date. Paired by reading CORE-000354 in the v1.0.0 cache, matching measured behavior on VS, LB, EG and MH; not yet planted for TR."
     },
     {
       "ruleId": "SD-109",
       "core": ["CORE-000529"],
       "coverage": "same-defect",
       "planted": "Added 5 to TRDY on one record with a full date.",
-      "reason": "CG0006: --DY is not calculated per the study day algorithm. Paired by reading CORE-000529 in the v0.17.1 cache; not yet planted for TR."
+      "reason": "CG0006: --DY is not calculated per the study day algorithm. Paired by reading CORE-000529 in the v1.0.0 cache; not yet planted for TR."
     },
     {
       "ruleId": "SD-110",
@@ -710,28 +710,28 @@
       "core": ["CORE-000334"],
       "coverage": "same-defect",
       "planted": "Drop PC.PCORRES.",
-      "reason": "CG0016: an Expected variable is missing from the dataset. CORE checks the variable's presence once per dataset, as the local rule does. Paired by reading CORE-000334 in the v0.17.1 cache; not yet planted for PC."
+      "reason": "CG0016: an Expected variable is missing from the dataset. CORE checks the variable's presence once per dataset, as the local rule does. Paired by reading CORE-000334 in the v1.0.0 cache; not yet planted for PC."
     },
     {
       "ruleId": "SD-112",
       "core": ["CORE-000544"],
       "coverage": "same-defect",
       "planted": "Give a second PC record of one subject the same PCSEQ.",
-      "reason": "CG0028: --SEQ is not unique within USUBJID. CORE reports both records; the local rule reports the repeat. Paired by reading CORE-000544 in the v0.17.1 cache; not yet planted for PC."
+      "reason": "CG0028: --SEQ is not unique within USUBJID. CORE reports both records; the local rule reports the repeat. Paired by reading CORE-000544 in the v1.0.0 cache; not yet planted for PC."
     },
     {
       "ruleId": "SD-113",
-      "core": [],
-      "coverage": "none",
+      "core": ["CORE-000354"],
+      "coverage": "related",
       "planted": "Set PC.PCDTC to 2030-13-45 on one record.",
-      "reason": "No CORE finding: CORE v0.17.1 does not check that a --DTC value is a valid ISO 8601 date, and no other rule reads this variable in a way an impossible date breaks."
+      "reason": "CORE v1.0.0 does not report the date format directly (CORE-002121 hits an execution error), but CORE-000354 (CG0007, domains ALL) reports a study day (PCDY) beside an incomplete date. Paired by reading CORE-000354 in the v1.0.0 cache, matching measured behavior on VS, LB, EG and MH; not yet planted for PC."
     },
     {
       "ruleId": "SD-114",
       "core": ["CORE-000529"],
       "coverage": "same-defect",
       "planted": "Added 5 to PCDY on one record with a full date.",
-      "reason": "CG0006: --DY is not calculated per the study day algorithm. Paired by reading CORE-000529 in the v0.17.1 cache; not yet planted for PC."
+      "reason": "CG0006: --DY is not calculated per the study day algorithm. Paired by reading CORE-000529 in the v1.0.0 cache; not yet planted for PC."
     },
     {
       "ruleId": "SD-115",
@@ -743,79 +743,79 @@
       "ruleId": "AD-001",
       "core": [],
       "coverage": "none",
-      "reason": "An ADaM rule; CORE v0.17.1 publishes no ADaMIG rules."
+      "reason": "An ADaM rule; CORE v1.0.0 publishes no ADaMIG rules."
     },
     {
       "ruleId": "AD-002",
       "core": [],
       "coverage": "none",
-      "reason": "An ADaM rule; CORE v0.17.1 publishes no ADaMIG rules."
+      "reason": "An ADaM rule; CORE v1.0.0 publishes no ADaMIG rules."
     },
     {
       "ruleId": "AD-003",
       "core": [],
       "coverage": "none",
-      "reason": "An ADaM rule; CORE v0.17.1 publishes no ADaMIG rules."
+      "reason": "An ADaM rule; CORE v1.0.0 publishes no ADaMIG rules."
     },
     {
       "ruleId": "AD-004",
       "core": [],
       "coverage": "none",
-      "reason": "An ADaM rule; CORE v0.17.1 publishes no ADaMIG rules."
+      "reason": "An ADaM rule; CORE v1.0.0 publishes no ADaMIG rules."
     },
     {
       "ruleId": "AD-005",
       "core": [],
       "coverage": "none",
-      "reason": "An ADaM rule; CORE v0.17.1 publishes no ADaMIG rules."
+      "reason": "An ADaM rule; CORE v1.0.0 publishes no ADaMIG rules."
     },
     {
       "ruleId": "AD-011",
       "core": [],
       "coverage": "none",
-      "reason": "An ADaM rule; CORE v0.17.1 publishes no ADaMIG rules."
+      "reason": "An ADaM rule; CORE v1.0.0 publishes no ADaMIG rules."
     },
     {
       "ruleId": "AD-012",
       "core": [],
       "coverage": "none",
-      "reason": "An ADaM rule; CORE v0.17.1 publishes no ADaMIG rules."
+      "reason": "An ADaM rule; CORE v1.0.0 publishes no ADaMIG rules."
     },
     {
       "ruleId": "AD-013",
       "core": [],
       "coverage": "none",
-      "reason": "ADaM source traceability (SRCDOM, SRCSEQ) to SDTM; CORE v0.17.1 publishes no ADaMIG rules."
+      "reason": "ADaM source traceability (SRCDOM, SRCSEQ) to SDTM; CORE v1.0.0 publishes no ADaMIG rules."
     },
     {
       "ruleId": "AD-014",
       "core": [],
       "coverage": "none",
-      "reason": "A planted ECG review warning on ADEG; CORE v0.17.1 publishes no ADaMIG rules."
+      "reason": "A planted ECG review warning on ADEG; CORE v1.0.0 publishes no ADaMIG rules."
     },
     {
       "ruleId": "AD-015",
       "core": [],
       "coverage": "none",
-      "reason": "A planted ECG review warning on ADEG; CORE v0.17.1 publishes no ADaMIG rules."
+      "reason": "A planted ECG review warning on ADEG; CORE v1.0.0 publishes no ADaMIG rules."
     },
     {
       "ruleId": "AD-016",
       "core": [],
       "coverage": "none",
-      "reason": "ADCM prior-medication flag against the analysis and treatment dates; CORE v0.17.1 publishes no ADaMIG rules."
+      "reason": "ADCM prior-medication flag against the analysis and treatment dates; CORE v1.0.0 publishes no ADaMIG rules."
     },
     {
       "ruleId": "AD-017",
       "core": [],
       "coverage": "none",
-      "reason": "ADCM on-treatment flag against the analysis and treatment dates; CORE v0.17.1 publishes no ADaMIG rules."
+      "reason": "ADCM on-treatment flag against the analysis and treatment dates; CORE v1.0.0 publishes no ADaMIG rules."
     },
     {
       "ruleId": "AD-018",
       "core": [],
       "coverage": "none",
-      "reason": "ADaM source traceability (SRCDOM, SRCSEQ) to SDTM; CORE v0.17.1 publishes no ADaMIG rules."
+      "reason": "ADaM source traceability (SRCDOM, SRCSEQ) to SDTM; CORE v1.0.0 publishes no ADaMIG rules."
     },
     {
       "ruleId": "SD-040",
@@ -869,31 +869,31 @@
       "ruleId": "AD-006",
       "core": [],
       "coverage": "none",
-      "reason": "ADaM source traceability (SRCDOM, SRCSEQ) to SDTM; CORE v0.17.1 publishes no ADaMIG rules."
+      "reason": "ADaM source traceability (SRCDOM, SRCSEQ) to SDTM; CORE v1.0.0 publishes no ADaMIG rules."
     },
     {
       "ruleId": "AD-007",
       "core": [],
       "coverage": "none",
-      "reason": "ADaM source traceability (SRCDOM, SRCSEQ) to SDTM; CORE v0.17.1 publishes no ADaMIG rules."
+      "reason": "ADaM source traceability (SRCDOM, SRCSEQ) to SDTM; CORE v1.0.0 publishes no ADaMIG rules."
     },
     {
       "ruleId": "AD-008",
       "core": [],
       "coverage": "none",
-      "reason": "ADaM source traceability (SRCDOM, SRCSEQ) to SDTM; CORE v0.17.1 publishes no ADaMIG rules."
+      "reason": "ADaM source traceability (SRCDOM, SRCSEQ) to SDTM; CORE v1.0.0 publishes no ADaMIG rules."
     },
     {
       "ruleId": "AD-009",
       "core": [],
       "coverage": "none",
-      "reason": "ADaM source traceability (SRCDOM, SRCSEQ) to SDTM; CORE v0.17.1 publishes no ADaMIG rules."
+      "reason": "ADaM source traceability (SRCDOM, SRCSEQ) to SDTM; CORE v1.0.0 publishes no ADaMIG rules."
     },
     {
       "ruleId": "AD-010",
       "core": [],
       "coverage": "none",
-      "reason": "ADaM source traceability (SRCDOM, SRCSEQ) to SDTM; CORE v0.17.1 publishes no ADaMIG rules."
+      "reason": "ADaM source traceability (SRCDOM, SRCSEQ) to SDTM; CORE v1.0.0 publishes no ADaMIG rules."
     }
   ]
 }

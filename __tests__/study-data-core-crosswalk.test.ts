@@ -9,6 +9,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { CDISC_CORE_PIN } from "@/lib/clinical-standards";
 import { CONFORMANCE_RULES } from "@/lib/study-data";
 
 interface CrosswalkEntry {
@@ -37,8 +38,8 @@ describe("conformance rule crosswalk to CDISC CORE", () => {
     );
   });
 
-  it("names the CORE release the pairings were measured with", () => {
-    expect(crosswalk.engine).toMatch(/^CDISC CORE v\d+\.\d+\.\d+$/);
+  it("names the pinned CORE release the pairings were measured with", () => {
+    expect(crosswalk.engine).toBe(`CDISC CORE ${CDISC_CORE_PIN.tag}`);
     expect(crosswalk.standard).toBe("SDTMIG 3.4");
   });
 

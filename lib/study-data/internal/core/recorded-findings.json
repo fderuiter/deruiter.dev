@@ -5339,12 +5339,22 @@
         "CORE-000351"
       ]
     },
+    "SD-014": {
+      "coverage": "related",
+      "core": [
+        "CORE-000370"
+      ]
+    },
+    "SD-015": {
+      "coverage": "related",
+      "core": [
+        "CORE-000138"
+      ]
+    },
     "SD-016": {
       "coverage": "related",
       "core": [
-        "CORE-000138",
-        "CORE-000238",
-        "CORE-000239"
+        "CORE-000138"
       ]
     },
     "SD-017": {
@@ -5353,11 +5363,22 @@
         "CORE-000138"
       ]
     },
+    "SD-018": {
+      "coverage": "related",
+      "core": [
+        "CORE-000354"
+      ]
+    },
+    "SD-019": {
+      "coverage": "related",
+      "core": [
+        "CORE-000354"
+      ]
+    },
     "SD-020": {
       "coverage": "related",
       "core": [
-        "CORE-000363",
-        "CORE-000370"
+        "CORE-000138"
       ]
     },
     "SD-022": {
@@ -5415,6 +5436,12 @@
         "CORE-000544"
       ]
     },
+    "SD-050": {
+      "coverage": "related",
+      "core": [
+        "CORE-000354"
+      ]
+    },
     "SD-051": {
       "coverage": "same-defect",
       "core": [
@@ -5431,6 +5458,18 @@
       "coverage": "same-defect",
       "core": [
         "CORE-000544"
+      ]
+    },
+    "SD-057": {
+      "coverage": "related",
+      "core": [
+        "CORE-000138"
+      ]
+    },
+    "SD-058": {
+      "coverage": "related",
+      "core": [
+        "CORE-000139"
       ]
     },
     "SD-059": {
@@ -5455,6 +5494,12 @@
       "coverage": "same-defect",
       "core": [
         "CORE-000544"
+      ]
+    },
+    "SD-066": {
+      "coverage": "related",
+      "core": [
+        "CORE-000354"
       ]
     },
     "SD-069": {
@@ -5508,6 +5553,14 @@
         "CORE-000002"
       ]
     },
+    "SD-083": {
+      "coverage": "related",
+      "core": [
+        "CORE-000138",
+        "CORE-000352",
+        "CORE-000535"
+      ]
+    },
     "SD-085": {
       "coverage": "same-defect",
       "core": [
@@ -5545,6 +5598,12 @@
         "CORE-000544"
       ]
     },
+    "SD-096": {
+      "coverage": "related",
+      "core": [
+        "CORE-000354"
+      ]
+    },
     "SD-097": {
       "coverage": "same-defect",
       "core": [
@@ -5567,6 +5626,12 @@
       "coverage": "related",
       "core": [
         "CORE-000138"
+      ]
+    },
+    "SD-102": {
+      "coverage": "related",
+      "core": [
+        "CORE-000139"
       ]
     },
     "SD-103": {
@@ -5593,6 +5658,12 @@
         "CORE-000544"
       ]
     },
+    "SD-108": {
+      "coverage": "related",
+      "core": [
+        "CORE-000354"
+      ]
+    },
     "SD-109": {
       "coverage": "same-defect",
       "core": [
@@ -5609,6 +5680,12 @@
       "coverage": "same-defect",
       "core": [
         "CORE-000544"
+      ]
+    },
+    "SD-113": {
+      "coverage": "related",
+      "core": [
+        "CORE-000354"
       ]
     },
     "SD-114": {

@@ -205,6 +205,8 @@ jobs:
           report=$(node --no-warnings scripts/check-migration-safety.ts "$LIVE" "$CANDIDATE") || status=$?
           echo "$report"
           if [ "$status" -eq 1 ]; then
+            # Markdown backticks in the printf format string are literal.
+            # shellcheck disable=SC2016
             body=$(printf 'The weekly train found destructive migrations between the live commit and `%s`, so nothing shipped.\n\n```\n%s\n```\n\nRun: %s\n\nReview them, release by hand from the Vercel Dashboard, then close this issue so the train resumes.\n' "$CANDIDATE" "$report" "$RUN_URL")
             gh issue create --title "ops(release): destructive migrations hold the weekly train" \
               --label "release:hold" --assignee "$OWNER" --body "$body"
@@ -454,9 +456,11 @@ jobs:
           RC_BUILD_RESULT: ${{ needs.rc-build.result }}
         run: |
           set -euo pipefail
-          echo "# 🛡️ Release Candidate Browser & Accessibility Report" >> "$GITHUB_STEP_SUMMARY"
-          echo "### Candidate: ${CANDIDATE}" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "# 🛡️ Release Candidate Browser & Accessibility Report"
+            echo "### Candidate: ${CANDIDATE}"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
           node scripts/generate-accessibility-report.js --append-summary --enforce
           if [ "${RC_BROWSER_RESULT}" != "success" ]; then
             echo "::error::A release-candidate Playwright shard did not succeed (result: ${RC_BROWSER_RESULT})."

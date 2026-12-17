@@ -878,17 +878,19 @@ jobs:
             BUILD_STATUS="✅ Pass"
           fi
 
-          echo "# 🛡️ Rigor Ecosystem Health Report" >> "$GITHUB_STEP_SUMMARY"
-          echo "### Commit: ${COMMIT_SHA}" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "| Verification Layer | Status | Description |" >> "$GITHUB_STEP_SUMMARY"
-          echo "| --- | --- | --- |" >> "$GITHUB_STEP_SUMMARY"
-          echo "| **Visual & Drift Guard** (Playwright, chromium, 3 shards) | ${HEAVY_STATUS} | Sub-pixel pixel matching & layout constant sync |" >> "$GITHUB_STEP_SUMMARY"
-          echo "| **Accessibility Audits** (Playwright-Axe) | $ACC_STATUS | Automated WCAG compliance scans on interactive states |" >> "$GITHUB_STEP_SUMMARY"
-          echo "| **Sub-Route Real-Browser Performance Gate** | ${BENCH_STATUS} | Real-browser Core Web Vitals (LCP, CLS, TTFB) SLA assertions across sub-routes |" >> "$GITHUB_STEP_SUMMARY"
-          echo "| **Bundle Performance Budgets** | ${BUILD_STATUS} | Initial bundle & chunk gzip performance limits |" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "*(chromium only — see device-gate and the manual cross-device-matrix job for other devices)*" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "# 🛡️ Rigor Ecosystem Health Report"
+            echo "### Commit: ${COMMIT_SHA}"
+            echo ""
+            echo "| Verification Layer | Status | Description |"
+            echo "| --- | --- | --- |"
+            echo "| **Visual & Drift Guard** (Playwright, chromium, 3 shards) | ${HEAVY_STATUS} | Sub-pixel pixel matching & layout constant sync |"
+            echo "| **Accessibility Audits** (Playwright-Axe) | $ACC_STATUS | Automated WCAG compliance scans on interactive states |"
+            echo "| **Sub-Route Real-Browser Performance Gate** | ${BENCH_STATUS} | Real-browser Core Web Vitals (LCP, CLS, TTFB) SLA assertions across sub-routes |"
+            echo "| **Bundle Performance Budgets** | ${BUILD_STATUS} | Initial bundle & chunk gzip performance limits |"
+            echo ""
+            echo "*(chromium only — see device-gate and the manual cross-device-matrix job for other devices)*"
+          } >> "$GITHUB_STEP_SUMMARY"
 
           if [ -f playwright-report/accessibility-summary.md ]; then
             echo "" >> "$GITHUB_STEP_SUMMARY"

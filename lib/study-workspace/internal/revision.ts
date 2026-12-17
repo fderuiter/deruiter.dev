@@ -1,16 +1,18 @@
 import { usdmContentHash, type UsdmV4Document } from "@/lib/clinical-standards";
 import {
   STUDY_WORKSPACE_VERSION,
+  WORKSPACE_ANALYSIS_SPEC_SCHEMA_VERSION,
   type OpenStudyWorkspaceResult,
   type PreservedReason,
   type StudyRandomizationPlan,
   type StudyWorkspace,
+  type WorkspaceAnalysisSpec,
 } from "../types";
 
 /** The parts of a workspace that one revision fixes. */
 export interface StudyWorkspacePayload {
   readonly usdm: UsdmV4Document;
-  readonly analyses: readonly unknown[];
+  readonly analyses: readonly WorkspaceAnalysisSpec[];
   readonly randomizationPlans: readonly StudyRandomizationPlan[];
 }
 
@@ -256,6 +258,7 @@ export function openStudyWorkspace(text: string): OpenStudyWorkspaceResult {
   }
   if (
     !Array.isArray(value.analyses) ||
+    !value.analyses.every(isAnalysisSpecShape) ||
     !Array.isArray(value.randomizationPlans) ||
     !value.randomizationPlans.every(isPlanShape) ||
     !isString(value.revision.payloadSha256)
@@ -290,5 +293,70 @@ function isPlanShape(value: unknown): boolean {
         typeof arm.allocationRatio === "number"
     ) &&
     isRecord(value.mechanics)
+  );
+}
+
+/** Whether a saved analysis specification holds the fields readers rely on. */
+function isAnalysisSpecShape(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  if (
+    !isString(value.id) ||
+    value.schemaVersion !== WORKSPACE_ANALYSIS_SPEC_SCHEMA_VERSION ||
+    value.kind !== "win-ratio" ||
+    (value.name !== undefined && !isString(value.name)) ||
+    !isString(value.studyVersionId) ||
+    !isString(value.studyDesignId) ||
+    !isString(value.objectiveId) ||
+    !isString(value.endpointId) ||
+    !isStringOrNull(value.estimandId) ||
+    !isString(value.analysisSetId) ||
+    !isString(value.methodVersion) ||
+    !isString(value.weighting) ||
+    (value.alpha !== null && typeof value.alpha !== "number") ||
+    !isStringOrNull(value.sided) ||
+    !isStringOrNull(value.winRatioVariance) ||
+    !isString(value.missingOutcomePolicy)
+  ) {
+    return false;
+  }
+  if (
+    !isRecord(value.comparison) ||
+    !isString(value.comparison.groupingId) ||
+    !isString(value.comparison.treatmentGroupId) ||
+    !isString(value.comparison.controlGroupId)
+  ) {
+    return false;
+  }
+  if (
+    !Array.isArray(value.components) ||
+    !value.components.every(
+      (component) =>
+        isRecord(component) &&
+        isString(component.id) &&
+        isString(component.endpointId) &&
+        isString(component.paramcd) &&
+        isString(component.label) &&
+        isString(component.kind) &&
+        isString(component.better) &&
+        typeof component.margin === "number" &&
+        isString(component.unit) &&
+        (component.horizon === undefined ||
+          (isRecord(component.horizon) &&
+            typeof component.horizon.value === "number" &&
+            isString(component.horizon.unit)))
+    )
+  ) {
+    return false;
+  }
+  return (
+    Array.isArray(value.strata) &&
+    value.strata.every(
+      (stratum) =>
+        isRecord(stratum) &&
+        isString(stratum.factor) &&
+        isString(stratum.adslVariable) &&
+        (stratum.levels === undefined ||
+          (Array.isArray(stratum.levels) && stratum.levels.every(isString)))
+    )
   );
 }

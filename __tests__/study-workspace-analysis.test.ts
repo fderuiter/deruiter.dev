@@ -75,8 +75,43 @@ describe("study workspace analysis intent view and operations", () => {
   });
 
   it("preserves workspace.analyses untouched across estimand, population, and intercurrent event edits", async () => {
-    const sentinelAnalyses = [
-      { id: "sap_1", method: "Finkelstein-Schoenfeld win ratio", alpha: 0.05 },
+    const sentinelAnalyses: StudyWorkspace["analyses"] = [
+      {
+        schemaVersion: 1,
+        kind: "win-ratio",
+        id: "sap_1",
+        name: "Finkelstein-Schoenfeld win ratio",
+        studyVersionId: "sv_1",
+        studyDesignId: "sd_1",
+        objectiveId: "obj_1",
+        endpointId: "ep_1",
+        estimandId: null,
+        analysisSetId: "ITT",
+        methodVersion: "finkelstein-schoenfeld-1999/v1",
+        comparison: {
+          groupingId: "AnlsGrouping_TRT01P",
+          treatmentGroupId: "arm_active",
+          controlGroupId: "arm_comparator",
+        },
+        components: [
+          {
+            id: "comp_1",
+            endpointId: "ep_1",
+            paramcd: "HCEDTH",
+            label: "Death from any cause",
+            kind: "time-to-event",
+            better: "higher",
+            margin: 0,
+            unit: "DAYS",
+          },
+        ],
+        strata: [],
+        weighting: "mantel-haenszel",
+        alpha: 0.05,
+        sided: "two-sided",
+        winRatioVariance: "restricted",
+        missingOutcomePolicy: "tie-at-component",
+      },
     ];
     let ws: StudyWorkspace = {
       ...(await createBlankStudyWorkspace()).workspace,

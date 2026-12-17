@@ -179,6 +179,7 @@ export { escapeHtml, writeTableHtml } from "./internal/tlf/html";
 export { escapeRtf, writeTableRtf } from "./internal/tlf/rtf";
 export {
   buildTlfOutputs,
+  buildWorkspaceWinRatioOutputs,
   writeArsJson,
   writeArsLineageJson,
   writeTlfFiles,

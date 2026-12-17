@@ -283,6 +283,11 @@ export function evaluateWinRatio(input: WinRatioInput): ArsOperationResult[] {
       ? winStatistics(subjects, {
           components,
           weighting: hierarchy.weighting,
+          ...(hierarchy.alpha === undefined ? {} : { alpha: hierarchy.alpha }),
+          ...(hierarchy.sided === undefined ? {} : { sided: hierarchy.sided }),
+          ...(hierarchy.winRatioVariance === undefined
+            ? {}
+            : { winRatioVariance: hierarchy.winRatioVariance }),
         })
       : null;
 
@@ -351,7 +356,8 @@ export function evaluateWinRatio(input: WinRatioInput): ArsOperationResult[] {
 
   if (spec.methodId === IDS.winStrata) {
     const stratumFactor = input.factors.find(
-      (item) => item.id === IDS.hceStratum
+      (item) =>
+        item.id === IDS.hceStratum || item.id.startsWith(`${IDS.hceStratum}_`)
     );
     if (!stratumFactor) {
       throw new RangeError(`${spec.id} needs a grouping by stratum.`);

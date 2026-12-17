@@ -535,17 +535,66 @@ describe("CI & Release Supply-Chain Controls", () => {
       })
       .toJS() as CompositeActionDocument;
 
-  it("does not define a custom CodeQL workflow that conflicts with GitHub CodeQL Default Setup", () => {
+  it("enforces CodeQL Advanced Setup permissions, language matrix, concurrency, and timeouts in codeql.yml", () => {
     const codeqlPath = path.join(workflowDir, "codeql.yml");
-    expect(fs.existsSync(codeqlPath)).toBe(false);
+    expect(fs.existsSync(codeqlPath)).toBe(true);
 
-    const workflowFiles = fs
-      .readdirSync(workflowDir)
-      .filter((f) => f.endsWith(".yml") || f.endsWith(".yaml"));
-    for (const file of workflowFiles) {
-      const content = fs.readFileSync(path.join(workflowDir, file), "utf8");
-      expect(content, file).not.toMatch(/github\/codeql-action\//);
-    }
+    const doc = parseWorkflow("codeql.yml");
+    expect(doc.permissions).toEqual({});
+    expect(doc.concurrency).toEqual({
+      group:
+        "codeql-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}",
+      "cancel-in-progress": true,
+    });
+
+    const on = doc.on as {
+      push?: { branches?: string[] };
+      pull_request?: { branches?: string[]; "paths-ignore"?: string[] };
+      schedule?: Array<{ cron?: string }>;
+      workflow_dispatch?: unknown;
+    };
+    expect(on.push?.branches).toContain("main");
+    expect(on.pull_request?.branches).toContain("main");
+    expect(on.pull_request?.["paths-ignore"]).toEqual(
+      expect.arrayContaining(["docs/**", "adr/**", "**/*.md"])
+    );
+    expect(Array.isArray(on.schedule)).toBe(true);
+    expect(on.schedule?.length).toBeGreaterThan(0);
+    expect("workflow_dispatch" in on).toBe(true);
+
+    const analyzeJob = doc.jobs?.analyze;
+    expect(analyzeJob).toBeDefined();
+    expect(analyzeJob?.permissions).toEqual({
+      actions: "read",
+      contents: "read",
+      "security-events": "write",
+    });
+    expect(analyzeJob?.["timeout-minutes"]).toBe(45);
+    expect(analyzeJob?.strategy?.matrix?.language).toEqual([
+      "javascript-typescript",
+      "actions",
+    ]);
+
+    const steps = analyzeJob?.steps ?? [];
+    const checkoutStep = steps.find((s) =>
+      s.uses?.startsWith("actions/checkout@")
+    );
+    expect(checkoutStep?.with?.["persist-credentials"]).toBe(false);
+
+    const initStep = steps.find((s) =>
+      s.uses?.startsWith("github/codeql-action/init@")
+    );
+    expect(initStep).toBeDefined();
+    expect(initStep?.with?.languages).toBe("${{ matrix.language }}");
+    expect(initStep?.with?.["build-mode"]).toBe("none");
+
+    const analyzeStep = steps.find((s) =>
+      s.uses?.startsWith("github/codeql-action/analyze@")
+    );
+    expect(analyzeStep).toBeDefined();
+    expect(analyzeStep?.with?.category).toBe(
+      "/language:${{ matrix.language }}"
+    );
   });
 
   it("verifies actionlint and zizmor binaries by SHA-256 and runs offline in workflow-security-lint composite action", () => {

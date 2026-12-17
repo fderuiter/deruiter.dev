@@ -66,7 +66,10 @@ import {
 } from "@/lib/study-director";
 import { safeIsAvailable, safeRawStorage } from "@/lib/safe-storage";
 import "@/components/study-director/study-director-touch.css";
-import { STUDY_DIRECTOR_AUTO_PAUSE_EVENT } from "./auto-pause";
+import {
+  AUTOMATIC_REASONS,
+  useCabinetPauseController,
+} from "@/components/arcade/pause";
 import { followCamera } from "./camera";
 import { revealInView } from "./DayCards";
 import { cuesBetween, feedbackBetween, type Feedback } from "./feedback-model";
@@ -926,19 +929,20 @@ export function useStudyDirectorWorldSession(
     lookAtSelf();
   };
 
-  // The cabinet reports a hidden tab, a blur or a turned device: a walk in
-  // progress stops where it is. Nothing else in the office runs on its own.
+  // The cabinet's pause service stops a walk in progress when the player
+  // pauses, Setup opens, the tab hides, or a touch cabinet blurs/rotates.
+  // Nothing else in the office runs on its own, and standing still leaves the
+  // cabinet's pause state alone so PauseOverlay stays open.
+  const pauseService = useCabinetPauseController();
   const walking = walk !== null;
   useEffect(() => {
     if (!walking) return;
-    const stop = () => {
+    return pauseService.onPause((reason) => {
+      if (reason !== "user" && !AUTOMATIC_REASONS.has(reason)) return;
       setWalk(null);
       setNotice("Paused. You stopped walking.");
-    };
-    window.addEventListener(STUDY_DIRECTOR_AUTO_PAUSE_EVENT, stop);
-    return () =>
-      window.removeEventListener(STUDY_DIRECTOR_AUTO_PAUSE_EVENT, stop);
-  }, [walking]);
+    });
+  }, [pauseService, walking]);
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (

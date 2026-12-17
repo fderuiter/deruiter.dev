@@ -1,8 +1,13 @@
 // @vitest-environment jsdom
+import React from "react";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { renderHook, act, cleanup } from "@testing-library/react";
+import {
+  CabinetPauseProvider,
+  createPauseController,
+  type PauseController,
+} from "@/components/arcade/pause";
 import { useForBetterOrBulkSession } from "@/components/for-better-or-bulk/useForBetterOrBulkSession";
-import { FBB_AUTO_PAUSE_EVENT } from "@/components/for-better-or-bulk/auto-pause";
 import {
   DEFAULT_SETUP,
   TICK_SECONDS,
@@ -19,17 +24,26 @@ import { safeClear } from "@/lib/safe-storage";
 const TICK_MS = TICK_SECONDS * 1000;
 const SETUP: Setup = { ...DEFAULT_SETUP, seed: 7 };
 
-function renderSession() {
+function renderSession(
+  pauseController: PauseController = createPauseController()
+) {
   const boundaryRef = { current: null };
-  return renderHook(() =>
-    useForBetterOrBulkSession({
-      initialSetup: SETUP,
-      initialMode: "solo",
-      loud: false,
-      touch: false,
-      boundaryRef,
-    })
-  );
+  const wrapper = ({ children }: { children: React.ReactNode }) =>
+    CabinetPauseProvider({ controller: pauseController, children });
+  return {
+    pauseController,
+    ...renderHook(
+      () =>
+        useForBetterOrBulkSession({
+          initialSetup: SETUP,
+          initialMode: "solo",
+          loud: false,
+          touch: false,
+          boundaryRef,
+        }),
+      { wrapper }
+    ),
+  };
 }
 
 type Session = ReturnType<typeof renderSession>["result"];
@@ -110,18 +124,21 @@ describe("useForBetterOrBulkSession frames", () => {
   });
 });
 
-describe("useForBetterOrBulkSession pause on hide", () => {
-  it("pauses a day in progress when the tab hides, and says so", () => {
-    const { result } = renderSession();
+describe("useForBetterOrBulkSession pause service", () => {
+  it("pauses a day in progress when the tab hides, clears held keys, and tracks wake lock", () => {
+    const { result, pauseController } = renderSession();
+    expect(pauseController.getState().running).toBe(false);
     startDay(result, "coop");
+    expect(pauseController.getState().running).toBe(true);
     act(() => result.current.touchKey("KeyD", true));
 
     act(() => {
-      window.dispatchEvent(new Event(FBB_AUTO_PAUSE_EVENT));
+      pauseController.pause("hidden");
     });
 
     expect(result.current.userPaused).toBe(true);
     expect(result.current.paused).toBe(true);
+    expect(pauseController.getState().paused).toBe(true);
     expect(result.current.announcement).toBe(
       "Paused. Choose Resume to continue."
     );
@@ -129,11 +146,18 @@ describe("useForBetterOrBulkSession pause on hide", () => {
     expect(result.current.held.current.size).toBe(0);
   });
 
-  it("ignores the hide event on the setup screen", () => {
-    const { result } = renderSession();
+  it("releases non-setup automatic pause on setup screen, and keeps setup owned by PlayCabinet", () => {
+    const { result, pauseController } = renderSession();
     act(() => {
-      window.dispatchEvent(new Event(FBB_AUTO_PAUSE_EVENT));
+      pauseController.pause("hidden");
     });
     expect(result.current.userPaused).toBe(false);
+    expect(pauseController.getState().paused).toBe(false);
+
+    act(() => {
+      pauseController.pause("setup");
+    });
+    expect(result.current.userPaused).toBe(false);
+    expect(pauseController.getState().reasons.has("setup")).toBe(true);
   });
 });

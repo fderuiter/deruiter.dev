@@ -397,11 +397,30 @@ export interface StudyScheduleFinding {
   readonly ids: readonly string[];
 }
 
+/** A contiguous band of visit columns sharing the same study epoch. */
+export interface StudyScheduleEpochBand {
+  /** Epoch id, or null for visits not assigned to an epoch. */
+  readonly epochId: string | null;
+  /** Epoch name, or "Unassigned" when no epoch is linked. */
+  readonly name: string;
+  /** Number of contiguous visit columns covered by this band. */
+  readonly colSpan: number;
+}
+
+/** One target cell update in an atomic schedule block edit. */
+export interface StudyScheduledActivityCellUpdate {
+  readonly encounterId: string;
+  readonly activityId: string;
+  readonly scheduled: boolean;
+}
+
 /** The visits-by-activities schedule projection of the selected study design. */
 export interface StudyScheduleGrid {
   readonly designId: string;
   readonly timelineId: string | null;
   readonly anchorEncounterId: string | null;
+  /** Contiguous epoch column bands aligned to `visits` order. */
+  readonly epochBands: readonly StudyScheduleEpochBand[];
   /** Visits ordered by planned study day ascending, with untimed visits last. */
   readonly visits: readonly StudyScheduleVisit[];
   /** Activities in `previousId`/`nextId` chain order when intact. */

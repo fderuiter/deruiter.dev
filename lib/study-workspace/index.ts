@@ -86,6 +86,7 @@ export {
   removeStudyEncounter,
   renameStudyActivity,
   renameStudyEncounter,
+  setStudyScheduledActivityBlock,
   toggleStudyScheduledActivity,
   updateStudyEncounterTiming,
   type NewStudyActivityInput,

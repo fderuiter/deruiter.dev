@@ -16,10 +16,12 @@ import type {
   StudyPatchOperation,
   StudyScheduleActivity,
   StudyScheduleCell,
+  StudyScheduleEpochBand,
   StudyScheduleFinding,
   StudyScheduleGrid,
   StudyScheduleRow,
   StudyScheduleVisit,
+  StudyScheduledActivityCellUpdate,
   StudyWorkspace,
 } from "../types";
 import {
@@ -440,6 +442,30 @@ export function projectStudySchedule(
   const visits = unsortedVisits.map((entry) => entry.visit);
   const anchorEncounterId = visits.find((visit) => visit.isAnchor)?.id ?? null;
 
+  const epochNameById = new Map<string, string>();
+  for (const epoch of recordsOf(design.epochs)) {
+    const id = textOf(epoch.id);
+    if (id) {
+      epochNameById.set(id, textOf(epoch.name) || id);
+    }
+  }
+  const epochBands: StudyScheduleEpochBand[] = [];
+  for (const visit of visits) {
+    const epochId = visit.epochId ?? null;
+    const name = epochId
+      ? (epochNameById.get(epochId) ?? epochId)
+      : "Unassigned";
+    const previous = epochBands.at(-1);
+    if (previous && previous.epochId === epochId) {
+      epochBands[epochBands.length - 1] = {
+        ...previous,
+        colSpan: previous.colSpan + 1,
+      };
+    } else {
+      epochBands.push({ epochId, name, colSpan: 1 });
+    }
+  }
+
   let scheduledLinkCount = 0;
   const rows: StudyScheduleRow[] = activities.map((activity) => {
     const cells: StudyScheduleCell[] = unsortedVisits.map((entry) => {
@@ -474,6 +500,7 @@ export function projectStudySchedule(
     designId: textOf(design.id),
     timelineId: timelineRecord ? textOf(timelineRecord.id) : null,
     anchorEncounterId,
+    epochBands,
     visits,
     activities,
     rows,
@@ -576,6 +603,102 @@ export function toggleStudyScheduledActivity(
     workspace,
     [writeTimelinesPatch(pointer, design, timelines)],
     `${verb} "${textOf(activity.name)}" at "${textOf(encounter.name)}"`
+  );
+}
+
+/**
+ * Applies a batch of scheduled-state updates across `(encounter, activity)`
+ * cells in one atomic `StudyEdit`. Returns a no-op edit with an empty patch
+ * when every requested cell already matches its target state.
+ */
+export function setStudyScheduledActivityBlock(
+  workspace: StudyWorkspace,
+  updates: readonly StudyScheduledActivityCellUpdate[]
+): StudyEdit {
+  const { pointer, design } = selectedDesign(workspace);
+  const encounters = recordsOf(design.encounters);
+  const encounterById = new Map(
+    encounters.map((item) => [textOf(item.id), item])
+  );
+  const activities = recordsOf(design.activities);
+  const activityIds = new Set(activities.map((item) => textOf(item.id)));
+
+  // Deduplicate by (encounterId, activityId) keeping the last requested value.
+  const deduped = new Map<string, StudyScheduledActivityCellUpdate>();
+  for (const update of updates) {
+    if (!encounterById.has(update.encounterId)) {
+      throw new StudyDesignError(
+        `The design has no encounter ${update.encounterId}.`
+      );
+    }
+    if (!activityIds.has(update.activityId)) {
+      throw new StudyDesignError(
+        `The design has no activity ${update.activityId}.`
+      );
+    }
+    deduped.set(`${update.encounterId}\0${update.activityId}`, update);
+  }
+
+  if (deduped.size === 0) {
+    return createStudyEdit(workspace, [], "No schedule changes");
+  }
+
+  const nextId = idMaker(workspace);
+  const { timelines, timeline, exitId } = ensureTimelineClone(design, nextId);
+  const instances = recordsOf(timeline.instances);
+  let changedCount = 0;
+
+  for (const update of deduped.values()) {
+    const encounter = encounterById.get(update.encounterId)!;
+    let instance = instances.find(
+      (item) => item.encounterId === update.encounterId
+    );
+    const currentIds =
+      instance && Array.isArray(instance.activityIds)
+        ? instance.activityIds.map(textOf).filter(Boolean)
+        : [];
+    const wasScheduled = currentIds.includes(update.activityId);
+    if (wasScheduled === update.scheduled) {
+      continue;
+    }
+
+    if (!instance) {
+      instance = {
+        id: nextId("ScheduledActivityInstance"),
+        name: textOf(encounter.name) || update.encounterId,
+        encounterId: update.encounterId,
+        epochId: null,
+        activityIds: [],
+        defaultConditionId: null,
+        timelineExitId: null,
+        instanceType: "ScheduledActivityInstance",
+      };
+      instances.push(instance);
+    }
+
+    instance.activityIds = update.scheduled
+      ? [...currentIds, update.activityId]
+      : currentIds.filter((id) => id !== update.activityId);
+    changedCount += 1;
+  }
+
+  if (changedCount === 0) {
+    return createStudyEdit(workspace, [], "No schedule changes");
+  }
+
+  const relinked = relinkTimelineInstances(instances, exitId);
+  timeline.instances = relinked;
+  if (
+    !textOf(timeline.entryId) ||
+    !relinked.some((i) => i.id === timeline.entryId)
+  ) {
+    timeline.entryId = textOf(relinked[0].id);
+  }
+
+  return createStudyEdit(
+    workspace,
+    [writeTimelinesPatch(pointer, design, timelines)],
+    `Update ${changedCount} scheduled ${changedCount === 1 ? "cell" : "cells"}`
   );
 }
 

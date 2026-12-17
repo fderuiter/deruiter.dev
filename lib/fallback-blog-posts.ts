@@ -22,6 +22,136 @@ export interface BlogPostData {
 // before it ships; the wording guards in __tests__/ still apply (#3041).
 const rawFallbackBlogPosts: BlogPostData[] = [
   {
+    id: "fallback-blog-24",
+    slug: "arcade-input-maps-pointer-capture-and-monotonic-clocks",
+    title: "One input map, captured pointers, and a monotonic game clock",
+    dek: "How twelve browser games share a single action map, keep touch and canvas pointers from sticking, and drive boss timers off a monotonic simulation clock.",
+    pillar: "browser-graphics-engineering",
+    tags: "browser-graphics-engineering, pointer-events, keyboard-events, game-loop, canvas, arcade, typescript",
+    published: true,
+    reading_time_minutes: 9,
+    hero_image_url: null,
+    created_at: new Date("2026-12-17T15:00:00.000Z"),
+    updated_at: new Date("2026-12-17T15:00:00.000Z"),
+    body: `
+<p>Browser games fail in small, stubborn ways long before they run out of frames per second. A player on an AZERTY laptop presses Z to walk forward and nothing happens because the listener checked <code>event.key === "w"</code>. Someone holds a touch button, slides a thumb two millimeters off the edge, and their character runs into a wall forever. A player opens a pause menu in a boss room, closes it ten seconds later, and eats a volley on the first frame because the timer kept reading wall-clock time.</p>
+<p>Every one of those bugs showed up in the <a href="/arcade">arcade</a> on this site as it grew to twelve games. Fixing them one game at a time turned into a game of whack-a-mole, because each component had its own <code>keydown</code> listener, its own touch wrapper, and its own idea of what time it was. Over the past few months I pulled the shared pieces into three places: a declarative action map and controller in <code>lib/arcade/input/</code>, explicit pointer ownership in <code>TouchButton</code> and <code>WorkingWithDuck</code>, and a monotonic simulation clock in Retro Labyrinth.</p>
+
+<h2>One action map for bindings, hints, and manuals</h2>
+<p>When a game defines its controls in three places (the keyboard handler, the on-screen hint bar, and the field manual table), two of them will be wrong by next month. In <code>lib/arcade/input/actions.ts</code>, every game declares what the player can do once through <code>defineActions</code>, and everything else reads from that frozen map.</p>
+<p>An action has one of four kinds: <code>press</code> for single triggers, <code>hold</code> for actions that emit <code>down</code> on the first bound key and <code>up</code> when the last bound key lifts, <code>axis2d</code> for directional vectors built from four key sets or a stick, and <code>pointer</code> for canvas gestures that carry no keyboard binding but still need a name in hints and manuals. Twelve arcade games now wire their controls through this layer.</p>
+
+<pre><code class="language-typescript">
+const ACTIONS = defineActions(
+  {
+    move: {
+      kind: "axis2d",
+      label: "Move",
+      group: "movement",
+      keys: {
+        up: ["KeyW", "ArrowUp"],
+        down: ["KeyS", "ArrowDown"],
+        left: ["KeyA", "ArrowLeft"],
+        right: ["KeyD", "ArrowRight"],
+      },
+      gamepad: { stick: "left", dpad: true },
+    },
+    pause: {
+      kind: "press",
+      label: "Pause",
+      group: "session",
+      keys: ["KeyP"],
+      match: "key",
+    },
+  },
+  { groups: { movement: { label: "Move" } } }
+);
+</code></pre>
+
+<p>Because the map is plain data with no React or DOM imports, four helpers derive the surrounding UI directly from it:</p>
+<ul>
+  <li><code>findActionConflicts</code> scans the map for two actions that share a key in overlapping contexts, and flags any action that claims a cabinet-reserved key (<code>KeyF</code> for fullscreen or <code>Escape</code>) without setting <code>yieldsToCabinet: true</code>.</li>
+  <li><code>actionHintText</code> produces the phrasing for keyboard, touch, and gamepad modalities from the same definition, so a prompt says "Press Space" on desktop, "Tap Jump" on a phone, and "Press A" when a gamepad is active.</li>
+  <li><code>controlsFromActions</code> builds the control list rows that <code>PlayCabinet</code> renders beside the game.</li>
+  <li><code>manualControlsFromActions</code> generates the field manual control table, combining keyboard labels and touch hints from the map with the manual's own row descriptions.</li>
+</ul>
+<p>One detail that bit me early was synthetic events and Android soft keyboards that send an empty <code>event.code</code> string. <code>codeForKeyEvent</code> handles that fallback in one spot: if <code>event.code</code> is present, it wins; otherwise single letters map to <code>KeyA</code> through <code>KeyZ</code>, digits map to <code>Digit0</code> through <code>Digit9</code>, spaces map to <code>Space</code>, and <code>Esc</code> maps to <code>Escape</code>.</p>
+
+<h2>Physical positions, printed letters, and focused controls</h2>
+<p>The <a href="https://www.w3.org/TR/uievents/">W3C UI Events specification</a> separates a key's physical location on the keyboard (<code>KeyboardEvent.code</code>) from the character produced by the active layout and modifier state (<code>KeyboardEvent.key</code>). The <a href="https://developer.mozilla.org/en-US/docs/Web/API/KeyboardEvent/code">MDN reference for <code>KeyboardEvent.code</code></a> makes the practical consequence clear: a physical key code stays constant across QWERTY, AZERTY, and Dvorak, while <code>key</code> follows the printed character.</p>
+<p>Games need both behaviors, depending on what the binding means. Directional clusters like <code>WASD</code> and row shortcuts like <code>Q W E R</code> depend on finger geometry, so <code>ActionInputController</code> in <code>lib/arcade/input/controller.ts</code> defaults to <code>match: "code"</code>. Mnemonic shortcuts like <code>P</code> for Pause or <code>M</code> for Mute depend on the printed letter, so those actions opt into <code>match: "key"</code>. In <code>actionsForEvent</code>, the controller checks <code>match: "key"</code> actions before positional <code>match: "code"</code> actions, so a named shortcut still wins on Dvorak even when its printed letter sits on a physical key used by a positional row.</p>
+<p>Two keyboard edge cases turned out to matter more than I expected:</p>
+<ul>
+  <li>Shifted digits on different layouts. When <code>modifiers</code> is <code>"none"</code>, the controller leaves <code>Ctrl</code>, <code>Alt</code>, and <code>Meta</code> combinations to the browser. It also ignores shifted <code>Digit*</code> and <code>Numpad*</code> keys unless <code>event.key</code> is a digit. On QWERTY, pressing Shift+1 produces <code>!</code> and should not fire <code>Digit1</code>. On AZERTY, typing a digit on the top row requires Shift, so checking <code>event.key</code> lets AZERTY players use number bindings without breaking shifted punctuation on QWERTY.</li>
+  <li>Focused ARIA controls inside the cabinet. A game canvas often shares a page with buttons, tabs, sliders, and select menus. Blocking every <code>Space</code> or arrow key globally breaks keyboard navigation. <code>shouldYieldToControl</code> classifies the event target into four control kinds: value-range controls (<code>slider</code>, <code>spinbutton</code>, range inputs), value-select controls (<code>combobox</code>, <code>listbox</code>, <code>radio</code>, <code>&lt;select&gt;</code>), roving activation controls (<code>tab</code>, <code>menuitem</code>), and standard activation controls (<code>button</code>, <code>link</code>, non-text inputs). Value-adjusting controls always keep their arrow, <code>Home</code>, <code>End</code>, <code>PageUp</code>, and <code>PageDown</code> keys. Activation controls keep <code>Space</code> and <code>Enter</code> (plus arrows on tabs and menu items) unless the action explicitly sets <code>onControls: true</code>. Text fields, textareas, and <code>contenteditable</code> regions always keep their keys via <code>isTextEntryTarget</code>.</li>
+</ul>
+
+<pre><code class="language-typescript">
+if (
+  event.shiftKey &amp;&amp;
+  DIGIT_CODE_RE.test(code) &amp;&amp;
+  !/^\d$/.test(event.key ?? "")
+) {
+  return;
+}
+</code></pre>
+
+<p><code>ActionInputController</code> holds no DOM listeners of its own. The React hook <code>useActionInput</code> in <code>lib/arcade/input/react.tsx</code> owns the browser lifecycle: it attaches <code>keydown</code> and <code>keyup</code> on <code>window</code>, checks binding conflicts once per map, and wires <code>controller.releaseAll()</code> to <code>blur</code>, <code>pagehide</code>, <code>visibilitychange</code> (when <code>document.visibilityState === "hidden"</code>), and effect cleanup. If a player alt-tabs while holding right, the controller immediately releases every held action and centers every axis.</p>
+<p>When an action map declares gamepad bindings, <code>useActionInput</code> also listens for <code>gamepadconnected</code> and polls <code>navigator.getGamepads()</code> once per animation frame while any pad is connected. Inside the controller, analog sticks apply a 0.2 deadzone, axes read as buttons trigger past 0.5, and held gamepad buttons repeat after a 300 ms delay at 100 ms intervals.</p>
+
+<h2>Multi-pointer touch buttons and single-owner canvas gestures</h2>
+<p>Keyboard events arrive as a single stream. Touch screens and styluses do not. The <a href="https://www.w3.org/TR/pointerevents3/">W3C Pointer Events Level 3 specification</a> defines three mechanisms that make browser touch controls predictable: <code>setPointerCapture</code> to route subsequent events for a pointer ID to one element even if the finger drifts outside its bounds, <code>pointercancel</code> and <code>lostpointercapture</code> when the browser takes over a gesture, and CSS <code>touch-action</code> to stop the browser from turning a press into a scroll or zoom.</p>
+<p>In <code>components/arcade/mobile/TouchButton.tsx</code>, a button can be held by more than one finger at once, or by a keyboard key alongside a touch. The component stores active contact IDs in <code>heldRef</code>, a <code>Set&lt;number | string&gt;</code> that mixes numeric <code>pointerId</code> values with a <code>"keyboard"</code> sentinel. The press fires only when the set transitions from empty to non-empty, and the release fires only when the last ID leaves the set. On the first press, the button snapshots <code>action</code>, <code>onRelease</code>, and the action sink into <code>pressedIntentRef</code>. If the game swaps a contextual button label while a finger is still down, lifting that finger still flushes the original release instead of firing a release for the new command.</p>
+<p>Every <code>TouchButton</code> calls <code>setPointerCapture(event.pointerId)</code> inside a <code>try/catch</code> on <code>pointerdown</code> (because synthetic test events and older engines can throw), releases on <code>pointerup</code>, <code>pointercancel</code>, and <code>lostpointercapture</code>, applies <code>touch-none</code> (<code>touch-action: none</code>) and a 44 px minimum target size, and calls <code>event.preventDefault()</code> on <code>mousedown</code> so tapping a second button never steals focus from a held control. Like <code>useActionInput</code>, it listens to <code>blur</code>, <code>pagehide</code>, and <code>visibilitychange</code>, and clears any remaining holds on unmount.</p>
+<p>Canvas interactions have the opposite requirement. A button wants to survive two fingers landing on it, while a continuous canvas gesture wants exactly one owner. In Working With Duck, players drag Duck, aim a ball throw in the park, and scrub the bath, puddle, or belly directly on the canvas. Before we modeled pointer ownership explicitly, a resting palm or a second thumb tapping a dock button could cancel or hijack an active aim.</p>
+<p><code>components/working-with-duck/pointer-gesture.ts</code> defines a discriminated union, <code>ActiveCanvasGesture</code>, keyed by <code>source</code> and <code>pointerId</code>:</p>
+
+<pre><code class="language-typescript">
+export type ActiveCanvasGesture =
+  | { pointerId: number; source: CanvasInputSource; mode: "drag-duck" }
+  | {
+      pointerId: number;
+      source: CanvasInputSource;
+      mode: "aim-park";
+      aimPoint: CanvasPoint;
+    }
+  | { pointerId: number; source: CanvasInputSource; mode: "scrub-bath" }
+  | { pointerId: number; source: CanvasInputSource; mode: "scrub-puddle" }
+  | {
+      pointerId: number;
+      source: CanvasInputSource;
+      mode: "scrub-belly";
+      lastPos: CanvasPoint;
+    };
+</code></pre>
+
+<p>In <code>components/WorkingWithDuck.tsx</code>, <code>handleCanvasPointerDown</code> ignores any new contact while <code>activeGestureRef.current</code> is non-null, then captures the winning pointer on the canvas. Both <code>completeActiveCanvasGesture</code> and <code>cancelActiveCanvasGesture</code> check <code>isOwnedGesture(current, source, pointerId)</code> before mutating game state, and release capture through <code>releaseCanvasPointerCapture</code> (which checks <code>hasPointerCapture</code> inside a <code>try/catch</code>). Scene or session status changes cancel the active gesture automatically, so leaving the park mid-aim cannot throw a phantom ball. When <code>window.PointerEvent</code> is absent, the component binds legacy mouse (using <code>MOUSE_POINTER_ID = -1</code>) and touch handlers that feed the same ownership helpers.</p>
+
+<h2>A monotonic simulation clock for pause-safe timers</h2>
+<p>The <a href="https://www.w3.org/TR/hr-time-3/">W3C High Resolution Time Level 3 specification</a> defines a monotonic clock exposed through <code>performance.now()</code> that never jumps backward when the system wall clock adjusts. That solves NTP jumps, but it does not solve game pauses. <code>performance.now()</code> keeps ticking while the player opens an overlay, switches tabs, or pauses the cabinet.</p>
+<p>Retro Labyrinth ran into that gap with room bosses. Boss attack windows and salvo cooldowns need a timestamp when a room loads and a matching timestamp on every simulation frame. If boss arming reads <code>performance.now()</code> or <code>Date.now()</code>, pausing the game for fifteen seconds makes the boss fire immediately on resume. If a canvas painter remounts or the animation loop restarts with a fresh local epoch, a boss armed on the old epoch can stall waiting for a timestamp that is suddenly behind it.</p>
+<p>In <code>components/retro-labyrinth/useRetroLabyrinthSession.ts</code>, the session keeps a single <code>simClockMsRef</code> initialized to <code>0</code>. The frame loop runs only while <code>isLoopActive</code> is true (the session is active, <code>gameStatus !== "paused"</code>, and at least one canvas painter is mounted). On each active frame, the loop clamps the incoming <code>frameDeltaMs</code> to 40 ms and advances <code>simClockMsRef.current</code>:</p>
+
+<pre><code class="language-typescript">
+useAnimationFrame(
+  (frameDeltaMs) =&gt; {
+    const deltaMs = Math.min(40, frameDeltaMs);
+    simClockMsRef.current += deltaMs;
+    const timestamp = simClockMsRef.current;
+    // Boss cooldowns and salvos read timestamp from this clock.
+  },
+  { active: isLoopActive, maxDeltaMs: Infinity }
+);
+</code></pre>
+
+<p>When <code>loadRoom</code> enters a boss room, it calls <code>armBossForRoomEntry(currentRoom.boss, simClockMsRef.current)</code> using the exact same ref. Pausing freezes <code>simClockMsRef</code> in place. Opening a modal overlay freezes it in place. A slow frame or tab switch can advance it by at most 40 ms when play resumes, and a painter remount never resets it to zero.</p>
+
+<h2>Where the boundaries still show</h2>
+<p>This setup is not spotless. Retro Labyrinth still stamps weapon side-effect expiry on <code>Date.now()</code> because keyboard handlers and the frame loop both read it; moving that onto <code>simClockMsRef</code> is a cleanup I have not done yet. On mobile Safari, a system edge swipe can still fire <code>pointercancel</code> before a player expects it, and all <code>TouchButton</code> can do is release cleanly so the character stops moving instead of running off a cliff.</p>
+<p>Still, having one place for each of these three concerns changed how fast new arcade work lands. When I or a coding agent add a control to a game, <code>defineActions</code> updates the hints, the cabinet control list, and the field manual together, <code>findActionConflicts</code> checks for cabinet key collisions, <code>TouchButton</code> and <code>ActiveCanvasGesture</code> keep pointer state honest, and <code>simClockMsRef</code> keeps paused timers from lying when play resumes.</p>
+`.trim(),
+  },
+  {
     id: "fallback-blog-23",
     slug: "validating-a-clinical-suggestion-tool-by-context-of-use",
     title: "Validating a clinical suggestion tool by context of use",

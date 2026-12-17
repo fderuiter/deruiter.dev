@@ -631,7 +631,7 @@ export const FormCanvas: React.FC<FormCanvasProps> = ({
                         e.stopPropagation();
                         onDuplicateForm(form.id);
                       }}
-                      className="p-1.5 rounded-lg studio-surface-muted studio-hover-active studio-fg-muted studio-hover-fg-primary border studio-border-strong transition-all opacity-80 sm:opacity-0 sm:group-hover:opacity-100 shrink-0 pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                      className="p-1.5 rounded-lg studio-surface-muted studio-hover-active studio-fg-muted studio-hover-fg-primary border studio-border-strong transition-all opacity-80 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 shrink-0 pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                       tooltip="Duplicate Form"
                       aria-label={`Duplicate form ${form.name}`}
                     >
@@ -647,7 +647,7 @@ export const FormCanvas: React.FC<FormCanvasProps> = ({
                       setDomainInput(form.domain);
                       setIsEditingTitle(true);
                     }}
-                    className="p-1.5 rounded-lg studio-surface-muted studio-hover-active studio-fg-muted studio-hover-fg-primary border studio-border-strong transition-all opacity-80 sm:opacity-0 sm:group-hover:opacity-100 shrink-0 pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                    className="p-1.5 rounded-lg studio-surface-muted studio-hover-active studio-fg-muted studio-hover-fg-primary border studio-border-strong transition-all opacity-80 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 shrink-0 pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                     tooltip="Edit Form Properties"
                     aria-label="Edit Form Properties"
                   >
@@ -675,13 +675,13 @@ export const FormCanvas: React.FC<FormCanvasProps> = ({
                 className="p-3.5 sm:p-5 rounded-2xl studio-surface-card crf-paper-sheet border studio-border-default space-y-3 sm:space-y-4"
               >
                 {/* Section Header */}
-                <div className="flex items-center justify-between border-b studio-border-subtle pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b studio-border-subtle pb-3">
                   {isEditingSec ? (
                     <KeyboardRegion
                       role="group"
                       tabIndex={undefined}
                       aria-label="Edit section title"
-                      className="flex items-center gap-2 flex-1 max-w-md"
+                      className="flex items-center gap-2 flex-1 basis-full sm:basis-auto max-w-md min-w-0"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <input
@@ -699,32 +699,36 @@ export const FormCanvas: React.FC<FormCanvasProps> = ({
                           onUpdateSectionTitle(section.id, sectionTitleInput);
                           setEditingSectionId(null);
                         }}
-                        className="p-1 rounded studio-btn-cyan"
+                        className="inline-flex items-center justify-center min-h-6 min-w-6 p-1 rounded studio-btn-cyan shrink-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                       >
                         <IconCheck className="w-3.5 h-3.5" />
                       </button>
                     </KeyboardRegion>
                   ) : (
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-xs font-mono font-bold studio-fg-muted">
-                        §{sIdx + 1}.
-                      </span>
-                      <h2 className="text-xs sm:text-sm font-bold studio-fg-primary font-mono truncate">
-                        {section.title}
-                      </h2>
-                      {section.isRepeating && (
-                        <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold studio-accent-cyan border shrink-0">
-                          REPEATING
-                          {section.repeatMax ? ` (≤${section.repeatMax})` : ""}
+                    <div className="flex items-center justify-between sm:justify-start gap-2 min-w-0 flex-1 basis-full sm:basis-auto sm:flex-initial">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-xs font-mono font-bold studio-fg-muted shrink-0">
+                          §{sIdx + 1}.
                         </span>
-                      )}
+                        <h2 className="text-xs sm:text-sm font-bold studio-fg-primary font-mono truncate">
+                          {section.title}
+                        </h2>
+                        {section.isRepeating && (
+                          <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold studio-accent-cyan border shrink-0">
+                            REPEATING
+                            {section.repeatMax
+                              ? ` (≤${section.repeatMax})`
+                              : ""}
+                          </span>
+                        )}
+                      </div>
                       <TooltipButton
                         onClick={(e) => {
                           e.stopPropagation();
                           setEditingSectionId(section.id);
                           setSectionTitleInput(section.title);
                         }}
-                        className="inline-flex items-center justify-center min-h-6 min-w-6 p-1 studio-fg-muted studio-hover-fg-secondary transition-colors pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                        className="inline-flex items-center justify-center min-h-6 min-w-6 p-1 studio-fg-muted studio-hover-fg-secondary transition-colors shrink-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                         tooltip="Rename Section"
                         aria-label="Rename Section"
                       >
@@ -733,7 +737,7 @@ export const FormCanvas: React.FC<FormCanvasProps> = ({
                     </div>
                   )}
 
-                  <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 w-full sm:w-auto shrink-0">
                     {/* Section Move Up / Down Buttons */}
                     <TooltipButton
                       onClick={(e) => {
@@ -799,7 +803,7 @@ export const FormCanvas: React.FC<FormCanvasProps> = ({
                           onOpenPalette(section.id);
                         }
                       }}
-                      className="p-1 rounded studio-hover-surface studio-fg-cyan studio-hover-fg-primary transition-colors ml-1 pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                      className="inline-flex items-center justify-center min-h-6 min-w-6 p-1 rounded studio-hover-surface studio-fg-cyan studio-hover-fg-primary transition-colors ml-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                       tooltip="Insert Field or Smart Block into Section (/)"
                       aria-label={`Add field to ${section.title}`}
                     >
@@ -811,7 +815,7 @@ export const FormCanvas: React.FC<FormCanvasProps> = ({
                           e.stopPropagation();
                           onDeleteSection(section.id);
                         }}
-                        className="p-1 studio-fg-muted studio-hover-fg-red transition-colors ml-1 pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                        className="inline-flex items-center justify-center min-h-6 min-w-6 p-1 rounded studio-fg-muted studio-hover-fg-red transition-colors ml-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                         tooltip="Delete Section"
                         aria-label="Delete Section"
                       >

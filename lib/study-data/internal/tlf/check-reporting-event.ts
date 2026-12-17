@@ -13,6 +13,7 @@ import type {
   PipelineRun,
   ResultRow,
   StudyDefinition,
+  TlfOutputsOptions,
 } from "../../types";
 import { evaluateAnalyses } from "./evaluate";
 import { buildReportingPlan, unplannedTreatments } from "./plan";
@@ -64,7 +65,8 @@ function rowKey(rows: readonly { role: string; rowId: string }[]): string {
 export function checkReportingEvent(
   event: ArsReportingEvent,
   run: PipelineRun,
-  definition?: StudyDefinition
+  definition?: StudyDefinition,
+  options?: TlfOutputsOptions
 ): Finding[] {
   const findings: Finding[] = [];
   const report = (ruleId: string, dataset: string, message: string): number =>
@@ -94,7 +96,8 @@ export function checkReportingEvent(
         run.datasets,
         buildReportingPlan(
           definition,
-          unplannedTreatments(definition, run.datasets)
+          unplannedTreatments(definition, run.datasets),
+          options
         )
       )
     : undefined;

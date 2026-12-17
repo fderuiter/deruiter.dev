@@ -319,9 +319,14 @@ export interface CyberdeckClass {
   icon: string;
 }
 
+/** Whether a Retro Labyrinth roguelike run is the full 6-room campaign or a 3-room Quick Run. */
+export type LabyrinthRunMode = "full" | "quick";
+
 export interface CyberdeckProfile {
   totalCrypto: number;
   highScore: number;
+  /** Best score recorded in three-room Quick Run mode, kept separate from full-run `highScore`. */
+  quickRunHighScore?: number;
   runsCompleted: number;
   unlockedClasses: CyberdeckClassId[];
   /**

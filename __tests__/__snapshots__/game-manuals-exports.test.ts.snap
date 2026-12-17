@@ -1289,14 +1289,20 @@ exports[`lib/game-manuals export contract snapshot (#3487) > matches the exact c
       "Take the Darknet Vault on the route when you are short of crypto or HP: its market and chest restock the deck before the bosses.",
       "The Darknet Market trades only at the Darknet Vault rest stop: buy DDR5 RAM overclocks and Airgap 0-Day payloads there with harvested Crypto.",
       "A lost run still banks the crypto of every room you cleared, so a few Firmware Bay tiers make the next attempt sturdier.",
+      "Use Quick Run for a fast three-room session on mobile or desktop, then switch to Graveyard Roguelike for full Crypto banking and Neural Warden unlocks.",
     ],
-    "quickSummary": "Clear six hand-built rooms with WASD/Arrows, reaching each room's EXIT once its objective is done, then choose the next room on the route map and pick a weapon, a heal or a passive. Keys 1 to 3 fire your Cyberdeck class's tools, keys 4 and 5 the weapons you pick up on the route (the default Script Kiddie carries npm install, Nmap Port Recon and EMP), and Space fires an EMP, to exploit daemon CVEs and extract encrypted payloads.",
+    "quickSummary": "Clear six hand-built rooms in a full run (or three rooms in Quick Run: DMZ Gateway, one seeded middle room, then FaceForge) with WASD/Arrows, reaching each room's EXIT once its objective is done, then choose the next room on the route map and pick a weapon, a heal or a passive. Keys 1 to 3 fire your Cyberdeck class's tools, keys 4 and 5 the weapons you pick up on the route (the default Script Kiddie carries npm install, Nmap Port Recon and EMP), and Space fires an EMP, to exploit daemon CVEs and extract encrypted payloads.",
     "route": "/arcade/retro-labyrinth",
     "rules": [
       {
         "badge": "Campaign",
         "detail": "The network has seven rooms: DMZ Gateway, Active Directory, BlinkBrowse, the TSP airgap enclave, the Darknet Vault, the FaceForge boss and the NEURAL_WARDEN final boss. A run is six of them. It always opens on the DMZ Gateway and ends on FaceForge, then the NEURAL_WARDEN. After each of the first rooms you choose between two next rooms: Active Directory or a middle room first, then two of the rooms left, so one middle room or the Darknet Vault rest stop is skipped. Each run has a seed, shown on the map, and the same seed draws the same choices and rewards. Clearing the NEURAL_WARDEN completes the run.",
         "title": "The Route Map",
+      },
+      {
+        "badge": "Quick Run",
+        "detail": "Quick Run is a shorter three-room route drawn from the run seed: DMZ Gateway, one middle room (TSP Enclave, BlinkBrowse or Active Directory), then the FaceForge boss, with no rest stop and a two-card reward choice (Patch Kit plus one weapon or passive) after Room 2. Quick Run tracks its own best score separately from full-run high scores and shows its own Quick Run Score and Quick Run Best line on the end card. Crypto banked toward Firmware Bay upgrades is scaled to 50% of the full-run rate, and Neural Warden milestones (the Hardware Hacker class unlock and Root Access trophy) stay restricted to full runs. First launch on a phone defaults to Quick Run while desktop and tablet default to the six-room full run; switching modes saves your choice across reloads.",
+        "title": "Quick Run Mode",
       },
       {
         "badge": "Rewards",

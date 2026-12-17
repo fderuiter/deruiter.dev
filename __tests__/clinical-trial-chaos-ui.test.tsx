@@ -1632,6 +1632,182 @@ describe("ClinicalTrialChaos React Component UI Suite", () => {
     vi.useRealTimers();
   });
 
+  it("awards score once and disables all choice buttons after verifying an observation", async () => {
+    vi.useFakeTimers();
+
+    await act(async () => {
+      root.render(<ClinicalTrialChaos />);
+    });
+    const startBtn = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.textContent?.includes("Start 3-Phase Campaign")
+    );
+    await act(async () => {
+      startBtn?.click();
+    });
+
+    const dialog = () =>
+      container.querySelector('[aria-labelledby="cc-fix-dialog-title"]');
+    const choices = () =>
+      Array.from(dialog()?.querySelectorAll("button") ?? []).filter((b) =>
+        /^\d/.test(b.textContent?.trim() ?? "")
+      ) as HTMLButtonElement[];
+    const scoreText = () =>
+      container.querySelector('output[for="clinical-score"]')?.textContent;
+
+    const card = Array.from(container.querySelectorAll("span"))
+      .find((s) => s.textContent?.includes("Validate Choice"))
+      ?.closest(".cursor-pointer") as HTMLElement | null;
+    expect(card).toBeTruthy();
+    await act(async () => {
+      card?.click();
+    });
+    expect(dialog()).toBeTruthy();
+    expect(scoreText()).toBe("Score: 0");
+
+    const correct = choices().find((b) =>
+      b.textContent?.includes("180 cm")
+    ) as HTMLButtonElement;
+    const correctIndex = choices().indexOf(correct);
+    expect(correct).toBeTruthy();
+
+    // Two clicks in the same tick before React flushes must award score once.
+    await act(async () => {
+      correct.click();
+      correct.click();
+    });
+
+    expect(dialog()?.textContent).toContain("Standard Verified");
+    expect(scoreText()).toBe("Score: 75");
+
+    // Every choice button is disabled while keeping the emerald verified highlight.
+    const verifiedChoices = choices();
+    expect(verifiedChoices.length).toBeGreaterThan(1);
+    for (const btn of verifiedChoices) {
+      expect(btn.disabled).toBe(true);
+      expect(btn.getAttribute("aria-disabled")).toBe("true");
+    }
+    expect(verifiedChoices[correctIndex].className).toContain(
+      "border-emerald-500"
+    );
+
+    // Repeat clicks and numeric hotkey during the 550ms window do not re-score.
+    const board = container.querySelector(
+      '[data-keyboard-boundary="true"]'
+    ) as HTMLElement;
+    await act(async () => {
+      vi.advanceTimersByTime(200);
+      verifiedChoices[correctIndex].click();
+      board.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: String(correctIndex + 1),
+          bubbles: true,
+        })
+      );
+    });
+    expect(scoreText()).toBe("Score: 75");
+
+    // Dialog auto-closes once the 550ms confirmation delay completes.
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(dialog()).toBeNull();
+
+    // Audit trail records the compliant Height correction only once.
+    const auditTab = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.textContent?.includes("Audit Trail Log")
+    );
+    await act(async () => {
+      auditTab?.click();
+    });
+    const heightLogs = Array.from(container.querySelectorAll("*")).filter(
+      (el) =>
+        el.children.length === 0 &&
+        el.textContent?.includes("Height") &&
+        el.textContent?.includes("180 cm")
+    );
+    expect(heightLogs).toHaveLength(1);
+
+    vi.useRealTimers();
+  });
+
+  it("cancels the 550ms auto-close timer when the verified dialog is dismissed manually", async () => {
+    vi.useFakeTimers();
+    spawnFlags.alwaysFlagged = true;
+
+    await act(async () => {
+      root.render(<ClinicalTrialChaos />);
+    });
+    const startBtn = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.textContent?.includes("Start 3-Phase Campaign")
+    );
+    await act(async () => {
+      startBtn?.click();
+    });
+
+    const dialog = () =>
+      container.querySelector('[aria-labelledby="cc-fix-dialog-title"]');
+    const choices = () =>
+      Array.from(dialog()?.querySelectorAll("button") ?? []).filter((b) =>
+        /^\d/.test(b.textContent?.trim() ?? "")
+      ) as HTMLButtonElement[];
+    const openFirstFlaggedField = async () => {
+      const card = Array.from(container.querySelectorAll("span"))
+        .find((s) => s.textContent?.includes("Validate Choice"))
+        ?.closest(".cursor-pointer") as HTMLElement | null;
+      expect(card).toBeTruthy();
+      await act(async () => {
+        card?.click();
+      });
+    };
+
+    await openFirstFlaggedField();
+    const correct = choices().find((b) =>
+      b.textContent?.includes("180 cm")
+    ) as HTMLButtonElement;
+    expect(correct).toBeTruthy();
+
+    await act(async () => {
+      correct.click();
+    });
+    expect(dialog()?.textContent).toContain("Standard Verified");
+
+    // Dismiss manually via the Close button before the 550ms timer fires.
+    const closeBtn = Array.from(
+      dialog()?.querySelectorAll("button") ?? []
+    ).find((b) => b.textContent?.includes("Close (Esc)")) as
+      HTMLButtonElement | undefined;
+    expect(closeBtn).toBeTruthy();
+    await act(async () => {
+      closeBtn?.click();
+    });
+    expect(dialog()).toBeNull();
+
+    // Switch to the next subject (or next flagged field) and open its dialog
+    // immediately, then advance past 550ms: the cancelled timer must not close it.
+    const remainingFlagged = Array.from(
+      container.querySelectorAll("span")
+    ).find((s) => s.textContent?.includes("Validate Choice"));
+    if (!remainingFlagged) {
+      const board = container.querySelector(
+        '[data-keyboard-boundary="true"]'
+      ) as HTMLElement;
+      await act(async () => {
+        board.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })
+        );
+      });
+    }
+    await openFirstFlaggedField();
+    expect(dialog()).toBeTruthy();
+
+    await act(async () => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(dialog()).toBeTruthy();
+
+    vi.useRealTimers();
+  });
+
   it("presents a generated observation in the fix dialog and grades it by its rule (#2088)", async () => {
     vi.useFakeTimers();
     spawnFlags.procedural = true;

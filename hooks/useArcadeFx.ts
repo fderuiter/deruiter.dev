@@ -7,6 +7,12 @@ import {
   type CabinetCrtFilter,
   type CRTCalibrationConfig,
 } from "@/lib/arcade";
+import {
+  CameraImpulse,
+  resolveReducedEffectsPolicy,
+  type HitStopClock,
+} from "@/lib/arcade/polish";
+import type { RngSeed } from "@/lib/arcade/rng";
 
 /** Largest shake offset, in CSS pixels, whatever a game asks for. */
 export const ARCADE_FX_MAX_SHAKE_PX = 6;
@@ -27,6 +33,17 @@ export interface ArcadeFxOptions {
    * run only when this and the cabinet's Setup Wizard setting both allow them.
    */
   enabled?: boolean;
+  /**
+   * Optional seed for deterministic screen-shake keyframes. Defaults to
+   * `"arcade-fx"`.
+   */
+  seed?: RngSeed;
+  /**
+   * Optional fixed-timestep hit-stop clock from `@/lib/arcade/polish`. When
+   * provided, `hitStop` and `isHitStopped` bridge to this clock instead of
+   * wall-clock `performance.now()`.
+   */
+  hitStopClock?: HitStopClock;
 }
 
 /** Feedback effects returned by {@link useArcadeFx}. */
@@ -66,10 +83,7 @@ export interface ArcadeFx {
 function prefersCalmEffects(): boolean {
   if (typeof window === "undefined") return true;
   if (window.innerWidth < ARCADE_FX_MIN_VIEWPORT_PX) return true;
-  return (
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
+  return resolveReducedEffectsPolicy().reduced;
 }
 
 /**
@@ -78,17 +92,19 @@ function prefersCalmEffects(): boolean {
  *
  * Shake and flash animate only `transform` and `opacity` through the Web
  * Animations API, so they cost no React renders and no game-loop work. Both
- * are skipped under `prefers-reduced-motion`, below a 768px viewport, and
- * when the cabinet's Setup Wizard sets screen shake to none. Hit stop is a
- * timestamp the game loop checks, so a game decides what freezing means.
+ * are skipped under `prefers-reduced-motion`, below a 768px viewport, when
+ * `deviceSettings.reducedEffects` is active, and when the cabinet's Setup
+ * Wizard sets screen shake to none. Shake offsets are sampled deterministically
+ * through `CameraImpulse`. Hit stop bridges to an optional `HitStopClock` when
+ * provided, or falls back to a wall-clock timestamp.
  * Both wizard settings, `screenShake` and `crtFilter`, are read through
  * the cabinet's setup context.
  *
- * @param options - The game's own effects toggle.
+ * @param options - The game's own effects toggle, optional RNG seed, and optional HitStopClock.
  * @returns Refs to attach and the effect triggers.
  */
 export function useArcadeFx(options: ArcadeFxOptions = {}): ArcadeFx {
-  const { enabled = true } = options;
+  const { enabled = true, seed = "arcade-fx", hitStopClock } = options;
   const setup = useCabinetSetup();
   const shakeScale = SHAKE_SCALE[setup?.config.screenShake ?? "subtle"];
   const crtFilter: CabinetCrtFilter = setup?.config.crtFilter ?? "off";
@@ -99,6 +115,8 @@ export function useArcadeFx(options: ArcadeFxOptions = {}): ArcadeFx {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const flashRef = useRef<HTMLDivElement | null>(null);
   const hitStopUntilRef = useRef(0);
+  const impulseRef = useRef<CameraImpulse | null>(null);
+  const impulseSeedRef = useRef<RngSeed>(seed);
 
   const shake = useCallback(
     (px: number) => {
@@ -106,19 +124,26 @@ export function useArcadeFx(options: ArcadeFxOptions = {}): ArcadeFx {
       const amount = Math.min(ARCADE_FX_MAX_SHAKE_PX, px * shakeScale);
       if (!enabled || amount < 0.5 || !el || prefersCalmEffects()) return;
       if (typeof el.animate !== "function") return;
-      const offset = () => (Math.random() * 2 - 1) * amount;
+      if (!impulseRef.current || impulseSeedRef.current !== seed) {
+        impulseSeedRef.current = seed;
+        impulseRef.current = new CameraImpulse({
+          seed,
+          maxOffsetPx: ARCADE_FX_MAX_SHAKE_PX,
+        });
+      }
+      const frames = impulseRef.current.sampleKeyframes(amount);
       el.animate(
         [
           { transform: "translate(0, 0)" },
-          { transform: `translate(${offset()}px, ${offset()}px)` },
-          { transform: `translate(${offset() * 0.6}px, ${offset() * 0.6}px)` },
-          { transform: `translate(${offset() * 0.3}px, ${offset() * 0.3}px)` },
+          ...frames.map((frame) => ({
+            transform: `translate(${frame.x}px, ${frame.y}px)`,
+          })),
           { transform: "translate(0, 0)" },
         ],
         { duration: SHAKE_DURATION_MS, easing: "ease-out" }
       );
     },
-    [enabled, shakeScale]
+    [enabled, seed, shakeScale]
   );
 
   const flash = useCallback(
@@ -135,17 +160,26 @@ export function useArcadeFx(options: ArcadeFxOptions = {}): ArcadeFx {
     [enabled, shakeScale]
   );
 
-  const hitStop = useCallback((ms: number) => {
-    hitStopUntilRef.current = Math.max(
-      hitStopUntilRef.current,
-      performance.now() + ms
-    );
-  }, []);
-
-  const isHitStopped = useCallback(
-    () => performance.now() < hitStopUntilRef.current,
-    []
+  const hitStop = useCallback(
+    (ms: number) => {
+      if (hitStopClock) {
+        hitStopClock.trigger(ms);
+        return;
+      }
+      hitStopUntilRef.current = Math.max(
+        hitStopUntilRef.current,
+        performance.now() + ms
+      );
+    },
+    [hitStopClock]
   );
+
+  const isHitStopped = useCallback(() => {
+    if (hitStopClock) {
+      return hitStopClock.isFrozen();
+    }
+    return performance.now() < hitStopUntilRef.current;
+  }, [hitStopClock]);
 
   return useMemo(
     () => ({

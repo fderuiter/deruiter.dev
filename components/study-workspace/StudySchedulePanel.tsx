@@ -1,6 +1,12 @@
 "use client";
 
-import { useId, useState, type FormEvent } from "react";
+import {
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
 import {
   STUDY_ENCOUNTER_TYPES,
   addStudyActivity,
@@ -12,6 +18,7 @@ import {
   removeStudyEncounter,
   renameStudyActivity,
   renameStudyEncounter,
+  setStudyScheduledActivityBlock,
   toggleStudyScheduledActivity,
   updateStudyEncounterTiming,
   type StudyScheduleActivity,
@@ -20,6 +27,17 @@ import {
   type StudyWorkspace,
 } from "@/lib/study-workspace";
 import type { StudyApplyFn } from "./StudyDesignGrid";
+import {
+  clampGridCoord,
+  computePasteBlockUpdates,
+  extractScheduleClipboard,
+  getSelectedRange,
+  isCoordInRange,
+  resolveScheduleKeyAction,
+  type GridCoord,
+  type ScheduleClipboard,
+  type ScheduleGridState,
+} from "./scheduleKeyboard";
 
 type ScheduleSelection =
   | { readonly kind: "visit"; readonly id: string }
@@ -179,6 +197,14 @@ function ScheduleMatrix({
   readonly onSelect: (selection: ScheduleSelection) => void;
   readonly apply: StudyApplyFn;
 }) {
+  const [gridState, setGridState] = useState<ScheduleGridState>({
+    focus: { row: 0, col: 0 },
+    anchor: null,
+  });
+  const [clipboard, setClipboard] = useState<ScheduleClipboard | null>(null);
+  const [announcement, setAnnouncement] = useState("");
+  const cellRefs = useRef<Map<string, HTMLButtonElement | null>>(new Map());
+
   if (schedule.visits.length === 0 && schedule.activities.length === 0) {
     return (
       <p className="min-w-0 text-sm text-slate-400">
@@ -187,144 +213,389 @@ function ScheduleMatrix({
     );
   }
 
+  const rowCount = schedule.rows.length;
+  const colCount = schedule.visits.length;
+  const focused = clampGridCoord(gridState.focus, rowCount, colCount);
+  const effectiveState: ScheduleGridState = {
+    focus: focused,
+    anchor: gridState.anchor
+      ? clampGridCoord(gridState.anchor, rowCount, colCount)
+      : null,
+  };
+  const selectedRange = getSelectedRange(effectiveState);
+
+  const hasEpochBands = schedule.epochBands.length > 0;
+  const headerRowCount = hasEpochBands ? 2 : 1;
+  const totalRowCount = headerRowCount + rowCount;
+  const totalColCount = colCount + 1;
+
+  const epochBandsWithStartCol = schedule.epochBands.reduce<
+    {
+      readonly band: StudyScheduleGrid["epochBands"][number];
+      readonly startCol: number;
+    }[]
+  >((acc, band) => {
+    const previous = acc.at(-1);
+    const startCol = previous ? previous.startCol + previous.band.colSpan : 2;
+    acc.push({ band, startCol });
+    return acc;
+  }, []);
+
+  const focusCell = (coord: GridCoord) => {
+    cellRefs.current.get(`${coord.row}:${coord.col}`)?.focus();
+  };
+
+  const handleCellToggle = (rowIndex: number, colIndex: number) => {
+    const row = schedule.rows[rowIndex];
+    const visit = schedule.visits[colIndex];
+    const cell = row?.cells[colIndex];
+    if (!row || !visit || !cell) return;
+    const nextScheduled = !cell.scheduled;
+    if (
+      apply((w) => toggleStudyScheduledActivity(w, visit.id, row.activity.id))
+    ) {
+      setAnnouncement(
+        `${row.activity.name} at ${visit.name}: ${
+          nextScheduled ? "scheduled" : "not scheduled"
+        }.`
+      );
+    }
+  };
+
+  const handleCellKeyDown = (
+    event: KeyboardEvent<HTMLButtonElement>,
+    rowIndex: number,
+    colIndex: number
+  ) => {
+    const currentState: ScheduleGridState = {
+      focus: { row: rowIndex, col: colIndex },
+      anchor: effectiveState.anchor,
+    };
+    const action = resolveScheduleKeyAction(
+      currentState,
+      {
+        key: event.key,
+        shiftKey: event.shiftKey,
+        ctrlKey: event.ctrlKey,
+        metaKey: event.metaKey,
+      },
+      rowCount,
+      colCount
+    );
+    if (action.type === "none") return;
+
+    event.preventDefault();
+
+    switch (action.type) {
+      case "move": {
+        setGridState(action.state);
+        focusCell(action.state.focus);
+        if (action.range) {
+          const rows = action.range.endRow - action.range.startRow + 1;
+          const cols = action.range.endCol - action.range.startCol + 1;
+          const cells = rows * cols;
+          setAnnouncement(
+            `Selected ${rows} ${rows === 1 ? "row" : "rows"} by ${cols} ${
+              cols === 1 ? "column" : "columns"
+            } (${cells} ${cells === 1 ? "cell" : "cells"}).`
+          );
+        }
+        return;
+      }
+      case "toggle": {
+        setGridState({ focus: action.coord, anchor: null });
+        handleCellToggle(action.coord.row, action.coord.col);
+        return;
+      }
+      case "copy": {
+        const nextClipboard = extractScheduleClipboard(schedule, action.range);
+        setClipboard(nextClipboard);
+        setAnnouncement(
+          `Copied ${nextClipboard.rows} ${
+            nextClipboard.rows === 1 ? "row" : "rows"
+          } by ${nextClipboard.cols} ${
+            nextClipboard.cols === 1 ? "column" : "columns"
+          }.`
+        );
+        return;
+      }
+      case "paste": {
+        if (!clipboard) {
+          setAnnouncement("Nothing to paste. Copy a cell or block first.");
+          return;
+        }
+        const { updates, changedCount, targetRange } = computePasteBlockUpdates(
+          schedule,
+          action.origin,
+          clipboard
+        );
+        if (updates.length === 0) return;
+        if (changedCount === 0) {
+          if (targetRange) {
+            setGridState({
+              focus: { row: targetRange.startRow, col: targetRange.startCol },
+              anchor: { row: targetRange.endRow, col: targetRange.endCol },
+            });
+          }
+          setAnnouncement("Pasted block: all target cells already match.");
+          return;
+        }
+        if (apply((w) => setStudyScheduledActivityBlock(w, updates))) {
+          if (targetRange) {
+            setGridState({
+              focus: { row: targetRange.startRow, col: targetRange.startCol },
+              anchor: { row: targetRange.endRow, col: targetRange.endCol },
+            });
+          }
+          const originRow = schedule.rows[action.origin.row]?.activity.name;
+          const originVisit = schedule.visits[action.origin.col]?.name;
+          setAnnouncement(
+            `Pasted ${changedCount} updated ${
+              changedCount === 1 ? "cell" : "cells"
+            } starting at ${originRow ?? "row"}, ${originVisit ?? "visit"}.`
+          );
+        }
+        return;
+      }
+      case "clear-selection": {
+        setGridState(action.state);
+        setAnnouncement("Selection cleared.");
+      }
+    }
+  };
+
   return (
-    <div className="min-w-0 overflow-x-auto rounded-lg border border-white/[0.08]">
-      <table className="w-full border-collapse text-left text-sm">
-        <caption className="sr-only">
-          Schedule of activities: clinical activities by scheduled visits.
-          Select a visit or activity header to inspect it, or activate any cell
-          to schedule or unschedule that activity.
-        </caption>
-        <thead>
-          <tr>
-            <th
-              scope="col"
-              className="border-b border-white/[0.08] bg-[#13151a] p-2 text-xs font-medium uppercase tracking-wider text-slate-400"
-            >
-              Activity
-            </th>
-            {schedule.visits.map((visit) => {
-              const isSelected =
-                selection?.kind === "visit" && selection.id === visit.id;
-              const visitConflicts =
-                schedule.windowConflicts.conflictsByVisitId[visit.id] ?? [];
-              return (
+    <div className="min-w-0 space-y-2">
+      <div className="min-w-0 overflow-x-auto rounded-lg border border-white/[0.08]">
+        <table
+          role="grid"
+          aria-label="Schedule of activities"
+          aria-rowcount={totalRowCount}
+          aria-colcount={totalColCount}
+          aria-multiselectable="true"
+          className="w-full border-collapse text-left text-sm"
+        >
+          <caption className="sr-only">
+            Schedule of activities: clinical activities by scheduled visits
+            grouped under epoch bands. Use arrow keys to move across cells,
+            Space or Enter to toggle, Shift with arrow keys to select a block,
+            and Ctrl or Cmd with C and V to copy and paste.
+          </caption>
+          <thead>
+            {hasEpochBands && (
+              <tr role="row" aria-rowindex={1}>
                 <th
-                  key={visit.id}
                   scope="col"
-                  className="min-w-[9.5rem] border-b border-l border-white/[0.08] bg-[#13151a] p-2 align-bottom"
+                  role="columnheader"
+                  aria-colindex={1}
+                  className="border-b border-white/[0.08] bg-[#0d0e11] px-2 py-1.5 text-[11px] font-medium uppercase tracking-wider text-slate-400"
                 >
-                  <button
-                    type="button"
-                    aria-pressed={isSelected}
-                    onClick={() => onSelect({ kind: "visit", id: visit.id })}
-                    className={`${BUTTON} w-full text-left aria-pressed:border-amber-400`}
-                  >
-                    <span className="block break-words font-semibold">
-                      {visit.name}
-                    </span>
-                    <span
-                      className={`${MONO} mt-0.5 block text-xs text-slate-400`}
-                    >
-                      {formatVisitTimingBadge(visit)}
-                    </span>
-                    {visitConflicts.length > 0 && (
-                      <span
-                        className={`${MONO} mt-1 inline-block rounded border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 text-[11px] text-amber-200`}
-                      >
-                        Window overlap
-                      </span>
-                    )}
-                  </button>
+                  Epoch
                 </th>
-              );
-            })}
-          </tr>
-        </thead>
-        <tbody>
-          {schedule.rows.length === 0 ? (
-            <tr>
-              <td
-                colSpan={schedule.visits.length + 1}
-                className="p-4 text-sm text-slate-400"
-              >
-                No clinical activities yet. Add an activity below to populate
-                rows.
-              </td>
-            </tr>
-          ) : (
-            schedule.rows.map((row) => {
-              const isSelected =
-                selection?.kind === "activity" &&
-                selection.id === row.activity.id;
-              return (
-                <tr key={row.activity.id}>
+                {epochBandsWithStartCol.map(({ band, startCol }, bandIndex) => (
                   <th
-                    scope="row"
-                    className="min-w-[13rem] border-t border-white/[0.08] bg-[#13151a]/60 p-2 align-middle"
+                    key={`${band.epochId ?? "unassigned"}:${bandIndex}`}
+                    scope="colgroup"
+                    colSpan={band.colSpan}
+                    role="columnheader"
+                    aria-colindex={startCol}
+                    className={`${MONO} border-b border-l border-white/[0.08] bg-[#0d0e11] px-2 py-1.5 text-center text-[11px] font-semibold uppercase tracking-wider text-slate-300`}
+                  >
+                    {band.name}
+                  </th>
+                ))}
+              </tr>
+            )}
+            <tr role="row" aria-rowindex={hasEpochBands ? 2 : 1}>
+              <th
+                scope="col"
+                role="columnheader"
+                aria-colindex={1}
+                className="border-b border-white/[0.08] bg-[#13151a] p-2 text-xs font-medium uppercase tracking-wider text-slate-400"
+              >
+                Activity
+              </th>
+              {schedule.visits.map((visit, colIndex) => {
+                const isSelected =
+                  selection?.kind === "visit" && selection.id === visit.id;
+                const visitConflicts =
+                  schedule.windowConflicts.conflictsByVisitId[visit.id] ?? [];
+                return (
+                  <th
+                    key={visit.id}
+                    scope="col"
+                    role="columnheader"
+                    aria-colindex={colIndex + 2}
+                    className="min-w-[9.5rem] border-b border-l border-white/[0.08] bg-[#13151a] p-2 align-bottom"
                   >
                     <button
                       type="button"
                       aria-pressed={isSelected}
-                      onClick={() =>
-                        onSelect({ kind: "activity", id: row.activity.id })
-                      }
+                      onClick={() => onSelect({ kind: "visit", id: visit.id })}
                       className={`${BUTTON} w-full text-left aria-pressed:border-amber-400`}
                     >
-                      <span className="block break-words font-medium">
-                        {row.activity.name}
+                      <span className="block break-words font-semibold">
+                        {visit.name}
                       </span>
-                      {row.activity.sdtmDomain && (
+                      <span
+                        className={`${MONO} mt-0.5 block text-xs text-slate-400`}
+                      >
+                        {formatVisitTimingBadge(visit)}
+                      </span>
+                      {visitConflicts.length > 0 && (
                         <span
-                          className={`${MONO} mt-0.5 inline-block text-xs text-slate-400`}
+                          className={`${MONO} mt-1 inline-block rounded border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 text-[11px] text-amber-200`}
                         >
-                          SDTM {row.activity.sdtmDomain}
+                          Window overlap
                         </span>
                       )}
                     </button>
                   </th>
-                  {row.cells.map((cell, index) => {
-                    const visit = schedule.visits[index];
-                    const label = `${row.activity.name} at ${visit.name}: ${
-                      cell.scheduled ? "scheduled" : "not scheduled"
-                    }`;
-                    return (
-                      <td
-                        key={cell.encounterId}
-                        className="border-l border-t border-white/[0.08] p-2 text-center align-middle"
+                );
+              })}
+            </tr>
+          </thead>
+          <tbody>
+            {schedule.rows.length === 0 ? (
+              <tr role="row">
+                <td
+                  role="gridcell"
+                  colSpan={schedule.visits.length + 1}
+                  className="p-4 text-sm text-slate-400"
+                >
+                  No clinical activities yet. Add an activity below to populate
+                  rows.
+                </td>
+              </tr>
+            ) : (
+              schedule.rows.map((row, rowIndex) => {
+                const isSelected =
+                  selection?.kind === "activity" &&
+                  selection.id === row.activity.id;
+                return (
+                  <tr
+                    key={row.activity.id}
+                    role="row"
+                    aria-rowindex={headerRowCount + rowIndex + 1}
+                  >
+                    <th
+                      scope="row"
+                      role="rowheader"
+                      aria-colindex={1}
+                      className="min-w-[13rem] border-t border-white/[0.08] bg-[#13151a]/60 p-2 align-middle"
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() =>
+                          onSelect({ kind: "activity", id: row.activity.id })
+                        }
+                        className={`${BUTTON} w-full text-left aria-pressed:border-amber-400`}
                       >
-                        <button
-                          type="button"
-                          aria-pressed={cell.scheduled}
-                          aria-label={label}
-                          onClick={() =>
-                            apply((w) =>
-                              toggleStudyScheduledActivity(
-                                w,
-                                visit.id,
-                                row.activity.id
-                              )
-                            )
-                          }
-                          className={`min-h-12 min-w-12 w-full rounded border px-2 py-1.5 text-sm font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400 active:scale-[0.98] ${
-                            cell.scheduled
-                              ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-200 hover:border-emerald-400"
-                              : "border-white/[0.08] bg-[#0d0e11] text-slate-400 hover:border-slate-500"
+                        <span className="block break-words font-medium">
+                          {row.activity.name}
+                        </span>
+                        {row.activity.sdtmDomain && (
+                          <span
+                            className={`${MONO} mt-0.5 inline-block text-xs text-slate-400`}
+                          >
+                            SDTM {row.activity.sdtmDomain}
+                          </span>
+                        )}
+                      </button>
+                    </th>
+                    {row.cells.map((cell, colIndex) => {
+                      const visit = schedule.visits[colIndex];
+                      const coord: GridCoord = { row: rowIndex, col: colIndex };
+                      const isFocused =
+                        focused.row === rowIndex && focused.col === colIndex;
+                      const isInSelection = isCoordInRange(
+                        coord,
+                        selectedRange
+                      );
+                      const label = `${row.activity.name} at ${visit.name}: ${
+                        cell.scheduled ? "scheduled" : "not scheduled"
+                      }`;
+                      return (
+                        <td
+                          key={cell.encounterId}
+                          role="gridcell"
+                          aria-colindex={colIndex + 2}
+                          aria-selected={isInSelection}
+                          className={`border-l border-t border-white/[0.08] p-2 text-center align-middle ${
+                            isInSelection ? "bg-amber-500/15" : ""
                           }`}
                         >
-                          <span aria-hidden="true">
-                            {cell.scheduled ? "●" : "—"}
-                          </span>
-                        </button>
-                      </td>
-                    );
-                  })}
-                </tr>
-              );
-            })
-          )}
-        </tbody>
-      </table>
+                          <button
+                            ref={(node) => {
+                              const key = `${rowIndex}:${colIndex}`;
+                              if (node) {
+                                cellRefs.current.set(key, node);
+                              } else {
+                                cellRefs.current.delete(key);
+                              }
+                            }}
+                            type="button"
+                            tabIndex={isFocused ? 0 : -1}
+                            aria-pressed={cell.scheduled}
+                            aria-label={label}
+                            onFocus={() => {
+                              setGridState((prev) =>
+                                prev.focus.row === rowIndex &&
+                                prev.focus.col === colIndex
+                                  ? prev
+                                  : {
+                                      ...prev,
+                                      focus: { row: rowIndex, col: colIndex },
+                                    }
+                              );
+                            }}
+                            onClick={() => {
+                              setGridState({
+                                focus: { row: rowIndex, col: colIndex },
+                                anchor: null,
+                              });
+                              handleCellToggle(rowIndex, colIndex);
+                            }}
+                            onKeyDown={(event) =>
+                              handleCellKeyDown(event, rowIndex, colIndex)
+                            }
+                            className={`min-h-12 min-w-12 w-full rounded border px-2 py-1.5 text-sm font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400 active:scale-[0.98] ${
+                              isInSelection
+                                ? "ring-2 ring-amber-400/80 ring-inset"
+                                : ""
+                            } ${
+                              cell.scheduled
+                                ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-200 hover:border-emerald-400"
+                                : "border-white/[0.08] bg-[#0d0e11] text-slate-400 hover:border-slate-500"
+                            }`}
+                          >
+                            <span aria-hidden="true">
+                              {cell.scheduled ? "●" : "—"}
+                            </span>
+                          </button>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-xs text-slate-400">
+        Keyboard: Arrow keys, Home, and End move focus; Space or Enter toggles;
+        Shift+Arrows select a block; Ctrl/Cmd+C and Ctrl/Cmd+V copy and paste.
+      </p>
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className="sr-only"
+      >
+        {announcement}
+      </div>
     </div>
   );
 }

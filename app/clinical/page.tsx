@@ -10,7 +10,6 @@ import {
   RELATED_CASE_STUDIES,
   RELATED_GAMES,
   RELATED_GAME_LABEL,
-  journeyIssueUrl,
 } from "@/lib/clinical-journey";
 import {
   getBreadcrumbTrailSchema,
@@ -168,18 +167,9 @@ export default function ClinicalPage() {
                       </li>
                     ))}
                     {planned.map((item) => (
-                      <li key={item.issue} className="break-words">
+                      <li key={item.title} className="break-words">
                         <span>{item.title}</span>{" "}
-                        <span className="text-slate-400">
-                          (planned,{" "}
-                          <a
-                            href={journeyIssueUrl(item.issue)}
-                            className={LINK}
-                          >
-                            #{item.issue}
-                          </a>
-                          )
-                        </span>
+                        <span className="text-slate-400">(Planned)</span>
                       </li>
                     ))}
                   </ul>

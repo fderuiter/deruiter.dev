@@ -9,7 +9,6 @@ import {
   RELATED_CASE_STUDIES,
   RELATED_GAMES,
   RELATED_GAME_LABEL,
-  journeyIssueUrl,
   journeyPlacement,
 } from "@/lib/clinical-journey";
 
@@ -206,14 +205,8 @@ export function ClinicalJourneyNav({
               </li>
             ))}
             {planned.map((item) => (
-              <li key={item.issue}>
-                <span className="text-slate-100">Planned: {item.title}</span>{" "}
-                <a
-                  href={journeyIssueUrl(item.issue)}
-                  className={`text-slate-400 ${LINK}`}
-                >
-                  issue #{item.issue}
-                </a>
+              <li key={item.title}>
+                <span className="text-slate-100">Planned: {item.title}</span>
               </li>
             ))}
           </ul>

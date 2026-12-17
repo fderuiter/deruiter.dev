@@ -163,7 +163,7 @@ export function BlogPostReactions({ slug }: BlogPostReactionsProps) {
           </p>
         </div>
         <span className="text-[10px] font-mono text-zinc-400 uppercase tracking-widest bg-zinc-900/60 px-2.5 py-1 rounded border border-zinc-800 self-start sm:self-center">
-          Anonymous • Rate-Limited
+          No sign-in required
         </span>
       </div>
 

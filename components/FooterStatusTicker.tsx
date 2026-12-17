@@ -167,9 +167,9 @@ export const FooterStatusTicker: React.FC = () => {
           <TooltipButton
             type="button"
             onClick={togglePause}
-            aria-label="Pause ticker"
+            aria-label={isPaused ? "Resume ticker" : "Pause ticker"}
             aria-pressed={isPaused}
-            tooltip="Pause ticker"
+            tooltip={isPaused ? "Resume ticker" : "Pause ticker"}
             className="inline-flex items-center justify-center p-1 rounded text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/50 focus:outline-none focus:ring-1 focus:ring-zinc-400 transition-colors shrink-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
           >
             {isPaused ? (

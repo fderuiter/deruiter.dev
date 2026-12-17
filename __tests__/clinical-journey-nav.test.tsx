@@ -79,16 +79,14 @@ describe("clinical journey navigation", () => {
     ).toBeTruthy();
   });
 
-  it("shows planned work as text with its issue, never as a site link", () => {
+  it("shows planned work as plain text without GitHub issue links", () => {
     render(<ClinicalJourneyNav path="/platform" />);
     expect(
       screen.getByText(
         "Planned: Modernizing a clinical data platform: a case study"
       ).tagName
     ).toBe("SPAN");
-    expect(
-      screen.getByRole("link", { name: "issue #2647" }).getAttribute("href")
-    ).toBe("https://github.com/fderuiter/deruiter.dev/issues/2647");
+    expect(screen.queryByRole("link", { name: /issue #/i })).toBeNull();
   });
 
   it("lists the related case studies of Fred's own projects on a step", () => {

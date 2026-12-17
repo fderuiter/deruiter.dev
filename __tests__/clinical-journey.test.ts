@@ -13,7 +13,6 @@ import {
   RELATED_CASE_STUDIES,
   RELATED_GAMES,
   RELATED_GAME_LABEL,
-  journeyIssueUrl,
   journeyPlacement,
 } from "@/lib/clinical-journey";
 import { ARCADE_REGISTRY } from "@/lib/arcade";
@@ -88,12 +87,10 @@ describe("clinical data journey map", () => {
     }
   });
 
-  it("keeps planned work as issues, never as routes", () => {
+  it("keeps planned work out of live routes", () => {
     const hrefs = new Set(CLINICAL_JOURNEY.map((step) => step.href));
     for (const item of PLANNED_JOURNEY_ITEMS) {
-      expect(journeyIssueUrl(item.issue)).toBe(
-        `https://github.com/fderuiter/deruiter.dev/issues/${item.issue}`
-      );
+      expect(item.title.length).toBeGreaterThan(0);
       expect([...hrefs].some((href) => href.includes(String(item.issue)))).toBe(
         false
       );

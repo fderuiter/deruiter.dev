@@ -423,8 +423,8 @@ export function CaseStudyFeedbackSection({
   const isVolatileQueue =
     persistence === "volatile" || getOfflineQueuePersistence() === "volatile";
   const queuedStatusCopy = isVolatileQueue
-    ? "Your feedback is queued in memory and will sync once durable storage recovers. Keep this page open until then."
-    : "Your feedback is queued locally on this device and will sync automatically once durable storage is reachable.";
+    ? "Your feedback is saved in this tab and will send automatically once your connection returns. Keep this page open until then."
+    : "Your feedback is saved on this device and will send automatically once your connection returns.";
 
   return (
     <section
@@ -440,12 +440,12 @@ export function CaseStudyFeedbackSection({
               Learning Feedback & Article Reactions
             </h3>
             <p className="text-xs font-mono text-zinc-400 mt-1">
-              Share quick sentiment badges or offer structured post-mortem
-              takeaways.
+              Share a quick reaction or leave structured takeaways on this case
+              study.
             </p>
           </div>
           <span className="text-[10px] font-mono text-zinc-400 uppercase tracking-widest bg-zinc-900/80 px-2.5 py-1 rounded border border-zinc-800/60 self-start sm:self-center">
-            Anonymous Rate-Limited
+            No sign-in required
           </span>
         </div>
 
@@ -577,7 +577,7 @@ export function CaseStudyFeedbackSection({
                     setErrorMsg(null);
                     setComments(e.target.value.slice(0, 2000));
                   }}
-                  placeholder="Describe key insights, questions, or actionable observations from reading this post-mortem..."
+                  placeholder="Describe key insights, questions, or actionable observations from reading this case study..."
                   className="w-full rounded-lg bg-zinc-900/80 border border-zinc-800 p-3 text-sm text-neutral-100 placeholder-zinc-600 focus:outline-none focus:border-accent/60 focus:ring-1 focus:ring-accent/30 transition-all font-sans leading-relaxed"
                 />
               </div>

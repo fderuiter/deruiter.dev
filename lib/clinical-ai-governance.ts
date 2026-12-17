@@ -117,7 +117,7 @@ export const AI_GOVERNANCE_PAGE_COPY: AiGovernancePageCopy = {
       id: "interactive-walkthroughs",
       heading: "Section 4: Interactive walkthroughs",
       summary:
-        "Human-reviewed proposal simulator implementing ADR 0035 and ADR 0067 provenance gates alongside an interactive scorecard and sensitivity check over fictional AI vendors.",
+        "Human-reviewed proposal simulator enforcing provenance and diff-preview review gates alongside an interactive scorecard and sensitivity check over fictional AI vendors.",
     },
   ],
 };
@@ -856,7 +856,7 @@ export const COU_WORKFLOW_PRESETS: readonly CouWorkflowPreset[] = [
       "Direct transformation of clinical trial endpoints and tabulation rows without deterministic derivation specs or human sign-off.",
     defaultInfluence: "high",
     defaultConsequence: "high",
-    deterministicCompanion: `Disallowed on this site: ${standardCitation("SDTMIG")} and ${standardCitation("ADaMIG")} derivations stay LLM-free per ADR 0065 and ADR 0067.`,
+    deterministicCompanion: `Disallowed on this site: ${standardCitation("SDTMIG")} and ${standardCitation("ADaMIG")} derivations remain deterministic and LLM-free by clinical governance policy.`,
   },
 ];
 
@@ -968,7 +968,7 @@ export function evaluateContextOfUseRisk(input: {
       label: "Critical risk (outside intended use)",
       stringency:
         "Disallowed for generative model execution; enforce deterministic code-only pipeline.",
-      gate: "Blocked at architectural boundary: keep step deterministic and LLM-free per ADR 0065 and ADR 0067.",
+      gate: "Disallowed for generative AI: keep this step deterministic and LLM-free under clinical governance controls.",
       credibilityPlan:
         "Do not delegate high-influence, high-consequence submission transformations to probabilistic text generation.",
       executionCheck:
@@ -1016,7 +1016,7 @@ export function evaluateContextOfUseRisk(input: {
       step: 6,
       title: "Document results, provenance and deviations",
       detail:
-        "Attach ADR 0067 provenance tier, explicit assumptions, SHA-256 manifest digests and reviewer disposition to the review record.",
+        "Attach provenance tier, explicit assumptions, SHA-256 manifest digests and reviewer disposition to the review record.",
       artifactOrControl:
         "MANIFEST.json digests, recorded-findings.json lock and review log",
     },
@@ -1083,7 +1083,7 @@ export const GOVERNANCE_CROSSWALK: readonly GovernanceCrosswalkRow[] = [
     externalExpectation:
       "Define strict intended-use boundaries and exclude generative models from unreviewed critical record writes.",
     platformSafeguard:
-      "ADR 0065 and ADR 0067 keep SDTM, ADaM and Define-XML generation deterministic and restrict authoring proposals to inert typed patches.",
+      "Clinical governance controls keep SDTM, ADaM and Define-XML generation deterministic and restrict authoring suggestions to reviewable draft changes.",
     verificationMechanism:
       "Dependency boundaries and typed operation allowlists.",
     enforcementKind: "Code gate",
@@ -1109,7 +1109,7 @@ export const GOVERNANCE_CROSSWALK: readonly GovernanceCrosswalkRow[] = [
     externalExpectation:
       "Surface provenance, assumptions and uncertainty instead of uncalibrated numeric confidence scores.",
     platformSafeguard:
-      "ADR 0035 and ADR 0067 classify items as Deterministic finding, Source-backed fact or Model hypothesis (Needs review).",
+      "Provenance controls classify every item as Deterministic finding, Source-backed fact or Model hypothesis (Needs review).",
     verificationMechanism:
       "Provenance badge rendering and regulatory wording policy scan.",
     enforcementKind: "Code gate",
@@ -1137,7 +1137,7 @@ export const GOVERNANCE_CROSSWALK: readonly GovernanceCrosswalkRow[] = [
     platformSafeguard:
       "Seven-step Context-of-Use evaluator maps influence and consequence to review gates and blocks critical unreviewed automation.",
     verificationMechanism:
-      "Deterministic 3x3 risk matrix and documented ADR capability table.",
+      "Deterministic 3x3 risk matrix and documented clinical capability boundaries.",
     enforcementKind: "Human review gate",
     minimumRiskTier: "moderate",
   },
@@ -1162,7 +1162,7 @@ export const GOVERNANCE_CROSSWALK: readonly GovernanceCrosswalkRow[] = [
     platformSafeguard:
       "Deterministic vendor scorecard normalises criterion weights and tests +-25% single-weight perturbations.",
     verificationMechanism:
-      "scoreVendors and sensitivity functions in @/lib/clinical-platform.",
+      "Deterministic vendor scoring and weight-sensitivity analysis engine.",
     enforcementKind: "Human review gate",
     minimumRiskTier: "high",
   },
@@ -1175,7 +1175,7 @@ export const GOVERNANCE_CROSSWALK: readonly GovernanceCrosswalkRow[] = [
     platformSafeguard:
       "Designed to these controls: accepted edits, rejected proposals, stale-state blocks and single-step undo append to the simulation review log.",
     verificationMechanism:
-      "ADR 0035 lifecycle reducer and SHA-256 package manifest entries.",
+      "Deterministic review workflow state transitions and SHA-256 package manifest entries.",
     enforcementKind: "Code gate",
     minimumRiskTier: "low",
   },
@@ -1441,7 +1441,7 @@ function createInitialProposals(): readonly GovernanceProposal[] {
         "Model suggested adding a 5-point toxicity scale alongside standard 3-level severity (AESEV), without a protocol requirement.",
       assumptions: [
         "Hypothesis only: DEMO-301 protocol collects 3-level AESEV (MILD, MODERATE, SEVERE), not a 5-grade scale.",
-        "Per ADR 0067, no source means Model hypothesis / Needs review, never an invented citation.",
+        "Under provenance controls, an unsourced suggestion is always labelled Model hypothesis / Needs review, never given an invented citation.",
       ],
       reviewerRole: "Medical Reviewer and Standards Lead",
       diffPreviewed: false,
@@ -1522,7 +1522,7 @@ export function acceptGovernanceProposal(
 
   const nextStep = state.reviewLog.length + 1;
   if (!target.diffPreviewed) {
-    const reason = `Accept blocked for ${proposalId}: inspect the semantic diff and assumptions preview first (ADR 0035).`;
+    const reason = `Accept blocked for ${proposalId}: inspect the semantic diff and assumptions preview before accepting.`;
     return {
       ...state,
       lastBlockedReason: reason,

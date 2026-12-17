@@ -44,15 +44,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: "npm"
-          cache-dependency-path: "package-lock.json"
-
-      - name: Install Dependencies
-        run: npm ci
+      - name: Setup Node Workspace
+        uses: ./.github/actions/setup-node-workspace
 
       - name: Check README Links
         run: npm run lint:readme -- --external
@@ -65,9 +58,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      contents: write
-      pull-requests: write
-      issues: write
+      contents: read
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+      options: --user 1001 --ipc=host
+    defaults:
+      run:
+        shell: bash
 
     steps:
       - name: Checkout Code
@@ -76,17 +73,8 @@ jobs:
           ref: main
           persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: "npm"
-          cache-dependency-path: "package-lock.json"
-
-      - name: Install Dependencies and Chromium
-        run: |
-          npm ci
-          npx --no-install playwright install --with-deps chromium
+      - name: Setup Node Workspace
+        uses: ./.github/actions/setup-node-workspace
 
       - name: Capture Screenshots From the Live Site
         run: npx --no-install tsx scripts/capture-readme-assets.ts
@@ -99,6 +87,30 @@ jobs:
           path: docs/assets/
           if-no-files-found: error
           retention-days: 7
+
+  screenshots-pr:
+    name: Open README Screenshots Pull Request
+    needs: screenshots
+    if: github.event_name == 'workflow_dispatch' && inputs.refresh_screenshots && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Download Screenshots
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: readme-assets
+          path: docs/assets/
 
       - name: Mint GitHub App Token
         id: app-token

@@ -15,6 +15,48 @@ describe("CI Workflow Dual Caching and Isolation Suite", () => {
 
   const content = fs.readFileSync(workflowPath, "utf8");
 
+  const workflowDir = path.join(process.cwd(), ".github/workflows");
+  const workflowFiles = fs
+    .readdirSync(workflowDir)
+    .filter((file) => file.endsWith(".yml") || file.endsWith(".yaml"))
+    .sort();
+
+  interface WorkflowStep {
+    name?: string;
+    uses?: string;
+    with?: Record<string, unknown>;
+    run?: string;
+  }
+
+  interface WorkflowJob {
+    needs?: string | string[];
+    "runs-on"?: string;
+    "timeout-minutes"?: number;
+    permissions?: Record<string, string>;
+    container?: {
+      image?: string;
+      options?: string;
+    };
+    defaults?: {
+      run?: {
+        shell?: string;
+      };
+    };
+    steps?: WorkflowStep[];
+  }
+
+  interface WorkflowDoc {
+    jobs?: Record<string, WorkflowJob>;
+  }
+
+  const parseWorkflow = (file: string): WorkflowDoc =>
+    yaml
+      .parseDocument(fs.readFileSync(path.join(workflowDir, file), "utf8"), {
+        strict: true,
+        uniqueKeys: true,
+      })
+      .toJS() as WorkflowDoc;
+
   /**
    * #1771: browser caches never warmed (PR caches are scoped to
    * refs/pull/N/merge, and nothing wrote the `main` fallback), so a new PR's
@@ -23,23 +65,136 @@ describe("CI Workflow Dual Caching and Isolation Suite", () => {
    * pinned by digest, so there is no browser cache to key or restore.
    */
   describe("Playwright browsers come from the pinned image (#1771)", () => {
-    const syntheticContent = fs.readFileSync(
-      path.join(process.cwd(), ".github/workflows/synthetic-probes.yml"),
-      "utf8"
+    it.each(workflowFiles)(
+      "%s keeps no browser cache and installs no browser",
+      (file) => {
+        const text = fs.readFileSync(path.join(workflowDir, file), "utf8");
+        expect(text).not.toMatch(/ms-playwright/);
+        expect(text).not.toMatch(/key:\s*playwright-/);
+        expect(text).not.toMatch(/playwright install/);
+      }
     );
 
-    it.each([
-      ["ci.yml", content],
-      ["synthetic-probes.yml", syntheticContent],
-    ])("%s keeps no browser cache and installs no browser", (_name, text) => {
-      expect(text).not.toMatch(/ms-playwright/);
-      expect(text).not.toMatch(/key:\s*playwright-/);
-      expect(text).not.toMatch(/playwright install/);
+    it.each(workflowFiles)(
+      "%s never restores a cache through an unscoped playwright- prefix",
+      (file) => {
+        const text = fs.readFileSync(path.join(workflowDir, file), "utf8");
+        expect(text).not.toMatch(/^\s+playwright-[a-z-]*\s*$/m);
+      }
+    );
+
+    it("runs every workflow job that invokes Playwright inside the same pinned image as ci.yml", () => {
+      const ciImage = content.match(
+        /image: (mcr\.microsoft\.com\/playwright:\S+)/
+      )?.[1];
+      expect(ciImage).toMatch(/@sha256:[0-9a-f]{64}$/);
+
+      const playwrightJobs: string[] = [];
+      for (const file of workflowFiles) {
+        const doc = parseWorkflow(file);
+        for (const [jobName, job] of Object.entries(doc.jobs ?? {})) {
+          const runsPlaywright = (job.steps ?? []).some((step) =>
+            /(?:^|\s)(?:playwright\s+test|tsx\s+scripts\/capture-readme-assets\.ts)\b/m.test(
+              step.run ?? ""
+            )
+          );
+          if (!runsPlaywright) continue;
+          const jobRef = `${file}:${jobName}`;
+          playwrightJobs.push(jobRef);
+          expect(job.container?.image, jobRef).toBe(ciImage);
+          expect(job.container?.options, jobRef).toContain("--user 1001");
+          expect(job.container?.options, jobRef).toContain("--ipc=host");
+        }
+      }
+
+      expect(playwrightJobs).toEqual(
+        expect.arrayContaining([
+          "weekly-train.yml:rc-browser",
+          "synthetic-probes.yml:synthetic-probe-run",
+          "readme-maintenance.yml:screenshots",
+        ])
+      );
+
+      for (const [file, jobName] of [
+        ["weekly-train.yml", "rc-browser"],
+        ["synthetic-probes.yml", "synthetic-probe-run"],
+        ["readme-maintenance.yml", "screenshots"],
+      ] as const) {
+        const doc = parseWorkflow(file);
+        expect(
+          doc.jobs?.[jobName]?.defaults?.run?.shell,
+          `${file}:${jobName}`
+        ).toBe("bash");
+      }
     });
 
-    it("never restores a cache through an unscoped playwright- prefix", () => {
-      expect(content).not.toMatch(/^\s+playwright-[a-z-]*\s*$/m);
-      expect(syntheticContent).not.toMatch(/^\s+playwright-[a-z-]*\s*$/m);
+    it("splits readme-maintenance.yml screenshots capture from ubuntu-latest PR creation", () => {
+      const doc = parseWorkflow("readme-maintenance.yml");
+      const screenshots = doc.jobs?.screenshots;
+      const screenshotsPr = doc.jobs?.["screenshots-pr"];
+
+      expect(screenshots).toBeDefined();
+      expect(screenshots?.permissions).toEqual({ contents: "read" });
+      expect(
+        (screenshots?.steps ?? []).some(
+          (step) => step.uses === "./.github/actions/setup-node-workspace"
+        )
+      ).toBe(true);
+      expect(
+        (screenshots?.steps ?? []).some(
+          (step) =>
+            step.uses?.startsWith("actions/upload-artifact@") &&
+            step.with?.name === "readme-assets"
+        )
+      ).toBe(true);
+      expect(
+        (screenshots?.steps ?? []).some((step) =>
+          (step.run ?? "").includes("scripts/open-bot-pr.sh")
+        )
+      ).toBe(false);
+
+      expect(screenshotsPr).toBeDefined();
+      expect(screenshotsPr?.["runs-on"]).toBe("ubuntu-latest");
+      expect(screenshotsPr?.container).toBeUndefined();
+      const needs = Array.isArray(screenshotsPr?.needs)
+        ? screenshotsPr.needs
+        : [screenshotsPr?.needs];
+      expect(needs).toContain("screenshots");
+      expect(screenshotsPr?.permissions).toEqual({
+        contents: "write",
+        "pull-requests": "write",
+        issues: "write",
+      });
+      expect(screenshotsPr?.["timeout-minutes"]).toBeGreaterThan(0);
+
+      const prSteps = screenshotsPr?.steps ?? [];
+      expect(
+        prSteps.some(
+          (step) =>
+            step.uses?.startsWith("actions/checkout@") &&
+            step.with?.["persist-credentials"] === false
+        )
+      ).toBe(true);
+      expect(
+        prSteps.some(
+          (step) =>
+            step.uses?.startsWith("actions/download-artifact@") &&
+            step.with?.name === "readme-assets" &&
+            step.with?.path === "docs/assets/"
+        )
+      ).toBe(true);
+      expect(
+        prSteps.some((step) =>
+          step.uses?.startsWith("actions/create-github-app-token@")
+        )
+      ).toBe(true);
+      expect(
+        prSteps.some(
+          (step) =>
+            (step.run ?? "").includes("gh auth setup-git") &&
+            (step.run ?? "").includes("scripts/open-bot-pr.sh")
+        )
+      ).toBe(true);
     });
   });
 
@@ -513,12 +668,88 @@ describe("CI Workflow Dual Caching and Isolation Suite", () => {
       }
     });
 
-    it("replaces duplicated npm ci setup across full-install jobs in ci.yml", () => {
-      expect(content).not.toMatch(/^\s+run:\s*npm ci\s*$/m);
-      const usages = content.match(
-        /uses:\s*\.\/\.github\/actions\/setup-node-workspace/g
+    it.each(workflowFiles)(
+      "%s never runs bare npm ci outside setup-node-workspace",
+      (file) => {
+        const doc = parseWorkflow(file);
+        for (const [jobName, job] of Object.entries(doc.jobs ?? {})) {
+          for (const step of job.steps ?? []) {
+            expect(
+              step.run ?? "",
+              `${file}:${jobName} (${step.name ?? "unnamed step"})`
+            ).not.toMatch(/(?:^|[\s;&|])npm\s+ci(?:\s|$)/m);
+          }
+        }
+      }
+    );
+
+    it("standardizes all Node dependency-installing jobs across workflows on setup-node-workspace", () => {
+      let totalWorkspaceUsages = 0;
+      const directSetupNodeJobs: string[] = [];
+      const workflowsWithWorkspace = new Set<string>();
+
+      for (const file of workflowFiles) {
+        const doc = parseWorkflow(file);
+        for (const [jobName, job] of Object.entries(doc.jobs ?? {})) {
+          const steps = job.steps ?? [];
+          const usesWorkspace = steps.some(
+            (step) => step.uses === "./.github/actions/setup-node-workspace"
+          );
+          const usesDirectSetupNode = steps.some((step) =>
+            step.uses?.startsWith("actions/setup-node@")
+          );
+          if (usesWorkspace) {
+            totalWorkspaceUsages += 1;
+            workflowsWithWorkspace.add(file);
+            expect(
+              usesDirectSetupNode,
+              `${file}:${jobName} must not duplicate actions/setup-node alongside setup-node-workspace`
+            ).toBe(false);
+          } else if (usesDirectSetupNode) {
+            directSetupNodeJobs.push(`${file}:${jobName}`);
+          }
+        }
+      }
+
+      expect(totalWorkspaceUsages).toBe(29);
+      expect([...workflowsWithWorkspace].sort()).toEqual(
+        [
+          "cdisc-library-sync.yml",
+          "ci.yml",
+          "dsql-load.yml",
+          "mutation-weekly.yml",
+          "readme-maintenance.yml",
+          "scheduled-security-audit.yml",
+          "standards-watch.yml",
+          "study-data-core.yml",
+          "synthetic-probes.yml",
+          "weekly-train.yml",
+        ].sort()
       );
-      expect(usages?.length).toBeGreaterThanOrEqual(11);
+      expect(directSetupNodeJobs.sort()).toEqual([
+        "ci.yml:changes",
+        "ci.yml:merge-gate",
+        "weekly-train.yml:gate",
+      ]);
+    });
+
+    it("removes duplicate prisma generate and generate-theme steps from weekly-train.yml jobs using setup-node-workspace", () => {
+      const doc = parseWorkflow("weekly-train.yml");
+      for (const jobName of ["rc-build", "rc-browser", "rc-browser-report"]) {
+        const steps = doc.jobs?.[jobName]?.steps ?? [];
+        expect(
+          steps.some(
+            (step) => step.uses === "./.github/actions/setup-node-workspace"
+          ),
+          `weekly-train.yml:${jobName}`
+        ).toBe(true);
+        for (const step of steps) {
+          expect(
+            step.run ?? "",
+            `weekly-train.yml:${jobName} (${step.name ?? "unnamed step"})`
+          ).not.toMatch(/prisma generate|scripts\/generate-theme\.ts/);
+        }
+      }
     });
   });
 });

@@ -34,12 +34,8 @@ jobs:
           ref: main
           persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: "npm"
-          cache-dependency-path: "package-lock.json"
+      - name: Setup Node Workspace
+        uses: ./.github/actions/setup-node-workspace
 
       - name: Setup Python
         id: python
@@ -50,9 +46,6 @@ jobs:
           cache-dependency-path: |
             scripts/requirements.txt
             scripts/study-data-core-constraints.txt
-
-      - name: Install Dependencies
-        run: npm ci
 
       - name: Execute Security Audit Gate
         id: audit
@@ -126,15 +119,8 @@ jobs:
           ref: main
           persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: "npm"
-          cache-dependency-path: "package-lock.json"
-
-      - name: Install Dependencies
-        run: npm ci
+      - name: Setup Node Workspace
+        uses: ./.github/actions/setup-node-workspace
 
       - name: Re-audit the Overrides
         run: |

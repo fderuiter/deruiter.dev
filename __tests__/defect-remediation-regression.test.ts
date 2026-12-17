@@ -132,6 +132,7 @@ import {
   cancelDraggingDuck,
   enterDogPark,
   exitDogPark,
+  jumpParkHurdle,
   enterBathtub,
   scrubBathtub,
   rinseBathtub,
@@ -4374,5 +4375,29 @@ describe("Working With Duck bathtub geometry, phase order, and completion reward
     expect(firstKong.naughtyVsGood).toBe(35);
     expect(firstKong.comboTimer).toBe(0);
     expect(applyKongToy(firstKong, 300, 200)).toBe(firstKong);
+  });
+
+  it("blocks midair Dog Park re-jumps and preserves prior office mud on exit", () => {
+    const muddyOffice: WorkingWithDuckState = {
+      ...createInitialDuckGameState(4, "campaign"),
+      status: "running",
+      isMuddy: true,
+      excitement: 52,
+      bladder: 37,
+    };
+
+    const inPark = enterDogPark(muddyOffice);
+    const jumped = jumpParkHurdle({ ...inPark, soundCueQueue: [] });
+    expect(jumped.parkState.duckIsJumping).toBe(true);
+    expect(jumped.parkState.jumpHeight).toBe(28);
+
+    const airborne = stepDuckGame({ ...jumped, soundCueQueue: [] });
+    expect(jumpParkHurdle(airborne)).toBe(airborne);
+
+    const exitedEarly = exitDogPark(airborne, false);
+    expect(exitedEarly.inDogPark).toBe(false);
+    expect(exitedEarly.isMuddy).toBe(true);
+    expect(exitedEarly.excitement).toBe(37);
+    expect(exitedEarly.bladder).toBe(17);
   });
 });

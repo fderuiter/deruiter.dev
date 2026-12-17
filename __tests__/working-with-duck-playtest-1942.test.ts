@@ -41,6 +41,30 @@ describe("Working With Duck playtest fixes (#1942)", () => {
     expect(back.calmBuffTimer).toBeGreaterThan(0);
   });
 
+  it("an instant Dog Park round trip preserves prior office mud without granting free meter resets", () => {
+    const back = exitDogPark(enterDogPark(running({ isMuddy: true })), false);
+    expect(back.inDogPark).toBe(false);
+    expect(back.isMuddy).toBe(true);
+    expect(back.excitement).toBe(37);
+    expect(back.bladder).toBe(17);
+    expect(back.calmBuffTimer).toBe(0);
+    expect(back.floatingAlerts.at(-1)?.text).toMatch(/Bathtub/);
+  });
+
+  it("a completed Dog Park fetch still settles meters while preserving prior office mud", () => {
+    const park = enterDogPark(running({ isMuddy: true }));
+    const fetched = {
+      ...park,
+      parkState: { ...park.parkState, status: "success" as const },
+    };
+    const back = exitDogPark(fetched, true);
+    expect(back.inDogPark).toBe(false);
+    expect(back.isMuddy).toBe(true);
+    expect(back.excitement).toBe(0);
+    expect(back.bladder).toBe(0);
+    expect(back.calmBuffTimer).toBeGreaterThan(0);
+  });
+
   it("closes the Dog Park for a while after a trip", () => {
     const back = exitDogPark(enterDogPark(running()), false);
     const again = enterDogPark(back);

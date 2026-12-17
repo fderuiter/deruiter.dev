@@ -92,10 +92,9 @@ export interface StudyWorkspace {
   readonly locks: StudyWorkspaceLocks;
   readonly preserved: readonly PreservedItem[];
   /**
-   * Analysis specifications (#3423). The workspace keeps them exactly as
-   * written and never edits or drops them; their shape belongs to #3423.
+   * Versioned analysis specifications bound to the selected design (#3423).
    */
-  readonly analyses: readonly unknown[];
+  readonly analyses: readonly WorkspaceAnalysisSpec[];
   /** Randomization plans bound to the selected design (#4003). */
   readonly randomizationPlans: readonly StudyRandomizationPlan[];
 }
@@ -894,3 +893,226 @@ export interface StudyLensRule {
   readonly message: string;
   readonly evaluate: (doc: unknown) => readonly StudyLensFinding[];
 }
+
+/** Schema version of `WorkspaceAnalysisSpec` entries stored in the workspace (#3423). */
+export const WORKSPACE_ANALYSIS_SPEC_SCHEMA_VERSION = 1;
+
+/** Outcome kind for a component of a win-ratio hierarchical composite. */
+export type WorkspaceWinRatioComponentKind =
+  "time-to-event" | "continuous" | "binary";
+
+/** Direction indicating which value is clinically better for a component. */
+export type WorkspaceWinRatioDirection = "higher" | "lower";
+
+/** Optional comparison horizon on a component, always carrying its explicit unit. */
+export interface WorkspaceWinRatioHorizon {
+  readonly value: number;
+  readonly unit: string;
+}
+
+/** One ordered component of a win-ratio hierarchical composite specification. */
+export interface WorkspaceWinRatioComponent {
+  /** Stable identifier for this component within the specification. */
+  readonly id: string;
+  /** USDM endpoint id in the selected study design. */
+  readonly endpointId: string;
+  /** ADHCE parameter code (`PARAMCD`). */
+  readonly paramcd: string;
+  /** Human-readable component label. */
+  readonly label: string;
+  readonly kind: WorkspaceWinRatioComponentKind;
+  readonly better: WorkspaceWinRatioDirection;
+  /** Finite non-negative tie margin; `0` means no tie margin. */
+  readonly margin: number;
+  /** Stated measurement unit (for example `DAYS`, `mmHg`, `POINTS`). */
+  readonly unit: string;
+  /** Optional comparison horizon with explicit unit. */
+  readonly horizon?: WorkspaceWinRatioHorizon;
+}
+
+/** Explicit treatment-versus-control arm comparison without display-order inference. */
+export interface WorkspaceWinRatioComparison {
+  /** Treatment grouping id (for example `AnlsGrouping_TRT01P`). */
+  readonly groupingId: string;
+  /** USDM arm id for the treatment group. */
+  readonly treatmentGroupId: string;
+  /** USDM arm id for the control group. */
+  readonly controlGroupId: string;
+}
+
+/** Explicit stratification factor reference for a stratified win-ratio analysis. */
+export interface WorkspaceWinRatioStratumRef {
+  /** Human-readable factor name. */
+  readonly factor: string;
+  /** ADSL stratification variable name (for example `STRAT1R`). */
+  readonly adslVariable: string;
+  /** Optional explicit ordered factor levels. */
+  readonly levels?: readonly string[];
+}
+
+/** Stratum weighting mode for a win-ratio analysis. */
+export type WorkspaceWinRatioWeighting =
+  "unstratified" | "mantel-haenszel" | "equal";
+
+/** Hypothesis test sidedness for win-ratio p-values. */
+export type WorkspaceWinRatioSided = "two-sided" | "one-sided";
+
+/** Variance estimator for the win ratio confidence interval and test. */
+export type WorkspaceWinRatioVariance = "restricted" | "unrestricted";
+
+/** Supported missing-outcome handling policies for win-ratio evaluation. */
+export type WorkspaceWinRatioMissingOutcomePolicy = "tie-at-component";
+
+/** Common identity fields required on every workspace analysis specification. */
+export interface WorkspaceAnalysisSpecBase {
+  readonly id: string;
+  readonly schemaVersion: typeof WORKSPACE_ANALYSIS_SPEC_SCHEMA_VERSION;
+  readonly name?: string;
+  readonly studyVersionId: string;
+  readonly studyDesignId: string;
+  readonly objectiveId: string;
+  readonly endpointId: string;
+  /** USDM estimand id, or explicit `null` when unavailable. */
+  readonly estimandId: string | null;
+  readonly analysisSetId: string;
+  readonly methodVersion: string;
+}
+
+/** Versioned, JSON-serializable win-ratio analysis specification stored in the workspace. */
+export interface WorkspaceWinRatioAnalysisSpec extends WorkspaceAnalysisSpecBase {
+  readonly kind: "win-ratio";
+  readonly comparison: WorkspaceWinRatioComparison;
+  /** Ordered hierarchy components; array order defines comparison priority. */
+  readonly components: readonly WorkspaceWinRatioComponent[];
+  readonly strata: readonly WorkspaceWinRatioStratumRef[];
+  readonly weighting: WorkspaceWinRatioWeighting;
+  /** Explicit two-sided significance level in `(0, 1)`, or `null` in an incomplete draft. */
+  readonly alpha: number | null;
+  /** Explicit p-value sidedness, or `null` in an incomplete draft. */
+  readonly sided: WorkspaceWinRatioSided | null;
+  /** Explicit win-ratio variance estimator, or `null` in an incomplete draft. */
+  readonly winRatioVariance: WorkspaceWinRatioVariance | null;
+  /** Missing-outcome handling policy; only `"tie-at-component"` is runnable initially. */
+  readonly missingOutcomePolicy: WorkspaceWinRatioMissingOutcomePolicy | string;
+}
+
+/** Discriminated union of analysis specifications stored in `StudyWorkspace.analyses`. */
+export type WorkspaceAnalysisSpec = WorkspaceWinRatioAnalysisSpec;
+
+/** Structured reason a workspace analysis specification cannot be executed yet. */
+export type WorkspaceAnalysisFindingCode =
+  | "unknown-analysis"
+  | "different-design"
+  | "unknown-objective"
+  | "unknown-endpoint"
+  | "unknown-estimand"
+  | "unknown-analysis-set"
+  | "missing-method-version"
+  | "missing-comparison"
+  | "unknown-arm"
+  | "identical-comparison-groups"
+  | "empty-components"
+  | "invalid-component"
+  | "duplicate-component-id"
+  | "duplicate-component-paramcd"
+  | "unknown-component-endpoint"
+  | "invalid-margin"
+  | "missing-unit"
+  | "invalid-horizon"
+  | "invalid-weighting"
+  | "incompatible-strata-weighting"
+  | "invalid-stratum"
+  | "duplicate-stratum"
+  | "unknown-stratum"
+  | "missing-inference-option"
+  | "invalid-inference-option"
+  | "unsupported-option"
+  | "unsupported-missing-outcome-policy";
+
+/** A blocking validation finding on a workspace analysis specification. */
+export interface WorkspaceAnalysisFinding {
+  readonly code: WorkspaceAnalysisFindingCode;
+  readonly message: string;
+  readonly path?: string;
+}
+
+/**
+ * Serializable, fully validated win-ratio execution input passed to `lib/study-data`.
+ * All nullable draft inference options are guaranteed to be explicit non-null values.
+ */
+export interface WorkspaceWinRatioExecutionInput extends Omit<
+  WorkspaceWinRatioAnalysisSpec,
+  "alpha" | "sided" | "winRatioVariance" | "missingOutcomePolicy"
+> {
+  readonly alpha: number;
+  readonly sided: WorkspaceWinRatioSided;
+  readonly winRatioVariance: WorkspaceWinRatioVariance;
+  readonly missingOutcomePolicy: WorkspaceWinRatioMissingOutcomePolicy;
+}
+
+/** Workspace source, selection, revision, and canonical spec provenance for an execution. */
+export interface WorkspaceAnalysisProvenance {
+  readonly analysisId: string;
+  readonly sourceSha256: string;
+  readonly studyVersionId: string;
+  readonly studyDesignId: string;
+  readonly workspaceRevisionId: string;
+  readonly usdmSha256: string;
+  readonly payloadSha256: string;
+  readonly specSha256: string;
+}
+
+/** Result of validating and resolving a workspace analysis specification against the current revision. */
+export type ResolvedWorkspaceAnalysisSpec =
+  | {
+      readonly status: "ready";
+      readonly spec: WorkspaceWinRatioAnalysisSpec;
+      readonly executionInput: WorkspaceWinRatioExecutionInput;
+      readonly specSha256: string;
+      readonly provenance: WorkspaceAnalysisProvenance;
+    }
+  | {
+      readonly status: "draft";
+      readonly findings: readonly WorkspaceAnalysisFinding[];
+    };
+
+/**
+ * Detached evidence binding recorded alongside an analysis result outside the
+ * workspace payload so revision digests stay acyclic.
+ */
+export interface WorkspaceAnalysisEvidenceBinding {
+  readonly analysisId: string;
+  readonly kind: WorkspaceAnalysisSpec["kind"];
+  readonly schemaVersion: WorkspaceAnalysisSpec["schemaVersion"];
+  readonly methodVersion: string;
+  readonly sourceSha256: string;
+  readonly studyVersionId: string;
+  readonly studyDesignId: string;
+  readonly workspaceRevisionId: string;
+  readonly usdmSha256: string;
+  readonly payloadSha256: string;
+  readonly specSha256: string;
+}
+
+/** Why detached analysis evidence no longer matches the current workspace. */
+export type WorkspaceAnalysisStaleReason =
+  | "different-source"
+  | "different-design"
+  | "analysis-removed"
+  | "analysis-not-ready"
+  | "spec-changed"
+  | "study-changed";
+
+/**
+ * Result of checking detached analysis evidence against a workspace revision:
+ * `current` when source, design, revision, study, and spec all match;
+ * `provenance-changed` when only an unrelated part of the workspace payload changed;
+ * `stale` when the study, specification, selection, or source changed.
+ */
+export type WorkspaceAnalysisEvidenceStatus =
+  | { readonly status: "current" }
+  | { readonly status: "provenance-changed" }
+  | {
+      readonly status: "stale";
+      readonly reasons: readonly WorkspaceAnalysisStaleReason[];
+    };

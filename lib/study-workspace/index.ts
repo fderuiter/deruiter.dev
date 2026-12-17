@@ -143,6 +143,19 @@ export {
 } from "./internal/interventions";
 export { applyStudyPayloadPatch, createStudyPayloadEdit } from "./internal/ops";
 export {
+  addWorkspaceAnalysisSpec,
+  bindWorkspaceAnalysisEvidence,
+  checkWorkspaceAnalysisEvidence,
+  computeWorkspaceAnalysisSpecDigest,
+  createBuiltInWinRatioSpec,
+  removeWorkspaceAnalysisSpec,
+  resolveWorkspaceAnalysisSpec,
+  updateWorkspaceAnalysisSpec,
+  type BuiltInWinRatioSpecInput,
+  type NewWorkspaceWinRatioAnalysisSpec,
+  type WorkspaceWinRatioAnalysisSpecChanges,
+} from "./internal/analysis-spec";
+export {
   addStudyRandomizationPlan,
   bindStudyRandomizationEvidence,
   checkStudyRandomizationEvidence,

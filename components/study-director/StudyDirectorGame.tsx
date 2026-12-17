@@ -1,12 +1,14 @@
 "use client";
 
-import React from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import dynamic from "next/dynamic";
 import { safeIsAvailable, safeRawStorage } from "@/lib/safe-storage";
 import { useCabinetTouch } from "@/components/arcade/mobile/CabinetTouchContext";
 import { useCabinetTutorial } from "@/components/arcade/tutorial";
+import { useArcadeFx } from "@/hooks/useArcadeFx";
+import { playArcadeFoley } from "@/lib/arcade";
 import "./study-director-touch.css";
-import { AUDIT_ATTENTION } from "@/lib/study-director";
+import { AUDIT_ATTENTION, type StudyState } from "@/lib/study-director";
 import { DashboardPanel, MetersPanel, SitesPanel, TeamPanel } from "./Panels";
 import { BriefingView } from "./BriefingView";
 import { DecisionPanel } from "./DecisionPanel";
@@ -100,6 +102,12 @@ const TouchScroll: React.FC<{ label: string; children: React.ReactNode }> = ({
   </ScrollableRegion>
 );
 
+function totalDeviations(study: StudyState): number {
+  let sum = 0;
+  for (const site of study.sites) sum += site.deviations;
+  return sum;
+}
+
 /**
  * The Study Director desk: dashboard, inbox, team, sites and a decision
  * panel. All rules live in `lib/study-director`; this is a thin adapter.
@@ -111,6 +119,14 @@ export const StudyDirectorGame: React.FC<{ officeFirst?: boolean }> = ({
   // its stage; desktop markup is untouched.
   const touch = useCabinetTouch();
   const tutorialActive = useCabinetTutorial().active;
+  const fx = useArcadeFx();
+  const {
+    stageRef: fxStageRef,
+    flashRef: fxFlashRef,
+    shake,
+    flash,
+    hitStop,
+  } = fx;
   const {
     alert,
     audit,
@@ -160,6 +176,152 @@ export const StudyDirectorGame: React.FC<{ officeFirst?: boolean }> = ({
     touch,
     officeFirst,
   });
+
+  const assignStageRef = useCallback(
+    (node: HTMLElement | null) => {
+      const div = node as HTMLDivElement | null;
+      rootRef.current = div;
+      fxStageRef.current = div;
+    },
+    [rootRef, fxStageRef]
+  );
+
+  const prevStateRef = useRef<StudyState | null>(state);
+  const prevOutcomeSeqRef = useRef<number>(outcome?.seq ?? 0);
+  const prevSelectedIdRef = useRef<string | null>(selected?.id ?? null);
+  const prevAlertRef = useRef<string>(alert);
+  const prevCriticalIdsRef = useRef<Set<string>>(
+    new Set(events.filter((e) => e.urgency === "critical").map((e) => e.id))
+  );
+
+  // Tactile FX and shared procedural foley for Classic Desk actions and state
+  // transitions (message selection, decisions, audits, day end, critical
+  // alerts, and final closeout). Works for both pointer clicks and hotkeys.
+  useEffect(() => {
+    if (worldMode || tutorialActive) return;
+
+    const prevState = prevStateRef.current;
+    const prevOutcomeSeq = prevOutcomeSeqRef.current;
+    const prevSelectedId = prevSelectedIdRef.current;
+    const prevAlert = prevAlertRef.current;
+    const prevCriticalIds = prevCriticalIdsRef.current;
+
+    const currentCriticalIds = new Set(
+      events.filter((e) => e.urgency === "critical").map((e) => e.id)
+    );
+
+    prevStateRef.current = state;
+    prevOutcomeSeqRef.current = outcome?.seq ?? 0;
+    prevSelectedIdRef.current = selected?.id ?? null;
+    prevAlertRef.current = alert;
+    prevCriticalIdsRef.current = currentCriticalIds;
+
+    if (!state) return;
+
+    const seedBase = `${state.seed}:${state.day}:${outcome?.seq ?? 0}`;
+
+    // Closeout: either transitioning from running -> complete or arriving from
+    // Walkable Office directly into the closeout report.
+    if (state.status === "complete" && prevState?.status !== "complete") {
+      playArcadeFoley("closeoutFanfare", { seed: `${seedBase}:closeout` });
+      shake(3);
+      flash("#f59e0b");
+      hitStop(90);
+      return;
+    }
+
+    // Initial study start/resume: establish baseline without firing cues.
+    if (!prevState) return;
+
+    // Alert refusal (e.g. insufficient attention).
+    if (alert && alert !== prevAlert) {
+      playArcadeFoley("crisisAlert", { seed: `${seedBase}:alert` });
+      shake(4);
+      flash("#f43f5e");
+    }
+
+    const newCritical = [...currentCriticalIds].some(
+      (id) => !prevCriticalIds.has(id)
+    );
+    const deviationsIncreased =
+      totalDeviations(state) > totalDeviations(prevState);
+
+    // Day transition (End day or Skip quiet days).
+    if (state.day !== prevState.day) {
+      playArcadeFoley("dayRollover", { seed: `${seedBase}:day` });
+      const lapsedCount =
+        outcome?.kind === "overnight" ? outcome.summary.lapsed.length : 0;
+      if (lapsedCount > 0 || newCritical) {
+        playArcadeFoley("crisisAlert", { seed: `${seedBase}:crisis` });
+        shake(5);
+        flash("#f43f5e");
+        hitStop(80);
+      } else if (deviationsIncreased) {
+        playArcadeFoley("protocolDeviation", { seed: `${seedBase}:dev` });
+        shake(4);
+        flash("#f59e0b");
+        hitStop(60);
+      } else {
+        flash("#f59e0b");
+      }
+      return;
+    }
+
+    // Same-day outcomes: decision submission or site audit.
+    if (outcome && outcome.seq !== prevOutcomeSeq) {
+      if (outcome.kind === "decision") {
+        if (deviationsIncreased) {
+          playArcadeFoley("protocolDeviation", { seed: `${seedBase}:dev` });
+          shake(4);
+          flash("#f43f5e");
+          hitStop(60);
+        } else {
+          playArcadeFoley("paperStamp", { seed: `${seedBase}:decision` });
+          if (outcome.documented) {
+            flash("#f59e0b");
+          }
+        }
+      } else if (outcome.kind === "audit") {
+        const hasBadFinding = outcome.changes.some((c) => !c.good);
+        if (hasBadFinding) {
+          playArcadeFoley("protocolDeviation", { seed: `${seedBase}:audit` });
+          shake(4);
+          flash("#f59e0b");
+          hitStop(60);
+        } else {
+          playArcadeFoley("auditPing", { seed: `${seedBase}:audit` });
+          flash("#10b981");
+        }
+      }
+      return;
+    }
+
+    // Same-day new critical event appearing in inbox.
+    if (newCritical) {
+      playArcadeFoley("crisisAlert", { seed: `${seedBase}:inbox-crisis` });
+      shake(4);
+      flash("#f43f5e");
+      return;
+    }
+
+    // Message selection within the same day.
+    if (selected?.id && prevSelectedId && selected.id !== prevSelectedId) {
+      playArcadeFoley("paperTick", {
+        seed: `${seedBase}:select:${selected.id}`,
+      });
+    }
+  }, [
+    worldMode,
+    tutorialActive,
+    state,
+    outcome,
+    selected?.id,
+    alert,
+    events,
+    shake,
+    flash,
+    hitStop,
+  ]);
 
   // The guided tutorial teaches the office, so it opens there from the
   // classic desk too, and hands the desk back when it ends (#3457).
@@ -380,7 +542,7 @@ export const StudyDirectorGame: React.FC<{ officeFirst?: boolean }> = ({
     const tabLabel = DESK_TABS.find((t) => t.id === deskTab)?.label ?? "";
     return (
       <KeyboardRegion
-        ref={rootRef}
+        ref={assignStageRef}
         role={undefined}
         tabIndex={0}
         data-keyboard-boundary="true"
@@ -389,8 +551,13 @@ export const StudyDirectorGame: React.FC<{ officeFirst?: boolean }> = ({
         data-escape-docks={outcome ? "true" : undefined}
         data-sd-desk=""
         onKeyDown={handleKeyDown}
-        className="sd-touch sd-desk-touch w-full bg-[var(--sd-bg)] font-mono text-[var(--sd-text)] outline-none focus-visible:ring-1 focus-visible:ring-amber-500"
+        className="sd-touch sd-desk-touch relative w-full bg-[var(--sd-bg)] font-mono text-[var(--sd-text)] outline-none focus-visible:ring-1 focus-visible:ring-amber-500"
       >
+        <div
+          ref={fxFlashRef}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-20 opacity-0"
+        />
         <div role="status" aria-live="polite" className="sr-only">
           {notice}
         </div>
@@ -460,14 +627,19 @@ export const StudyDirectorGame: React.FC<{ officeFirst?: boolean }> = ({
 
   return (
     <KeyboardRegion
-      ref={rootRef}
+      ref={assignStageRef}
       role={undefined}
       tabIndex={0}
       data-keyboard-boundary="true"
       data-sd-desk=""
       onKeyDown={handleKeyDown}
-      className="space-y-3 bg-[var(--sd-bg)] p-2 font-mono text-[var(--sd-text)] outline-none focus-visible:ring-1 focus-visible:ring-amber-500 sm:p-3"
+      className="relative space-y-3 bg-[var(--sd-bg)] p-2 font-mono text-[var(--sd-text)] outline-none focus-visible:ring-1 focus-visible:ring-amber-500 sm:p-3"
     >
+      <div
+        ref={fxFlashRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-20 opacity-0"
+      />
       <div role="status" aria-live="polite" className="sr-only">
         {notice}
       </div>

@@ -198,6 +198,7 @@ import {
   drawConveyor,
   getConveyorGeometry,
   getVisibleSubjects,
+  spawnFloorParticles,
   type FloorAnimState,
 } from "@/components/clinical-trial-chaos/conveyor-canvas";
 import {
@@ -1133,6 +1134,12 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
       const chuteIndex = domain
         ? sortedStations.findIndex((s) => s.id === domain)
         : -1;
+      const chuteSlot =
+        chuteIndex >= 0
+          ? getChuteSlots(view.width, sortedStations.length, g.beltLeft)[
+              chuteIndex
+            ]
+          : null;
       if (domain && chuteIndex >= 0 && !g.compact) {
         anim.chuteFlash.push({
           domain,
@@ -1141,14 +1148,30 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
             now + (kind === "drop" && !calm ? FOLDER_FX_MS.drop + 360 : 520),
         });
       }
+      if (kind === "drop") {
+        anim.stampUntil = now + 320;
+        const burstX = chuteSlot
+          ? chuteSlot.cx
+          : fromX !== undefined
+            ? fromX + g.folderWidth / 2
+            : view.width * 0.5;
+        const burstY = !g.compact && chuteSlot ? g.chuteTop + 6 : g.beltY;
+        const stationColor =
+          chuteIndex >= 0 ? sortedStations[chuteIndex].color : "#10b981";
+        spawnFloorParticles(anim, "chute", burstX, burstY, stationColor, calm);
+      } else if (kind === "bounce" && fromX !== undefined) {
+        spawnFloorParticles(
+          anim,
+          "reject",
+          fromX + g.folderWidth / 2,
+          g.subjectTop + g.subjectHeight / 2,
+          "#ef4444",
+          calm
+        );
+      }
       if (fromX === undefined) return;
       if (kind !== "bounce" && (calm || g.compact)) return;
-      const toX =
-        chuteIndex >= 0
-          ? getChuteSlots(view.width, sortedStations.length, g.beltLeft)[
-              chuteIndex
-            ].cx
-          : fromX;
+      const toX = chuteSlot ? chuteSlot.cx : fromX;
       anim.fx = anim.fx.filter((f) => f.subjectId !== subj.id);
       anim.fx.push(
         createFolderFx(
@@ -1177,6 +1200,24 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
 
       if (result.isValid) {
         triggerSound("validate");
+        const now = performance.now();
+        const anim = floorAnimRef.current;
+        const calm = readCalmMotion();
+        anim.stampUntil = now + 320;
+        anim.typingUntil = now + 1100;
+        const view = conveyorViewRef.current;
+        const g = getConveyorGeometry(view.width, view.height);
+        const folderX = anim.folderX.get(subjectId);
+        const burstX =
+          folderX !== undefined
+            ? folderX + g.folderWidth / 2
+            : g.compact
+              ? view.width * 0.5
+              : g.beltLeft - 14;
+        const burstY = g.compact
+          ? g.subjectTop + g.subjectHeight / 2
+          : g.beltY - 4;
+        spawnFloorParticles(anim, "stamp", burstX, burstY, "#10b981", calm);
         signal?.(CLINICAL_CHAOS_TUTORIAL_SIGNALS.validate);
         setValidatingObs((prev) =>
           prev
@@ -1263,6 +1304,7 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
       setConveyorSubjects,
       setPowerUps,
       signal,
+      readCalmMotion,
     ]
   );
 

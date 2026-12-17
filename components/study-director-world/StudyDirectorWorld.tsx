@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import {
   PRIORITIES,
   SITE_CHECKS,
@@ -11,6 +11,7 @@ import { type StudyState } from "@/lib/study-director";
 import { safeIsAvailable, safeRawStorage } from "@/lib/safe-storage";
 import { useCabinetTouch } from "@/components/arcade/mobile/CabinetTouchContext";
 import { useCabinetTutorial } from "@/components/arcade/tutorial";
+import { useArcadeFx } from "@/hooks/useArcadeFx";
 import "@/components/study-director/study-director-touch.css";
 import {
   DigestCard,
@@ -19,6 +20,7 @@ import {
   OvernightCard,
   PriorityCard,
 } from "./DayCards";
+import { cuesBetween } from "./feedback-model";
 import { FeedbackToasts } from "./FeedbackToasts";
 import { FloorView } from "./FloorView";
 import { Minimap } from "./Minimap";
@@ -80,6 +82,14 @@ export const StudyDirectorWorld: React.FC<{
   const touch = useCabinetTouch();
   // The cabinet's guided tutorial plays a practice morning (#3457).
   const tutorial = useCabinetTutorial();
+  const fx = useArcadeFx();
+  const {
+    stageRef: fxStageRef,
+    flashRef: fxFlashRef,
+    shake,
+    flash,
+    hitStop,
+  } = fx;
   const {
     acted,
     answer,
@@ -155,6 +165,61 @@ export const StudyDirectorWorld: React.FC<{
     touch,
     tutorial,
   });
+
+  // Trigger arcade FX (shake, flash, hitStop) on critical escalations,
+  // protocol deviations, day rollovers, site audits, and closeout stamps.
+  const prevWorldRef = useRef(world);
+  useEffect(() => {
+    const prev = prevWorldRef.current;
+    prevWorldRef.current = world;
+    if (prev === world) return;
+    const cues = cuesBetween(prev, world);
+    if (cues.includes("closeout")) {
+      shake(3);
+      flash("#f59e0b");
+      hitStop(90);
+    } else if (cues.includes("crisis")) {
+      shake(5);
+      flash("#f43f5e");
+      hitStop(80);
+    } else if (cues.includes("deviation")) {
+      shake(4);
+      flash("#f43f5e");
+      hitStop(60);
+    } else if (cues.includes("dayRollover")) {
+      flash("#f59e0b");
+    }
+  }, [world, shake, flash, hitStop]);
+
+  const prevOutcomeRef = useRef(outcome);
+  useEffect(() => {
+    const prev = prevOutcomeRef.current;
+    prevOutcomeRef.current = outcome;
+    if (!outcome || outcome === prev) return;
+    if (outcome.tone === "bad") {
+      shake(4);
+      flash("#f43f5e");
+      hitStop(60);
+    }
+  }, [outcome, shake, flash, hitStop]);
+
+  const prevVisitReportRef = useRef(visitReport);
+  useEffect(() => {
+    const prev = prevVisitReportRef.current;
+    prevVisitReportRef.current = visitReport;
+    if (!visitReport || visitReport === prev) return;
+    flash("#f59e0b");
+  }, [visitReport, flash]);
+
+  const prevInterruptionIdRef = useRef<string | null>(interruption?.id ?? null);
+  useEffect(() => {
+    const id = interruption?.id ?? null;
+    const prev = prevInterruptionIdRef.current;
+    prevInterruptionIdRef.current = id;
+    if (!id || id === prev) return;
+    shake(3);
+    flash("#f59e0b");
+  }, [interruption?.id, shake, flash]);
 
   const panel = report ? (
     <OvernightCard
@@ -585,9 +650,15 @@ export const StudyDirectorWorld: React.FC<{
   if (touch)
     return (
       <div
+        ref={fxStageRef}
         data-sd-world=""
-        className="sd-touch sd-world-touch w-full bg-[var(--sd-bg)] font-mono text-[var(--sd-text)]"
+        className="sd-touch sd-world-touch relative w-full bg-[var(--sd-bg)] font-mono text-[var(--sd-text)]"
       >
+        <div
+          ref={fxFlashRef}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-20 opacity-0"
+        />
         {liveRegions}
         {header}
         {sharedNotice}
@@ -624,9 +695,15 @@ export const StudyDirectorWorld: React.FC<{
 
   return (
     <div
+      ref={fxStageRef}
       data-sd-world=""
-      className="space-y-3 bg-[var(--sd-bg)] p-2 font-mono text-[var(--sd-text)] sm:p-3"
+      className="relative space-y-3 bg-[var(--sd-bg)] p-2 font-mono text-[var(--sd-text)] sm:p-3"
     >
+      <div
+        ref={fxFlashRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-20 opacity-0"
+      />
       {liveRegions}
       {header}
       {sharedNotice}

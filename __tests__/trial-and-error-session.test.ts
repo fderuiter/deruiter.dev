@@ -11,10 +11,13 @@ import {
   BIOSTAT_OPS_CAMPAIGN,
   DEMOGRAPHICS_SCENARIO,
   RUN_SAVE_VERSION,
+  dailySeed,
+  defaultUnlocks,
   getAllCodexCards,
   type CustomScenarioSpec,
   type LevelUp,
 } from "@/lib/trial-and-error";
+import * as dailyStore from "@/lib/arcade/daily-store";
 import { safeClear, safeGetRawItem } from "@/lib/safe-storage";
 import { playBlind } from "./utils/trial-and-error-bot";
 
@@ -352,5 +355,52 @@ describe("useTrialAndErrorSession custom scenarios", () => {
     expect(reloaded.result.current.view.roundScore).toBe(expectedScore);
     expect(reloaded.result.current.view.cpu.available).toBe(expectedCpu);
     expect(reloaded.result.current.view.handIds).toEqual(expectedHand);
+  });
+
+  it("skips campaign unlocks and Arcade Daily recording when winning a custom deck", () => {
+    const dailySpy = vi.spyOn(dailyStore, "recordArcadeDailyResult");
+    const today = "2026-09-30";
+    const spec = nonActOneCustomSpec({
+      id: "custom-daily-guard",
+      quota: 50,
+      startingCpu: 100,
+    });
+    const { result } = renderHook(() =>
+      useTrialAndErrorSession({
+        act: BIOSTAT_OPS_CAMPAIGN,
+        seed: "bravo",
+        persist: true,
+      })
+    );
+
+    act(() =>
+      result.current.dispatch({
+        type: "NEW_RUN",
+        seed: dailySeed(today),
+        origin: { kind: "DAILY", date: today },
+        choice: result.current.runView.choice,
+        customScenario: spec,
+      })
+    );
+
+    const plan = playBlind(
+      result.current.scenario,
+      result.current.tableState,
+      "PERFECT"
+    ).actions;
+    for (const action of plan) {
+      if (result.current.view.status !== "REVIEWING") break;
+      if (action.type === "RESET") continue;
+      act(() => result.current.dispatch(action));
+    }
+
+    expect(result.current.runView.phase).toBe("RUN_WON");
+    expect(result.current.runOver).toBe(true);
+    expect(result.current.codex.history).toHaveLength(1);
+    expect(result.current.codex.history[0].campaignWon).toBe(false);
+    expect(result.current.codex.unlocks).toEqual(defaultUnlocks());
+    expect(dailySpy).not.toHaveBeenCalled();
+
+    dailySpy.mockRestore();
   });
 });

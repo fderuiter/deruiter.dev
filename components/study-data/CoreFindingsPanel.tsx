@@ -27,8 +27,6 @@ const CATEGORY_TEXT: Readonly<Record<string, string>> = {
   defect: "Known defect",
 };
 
-const ISSUES_URL = "https://github.com/fderuiter/deruiter.dev/issues";
-
 /**
  * CDISC CORE's own findings for the run, as recorded in CI. Only the default
  * study at the default seed and subject count, with or without one injected
@@ -185,17 +183,6 @@ function CoreReport({ report }: { readonly report: CoreViewReport }) {
                             {CATEGORY_TEXT[finding.explanation.category] ??
                               finding.explanation.category}
                           </span>
-                          {finding.explanation.issue ? (
-                            <>
-                              {" "}
-                              <a
-                                href={`${ISSUES_URL}/${finding.explanation.issue}`}
-                                className="underline decoration-zinc-600 underline-offset-4 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
-                              >
-                                #{finding.explanation.issue}
-                              </a>
-                            </>
-                          ) : null}
                           <span className="block break-words">
                             {finding.explanation.reason}
                           </span>

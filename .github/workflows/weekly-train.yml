@@ -205,6 +205,8 @@ jobs:
           report=$(node --no-warnings scripts/check-migration-safety.ts "$LIVE" "$CANDIDATE") || status=$?
           echo "$report"
           if [ "$status" -eq 1 ]; then
+            # Markdown backticks in the printf format string are literal.
+            # shellcheck disable=SC2016
             body=$(printf 'The weekly train found destructive migrations between the live commit and `%s`, so nothing shipped.\n\n```\n%s\n```\n\nRun: %s\n\nReview them, release by hand from the Vercel Dashboard, then close this issue so the train resumes.\n' "$CANDIDATE" "$report" "$RUN_URL")
             gh issue create --title "ops(release): destructive migrations hold the weekly train" \
               --label "release:hold" --assignee "$OWNER" --body "$body"
@@ -235,21 +237,8 @@ jobs:
           ref: ${{ needs.gate.outputs.candidate }}
           persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: "npm"
-          cache-dependency-path: "package-lock.json"
-
-      - name: Install Dependencies
-        run: npm ci
-
-      - name: Generate Theme and Prisma Schema (Pre-build steps)
-        run: |
-          set -euo pipefail
-          npx --no-install tsx scripts/generate-theme.ts
-          npx --no-install prisma generate
+      - name: Setup Node Workspace
+        uses: ./.github/actions/setup-node-workspace
 
       # Restore only, from the key cache-warm saves on every main push.
       - name: Next.js Cache
@@ -274,7 +263,7 @@ jobs:
       - name: Verify Bundle Performance Budgets
         run: npm run analyze:bundle -- --strict
 
-      - name: Generate CycloneDX SBOM and Deterministic Release Bundle
+      - name: Generate CycloneDX SBOM, Deterministic Release Bundle, and SHA256SUMS
         run: |
           set -euo pipefail
           mkdir -p release-artifacts
@@ -284,6 +273,7 @@ jobs:
             --exclude='.next/cache' \
             --exclude='.env*' \
             .next public/sw.js public/sw.js.map package.json package-lock.json
+          (cd release-artifacts && sha256sum release-bundle.tar.gz sbom.cdx.json > SHA256SUMS.txt)
 
       - name: Upload Release Candidate Build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -306,6 +296,7 @@ jobs:
           path: |
             release-artifacts/release-bundle.tar.gz
             release-artifacts/sbom.cdx.json
+            release-artifacts/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 1
 
@@ -339,21 +330,8 @@ jobs:
           ref: ${{ needs.gate.outputs.candidate }}
           persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: "npm"
-          cache-dependency-path: "package-lock.json"
-
-      - name: Install Dependencies
-        run: npm ci
-
-      - name: Generate Theme and Prisma Schema (Pre-build steps)
-        run: |
-          set -euo pipefail
-          npx --no-install tsx scripts/generate-theme.ts
-          npx --no-install prisma generate
+      - name: Setup Node Workspace
+        uses: ./.github/actions/setup-node-workspace
 
       - name: Download Release Candidate Build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -404,21 +382,8 @@ jobs:
           ref: ${{ needs.gate.outputs.candidate }}
           persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: "npm"
-          cache-dependency-path: "package-lock.json"
-
-      - name: Install Dependencies
-        run: npm ci
-
-      - name: Generate Theme and Prisma Schema (Pre-build steps)
-        run: |
-          set -euo pipefail
-          npx --no-install tsx scripts/generate-theme.ts
-          npx --no-install prisma generate
+      - name: Setup Node Workspace
+        uses: ./.github/actions/setup-node-workspace
 
       - name: Download Playwright Blob Reports
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -454,9 +419,11 @@ jobs:
           RC_BUILD_RESULT: ${{ needs.rc-build.result }}
         run: |
           set -euo pipefail
-          echo "# 🛡️ Release Candidate Browser & Accessibility Report" >> "$GITHUB_STEP_SUMMARY"
-          echo "### Candidate: ${CANDIDATE}" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "# 🛡️ Release Candidate Browser & Accessibility Report"
+            echo "### Candidate: ${CANDIDATE}"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
           node scripts/generate-accessibility-report.js --append-summary --enforce
           if [ "${RC_BROWSER_RESULT}" != "success" ]; then
             echo "::error::A release-candidate Playwright shard did not succeed (result: ${RC_BROWSER_RESULT})."
@@ -533,12 +500,13 @@ jobs:
           name: release-supply-chain-artifacts
           path: release-artifacts
 
-      - name: Attest Release Bundle and CycloneDX SBOM Provenance
+      - name: Attest Release Bundle, CycloneDX SBOM, and SHA256SUMS Provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
             release-artifacts/release-bundle.tar.gz
             release-artifacts/sbom.cdx.json
+            release-artifacts/SHA256SUMS.txt
 
   train:
     name: Weekly Train
@@ -638,7 +606,10 @@ jobs:
           if [ "$(gh release view "$tag" --json isDraft --jq '.isDraft' 2>/dev/null || echo none)" = "true" ]; then
             gh release delete "$tag" --yes
           fi
-          gh release create "$tag" "${RUNNER_TEMP}/release-artifacts/sbom.cdx.json#sbom-${tag}.cdx.json" \
+          gh release create "$tag" \
+            "${RUNNER_TEMP}/release-artifacts/release-bundle.tar.gz#release-bundle-${tag}.tar.gz" \
+            "${RUNNER_TEMP}/release-artifacts/sbom.cdx.json#sbom-${tag}.cdx.json" \
+            "${RUNNER_TEMP}/release-artifacts/SHA256SUMS.txt#SHA256SUMS-${tag}.txt" \
             --draft --target "$CANDIDATE" \
             --title "$tag ($(date -u +%Y-%m-%d))" --notes-file "$RUNNER_TEMP/notes.md"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"

@@ -1132,7 +1132,7 @@ export function AiGovernanceWorkspace({
           <div className="flex min-w-0 flex-wrap items-start justify-between gap-4">
             <div className="min-w-0">
               <p className="font-mono text-xs uppercase tracking-[0.18em] text-amber-400">
-                ADR 0035 and ADR 0067 review gate
+                Human-in-the-loop review gate
               </p>
               <h3 className="mt-2 text-xl font-semibold tracking-[-0.02em]">
                 Human-reviewed proposal simulator ({simState.studyId})

@@ -8,9 +8,11 @@ import path from "path";
 import { inspectSourceState } from "../lib/dx/source-state";
 import {
   CANONICAL_ROUTES,
+  PHONE_DEVICE_PROFILE,
   generateMarkdownReport,
   printPageBenchmarkReport,
   runPageBenchmarks,
+  type BenchmarkProfile,
   type PageBenchmarkRoute,
 } from "../lib/dx/page-bench";
 import {
@@ -36,6 +38,7 @@ interface BenchmarkCliOptions {
   assertBudget: boolean;
   isMobile: boolean;
   throttled: boolean;
+  profile?: BenchmarkProfile;
   routeFilter: RouteFilter | null;
   outputDirectory: string;
   rebuild: boolean;
@@ -178,7 +181,7 @@ async function waitForProductionServer(
   };
 }
 
-function parseOptions(args: string[]): BenchmarkCliOptions | null {
+export function parseOptions(args: string[]): BenchmarkCliOptions | null {
   const options: BenchmarkCliOptions = {
     baseUrl: "http://localhost:3000",
     runs: 3,
@@ -211,6 +214,20 @@ function parseOptions(args: string[]): BenchmarkCliOptions | null {
       options.rebuild = true;
     } else if (argument === "--throttled") {
       options.throttled = true;
+    } else if (argument === "--profile") {
+      if (next !== "desktop" && next !== "mobile" && next !== "phone") {
+        throw new Error("--profile must be one of: desktop, mobile, phone.");
+      }
+      options.profile = next;
+      if (next === "phone") {
+        options.isMobile = true;
+        options.throttled = true;
+      } else if (next === "mobile") {
+        options.isMobile = true;
+      } else {
+        options.isMobile = false;
+      }
+      index++;
     } else if (argument === "--routes") {
       if (next === undefined) throw new Error("--routes requires a pattern.");
       options.routeFilter = compileRouteFilter(next);
@@ -237,6 +254,9 @@ function parseOptions(args: string[]): BenchmarkCliOptions | null {
       console.log(`  --mobile, -m       Emulate a 390x844 touch viewport`);
       console.log(
         `  --throttled        Emulate throttled mobile profile (4x CPU slowdown, 1.6 Mbps / 750 kbps, 150ms RTT)`
+      );
+      console.log(
+        `  --profile <name>   Device profile: desktop, mobile, or phone (393x852, DPR 3, touch, 4x CPU, Fast 3G)`
       );
       console.log(
         `  --routes <pattern> Filter canonical routes by path or name: text, "." for any character, "^"/"$" anchors, "|" alternatives`
@@ -383,8 +403,10 @@ async function runExploratoryBenchmark(
     routes,
     isMobile: options.isMobile,
     throttled: options.throttled,
+    profile: options.profile,
   });
   const source = inspectSource();
+  const isPhoneProfile = options.profile === "phone";
   return {
     version: 1,
     mode: "exploratory",
@@ -410,12 +432,18 @@ async function runExploratoryBenchmark(
     browser: {
       engine: "chromium",
       headless: true,
-      viewport: options.isMobile
-        ? { width: 390, height: 844 }
-        : { width: 1280, height: 800 },
+      viewport: isPhoneProfile
+        ? { ...PHONE_DEVICE_PROFILE.viewport }
+        : options.isMobile
+          ? { width: 390, height: 844 }
+          : { width: 1280, height: 800 },
+      ...(isPhoneProfile
+        ? { deviceScaleFactor: PHONE_DEVICE_PROFILE.deviceScaleFactor }
+        : {}),
       isMobile: options.isMobile,
       hasTouch: options.isMobile,
       throttled: options.throttled,
+      ...(options.profile ? { profile: options.profile } : {}),
     },
     sampling: { warmupRuns: 1, measuredRuns: options.runs },
     assertion: {
@@ -438,6 +466,7 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
           routes: routes.map((route) => route.path),
           isMobile: options.isMobile,
           throttled: options.throttled,
+          ...(options.profile ? { profile: options.profile } : {}),
         },
         createProductionDependencies(routes, { rebuild: options.rebuild })
       )

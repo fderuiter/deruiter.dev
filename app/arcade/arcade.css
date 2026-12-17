@@ -889,17 +889,21 @@
   }
 }
 
-[data-sd-desk] .sd-enter {
+[data-sd-desk] .sd-enter,
+[data-sd-world] .sd-enter {
   animation: sd-enter 220ms ease-out both;
 }
 
-[data-sd-desk] .sd-chip {
+[data-sd-desk] .sd-chip,
+[data-sd-world] .sd-chip {
   animation: sd-chip 200ms ease-out both;
 }
 
 @media (prefers-reduced-motion: reduce) {
   [data-sd-desk] .sd-enter,
-  [data-sd-desk] .sd-chip {
+  [data-sd-world] .sd-enter,
+  [data-sd-desk] .sd-chip,
+  [data-sd-world] .sd-chip {
     animation: none;
   }
 }
@@ -916,20 +920,25 @@
   }
 }
 
-[data-sd-desk] .sd-stamp {
+[data-sd-desk] .sd-stamp,
+[data-sd-world] .sd-stamp {
   animation: sd-stamp 260ms cubic-bezier(0.2, 0.8, 0.2, 1) 200ms both;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-sd-desk] .sd-stamp {
+  [data-sd-desk] .sd-stamp,
+  [data-sd-world] .sd-stamp {
     animation: none;
   }
 }
 
 /* Study Director office scene (#1546): SVG layers animate around their own box. */
 [data-sd-desk] svg .sd-chip,
+[data-sd-world] svg .sd-chip,
 [data-sd-desk] svg .sd-stamp,
-[data-sd-desk] svg .sd-enter {
+[data-sd-world] svg .sd-stamp,
+[data-sd-desk] svg .sd-enter,
+[data-sd-world] svg .sd-enter {
   transform-box: fill-box;
   transform-origin: center;
 }
@@ -1376,15 +1385,79 @@
   }
 }
 
+/* Rewritten AST edges pulse once to highlight the structural transition. */
+@keyframes qp-edge-pulse {
+  0% {
+    opacity: 0.2;
+  }
+  40% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.55;
+  }
+}
+
+/* Deterministic radial burst particles behind the Q.E.D. stamp. */
+@keyframes qp-stamp-particle {
+  0% {
+    opacity: 0.95;
+    transform: translate(0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--qp-px, 0px), var(--qp-py, 0px)) scale(0.25);
+  }
+}
+
+/* High-RAM warning and critical pressure pulse cues (opacity only). */
+@keyframes qp-ram-pulse-warning {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.58;
+  }
+}
+
+@keyframes qp-ram-pulse-critical {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.qp-stick[data-pressure="warning"] {
+  border-color: rgba(245, 158, 11, 0.55);
+}
+
+.qp-stick[data-pressure="critical"] {
+  border-color: rgba(239, 68, 68, 0.7);
+}
+
+.qp-stamp-particle {
+  opacity: 0;
+}
+
 @media (min-width: 768px) and (prefers-reduced-motion: no-preference) {
   .qp-edge {
     animation: qp-edge-in 240ms ease-out 120ms both;
+  }
+  .qp-edge[data-rewrite-pulse="true"] {
+    animation: qp-edge-pulse 380ms ease-out 1 both;
   }
   .qp-branch {
     animation: qp-branch-in 260ms cubic-bezier(0.2, 0.9, 0.3, 1.2) 1 both;
   }
   .qp-stamp[data-animate="true"] {
     animation: qp-stamp-in 300ms cubic-bezier(0.2, 0.9, 0.3, 1.2) 1 both;
+  }
+  .qp-stamp-particle {
+    animation: qp-stamp-particle 460ms cubic-bezier(0.16, 1, 0.3, 1) 1 both;
   }
   .qp-card-lift {
     transition: transform 160ms ease-out;
@@ -1395,6 +1468,12 @@
   }
   .qp-stick-fill {
     transition: transform 300ms ease-out;
+  }
+  .qp-stick-fill[data-pulse="true"][data-pressure="warning"] {
+    animation: qp-ram-pulse-warning 1.35s ease-in-out infinite;
+  }
+  .qp-stick-fill[data-pulse="true"][data-pressure="critical"] {
+    animation: qp-ram-pulse-critical 0.75s ease-in-out infinite;
   }
 }
 

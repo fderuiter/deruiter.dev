@@ -1,7 +1,9 @@
 // @vitest-environment node
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { fromAny } from "@total-typescript/shoehorn";
 import {
+  BURN_SECONDS,
+  COOK_SECONDS,
   DEFAULT_SETUP,
   IDLE_FRAME,
   createLevel,
@@ -9,19 +11,32 @@ import {
   type GameState,
   type Setup,
 } from "@/lib/for-better-or-bulk";
-import { TILE, drawVenue } from "@/components/for-better-or-bulk/venue-canvas";
+import {
+  TILE,
+  VENUE_HEIGHT,
+  VENUE_WIDTH,
+  createVenueStaticCache,
+  drawVenue,
+} from "@/components/for-better-or-bulk/venue-canvas";
 
-/** One recorded canvas call, with the font and fill in force when it ran. */
+/** One recorded canvas call, with the font and style state in force when it ran. */
 interface Drawn {
   readonly name: string;
   readonly font: string;
+  readonly strokeStyle: string;
+  readonly fillStyle: string;
+  readonly lineWidth: number;
+  readonly globalAlpha: number;
   readonly args: readonly unknown[];
 }
 
 /** A stand-in 2D context that records every drawing call in order. */
 function recorder(): { ctx: CanvasRenderingContext2D; drawn: Drawn[] } {
   const drawn: Drawn[] = [];
-  const values: Record<string, unknown> = {};
+  const values: Record<string, unknown> = {
+    globalAlpha: 1,
+    lineWidth: 1,
+  };
   const ctx = new Proxy(
     {},
     {
@@ -32,7 +47,15 @@ function recorder(): { ctx: CanvasRenderingContext2D; drawn: Drawn[] } {
           return (text: string) => ({ width: text.length * 6 });
         }
         return (...args: unknown[]) => {
-          drawn.push({ name: key, font: String(values.font), args });
+          drawn.push({
+            name: key,
+            font: String(values.font),
+            strokeStyle: String(values.strokeStyle ?? ""),
+            fillStyle: String(values.fillStyle ?? ""),
+            lineWidth: Number(values.lineWidth ?? 1),
+            globalAlpha: Number(values.globalAlpha ?? 1),
+            args,
+          });
           return undefined;
         };
       },
@@ -354,5 +377,240 @@ describe("the venue's floor-drop and next-spot outlines (#1963)", () => {
     const { ctx, drawn } = recorder();
     drawVenue(ctx, level, "fred");
     expect(dashes(drawn)).toContain("[2,4]");
+  });
+});
+
+describe("offscreen static venue caching", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function installFakeOffscreenCanvas(returnNullContext = false) {
+    const created: { width: number; height: number; drawn: Drawn[] }[] = [];
+    class FakeOffscreenCanvas {
+      width: number;
+      height: number;
+      private readonly rec = recorder();
+
+      constructor(width: number, height: number) {
+        this.width = width;
+        this.height = height;
+        created.push({ width, height, drawn: this.rec.drawn });
+      }
+
+      getContext(kind: string) {
+        if (kind !== "2d" || returnNullContext) return null;
+        return this.rec.ctx;
+      }
+    }
+    vi.stubGlobal("OffscreenCanvas", FakeOffscreenCanvas);
+    return created;
+  }
+
+  it("caches static tiles and labels once and blits them on subsequent frames", () => {
+    const created = installFakeOffscreenCanvas();
+    const cache = createVenueStaticCache();
+    const state = createLevel(DEFAULT_SETUP);
+
+    const frame1 = recorder();
+    drawVenue(frame1.ctx, state, null, [], { scale: 1, cache });
+    expect(created).toHaveLength(2);
+    expect(created[0].width).toBe(VENUE_WIDTH);
+    expect(created[0].height).toBe(VENUE_HEIGHT);
+    expect(frame1.drawn.filter((d) => d.name === "drawImage")).toHaveLength(2);
+    // Static station labels were painted into the offscreen label canvas, not directly on ctx.
+    expect(texts(frame1.drawn, "ARRANGE")).toHaveLength(0);
+    expect(texts(created[1].drawn, "ARRANGE")).toHaveLength(1);
+
+    const frame2 = recorder();
+    drawVenue(frame2.ctx, { ...state, time: state.time + 0.5 }, null, [], {
+      scale: 1,
+      cache,
+    });
+    expect(created).toHaveLength(2);
+    expect(frame2.drawn.filter((d) => d.name === "drawImage")).toHaveLength(2);
+  });
+
+  it("rebuilds the offscreen cache when DPR scale changes or roses cart toggles", () => {
+    const created = installFakeOffscreenCanvas();
+    const cache = createVenueStaticCache();
+    const fullState = createLevel(DEFAULT_SETUP);
+    const yesRosesState = createLevel({
+      ...DEFAULT_SETUP,
+      cart: { ...DEFAULT_SETUP.cart, roses: "yes" },
+    });
+
+    drawVenue(recorder().ctx, fullState, null, [], { scale: 1, cache });
+    expect(created).toHaveLength(2);
+
+    // DPR resize invalidates and rebuilds at 2x physical pixels.
+    drawVenue(recorder().ctx, fullState, null, [], { scale: 2, cache });
+    expect(created).toHaveLength(4);
+    expect(created[2].width).toBe(VENUE_WIDTH * 2);
+    expect(created[2].height).toBe(VENUE_HEIGHT * 2);
+
+    // Toggling roses cart to "yes" invalidates and rebuilds to include the car.
+    drawVenue(recorder().ctx, yesRosesState, null, [], { scale: 2, cache });
+    expect(created).toHaveLength(6);
+  });
+
+  it("falls back cleanly to direct drawing when offscreen 2D context is unavailable", () => {
+    installFakeOffscreenCanvas(true);
+    const cache = createVenueStaticCache();
+    const state = createLevel(DEFAULT_SETUP);
+    const { ctx, drawn } = recorder();
+
+    drawVenue(ctx, state, null, [], { scale: 1, cache });
+    expect(drawn.filter((d) => d.name === "drawImage")).toHaveLength(0);
+    expect(texts(drawn, "ARRANGE")).toHaveLength(1);
+  });
+});
+
+describe("deterministic visual polish under normal and calm motion", () => {
+  it("animates rain deterministically with state.time and holds static streaks under calm motion", () => {
+    const base = createLevel(SEED_12345);
+    const shower = base.seeded.find((e) => e.id === "shower");
+    const t1 = (shower?.at ?? 0) + 0.2;
+    const t2 = (shower?.at ?? 0) + 0.45;
+
+    const rainMoves = (time: number, calmMotion: boolean) => {
+      const { ctx, drawn } = recorder();
+      drawVenue(ctx, { ...base, time }, null, [], {
+        calmMotion,
+        cache: createVenueStaticCache(),
+      });
+      return drawn
+        .filter(
+          (d) =>
+            d.name === "moveTo" && d.strokeStyle === "rgba(148, 163, 184, 0.6)"
+        )
+        .map((d) => d.args);
+    };
+
+    const normalA = rainMoves(t1, false);
+    const normalARepeat = rainMoves(t1, false);
+    const normalB = rainMoves(t2, false);
+    expect(normalA.length).toBeGreaterThan(0);
+    expect(normalA).toEqual(normalARepeat);
+    expect(normalA).not.toEqual(normalB);
+
+    const calmA = rainMoves(t1, true);
+    const calmB = rainMoves(t2, true);
+    expect(calmA.length).toBeGreaterThan(0);
+    expect(calmA).toEqual(calmB);
+  });
+
+  it("applies walk bob while moving in normal mode, disables bob in calm mode, and renders carry arms", () => {
+    const base = createLevel(DEFAULT_SETUP);
+    const startState: GameState = {
+      ...base,
+      tick: 1,
+      time: 1.0,
+      players: {
+        ...base.players,
+        fred: { ...base.players.fred, x: 10.0, y: 5.0, holding: null },
+      },
+    };
+    const movedState: GameState = {
+      ...startState,
+      tick: 2,
+      time: 1.1,
+      players: {
+        ...startState.players,
+        fred: {
+          ...startState.players.fred,
+          x: 10.25,
+          y: 5.0,
+          facingX: 1,
+          facingY: 0,
+          holding: { kind: "roses", madeBy: null },
+        },
+      },
+    };
+
+    const normalCache = createVenueStaticCache();
+    drawVenue(recorder().ctx, startState, "fred", [], {
+      calmMotion: false,
+      cache: normalCache,
+    });
+    const normalMoved = recorder();
+    drawVenue(normalMoved.ctx, movedState, "fred", [], {
+      calmMotion: false,
+      cache: normalCache,
+    });
+    const normalFredLabel = texts(normalMoved.drawn, "F")[0];
+    const expectedBob = Math.sin(1.1 * 14) * 2;
+    expect(normalFredLabel.args[2]).toBeCloseTo(
+      5.0 * TILE + expectedBob + 0.5,
+      4
+    );
+    // Carry posture draws two arm strokes in fred's edge color.
+    const carryArmLines = normalMoved.drawn.filter(
+      (d) =>
+        d.name === "lineTo" &&
+        d.strokeStyle === "#94a3b8" &&
+        d.lineWidth === 2.5
+    );
+    expect(carryArmLines).toHaveLength(2);
+
+    const calmCache = createVenueStaticCache();
+    drawVenue(recorder().ctx, startState, "fred", [], {
+      calmMotion: true,
+      cache: calmCache,
+    });
+    const calmMoved = recorder();
+    drawVenue(calmMoved.ctx, movedState, "fred", [], {
+      calmMotion: true,
+      cache: calmCache,
+    });
+    const calmFredLabel = texts(calmMoved.drawn, "F")[0];
+    expect(calmFredLabel.args[2]).toBeCloseTo(5.0 * TILE + 0.5, 4);
+    const calmCarryArms = calmMoved.drawn.filter(
+      (d) =>
+        d.name === "lineTo" &&
+        d.strokeStyle === "#94a3b8" &&
+        d.lineWidth === 2.5
+    );
+    expect(calmCarryArms).toHaveLength(2);
+  });
+
+  it("pulses the grill burn warning in normal mode and holds a steady outline under calm motion", () => {
+    const base = createLevel(DEFAULT_SETUP);
+    const nearBurn = (BURN_SECONDS - COOK_SECONDS) * 0.8;
+    const makeGrillState = (time: number): GameState => ({
+      ...base,
+      time,
+      stations: base.stations.map((s) =>
+        s.kind === "grill"
+          ? {
+              ...s,
+              item: { kind: "hotdogs" as const, madeBy: "fred" as const },
+              progress: nearBurn,
+            }
+          : s
+      ),
+    });
+
+    const burnStrokes = (time: number, calmMotion: boolean) => {
+      const { ctx, drawn } = recorder();
+      drawVenue(ctx, makeGrillState(time), null, [], {
+        calmMotion,
+        cache: createVenueStaticCache(),
+      });
+      return drawn.filter(
+        (d) => d.name === "strokeRect" && d.strokeStyle === "#ef4444"
+      );
+    };
+
+    const pulseA = burnStrokes(1.0, false);
+    const pulseB = burnStrokes(1.2, false);
+    expect(pulseA.length).toBeGreaterThan(0);
+    expect(pulseA[0].lineWidth).not.toBeCloseTo(pulseB[0].lineWidth, 3);
+
+    const calmA = burnStrokes(1.0, true);
+    const calmB = burnStrokes(1.2, true);
+    expect(calmA.length).toBeGreaterThan(0);
+    expect(calmA[0].lineWidth).toBe(2.5);
+    expect(calmB[0].lineWidth).toBe(2.5);
   });
 });

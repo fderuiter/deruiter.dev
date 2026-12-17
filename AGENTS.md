@@ -56,9 +56,10 @@ One line per rule. The reasons, examples and incident history behind each sectio
 
 ### 6. Developer Suite (DX) & Quality Invariants
 
-- Run `npm run quality` (or `npm run verify`) before a PR: types, zero ESLint warnings, docs and every DX Doctor invariant.
+- Run `npm run quality` (or `npm run verify`) before a PR: types, zero ESLint warnings, docs (`npm run lint:docs`, `npm run lint:readme`) and every DX Doctor invariant.
 - Create new games, APIs, ADRs, case studies and components with `npm run scaffold <type> <name>`.
 - Run `npm run check-docs-drift` when a public signature changes (section 9).
+- When editing `.github/workflows/` or `.github/actions/`, run `actionlint -pyflakes= -ignore 'constant expression "false" in condition'` (with `shellcheck` on `PATH`) and `zizmor --no-online-audits .github/workflows .github/actions`.
 
 ### 7. Headless Canvas 2D & DOM Observer Testing Lifecycle
 
@@ -82,6 +83,7 @@ One line per rule. The reasons, examples and incident history behind each sectio
 - Run `npm run check-docs-drift` before committing. Pre-commit and CI both run it and fail on a TypeDoc warning, unstaged authored docs or an undocumented route.
 - After changing an API route, run `npm run doctor:fix` and stage `openapi.json` with the code. Stage authored markdown you edit under `docs/`.
 - Keep scratchpads and logs out of git and out of `npm run lint:docs`.
+- Run `npm run lint:readme` when editing `README.md`, `CONTRIBUTING.md`, `SECURITY.md` or `docs/assets/*.svg` (also enforced by `lint-staged` and `npm run quality`).
 - Keep `openapi.json` at the root and human-readable docs in `docs/` and `adr/`.
 - Before publishing a branch, run `npm run quality` and `npm test`.
 

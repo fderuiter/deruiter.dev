@@ -128,7 +128,8 @@ describe("Navigation Flow Components Suite", () => {
       });
 
       expect(container.textContent).toContain("FDERUITER");
-      expect(container.textContent).toContain("Explore the projects");
+      expect(container.textContent).toContain("Inspect the stack");
+      expect(container.textContent).not.toContain("Inspect Stack ↗");
 
       // Arcade links
       expect(container.textContent).toContain("Arcade Hub");

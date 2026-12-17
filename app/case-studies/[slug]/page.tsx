@@ -228,23 +228,13 @@ export default async function CaseStudyPage({ params }: PageProps) {
             <div className="relative w-full h-64 md:h-80 rounded-xl border border-zinc-800 overflow-hidden mb-6 bg-zinc-900 shadow-lg">
               <Image
                 src={study.hero_image_url}
-                alt={`Validated hero media for ${study.title}`}
+                alt={`${study.title} project overview`}
                 fill
                 className="object-cover"
                 unoptimized
                 loading="eager"
                 fetchPriority="high"
               />
-            </div>
-          )}
-
-          {/* CRF.xl FluentUI Easter Egg Banner */}
-          {slug === "crf-xl" && (
-            <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-emerald-950/50 border border-emerald-500/40 text-emerald-300 text-xs font-mono mb-6 shadow-sm">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 motion-safe:animate-pulse" />
-              <span className="font-semibold">
-                Microsoft Office / Fluent Design Accent Active (Easter Egg)
-              </span>
             </div>
           )}
 

@@ -57,7 +57,7 @@ describe("FooterStatusTicker rotation (#952)", () => {
       ?.textContent;
   const pauseButton = () =>
     container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Pause ticker"]'
+      'button[aria-label="Pause ticker"], button[aria-label="Resume ticker"]'
     )!;
   const tickerRoot = () =>
     container.querySelector<HTMLDivElement>(
@@ -102,7 +102,7 @@ describe("FooterStatusTicker rotation (#952)", () => {
     // Click to pause
     await act(async () => pauseButton().click());
     expect(pauseButton().getAttribute("aria-pressed")).toBe("true");
-    expect(pauseButton().getAttribute("aria-label")).toBe("Pause ticker");
+    expect(pauseButton().getAttribute("aria-label")).toBe("Resume ticker");
     expect(tickerRoot().getAttribute("data-ticker-paused")).toBe("true");
 
     // Rotation is suspended while paused

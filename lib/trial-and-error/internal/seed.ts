@@ -202,12 +202,7 @@ export function parseChallengeHash(hash: string): Challenge | null {
 
   const daily =
     date !== null && isIsoDate(date) && dailySeed(date) === seed ? date : null;
-  if (daily)
-    return {
-      seed,
-      daily,
-      ...(customScenario ? { customScenario: customScenario } : {}),
-    };
+  if (daily) return { seed, daily };
 
   const sponsor = SponsorIdSchema.safeParse(params.get("sponsor"));
   const stakeParam = params.get("stake");

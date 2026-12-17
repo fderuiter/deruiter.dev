@@ -7,6 +7,7 @@ import { ConfirmSubscriberHandler } from "@/lib/services";
 import { createApiHandler, openApiRef } from "@/lib/route-wrapper";
 import { logger } from "@/lib/logger";
 import { newsletterLinkPage } from "../link-page";
+import { checkNewsletterTokenRateLimit } from "../token-rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +16,29 @@ export const dynamic = "force-dynamic";
  * CONFIRMED. Only confirmed addresses ever receive a dispatch.
  */
 export const GET = createApiHandler(
-  async (_req, { data }) => {
+  async (req, { data }) => {
+    const rateLimitCheck = await checkNewsletterTokenRateLimit(
+      req,
+      "confirm",
+      data.token
+    );
+    if (rateLimitCheck.status === "unavailable") {
+      return newsletterLinkPage(
+        503,
+        "Confirmation temporarily unavailable",
+        "We could not verify your subscription right now. Your confirmation link has not been consumed. Please try opening it again in a few minutes.",
+        rateLimitCheck.headers
+      );
+    }
+    if (rateLimitCheck.status === "rate_limited") {
+      return newsletterLinkPage(
+        429,
+        "Too many confirmation attempts",
+        "We received too many requests for this confirmation link. Your link has not been consumed. Please wait a few minutes and try again.",
+        rateLimitCheck.headers
+      );
+    }
+
     const result = await new ConfirmSubscriberHandler().execute({
       token: data.token,
     });
@@ -72,8 +95,17 @@ export const GET = createApiHandler(
             },
           },
         },
+        429: {
+          description: "Rate-limited confirmation request HTML page",
+          content: {
+            "text/html": {
+              schema: z.string(),
+            },
+          },
+        },
         503: {
-          description: "Temporary storage unavailability HTML page",
+          description:
+            "Temporary storage or rate-limit unavailability HTML page",
           content: {
             "text/html": {
               schema: z.string(),

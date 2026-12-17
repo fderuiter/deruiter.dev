@@ -555,7 +555,7 @@
           "Tablet arcade kit",
           "Mobile arcade kit"
         ],
-        "pattern": "^(__tests__/e2e/helpers/settle\\.ts$|__tests__/e2e/mobile-harness\\.ts$|__tests__/e2e/phone-kit\\.spec\\.ts$|__tests__/e2e/tablet-kit\\.spec\\.ts$)",
+        "pattern": "^(__tests__/e2e/helpers/frame-stats\\.ts$|__tests__/e2e/helpers/settle\\.ts$|__tests__/e2e/mobile-harness\\.ts$|__tests__/e2e/phone-kit\\.spec\\.ts$|__tests__/e2e/tablet-kit\\.spec\\.ts$)",
         "flags": ""
       },
       {

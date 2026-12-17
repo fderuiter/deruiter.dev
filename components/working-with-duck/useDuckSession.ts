@@ -434,7 +434,20 @@ export function useDuckSession(options: DuckSessionOptions) {
   // clock at the previous frame, so the difference between two frames is the
   // real gap between them.
   const advanceClock = useCallback(
-    (clockMs: number, playCue: (cue: SoundCue) => void) => {
+    (
+      clockMs: number,
+      playCue: (cue: SoundCue) => void,
+      onStep?: (prev: WorkingWithDuckState, next: WorkingWithDuckState) => void,
+      isHitStopped?: () => boolean
+    ) => {
+      if (isHitStopped?.()) {
+        // Keep the clock synchronized across the hit-stop freeze so resuming
+        // does not replay the frozen window as a catch-up burst.
+        lastFrameTimeRef.current = clockMs;
+        stepAccumulatorRef.current = 0;
+        return;
+      }
+
       const previousClock = lastFrameTimeRef.current;
       lastFrameTimeRef.current = clockMs;
       const state = gameStateRef.current;
@@ -467,12 +480,13 @@ export function useDuckSession(options: DuckSessionOptions) {
           stepsThisFrame < DUCK_MAX_CATCHUP_STEPS &&
           gameStateRef.current.status === "running"
         ) {
+          const prevState = gameStateRef.current;
           let cuesToPlay: SoundCue[] = [];
           // Throttle UI update every 4 ticks (~15 updates/sec of simulated
           // time for DOM performance), but always flush immediately on a
           // terminal win/fail transition so the victory/failure panel is
           // never hidden behind a stale throttled frame.
-          applyTransition((state) => {
+          const nextState = applyTransition((state) => {
             // The engine reads Halloween mode from the state (#2740).
             const engineStep = stepDuckGame(
               state.halloween === halloweenRef.current
@@ -492,8 +506,14 @@ export function useDuckSession(options: DuckSessionOptions) {
           stepAccumulatorRef.current -= DUCK_FIXED_STEP_MS;
           stepsThisFrame++;
 
-          // Process sound cue queue
+          // Process sound cue queue and 60fps tactile FX on the exact step
           cuesToPlay.forEach((cue) => playCue(cue));
+          onStep?.(prevState, nextState);
+
+          if (isHitStopped?.()) {
+            stepAccumulatorRef.current = 0;
+            break;
+          }
         }
       }
     },

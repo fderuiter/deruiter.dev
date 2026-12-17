@@ -15,8 +15,6 @@ import { RbqmRiskView } from "../RbqmRiskView";
 import { ReportView } from "../ReportView";
 import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
-const ISSUES_URL = "https://github.com/fderuiter/deruiter.dev/issues";
-
 const MEMBER_HEADING: Readonly<Record<OperationsLevel, string>> = {
   portfolio: "Portfolio",
   study: "Studies",
@@ -384,27 +382,29 @@ function Gaps({ section }: { section: OperationsSection }) {
   return (
     <aside
       aria-label={`${section.title}: not in the governed model yet`}
-      className="border border-dashed border-white/[0.12] bg-[#13151a] p-4"
+      className="rounded border border-zinc-800/90 bg-[#13151a] p-4"
     >
-      <h3 className="text-sm font-semibold text-slate-200">
-        Not in the governed model yet
+      <h3 className="text-sm font-semibold text-slate-100">
+        Planned dashboard metrics
       </h3>
       <p className="mt-1 text-xs text-slate-400">
-        Asked of this dashboard, but the metric registry cannot compute it yet,
-        so it is not shown rather than computed outside the registry.
+        Requested for this dashboard, but not yet computed by the governed
+        metric registry.
       </p>
-      <ul className="mt-3 space-y-2 text-xs leading-relaxed">
+      <ul className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
         {section.gaps.map((gap) => (
-          <li key={gap.name} className="min-w-0 break-words">
-            <span className="font-medium text-slate-100">{gap.name}.</span>{" "}
-            <span className="text-slate-300">{gap.reason}</span>{" "}
+          <li
+            key={gap.name}
+            className="flex min-w-0 items-start justify-between gap-3 rounded border border-zinc-800 bg-[#0d0e11] p-3 text-xs leading-relaxed"
+          >
+            <div className="min-w-0 break-words">
+              <p className="font-medium text-slate-100">{gap.name}</p>
+              <p className="mt-1 text-slate-400">{gap.reason}</p>
+            </div>
             {gap.issue !== null && (
-              <a
-                href={`${ISSUES_URL}/${gap.issue}`}
-                className="text-amber-300 underline underline-offset-4 hover:text-amber-200 focus-visible:outline-2 focus-visible:outline-amber-400"
-              >
-                Planned in #{gap.issue}
-              </a>
+              <span className="shrink-0 rounded border border-zinc-700/80 bg-zinc-800/60 px-2 py-0.5 font-mono text-[11px] text-slate-300">
+                Planned
+              </span>
             )}
           </li>
         ))}

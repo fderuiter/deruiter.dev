@@ -320,7 +320,7 @@ function buildFailureModes(): readonly AiFailureModeCard[] {
         ruleId: sd0002.ruleId,
         severity: "error",
         message:
-          "Authoring boundary keeps model proposals in CRF metadata only; dataset rows are never model-authored (ADR 0065, ADR 0067).",
+          "Authoring boundary keeps model proposals in CRF metadata only; dataset rows are never model-authored.",
         suggestedFix:
           "Generate SDTM and ADaM exclusively through the deterministic pipeline",
       },

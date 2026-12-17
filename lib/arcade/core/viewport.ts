@@ -43,7 +43,7 @@ export class ArcadeViewport {
     this.mode = config.mode;
     this.baseWidth = Math.max(1, config.baseWidth);
     this.baseHeight = Math.max(1, config.baseHeight);
-    this.maxDpr = config.maxDpr ?? 2.0;
+    this.maxDpr = config.maxDpr ?? MAX_CANVAS_DPR;
   }
 
   /**
@@ -211,4 +211,23 @@ export function applyCanvasScale(
   if (typeof ctx.setTransform !== "function") return;
   const s = Number.isFinite(scale) && scale > 0 ? scale : 1;
   ctx.setTransform(s, 0, 0, s, 0, 0);
+}
+
+/** Minimal canvas or offscreen canvas surface whose GPU backing store can be released on unmount. */
+export interface ReleasableCanvas {
+  width: number;
+  height: number;
+}
+
+/**
+ * Releases a canvas or offscreen-canvas backing store by resetting `width`
+ * and `height` to `0` so mobile browsers reclaim GPU memory on unmount.
+ * Safe to call with `null` or `undefined`.
+ */
+export function releaseCanvas(
+  canvas: ReleasableCanvas | null | undefined
+): void {
+  if (!canvas) return;
+  canvas.width = 0;
+  canvas.height = 0;
 }

@@ -68,6 +68,7 @@ commitments.
 - [UI/UX improvement backlog](planning/ui-ux-backlog.md)
 - [Design system tokens and editorial palette](planning/ui-ux-design-tokens.md)
 - [UI/UX GitHub ticket proposal](planning/ui-ux-ticket-proposal.md)
+- [Studio control inventory and layout comparison proposal (#3756)](planning/studio-control-inventory-and-layout-proposal.md)
 - [Proposed DEMO-DEV-201 device study](study-data-device-study-proposal.md)
 
 ## Study data pipeline

@@ -3,7 +3,24 @@
  * Pure physics engine, raycast geometry, collision detection, and campaign lifecycle.
  */
 
+import {
+  ArcadeEngine,
+  ObjectPool,
+  createRng,
+  type RngSeed,
+  type SessionRng,
+} from "@/lib/arcade";
 import { clamp } from "@/lib/game-utils";
+
+/** Random source accepted by Laser Loon engine helpers. */
+export type LaserLoonRng = SessionRng | (() => number);
+
+const defaultEngineRng: SessionRng = createRng("laser-loon-engine-default");
+
+function drawRandom(rng?: LaserLoonRng): number {
+  if (!rng) return defaultEngineRng.next();
+  return typeof rng === "function" ? rng() : rng.next();
+}
 import {
   LaserLoonState,
   LaserMode,
@@ -197,31 +214,32 @@ export function spawnTarget(
   canvasWidth = DEFAULT_CANVAS_WIDTH,
   canvasHeight = DEFAULT_CANVAS_HEIGHT,
   forcedType?: CivicEnemyType,
-  actNumber = 1
+  actNumber = 1,
+  rng?: LaserLoonRng
 ): { newTarget: Target; updatedTargets: Target[]; nextId: number } {
   let targetType = forcedType;
   if (!targetType) {
     const pool = getActAvailableEnemies(actNumber);
-    targetType = pool[Math.floor(Math.random() * pool.length)];
+    targetType = pool[Math.floor(drawRandom(rng) * pool.length)];
   }
 
   const template =
     ENEMY_TYPES.find((b) => b.type === targetType) || ENEMY_TYPES[0];
 
-  const edge = Math.floor(Math.random() * 3);
+  const edge = Math.floor(drawRandom(rng) * 3);
   let x = canvasWidth + 30;
-  let y = Math.random() * (canvasHeight - 100) + 50;
-  let vx = -(Math.random() * 1.5 + 1.0);
-  let vy = (Math.random() - 0.5) * 1.2;
+  let y = drawRandom(rng) * (canvasHeight - 100) + 50;
+  let vx = -(drawRandom(rng) * 1.5 + 1.0);
+  let vy = (drawRandom(rng) - 0.5) * 1.2;
 
   if (edge === 0) {
-    x = Math.random() * (canvasWidth * 0.4) + canvasWidth * 0.6;
+    x = drawRandom(rng) * (canvasWidth * 0.4) + canvasWidth * 0.6;
     y = -30;
-    vy = Math.random() * 1.2 + 0.6;
+    vy = drawRandom(rng) * 1.2 + 0.6;
   } else if (edge === 1) {
-    x = Math.random() * (canvasWidth * 0.4) + canvasWidth * 0.6;
+    x = drawRandom(rng) * (canvasWidth * 0.4) + canvasWidth * 0.6;
     y = canvasHeight + 30;
-    vy = -(Math.random() * 1.2 + 0.6);
+    vy = -(drawRandom(rng) * 1.2 + 0.6);
   }
 
   if (template.isBoss) {
@@ -244,7 +262,7 @@ export function spawnTarget(
     hp: template.hp,
     maxHp: template.hp,
     points: template.points,
-    pulsePhase: Math.random() * Math.PI * 2,
+    pulsePhase: drawRandom(rng) * Math.PI * 2,
     frozenTimer: 0,
     isBoss: template.isBoss || false,
     bossPhase: 1,
@@ -305,18 +323,19 @@ export function spawnPowerUp(
   nextId: number,
   canvasWidth = DEFAULT_CANVAS_WIDTH,
   canvasHeight = DEFAULT_CANVAS_HEIGHT,
-  forcedType?: PowerUpType
+  forcedType?: PowerUpType,
+  rng?: LaserLoonRng
 ): { newPowerUp: PowerUp; updatedPowerUps: PowerUp[]; nextId: number } {
   const types: PowerUpType[] = ["hotdish", "pronto-pup", "north-star"];
-  const type = forcedType || types[Math.floor(Math.random() * types.length)];
+  const type = forcedType || types[Math.floor(drawRandom(rng) * types.length)];
   const config = POWER_UP_CONFIGS[type];
 
   const newPowerUp: PowerUp = {
     id: nextId,
     x: canvasWidth + 20,
-    y: Math.random() * (canvasHeight - 120) + 60,
-    vx: -(Math.random() * 1.2 + 0.8),
-    vy: Math.sin(Math.random() * Math.PI) * 0.5,
+    y: drawRandom(rng) * (canvasHeight - 120) + 60,
+    vx: -(drawRandom(rng) * 1.2 + 0.8),
+    vy: Math.sin(drawRandom(rng) * Math.PI) * 0.5,
     type,
     label: config.label,
     color: config.color,
@@ -364,7 +383,8 @@ export function createIceBlock(
   targetX: number,
   targetY: number,
   nextId: number,
-  speed = 8.5
+  speed = 8.5,
+  rng?: LaserLoonRng
 ): { iceBlock: IceBlock; nextId: number } {
   const dx = targetX - fromX;
   const dy = targetY - fromY;
@@ -377,8 +397,8 @@ export function createIceBlock(
     vx: (dx / dist) * speed,
     vy: (dy / dist) * speed,
     size: 28,
-    rotation: Math.random() * Math.PI * 2,
-    vRot: (Math.random() - 0.5) * 0.2,
+    rotation: drawRandom(rng) * Math.PI * 2,
+    vRot: (drawRandom(rng) - 0.5) * 0.2,
     hp: 1,
   };
 
@@ -796,34 +816,146 @@ export function calculateNextComboAndMultiplier(
   return { nextCombo, nextMultiplier };
 }
 
+function initExplosionParticle(
+  p: Particle,
+  x: number,
+  y: number,
+  color: string,
+  isIce: boolean,
+  isStar: boolean,
+  rng?: LaserLoonRng
+): Particle {
+  const angle = drawRandom(rng) * Math.PI * 2;
+  const speed = drawRandom(rng) * (isIce ? 5.5 : 4.5) + 1.5;
+  p.x = x;
+  p.y = y;
+  p.vx = Math.cos(angle) * speed;
+  p.vy = Math.sin(angle) * speed;
+  p.radius = isIce
+    ? drawRandom(rng) * 5 + 2
+    : isStar
+      ? drawRandom(rng) * 4 + 2
+      : drawRandom(rng) * 3.5 + 1.5;
+  p.color = isIce ? (drawRandom(rng) > 0.4 ? "#38bdf8" : "#ffffff") : color;
+  p.alpha = 1;
+  p.decay = drawRandom(rng) * 0.03 + (isIce ? 0.015 : 0.02);
+  p.shape = isIce ? "crystal" : isStar ? "star" : "circle";
+  p.rotation = drawRandom(rng) * Math.PI * 2;
+  return p;
+}
+
+/** Creates the pre-allocated particle pool shared by Laser Loon sessions and engines. */
+export function createLaserLoonParticlePool(
+  initialCapacity = 120,
+  maxCapacity = 360
+): ObjectPool<Particle> {
+  return new ObjectPool<Particle>({
+    initialCapacity,
+    maxCapacity,
+    overflowPolicy: "fifo",
+    factory: () => ({
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      radius: 3,
+      color: "#ffffff",
+      alpha: 1,
+      decay: 0.02,
+      shape: "circle",
+      rotation: 0,
+    }),
+    reset: (p) => {
+      p.x = 0;
+      p.y = 0;
+      p.vx = 0;
+      p.vy = 0;
+      p.alpha = 1;
+      p.decay = 0.02;
+      p.rotation = 0;
+    },
+  });
+}
+
+/** Spawns deterministic explosion particles directly from `pool` into `active` without heap churn. */
+export function spawnPooledExplosionParticles(
+  pool: ObjectPool<Particle>,
+  active: Particle[],
+  x: number,
+  y: number,
+  color: string,
+  count = 20,
+  isIce = false,
+  isStar = false,
+  rng?: LaserLoonRng
+): number {
+  let spawned = 0;
+  for (let i = 0; i < count; i++) {
+    const p = pool.acquire();
+    if (!p) continue;
+    initExplosionParticle(p, x, y, color, isIce, isStar, rng);
+    if (!active.includes(p)) {
+      active.push(p);
+    }
+    spawned++;
+  }
+  return spawned;
+}
+
+/** Updates active pooled particles in-place and returns expired particles to `pool`. */
+export function updatePooledParticles(
+  pool: ObjectPool<Particle>,
+  active: Particle[],
+  dt: number
+): void {
+  let write = 0;
+  for (let i = 0; i < active.length; i++) {
+    const p = active[i];
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.alpha -= p.decay * dt;
+    if (p.alpha > 0) {
+      active[write++] = p;
+    } else {
+      pool.release(p);
+    }
+  }
+  active.length = write;
+}
+
 export function createExplosionParticles(
   x: number,
   y: number,
   color: string,
   count = 20,
   isIce = false,
-  isStar = false
+  isStar = false,
+  rng?: LaserLoonRng
 ): Particle[] {
   const particles: Particle[] = [];
   for (let i = 0; i < count; i++) {
-    const angle = Math.random() * Math.PI * 2;
-    const speed = Math.random() * (isIce ? 5.5 : 4.5) + 1.5;
-    particles.push({
-      x,
-      y,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed,
-      radius: isIce
-        ? Math.random() * 5 + 2
-        : isStar
-          ? Math.random() * 4 + 2
-          : Math.random() * 3.5 + 1.5,
-      color: isIce ? (Math.random() > 0.4 ? "#38bdf8" : "#ffffff") : color,
-      alpha: 1,
-      decay: Math.random() * 0.03 + (isIce ? 0.015 : 0.02),
-      shape: isIce ? "crystal" : isStar ? "star" : "circle",
-      rotation: Math.random() * Math.PI * 2,
-    });
+    particles.push(
+      initExplosionParticle(
+        {
+          x: 0,
+          y: 0,
+          vx: 0,
+          vy: 0,
+          radius: 3,
+          color: "#ffffff",
+          alpha: 1,
+          decay: 0.02,
+          shape: "circle",
+          rotation: 0,
+        },
+        x,
+        y,
+        color,
+        isIce,
+        isStar,
+        rng
+      )
+    );
   }
   return particles;
 }
@@ -865,8 +997,6 @@ export function updateFloatingTexts(
     .filter((f) => f.alpha > 0);
 }
 
-import { ArcadeEngine, ObjectPool } from "@/lib/arcade";
-
 export interface LaserLoonSnapshot {
   mode: LaserMode;
   laserType: LaserType | string;
@@ -891,6 +1021,7 @@ export interface LaserLoonSnapshot {
 export interface LaserLoonEngineConfig {
   mode?: LaserMode;
   laserType?: LaserType;
+  seed?: RngSeed;
 }
 
 export class LaserLoonEngine extends ArcadeEngine<
@@ -898,6 +1029,7 @@ export class LaserLoonEngine extends ArcadeEngine<
   LaserLoonSnapshot
 > {
   private readonly particlePool: ObjectPool<Particle>;
+  private readonly rng: SessionRng;
   private activeParticles: Particle[] = [];
 
   constructor(config: LaserLoonEngineConfig = {}) {
@@ -908,32 +1040,8 @@ export class LaserLoonEngine extends ArcadeEngine<
     }
     super(initialState);
 
-    this.particlePool = new ObjectPool<Particle>({
-      initialCapacity: 100,
-      maxCapacity: 300,
-      overflowPolicy: "fifo",
-      factory: () => ({
-        x: 0,
-        y: 0,
-        vx: 0,
-        vy: 0,
-        radius: 3,
-        color: "#ffffff",
-        alpha: 1,
-        decay: 0.02,
-        shape: "circle",
-        rotation: 0,
-      }),
-      reset: (p) => {
-        p.x = 0;
-        p.y = 0;
-        p.vx = 0;
-        p.vy = 0;
-        p.alpha = 1;
-        p.decay = 0.02;
-        p.rotation = 0;
-      },
-    });
+    this.rng = createRng(config.seed ?? "laser-loon-engine");
+    this.particlePool = createLaserLoonParticlePool(100, 300);
   }
 
   public override init(): void {
@@ -948,7 +1056,8 @@ export class LaserLoonEngine extends ArcadeEngine<
     this.state.targets = [];
     this.state.iceBlocks = [];
     this.state.powerUps = [];
-    this.activeParticles = [];
+    this.particlePool.clear();
+    this.activeParticles.length = 0;
 
     // Initial target spawn
     const { newTarget, nextId } = spawnTarget(
@@ -957,7 +1066,8 @@ export class LaserLoonEngine extends ArcadeEngine<
       DEFAULT_CANVAS_WIDTH,
       DEFAULT_CANVAS_HEIGHT,
       undefined,
-      this.state.currentAct
+      this.state.currentAct,
+      this.rng
     );
     this.state.targets.push(newTarget);
     this.state.nextTargetId = nextId;
@@ -987,28 +1097,17 @@ export class LaserLoonEngine extends ArcadeEngine<
     isIce = false,
     isStar = false
   ): void {
-    for (let i = 0; i < count; i++) {
-      const p = this.particlePool.acquire();
-      if (p) {
-        const angle = Math.random() * Math.PI * 2;
-        const speed = Math.random() * (isIce ? 5.5 : 4.5) + 1.5;
-        p.x = x;
-        p.y = y;
-        p.vx = Math.cos(angle) * speed;
-        p.vy = Math.sin(angle) * speed;
-        p.radius = isIce
-          ? Math.random() * 5 + 2
-          : isStar
-            ? Math.random() * 4 + 2
-            : Math.random() * 3.5 + 1.5;
-        p.color = isIce ? (Math.random() > 0.4 ? "#38bdf8" : "#ffffff") : color;
-        p.alpha = 1;
-        p.decay = Math.random() * 0.03 + (isIce ? 0.015 : 0.02);
-        p.shape = isIce ? "crystal" : isStar ? "star" : "circle";
-        p.rotation = Math.random() * Math.PI * 2;
-        this.activeParticles.push(p);
-      }
-    }
+    spawnPooledExplosionParticles(
+      this.particlePool,
+      this.activeParticles,
+      x,
+      y,
+      color,
+      count,
+      isIce,
+      isStar,
+      this.rng
+    );
     this.notifySubscribers();
   }
 
@@ -1018,10 +1117,10 @@ export class LaserLoonEngine extends ArcadeEngine<
       x,
       y,
       vx: 6.5,
-      vy: (Math.random() - 0.5) * 2,
+      vy: (this.rng.next() - 0.5) * 2,
       size: 26,
       rotation: 0,
-      vRot: (Math.random() - 0.5) * 0.1,
+      vRot: (this.rng.next() - 0.5) * 0.1,
       hp: 1,
     };
     this.state.iceBlocks.push(newIce);
@@ -1056,19 +1155,8 @@ export class LaserLoonEngine extends ArcadeEngine<
       }))
       .filter((b) => b.x < DEFAULT_CANVAS_WIDTH + 100);
 
-    // Update particles via pool
-    const survivingParticles: Particle[] = [];
-    for (const p of this.activeParticles) {
-      p.x += p.vx * dt * 60;
-      p.y += p.vy * dt * 60;
-      p.alpha -= p.decay * dt * 60;
-      if (p.alpha > 0) {
-        survivingParticles.push(p);
-      } else {
-        this.particlePool.release(p);
-      }
-    }
-    this.activeParticles = survivingParticles;
+    // Update particles via pool (in-place compaction, zero per-frame allocations)
+    updatePooledParticles(this.particlePool, this.activeParticles, dt * 60);
     this.invalidateSnapshot();
   }
 
@@ -1271,8 +1359,9 @@ export function updateBossAttack(
   loonY: number,
   actNumber: number,
   nextId: number,
-  rng: () => number = Math.random
+  rng: LaserLoonRng = defaultEngineRng
 ): BossAttackResult {
+  const roll = () => drawRandom(rng);
   const index = targets.findIndex((t) => t.isBoss && t.hp > 0);
   const idle: BossAttackResult = {
     targets,
@@ -1357,8 +1446,8 @@ export function updateBossAttack(
           id: id++,
           x: boss.x - boss.radius,
           y: boss.y + (i - (calls - 1) / 2) * 46,
-          vx: -(2 + rng() * 0.8),
-          vy: (rng() - 0.5) * 1.6,
+          vx: -(2 + roll() * 0.8),
+          vy: (roll() - 0.5) * 1.6,
           radius: template.radius,
           type: template.type,
           label: template.label,
@@ -1366,7 +1455,7 @@ export function updateBossAttack(
           hp: template.hp,
           maxHp: template.hp,
           points: template.points,
-          pulsePhase: rng() * Math.PI * 2,
+          pulsePhase: roll() * Math.PI * 2,
           frozenTimer: 0,
         });
       }
@@ -1409,7 +1498,7 @@ export function updateBossAttack(
       }
       const top = 50 + GAVEL_WALL_GAP / 2;
       const bottom = DEFAULT_CANVAS_HEIGHT - 50 - GAVEL_WALL_GAP / 2;
-      const gapCenter = top + rng() * (bottom - top);
+      const gapCenter = top + roll() * (bottom - top);
       for (let y = 18; y < DEFAULT_CANVAS_HEIGHT; y += 30) {
         if (Math.abs(y - gapCenter) < GAVEL_WALL_GAP / 2) continue;
         nextTargets.push(shot(mouthX, y, -2.4, 0));
@@ -1511,7 +1600,7 @@ export function updateMinionFire(
   loonY: number,
   actNumber: number,
   nextId: number,
-  rng: () => number = Math.random
+  rng: LaserLoonRng = defaultEngineRng
 ): MinionFireResult {
   if (actNumber < MINION_FIRE_FIRST_ACT) {
     return { targets, nextId, fired: 0 };
@@ -1530,7 +1619,7 @@ export function updateMinionFire(
       return t;
     }
     const m = { ...t };
-    m.fireTimer = (m.fireTimer ?? -rng() * interval) + dt;
+    m.fireTimer = (m.fireTimer ?? -drawRandom(rng) * interval) + dt;
     if (m.fireTimer < interval) return m;
     m.fireTimer = 0;
     if (inAir >= MINION_FIRE_MAX_SHOTS || m.x < loonX + MINION_FIRE_MIN_LEAD) {

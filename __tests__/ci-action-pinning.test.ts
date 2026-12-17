@@ -626,11 +626,18 @@ describe("CI & Release Supply-Chain Controls", () => {
     expect(verifyBinStep?.env?.ACTIONLINT_BIN_SHA256).toMatch(/^[a-f0-9]{64}$/);
     expect(verifyBinStep?.env?.ZIZMOR_BIN_SHA256).toMatch(/^[a-f0-9]{64}$/);
 
-    const actionlintStep = steps.find((s) => s.run?.includes("actionlint"));
+    const actionlintStep = steps.find(
+      (s) =>
+        s.run?.includes("/actionlint") &&
+        !s.run?.includes("sha256sum -c") &&
+        !s.env?.ACTIONLINT_SHA256
+    );
     const zizmorStep = steps.find(
       (s) => s.run?.includes("zizmor") && s.run?.includes("--no-online-audits")
     );
     expect(actionlintStep).toBeDefined();
+    expect(actionlintStep?.run).not.toMatch(/-shellcheck=/);
+    expect(actionlintStep?.run).toContain("command -v shellcheck");
     expect(zizmorStep).toBeDefined();
   });
 
@@ -674,7 +681,7 @@ describe("CI & Release Supply-Chain Controls", () => {
     );
   });
 
-  it("generates CycloneDX SBOM, attaches it to drafted releases, and signs SLSA provenance in weekly-train.yml", () => {
+  it("generates CycloneDX SBOM, deterministic release bundle, and SHA256SUMS, attaches all three to drafted releases, and signs SLSA provenance in weekly-train.yml", () => {
     const doc = parseWorkflow("weekly-train.yml");
 
     const rcBuildSteps = doc.jobs?.["rc-build"]?.steps ?? [];
@@ -682,6 +689,25 @@ describe("CI & Release Supply-Chain Controls", () => {
       s.run?.includes("npm sbom --sbom-format=cyclonedx")
     );
     expect(sbomStep).toBeDefined();
+    expect(sbomStep?.run).toContain(
+      "sha256sum release-bundle.tar.gz sbom.cdx.json > SHA256SUMS.txt"
+    );
+
+    const supplyChainUploadStep = rcBuildSteps.find(
+      (s) =>
+        s.uses?.startsWith("actions/upload-artifact@") &&
+        s.with?.name === "release-supply-chain-artifacts"
+    );
+    expect(supplyChainUploadStep).toBeDefined();
+    expect(String(supplyChainUploadStep?.with?.path ?? "")).toContain(
+      "release-artifacts/release-bundle.tar.gz"
+    );
+    expect(String(supplyChainUploadStep?.with?.path ?? "")).toContain(
+      "release-artifacts/sbom.cdx.json"
+    );
+    expect(String(supplyChainUploadStep?.with?.path ?? "")).toContain(
+      "release-artifacts/SHA256SUMS.txt"
+    );
 
     const attestJob = doc.jobs?.["attest-release"];
     expect(attestJob).toBeDefined();
@@ -702,6 +728,9 @@ describe("CI & Release Supply-Chain Controls", () => {
     expect(String(attestStep?.with?.["subject-path"] ?? "")).toContain(
       "release-artifacts/sbom.cdx.json"
     );
+    expect(String(attestStep?.with?.["subject-path"] ?? "")).toContain(
+      "release-artifacts/SHA256SUMS.txt"
+    );
 
     // Ensure no other job in weekly-train.yml holds id-token or attestations write.
     for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
@@ -714,6 +743,10 @@ describe("CI & Release Supply-Chain Controls", () => {
     const draftStep = trainSteps.find((s) =>
       s.run?.includes("gh release create")
     );
-    expect(draftStep?.run).toContain("sbom.cdx.json");
+    expect(draftStep?.run).toContain(
+      "release-bundle.tar.gz#release-bundle-${tag}.tar.gz"
+    );
+    expect(draftStep?.run).toContain("sbom.cdx.json#sbom-${tag}.cdx.json");
+    expect(draftStep?.run).toContain("SHA256SUMS.txt#SHA256SUMS-${tag}.txt");
   });
 });

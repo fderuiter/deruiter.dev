@@ -566,7 +566,9 @@ function summarizeLog(
     (view.phase === "RUN_WON" && !view.endless?.canContinue);
   if (continued ? !run.endless || over : !over) return null;
   const campaignWon =
-    view.phase === "RUN_WON" || (view.endless?.campaignWon ?? false);
+    "acts" in plan &&
+    !log.customScenario &&
+    (view.phase === "RUN_WON" || (view.endless?.campaignWon ?? false));
   const title = (text: string) => text.slice(0, 120) || "Untitled";
   return {
     actId: log.actId,

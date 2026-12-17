@@ -3,6 +3,12 @@ import AxeBuilder from "@axe-core/playwright";
 import fs from "node:fs";
 import path from "node:path";
 import { waitForLayoutReady } from "./helpers/settle";
+import {
+  computeFrameStats,
+  frameBudgetForTier,
+  type FrameBudgetTier,
+  type FrameStats,
+} from "./helpers/frame-stats";
 
 /** The view a cabinet with views mounts (ADR 0062), as `data-view` names it. */
 export type ArcadeView = "phone" | "tablet" | "desktop";
@@ -582,4 +588,91 @@ export async function expectTapsOnlyFirstScore(
   await expect
     .poll(() => script.score(page), { message: "the score after the taps" })
     .toBeGreaterThan(start);
+}
+
+/** Options for {@link measureFrames}. */
+export interface MeasureFramesOptions {
+  /** View pacing tier: `"default"` (`p95 <= 20 ms`) or `"heavy-3d"` (`p95 <= 40 ms`). */
+  tier?: FrameBudgetTier;
+  /** Explicit p95 ceiling in milliseconds; overrides `tier`. */
+  maxP95Ms?: number;
+  /** Delta threshold in milliseconds above which a frame counts as dropped. */
+  droppedThresholdMs?: number;
+  /** Whether to assert the p95 budget directly. Defaults to `true`. */
+  assertBudget?: boolean;
+}
+
+/**
+ * Measures in-page `requestAnimationFrame` deltas for `ms` milliseconds and
+ * returns `p50`, `p95`, and dropped-frame ratio (#2366). Enforces
+ * `p95 <= 20 ms` by default (`p95 <= 40 ms` for `"heavy-3d"` views) unless
+ * `assertBudget: false` is passed.
+ *
+ * @param page - The page under test.
+ * @param ms - Sampling duration in milliseconds.
+ * @param options - Optional tier, p95 ceiling, or dropped-frame threshold.
+ */
+export async function measureFrames(
+  page: Page,
+  ms: number,
+  options: MeasureFramesOptions = {}
+): Promise<FrameStats> {
+  const durationMs = Math.max(50, ms);
+  const deltas = await page.evaluate(
+    (targetMs) =>
+      new Promise<number[]>((resolve) => {
+        const samples: number[] = [];
+        let startTime: number | null = null;
+        let lastTime: number | null = null;
+        let finished = false;
+        let rafId = 0;
+
+        const finish = () => {
+          if (finished) return;
+          finished = true;
+          cancelAnimationFrame(rafId);
+          clearTimeout(safetyTimer);
+          resolve(samples);
+        };
+
+        const safetyTimer = setTimeout(finish, targetMs + 2000);
+
+        const step = (now: number) => {
+          if (finished) return;
+          if (startTime === null) {
+            startTime = now;
+            lastTime = now;
+            rafId = requestAnimationFrame(step);
+            return;
+          }
+          if (lastTime !== null) {
+            samples.push(now - lastTime);
+          }
+          lastTime = now;
+          if (now - startTime >= targetMs) {
+            finish();
+            return;
+          }
+          rafId = requestAnimationFrame(step);
+        };
+
+        rafId = requestAnimationFrame(step);
+      }),
+    durationMs
+  );
+
+  const stats = computeFrameStats(deltas, options.droppedThresholdMs);
+  if (options.assertBudget !== false) {
+    const budgetMs =
+      options.maxP95Ms ?? frameBudgetForTier(options.tier ?? "default");
+    expect(
+      stats.samples,
+      `measureFrames recorded at least one frame delta over ${durationMs}ms`
+    ).toBeGreaterThan(0);
+    expect(
+      stats.p95,
+      `frame pacing p95 (${stats.p95}ms, p50=${stats.p50}ms, dropped=${(stats.droppedFrameRatio * 100).toFixed(1)}%) should stay <= ${budgetMs}ms`
+    ).toBeLessThanOrEqual(budgetMs);
+  }
+  return stats;
 }

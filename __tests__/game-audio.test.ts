@@ -357,6 +357,24 @@ describe("Game Audio & SoundEngine Core Integration (__tests__/game-audio.test.t
 
       unmount();
     });
+
+    it("layers filtered SoundEngine.playNoise bursts onto pneumatic chute, stamp validation, and alerts", () => {
+      const engine = getSoundEngine();
+      const playNoiseSpy = vi.spyOn(engine, "playNoise");
+
+      playValidationSound();
+      playPneumaticChuteSound();
+      playAuditErrorBuzz();
+      playAmendmentSirenSound();
+      playForm483AlarmSound();
+
+      expect(playNoiseSpy).toHaveBeenCalledTimes(6);
+      for (const call of playNoiseSpy.mock.calls) {
+        expect(call[0].filterType).toBeDefined();
+        expect(call[0].filterFrequency).toBeGreaterThan(0);
+      }
+      playNoiseSpy.mockRestore();
+    });
   });
 
   describe("4. Centralized Active Oscillator Tracking & stopAll()", () => {

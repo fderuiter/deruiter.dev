@@ -681,6 +681,11 @@ export function useRetroLabyrinthSession(
   }, [threat, emit]);
   const [items, setItems] = useState<ItemPickup[]>([]);
   const [boss, setBoss] = useState<BossState | undefined>(undefined);
+  const bossRef = useRef<BossState | undefined>(undefined);
+  const syncBossState = useCallback((next: BossState | undefined) => {
+    bossRef.current = next;
+    setBoss(next);
+  }, []);
   // The player's last step and when it was taken; boss salvos lead it (#1321).
   const lastHeadingRef = useRef<{ dx: number; dy: number; at: number } | null>(
     null
@@ -763,7 +768,7 @@ export function useRetroLabyrinthSession(
         setPlayerPosition({ x: classicRoom.startX, y: classicRoom.startY });
         setEnemies(classicRoom.enemies);
         setItems([]);
-        setBoss(undefined);
+        syncBossState(undefined);
         if (targetStageOrIndex === 2) {
           setDrones([{ x: 6, y: 5, dir: "right", minX: 5, maxX: 9 }]);
         } else {
@@ -801,7 +806,7 @@ export function useRetroLabyrinthSession(
             : currentRoom.enemies
         );
         setItems(currentRoom.items);
-        setBoss(
+        syncBossState(
           currentRoom.boss
             ? armBossForRoomEntry(currentRoom.boss, simClockMsRef.current)
             : undefined
@@ -835,7 +840,7 @@ export function useRetroLabyrinthSession(
         setExploredMap(fov.explored);
       }
     },
-    []
+    [syncBossState]
   );
 
   // HP, RAM, score, crypto, weapon ammo and the Threat Feed as the player
@@ -1830,7 +1835,7 @@ export function useRetroLabyrinthSession(
         playerHp,
         maxPlayerHp,
         enemies,
-        boss,
+        bossRef.current,
         nowMs,
         currentRam,
         runAoeRadiusBonus
@@ -1869,7 +1874,7 @@ export function useRetroLabyrinthSession(
 
       setWeapons(res.updatedWeapons);
       setEnemies(res.updatedEnemies);
-      setBoss(res.updatedBoss);
+      syncBossState(res.updatedBoss);
       setPlayerHp(res.updatedPlayerHp);
       setScore((s) => s + res.scoreGained);
       if (res.cryptoGained) {
@@ -1925,7 +1930,7 @@ export function useRetroLabyrinthSession(
       playerHp,
       maxPlayerHp,
       enemies,
-      boss,
+      syncBossState,
       currentRam,
       runAoeRadiusBonus,
       currentTheme,
@@ -2382,7 +2387,6 @@ export function useRetroLabyrinthSession(
         enemies,
         drones,
         dronesStunned,
-        boss,
         gameMode,
         gameStatus,
         activeSideEffect,
@@ -2424,14 +2428,18 @@ export function useRetroLabyrinthSession(
       }
 
       // 3. Update Boss
+      // Continuous boss kinematics (mesh rotation, projectiles, telegraphs)
+      // stay in bossRef so the canvas painter reads them at 60fps without
+      // triggering React re-renders on every animation frame.
+      const liveBoss = bossRef.current;
       if (
         gameStatus === "playing" &&
-        boss &&
-        !boss.defeated &&
+        liveBoss &&
+        !liveBoss.defeated &&
         gameMode === "roguelike"
       ) {
         const { updatedBoss, spawnedDamage } = updateBoss(
-          boss,
+          liveBoss,
           playerPosition.x,
           playerPosition.y,
           timestamp,
@@ -2445,12 +2453,28 @@ export function useRetroLabyrinthSession(
           (col, row) => currentMaze[row]?.[col] === "#"
         );
         // Under reduced motion the boss mesh holds its angle (#2291).
-        setBoss(reducedMotion ? holdBossSpin(boss, updatedBoss) : updatedBoss);
+        const nextBoss = reducedMotion
+          ? holdBossSpin(liveBoss, updatedBoss)
+          : updatedBoss;
+        bossRef.current = nextBoss;
+
+        if (
+          nextBoss.hp !== liveBoss.hp ||
+          nextBoss.maxHp !== liveBoss.maxHp ||
+          nextBoss.phase !== liveBoss.phase ||
+          nextBoss.phaseTitle !== liveBoss.phaseTitle ||
+          nextBoss.defeated !== liveBoss.defeated ||
+          nextBoss.shieldActive !== liveBoss.shieldActive ||
+          nextBoss.salvoCount !== liveBoss.salvoCount ||
+          spawnedDamage > 0
+        ) {
+          setBoss(nextBoss);
+        }
 
         if (spawnedDamage > 0 && !practisingRef.current) {
           bossHitThisRoomRef.current = true;
           setRunDamage((total) => total + spawnedDamage);
-          setLastHitBy(bossVolleyHitLine(boss));
+          setLastHitBy(bossVolleyHitLine(nextBoss));
           setPlayerHp((hp) => {
             const nextHp = hp - spawnedDamage;
             if (nextHp <= 0) {
@@ -2463,7 +2487,7 @@ export function useRetroLabyrinthSession(
           emit({
             type: "bump",
             damage: spawnedDamage,
-            cause: bossVolleyHitLine(boss),
+            cause: bossVolleyHitLine(nextBoss),
           });
           floatingTextsRef.current.push({
             id: `mesh-hit-${timestamp}`,
@@ -2503,7 +2527,10 @@ export function useRetroLabyrinthSession(
       const frame: LabyrinthFrame = {
         timestamp,
         crtFrame: crtFrameRef.current,
-        state: loopStateRef.current,
+        state: {
+          ...loopStateRef.current,
+          boss: bossRef.current,
+        },
         campaignRooms,
         particlesRef,
         floatingTextsRef,

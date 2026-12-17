@@ -176,7 +176,7 @@ describe("Reusable Offline Queue Hook with Optimistic Feedback Sync Suite", () =
       expect(await screen.findByText("Queued locally")).toBeDefined();
       expect(
         screen.getByText(
-          /Your feedback is queued locally on this device and will sync automatically/i
+          /Your feedback is saved on this device and will send automatically/i
         )
       ).toBeDefined();
       expect(screen.queryByText("Feedback Submitted!")).toBeNull();

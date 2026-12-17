@@ -10,7 +10,7 @@ import React, {
 import { IntentLink } from "@/components/ui/IntentLink";
 import { InteractiveCanvas } from "@/components/ui/InteractiveCanvas";
 import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
-import { clamp, gameFont } from "@/lib/game-utils";
+import { clamp } from "@/lib/game-utils";
 import Image from "next/image";
 import { useAudio } from "@/components/providers/AudioProvider";
 import { FieldManualButton } from "@/components/FieldManualButton";
@@ -45,6 +45,11 @@ import {
   useDuckTouchBridge,
   type DuckCommand,
 } from "@/components/working-with-duck/touch-bridge";
+import {
+  createDuckFoleyRng,
+  createDuckMusicScheduler,
+  playDuckSoundCue,
+} from "@/components/working-with-duck/duck-audio";
 import {
   applySelectedItemAt,
   claimPackageDelivery,
@@ -124,13 +129,10 @@ import {
   STANDUP_TICKS,
   SoundCue,
 } from "@/lib/working-with-duck-engine";
-import {
-  drawDuck,
-  drawOfficeScene,
-  prefersReducedMotion,
-} from "@/components/working-with-duck/office-art";
+import { drawOfficeScene } from "@/components/working-with-duck/office-art";
 import { drawBathtubScene } from "@/components/working-with-duck/bath-art";
-import { drawHalloweenPark } from "@/components/working-with-duck/halloween-art";
+import { drawDogParkScene } from "@/components/working-with-duck/park-art";
+import { emitDuckStepFx } from "@/components/working-with-duck/fx-triggers";
 import { setHalloweenMode } from "@/components/working-with-duck/halloween";
 import {
   COSTUMES,
@@ -144,317 +146,37 @@ import { TooltipButton } from "@/components/ui/Tooltip";
 const TOUCH_TIP_BAND_PX = 80;
 // --- Pure Drawing Helpers Outside Component ---
 
-function drawDogParkScene(
-  ctx: CanvasRenderingContext2D,
-  state: WorkingWithDuckState,
-  aimParkStart: { x: number; y: number } | null = null,
-  touchHints = false,
-  halloween = false
-) {
-  const park = state.parkState;
-
-  // 1. Lush Green Grass
-  ctx.fillStyle = "#14532d";
-  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-
-  // Grass texture accents
-  ctx.strokeStyle = "#166534";
-  ctx.lineWidth = 2;
-  for (let gx = 30; gx < CANVAS_WIDTH; gx += 50) {
-    for (let gy = 40; gy < CANVAS_HEIGHT; gy += 60) {
-      ctx.beginPath();
-      ctx.moveTo(gx, gy);
-      ctx.lineTo(gx - 4, gy - 8);
-      ctx.moveTo(gx, gy);
-      ctx.lineTo(gx + 4, gy - 10);
-      ctx.stroke();
-    }
-  }
-
-  // Halloween pumpkin patch along the bottom edge (#2737)
-  if (halloween) {
-    drawHalloweenPark(ctx, state.ticks, prefersReducedMotion());
-  }
-
-  // 2. Mud Puddles
-  park.puddles.forEach((puddle) => {
-    ctx.fillStyle = "#78350f";
-    ctx.strokeStyle = "#451a03";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.ellipse(
-      puddle.x,
-      puddle.y,
-      puddle.radius * 1.3,
-      puddle.radius,
-      0,
-      0,
-      Math.PI * 2
-    );
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = "#92400e";
-    ctx.beginPath();
-    ctx.ellipse(
-      puddle.x - 5,
-      puddle.y - 4,
-      puddle.radius * 0.7,
-      puddle.radius * 0.5,
-      0,
-      0,
-      Math.PI * 2
-    );
-    ctx.fill();
-
-    ctx.fillStyle = "#fde68a";
-    ctx.font = gameFont(10, "bold");
-    ctx.textAlign = "center";
-    ctx.fillText("MUD PUDDLE!", puddle.x, puddle.y + 4);
-  });
-
-  // 3. Agility Hurdles
-  park.hurdles.forEach((hurdle) => {
-    ctx.fillStyle = hurdle.cleared ? "#15803d" : "#ea580c";
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 2;
-    ctx.fillRect(
-      hurdle.x - hurdle.width / 2,
-      hurdle.y - hurdle.height / 2,
-      hurdle.width,
-      hurdle.height
-    );
-    ctx.strokeRect(
-      hurdle.x - hurdle.width / 2,
-      hurdle.y - hurdle.height / 2,
-      hurdle.width,
-      hurdle.height
-    );
-
-    ctx.fillStyle = "#ffffff";
-    ctx.font = gameFont(9, "bold");
-    ctx.textAlign = "center";
-    ctx.fillText(
-      hurdle.cleared ? "CLEARED" : "JUMP (SPACE)",
-      hurdle.x,
-      hurdle.y - hurdle.height / 2 - 6
-    );
-  });
-
-  // 4. Friendly Dog NPCs
-  park.friends.forEach((friend) => {
-    ctx.save();
-    ctx.translate(friend.x, friend.y);
-    ctx.fillStyle = friend.breed === "corgi" ? "#d97706" : "#facc15";
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 18, 12, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = "#18181b";
-    ctx.font = "12px sans-serif";
-    ctx.fillText(friend.breed === "corgi" ? "🦊" : "🐕", 0, 4);
-
-    ctx.fillStyle = friend.greeted ? "#4ade80" : "#ffffff";
-    ctx.font = gameFont(9, "bold");
-    ctx.fillText(friend.greeted ? `❤️ ${friend.name}` : friend.name, 0, 22);
-    ctx.restore();
-  });
-
-  // 5. Golden Bonus Bones
-  park.bones.forEach((bone) => {
-    if (!bone.collected) {
-      ctx.save();
-      ctx.fillStyle = "#facc15";
-      ctx.strokeStyle = "#ca8a04";
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(
-        bone.x,
-        bone.y,
-        14 + Math.sin(state.ticks * 0.1) * 2,
-        0,
-        Math.PI * 2
-      );
-      ctx.stroke();
-
-      ctx.font = "16px sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText("🦴", bone.x, bone.y + 6);
-      ctx.restore();
-    }
-  });
-
-  // 6. Player at left side
-  ctx.fillStyle = "#27272a";
-  ctx.beginPath();
-  ctx.arc(80, 250, 24, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = "#22c55e";
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  ctx.fillStyle = "#ffffff";
-  ctx.font = gameFont(10, "bold");
-  ctx.textAlign = "center";
-  ctx.fillText("YOU", 80, 254);
-
-  // 7. Thrown Ball / Frisbee Trajectory
-  if (park.status === "thrown" || park.status === "retrieving") {
-    if (park.mode === "frisbee") {
-      ctx.fillStyle = "#ef4444";
-      ctx.beginPath();
-      ctx.ellipse(park.ballX, park.ballY, 14, 6, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = "#ffffff";
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-    } else {
-      ctx.fillStyle = "#84cc16";
-      ctx.beginPath();
-      ctx.arc(park.ballX, park.ballY, 10, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = "#ffffff";
-      ctx.lineWidth = 2;
-      ctx.stroke();
-    }
-  }
-
-  // Aim Line when aiming
-  if (park.status === "aim" && aimParkStart) {
-    ctx.strokeStyle = "#a3e635";
-    ctx.lineWidth = 3;
-    ctx.setLineDash([6, 6]);
-    ctx.beginPath();
-    ctx.moveTo(90, 250);
-    ctx.lineTo(aimParkStart.x, aimParkStart.y);
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
-
-  // 8. Duck in Park with Jump Offset
-  const jumpOffset = park.jumpHeight || 0;
-  drawDuck(
-    ctx,
-    {
-      x: park.duckX,
-      y: park.duckY - jumpOffset,
-      angle: park.duckAngle,
-      state: park.status === "retrieving" ? "FETCHING_BALL" : "IDLE_ROAM",
-      isCarryingBall: park.status === "retrieving",
-    },
-    {
-      ticks: state.ticks,
-      accessory: state.activeAccessory,
-      isMuddy: park.status === "muddy",
-    }
-  );
-
-  // Park Instructions Overlay
-  ctx.fillStyle = "rgba(0, 0, 0, 0.75)";
-  ctx.fillRect(CANVAS_WIDTH / 2 - 220, 15, 440, 52);
-  ctx.strokeStyle = "#22c55e";
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(CANVAS_WIDTH / 2 - 220, 15, 440, 52);
-
-  ctx.fillStyle = "#ffffff";
-  ctx.font = gameFont(11, "bold");
-  ctx.textAlign = "center";
-  if (park.status === "aim") {
-    // The banner names the keys as well as the mouse (#2158).
-    ctx.fillText(
-      touchHints
-        ? "🎾 Drag on the field and let go to throw!"
-        : "🎾 Press Space, or drag on the field, to throw!",
-      CANVAS_WIDTH / 2,
-      34
-    );
-    ctx.fillText(
-      "Duck will sprint across to fetch & jump obstacles",
-      CANVAS_WIDTH / 2,
-      50
-    );
-  } else if (park.status === "thrown" || park.status === "retrieving") {
-    ctx.fillStyle = "#facc15";
-    ctx.fillText(
-      touchHints
-        ? `🐾 Steer Duck (drag) · Tap Jump for hurdles · Bones: ${park.bonesCollected}/3`
-        : `🐾 Steer Duck (Mouse, W or Arrows) · Jump (Space) · Bones: ${park.bonesCollected}/3`,
-      CANVAS_WIDTH / 2,
-      34
-    );
-    ctx.fillText(
-      "Dodge mud puddles, jump hurdles & greet park friends!",
-      CANVAS_WIDTH / 2,
-      50
-    );
-  } else if (park.status === "success") {
-    ctx.fillStyle = "#4ade80";
-    // Praise matches what happened: a short lob that collects nothing gets
-    // a neutral line, not "Perfect Fetch" (#1942).
-    const playedOut = park.bonesCollected > 0 || park.hurdlesCleared > 0;
-    if (!playedOut) ctx.fillStyle = "#e4e4e7";
-    ctx.fillText(
-      playedOut
-        ? `🌟 Great Fetch! Duck brought the ball back with ${park.bonesCollected} ${park.bonesCollected === 1 ? "bone" : "bones"}!`
-        : "🎾 Ball's back. Throw it further to reach the bones and hurdles.",
-      CANVAS_WIDTH / 2,
-      34
-    );
-    ctx.fillText(
-      "Click 'Return to Office' for 30s Tired Puppy Buff",
-      CANVAS_WIDTH / 2,
-      50
-    );
-  } else if (park.status === "muddy") {
-    ctx.fillStyle = "#f87171";
-    ctx.fillText(
-      "💦 Duck splashed in mud! Needs a quick bath in the Washroom!",
-      CANVAS_WIDTH / 2,
-      34
-    );
-    ctx.fillText(
-      "Click 'Return to Office' to wash in Bathtub",
-      CANVAS_WIDTH / 2,
-      50
-    );
-  }
-
-  // Render floating alerts (e.g. cone bone scoops) in the park too
-  for (const alert of state.floatingAlerts) {
-    ctx.save();
-    ctx.globalAlpha = alert.alpha;
-    ctx.fillStyle = alert.color;
-    ctx.font = gameFont(12, "bold");
-    ctx.textAlign = "center";
-    ctx.shadowColor = "#000000";
-    ctx.shadowBlur = 6;
-    ctx.fillText(alert.text, alert.x, alert.y);
-    ctx.restore();
-  }
-}
-
 function drawCanvas(
   ctx: CanvasRenderingContext2D,
   state: WorkingWithDuckState,
   aimParkStart: { x: number; y: number } | null = null,
   scale = 1,
   touchHints = false,
-  halloween = false
+  halloween = false,
+  reducedEffects = false
 ) {
   ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
   if (state.inDogPark) {
-    drawDogParkScene(ctx, state, aimParkStart, touchHints, halloween);
+    drawDogParkScene(
+      ctx,
+      state,
+      aimParkStart,
+      scale,
+      touchHints,
+      halloween,
+      reducedEffects
+    );
     return;
   }
 
   // Costumes come off for the bath, so the tub stays as it is.
   if (state.inBathtub) {
-    drawBathtubScene(ctx, state);
+    drawBathtubScene(ctx, state, scale, reducedEffects);
     return;
   }
 
-  drawOfficeScene(ctx, state, scale, touchHints, halloween);
+  drawOfficeScene(ctx, state, scale, touchHints, halloween, reducedEffects);
 }
 
 // --- Main React Component ---
@@ -875,8 +597,15 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
     resetClock,
   } = useDuckSession({ initialState, tutorial });
 
-  const { playNote, muted, setMuted } = useAudio();
-  const { music: deviceMusicVolume } = useDeviceSettings();
+  const { muted, setMuted } = useAudio();
+  const { music: deviceMusicVolume, reducedEffects } = useDeviceSettings();
+  const reducedEffectsRef = useRef(reducedEffects);
+  useEffect(() => {
+    reducedEffectsRef.current = reducedEffects;
+  }, [reducedEffects]);
+  const foleyRngRef = useRef<ReturnType<typeof createDuckFoleyRng> | null>(
+    null
+  );
 
   const [isScrapbookOpen, setIsScrapbookOpen] = useState(false);
   const [isWardrobeOpen, setIsWardrobeOpen] = useState(false);
@@ -885,8 +614,12 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
   const [mobileTab, setMobileTab] = useState<"toys" | "tricks" | "actions">(
     "toys"
   );
-  const fx = useArcadeFx();
+  const fx = useArcadeFx({ enabled: !reducedEffects });
   const { stageRef: fxStageRef, flashRef: fxFlashRef } = fx;
+  const fxRef = useRef(fx);
+  useEffect(() => {
+    fxRef.current = fx;
+  }, [fx]);
   const [dismissedTip, setDismissedTip] = useState<string | null>(null);
   const activeGestureRef = useRef<ActiveCanvasGesture | null>(null);
   const capturedPointerIdRef = useRef<number | null>(null);
@@ -1074,47 +807,6 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
     [addInterruption, removeInterruption, openManualsCountRef]
   );
 
-  // Loud moments (#1677): a chewed prop, an accident, the zoomies, a
-  // surprise at the window, and the end of a sprint nudge the stage.
-  // useArcadeFx skips all of it under reduced motion and below 768px.
-  const chewedCount = (uiState.hazards ?? []).filter((h) => h.isChewed).length;
-  const puddleCount = uiState.indoorPuddles?.length ?? 0;
-  const hasZoomies = uiState.duck.state === "ZOOMIES";
-  const hasSurprise = uiState.activeSurpriseEvent !== null;
-  const fxPrevRef = useRef({
-    chewedCount,
-    puddleCount,
-    hasZoomies,
-    hasSurprise,
-    status: uiState.status,
-  });
-  useEffect(() => {
-    const prev = fxPrevRef.current;
-    if (uiState.status === "failed" && prev.status !== "failed") {
-      fx.shake(5);
-      fx.flash("#fb7185");
-    } else if (uiState.status === "won" && prev.status !== "won") {
-      fx.flash("#fbbf24");
-    } else if (chewedCount > prev.chewedCount) {
-      fx.shake(4);
-      fx.flash("#fb7185");
-    } else if (puddleCount > prev.puddleCount) {
-      fx.shake(3);
-    } else if (
-      (hasZoomies && !prev.hasZoomies) ||
-      (hasSurprise && !prev.hasSurprise)
-    ) {
-      fx.shake(2);
-    }
-    fxPrevRef.current = {
-      chewedCount,
-      puddleCount,
-      hasZoomies,
-      hasSurprise,
-      status: uiState.status,
-    };
-  }, [fx, uiState.status, chewedCount, puddleCount, hasZoomies, hasSurprise]);
-
   // The standup's outcome is drawn on the canvas; say it too (#2161).
   const standupOutcome = uiState.standup;
   useEffect(() => {
@@ -1167,7 +859,8 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
         getAimPoint(activeGestureRef.current),
         scale,
         canvasTouchRef.current,
-        halloweenRef.current
+        halloweenRef.current,
+        reducedEffectsRef.current
       );
     },
   });
@@ -1266,79 +959,28 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
 
   const { isFullscreen, toggleFullscreen } = useFullscreen(containerRef);
 
-  // Web Audio Procedural Synthesizer for Duck Sound Effects & Lo-Fi Beats
+  // Web Audio Procedural Foley Synthesizer for Duck Sound Effects
   const playSoundCue = useCallback(
     (cue: SoundCue) => {
       if (muted) return;
       try {
-        if (cue === "tippy-tap") {
-          playNote(700 + Math.random() * 200, 0.015);
-        } else if (cue === "squeak") {
-          playNote(1200, 0.05);
-          setTimeout(() => playNote(1650, 0.04), 30);
-        } else if (cue === "bark") {
-          playNote(340, 0.06);
-          setTimeout(() => playNote(220, 0.08), 25);
-        } else if (cue === "belly-rub") {
-          playNote(523.25 + Math.random() * 100, 0.08);
-        } else if (cue === "whistle") {
-          playNote(1760, 0.08);
-          setTimeout(() => playNote(2093, 0.06), 40);
-        } else if (cue === "snore") {
-          playNote(160, 0.25);
-        } else if (cue === "ding") {
-          playNote(523.25, 0.08);
-          setTimeout(() => playNote(659.25, 0.08), 60);
-          setTimeout(() => playNote(783.99, 0.12), 120);
-        } else if (cue === "fail") {
-          playNote(220, 0.15);
-          setTimeout(() => playNote(180, 0.2), 100);
-        } else if (cue === "door-knock") {
-          playNote(140, 0.06);
-          setTimeout(() => playNote(130, 0.06), 90);
-          setTimeout(() => playNote(140, 0.06), 180);
-        } else if (cue === "squirrel-chirp") {
-          playNote(2200, 0.04);
-          setTimeout(() => playNote(2600, 0.04), 50);
-        } else if (cue === "hiccup") {
-          playNote(650, 0.03);
-        } else if (cue === "combo-fanfare") {
-          playNote(523.25, 0.06);
-          setTimeout(() => playNote(659.25, 0.06), 50);
-          setTimeout(() => playNote(783.99, 0.06), 100);
-          setTimeout(() => playNote(1046.5, 0.12), 150);
-        } else if (cue === "trick-chime") {
-          playNote(880, 0.06);
-          setTimeout(() => playNote(1174.66, 0.08), 50);
-        } else if (cue === "paw-clap") {
-          playNote(440, 0.04);
-          setTimeout(() => playNote(880, 0.04), 25);
-        } else if (cue === "spin-whoosh") {
-          playNote(300, 0.06);
-          setTimeout(() => playNote(600, 0.06), 40);
-        } else if (cue === "bath-soap") {
-          playNote(900 + Math.random() * 300, 0.03);
-        } else if (cue === "bath-rinse") {
-          playNote(400, 0.1);
-          setTimeout(() => playNote(500, 0.1), 60);
-        } else if (cue === "water-lap") {
-          playNote(600, 0.03);
-        } else if (cue === "crunch-kibble") {
-          playNote(250, 0.03);
-        } else if (cue === "code-type") {
-          playNote(1200 + Math.random() * 200, 0.015);
-        } else if (cue === "frisbee-throw") {
-          playNote(700, 0.08);
-          setTimeout(() => playNote(950, 0.08), 50);
-        } else if (cue === "cone-bonk") {
-          // Hollow plastic e-collar *clonk-boing* sound cue
-          playNote(195, 0.055);
-          setTimeout(() => playNote(145, 0.08), 35);
-          setTimeout(() => playNote(260, 0.045), 75);
+        if (!foleyRngRef.current) {
+          foleyRngRef.current = createDuckFoleyRng();
         }
+        const state = gameStateRef.current;
+        const duckX = state.inDogPark
+          ? state.parkState.duckX
+          : state.inBathtub
+            ? BATHTUB_SCENE_GEOMETRY.duck.x
+            : state.duck.x;
+        playDuckSoundCue(cue, {
+          duckX,
+          canvasWidth: CANVAS_WIDTH,
+          rng: foleyRngRef.current,
+        });
       } catch {}
     },
-    [muted, playNote]
+    [muted, gameStateRef]
   );
 
   const playSoundCueRef = useRef(playSoundCue);
@@ -1346,7 +988,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
     playSoundCueRef.current = playSoundCue;
   }, [playSoundCue]);
 
-  // Procedural Lo-Fi Background Music Loop
+  // Procedural Lo-Fi Background Music Lookahead Scheduler
   const deviceMusicEnabled = deviceMusicVolume > 0;
   useEffect(() => {
     if (
@@ -1358,35 +1000,13 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
       return;
     }
 
-    const chords = [
-      [261.63, 329.63, 392.0, 493.88], // Cmaj7
-      [220.0, 261.63, 329.63, 392.0], // Am7
-      [293.66, 349.23, 440.0, 523.25], // Dm7
-      [196.0, 246.94, 293.66, 349.23], // G7
-    ];
-
-    let chordIdx = 0;
-    const noteTimeouts = new Set<ReturnType<typeof setTimeout>>();
-    const interval = setInterval(() => {
-      try {
-        const chord = chords[chordIdx];
-        chord.forEach((freq, i) => {
-          const timeoutId = setTimeout(() => {
-            noteTimeouts.delete(timeoutId);
-            playNote(freq, 0.35, undefined, "music");
-          }, i * 40);
-          noteTimeouts.add(timeoutId);
-        });
-        chordIdx = (chordIdx + 1) % chords.length;
-      } catch {}
-    }, 2400);
+    const scheduler = createDuckMusicScheduler();
+    scheduler.start();
 
     return () => {
-      clearInterval(interval);
-      noteTimeouts.forEach((timeoutId) => clearTimeout(timeoutId));
-      noteTimeouts.clear();
+      scheduler.stop();
     };
-  }, [muted, isMusicMuted, deviceMusicEnabled, uiState.status, playNote]);
+  }, [muted, isMusicMuted, deviceMusicEnabled, uiState.status]);
 
   // Main 60 FPS Canvas Game Loop
   //
@@ -1434,7 +1054,13 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
     (_deltaMs, clockMs) => {
       if (contextLostRef.current) return;
 
-      advanceClock(clockMs, (cue) => playSoundCueRef.current(cue));
+      advanceClock(
+        clockMs,
+        (cue) => playSoundCueRef.current(cue),
+        (prev, next) =>
+          emitDuckStepFx(prev, next, fxRef.current, reducedEffectsRef.current),
+        () => fxRef.current.isHitStopped()
+      );
 
       // Draw canvas frame
       const canvas = canvasRef.current;
@@ -1449,7 +1075,8 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
             getAimPoint(activeGestureRef.current),
             scale,
             canvasTouchRef.current,
-            halloweenRef.current
+            halloweenRef.current,
+            reducedEffectsRef.current
           );
         }
       }

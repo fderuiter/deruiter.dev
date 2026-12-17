@@ -28,8 +28,7 @@ export function RelatedReading({ items }: RelatedReadingProps) {
           Related Dispatches & Case Studies
         </h2>
         <p className="text-sm text-zinc-400 max-w-xl">
-          Contextually matched by architecture domain, content pillar, and
-          technical tags.
+          More writing on related architecture topics and engineering themes.
         </p>
       </div>
 

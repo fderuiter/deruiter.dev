@@ -10,12 +10,15 @@ import {
   ACT_I_CRISES,
   BIOSTAT_OPS_CAMPAIGN,
   CODEX_VERSION,
+  DEMOGRAPHICS_SCENARIO,
   FDA_IR_SCENARIO,
   GUIDANCE_CARDS,
   RUN_HISTORY_LIMIT,
   SPONSORS,
   advanceRun,
+  createCustomScenario,
   createRunState,
+  defaultUnlocks,
   deriveCodexView,
   deriveRunView,
   emptyCodex,
@@ -30,6 +33,7 @@ import {
   type Act,
   type Codex,
   type CodexRunRef,
+  type CustomScenarioSpec,
   type RunAction,
   type RunHistoryEntry,
   type RunLog,
@@ -247,6 +251,83 @@ describe("run history", () => {
     expect(
       summarizeRun(act, { actId: act.id, seed: "live", actions: OPENING })
     ).toBeNull();
+  });
+
+  it("keeps campaignWon false and skips unlocks on a won custom deck or standalone act", () => {
+    const customSpec: CustomScenarioSpec = {
+      id: "custom-trivial-win",
+      title: "Trivial Custom Deck",
+      quota: 50,
+      startingCpu: 100,
+      rulebook: {
+        percentPrecision: 1,
+        meanPrecision: 2,
+        roundingMode: "HALF_EVEN",
+        populationSuit: "FAS",
+      },
+      cardIds: DEMOGRAPHICS_SCENARIO.deck.slice(0, 8).map((c) => c.id),
+    };
+    const customScenario = createCustomScenario(customSpec);
+    const customPlan: Act = {
+      id: customScenario.id,
+      title: customScenario.title,
+      blinds: [customScenario],
+    };
+
+    const playSingleBlindToWin = (
+      plan: Act,
+      seed: string,
+      extraLog: Partial<RunLog> = {}
+    ): RunLog => {
+      let run = createRunState(plan, seed);
+      const actions: Logged[] = [];
+      for (const action of playBlind(plan.blinds[0], run.table, "PERFECT")
+        .actions) {
+        if (run.table.status !== "REVIEWING") break;
+        if (action.type === "RESET") continue;
+        actions.push(action);
+        run = advanceRun(plan, run, action);
+      }
+      expect(deriveRunView(plan, run).phase).toBe("RUN_WON");
+      return { actId: plan.id, seed, actions, ...extraLog };
+    };
+
+    const customLog = playSingleBlindToWin(customPlan, "custom-win", {
+      customScenario: customSpec,
+      sponsorId: "VIRTUAL_BIOTECH",
+      stake: 1,
+    });
+    const customEntry = summarizeRun(customPlan, customLog, "2026-09-30")!;
+    expect(customEntry.result).toBe("WON");
+    expect(customEntry.campaignWon).toBe(false);
+    const afterCustom = recordRun(emptyCodex(), customEntry);
+    expect(afterCustom.history).toHaveLength(1);
+    expect(afterCustom.unlocks).toEqual(defaultUnlocks());
+
+    const standalonePlan: Act = {
+      id: "standalone-act",
+      title: "Standalone Act",
+      blinds: [
+        {
+          ...DEMOGRAPHICS_SCENARIO,
+          blind: { ...DEMOGRAPHICS_SCENARIO.blind, quota: 1 },
+        },
+      ],
+    };
+    const standaloneLog = playSingleBlindToWin(
+      standalonePlan,
+      "standalone-win"
+    );
+    const standaloneEntry = summarizeRun(
+      standalonePlan,
+      standaloneLog,
+      "2026-09-30"
+    )!;
+    expect(standaloneEntry.result).toBe("WON");
+    expect(standaloneEntry.campaignWon).toBe(false);
+    expect(recordRun(emptyCodex(), standaloneEntry).unlocks).toEqual(
+      defaultUnlocks()
+    );
   });
 });
 

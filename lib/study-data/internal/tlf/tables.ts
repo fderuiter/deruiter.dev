@@ -16,15 +16,12 @@ import type {
 import { ResultIndex } from "./evaluate";
 import {
   AGE_GROUPS,
-  hceComparison,
   hceStrata,
   IDS,
   SEX_GROUPS,
   SUMMARY_OPERATIONS,
-  comparisons,
   reportedVisits,
   visitLabel,
-  winRatioIds,
   type ReportingPlan,
 } from "./plan";
 
@@ -368,145 +365,183 @@ function adverseEvents(
 
 function winStatistics(
   builder: TableBuilder,
-  definition: StudyDefinition
+  plan: ReportingPlan
 ): TlfTable | null {
-  const compared = comparisons(definition);
-  if (!compared) return null;
-  const arms = definition.design.arms;
-  const control = arms[compared.control];
-  const hce = hceComparison(definition);
+  const entries = plan.winRatioEntries ?? [];
+  if (entries.length === 0) return null;
+  const primary = entries[0];
+  const hce = primary.hierarchy;
   const strata = hceStrata(hce);
-  const fas = builder.columns(IDS.cfbN, IDS.trt01p);
-  const columns = compared.treatments.map((treatment, position) => ({
-    ...fas[treatment],
+  const denomAnalysisId =
+    primary.analysisSetId === IDS.saf ? IDS.demogN : IDS.cfbN;
+  const denomGroupingId =
+    primary.analysisSetId === IDS.saf ? IDS.trt01a : IDS.trt01p;
+  const populationCols = builder.columns(denomAnalysisId, denomGroupingId);
+  const columns = entries.map((entry, position) => ({
+    ...populationCols[entry.treatmentIndex],
     id: `col${position + 1}`,
-    label: `${arms[treatment].name} vs ${control.name}`,
+    label: `${entry.treatmentName} vs ${entry.controlName}`,
   }));
-  const ids = compared.treatments.map((treatment) =>
-    winRatioIds(arms[treatment].armCode)
-  );
   const row = (
     id: string,
     label: string,
-    cell: (analyses: ReturnType<typeof winRatioIds>) => TlfCell
-  ): TlfRow => ({ id, label, cells: ids.map(cell) });
+    cell: (entry: (typeof entries)[number]) => TlfCell
+  ): TlfRow => ({ id, label, cells: entries.map(cell) });
   const sections: TlfSection[] = hce.components.map((component, position) => {
     const id = `s${position + 1}`;
-    const groups = [
-      { groupingId: IDS.hceComponent, groupId: `Grp_HCE_${component.paramcd}` },
-    ];
     return {
       id,
       label: `${position + 1}. ${component.label}`,
       rows: [
-        row(`${id}r1`, "Wins", (analyses) =>
-          builder.value(analyses.components, IDS.winCompWins, groups)
+        row(`${id}r1`, "Wins", (entry) =>
+          builder.value(entry.ids.components, IDS.winCompWins, [
+            {
+              groupingId: entry.componentGroupingId,
+              groupId: `Grp_${entry.componentGroupPrefix}_${component.paramcd}`,
+            },
+          ])
         ),
-        row(`${id}r2`, "Losses", (analyses) =>
-          builder.value(analyses.components, IDS.winCompLosses, groups)
+        row(`${id}r2`, "Losses", (entry) =>
+          builder.value(entry.ids.components, IDS.winCompLosses, [
+            {
+              groupingId: entry.componentGroupingId,
+              groupId: `Grp_${entry.componentGroupPrefix}_${component.paramcd}`,
+            },
+          ])
         ),
-        row(`${id}r3`, "Ties after this component", (analyses) =>
-          builder.value(analyses.components, IDS.winCompTies, groups)
+        row(`${id}r3`, "Ties after this component", (entry) =>
+          builder.value(entry.ids.components, IDS.winCompTies, [
+            {
+              groupingId: entry.componentGroupingId,
+              groupId: `Grp_${entry.componentGroupPrefix}_${component.paramcd}`,
+            },
+          ])
         ),
       ],
     };
   });
+  const alpha = hce.alpha ?? 0.05;
+  const ciPct = Number.isInteger((1 - alpha) * 100)
+    ? String((1 - alpha) * 100)
+    : String(Number(((1 - alpha) * 100).toFixed(2)));
   const overall = `s${sections.length + 1}`;
   sections.push({
     id: overall,
     label: "All components",
     rows: [
-      row(`${overall}r1`, "Pairs compared", (analyses) =>
-        builder.value(analyses.overall, IDS.winPairs)
+      row(`${overall}r1`, "Pairs compared", (entry) =>
+        builder.value(entry.ids.overall, IDS.winPairs)
       ),
-      row(`${overall}r2`, "Wins", (analyses) =>
-        builder.value(analyses.overall, IDS.winWins)
+      row(`${overall}r2`, "Wins", (entry) =>
+        builder.value(entry.ids.overall, IDS.winWins)
       ),
-      row(`${overall}r3`, "Losses", (analyses) =>
-        builder.value(analyses.overall, IDS.winLosses)
+      row(`${overall}r3`, "Losses", (entry) =>
+        builder.value(entry.ids.overall, IDS.winLosses)
       ),
-      row(`${overall}r4`, "Ties", (analyses) =>
-        builder.value(analyses.overall, IDS.winTies)
+      row(`${overall}r4`, "Ties", (entry) =>
+        builder.value(entry.ids.overall, IDS.winTies)
       ),
-      row(`${overall}r5`, "Win ratio (95% CI)", (analyses) =>
-        builder.interval(analyses.overall, [
+      row(`${overall}r5`, `Win ratio (${ciPct}% CI)`, (entry) =>
+        builder.interval(entry.ids.overall, [
           IDS.winRatio,
           IDS.winRatioLcl,
           IDS.winRatioUcl,
         ])
       ),
-      row(`${overall}r6`, "Win ratio p-value", (analyses) =>
-        builder.value(analyses.overall, IDS.winRatioP)
+      row(`${overall}r6`, "Win ratio p-value", (entry) =>
+        builder.value(entry.ids.overall, IDS.winRatioP)
       ),
-      row(`${overall}r7`, "Net benefit (95% CI)", (analyses) =>
-        builder.interval(analyses.overall, [
+      row(`${overall}r7`, `Net benefit (${ciPct}% CI)`, (entry) =>
+        builder.interval(entry.ids.overall, [
           IDS.netBenefit,
           IDS.netBenefitLcl,
           IDS.netBenefitUcl,
         ])
       ),
-      row(`${overall}r8`, "Win odds (95% CI)", (analyses) =>
-        builder.interval(analyses.overall, [
+      row(`${overall}r8`, `Win odds (${ciPct}% CI)`, (entry) =>
+        builder.interval(entry.ids.overall, [
           IDS.winOdds,
           IDS.winOddsLcl,
           IDS.winOddsUcl,
         ])
       ),
-      row(`${overall}r9`, "Finkelstein-Schoenfeld z", (analyses) =>
-        builder.value(analyses.overall, IDS.fsZ)
+      row(`${overall}r9`, "Finkelstein-Schoenfeld z", (entry) =>
+        builder.value(entry.ids.overall, IDS.fsZ)
       ),
-      row(`${overall}r10`, "Finkelstein-Schoenfeld p-value", (analyses) =>
-        builder.value(analyses.overall, IDS.fsP)
+      row(`${overall}r10`, "Finkelstein-Schoenfeld p-value", (entry) =>
+        builder.value(entry.ids.overall, IDS.fsP)
       ),
     ],
   });
   strata.forEach((stratum, position) => {
     const id = `s${sections.length + 1}`;
-    const groups = [
-      { groupingId: IDS.hceStratum, groupId: `Grp_STRATUM_${position + 1}` },
-    ];
     sections.push({
       id,
       label: `Stratum: ${stratum.label}`,
       rows: [
-        row(`${id}r1`, "Pairs compared", (analyses) =>
-          builder.value(analyses.strata, IDS.winStrataPairs, groups)
+        row(`${id}r1`, "Pairs compared", (entry) =>
+          builder.value(entry.ids.strata, IDS.winStrataPairs, [
+            {
+              groupingId: entry.stratumGroupingId ?? IDS.hceStratum,
+              groupId: `Grp_${entry.stratumGroupPrefix ?? "STRATUM"}_${position + 1}`,
+            },
+          ])
         ),
-        row(`${id}r2`, "Wins", (analyses) =>
-          builder.value(analyses.strata, IDS.winStrataWins, groups)
+        row(`${id}r2`, "Wins", (entry) =>
+          builder.value(entry.ids.strata, IDS.winStrataWins, [
+            {
+              groupingId: entry.stratumGroupingId ?? IDS.hceStratum,
+              groupId: `Grp_${entry.stratumGroupPrefix ?? "STRATUM"}_${position + 1}`,
+            },
+          ])
         ),
-        row(`${id}r3`, "Losses", (analyses) =>
-          builder.value(analyses.strata, IDS.winStrataLosses, groups)
+        row(`${id}r3`, "Losses", (entry) =>
+          builder.value(entry.ids.strata, IDS.winStrataLosses, [
+            {
+              groupingId: entry.stratumGroupingId ?? IDS.hceStratum,
+              groupId: `Grp_${entry.stratumGroupPrefix ?? "STRATUM"}_${position + 1}`,
+            },
+          ])
         ),
-        row(`${id}r4`, "Ties", (analyses) =>
-          builder.value(analyses.strata, IDS.winStrataTies, groups)
+        row(`${id}r4`, "Ties", (entry) =>
+          builder.value(entry.ids.strata, IDS.winStrataTies, [
+            {
+              groupingId: entry.stratumGroupingId ?? IDS.hceStratum,
+              groupId: `Grp_${entry.stratumGroupPrefix ?? "STRATUM"}_${position + 1}`,
+            },
+          ])
         ),
       ],
     });
   });
-  const controlN = builder.columns(IDS.cfbN, IDS.trt01p)[compared.control];
+  const controlN = populationCols[primary.controlIndex];
   const factors = hce.strata
     .map((factor) => `${factor.factor} (${factor.adslVariable})`)
     .join(" and ");
+  const sided = hce.sided ?? "two-sided";
+  const popLabel =
+    primary.analysisSetId === IDS.saf ? "Safety Set" : "Full Analysis Set";
+  const popFlag = primary.analysisSetId === IDS.saf ? "SAFFL = Y" : "ITTFL = Y";
+  const trtVar = primary.groupingId === IDS.trt01a ? "TRT01A" : "TRT01P";
   return {
     outputId: "Out_14_2_3",
     displayId: "Disp_14_2_3",
     number: "14.2.3",
     title:
       "Hierarchical Composite Endpoint: Win Ratio, Net Benefit and Win Odds",
-    population: "Full Analysis Set",
+    population: popLabel,
     stubHeader: "Component and statistic",
     columns,
     sections,
     footnotes: [
       strata.length === 0
-        ? `N is the number of subjects in the Full Analysis Set (ITTFL = Y) in the arm, by planned treatment (TRT01P). Each arm is compared with ${control.name} (N=${controlN.bigN}): every subject of the arm is paired with every subject of ${control.name}.`
-        : `N is the number of subjects in the Full Analysis Set (ITTFL = Y) in the arm, by planned treatment (TRT01P). Each arm is compared with ${control.name} (N=${controlN.bigN}): every subject of the arm is paired with every subject of ${control.name} randomised in the same stratum of ${factors}.`,
-      `A pair is decided on the first component, in the order shown, on which one subject is better: ${hce.components.map((component) => `${component.label} (${component.rule})`).join("; ")}. Wins are pairs decided in favour of the subject of the arm, losses pairs decided in favour of the ${control.name} subject.`,
+        ? `N is the number of subjects in the ${popLabel} (${popFlag}) in the arm, by ${trtVar === "TRT01A" ? "treatment received" : "planned treatment"} (${trtVar}). Each arm is compared with ${primary.controlName} (N=${controlN.bigN}): every subject of the arm is paired with every subject of ${primary.controlName}.`
+        : `N is the number of subjects in the ${popLabel} (${popFlag}) in the arm, by ${trtVar === "TRT01A" ? "treatment received" : "planned treatment"} (${trtVar}). Each arm is compared with ${primary.controlName} (N=${controlN.bigN}): every subject of the arm is paired with every subject of ${primary.controlName} randomised in the same stratum of ${factors}.`,
+      `A pair is decided on the first component, in the order shown, on which one subject is better: ${hce.components.map((component) => `${component.label} (${component.rule})`).join("; ")}. Wins are pairs decided in favour of the subject of the arm, losses pairs decided in favour of the ${primary.controlName} subject.`,
       "Times to an event follow the Gehan rule: a pair is decided only when the earlier time is an event, so a censored time ties with any later time. A missing value ties with every value on that component.",
       strata.length === 0
-        ? "Win ratio: wins over losses. Net benefit: wins less losses over pairs. Win odds: wins plus half the ties over losses plus half the ties. Confidence intervals use the U-statistic variances of Dong et al. (2016), on the log scale for the win ratio and win odds. Both p-values are two-sided."
-        : `Pairs, wins, losses and ties are counted within each stratum; the strata's counts sum to the counts for all components. The win ratio, net benefit and win odds combine the strata with ${hce.weighting === "mantel-haenszel" ? "Mantel-Haenszel-type weights, each stratum's counts weighted by 1 over its number of subjects" : "equal weights"}: win ratio, weighted wins over weighted losses; net benefit, weighted wins less weighted losses over weighted pairs; win odds, weighted wins plus half the weighted ties over weighted losses plus half the weighted ties. Confidence intervals use the stratified U-statistic variances of Dong et al. (2018), on the log scale for the win ratio and win odds. The Finkelstein-Schoenfeld test sums the scores and variances of the strata. Both p-values are two-sided.`,
+        ? `Win ratio: wins over losses. Net benefit: wins less losses over pairs. Win odds: wins plus half the ties over losses plus half the ties. Confidence intervals use ${hce.winRatioVariance === "unrestricted" ? "the unrestricted variance of Bebu and Lachin (2016) for the win ratio and Dong et al. (2016) for net benefit and win odds" : "the U-statistic variances of Dong et al. (2016)"}, on the log scale for the win ratio and win odds. Both p-values are ${sided}.`
+        : `Pairs, wins, losses and ties are counted within each stratum; the strata's counts sum to the counts for all components. The win ratio, net benefit and win odds combine the strata with ${hce.weighting === "mantel-haenszel" ? "Mantel-Haenszel-type weights, each stratum's counts weighted by 1 over its number of subjects" : "equal weights"}: win ratio, weighted wins over weighted losses; net benefit, weighted wins less weighted losses over weighted pairs; win odds, weighted wins plus half the weighted ties over weighted losses plus half the weighted ties. Confidence intervals use the stratified U-statistic variances of Dong et al. (2018), on the log scale for the win ratio and win odds. The Finkelstein-Schoenfeld test sums the scores and variances of the strata. Both p-values are ${sided}.`,
       "NE: not estimable.",
       "Source: ADSL, ADHCE.",
     ],
@@ -517,7 +552,7 @@ function winStatistics(
 
 /**
  * The tables, in output order: 14.1.1, 14.2.1, 14.2.3 when the study has a
- * comparator arm, and 14.3.1.
+ * comparator arm or workspace win-ratio specs, and 14.3.1.
  */
 export function buildTables(
   definition: StudyDefinition,
@@ -525,7 +560,7 @@ export function buildTables(
   analyses: readonly ArsAnalysis[]
 ): readonly TlfTable[] {
   const builder = new TableBuilder(new ResultIndex(analyses), plan);
-  const winRatio = winStatistics(builder, definition);
+  const winRatio = winStatistics(builder, plan);
   return [
     demographics(builder, definition),
     changeFromBaseline(builder, definition),

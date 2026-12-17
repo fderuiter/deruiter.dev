@@ -197,7 +197,10 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f
+        # Pull through Google's official Docker Hub mirror so shared runners do
+        # not hit Docker Hub's unauthenticated pull rate limit (429), while
+        # keeping the exact digest pinned to infra/docker/postgres/Dockerfile.
+        image: mirror.gcr.io/library/postgres:17@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f
         env:
           POSTGRES_DB: portfolio_ci
           POSTGRES_PASSWORD: postgres

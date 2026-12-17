@@ -2,8 +2,10 @@
 
 import { useCallback, useMemo, useRef, type RefObject } from "react";
 import { useCabinetSetup } from "@/components/arcade/CabinetSetupContext";
+import { usePrefersReducedMotion } from "@/hooks/useMediaQuery";
 import {
   crtCalibrationForFilter,
+  useDeviceSettings,
   type CabinetCrtFilter,
   type CRTCalibrationConfig,
 } from "@/lib/arcade";
@@ -50,6 +52,11 @@ export interface ArcadeFx {
   /** True while a hit stop is running. Call it from the game loop. */
   isHitStopped: () => boolean;
   /**
+   * True when calm motion is active from either the cabinet's `reducedEffects`
+   * setting or OS `prefers-reduced-motion`.
+   */
+  calmMotion: boolean;
+  /**
    * The Setup Wizard's CRT setting, or `off` outside a cabinet. The cabinet
    * draws the CRT layer itself; a game reads this only to match it, for
    * example to skip a CRT pass of its own.
@@ -63,13 +70,9 @@ export interface ArcadeFx {
   crtCalibration: CRTCalibrationConfig | null;
 }
 
-function prefersCalmEffects(): boolean {
+function isNarrowViewport(): boolean {
   if (typeof window === "undefined") return true;
-  if (window.innerWidth < ARCADE_FX_MIN_VIEWPORT_PX) return true;
-  return (
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
+  return window.innerWidth < ARCADE_FX_MIN_VIEWPORT_PX;
 }
 
 /**
@@ -78,11 +81,11 @@ function prefersCalmEffects(): boolean {
  *
  * Shake and flash animate only `transform` and `opacity` through the Web
  * Animations API, so they cost no React renders and no game-loop work. Both
- * are skipped under `prefers-reduced-motion`, below a 768px viewport, and
- * when the cabinet's Setup Wizard sets screen shake to none. Hit stop is a
- * timestamp the game loop checks, so a game decides what freezing means.
- * Both wizard settings, `screenShake` and `crtFilter`, are read through
- * the cabinet's setup context.
+ * are skipped under `prefers-reduced-motion`, when cabinet `reducedEffects` is
+ * enabled, below a 768px viewport, and when the cabinet's Setup Wizard sets
+ * screen shake to none. Hit stop is a timestamp the game loop checks, so a
+ * game decides what freezing means. Both wizard settings, `screenShake` and
+ * `crtFilter`, are read through the cabinet's setup context.
  *
  * @param options - The game's own effects toggle.
  * @returns Refs to attach and the effect triggers.
@@ -90,12 +93,17 @@ function prefersCalmEffects(): boolean {
 export function useArcadeFx(options: ArcadeFxOptions = {}): ArcadeFx {
   const { enabled = true } = options;
   const setup = useCabinetSetup();
+  const { reducedEffects } = useDeviceSettings();
+  const prefersReducedMotion = usePrefersReducedMotion();
+  const calmMotion =
+    setup?.calmMotion ?? (reducedEffects || prefersReducedMotion);
   const shakeScale = SHAKE_SCALE[setup?.config.screenShake ?? "subtle"];
   const crtFilter: CabinetCrtFilter = setup?.config.crtFilter ?? "off";
-  const crtCalibration = useMemo(
-    () => crtCalibrationForFilter(crtFilter),
-    [crtFilter]
-  );
+  const crtCalibration = useMemo(() => {
+    const base = crtCalibrationForFilter(crtFilter);
+    if (!base) return null;
+    return calmMotion ? { ...base, flickerShimmer: false } : base;
+  }, [crtFilter, calmMotion]);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const flashRef = useRef<HTMLDivElement | null>(null);
   const hitStopUntilRef = useRef(0);
@@ -104,7 +112,8 @@ export function useArcadeFx(options: ArcadeFxOptions = {}): ArcadeFx {
     (px: number) => {
       const el = stageRef.current;
       const amount = Math.min(ARCADE_FX_MAX_SHAKE_PX, px * shakeScale);
-      if (!enabled || amount < 0.5 || !el || prefersCalmEffects()) return;
+      if (!enabled || amount < 0.5 || !el || calmMotion || isNarrowViewport())
+        return;
       if (typeof el.animate !== "function") return;
       const offset = () => (Math.random() * 2 - 1) * amount;
       el.animate(
@@ -118,13 +127,20 @@ export function useArcadeFx(options: ArcadeFxOptions = {}): ArcadeFx {
         { duration: SHAKE_DURATION_MS, easing: "ease-out" }
       );
     },
-    [enabled, shakeScale]
+    [enabled, shakeScale, calmMotion]
   );
 
   const flash = useCallback(
     (color = "#ffffff") => {
       const el = flashRef.current;
-      if (!enabled || shakeScale === 0 || !el || prefersCalmEffects()) return;
+      if (
+        !enabled ||
+        shakeScale === 0 ||
+        !el ||
+        calmMotion ||
+        isNarrowViewport()
+      )
+        return;
       if (typeof el.animate !== "function") return;
       el.style.backgroundColor = color;
       el.animate([{ opacity: 0 }, { opacity: 0.35 }, { opacity: 0 }], {
@@ -132,7 +148,7 @@ export function useArcadeFx(options: ArcadeFxOptions = {}): ArcadeFx {
         easing: "ease-out",
       });
     },
-    [enabled, shakeScale]
+    [enabled, shakeScale, calmMotion]
   );
 
   const hitStop = useCallback((ms: number) => {
@@ -155,9 +171,10 @@ export function useArcadeFx(options: ArcadeFxOptions = {}): ArcadeFx {
       flash,
       hitStop,
       isHitStopped,
+      calmMotion,
       crtFilter,
       crtCalibration,
     }),
-    [shake, flash, hitStop, isHitStopped, crtFilter, crtCalibration]
+    [shake, flash, hitStop, isHitStopped, calmMotion, crtFilter, crtCalibration]
   );
 }

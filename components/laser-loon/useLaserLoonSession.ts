@@ -163,9 +163,7 @@ interface LaserLoonSessionOptions {
   /** Key names read as taps while the last input was a finger or the Pencil. */
   readonly touchHint: boolean;
   /** The reduced-motion preference, for the backdrop animation. */
-  readonly prefersReducedMotion: boolean;
-  /** Whether screen shake starts on: off when reduced motion was asked for at mount. */
-  readonly initialScreenShake: boolean;
+  readonly prefersReducedMotion?: boolean;
 }
 
 /**
@@ -174,8 +172,7 @@ interface LaserLoonSessionOptions {
  * JSX (#3436). It returns everything the view reads or calls.
  */
 export function useLaserLoonSession(options: LaserLoonSessionOptions) {
-  const { touch, touchHint, prefersReducedMotion, initialScreenShake } =
-    options;
+  const { touch, touchHint, prefersReducedMotion = false } = options;
   const isMounted = useSyncExternalStore(
     emptySubscribe,
     () => true,
@@ -257,9 +254,15 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
     useState<PowerUpType | null>(null);
   const [activePowerUpTimeMs, setActivePowerUpTimeMs] = useState(0);
   const [isFocused, setIsFocused] = useState(false);
-  const [screenShakeEnabled, setScreenShakeEnabled] =
-    useState<boolean>(initialScreenShake);
-  const fx = useArcadeFx({ enabled: screenShakeEnabled });
+  const [screenShakePreference, setScreenShakeEnabled] =
+    useState<boolean>(true);
+  const fx = useArcadeFx({ enabled: screenShakePreference });
+  const calmMotion = fx.calmMotion || prefersReducedMotion;
+  const calmMotionRef = useRef(calmMotion);
+  useEffect(() => {
+    calmMotionRef.current = calmMotion;
+  }, [calmMotion]);
+  const screenShakeEnabled = screenShakePreference && !calmMotion;
   const { stageRef: fxStageRef, flashRef: fxFlashRef } = fx;
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [gravity, setGravity] = useState<number>(0.15); // for sandbox mode
@@ -696,7 +699,7 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
       isIce = false,
       isStar = false
     ) => {
-      const effectiveCount = prefersReducedMotion
+      const effectiveCount = calmMotionRef.current
         ? clamp(Math.floor(count * 0.25), 1, 4)
         : count;
       spawnPooledExplosionParticles(
@@ -711,7 +714,7 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
         sessionRngRef.current
       );
     },
-    [getParticlePool, prefersReducedMotion]
+    [getParticlePool]
   );
 
   // Weapon counter feedback (#2052): every countered hit sparks, a steel
@@ -1384,7 +1387,7 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
       ctx.fillRect(0, 0, width, height);
       drawActBackdrop(ctx, backdropTheme, width, height, time, {
         scale,
-        animate: !prefersReducedMotion,
+        animate: !calmMotionRef.current,
       });
 
       // 2. Loon Position Smooth Lerp
@@ -1699,7 +1702,7 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
         ctx.save();
         const pulse = Math.sin(t.pulsePhase) * 3;
         // Shape-coded silhouette sized to the hit radius (#1597).
-        drawEnemySilhouette(ctx, t, prefersReducedMotion);
+        drawEnemySilhouette(ctx, t, calmMotionRef.current);
 
         // A boss flashes white for a moment whenever it loses HP (#1598).
         if (t.isBoss) {
@@ -1909,7 +1912,7 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
       // Blink after a hit; hold a steady fade when motion is reduced
       const blinkMsLeft = invulnerableUntilRef.current - Date.now();
       if (blinkMsLeft > 0) {
-        ctx.globalAlpha = !screenShakeEnabled
+        ctx.globalAlpha = calmMotionRef.current
           ? 0.5
           : Math.floor(blinkMsLeft / 120) % 2 === 0
             ? 0.25
@@ -1944,7 +1947,7 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
         timeMs: time,
         isFiring: isFiringRef.current && laserType !== "ice-cannon",
         recoil,
-        reducedMotion: prefersReducedMotion,
+        reducedMotion: calmMotionRef.current,
       });
 
       ctx.restore();

@@ -37,7 +37,7 @@ import {
   GameSetupConfig,
 } from "@/components/arcade/PreGameSetupWizard";
 import { logger } from "@/lib/logger";
-import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { useMediaQuery, usePrefersReducedMotion } from "@/hooks/useMediaQuery";
 import { DesktopOnlyGate } from "./DesktopOnlyGate";
 import {
   CabinetTouchContext,
@@ -307,6 +307,8 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
 
   const { announce } = useAnnouncer();
   const deviceSettings = useDeviceSettings();
+  const prefersReducedMotion = usePrefersReducedMotion();
+  const calmMotion = deviceSettings.reducedEffects || prefersReducedMotion;
 
   useEffect(() => {
     const engine = getSoundEngine();
@@ -446,8 +448,16 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
       runRevision,
       isSetupOpen: showWizard || showSetup,
       skipTitleScreen: singleTitleScreen,
+      calmMotion,
     }),
-    [setupConfig, runRevision, showWizard, showSetup, singleTitleScreen]
+    [
+      setupConfig,
+      runRevision,
+      showWizard,
+      showSetup,
+      singleTitleScreen,
+      calmMotion,
+    ]
   );
 
   // The one CRT layer (#1516): the Setup Wizard's crtFilter mapped onto

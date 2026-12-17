@@ -21,6 +21,11 @@ interface CabinetSetupValue {
   runRevision: number;
   isSetupOpen: boolean;
   skipTitleScreen: boolean;
+  /**
+   * True when reduced effects are enabled in cabinet setup or OS
+   * `prefers-reduced-motion` is active.
+   */
+  calmMotion?: boolean;
 }
 
 export const CabinetSetupContext = createContext<CabinetSetupValue | null>(

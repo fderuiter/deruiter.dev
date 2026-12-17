@@ -4,6 +4,7 @@ import {
   RUN_PASSIVES,
   type CyberdeckClassId,
   type FirmwareTiers,
+  type LabyrinthRunMode,
   type RunBuild,
   type RunPassiveId,
   type WeaponId,
@@ -60,6 +61,11 @@ export interface RetroLabyrinthRunSave {
    * it was added leave it out.
    */
   readonly runDamage?: number;
+  /**
+   * Whether the saved run is a full run or a 3-room Quick Run (#3467). Saves
+   * written before Quick Run leave it out and default to `"full"`.
+   */
+  readonly runMode?: LabyrinthRunMode;
 }
 
 type Json = Record<string, unknown>;
@@ -143,7 +149,10 @@ function isRunSave(value: unknown): value is RetroLabyrinthRunSave {
     isCount(value.elapsedMs) &&
     (value.runLength === undefined ||
       (isIndex(value.runLength) && value.runLength > value.roomIndex)) &&
-    (value.runDamage === undefined || isCount(value.runDamage))
+    (value.runDamage === undefined || isCount(value.runDamage)) &&
+    (value.runMode === undefined ||
+      value.runMode === "full" ||
+      value.runMode === "quick")
   );
 }
 

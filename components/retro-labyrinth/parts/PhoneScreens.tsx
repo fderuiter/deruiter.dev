@@ -34,7 +34,10 @@ import {
 } from "@/lib/dungeon";
 import { useLabyrinthSession } from "@/components/retro-labyrinth/RetroLabyrinthSession";
 import type { LabyrinthStageParts } from "@/components/retro-labyrinth/parts/LabyrinthLayout";
-import { formatRunTime } from "@/components/retro-labyrinth/run-rules";
+import {
+  formatRunTime,
+  quickRunEndCardLine,
+} from "@/components/retro-labyrinth/run-rules";
 
 const TIER_LABELS: Record<RouteTier, string> = {
   opening: "Opening",
@@ -568,6 +571,7 @@ export function PhoneRunCompleteCard({
   const { view, intents } = session;
   const {
     gameMode,
+    runMode,
     runLength,
     runMoves,
     runCrypto,
@@ -576,8 +580,11 @@ export function PhoneRunCompleteCard({
     runRoomNames,
     score,
     highScore,
+    quickRunHighScore,
     unlockNotice,
   } = view;
+  const isQuickRun = gameMode === "roguelike" && runMode === "quick";
+  const bestForMode = isQuickRun ? quickRunHighScore : highScore;
 
   const totalMoves = runMoves.reduce((a, b) => a + b, 0);
   const formattedTime = runTimeMs === null ? null : formatRunTime(runTimeMs);
@@ -616,7 +623,7 @@ export function PhoneRunCompleteCard({
           { label: "Crypto", value: runCrypto },
         ]}
         score={score}
-        previousBest={highScore}
+        previousBest={bestForMode}
         details={details}
         preventScroll
         primary={{
@@ -636,6 +643,14 @@ export function PhoneRunCompleteCard({
             : undefined
         }
       >
+        {isQuickRun && (
+          <p
+            className="mt-2 font-mono text-xs font-bold text-amber-300"
+            data-testid="labyrinth-quick-run-score"
+          >
+            {quickRunEndCardLine(score, bestForMode)}
+          </p>
+        )}
         {unlockNotice && (
           <p
             className="mt-2 text-xs font-bold text-amber-300"

@@ -87,6 +87,12 @@ jobs:
         run: npm run audit:licenses -- --fail-on-expiring
         continue-on-error: true
 
+      - name: Audit R renv.lock CRAN Dependencies (OSV)
+        id: r_renv_audit
+        timeout-minutes: 5
+        run: npm run audit:r-renv
+        continue-on-error: true
+
       - name: Triage Security Issue Escalation
         if: always()
         env:
@@ -96,7 +102,7 @@ jobs:
         run: npm run audit:triage
 
       - name: Fail Workflow On Audit Failure
-        if: steps.audit.outcome == 'failure' || steps.pip_audit.outcome == 'failure' || steps.license_audit.outcome == 'failure'
+        if: steps.audit.outcome == 'failure' || steps.pip_audit.outcome == 'failure' || steps.license_audit.outcome == 'failure' || steps.r_renv_audit.outcome == 'failure'
         run: exit 1
 
   # #3671: once a month (and on workflow_dispatch), re-audit every npm override

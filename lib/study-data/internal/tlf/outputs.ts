@@ -15,7 +15,10 @@ import type {
   StudyDefinition,
   TlfKmFigure,
   TlfOutputs,
+  TlfOutputsOptions,
   TlfTable,
+  WorkspaceWinRatioExecutionResult,
+  WorkspaceWinRatioExecutionSpec,
 } from "../../types";
 import { utf8 } from "../export/columns";
 import type { PackageFile } from "../export/package";
@@ -26,6 +29,7 @@ import { writeKmFigureHtml, writeKmFigureSvg } from "./km-svg";
 import {
   buildReportingPlan,
   unplannedTreatments,
+  validateWorkspaceWinRatioSpecs,
   TERMINOLOGY_EXTENSIONS,
   type ReportingPlan,
 } from "./plan";
@@ -270,7 +274,8 @@ function reportingEvent(
  */
 export function buildTlfOutputs(
   definition: StudyDefinition,
-  run: PipelineRun
+  run: PipelineRun,
+  options?: TlfOutputsOptions
 ): TlfOutputs {
   if (definition.studyId !== run.manifest.studyId) {
     throw new RangeError(
@@ -279,7 +284,8 @@ export function buildTlfOutputs(
   }
   const plan = buildReportingPlan(
     definition,
-    unplannedTreatments(definition, run.datasets)
+    unplannedTreatments(definition, run.datasets),
+    options
   );
   const evaluation = evaluateAnalyses(run.datasets, plan);
   const tables = buildTables(definition, plan, evaluation.analyses);
@@ -288,6 +294,42 @@ export function buildTlfOutputs(
     reportingEvent: reportingEvent(run, plan, evaluation, tables, figures),
     tables,
     figures,
+  };
+}
+
+/**
+ * Validates and executes explicit workspace win-ratio specifications against a
+ * pipeline run through the private reporting-plan adapter. Returns structured
+ * findings when any specification uses an unsupported option or unresolved
+ * reference, without falling back to built-in reporting heuristics.
+ */
+export function buildWorkspaceWinRatioOutputs(
+  definition: StudyDefinition,
+  run: PipelineRun,
+  specs: readonly WorkspaceWinRatioExecutionSpec[]
+): WorkspaceWinRatioExecutionResult {
+  if (definition.studyId !== run.manifest.studyId) {
+    return {
+      status: "unsupported",
+      findings: [
+        {
+          code: "study-mismatch",
+          message: `The run is of ${run.manifest.studyId}, not ${definition.studyId}.`,
+        },
+      ],
+    };
+  }
+  const findings = validateWorkspaceWinRatioSpecs(
+    definition,
+    specs,
+    run.datasets
+  );
+  if (findings.length > 0) {
+    return { status: "unsupported", findings };
+  }
+  return {
+    status: "ok",
+    outputs: buildTlfOutputs(definition, run, { winRatioSpecs: specs }),
   };
 }
 

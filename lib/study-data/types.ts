@@ -1845,3 +1845,109 @@ export interface AcceptedMappingRow {
   /** Suggester version from the recorded suggestion. */
   readonly suggesterVersion: string;
 }
+
+/** Supported missing-outcome handling policy for workspace win-ratio execution. */
+export type WinRatioMissingOutcomePolicy = "tie-at-component";
+
+/** Serializable component definition accepted by the win-ratio reporting adapter. */
+export interface WorkspaceWinRatioSpecComponent {
+  readonly id: string;
+  readonly endpointId: string;
+  readonly paramcd: string;
+  readonly label: string;
+  readonly kind: WinRatioComponentKind;
+  readonly better: "higher" | "lower";
+  readonly margin: number;
+  readonly unit: string;
+  readonly horizon?: {
+    readonly value: number;
+    readonly unit: string;
+  };
+}
+
+/** Serializable stratification factor reference accepted by the win-ratio reporting adapter. */
+export interface WorkspaceWinRatioSpecStratum {
+  readonly factor: string;
+  readonly adslVariable: string;
+  readonly levels?: readonly string[];
+}
+
+/**
+ * Serializable, workspace-resolved win-ratio specification passed across the
+ * public `lib/study-data` boundary (#3423).
+ */
+export interface WorkspaceWinRatioExecutionSpec {
+  readonly id: string;
+  readonly kind: "win-ratio";
+  readonly schemaVersion: 1;
+  readonly name?: string;
+  readonly studyVersionId: string;
+  readonly studyDesignId: string;
+  readonly objectiveId: string;
+  readonly endpointId: string;
+  readonly estimandId: string | null;
+  readonly analysisSetId: string;
+  readonly methodVersion: string;
+  readonly comparison: {
+    readonly groupingId: string;
+    readonly treatmentGroupId: string;
+    readonly controlGroupId: string;
+  };
+  readonly components: readonly WorkspaceWinRatioSpecComponent[];
+  readonly strata: readonly WorkspaceWinRatioSpecStratum[];
+  readonly weighting: WinRatioStratumWeighting;
+  readonly alpha: number;
+  readonly sided: "two-sided" | "one-sided";
+  readonly winRatioVariance: WinRatioVariance;
+  readonly missingOutcomePolicy: WinRatioMissingOutcomePolicy | string;
+}
+
+/** Structured finding code when a workspace win-ratio specification cannot be executed. */
+export type WorkspaceWinRatioExecutionFindingCode =
+  | "study-mismatch"
+  | "unsupported-spec"
+  | "unknown-analysis-set"
+  | "unknown-grouping"
+  | "unknown-group"
+  | "identical-comparison-groups"
+  | "empty-components"
+  | "duplicate-component"
+  | "invalid-margin"
+  | "missing-unit"
+  | "unsupported-horizon"
+  | "incompatible-strata-weighting"
+  | "unknown-stratum"
+  | "invalid-alpha"
+  | "invalid-sided"
+  | "unsupported-variance"
+  | "unsupported-missing-outcome-policy"
+  | "missing-dataset"
+  | "unknown-paramcd";
+
+/** Structured finding explaining why a workspace win-ratio specification was blocked. */
+export interface WorkspaceWinRatioExecutionFinding {
+  readonly code: WorkspaceWinRatioExecutionFindingCode;
+  readonly message: string;
+  readonly analysisId?: string;
+}
+
+/** Optional overrides for `buildTlfOutputs` and `checkReportingEvent`. */
+export interface TlfOutputsOptions {
+  /**
+   * Explicit workspace win-ratio specifications. When provided, the private
+   * reporting-plan adapter builds win-ratio analyses from these specs instead
+   * of inferring hierarchies or arm comparisons from built-in heuristics.
+   */
+  readonly winRatioSpecs?: readonly WorkspaceWinRatioExecutionSpec[];
+}
+
+/** Result of validating and executing workspace win-ratio specifications. */
+export type WorkspaceWinRatioExecutionResult =
+  | {
+      readonly status: "ok";
+      readonly outputs: TlfOutputs;
+    }
+  | {
+      readonly status: "unsupported";
+      readonly findings: readonly WorkspaceWinRatioExecutionFinding[];
+    };

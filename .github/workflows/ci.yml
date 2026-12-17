@@ -197,11 +197,10 @@ jobs:
 
     services:
       postgres:
-        # Pull the digest-pinned official image from AWS Public ECR's Docker
-        # Official Images mirror so shared GitHub-hosted runner IPs do not hit
-        # unauthenticated Docker Hub 429 pull rate limits. The SHA-256 index
-        # digest stays synced with infra/docker/postgres/Dockerfile via deps:fix.
-        image: public.ecr.aws/docker/library/postgres:17@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f
+        # Pull through Google's official Docker Hub mirror so shared runners do
+        # not hit Docker Hub's unauthenticated pull rate limit (429), while
+        # keeping the exact digest pinned to infra/docker/postgres/Dockerfile.
+        image: mirror.gcr.io/library/postgres:17@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f
         env:
           POSTGRES_DB: portfolio_ci
           POSTGRES_PASSWORD: postgres
@@ -439,11 +438,30 @@ jobs:
       # neither R nor root. `--require` fails the step when a runtime goes
       # missing, so the check can't pass by skipping. SAS and Stata need a
       # licensed runtime (#4014) and aren't run.
-      - name: Install R for Randomization Code Parity
+      - name: Validate R renv.lock Integrity (Offline)
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 2
+        run: npm run audit:r-renv -- --schema-only
+
+      - name: Install Pinned R for Randomization Code Parity
         if: github.event_name == 'pull_request'
         timeout-minutes: 5
         run: |
           set -euo pipefail
+          ubuntu_codename="$(awk -F= '$1 == "VERSION_CODENAME" { gsub(/"/, "", $2); print $2; exit }' /etc/os-release)"
+          case "${ubuntu_codename}" in
+            noble)
+              pinned_r_version="4.3.3"
+              ;;
+            resolute)
+              pinned_r_version="4.5.2"
+              ;;
+            *)
+              echo "::error::Unsupported Ubuntu codename for pinned r-base-core install: ${ubuntu_codename:-unknown}."
+              exit 1
+              ;;
+          esac
+          source_opts=()
           apt_opts=(
             -o Acquire::Retries=5
             -o Acquire::http::Timeout=30
@@ -453,21 +471,34 @@ jobs:
             tmp_sources="$(mktemp -d)"
             trap 'rm -rf "$tmp_sources"' EXIT
             cp /etc/apt/sources.list.d/ubuntu.sources "$tmp_sources/"
-            apt_opts+=(-o Dir::Etc::sourcelist=/dev/null -o "Dir::Etc::sourceparts=$tmp_sources")
+            source_opts+=(-o Dir::Etc::sourcelist=/dev/null -o "Dir::Etc::sourceparts=$tmp_sources")
+            apt_opts+=("${source_opts[@]}")
           fi
           for attempt in 1 2 3; do
-            if sudo DEBIAN_FRONTEND=noninteractive apt-get update "${apt_opts[@]}" \
-              && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --fix-missing "${apt_opts[@]}" r-base-core; then
-              break
+            if sudo DEBIAN_FRONTEND=noninteractive apt-get update "${apt_opts[@]}"; then
+              pinned_pkg_version="$(apt-cache "${source_opts[@]}" madison r-base-core | awk -v prefix="${pinned_r_version}-" 'index($3, prefix) == 1 { print $3; exit }')"
+              if [ -z "$pinned_pkg_version" ]; then
+                apt-cache "${source_opts[@]}" madison r-base-core || true
+                echo "::error::No signed Ubuntu archive candidate for r-base-core matching pinned R ${pinned_r_version} (Ubuntu ${ubuntu_codename})."
+                exit 1
+              fi
+              if sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --fix-missing "${apt_opts[@]}" "r-base-core=${pinned_pkg_version}"; then
+                break
+              fi
             fi
             if [ "$attempt" -eq 3 ]; then
-              echo "::error::Failed to install r-base-core after 3 attempts."
+              echo "::error::Failed to install pinned r-base-core (${pinned_r_version}) after 3 attempts."
               exit 1
             fi
-            echo "apt-get install r-base-core failed (attempt ${attempt}/3); refreshing indexes and retrying..."
+            echo "apt-get install r-base-core (${pinned_r_version}) failed (attempt ${attempt}/3); refreshing indexes and retrying..."
             sleep 5
           done
           Rscript --version
+          actual_r_version="$(Rscript --version 2>&1 | sed -nE 's/.*version ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' | head -n 1)"
+          if [ "$actual_r_version" != "$pinned_r_version" ]; then
+            echo "::error::Installed R version (${actual_r_version:-unknown}) does not match pinned R version (${pinned_r_version}) for Ubuntu ${ubuntu_codename}."
+            exit 1
+          fi
 
       - name: Randomization Code Parity (Python and R)
         if: github.event_name == 'pull_request'
@@ -531,6 +562,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npm run audit:security -- --fail-on-warning --severity=moderate
+
+      - name: Audit R renv.lock CRAN Dependencies (OSV)
+        if: github.event_name != 'pull_request' || needs.changes.outputs.run_security_audit == 'true'
+        timeout-minutes: 5
+        run: npm run audit:r-renv
 
       - name: Verify npm Package Overrides
         if: (github.event_name != 'pull_request' || needs.changes.outputs.run_security_audit == 'true') && github.event.pull_request.user.login != 'dependabot[bot]'

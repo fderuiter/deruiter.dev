@@ -361,14 +361,14 @@ describe("CI Workflow Toolchain Pinning", () => {
         expect(pin).toBe(canonicalPin);
       }
       expect(content).not.toMatch(/postgres:17(?!@sha256:[0-9a-f]{64})/);
-      // Runtime pulls must use AWS Public ECR's Docker Official Images mirror
-      // so shared GitHub-hosted runner IPs do not hit Docker Hub 429 limits.
-      const mirrorPins = [
+      // Guard against unauthenticated Docker Hub 429 pull rate limits on shared
+      // GitHub Actions runners by requiring the mirror.gcr.io/library prefix.
+      const mirroredPins = [
         ...content.matchAll(
-          /public\.ecr\.aws\/docker\/library\/postgres:17@sha256:[0-9a-f]{64}/g
+          /mirror\.gcr\.io\/library\/postgres:17@sha256:[0-9a-f]{64}/g
         ),
       ];
-      expect(mirrorPins.length).toBe(pins.length);
+      expect(mirroredPins.length).toBe(pins.length);
     });
 
     it("tracks github-actions, docker, pip, nextjs (@next/env), and duckdb-wasm in .github/dependabot.yml", () => {

@@ -49,7 +49,10 @@ import {
   controlsScrambled,
   holdBossSpin,
   isMarketOpen,
+  loadSavedRunMode,
+  resolveDefaultRunMode,
   rewardUnavailableReasons,
+  saveRunMode,
   sideEffectForClass,
   slotUnavailableMessage,
   stillParticles,
@@ -85,6 +88,7 @@ import {
   fireWeapon,
   generateClassicStage1,
   generateClassicStage2,
+  generateQuickRunCampaign,
   generateRoguelikeCampaign,
   generateTSPRoom,
   generateHexMatrixPuzzle,
@@ -106,17 +110,22 @@ import {
   DARKNET_VENDOR_CATALOG,
   loadCyberdeckProfile,
   RETRO_LABYRINTH_HIGH_SCORE_KEY,
+  RETRO_LABYRINTH_QUICK_RUN_HIGH_SCORE_KEY,
   saveCyberdeckProfile,
   recordCyberdeckRoomResult,
   recordCyberdeckMilestone,
+  isMilestoneEligibleForRunMode,
   cyberdeckStartingStats,
   firmwareBonuses,
   aoeRadiusBonus,
   isCyberdeckClassUnlocked,
   purchaseFirmwareTier,
+  QUICK_RUN_REWARD_STEP,
+  drawQuickRunRewards,
   type CyberdeckMilestone,
   type FirmwareTiers,
   type FirmwareUpgradeId,
+  type LabyrinthRunMode,
   STAGE_1_MAZE,
   EMPTY_RUN_BUILD,
   applyRunReward,
@@ -278,6 +287,8 @@ interface LabyrinthMarketRow {
 interface LabyrinthView {
   readonly gameStatus: GameStatus;
   readonly gameMode: "roguelike" | "classic";
+  /** Whether roguelike mode is running the 6-room full campaign or 3-room Quick Run (#3467). */
+  readonly runMode: LabyrinthRunMode;
   readonly stage: number;
   readonly roomIndex: number;
   readonly runLength: number;
@@ -301,6 +312,8 @@ interface LabyrinthView {
   readonly bypassChips: number;
   readonly score: number;
   readonly highScore: number;
+  /** Separate best score for three-room Quick Run mode (#3467). */
+  readonly quickRunHighScore: number;
   readonly movesCount: number;
   readonly lastHitBy: string;
   readonly runMoves: readonly number[];
@@ -377,8 +390,10 @@ interface LabyrinthIntents {
   readonly continue: () => void;
   /** Retries the room from how it was entered. */
   readonly retry: () => void;
-  /** Starts a new roguelike run from Room 01. */
+  /** Starts a new roguelike run from Room 01 in the current run mode. */
   readonly newRun: () => void;
+  /** Switches between full run and Quick Run, persists the choice, and starts Room 01 (#3467). */
+  readonly selectRunMode: (mode: LabyrinthRunMode) => void;
   /** Plays a classic subnet stage. */
   readonly playClassic: (stage: 1 | 2) => void;
   readonly toggleCrt: () => void;
@@ -412,6 +427,11 @@ interface RetroLabyrinthSessionOptions {
    */
   readonly tuning?: { readonly input: "fine" | "coarse" };
   /**
+   * The active cabinet view form factor (#3467). First launch on `"phone"`
+   * defaults to Quick Run unless the player saved an explicit mode choice.
+   */
+  readonly formFactor?: "phone" | "tablet" | "desktop";
+  /**
    * The cabinet's tutorial (#3459). While it runs the session plays a
    * practice Room 01 that nothing can hurt and that is never saved or
    * scored.
@@ -441,6 +461,13 @@ const getHighScoreSnapshot = () => {
     return "0";
   }
 };
+const getQuickRunHighScoreSnapshot = () => {
+  try {
+    return safeGetRawItem(RETRO_LABYRINTH_QUICK_RUN_HIGH_SCORE_KEY) || "0";
+  } catch {
+    return "0";
+  }
+};
 const getHighScoreServerSnapshot = () => "0";
 
 /**
@@ -456,7 +483,7 @@ const getHighScoreServerSnapshot = () => "0";
 export function useRetroLabyrinthSession(
   options: RetroLabyrinthSessionOptions
 ): RetroLabyrinthSession {
-  const { active, reducedMotion, tutorial } = options;
+  const { active, reducedMotion, formFactor = "desktop", tutorial } = options;
   const practising = tutorial?.active ?? false;
   const tutorialSignal = tutorial?.signal;
   // Read by the save, score and damage paths, which run outside render.
@@ -469,6 +496,12 @@ export function useRetroLabyrinthSession(
     getHighScoreServerSnapshot
   );
   const loadedHighScore = parseInt(rawHighScore, 10) || 0;
+  const rawQuickRunHighScore = useSyncExternalStore(
+    subscribeHighScore,
+    getQuickRunHighScoreSnapshot,
+    getHighScoreServerSnapshot
+  );
+  const loadedQuickRunHighScore = parseInt(rawQuickRunHighScore, 10) || 0;
   const { announce } = useAnnouncer();
 
   // One-shot events go straight to the views that subscribed.
@@ -524,13 +557,19 @@ export function useRetroLabyrinthSession(
   const [gameMode, setGameMode] = useState<"roguelike" | "classic">(
     "roguelike"
   );
+  const [runMode, setRunMode] = useState<LabyrinthRunMode>(() =>
+    resolveDefaultRunMode(formFactor, loadSavedRunMode())
+  );
+  const runModeRef = useRef<LabyrinthRunMode>(runMode);
   const [stage, setStage] = useState<number>(1);
   const [roomIndex, setRoomIndex] = useState<number>(0);
   // The room library a run routes through, and the route taken so far: its
   // seed and the rooms entered (#2084). The mount effect replaces this
   // placeholder route with a freshly seeded one.
   const [roomLibrary, setRoomLibrary] = useState<DungeonRoom[]>(() =>
-    generateRoguelikeCampaign()
+    runMode === "quick"
+      ? generateQuickRunCampaign(createRunSeed(0))
+      : generateRoguelikeCampaign()
   );
   const [runRoute, setRunRoute] = useState<RunRoute>(() =>
     startRunRoute(createRunSeed(0))
@@ -579,6 +618,12 @@ export function useRetroLabyrinthSession(
   const [score, setScore] = useState(0);
   const [highScore, setHighScore] = useState(0);
   const effectiveHighScore = Math.max(highScore, loadedHighScore);
+  const [quickRunHighScore, setQuickRunHighScore] = useState(0);
+  const effectiveQuickRunHighScore = Math.max(
+    quickRunHighScore,
+    loadedQuickRunHighScore,
+    profile.quickRunHighScore ?? 0
+  );
   const [movesCount, setMovesCount] = useState(0);
 
   // Game lifecycle status & Modals
@@ -682,7 +727,8 @@ export function useRetroLabyrinthSession(
     (
       mode: "roguelike" | "classic",
       targetStageOrIndex: number,
-      route?: RunRoute
+      route?: RunRoute,
+      targetRunMode?: LabyrinthRunMode
     ) => {
       setGameMode(mode);
       setPendingRoute(null);
@@ -726,8 +772,14 @@ export function useRetroLabyrinthSession(
         setVisibleMap(Array.from({ length: 9 }, () => Array(15).fill(true)));
         setExploredMap(Array.from({ length: 9 }, () => Array(15).fill(true)));
       } else {
-        const library = generateRoguelikeCampaign();
+        const activeRunMode = targetRunMode ?? runModeRef.current;
+        runModeRef.current = activeRunMode;
+        setRunMode(activeRunMode);
         const activeRoute = route ?? startRunRoute(createRunSeed());
+        const library =
+          activeRunMode === "quick"
+            ? generateQuickRunCampaign(activeRoute.seed)
+            : generateRoguelikeCampaign();
         if (!route) {
           // A room entered without a route starts a new run (#2291).
           setRunDamage(0);
@@ -858,10 +910,18 @@ export function useRetroLabyrinthSession(
         weapons: resumedWeapons,
         cveFeed: false,
       };
-      loadRoom("roguelike", save.roomIndex, {
-        seed: save.seed,
-        path: save.route,
-      });
+      const resumedRunMode: LabyrinthRunMode = save.runMode ?? "full";
+      runModeRef.current = resumedRunMode;
+      setRunMode(resumedRunMode);
+      loadRoom(
+        "roguelike",
+        save.roomIndex,
+        {
+          seed: save.seed,
+          path: save.route,
+        },
+        resumedRunMode
+      );
     },
     [loadRoom]
   );
@@ -883,30 +943,50 @@ export function useRetroLabyrinthSession(
   }, [loadRoom, resumeRun]);
 
   // A run that ends in a trace still counts toward the high score; only
-  // reaching the exit used to record it (#1552). Same key and bare numeric
-  // string as the exit path.
+  // reaching the exit used to record it (#1552). Quick Run writes its own
+  // key and leaves the full-run high score untouched (#3467).
   useEffect(() => {
-    if (gameStatus !== "caught" || score <= effectiveHighScore) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (gameStatus !== "caught") return;
+    if (gameMode === "roguelike" && runMode === "quick") {
+      if (score <= effectiveQuickRunHighScore) return;
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setQuickRunHighScore(score);
+      safeSetRawItem(
+        RETRO_LABYRINTH_QUICK_RUN_HIGH_SCORE_KEY,
+        score.toString()
+      );
+      return;
+    }
+    if (score <= effectiveHighScore) return;
     setHighScore(score);
     safeSetRawItem(RETRO_LABYRINTH_HIGH_SCORE_KEY, score.toString());
     recordArcadeScore("retro-labyrinth", score);
-  }, [gameStatus, score, effectiveHighScore]);
+  }, [
+    gameStatus,
+    gameMode,
+    runMode,
+    score,
+    effectiveHighScore,
+    effectiveQuickRunHighScore,
+  ]);
 
   // A lost run counts toward runsCompleted once, however many times its room
   // is retried afterwards (#2048).
   useEffect(() => {
     if (gameStatus !== "caught" || runEndRecordedRef.current) return;
     runEndRecordedRef.current = true;
+    const activeRunMode: LabyrinthRunMode =
+      gameMode === "roguelike" ? runMode : "full";
     const updatedProf = recordCyberdeckRoomResult(profile, {
       crypto: 0,
       score,
       endsRun: true,
+      runMode: activeRunMode,
     });
 
     setProfile(updatedProf);
     saveCyberdeckProfile(updatedProf);
-  }, [gameStatus, profile, score]);
+  }, [gameStatus, gameMode, runMode, profile, score]);
 
   // Restart current stage
   const handleRestart = useCallback(() => {
@@ -926,54 +1006,72 @@ export function useRetroLabyrinthSession(
   }, [gameMode, stage, roomIndex, runRoute, loadRoom]);
 
   // Start Roguelike Campaign with chosen Cyberdeck Class
-  const startRoguelikeCampaign = useCallback(() => {
-    // A new run, from New run, Restart, Setup or the end of a run, replaces
-    // any saved one (#3466).
-    clearRun();
-    const chosenClass =
-      CYBERDECK_CLASSES[selectedClassId] || CYBERDECK_CLASSES.script_kiddie;
-    // A new run takes the firmware the profile owns now (#2085).
-    const firmware = profile.firmwareUpgrades;
-    const start = cyberdeckStartingStats(chosenClass.id, firmware);
-    setRunFirmware(firmware);
-    setPlayerHp(start.hp);
-    setMaxPlayerHp(start.hp);
-    setCurrentRam(start.ram);
-    setMaxRam(start.ram);
-    setBypassChips(start.bypassChips);
-    setWeapons(DEFAULT_WEAPONS);
-    if (chosenClass.starterWeapons?.[0]) {
-      setActiveWeaponId(chosenClass.starterWeapons[0]);
-    }
-    setScore(0);
-    setCryptoBounty(0);
-    setClearedRooms([]);
-    setRunBuild(EMPTY_RUN_BUILD);
-    runEndRecordedRef.current = false;
-    cveFeedRef.current = false;
-    setCveFeedActive(false);
-    roomEntryVitalsRef.current = {
-      hp: start.hp,
-      ram: start.ram,
-      score: 0,
-      cryptoBounty: 0,
-      weapons: DEFAULT_WEAPONS,
-      cveFeed: false,
-    };
-    loadRoom("roguelike", 0);
-  }, [selectedClassId, profile.firmwareUpgrades, loadRoom]);
+  const startRoguelikeCampaign = useCallback(
+    (targetRunMode?: LabyrinthRunMode) => {
+      // A new run, from New run, Restart, Setup or the end of a run, replaces
+      // any saved one (#3466).
+      clearRun();
+      const effectiveMode = targetRunMode ?? runModeRef.current;
+      runModeRef.current = effectiveMode;
+      setRunMode(effectiveMode);
+      const chosenClass =
+        CYBERDECK_CLASSES[selectedClassId] || CYBERDECK_CLASSES.script_kiddie;
+      // A new run takes the firmware the profile owns now (#2085).
+      const firmware = profile.firmwareUpgrades;
+      const start = cyberdeckStartingStats(chosenClass.id, firmware);
+      setRunFirmware(firmware);
+      setPlayerHp(start.hp);
+      setMaxPlayerHp(start.hp);
+      setCurrentRam(start.ram);
+      setMaxRam(start.ram);
+      setBypassChips(start.bypassChips);
+      setWeapons(DEFAULT_WEAPONS);
+      if (chosenClass.starterWeapons?.[0]) {
+        setActiveWeaponId(chosenClass.starterWeapons[0]);
+      }
+      setScore(0);
+      setCryptoBounty(0);
+      setClearedRooms([]);
+      setRunBuild(EMPTY_RUN_BUILD);
+      runEndRecordedRef.current = false;
+      cveFeedRef.current = false;
+      setCveFeedActive(false);
+      roomEntryVitalsRef.current = {
+        hp: start.hp,
+        ram: start.ram,
+        score: 0,
+        cryptoBounty: 0,
+        weapons: DEFAULT_WEAPONS,
+        cveFeed: false,
+      };
+      loadRoom("roguelike", 0, undefined, effectiveMode);
+    },
+    [selectedClassId, profile.firmwareUpgrades, loadRoom]
+  );
+
+  const selectRunMode = useCallback(
+    (nextMode: LabyrinthRunMode) => {
+      saveRunMode(nextMode);
+      startRoguelikeCampaign(nextMode);
+    },
+    [startRoguelikeCampaign]
+  );
 
   // The room-cleared screen's offers: the next rooms on the route and the
-  // three rewards, both drawn from the run seed (#2084).
+  // rewards, both drawn from the run seed (#2084, #3461, #3467).
   const routeOptions = useMemo(
     () =>
       gameMode === "roguelike" ? drawRouteOptions(roomLibrary, runRoute) : [],
     [gameMode, roomLibrary, runRoute]
   );
-  const rewardOffer = useMemo(
-    () => drawRunRewards(runRoute.seed, roomIndex, loadout),
-    [runRoute.seed, roomIndex, loadout]
-  );
+  const rewardOffer = useMemo(() => {
+    if (runMode === "quick") {
+      return roomIndex === QUICK_RUN_REWARD_STEP
+        ? drawQuickRunRewards(runRoute.seed, loadout)
+        : [];
+    }
+    return drawRunRewards(runRoute.seed, roomIndex, loadout);
+  }, [runMode, runRoute.seed, roomIndex, loadout]);
   const selectedRoute =
     pendingRoute !== null && routeOptions.includes(pendingRoute)
       ? pendingRoute
@@ -1074,6 +1172,7 @@ export function useRetroLabyrinthSession(
   // latest without re-subscribing.
   const saveSourceRef = useRef({
     gameMode,
+    runMode,
     gameStatus,
     runRoute,
     roomIndex,
@@ -1089,6 +1188,7 @@ export function useRetroLabyrinthSession(
   useEffect(() => {
     saveSourceRef.current = {
       gameMode,
+      runMode,
       gameStatus,
       runRoute,
       roomIndex,
@@ -1142,6 +1242,7 @@ export function useRetroLabyrinthSession(
       elapsedMs: Math.max(0, Date.now() - runStartedAtRef.current),
       runLength: src.runLength,
       runDamage: src.runDamage,
+      runMode: src.runMode,
     });
   }, []);
 
@@ -1576,7 +1677,17 @@ export function useRetroLabyrinthSession(
           setScore(finalScore);
           // A practice room keeps no score, profile, trophy or telemetry.
           if (practisingRef.current) return;
-          if (finalScore > effectiveHighScore) {
+          const activeRunMode: LabyrinthRunMode =
+            gameMode === "roguelike" ? runMode : "full";
+          if (activeRunMode === "quick") {
+            if (finalScore > effectiveQuickRunHighScore) {
+              setQuickRunHighScore(finalScore);
+              safeSetRawItem(
+                RETRO_LABYRINTH_QUICK_RUN_HIGH_SCORE_KEY,
+                finalScore.toString()
+              );
+            }
+          } else if (finalScore > effectiveHighScore) {
             setHighScore(finalScore);
             // Bare numeric string, written raw to keep the stored bytes.
             safeSetRawItem(
@@ -1595,35 +1706,53 @@ export function useRetroLabyrinthSession(
           if (endsRun) runEndRecordedRef.current = true;
           // The bank takes what the room earned, not the wallet left after
           // Market spending: banked crypto is lifetime earnings, by design
-          // (#2291).
+          // (#2291). Quick Run scales banked crypto by QUICK_RUN_REWARD_RATE
+          // and keeps its own high score (#3467).
           let updatedProf = recordCyberdeckRoomResult(profile, {
             crypto: roomCrypto,
             score: finalScore,
             endsRun,
+            runMode: activeRunMode,
           });
-          // Clearing FaceForge, and clearing a run's last room, unlock
-          // classes (#2085).
+          // Clearing FaceForge, and clearing a full run's last room (Neural
+          // Warden), unlock classes (#2085). Neural Warden milestones stay
+          // restricted to full runs (#3467).
           const milestones: CyberdeckMilestone[] = [];
           if (gameMode === "roguelike") {
             if (campaignRooms[roomIndex]?.id === "faceforge") {
               milestones.push("faceforge_cleared");
             }
-            if (roomIndex >= runLength - 1) milestones.push("run_completed");
+            if (
+              activeRunMode === "full" &&
+              roomIndex >= runLength - 1 &&
+              isMilestoneEligibleForRunMode("run_completed", activeRunMode)
+            ) {
+              milestones.push("run_completed");
+            }
           }
           // The same moments, plus a boss cleared without a hit, unlock the
-          // arcade trophies (#2181).
+          // arcade trophies (#2181). Quick Run skips full-run-only Neural
+          // Warden trophies (#3467).
           if (gameMode === "roguelike") {
-            const trophyMoments: string[] = [...milestones];
+            const trophyMoments: (CyberdeckMilestone | "boss_no_hit")[] = [
+              ...milestones,
+            ];
             if (campaignRooms[roomIndex]?.boss && !bossHitThisRoomRef.current) {
               trophyMoments.push("boss_no_hit");
             }
             for (const moment of trophyMoments) {
-              recordArcadeMilestone("retro-labyrinth", moment);
+              if (isMilestoneEligibleForRunMode(moment, activeRunMode)) {
+                recordArcadeMilestone("retro-labyrinth", moment);
+              }
             }
           }
           const unlockedNow: string[] = [];
           for (const milestone of milestones) {
-            const res = recordCyberdeckMilestone(updatedProf, milestone);
+            const res = recordCyberdeckMilestone(
+              updatedProf,
+              milestone,
+              activeRunMode
+            );
             updatedProf = res.profile;
             unlockedNow.push(
               ...res.unlocked.map((id) => CYBERDECK_CLASSES[id].name)
@@ -1657,6 +1786,7 @@ export function useRetroLabyrinthSession(
       playSuccess,
       takeContactHit,
       gameMode,
+      runMode,
       exploredMap,
       roomIndex,
       campaignRooms,
@@ -1668,6 +1798,7 @@ export function useRetroLabyrinthSession(
       weapons,
       score,
       effectiveHighScore,
+      effectiveQuickRunHighScore,
       maxPlayerHp,
       maxRam,
       selectedClass,
@@ -2533,6 +2664,7 @@ export function useRetroLabyrinthSession(
   const view: LabyrinthView = {
     gameStatus,
     gameMode,
+    runMode,
     stage,
     roomIndex,
     runLength,
@@ -2552,6 +2684,7 @@ export function useRetroLabyrinthSession(
     bypassChips,
     score,
     highScore: effectiveHighScore,
+    quickRunHighScore: effectiveQuickRunHighScore,
     movesCount,
     lastHitBy,
     runMoves,
@@ -2643,7 +2776,6 @@ export function useRetroLabyrinthSession(
     if (practising) {
       const saved = loadRun();
       setAsideRunRef.current = saved;
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- the tutorial's start is an external event the room follows
       startRoguelikeCampaign();
       // Starting a run drops the stored save; keep it stored meanwhile.
       if (saved) saveRun(saved);
@@ -2700,7 +2832,8 @@ export function useRetroLabyrinthSession(
     buyFirmware: buyFirmwareTier,
     continue: handleNextRoom,
     retry: handleRestart,
-    newRun: startRoguelikeCampaign,
+    newRun: () => startRoguelikeCampaign(),
+    selectRunMode,
     playClassic,
     toggleCrt,
     setTheme: setCrtThemeId,

@@ -132,6 +132,7 @@ import {
   cancelDraggingDuck,
   enterDogPark,
   exitDogPark,
+  jumpParkHurdle,
   enterBathtub,
   scrubBathtub,
   rinseBathtub,
@@ -2434,10 +2435,13 @@ describe("Retro Labyrinth pass-4 playtest (#1665, #1667, #1668, #1669)", () => {
 
   it("leaves no static drone copy in campaign rooms (#1665)", () => {
     const code = labyrinth();
-    const roguelikeBranch = code.slice(
-      code.indexOf("const library = generateRoguelikeCampaign();"),
-      code.indexOf("const fov = calculateFOV(")
+    const branchStart = code.indexOf(
+      "const activeRunMode = targetRunMode ?? runModeRef.current;"
     );
+    const branchEnd = code.indexOf("const fov = calculateFOV(", branchStart);
+    expect(branchStart).toBeGreaterThan(-1);
+    expect(branchEnd).toBeGreaterThan(branchStart);
+    const roguelikeBranch = code.slice(branchStart, branchEnd);
     // Sweeping drones come only from the room's own list (#2273), never as a
     // copy of its patrol drones.
     expect(roguelikeBranch).toContain("setDrones(currentRoom.drones ?? []);");
@@ -4371,5 +4375,29 @@ describe("Working With Duck bathtub geometry, phase order, and completion reward
     expect(firstKong.naughtyVsGood).toBe(35);
     expect(firstKong.comboTimer).toBe(0);
     expect(applyKongToy(firstKong, 300, 200)).toBe(firstKong);
+  });
+
+  it("blocks midair Dog Park re-jumps and preserves prior office mud on exit", () => {
+    const muddyOffice: WorkingWithDuckState = {
+      ...createInitialDuckGameState(4, "campaign"),
+      status: "running",
+      isMuddy: true,
+      excitement: 52,
+      bladder: 37,
+    };
+
+    const inPark = enterDogPark(muddyOffice);
+    const jumped = jumpParkHurdle({ ...inPark, soundCueQueue: [] });
+    expect(jumped.parkState.duckIsJumping).toBe(true);
+    expect(jumped.parkState.jumpHeight).toBe(28);
+
+    const airborne = stepDuckGame({ ...jumped, soundCueQueue: [] });
+    expect(jumpParkHurdle(airborne)).toBe(airborne);
+
+    const exitedEarly = exitDogPark(airborne, false);
+    expect(exitedEarly.inDogPark).toBe(false);
+    expect(exitedEarly.isMuddy).toBe(true);
+    expect(exitedEarly.excitement).toBe(37);
+    expect(exitedEarly.bladder).toBe(17);
   });
 });

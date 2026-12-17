@@ -84,16 +84,16 @@ jobs:
           mkdir -p backup
 
           # pg_dump must match the server's major version (Neon runs 17). The
-          # image digest matches the CI migration-replay service and pulls from
-          # AWS Public ECR's official mirror to avoid Docker Hub 429 rate limits.
+          # image digest matches the CI migration-replay service and pulls via
+          # mirror.gcr.io to avoid Docker Hub unauthenticated rate limits.
           docker run --rm -v "$RUNNER_TEMP:/out" \
             -e URL="$NEON_BACKUP_DATABASE_URL" -e OUT="/out/$(basename "$plain")" \
-            public.ecr.aws/docker/library/postgres:17@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f \
+            mirror.gcr.io/library/postgres:17@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f \
             sh -c 'pg_dump --format=custom --no-owner --no-privileges --schema=public --file="$OUT" "$URL"'
 
           # A dump pg_restore cannot list is not a backup.
           tables="$(docker run --rm -v "$RUNNER_TEMP:/out" \
-            public.ecr.aws/docker/library/postgres:17@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f \
+            mirror.gcr.io/library/postgres:17@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f \
             pg_restore --list "/out/$(basename "$plain")" | grep -c ' TABLE DATA ' || true)"
           if [ "$tables" -lt 1 ]; then
             echo "::error::The dump lists no table data."

@@ -324,7 +324,13 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
 
   const [showIosSoundHint, setShowIosSoundHint] = useState(false);
 
-  useEffect(() => installAudioUnlockListeners(), []);
+  useEffect(
+    () =>
+      installAudioUnlockListeners({
+        shouldUnlock: () => getSoundEngine().isSoundAllowed(),
+      }),
+    []
+  );
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;

@@ -28,6 +28,23 @@ export interface SharedAudioContextOptions {
   readonly allowWithoutGesture?: boolean;
 }
 
+/** Options for installing first-gesture unlock and lifecycle resume listeners. */
+export interface InstallAudioUnlockOptions {
+  /**
+   * Optional event target for gesture listeners. Defaults to `window` in
+   * capture phase so both window-level and nested DOM gestures are observed.
+   */
+  readonly target?: EventTarget | null;
+  /**
+   * Optional predicate checked before allocating/resuming the shared
+   * `AudioContext` on a trusted gesture. When it returns `false` (for example
+   * while the site is muted or bypassed), the gesture is still recorded for
+   * `hasAudioGesture()`, no `AudioContext` is created, and listeners remain
+   * armed so a later gesture once sound is allowed still unlocks audio.
+   */
+  readonly shouldUnlock?: () => boolean;
+}
+
 /** Minimal navigator shape used by {@link isIosDevice} for safe detection. */
 export interface IosDeviceNavigator {
   readonly userAgent?: string;
@@ -330,25 +347,56 @@ export async function resumeAudio(): Promise<void> {
   }
 }
 
+function isTrustedGestureEvent(event?: Event): boolean {
+  if (!event) return true;
+  if (event.isTrusted) return true;
+  const hasUserActivationApi =
+    typeof navigator !== "undefined" &&
+    "userActivation" in navigator &&
+    (
+      navigator as Navigator & {
+        userActivation?: { hasBeenActive: boolean };
+      }
+    ).userActivation != null;
+  if (hasUserActivationApi) {
+    return false;
+  }
+  return true;
+}
+
+function isEventTarget(value: unknown): value is EventTarget {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as EventTarget).addEventListener === "function" &&
+    typeof (value as EventTarget).removeEventListener === "function"
+  );
+}
+
 /**
  * Attaches first-gesture unlock listeners (`pointerdown`, `touchstart`,
  * `keydown`, `click`) and lifecycle resume hooks (`visibilitychange`,
  * `pageshow`). Returns a cleanup function.
  *
- * @param target - Optional event target for gesture listeners. Defaults to
+ * @param targetOrOptions - Optional event target or options object. Defaults to
  *   `window` in capture phase so both window-level and nested DOM gestures are
  *   observed.
  */
 export function installAudioUnlockListeners(
-  target?: EventTarget | null
+  targetOrOptions?: EventTarget | InstallAudioUnlockOptions | null
 ): () => void {
   if (typeof window === "undefined") return () => {};
 
-  const eventTarget: EventTarget = target ?? window;
+  const options: InstallAudioUnlockOptions = isEventTarget(targetOrOptions)
+    ? { target: targetOrOptions }
+    : (targetOrOptions ?? {});
+  const eventTarget: EventTarget = options.target ?? window;
+  const shouldUnlock = options.shouldUnlock;
+
   lifecycleListenersCount += 1;
   attachGlobalLifecycleListeners();
 
-  let gestureActive = !gestureUnlocked;
+  let gestureActive = !gestureUnlocked || !isAudioUnlocked();
 
   const removeGestureListeners = () => {
     if (!gestureActive) return;
@@ -358,7 +406,12 @@ export function installAudioUnlockListeners(
     }
   };
 
-  const handleGesture = () => {
+  const handleGesture = (event: Event) => {
+    if (!isTrustedGestureEvent(event)) return;
+    gestureUnlocked = true;
+    if (shouldUnlock && !shouldUnlock()) {
+      return;
+    }
     removeGestureListeners();
     unlockAudio();
   };

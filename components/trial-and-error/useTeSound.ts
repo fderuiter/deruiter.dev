@@ -94,7 +94,13 @@ export function useTeSound(): TeSound {
   const settings = parseSettings(raw);
   const { muted, setMuted } = useAudio();
 
-  useEffect(() => installAudioUnlockListeners(), []);
+  useEffect(
+    () =>
+      installAudioUnlockListeners({
+        shouldUnlock: () => getSoundEngine().isSoundAllowed(),
+      }),
+    []
+  );
 
   return {
     play: (cue, options = {}) => {

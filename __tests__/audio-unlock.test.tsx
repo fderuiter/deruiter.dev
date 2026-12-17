@@ -264,6 +264,12 @@ describe("Shared audio unlock module (lib/audio/unlock.ts, #2363)", () => {
       return <div data-testid="probe-game">Game</div>;
     }
 
+    const engine = getSoundEngine();
+    engine.setMuted(false);
+    engine.close();
+    resetAudioUnlockState();
+    MockAudioContext.instances = [];
+
     render(
       <PlayCabinet
         title="Audio Resume Test"
@@ -408,6 +414,55 @@ describe("Shared audio unlock module (lib/audio/unlock.ts, #2363)", () => {
         configurable: true,
         value: origUA,
       });
+    }
+  });
+
+  it("defers AudioContext creation when shouldUnlock returns false and unlocks once allowed", () => {
+    let allowed = false;
+    const detach = installAudioUnlockListeners({
+      shouldUnlock: () => allowed,
+    });
+
+    fireEvent.pointerDown(window);
+    expect(hasAudioGesture()).toBe(true);
+    expect(isAudioUnlocked()).toBe(false);
+    expect(MockAudioContext.instances).toHaveLength(0);
+
+    allowed = true;
+    fireEvent.click(document.body);
+    expect(isAudioUnlocked()).toBe(true);
+    expect(MockAudioContext.instances).toHaveLength(1);
+
+    detach();
+  });
+
+  it("ignores untrusted synthetic click events when navigator.userActivation is present", () => {
+    const origDesc = Object.getOwnPropertyDescriptor(
+      navigator,
+      "userActivation"
+    );
+    Object.defineProperty(navigator, "userActivation", {
+      configurable: true,
+      value: { hasBeenActive: false, isActive: false },
+    });
+
+    const detach = installAudioUnlockListeners();
+    try {
+      const btn = document.createElement("button");
+      document.body.appendChild(btn);
+      btn.click();
+
+      expect(hasAudioGesture()).toBe(false);
+      expect(isAudioUnlocked()).toBe(false);
+      expect(MockAudioContext.instances).toHaveLength(0);
+      btn.remove();
+    } finally {
+      detach();
+      if (origDesc) {
+        Object.defineProperty(navigator, "userActivation", origDesc);
+      } else {
+        Reflect.deleteProperty(navigator, "userActivation");
+      }
     }
   });
 });

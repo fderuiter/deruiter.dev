@@ -28,6 +28,7 @@ import {
   type Player,
   type PlayerId,
   type Station,
+  type Supply,
   type SupplyKind,
   type Target,
   type Tile,
@@ -132,6 +133,80 @@ const ITEM_COLORS: Readonly<Record<ItemKind, string>> = {
   chairs: "#b9bec6",
 };
 
+type Canvas2DContext =
+  CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+
+type CachedSurface = OffscreenCanvas | HTMLCanvasElement;
+
+interface PlayerMotionSample {
+  x: number;
+  y: number;
+  time: number;
+  moving: boolean;
+}
+
+/**
+ * Offscreen static layer cache and per-player motion tracking for one venue
+ * instance. Rebuilt only when the logical scale or `state.setup.cart.roses`
+ * changes; falls back to direct drawing when offscreen contexts are absent.
+ */
+export interface VenueStaticCache {
+  scale: number;
+  hasCar: boolean | null;
+  base: CachedSurface | null;
+  labels: CachedSurface | null;
+  lastPlayers: Partial<Record<PlayerId, PlayerMotionSample>>;
+}
+
+/** Creates an empty static venue cache for a mounted game or test. */
+export function createVenueStaticCache(): VenueStaticCache {
+  return {
+    scale: 0,
+    hasCar: null,
+    base: null,
+    labels: null,
+    lastPlayers: {},
+  };
+}
+
+/** Optional rendering controls for {@link drawVenue}. */
+interface DrawVenueOptions {
+  /** Logical-to-physical pixel scale for sharp offscreen caching. Defaults to 1. */
+  readonly scale?: number;
+  /** Disables motion polish (animated rain, walk bob, pulsing grill border). */
+  readonly calmMotion?: boolean;
+  /** Per-instance offscreen cache. Draws directly onto `ctx` when omitted. */
+  readonly cache?: VenueStaticCache;
+}
+
+function createOffscreenSurface(
+  width: number,
+  height: number
+): { surface: CachedSurface; ctx: Canvas2DContext } | null {
+  const w = Math.max(1, Math.round(width));
+  const h = Math.max(1, Math.round(height));
+  if (typeof OffscreenCanvas === "function") {
+    try {
+      const surface = new OffscreenCanvas(w, h);
+      const ctx = surface.getContext("2d");
+      if (ctx) return { surface, ctx };
+    } catch {
+      // Fall through to HTMLCanvasElement.
+    }
+  }
+  if (
+    typeof document !== "undefined" &&
+    typeof document.createElement === "function"
+  ) {
+    const surface = document.createElement("canvas");
+    surface.width = w;
+    surface.height = h;
+    const ctx = surface.getContext("2d");
+    if (ctx) return { surface, ctx };
+  }
+  return null;
+}
+
 function font(size: number): string {
   return `700 ${size}px ${GAME_FONT_FALLBACK_STACK}`;
 }
@@ -139,20 +214,64 @@ function font(size: number): string {
 /** Where each rain streak starts across a lawn tile, as a share of its width. */
 const RAIN_STARTS = [0.12, 0.4, 0.68, 0.9] as const;
 
-/** Diagonal hairlines across one lawn tile: the shower, drawn static. */
-function drawRain(ctx: CanvasRenderingContext2D, px: number, py: number): void {
+/** Diagonal hairlines across one lawn tile: animated by `time`, or static under calm motion. */
+function drawRain(
+  ctx: CanvasRenderingContext2D,
+  px: number,
+  py: number,
+  tileX: number,
+  tileY: number,
+  time: number,
+  calmMotion: boolean
+): void {
   ctx.strokeStyle = COLORS.rain;
   ctx.lineWidth = 1.5;
   ctx.beginPath();
+  if (calmMotion) {
+    for (const start of RAIN_STARTS) {
+      const x = px + start * TILE;
+      ctx.moveTo(x, py);
+      ctx.lineTo(x + TILE * 0.22, py + TILE);
+    }
+    ctx.stroke();
+    return;
+  }
+  const segLen = 0.55;
+  const slant = TILE * 0.22;
   for (const start of RAIN_STARTS) {
-    const x = px + start * TILE;
-    ctx.moveTo(x, py);
-    ctx.lineTo(x + TILE * 0.22, py + TILE);
+    const raw = (time * 2.5 + start + tileX * 0.17 + tileY * 0.29) % 1;
+    const offset = raw < 0 ? raw + 1 : raw;
+    const end = offset + segLen;
+    const baseX = px + start * TILE;
+    if (end <= 1) {
+      ctx.moveTo(baseX + offset * slant, py + offset * TILE);
+      ctx.lineTo(baseX + end * slant, py + end * TILE);
+    } else {
+      ctx.moveTo(baseX + offset * slant, py + offset * TILE);
+      ctx.lineTo(baseX + slant, py + TILE);
+      const wrap = end - 1;
+      ctx.moveTo(baseX, py);
+      ctx.lineTo(baseX + wrap * slant, py + wrap * TILE);
+    }
   }
   ctx.stroke();
 }
 
-function drawGround(ctx: CanvasRenderingContext2D, raining: boolean): void {
+function drawRainOverlay(
+  ctx: CanvasRenderingContext2D,
+  time: number,
+  calmMotion: boolean
+): void {
+  VENUE_MAP.forEach((row, y) => {
+    if (y <= PATIO_ROWS) return;
+    [...row].forEach((char, x) => {
+      if (char === "#") return;
+      drawRain(ctx, x * TILE, y * TILE, x, y, time, calmMotion);
+    });
+  });
+}
+
+function drawGround(ctx: Canvas2DContext): void {
   VENUE_MAP.forEach((row, y) => {
     [...row].forEach((char, x) => {
       const px = x * TILE;
@@ -175,7 +294,6 @@ function drawGround(ctx: CanvasRenderingContext2D, raining: boolean): void {
       } else {
         ctx.fillStyle = (x + y) % 2 === 0 ? COLORS.lawn : COLORS.lawnAlt;
         ctx.fillRect(px, py, TILE, TILE);
-        if (raining) drawRain(ctx, px, py);
       }
     });
   });
@@ -271,7 +389,7 @@ function drawProgress(
  * it keeps at least 4.5:1 contrast on any ground, including lawn and patio.
  */
 function drawLabel(
-  ctx: CanvasRenderingContext2D,
+  ctx: Canvas2DContext,
   text: string,
   cx: number,
   y: number,
@@ -294,7 +412,7 @@ function drawLabel(
 
 /** Draws a station's word once for its run, or nothing if a neighbour draws it. */
 function drawRunLabel(
-  ctx: CanvasRenderingContext2D,
+  ctx: Canvas2DContext,
   text: string,
   station: Station,
   stations: readonly Station[],
@@ -329,7 +447,7 @@ function stationLabel(
  * so a table, bucket, grill or bowl never covers the word that names it.
  */
 function drawStationLabel(
-  ctx: CanvasRenderingContext2D,
+  ctx: Canvas2DContext,
   station: Station,
   stations: readonly Station[]
 ): void {
@@ -351,7 +469,20 @@ function drawStationLabel(
   }
 }
 
-function drawStation(ctx: CanvasRenderingContext2D, station: Station): void {
+/** Draws the static crate frame and crate name label into the base layer. */
+function drawStaticCrate(ctx: Canvas2DContext, supply: Supply): void {
+  const px = supply.x * TILE;
+  const py = supply.y * TILE;
+  ctx.fillStyle = COLORS.crate;
+  ctx.strokeStyle = COLORS.crateEdge;
+  ctx.lineWidth = 2;
+  ctx.fillRect(px + 3, py + 3, TILE - 6, TILE - 6);
+  ctx.strokeRect(px + 3, py + 3, TILE - 6, TILE - 6);
+  drawLabel(ctx, CRATE_NAMES[supply.kind], px + TILE / 2, py + 4);
+}
+
+/** Draws the static station geometry (table, bucket, cold grill, bin). */
+function drawStationBase(ctx: Canvas2DContext, station: Station): void {
   const px = station.x * TILE;
   const py = station.y * TILE;
   const cx = px + TILE / 2;
@@ -367,11 +498,10 @@ function drawStation(ctx: CanvasRenderingContext2D, station: Station): void {
       ctx.arc(cx, cy, TILE * 0.36, 0, Math.PI * 2);
       ctx.fill();
       break;
-    case "grill": {
-      const hot = station.item !== null && station.item.kind !== "burnt";
+    case "grill":
       ctx.fillStyle = COLORS.grill;
       ctx.fillRect(px + 3, py + 3, TILE - 6, TILE - 6);
-      ctx.strokeStyle = hot ? COLORS.grillHot : COLORS.bin;
+      ctx.strokeStyle = COLORS.bin;
       ctx.lineWidth = 2;
       for (let i = 1; i < 4; i++) {
         ctx.beginPath();
@@ -380,11 +510,65 @@ function drawStation(ctx: CanvasRenderingContext2D, station: Station): void {
         ctx.stroke();
       }
       break;
-    }
     case "bin":
       ctx.fillStyle = COLORS.bin;
       ctx.fillRect(px + 9, py + 7, TILE - 18, TILE - 12);
       break;
+  }
+}
+
+/** Burn-warning threshold as a share of the post-cook burn window. */
+const BURN_WARNING_THRESHOLD = 0.5;
+
+function drawStationDynamic(
+  ctx: CanvasRenderingContext2D,
+  station: Station,
+  time: number,
+  calmMotion: boolean
+): void {
+  const px = station.x * TILE;
+  const py = station.y * TILE;
+  const cx = px + TILE / 2;
+  const cy = py + TILE / 2;
+  if (
+    station.kind === "grill" &&
+    station.item !== null &&
+    station.item.kind !== "burnt"
+  ) {
+    ctx.strokeStyle = COLORS.grillHot;
+    ctx.lineWidth = 2;
+    for (let i = 1; i < 4; i++) {
+      ctx.beginPath();
+      ctx.moveTo(px + 6, py + (i * TILE) / 4);
+      ctx.lineTo(px + TILE - 6, py + (i * TILE) / 4);
+      ctx.stroke();
+    }
+    const raw = station.item.kind.endsWith("-raw");
+    if (!raw) {
+      const burnFraction = clamp(
+        station.progress / (BURN_SECONDS - COOK_SECONDS),
+        0,
+        1
+      );
+      if (burnFraction >= BURN_WARNING_THRESHOLD) {
+        ctx.save();
+        if (calmMotion) {
+          ctx.strokeStyle = COLORS.burning;
+          ctx.lineWidth = 2.5;
+          ctx.strokeRect(px + 2, py + 2, TILE - 4, TILE - 4);
+        } else {
+          const pulse = 0.5 + 0.5 * Math.sin(time * (8 + burnFraction * 8));
+          ctx.fillStyle = COLORS.burning;
+          ctx.globalAlpha = 0.14 + 0.22 * pulse;
+          ctx.fillRect(px + 3, py + 3, TILE - 6, TILE - 6);
+          ctx.strokeStyle = COLORS.burning;
+          ctx.lineWidth = 2 + pulse * 1.5;
+          ctx.globalAlpha = 0.65 + 0.35 * pulse;
+          ctx.strokeRect(px + 2, py + 2, TILE - 4, TILE - 4);
+        }
+        ctx.restore();
+      }
+    }
   }
   if (station.item) drawItem(ctx, station.item.kind, cx, cy + 3, TILE * 0.45);
   if (
@@ -500,15 +684,63 @@ function drawTarget(ctx: CanvasRenderingContext2D, target: Target): void {
   }
 }
 
+function samplePlayerMoving(
+  cache: VenueStaticCache,
+  player: Player,
+  state: GameState
+): boolean {
+  const prev = cache.lastPlayers[player.id];
+  if (
+    !prev ||
+    state.tick === 0 ||
+    state.time < prev.time ||
+    Math.hypot(player.x - prev.x, player.y - prev.y) > 2
+  ) {
+    cache.lastPlayers[player.id] = {
+      x: player.x,
+      y: player.y,
+      time: state.time,
+      moving: false,
+    };
+    return false;
+  }
+  if (player.busyFor > 0) {
+    prev.x = player.x;
+    prev.y = player.y;
+    prev.time = state.time;
+    prev.moving = false;
+    return false;
+  }
+  const moved =
+    Math.abs(player.x - prev.x) > 1e-4 || Math.abs(player.y - prev.y) > 1e-4;
+  if (moved) {
+    prev.x = player.x;
+    prev.y = player.y;
+    prev.time = state.time;
+    prev.moving = true;
+    return true;
+  }
+  if (state.time > prev.time) {
+    prev.time = state.time;
+    prev.moving = false;
+  }
+  return prev.moving;
+}
+
 function drawPlayer(
   ctx: CanvasRenderingContext2D,
   player: Player,
-  active: boolean
+  active: boolean,
+  time: number,
+  moving: boolean,
+  calmMotion: boolean
 ): void {
   if (player.presence === "away") return;
+  const bob = moving && !calmMotion ? Math.sin(time * 14) * 2 : 0;
   const cx = player.x * TILE;
-  const cy = player.y * TILE;
+  const cy = player.y * TILE + bob;
   const r = TILE * 0.3;
+  const edge = player.id === "fred" ? COLORS.fredEdge : COLORS.abbiEdge;
   if (active) {
     ctx.strokeStyle = COLORS.active;
     ctx.lineWidth = 2;
@@ -516,8 +748,25 @@ function drawPlayer(
     ctx.arc(cx, cy, r + 4, 0, Math.PI * 2);
     ctx.stroke();
   }
+  if (player.holding) {
+    const itemX = cx + player.facingX * r * 1.45;
+    const itemY = cy + player.facingY * r * 1.45 - 3;
+    const perpX = -player.facingY;
+    const perpY = player.facingX;
+    ctx.save();
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = 2.5;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(cx + perpX * r * 0.72, cy + perpY * r * 0.72);
+    ctx.lineTo(itemX + perpX * r * 0.42, itemY + perpY * r * 0.42);
+    ctx.moveTo(cx - perpX * r * 0.72, cy - perpY * r * 0.72);
+    ctx.lineTo(itemX - perpX * r * 0.42, itemY - perpY * r * 0.42);
+    ctx.stroke();
+    ctx.restore();
+  }
   ctx.fillStyle = player.id === "fred" ? COLORS.fred : COLORS.abbi;
-  ctx.strokeStyle = player.id === "fred" ? COLORS.fredEdge : COLORS.abbiEdge;
+  ctx.strokeStyle = edge;
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
@@ -529,7 +778,7 @@ function drawPlayer(
   ctx.textBaseline = "middle";
   ctx.fillText(player.id === "fred" ? "F" : "A", cx, cy + 0.5);
   // A nub on the side the person faces.
-  ctx.fillStyle = player.id === "fred" ? COLORS.fredEdge : COLORS.abbiEdge;
+  ctx.fillStyle = edge;
   ctx.beginPath();
   ctx.arc(cx + player.facingX * r, cy + player.facingY * r, 3, 0, Math.PI * 2);
   ctx.fill();
@@ -537,8 +786,8 @@ function drawPlayer(
     drawItem(
       ctx,
       player.holding.kind,
-      cx + player.facingX * r * 1.4,
-      cy + player.facingY * r * 1.4 - 2,
+      cx + player.facingX * r * 1.45,
+      cy + player.facingY * r * 1.45 - 3,
       TILE * 0.4
     );
   }
@@ -731,7 +980,7 @@ const CAR_ROSES = [
 ] as const;
 
 /** The car's outline: a rounded body from the roof line down to the wheels. */
-function carOutline(ctx: CanvasRenderingContext2D): void {
+function carOutline(ctx: Canvas2DContext): void {
   ctx.beginPath();
   ctx.roundRect(
     CAR.x * TILE,
@@ -743,7 +992,7 @@ function carOutline(ctx: CanvasRenderingContext2D): void {
 }
 
 /** Draws the car on the patio row: a graphite body with steel windows. */
-function drawCar(ctx: CanvasRenderingContext2D): void {
+function drawCar(ctx: Canvas2DContext): void {
   const px = CAR.x * TILE;
   const py = CAR.y * TILE;
   const w = CAR.width * TILE;
@@ -769,7 +1018,7 @@ function drawCar(ctx: CanvasRenderingContext2D): void {
 }
 
 /** Draws the suit on a hanger in the coat-room corner, on the hedge tile. */
-function drawCoatHanger(ctx: CanvasRenderingContext2D): void {
+function drawCoatHanger(ctx: Canvas2DContext): void {
   const cx = COAT_TILE.x * TILE + TILE / 2;
   ctx.save();
   ctx.strokeStyle = COLORS.hanger;
@@ -929,6 +1178,63 @@ function drawBubble(
   ctx.restore();
 }
 
+function paintStaticBase(ctx: Canvas2DContext, state: GameState): void {
+  drawGround(ctx);
+  drawCoatHanger(ctx);
+  if (state.setup.cart.roses === "yes") drawCar(ctx);
+  for (const supply of state.supplies) drawStaticCrate(ctx, supply);
+  for (const station of state.stations) drawStationBase(ctx, station);
+}
+
+function paintStaticStationLabels(
+  ctx: Canvas2DContext,
+  stations: readonly Station[]
+): void {
+  for (const station of stations) {
+    drawStationLabel(ctx, station, stations);
+  }
+}
+
+function ensureStaticCache(
+  cache: VenueStaticCache,
+  state: GameState,
+  scale: number
+): boolean {
+  const safeScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
+  const hasCar = state.setup.cart.roses === "yes";
+  if (
+    cache.base !== null &&
+    cache.labels !== null &&
+    cache.scale === safeScale &&
+    cache.hasCar === hasCar
+  ) {
+    return true;
+  }
+  const baseSurface = createOffscreenSurface(
+    VENUE_WIDTH * safeScale,
+    VENUE_HEIGHT * safeScale
+  );
+  const labelSurface = baseSurface
+    ? createOffscreenSurface(VENUE_WIDTH * safeScale, VENUE_HEIGHT * safeScale)
+    : null;
+  if (!baseSurface || !labelSurface) {
+    cache.base = null;
+    cache.labels = null;
+    cache.scale = 0;
+    cache.hasCar = null;
+    return false;
+  }
+  baseSurface.ctx.setTransform(safeScale, 0, 0, safeScale, 0, 0);
+  paintStaticBase(baseSurface.ctx, state);
+  labelSurface.ctx.setTransform(safeScale, 0, 0, safeScale, 0, 0);
+  paintStaticStationLabels(labelSurface.ctx, state.stations);
+  cache.base = baseSurface.surface;
+  cache.labels = labelSurface.surface;
+  cache.scale = safeScale;
+  cache.hasCar = hasCar;
+  return true;
+}
+
 /**
  * Draws the whole venue for one frame. `active` is the person playing in
  * solo; null means co-op, where both people's facing tiles are outlined.
@@ -939,18 +1245,27 @@ export function drawVenue(
   ctx: CanvasRenderingContext2D,
   state: GameState,
   active: PlayerId | null,
-  bursts: readonly CanvasBurst[] = []
+  bursts: readonly CanvasBurst[] = [],
+  options: DrawVenueOptions = {}
 ): void {
+  const scale = options.scale ?? 1;
+  const calmMotion = options.calmMotion ?? false;
+  const cache = options.cache;
+
   ctx.clearRect(0, 0, VENUE_WIDTH, VENUE_HEIGHT);
+  const hasCache = cache ? ensureStaticCache(cache, state, scale) : false;
+  if (hasCache && cache?.base) {
+    ctx.drawImage(cache.base, 0, 0, VENUE_WIDTH, VENUE_HEIGHT);
+  } else {
+    paintStaticBase(ctx, state);
+  }
   const raining = state.seeded.some(
     (event) =>
       event.id === "shower" &&
       state.time >= event.at &&
       state.time < event.until
   );
-  drawGround(ctx, raining);
-  drawCoatHanger(ctx);
-  if (state.setup.cart.roses === "yes") drawCar(ctx);
+  if (raining) drawRainOverlay(ctx, state.time, calmMotion);
   // Crates of one kind share a stock, so its count is written once, on the
   // first crate (the top-left one); the others say the stock is shared.
   const countedKinds = new Set<SupplyKind>();
@@ -967,19 +1282,15 @@ export function drawVenue(
         ? "shared"
         : String(left);
     countedKinds.add(supply.kind);
-    ctx.fillStyle = COLORS.crate;
-    ctx.strokeStyle = COLORS.crateEdge;
-    ctx.lineWidth = 2;
-    ctx.fillRect(px + 3, py + 3, TILE - 6, TILE - 6);
-    ctx.strokeRect(px + 3, py + 3, TILE - 6, TILE - 6);
     ctx.globalAlpha = left > 0 ? 1 : 0.3;
     drawItem(ctx, supply.kind, px + TILE / 2, py + TILE / 2 + 2, TILE * 0.38);
     ctx.globalAlpha = 1;
-    drawLabel(ctx, CRATE_NAMES[supply.kind], px + TILE / 2, py + 4);
     drawLabel(ctx, countText, px + TILE / 2, py + TILE - 13);
   }
   for (const target of state.targets) drawTarget(ctx, target);
-  for (const station of state.stations) drawStation(ctx, station);
+  for (const station of state.stations) {
+    drawStationDynamic(ctx, station, state.time, calmMotion);
+  }
   for (const spot of state.floor) {
     drawItem(
       ctx,
@@ -993,12 +1304,34 @@ export function drawVenue(
   const people = active ? [active] : (["fred", "abbi"] as const);
   for (const id of people) drawPersonOutlines(ctx, state, id, active === null);
   for (const target of state.targets) drawTargetCount(ctx, target);
-  for (const station of state.stations) {
-    drawStationLabel(ctx, station, state.stations);
+  if (hasCache && cache?.labels) {
+    ctx.drawImage(cache.labels, 0, 0, VENUE_WIDTH, VENUE_HEIGHT);
+  } else {
+    paintStaticStationLabels(ctx, state.stations);
   }
   for (const burst of bursts) drawBurst(ctx, burst, state.time);
-  drawPlayer(ctx, state.players.fred, active === "fred");
-  drawPlayer(ctx, state.players.abbi, active === "abbi");
+  const fredMoving = cache
+    ? samplePlayerMoving(cache, state.players.fred, state)
+    : false;
+  const abbiMoving = cache
+    ? samplePlayerMoving(cache, state.players.abbi, state)
+    : false;
+  drawPlayer(
+    ctx,
+    state.players.fred,
+    active === "fred",
+    state.time,
+    fredMoving,
+    calmMotion
+  );
+  drawPlayer(
+    ctx,
+    state.players.abbi,
+    active === "abbi",
+    state.time,
+    abbiMoving,
+    calmMotion
+  );
   drawBinHold(ctx, state, state.players.fred);
   drawBinHold(ctx, state, state.players.abbi);
   if (nextToCoatRack(state)) {

@@ -7,7 +7,7 @@
  * and the canvas only draws.
  */
 
-import React, { useCallback, useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useMemo, useRef } from "react";
 import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import {
   DEFAULT_SETUP,
@@ -28,14 +28,18 @@ import {
   bankText,
 } from "@/lib/for-better-or-bulk";
 import { useAnimationFrame } from "@/hooks/useAnimationFrame";
+import { useArcadeFx } from "@/hooks/useArcadeFx";
 import { useCanvasResolution } from "@/hooks/useCanvasResolution";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { useDeviceSettings } from "@/lib/arcade";
+import { useCabinetSetup } from "@/components/arcade/CabinetSetupContext";
 import { useCabinetTouch } from "@/components/arcade/mobile";
 import { useCabinetTutorial } from "@/components/arcade/tutorial";
 import { FbbTouchDock } from "./FbbTouchDock";
 import "./fbb-touch.css";
 import { BrothersDialog } from "./BrothersDialog";
 import { GAME_CODES, type ControlMode } from "./input";
-import { BurstLayer, RowFlash, useFbbLoud } from "./bursts";
+import { BurstLayer, FBB_LOUD_QUERY, RowFlash } from "./bursts";
 import {
   activeEventLines,
   CHECKLIST,
@@ -51,7 +55,9 @@ import { noRewardLine } from "./rewards";
 import { SetupScreen } from "./SetupScreen";
 import {
   canvasBurstsFor,
+  createVenueStaticCache,
   drawVenue,
+  type VenueStaticCache,
   VENUE_HEIGHT,
   VENUE_WIDTH,
 } from "./venue-canvas";
@@ -105,7 +111,19 @@ export function ForBetterOrBulkGame({
   initialSetup = DEFAULT_SETUP,
   initialMode = "solo",
 }: ForBetterOrBulkGameProps) {
-  const loud = useFbbLoud();
+  const deviceSettings = useDeviceSettings();
+  const cabinetSetup = useCabinetSetup();
+  const mediaAllowsLoud = useMediaQuery(FBB_LOUD_QUERY);
+  const fxEnabled = !deviceSettings.reducedEffects;
+  const { stageRef, flashRef, shake, flash, hitStop, isHitStopped, crtFilter } =
+    useArcadeFx({ enabled: fxEnabled });
+  const fx = useMemo(
+    () => ({ shake, flash, hitStop }),
+    [shake, flash, hitStop]
+  );
+  const shakeAllowsLoud =
+    (cabinetSetup?.config.screenShake ?? "subtle") !== "none";
+  const loud = mediaAllowsLoud && fxEnabled && shakeAllowsLoud;
   // The immersive touch cabinet on an iPad (#2123): the dock, the fit layout
   // and copy that names the on-screen keys. Desktop reads false.
   const touch = useCabinetTouch();
@@ -114,6 +132,7 @@ export function ForBetterOrBulkGame({
   const boundaryRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const pauseRef = useRef<HTMLButtonElement>(null);
+  const venueCacheRef = useRef<VenueStaticCache | null>(null);
   const {
     advanceFrame,
     active,
@@ -165,19 +184,26 @@ export function ForBetterOrBulkGame({
     touch,
     boundaryRef,
     tutorial,
+    fx,
   });
   const draw = useCallback(
     (scale: number) => {
       const ctx = canvasRef.current?.getContext("2d");
       const state = stateRef.current;
       if (!ctx || !state) return;
+      venueCacheRef.current ??= createVenueStaticCache();
       ctx.setTransform(scale, 0, 0, scale, 0, 0);
       // Bursts are drawn only in the loud cabinet; the game clock times them.
       drawVenue(
         ctx,
         state,
         mode === "solo" ? activeRef.current : null,
-        canvasBurstsFor(loud, canvasBursts.current)
+        canvasBurstsFor(loud, canvasBursts.current),
+        {
+          scale,
+          calmMotion: !loud,
+          cache: venueCacheRef.current,
+        }
       );
     },
     [mode, loud, stateRef, activeRef, canvasBursts]
@@ -193,6 +219,10 @@ export function ForBetterOrBulkGame({
 
   useAnimationFrame(
     (deltaMs) => {
+      if (phase === "playing" && isHitStopped()) {
+        draw(scaleRef.current);
+        return;
+      }
       if (advanceFrame(deltaMs)) draw(scaleRef.current);
     },
     {
@@ -460,6 +490,8 @@ export function ForBetterOrBulkGame({
         <div className="fbb-main grid min-w-0 gap-2 @3xl:grid-cols-[minmax(0,1fr)_12rem] @4xl:grid-cols-[minmax(0,1fr)_14rem]">
           <div className="fbb-venue relative min-w-0">
             <div
+              ref={stageRef}
+              data-testid="fbb-stage"
               className="fbb-venue-frame relative min-w-0"
               data-tutorial-target="venue"
             >
@@ -472,6 +504,12 @@ export function ForBetterOrBulkGame({
                 aria-describedby="fbb-checklist"
                 data-testid="fbb-canvas"
                 className="block aspect-[5/3] h-auto w-full rounded border border-[var(--fbb-rule)]"
+              />
+              <div
+                ref={flashRef}
+                aria-hidden="true"
+                data-testid="fbb-flash"
+                className="pointer-events-none absolute inset-0 rounded opacity-0"
               />
               <ul
                 className="pointer-events-none absolute inset-x-2 top-2 flex flex-col items-start gap-1"
@@ -698,6 +736,7 @@ export function ForBetterOrBulkGame({
       data-keyboard-boundary="true"
       data-fbb-cabinet=""
       data-fbb-loud={loud ? "on" : "off"}
+      data-crt-filter={crtFilter}
       data-fbb-phase={touch ? phase : undefined}
       // In the touch cabinet Escape pauses a running day (and closes a
       // replay) through this element's own keys rather than leaving (#2123).

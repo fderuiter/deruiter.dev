@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { execFileSync } from "child_process";
 import path from "path";
 import fs from "fs";
 import os from "os";
@@ -1342,6 +1343,118 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
       expect(result.status).toBe("fail");
       expect(result.message).toContain("not valid");
+    });
+
+    it("enforces local 120-minute freshness by default, allows CI cross-job evidence within 12 hours, and honors explicit maxAgeMs overrides", () => {
+      const git = (...args: string[]) =>
+        execFileSync("git", args, { cwd: tempDir, encoding: "utf-8" });
+      git("init", "-q");
+      git("config", "user.email", "test@example.com");
+      git("config", "user.name", "Test");
+      fs.writeFileSync(
+        path.join(tempDir, ".gitignore"),
+        ".benchmark-results/\n"
+      );
+      fs.writeFileSync(path.join(tempDir, "README.md"), "# Fixture\n");
+      git("add", "-A");
+      git("commit", "-q", "-m", "init");
+      const revision = git("rev-parse", "HEAD").trim();
+
+      const evidenceDirectory = path.join(tempDir, ".benchmark-results");
+      fs.mkdirSync(evidenceDirectory, { recursive: true });
+      fs.writeFileSync(
+        path.join(evidenceDirectory, "benchmark-results.v1.json"),
+        JSON.stringify({
+          version: 1,
+          mode: "production",
+          capturedAt: "2026-12-16T19:37:00.000Z",
+          source: { revision, dirty: false },
+          build: {
+            mode: "production",
+            fresh: true,
+            sourceRevision: revision,
+            sourceDirty: false,
+            buildId: "build-id",
+            command: "npm run build",
+            completedAt: "2026-12-16T19:30:00.000Z",
+          },
+          target: {
+            url: "http://127.0.0.1:3210/",
+            hostname: "127.0.0.1",
+            port: 3210,
+            ownership: "benchmark",
+            serverMode: "production",
+            startupDiagnostics: "ready",
+          },
+          browser: {
+            engine: "chromium",
+            headless: true,
+            viewport: { width: 1280, height: 800 },
+            isMobile: false,
+            hasTouch: false,
+          },
+          sampling: { warmupRuns: 1, measuredRuns: 3 },
+          assertion: { budgetEnabled: true, expectedRoutes: ["/"] },
+          routes: [
+            {
+              route: { path: "/", name: "Home", category: "top-level" },
+              runs: 3,
+              ttfb: { median: 100, min: 90, max: 110, p95: 110 },
+              fcp: { median: 250, min: 200, max: 300, p95: 300 },
+              lcp: { median: 500, min: 450, max: 550, p95: 550 },
+              cls: { median: 0, min: 0, max: 0, p95: 0 },
+              domContentLoaded: { median: 200, min: 180, max: 220, p95: 220 },
+              loadDuration: { median: 600, min: 550, max: 650, p95: 650 },
+              transferSizeKb: { median: 120, min: 110, max: 130, p95: 130 },
+              ratings: { ttfb: "good", fcp: "good", lcp: "good", cls: "good" },
+              passedBudget: true,
+            },
+          ],
+        })
+      );
+
+      const previousGithubActions = process.env.GITHUB_ACTIONS;
+      const overTwoHoursLater = new Date("2026-12-16T21:38:00.000Z");
+      const overTwelveHoursLater = new Date("2026-12-17T07:38:00.000Z");
+      try {
+        delete process.env.GITHUB_ACTIONS;
+        const localResult = checkSubRoutePerformance(tempDir, {
+          now: overTwoHoursLater,
+        });
+        expect(localResult.status).toBe("fail");
+        expect(localResult.details).toContain(
+          "Evidence is older than 120 minutes."
+        );
+
+        process.env.GITHUB_ACTIONS = "true";
+        const ciResult = checkSubRoutePerformance(tempDir, {
+          now: overTwoHoursLater,
+        });
+        expect(ciResult.status).toBe("pass");
+
+        const ciExpiredResult = checkSubRoutePerformance(tempDir, {
+          now: overTwelveHoursLater,
+        });
+        expect(ciExpiredResult.status).toBe("fail");
+        expect(ciExpiredResult.details).toContain(
+          "Evidence is older than 720 minutes."
+        );
+
+        const explicitOverrideResult = checkSubRoutePerformance(tempDir, {
+          now: overTwoHoursLater,
+          maxAgeMs: 15 * 60 * 1000,
+        });
+        expect(explicitOverrideResult.status).toBe("fail");
+        expect(explicitOverrideResult.details).toContain(
+          "Evidence is older than 15 minutes."
+        );
+      } finally {
+        if (previousGithubActions === undefined) {
+          delete process.env.GITHUB_ACTIONS;
+        } else {
+          process.env.GITHUB_ACTIONS = previousGithubActions;
+        }
+      }
     });
   });
 

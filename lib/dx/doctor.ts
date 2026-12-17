@@ -78,6 +78,8 @@ export {
 import { checkBundleBudgets } from "./bundle-guard";
 import { checkArcadeThreeViews } from "./three-view-guard";
 import {
+  BENCHMARK_EVIDENCE_MAX_AGE_MS,
+  CI_BENCHMARK_EVIDENCE_MAX_AGE_MS,
   DEFAULT_BENCHMARK_EVIDENCE_DIRECTORY,
   readBenchmarkEvidence,
   validateBenchmarkEvidence,
@@ -4434,7 +4436,7 @@ export function checkDirectoryTopology(root: string): DiagnosticCheckResult {
  */
 export function checkSubRoutePerformance(
   root: string,
-  options: { maxAgeMs?: number } = {}
+  options: { maxAgeMs?: number; now?: Date } = {}
 ): DiagnosticCheckResult {
   const jsonPath = path.join(
     root,
@@ -4457,10 +4459,16 @@ export function checkSubRoutePerformance(
     // Same definition of "dirty" as the benchmark script that wrote the
     // evidence: rewritten build artifacts are not source changes (#1377).
     const { revision, dirty } = inspectSourceState(root);
+    const maxAgeMs =
+      options.maxAgeMs ??
+      (getEnv().GITHUB_ACTIONS === "true"
+        ? CI_BENCHMARK_EVIDENCE_MAX_AGE_MS
+        : BENCHMARK_EVIDENCE_MAX_AGE_MS);
     const validation = validateBenchmarkEvidence(evidence, {
       revision,
       dirty,
-      maxAgeMs: options.maxAgeMs,
+      maxAgeMs,
+      ...(options.now ? { now: options.now } : {}),
     });
     if (!validation.valid) {
       return {

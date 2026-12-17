@@ -17,8 +17,10 @@ export const BENCHMARK_EVIDENCE_MAX_AGE_MS = 2 * 60 * 60 * 1000;
  * Freshness window for CI verification jobs (e.g. `heavy-gate-report`) that
  * wait for parallel Playwright shards (up to 30m) plus hosted runner queueing
  * before validating `bench-gate`'s artifact for the exact same clean commit.
+ * Matches `BUILD_PROVENANCE_MAX_AGE_MS` (12h) and is strictly >=
+ * `BENCHMARK_EVIDENCE_MAX_AGE_MS` so CI is never stricter than local runs.
  */
-export const CI_BENCHMARK_EVIDENCE_MAX_AGE_MS = 90 * 60 * 1000;
+export const CI_BENCHMARK_EVIDENCE_MAX_AGE_MS = 12 * 60 * 60 * 1000;
 
 /** Ignored directory used by the benchmark command unless callers choose another output path. */
 export const DEFAULT_BENCHMARK_EVIDENCE_DIRECTORY = ".benchmark-results";
@@ -310,7 +312,7 @@ export function validateBenchmarkEvidence(
   if (!Number.isFinite(capturedAt)) {
     errors.push("Evidence timestamp is invalid.");
   } else if (now - capturedAt > maxAgeMs) {
-    const maxAgeMinutes = Math.round(maxAgeMs / 60_000);
+    const maxAgeMinutes = Math.max(1, Math.round(maxAgeMs / 60_000));
     errors.push(`Evidence is older than ${maxAgeMinutes} minutes.`);
   } else if (capturedAt > now + 60_000) {
     errors.push("Evidence timestamp is in the future.");

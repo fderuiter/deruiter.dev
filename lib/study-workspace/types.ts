@@ -863,6 +863,37 @@ export interface ReconcileUsdmStudyOptions {
   readonly skipIfUnchanged?: boolean;
 }
 
+/** Identifier of a CDISC CORE lens rule ported to Clinical Study Studio. */
+export type StudyLensRuleId = "DDF00006" | "DDF00007" | "DDF00080";
+
+/** Severity level reported for a CDISC CORE lens finding. */
+export type StudyLensFindingSeverity = "error" | "warning";
+
+/** One finding raised by a CDISC CORE lens rule against a USDM v4 document. */
+export interface StudyLensFinding {
+  /** CDISC rule identifier, such as `DDF00006`. */
+  readonly ruleId: StudyLensRuleId;
+  /** CDISC CORE engine identifier, such as `CORE-000402`. */
+  readonly coreId: string;
+  readonly severity: StudyLensFindingSeverity;
+  /** Canonical CDISC CORE message from `recorded-findings.json`. */
+  readonly message: string;
+  /** Dotted path into the USDM document, matching `validateUsdmV4Document`. */
+  readonly path: string;
+  /** USDM `id` of the flagged entity, or null when omitted. */
+  readonly entityId: string | null;
+  /** USDM `instanceType` of the flagged entity. */
+  readonly entityType: string;
+}
+
+/** A single CDISC CORE lens rule evaluator. */
+export interface StudyLensRule {
+  readonly ruleId: StudyLensRuleId;
+  readonly coreId: string;
+  readonly message: string;
+  readonly evaluate: (doc: unknown) => readonly StudyLensFinding[];
+}
+
 /** Schema version of `WorkspaceAnalysisSpec` entries stored in the workspace (#3423). */
 export const WORKSPACE_ANALYSIS_SPEC_SCHEMA_VERSION = 1;
 

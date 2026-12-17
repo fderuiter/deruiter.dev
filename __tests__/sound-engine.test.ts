@@ -52,6 +52,8 @@ interface MockBiquadFilter {
   frequency: {
     value: number;
     setValueAtTime: ReturnType<typeof vi.fn>;
+    linearRampToValueAtTime: ReturnType<typeof vi.fn>;
+    exponentialRampToValueAtTime: ReturnType<typeof vi.fn>;
   };
   Q: {
     value: number;
@@ -63,6 +65,7 @@ interface MockBiquadFilter {
 
 interface MockBufferSource {
   buffer: AudioBuffer | null;
+  loop: boolean;
   connect: ReturnType<typeof vi.fn>;
   disconnect: ReturnType<typeof vi.fn>;
   start: ReturnType<typeof vi.fn>;
@@ -135,6 +138,7 @@ describe("SoundEngine (lib/audio/sound-engine)", () => {
   const createMockBufferSource = (): MockBufferSource => {
     const source: MockBufferSource = {
       buffer: null,
+      loop: false,
       connect: vi.fn(),
       disconnect: vi.fn(),
       start: vi.fn(),
@@ -166,6 +170,8 @@ describe("SoundEngine (lib/audio/sound-engine)", () => {
       frequency: {
         value: 1000,
         setValueAtTime: vi.fn(),
+        linearRampToValueAtTime: vi.fn(),
+        exponentialRampToValueAtTime: vi.fn(),
       },
       Q: {
         value: 1,
@@ -376,10 +382,69 @@ describe("SoundEngine (lib/audio/sound-engine)", () => {
       expect(osc.disconnect).toHaveBeenCalled();
       expect(gain.disconnect).toHaveBeenCalled();
     });
+
+    it("connects a BiquadFilterNode with exponential cutoff sweep and Q when filter options are provided", () => {
+      const engine = new SoundEngine({
+        initialMuted: false,
+        initialVolume: 1.0,
+      });
+
+      engine.playTone({
+        frequency: 320,
+        endFrequency: 160,
+        duration: 0.15,
+        type: "sawtooth",
+        filterType: "bandpass",
+        filterFrequency: 1200,
+        filterEndFrequency: 400,
+        filterQ: 2.5,
+      });
+
+      expect(createdOscillators.length).toBe(1);
+      expect(createdFilters.length).toBe(1);
+
+      const osc = createdOscillators[0];
+      const filter = createdFilters[0];
+      const gain = createdGains[2];
+
+      expect(filter.type).toBe("bandpass");
+      expect(filter.frequency.setValueAtTime).toHaveBeenCalledWith(1200, 0);
+      expect(
+        filter.frequency.exponentialRampToValueAtTime
+      ).toHaveBeenCalledWith(400, 0.15);
+      expect(filter.Q.setValueAtTime).toHaveBeenCalledWith(2.5, 0);
+      expect(osc.connect).toHaveBeenCalledWith(filter);
+      expect(filter.connect).toHaveBeenCalledWith(gain);
+
+      vi.advanceTimersByTime(500);
+      expect(filter.disconnect).toHaveBeenCalled();
+    });
+
+    it("supports linear BiquadFilterNode cutoff sweep when rampType is linear", () => {
+      const engine = new SoundEngine({
+        initialMuted: false,
+        initialVolume: 1.0,
+      });
+
+      engine.playTone({
+        frequency: 440,
+        duration: 0.2,
+        rampType: "linear",
+        filterType: "lowpass",
+        filterFrequency: 800,
+        filterEndFrequency: 1800,
+      });
+
+      expect(createdFilters.length).toBe(1);
+      expect(
+        createdFilters[0].frequency.linearRampToValueAtTime
+      ).toHaveBeenCalledWith(1800, 0.2);
+    });
   });
 
   describe("3. Sequence & Arpeggio Playback (playSequence)", () => {
-    it("schedules consecutive notes with appropriate delays and durations", () => {
+    it("schedules consecutive notes on the Web Audio clock without setTimeout drift", () => {
+      mockAudioContext.currentTime = 1.5;
       const engine = new SoundEngine({
         initialMuted: false,
         initialVolume: 0.5,
@@ -393,28 +458,33 @@ describe("SoundEngine (lib/audio/sound-engine)", () => {
       const sequenceHandle = engine.playSequence(notes);
       expect(sequenceHandle).toBeDefined();
 
-      // First note should start at t=0
-      expect(createdOscillators.length).toBe(1);
-      expect(
-        createdOscillators[0].frequency.setValueAtTime
-      ).toHaveBeenCalledWith(261.63, 0);
-
-      // Advance time to t=80ms
-      vi.advanceTimersByTime(80);
-      expect(createdOscillators.length).toBe(2);
-      expect(
-        createdOscillators[1].frequency.setValueAtTime
-      ).toHaveBeenCalledWith(329.63, expect.any(Number));
-
-      // Advance time to t=160ms
-      vi.advanceTimersByTime(80);
+      // All notes are scheduled immediately on the Web Audio clock
       expect(createdOscillators.length).toBe(3);
       expect(
+        createdOscillators[0].frequency.setValueAtTime
+      ).toHaveBeenCalledWith(261.63, 1.5);
+      expect(createdOscillators[0].start).toHaveBeenCalledWith(1.5);
+      expect(createdOscillators[0].stop).toHaveBeenCalledWith(
+        expect.closeTo(1.6, 6)
+      );
+
+      expect(
+        createdOscillators[1].frequency.setValueAtTime
+      ).toHaveBeenCalledWith(329.63, expect.closeTo(1.58, 6));
+      expect(createdOscillators[1].start).toHaveBeenCalledWith(
+        expect.closeTo(1.58, 6)
+      );
+
+      expect(
         createdOscillators[2].frequency.setValueAtTime
-      ).toHaveBeenCalledWith(392.0, expect.any(Number));
+      ).toHaveBeenCalledWith(392.0, expect.closeTo(1.66, 6));
+      expect(createdOscillators[2].start).toHaveBeenCalledWith(
+        expect.closeTo(1.66, 6)
+      );
     });
 
-    it("cancels future notes in a sequence when sequenceHandle.cancel() is called", () => {
+    it("cancels scheduled notes immediately when sequenceHandle.cancel() is called", () => {
+      mockAudioContext.currentTime = 2.0;
       const engine = new SoundEngine({ initialMuted: false });
       const notes: SequenceNote[] = [
         { frequency: 261.63, duration: 0.1 },
@@ -423,23 +493,32 @@ describe("SoundEngine (lib/audio/sound-engine)", () => {
       ];
 
       const handle = engine.playSequence(notes);
-      expect(createdOscillators.length).toBe(1);
+      expect(createdOscillators.length).toBe(3);
 
-      // Cancel before subsequent notes fire
+      // Cancel stops and disconnects all tracked scheduled nodes immediately
       handle.cancel();
 
-      vi.advanceTimersByTime(300);
-      expect(createdOscillators.length).toBe(1); // No additional oscillators created
+      createdOscillators.forEach((osc) => {
+        expect(osc.stop).toHaveBeenCalledWith(2.0);
+        expect(osc.disconnect).toHaveBeenCalled();
+      });
     });
 
-    it("supports sequence options for default note type and volume multiplier", () => {
+    it("supports sequence options for default note type, filter, and volume multiplier", () => {
       const engine = new SoundEngine({
         initialMuted: false,
         initialVolume: 1.0,
       });
       const notes: SequenceNote[] = [
         { frequency: 440, duration: 0.1 },
-        { frequency: 880, duration: 0.1, delay: 0.05, type: "sawtooth" },
+        {
+          frequency: 880,
+          duration: 0.1,
+          delay: 0.05,
+          type: "sawtooth",
+          filterType: "lowpass",
+          filterFrequency: 1200,
+        },
       ];
       const seqOpts: SequenceOptions = {
         defaultType: "square",
@@ -448,11 +527,14 @@ describe("SoundEngine (lib/audio/sound-engine)", () => {
 
       engine.playSequence(notes, seqOpts);
 
+      expect(createdOscillators.length).toBe(2);
       expect(createdOscillators[0].type).toBe("square");
       expect(createdGains[2].gain.setValueAtTime).toHaveBeenCalledWith(0.2, 0);
 
-      vi.advanceTimersByTime(50);
       expect(createdOscillators[1].type).toBe("sawtooth");
+      expect(createdOscillators[1].start).toHaveBeenCalledWith(0.05);
+      expect(createdFilters.length).toBe(1);
+      expect(createdFilters[0].type).toBe("lowpass");
     });
   });
 
@@ -507,6 +589,96 @@ describe("SoundEngine (lib/audio/sound-engine)", () => {
       expect(createdBufferSources[0].connect).toHaveBeenCalledWith(
         createdGains[2]
       );
+    });
+
+    it("caches deterministic noise buffers per sample rate without calling Math.random", () => {
+      const randomSpy = vi.spyOn(Math, "random");
+      const engine = new SoundEngine({
+        initialMuted: false,
+        initialVolume: 1.0,
+      });
+
+      engine.playNoise({ duration: 0.05, volume: 0.3 });
+      engine.playNoise({ duration: 0.15, volume: 0.2 });
+      engine.playNoise({ duration: 0.3, volume: 0.25 });
+
+      expect(randomSpy).not.toHaveBeenCalled();
+      expect(mockAudioContext.createBuffer).toHaveBeenCalledTimes(1);
+      expect(createdBufferSources.length).toBe(3);
+      expect(createdBufferSources[0].buffer).toBe(
+        createdBufferSources[1].buffer
+      );
+      expect(createdBufferSources[1].buffer).toBe(
+        createdBufferSources[2].buffer
+      );
+      expect(createdBufferSources[0].loop).toBe(true);
+
+      // Verify buffer is deterministically populated with non-zero values in [-1, 1]
+      const data = createdBufferSources[0].buffer?.getChannelData(0);
+      expect(data).toBeDefined();
+      expect(data && data.some((sample) => sample !== 0)).toBe(true);
+      expect(data && data.every((sample) => sample >= -1 && sample <= 1)).toBe(
+        true
+      );
+
+      // A different sample rate allocates a new cached buffer
+      mockAudioContext.sampleRate = 48000;
+      engine.playNoise({ duration: 0.1, volume: 0.3 });
+      engine.playNoise({ duration: 0.1, volume: 0.3 });
+      expect(mockAudioContext.createBuffer).toHaveBeenCalledTimes(2);
+      expect(createdBufferSources[3].buffer).toBe(
+        createdBufferSources[4].buffer
+      );
+      expect(createdBufferSources[3].buffer).not.toBe(
+        createdBufferSources[0].buffer
+      );
+    });
+
+    it("applies ADSR gain envelope and filterEndFrequency sweep on playNoise", () => {
+      const engine = new SoundEngine({
+        initialMuted: false,
+        initialVolume: 1.0,
+      });
+
+      engine.playNoise({
+        duration: 0.12,
+        volume: 0.5,
+        filterType: "bandpass",
+        filterFrequency: 1800,
+        filterEndFrequency: 600,
+        filterQ: 2.0,
+        attack: 0.01,
+        decay: 0.04,
+        sustain: 0.4,
+        release: 0.05,
+      });
+
+      expect(createdFilters.length).toBe(1);
+      const filter = createdFilters[0];
+      expect(filter.frequency.setValueAtTime).toHaveBeenCalledWith(1800, 0);
+      expect(
+        filter.frequency.exponentialRampToValueAtTime
+      ).toHaveBeenCalledWith(600, 0.12);
+
+      const gain = createdGains[2];
+      expect(gain.gain.setValueAtTime).toHaveBeenCalledWith(0, 0);
+      expect(gain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0.5, 0.01);
+      expect(gain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(
+        expect.closeTo(0.2, 6),
+        expect.closeTo(0.05, 6)
+      );
+      expect(gain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(
+        0,
+        expect.closeTo(0.22, 6)
+      );
+
+      // Total duration = attack (0.01) + decay (0.04) + duration (0.12) + release (0.05) = 0.22
+      expect(createdBufferSources[0].stop).toHaveBeenCalledWith(
+        expect.closeTo(0.22, 6)
+      );
+
+      vi.advanceTimersByTime(500);
+      expect(filter.disconnect).toHaveBeenCalled();
     });
   });
 
@@ -641,7 +813,8 @@ describe("SoundEngine (lib/audio/sound-engine)", () => {
       expect(createdOscillators[0].disconnect).toHaveBeenCalled();
     });
 
-    it("cancels all pending sequence timeouts on stopAll()", () => {
+    it("stops all scheduled sequence oscillators immediately on stopAll()", () => {
+      mockAudioContext.currentTime = 1.0;
       const engine = new SoundEngine({ initialMuted: false });
       engine.playSequence([
         { frequency: 260, duration: 0.1 },
@@ -649,11 +822,13 @@ describe("SoundEngine (lib/audio/sound-engine)", () => {
         { frequency: 390, duration: 0.1, delay: 0.2 },
       ]);
 
-      expect(createdOscillators.length).toBe(1);
+      expect(createdOscillators.length).toBe(3);
       engine.stopAll();
 
-      vi.advanceTimersByTime(500);
-      expect(createdOscillators.length).toBe(1);
+      createdOscillators.forEach((osc) => {
+        expect(osc.stop).toHaveBeenCalledWith(1.0);
+        expect(osc.disconnect).toHaveBeenCalled();
+      });
     });
   });
 

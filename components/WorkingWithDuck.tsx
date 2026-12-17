@@ -46,6 +46,11 @@ import {
   type DuckCommand,
 } from "@/components/working-with-duck/touch-bridge";
 import {
+  createDuckFoleyRng,
+  createDuckMusicScheduler,
+  playDuckSoundCue,
+} from "@/components/working-with-duck/duck-audio";
+import {
   applySelectedItemAt,
   claimPackageDelivery,
   executeDuckCommand,
@@ -875,8 +880,11 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
     resetClock,
   } = useDuckSession({ initialState, tutorial });
 
-  const { playNote, muted, setMuted } = useAudio();
+  const { muted, setMuted } = useAudio();
   const { music: deviceMusicVolume } = useDeviceSettings();
+  const foleyRngRef = useRef<ReturnType<typeof createDuckFoleyRng> | null>(
+    null
+  );
 
   const [isScrapbookOpen, setIsScrapbookOpen] = useState(false);
   const [isWardrobeOpen, setIsWardrobeOpen] = useState(false);
@@ -1266,79 +1274,28 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
 
   const { isFullscreen, toggleFullscreen } = useFullscreen(containerRef);
 
-  // Web Audio Procedural Synthesizer for Duck Sound Effects & Lo-Fi Beats
+  // Web Audio Procedural Foley Synthesizer for Duck Sound Effects
   const playSoundCue = useCallback(
     (cue: SoundCue) => {
       if (muted) return;
       try {
-        if (cue === "tippy-tap") {
-          playNote(700 + Math.random() * 200, 0.015);
-        } else if (cue === "squeak") {
-          playNote(1200, 0.05);
-          setTimeout(() => playNote(1650, 0.04), 30);
-        } else if (cue === "bark") {
-          playNote(340, 0.06);
-          setTimeout(() => playNote(220, 0.08), 25);
-        } else if (cue === "belly-rub") {
-          playNote(523.25 + Math.random() * 100, 0.08);
-        } else if (cue === "whistle") {
-          playNote(1760, 0.08);
-          setTimeout(() => playNote(2093, 0.06), 40);
-        } else if (cue === "snore") {
-          playNote(160, 0.25);
-        } else if (cue === "ding") {
-          playNote(523.25, 0.08);
-          setTimeout(() => playNote(659.25, 0.08), 60);
-          setTimeout(() => playNote(783.99, 0.12), 120);
-        } else if (cue === "fail") {
-          playNote(220, 0.15);
-          setTimeout(() => playNote(180, 0.2), 100);
-        } else if (cue === "door-knock") {
-          playNote(140, 0.06);
-          setTimeout(() => playNote(130, 0.06), 90);
-          setTimeout(() => playNote(140, 0.06), 180);
-        } else if (cue === "squirrel-chirp") {
-          playNote(2200, 0.04);
-          setTimeout(() => playNote(2600, 0.04), 50);
-        } else if (cue === "hiccup") {
-          playNote(650, 0.03);
-        } else if (cue === "combo-fanfare") {
-          playNote(523.25, 0.06);
-          setTimeout(() => playNote(659.25, 0.06), 50);
-          setTimeout(() => playNote(783.99, 0.06), 100);
-          setTimeout(() => playNote(1046.5, 0.12), 150);
-        } else if (cue === "trick-chime") {
-          playNote(880, 0.06);
-          setTimeout(() => playNote(1174.66, 0.08), 50);
-        } else if (cue === "paw-clap") {
-          playNote(440, 0.04);
-          setTimeout(() => playNote(880, 0.04), 25);
-        } else if (cue === "spin-whoosh") {
-          playNote(300, 0.06);
-          setTimeout(() => playNote(600, 0.06), 40);
-        } else if (cue === "bath-soap") {
-          playNote(900 + Math.random() * 300, 0.03);
-        } else if (cue === "bath-rinse") {
-          playNote(400, 0.1);
-          setTimeout(() => playNote(500, 0.1), 60);
-        } else if (cue === "water-lap") {
-          playNote(600, 0.03);
-        } else if (cue === "crunch-kibble") {
-          playNote(250, 0.03);
-        } else if (cue === "code-type") {
-          playNote(1200 + Math.random() * 200, 0.015);
-        } else if (cue === "frisbee-throw") {
-          playNote(700, 0.08);
-          setTimeout(() => playNote(950, 0.08), 50);
-        } else if (cue === "cone-bonk") {
-          // Hollow plastic e-collar *clonk-boing* sound cue
-          playNote(195, 0.055);
-          setTimeout(() => playNote(145, 0.08), 35);
-          setTimeout(() => playNote(260, 0.045), 75);
+        if (!foleyRngRef.current) {
+          foleyRngRef.current = createDuckFoleyRng();
         }
+        const state = gameStateRef.current;
+        const duckX = state.inDogPark
+          ? state.parkState.duckX
+          : state.inBathtub
+            ? BATHTUB_SCENE_GEOMETRY.duck.x
+            : state.duck.x;
+        playDuckSoundCue(cue, {
+          duckX,
+          canvasWidth: CANVAS_WIDTH,
+          rng: foleyRngRef.current,
+        });
       } catch {}
     },
-    [muted, playNote]
+    [muted, gameStateRef]
   );
 
   const playSoundCueRef = useRef(playSoundCue);
@@ -1346,7 +1303,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
     playSoundCueRef.current = playSoundCue;
   }, [playSoundCue]);
 
-  // Procedural Lo-Fi Background Music Loop
+  // Procedural Lo-Fi Background Music Lookahead Scheduler
   const deviceMusicEnabled = deviceMusicVolume > 0;
   useEffect(() => {
     if (
@@ -1358,35 +1315,13 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
       return;
     }
 
-    const chords = [
-      [261.63, 329.63, 392.0, 493.88], // Cmaj7
-      [220.0, 261.63, 329.63, 392.0], // Am7
-      [293.66, 349.23, 440.0, 523.25], // Dm7
-      [196.0, 246.94, 293.66, 349.23], // G7
-    ];
-
-    let chordIdx = 0;
-    const noteTimeouts = new Set<ReturnType<typeof setTimeout>>();
-    const interval = setInterval(() => {
-      try {
-        const chord = chords[chordIdx];
-        chord.forEach((freq, i) => {
-          const timeoutId = setTimeout(() => {
-            noteTimeouts.delete(timeoutId);
-            playNote(freq, 0.35, undefined, "music");
-          }, i * 40);
-          noteTimeouts.add(timeoutId);
-        });
-        chordIdx = (chordIdx + 1) % chords.length;
-      } catch {}
-    }, 2400);
+    const scheduler = createDuckMusicScheduler();
+    scheduler.start();
 
     return () => {
-      clearInterval(interval);
-      noteTimeouts.forEach((timeoutId) => clearTimeout(timeoutId));
-      noteTimeouts.clear();
+      scheduler.stop();
     };
-  }, [muted, isMusicMuted, deviceMusicEnabled, uiState.status, playNote]);
+  }, [muted, isMusicMuted, deviceMusicEnabled, uiState.status]);
 
   // Main 60 FPS Canvas Game Loop
   //

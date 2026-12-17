@@ -98,4 +98,23 @@ describe("blog content pillar taxonomy", () => {
       }
     }
   });
+
+  it("includes the context-of-use validation post with synthetic-data notice and governance link", () => {
+    const post = FALLBACK_BLOG_POSTS.find(
+      (entry) =>
+        entry.slug === "validating-a-clinical-suggestion-tool-by-context-of-use"
+    );
+
+    expect(post).toBeDefined();
+    expect(post?.pillar).toBe("clinical-data-engineering");
+    expect(post?.published).toBe(true);
+
+    const firstParagraph = post?.body.match(/<p>[\s\S]*?<\/p>/)?.[0] ?? "";
+    expect(firstParagraph).toContain(
+      "This post uses synthetic data. It makes no compliance claim about this site or any tool."
+    );
+    expect(post?.body).toContain(
+      "/clinical/ai-governance#context-of-use-template"
+    );
+  });
 });

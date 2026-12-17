@@ -20,6 +20,9 @@ describe("cancel-closed-pr-ci workflow (#1389)", () => {
   it("joins the same concurrency group as the PR's CI Pipeline runs", () => {
     const workflowName = ci.match(/^name:\s*(.+)$/m)?.[1].trim();
     expect(workflowName).toBe("CI Pipeline");
+    expect(ci).toMatch(
+      /^\s+group: \$\{\{ github\.event_name == 'workflow_dispatch' && format\('ci-\{0\}-dispatch-\{1\}', github\.workflow, github\.run_id\) \|\| format\('ci-\{0\}-\{1\}', github\.workflow, github\.event\.pull_request\.number \|\| github\.ref\) \}\}$/m
+    );
     expect(ci).toContain(
       "format('ci-{0}-{1}', github.workflow, github.event.pull_request.number || github.ref)"
     );

@@ -650,16 +650,24 @@ describe("CI run policy (#1773)", () => {
       expect(job).toContain("GITHUB_TOKEN: ${{ github.token }}");
     });
 
-    it("keeps one concurrency group per active PR or ref and cancels superseded runs", () => {
-      // Splitting the group by event action would leave the stale push run
-      // alive beside the ready run, and would stop cancel-closed-pr-ci.yml,
+    it("keeps one concurrency group per active PR or ref, isolates workflow_dispatch per run, and cancels superseded runs", () => {
+      // Splitting the PR/push group by event action would leave the stale push
+      // run alive beside the ready run, and would stop cancel-closed-pr-ci.yml,
       // which joins this exact group, from cancelling a closed PR's runs.
+      // Isolating workflow_dispatch by github.run_id prevents manual dispatches
+      // from colliding with push: main runs or with each other.
       const ci = fs.readFileSync(
         path.resolve(process.cwd(), ".github/workflows/ci.yml"),
         "utf-8"
       );
       expect(ci).toMatch(
-        /^\s+group: \$\{\{ format\('ci-\{0\}-\{1\}', github\.workflow, github\.event\.pull_request\.number \|\| github\.ref\) \}\}$/m
+        /^\s+group: \$\{\{ github\.event_name == 'workflow_dispatch' && format\('ci-\{0\}-dispatch-\{1\}', github\.workflow, github\.run_id\) \|\| format\('ci-\{0\}-\{1\}', github\.workflow, github\.event\.pull_request\.number \|\| github\.ref\) \}\}$/m
+      );
+      expect(ci).toContain(
+        "github.event_name == 'workflow_dispatch' && format('ci-{0}-dispatch-{1}', github.workflow, github.run_id)"
+      );
+      expect(ci).toContain(
+        "format('ci-{0}-{1}', github.workflow, github.event.pull_request.number || github.ref)"
       );
       expect(ci).not.toContain("ci-ignored-label-");
       expect(ci).toMatch(/^\s+cancel-in-progress: true$/m);

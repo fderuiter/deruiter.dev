@@ -1036,7 +1036,8 @@ describe("CI Execution Policy", () => {
   /**
    * ADR 0039 concurrency policy: superseded runs cancel automatically on both
    * `pull_request` and `push: main`, using a single per-PR or per-ref group
-   * with no `ci-ignored-label-` split.
+   * with no `ci-ignored-label-` split, while `workflow_dispatch` runs are
+   * isolated in a per-run `dispatch-<run_id>` group.
    */
   describe("redundant runs supersede rather than accumulate", () => {
     const concurrency = ci.slice(
@@ -1048,9 +1049,15 @@ describe("CI Execution Policy", () => {
       expect(concurrency).toMatch(/^\s+cancel-in-progress: true$/m);
     });
 
-    it("keys the concurrency group per active pull request or per ref without label isolation", () => {
+    it("isolates workflow_dispatch per run while keying pull_request and push per PR or ref without label isolation", () => {
       expect(concurrency).toMatch(
-        /^\s+group: \$\{\{ format\('ci-\{0\}-\{1\}', github\.workflow, github\.event\.pull_request\.number \|\| github\.ref\) \}\}$/m
+        /^\s+group: \$\{\{ github\.event_name == 'workflow_dispatch' && format\('ci-\{0\}-dispatch-\{1\}', github\.workflow, github\.run_id\) \|\| format\('ci-\{0\}-\{1\}', github\.workflow, github\.event\.pull_request\.number \|\| github\.ref\) \}\}$/m
+      );
+      expect(concurrency).toContain(
+        "github.event_name == 'workflow_dispatch' && format('ci-{0}-dispatch-{1}', github.workflow, github.run_id)"
+      );
+      expect(concurrency).toContain(
+        "format('ci-{0}-{1}', github.workflow, github.event.pull_request.number || github.ref)"
       );
       expect(concurrency).not.toContain("ci-ignored-label-");
     });

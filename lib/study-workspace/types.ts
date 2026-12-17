@@ -1,5 +1,8 @@
 import type {
   UsdmV4Document,
+  UsdmV4NarrativeContentItem,
+  UsdmV4StudyDefinitionDocument,
+  UsdmV4StudyDefinitionDocumentVersion,
   VisitConflictSummary,
 } from "@/lib/clinical-standards";
 import type {
@@ -1177,3 +1180,43 @@ export type WorkspaceAnalysisEvidenceStatus =
       readonly status: "stale";
       readonly reasons: readonly WorkspaceAnalysisStaleReason[];
     };
+
+/** Heading depth within the HL7 ICH M11 section hierarchy. */
+export type M11HeadingLevel = 1 | 2;
+
+/** One canonical level-1 or level-2 heading from the HL7 M11 section codes list. */
+export interface M11SectionHeading {
+  /** HL7 M11 section code, matching the canonical section number. */
+  readonly code: string;
+  /** Canonical M11 section number string (for example `"1"` or `"1.1"`). */
+  readonly sectionNumber: string;
+  /** Canonical ICH M11 heading title. */
+  readonly title: string;
+  /** Heading depth in the M11 outline (`1` for top-level, `2` for subsection). */
+  readonly level: M11HeadingLevel;
+  /** Parent level-1 section code for level-2 headings, or `null` for level-1 headings. */
+  readonly parentCode: string | null;
+}
+
+/** Identifier for each of the eight ICH M11 narrative sections generated from a workspace. */
+export type M11GeneratedSectionKey =
+  | "synopsis"
+  | "trial-schema"
+  | "schedule-of-activities"
+  | "objectives-and-estimands"
+  | "design"
+  | "population"
+  | "intervention"
+  | "assessments";
+
+/** Deterministic ICH M11 protocol document and narrative content items generated from a study workspace. */
+export interface GeneratedM11ProtocolDocument {
+  /** USDM v4 `StudyDefinitionDocument` containing the generated document version and section outline. */
+  readonly document: UsdmV4StudyDefinitionDocument;
+  /** The single generated `StudyDefinitionDocumentVersion` embedded in `document.versions`. */
+  readonly documentVersion: UsdmV4StudyDefinitionDocumentVersion;
+  /** Linked `NarrativeContentItem` records referenced by `NarrativeContent.contentItemId`. */
+  readonly narrativeContentItems: readonly UsdmV4NarrativeContentItem[];
+  /** Ordered keys of the eight M11 protocol sections represented in the output. */
+  readonly sectionKeys: readonly M11GeneratedSectionKey[];
+}

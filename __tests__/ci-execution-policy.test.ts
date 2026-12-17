@@ -238,10 +238,18 @@ describe("CI Execution Policy", () => {
       );
       expect(block).not.toMatch(/services:/);
       expect(block).not.toContain("npm run build");
+      expect(block).not.toMatch(/uses:\s*actions\/cache\/save@/);
+      expect(block).not.toMatch(/uses:\s*actions\/cache@/);
+      expect(block).toMatch(/uses:\s*actions\/cache\/restore@[0-9a-f]{40}/);
+      expect(block).toMatch(
+        /key: static-incremental-\$\{\{ hashFiles\('package-lock\.json'\) \}\}-\$\{\{ github\.sha \}\}/
+      );
       for (const command of [
         "npm run check-docs-drift",
         "npm run lint:docs",
         "npm run lint:readme",
+        "npm run format:check -- --cache --cache-location .prettiercache",
+        "npm run verify -- --skip-benchmark-evidence",
       ]) {
         expect(block, command).toContain(command);
       }

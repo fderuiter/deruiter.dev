@@ -155,7 +155,7 @@ jobs:
   # Docs-only fast path: runs on ubuntu-slim without Postgres or a full build
   # when `changes` classifies a pull request as non-code (`app_changed == false`).
   docs-gate:
-    name: Docs Gate (Drift, Markdown, README)
+    name: Docs Gate (Drift, Markdown, README, Format, Invariants)
     needs: changes
     if: github.event_name == 'pull_request' && needs.changes.outputs.run_docs == 'true'
     runs-on: ubuntu-slim
@@ -180,6 +180,26 @@ jobs:
 
       - name: Lint README
         run: npm run lint:readme
+
+      # Restore main's incremental Prettier cache read-only so non-code PRs
+      # reuse the cache warmed by `cache-warm` without writing PR-scoped entries.
+      - name: Restore Prettier Incremental State
+        id: prettier-cache
+        if: github.event_name != 'workflow_dispatch'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .eslintcache
+            .prettiercache
+          key: static-incremental-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          restore-keys: |
+            static-incremental-${{ hashFiles('package-lock.json') }}-
+
+      - name: Check Formatting (Prettier)
+        run: npm run format:check -- --cache --cache-location .prettiercache
+
+      - name: Verify ADR Invariants (Without Benchmark Evidence)
+        run: npm run verify -- --skip-benchmark-evidence
 
   # #1768: the static slice of the old Fast Gate. It never needs a built app
   # or a browser and runs on every code PR (pure docs PRs take the `docs-gate`
@@ -294,8 +314,9 @@ jobs:
 
       # The full `npm run verify` runs in heavy-gate-report, after the bench
       # writes its evidence. This early pass runs every other invariant on
-      # every PR, including docs-only and bot PRs that skip the browser gates,
-      # so a Markdown change that breaks a doctor check still fails here.
+      # code PRs (including bot PRs that skip the browser gates), while
+      # `docs-gate` runs the same check on non-code PRs so a Markdown or skill
+      # change that breaks a doctor check still fails before merge.
       - name: Verify ADR Invariants (Without Benchmark Evidence)
         run: npm run verify -- --skip-benchmark-evidence
 

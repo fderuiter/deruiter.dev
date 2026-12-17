@@ -362,18 +362,21 @@ describe("CI Workflow Dual Caching and Isolation Suite", () => {
           section.includes(".prettiercache")
       );
 
-    it("restores lint/prettier caches on PRs (static-gate) and saves only from main pushes (cache-warm)", () => {
-      // static-gate: restore; cache-warm: restore + save.
-      expect(staticSections).toHaveLength(3);
+    it("restores lint/prettier caches on PRs (docs-gate and static-gate) and saves only from main pushes (cache-warm)", () => {
+      // docs-gate: restore; static-gate: restore; cache-warm: restore + save.
+      expect(staticSections).toHaveLength(4);
       const restores = staticSections.filter((s) =>
         /uses: actions\/cache\/restore@[0-9a-f]{40}/.test(s)
       );
       const saves = staticSections.filter((s) =>
         /uses: actions\/cache\/save@[0-9a-f]{40}/.test(s)
       );
-      expect(restores).toHaveLength(2);
+      expect(restores).toHaveLength(3);
       expect(saves).toHaveLength(1);
       expect(restores[0]).toContain(
+        "if: github.event_name != 'workflow_dispatch'"
+      );
+      expect(restores[1]).toContain(
         "if: github.event_name != 'workflow_dispatch'"
       );
       expect(saves[0]).toContain(

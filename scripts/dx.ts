@@ -336,9 +336,9 @@ export const BENCHMARK_EVIDENCE_CHECK_ID = "quality-subroute-performance";
 
 /**
  * Drops the benchmark-evidence check from a summary and recomputes its
- * totals. CI's static gate uses this to run every other invariant before any
- * build exists, including on docs-only PRs whose browser gates are skipped;
- * the full `npm run verify` still runs once a PR's bench evidence exists.
+ * totals. CI's `docs-gate` (non-code PRs) and `static-gate` (code PRs) use
+ * this to run every other invariant before any build exists; the full
+ * `npm run verify` still runs once a PR's bench evidence exists.
  */
 export function withoutBenchmarkEvidenceCheck(
   summary: DiagnosticSummary

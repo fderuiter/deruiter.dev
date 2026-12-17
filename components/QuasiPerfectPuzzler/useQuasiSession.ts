@@ -38,6 +38,14 @@ import {
   resolveResumeLevelIndex,
   withUnlockedChapter,
   countHonestProofs,
+  playQuasiCardSnapFoley,
+  playQuasiHistoryStepFoley,
+  playQuasiQedStampFoley,
+  playQuasiRamPressureFoley,
+  playQuasiSorryAdmitFoley,
+  playQuasiTacticErrorFoley,
+  playQuasiTacticRewriteFoley,
+  playQuasiTargetLockFoley,
 } from "@/lib/quasi-perfect";
 import {
   STORAGE_CHANGE_EVENT,
@@ -209,7 +217,7 @@ export function useQuasiSession(options: QuasiSessionOptions) {
   const emit = useCallback((event: QuasiSessionEvent) => {
     onEventRef.current?.(event);
   }, []);
-  const { playNote, playSuccess } = useAudio();
+  const { playNote } = useAudio();
   const { announce } = useAnnouncer();
 
   const [activeTab, setActiveTab] = useState<"campaign" | "sandbox">(
@@ -542,7 +550,7 @@ export function useQuasiSession(options: QuasiSessionOptions) {
           `'${tactic.name}' is banned in this variant. Find another route, or return to the base level.`,
           "error"
         );
-        playNote(130.81, 0.2);
+        playQuasiTacticErrorFoley();
         emit({ type: "tacticFailed", tacticId: tactic.id, reason: "banned" });
         return;
       }
@@ -551,7 +559,7 @@ export function useQuasiSession(options: QuasiSessionOptions) {
           `Step limit of ${activeVariant?.stepLimit} reached without a proof, so '${tactic.name}' was refused. Reset the level to try again.`,
           "error"
         );
-        playNote(130.81, 0.2);
+        playQuasiTacticErrorFoley();
         emit({
           type: "tacticFailed",
           tacticId: tactic.id,
@@ -565,7 +573,7 @@ export function useQuasiSession(options: QuasiSessionOptions) {
       const block = getTacticBlock(tactic, currentRam);
       if (block) {
         addLog(block.message, "error");
-        playNote(130.81, 0.2); // Error buzz
+        playQuasiTacticErrorFoley();
         emit({ type: "tacticFailed", tacticId: tactic.id, reason: "ram" });
         return;
       }
@@ -659,13 +667,11 @@ export function useQuasiSession(options: QuasiSessionOptions) {
         addLog(result.message, tactic.id === "sorry" ? "warning" : "success");
         emit({ type: "tacticApplied", tacticId: tactic.id });
 
-        // Sound feedback
+        // Sound feedback via procedural foley
         if (tactic.id === "sorry") {
-          playNote(329.63, 0.15);
-          setTimeout(() => playNote(220, 0.3), 120);
+          playQuasiSorryAdmitFoley();
         } else {
-          playNote(659.25, 0.08);
-          setTimeout(() => playNote(880, 0.1), 70);
+          playQuasiTacticRewriteFoley();
         }
 
         // Check if all subgoals are closed
@@ -719,7 +725,7 @@ export function useQuasiSession(options: QuasiSessionOptions) {
           }
 
           if (!usedSorry) {
-            playSuccess();
+            playQuasiQedStampFoley();
             announce(
               activeVariant
                 ? isVariantRunCleared(activeVariant, steps, usedSorry)
@@ -748,7 +754,14 @@ export function useQuasiSession(options: QuasiSessionOptions) {
               "Simulated RAM exhausted; the local tactic session has stopped. Reset the level to continue.",
               "error"
             );
+            playQuasiRamPressureFoley(true);
             emit({ type: "oom" });
+          } else if (
+            runStartingRam > 0 &&
+            currentRam / runStartingRam > 0.3 &&
+            nextRam / runStartingRam <= 0.3
+          ) {
+            playQuasiRamPressureFoley(false);
           }
           if (isStepLimitReached(activeVariant, updatedSteps.length, false)) {
             addLog(
@@ -779,7 +792,7 @@ export function useQuasiSession(options: QuasiSessionOptions) {
         const nextRam = Math.max(0, currentRam - result.ramConsumed);
         setCurrentRam(nextRam);
         addLog(result.message, "error");
-        playNote(130.81, 0.2); // Low error buzz
+        playQuasiTacticErrorFoley();
         fx.shake(4);
         emit({ type: "tacticFailed", tacticId: tactic.id, reason: "refused" });
 
@@ -788,8 +801,14 @@ export function useQuasiSession(options: QuasiSessionOptions) {
             "Simulated RAM exhausted; the local tactic session has stopped. Reset the level to continue.",
             "error"
           );
-          playNote(98, 0.4);
+          playQuasiRamPressureFoley(true);
           emit({ type: "oom" });
+        } else if (
+          runStartingRam > 0 &&
+          currentRam / runStartingRam > 0.3 &&
+          nextRam / runStartingRam <= 0.3
+        ) {
+          playQuasiRamPressureFoley(false);
         }
       }
     },
@@ -797,6 +816,7 @@ export function useQuasiSession(options: QuasiSessionOptions) {
       levelSolved,
       currentLevel,
       currentRam,
+      runStartingRam,
       gameMode,
       goalAST,
       activeHypotheses,
@@ -805,8 +825,6 @@ export function useQuasiSession(options: QuasiSessionOptions) {
       activeSubgoal,
       proofSteps,
       addLog,
-      playNote,
-      playSuccess,
       saveProgress,
       saveVariantClear,
       activeVariant,
@@ -843,16 +861,8 @@ export function useQuasiSession(options: QuasiSessionOptions) {
     setLevelSolved(false);
     setCurrentScore(null);
     addLog("Reverted last tactic step via undo.", "info");
-    playNote(392, 0.05);
-  }, [
-    history,
-    subgoals,
-    activeGoalIndex,
-    currentRam,
-    proofSteps,
-    addLog,
-    playNote,
-  ]);
+    playQuasiHistoryStepFoley("undo");
+  }, [history, subgoals, activeGoalIndex, currentRam, proofSteps, addLog]);
 
   // Redo step
   const handleRedo = useCallback(() => {
@@ -878,28 +888,20 @@ export function useQuasiSession(options: QuasiSessionOptions) {
     setProofSteps(next.proofSteps);
     setRedoHistory((prev) => prev.slice(0, -1));
     addLog("Restored tactic step via redo.", "info");
-    playNote(493.88, 0.05);
-  }, [
-    redoHistory,
-    subgoals,
-    activeGoalIndex,
-    currentRam,
-    proofSteps,
-    addLog,
-    playNote,
-  ]);
+    playQuasiHistoryStepFoley("redo");
+  }, [redoHistory, subgoals, activeGoalIndex, currentRam, proofSteps, addLog]);
 
   const handleResetLevel = useCallback(() => {
     loadLevel(currentLevelIndex, undefined, activeVariantKind);
-    playNote(261.63, 0.1);
-  }, [loadLevel, currentLevelIndex, activeVariantKind, playNote]);
+    playQuasiHistoryStepFoley("reset");
+  }, [loadLevel, currentLevelIndex, activeVariantKind]);
 
   const handleSelectVariant = useCallback(
     (kind: PuzzlerVariantKind | null) => {
       loadLevel(currentLevelIndex, undefined, kind);
-      playNote(392, 0.05);
+      playQuasiCardSnapFoley();
     },
-    [loadLevel, currentLevelIndex, playNote]
+    [loadLevel, currentLevelIndex]
   );
 
   const isOOM = currentRam <= 0 && !levelSolved;
@@ -921,12 +923,14 @@ export function useQuasiSession(options: QuasiSessionOptions) {
   // still calls the handlers above; these are the same calls by name.
   const arm = useCallback((tacticIndex: number) => {
     setSelectedTacticIndex(tacticIndex);
+    playQuasiCardSnapFoley();
   }, []);
   const disarm = useCallback(() => {
     setSelectedTacticIndex(null);
   }, []);
   const selectTarget = useCallback((nodeId: string | null) => {
     setSelectedTargetId(nodeId);
+    if (nodeId !== null) playQuasiTargetLockFoley();
   }, []);
   const applyTactic = executeTacticOnNode;
   const undo = handleUndo;

@@ -16,7 +16,19 @@ import { useArcadeFx } from "@/hooks/useArcadeFx";
 import {
   renderWatchFace,
   stepsFor,
+  type ImpactParticle,
+  type RunnerSquash,
 } from "@/components/garmin-watch/watch-face-art";
+import {
+  playMonkeyCCollisionFoley,
+  playMonkeyCGroundSlamFoley,
+  playMonkeyCJumpFoley,
+  playMonkeyCKudosPickupFoley,
+  playMonkeyCLandingFoley,
+  playMonkeyCLapSplitFoley,
+  playMonkeyCRamPickupFoley,
+  playMonkeyCStompFoley,
+} from "@/lib/garmin";
 import { type WatchBezelTheme } from "@/components/garmin-watch/WatchHardware";
 import { type RunMode } from "@/components/garmin-watch/CompanionPanel";
 import {
@@ -63,7 +75,7 @@ import { useTelemetry } from "@/hooks/useTelemetry";
 import { useResponsiveCanvas } from "@/hooks/useResponsiveCanvas";
 import { useCanvasResolution } from "@/hooks/useCanvasResolution";
 import { useAnimationFrame } from "@/hooks/useAnimationFrame";
-import { applyCanvasScale, useActionInput } from "@/lib/arcade";
+import { applyCanvasScale, createRng, useActionInput } from "@/lib/arcade";
 import {
   MONKEY_C_ACTIONS,
   type MonkeyCInputContext,
@@ -163,6 +175,8 @@ import {
   canSlam,
   pressSlam,
   CANVAS_SIZE,
+  GROUND_Y,
+  PLAYER_X,
   GameEngineState,
   CrashReport,
   allocateFlashVariable,
@@ -1047,11 +1061,11 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
       next.playerVy < current.playerVy
     ) {
       triggerHaptic(20);
-      playBeep(900, 0.03);
+      playMonkeyCJumpFoley();
       jumpStartedAtRef.current = performance.now();
       sendTutorial(GARMIN_TUTORIAL_SIGNALS.jump);
     }
-  }, [playBeep, applyTransition, pressPlan, sendTutorial]);
+  }, [applyTransition, pressPlan, sendTutorial]);
 
   const handleJumpRelease = useCallback(() => {
     const startedAt = jumpStartedAtRef.current;
@@ -2001,6 +2015,87 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
     windSeenRef.current = windNow;
   }, [gameState, deviceTarget, announce, setAlertMessage]);
 
+  // Screen shake, flash, and hitStop fire on discrete impacts: crashes,
+  // stomps, ground slams, hits, and GC on the High shake setting.
+  // useArcadeFx keeps them off under reduced motion and below 768px.
+  const {
+    stageRef: fxStageRef,
+    flashRef: fxFlashRef,
+    shake: fxShake,
+    flash: fxFlash,
+    hitStop: fxHitStop,
+    isHitStopped: fxIsHitStopped,
+  } = useArcadeFx({
+    enabled: setupShake !== "none" && !prefersReducedMotion,
+  });
+
+  // Deterministic cosmetic impact state (particles and landing squash-and-stretch).
+  const fxRngRef = useRef(createRng("monkey-c-impact-fx"));
+  const impactParticlesRef = useRef<
+    Array<{
+      x: number;
+      y: number;
+      vx: number;
+      vy: number;
+      radius: number;
+      color: string;
+      ttlMs: number;
+      maxTtlMs: number;
+    }>
+  >([]);
+  const squashRef = useRef<{
+    scaleX: number;
+    scaleY: number;
+    ttlMs: number;
+    maxTtlMs: number;
+  } | null>(null);
+
+  const spawnImpactBurst = useCallback(
+    (
+      originX: number,
+      originY: number,
+      count: number,
+      colors: readonly string[],
+      speedRange: readonly [number, number]
+    ) => {
+      if (reducedMotionRef.current) return;
+      const rng = fxRngRef.current;
+      const list = impactParticlesRef.current;
+      for (let i = 0; i < count; i++) {
+        const angle = rng.range(-Math.PI, 0);
+        const speed = rng.range(speedRange[0], speedRange[1]);
+        const ttlMs = rng.range(160, 300);
+        list.push({
+          x: originX + rng.range(-4, 4),
+          y: originY + rng.range(-2, 2),
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 0.03,
+          radius: rng.range(1.2, 2.6),
+          color: rng.pick(colors),
+          ttlMs,
+          maxTtlMs: ttlMs,
+        });
+      }
+      if (list.length > 36) {
+        list.splice(0, list.length - 36);
+      }
+    },
+    []
+  );
+
+  const triggerSquash = useCallback(
+    (scaleX: number, scaleY: number, durationMs: number) => {
+      if (reducedMotionRef.current) return;
+      squashRef.current = {
+        scaleX,
+        scaleY,
+        ttlMs: durationMs,
+        maxTtlMs: durationMs,
+      };
+    },
+    []
+  );
+
   // Main 60FPS Game Physics and Rendering Loop
   //
   // Runs on every frame while the canvas context is live, with each delta
@@ -2037,27 +2132,60 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
     (deltaMs) => {
       if (contextLostRef.current) return;
 
-      // Update simulation in mutable ref if active
-      if (stateRef.current.gameState === "playing") {
-        const prevStatus = stateRef.current.gameState;
+      const allowImpactFx = !reducedMotionRef.current;
+
+      // Advance or clear transient cosmetic particles and squash-and-stretch.
+      if (reducedMotionRef.current) {
+        if (impactParticlesRef.current.length > 0) {
+          impactParticlesRef.current = [];
+        }
+        squashRef.current = null;
+      } else {
+        const particles = impactParticlesRef.current;
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.ttlMs -= deltaMs;
+          if (p.ttlMs <= 0) {
+            particles.splice(i, 1);
+            continue;
+          }
+          p.x += p.vx * deltaMs;
+          p.y += p.vy * deltaMs;
+          p.vy += 0.00035 * deltaMs;
+        }
+        if (squashRef.current) {
+          squashRef.current.ttlMs -= deltaMs;
+          if (squashRef.current.ttlMs <= 0) {
+            squashRef.current = null;
+          }
+        }
+      }
+
+      // Update simulation in mutable ref if active (paused briefly during hitStop)
+      if (
+        stateRef.current.gameState === "playing" &&
+        !(allowImpactFx && fxIsHitStopped())
+      ) {
+        const prevState = stateRef.current;
+        const prevStatus = prevState.gameState;
         // The run clock on the face drawn last, so a pole grabbed in any of
         // this frame's steps gives the card the runner saw (#1996).
-        const shownClockMs = stateRef.current.runClockMs;
+        const shownClockMs = prevState.runClockMs;
         // A race steps at a fixed 1/60 s, so a fast or slow monitor cannot
         // change its time (#2019). Each frame runs whole steps; the rest is
         // carried. A Training Run takes one step of the frame's delta.
-        const fixed = stateRef.current.race
+        const fixed = prevState.race
           ? fixedSteps(raceCarryRef.current, deltaMs)
           : null;
         if (fixed) raceCarryRef.current = fixed.carryMs;
         const stepCount = fixed ? fixed.steps : 1;
         const stepMs = fixed ? FIXED_STEP_MS : deltaMs;
-        const prevStage = stateRef.current.stage ?? 1;
+        const prevStage = prevState.stage ?? 1;
         // On milestone status transition, sync the throttled React UI
         // immediately. Otherwise, sync low-frequency React UI throttled to
         // 10 FPS (every 6 frames). Intermediate race steps sync only with the
         // frame's last step.
-        let nextState = stateRef.current;
+        let nextState = prevState;
         for (
           let i = 0;
           i < stepCount && nextState.gameState === "playing";
@@ -2101,6 +2229,110 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
           const recorder = ghostRecorderRef.current;
           if (recorder)
             recordGhost(recorder, nextState, isUnderwater(nextState));
+        }
+
+        // Simulation-event foley and impact juice.
+        const didStomp =
+          (nextState.stompChain ?? 0) > (prevState.stompChain ?? 0) ||
+          ((nextState.stageFoes ?? 0) > (prevState.stageFoes ?? 0) &&
+            nextState.playerVy < 0);
+        if (didStomp) {
+          playMonkeyCStompFoley(nextState.stompChain ?? 1);
+          if (allowImpactFx) {
+            fxHitStop(35);
+            fxShake(2.5);
+          }
+          spawnImpactBurst(
+            PLAYER_X + 10,
+            nextState.playerY + 20,
+            6,
+            ["#f59e0b", "#38bdf8", "#f4f4f6"],
+            [0.04, 0.11]
+          );
+          triggerSquash(1.24, 0.76, 110);
+        }
+
+        if ((nextState.kudos ?? 0) > (prevState.kudos ?? 0)) {
+          playMonkeyCKudosPickupFoley();
+        }
+
+        const pickedRamOrPower =
+          nextState.variables.length > prevState.variables.length ||
+          nextState.allocatedFlashKb > prevState.allocatedFlashKb ||
+          (nextState.power !== prevState.power &&
+            nextState.power !== undefined &&
+            nextState.power !== "base") ||
+          (nextState.starMs ?? 0) > (prevState.starMs ?? 0);
+        if (pickedRamOrPower) {
+          playMonkeyCRamPickupFoley();
+        }
+
+        const didSlamLand =
+          Boolean(prevState.slamming) &&
+          !nextState.slamming &&
+          nextState.isGrounded;
+        if (didSlamLand) {
+          playMonkeyCGroundSlamFoley();
+          if (allowImpactFx) {
+            fxHitStop(55);
+            fxShake(4.5);
+            fxFlash("#f59e0b");
+          }
+          spawnImpactBurst(
+            PLAYER_X + 10,
+            GROUND_Y - 1,
+            10,
+            ["#f59e0b", "#fbbf24", "#e2e8f0"],
+            [0.05, 0.15]
+          );
+          triggerSquash(1.36, 0.64, 150);
+        } else if (!prevState.isGrounded && nextState.isGrounded) {
+          const heavyLanding = prevState.playerVy > 5;
+          playMonkeyCLandingFoley(heavyLanding);
+          triggerSquash(
+            heavyLanding ? 1.26 : 1.18,
+            heavyLanding ? 0.74 : 0.82,
+            heavyLanding ? 120 : 95
+          );
+        }
+
+        const didLapSplit =
+          (nextState.lapSplits?.length ?? 0) >
+            (prevState.lapSplits?.length ?? 0) ||
+          (nextState.stage ?? 1) > prevStage;
+        if (didLapSplit) {
+          playMonkeyCLapSplitFoley();
+        }
+
+        const didFatalCollision =
+          prevStatus === "playing" &&
+          (nextState.gameState === "crashed" ||
+            nextState.gameState === "shutdown");
+        const didHit =
+          (nextState.stageHits ?? 0) > (prevState.stageHits ?? 0) ||
+          (nextState.lives ?? 0) < (prevState.lives ?? 0);
+        if (didFatalCollision) {
+          playMonkeyCCollisionFoley(true);
+          spawnImpactBurst(
+            PLAYER_X + 10,
+            nextState.playerY + 12,
+            10,
+            ["#ef4444", "#f59e0b", "#f4f4f6"],
+            [0.05, 0.14]
+          );
+        } else if (didHit) {
+          playMonkeyCCollisionFoley(false);
+          if (allowImpactFx) {
+            fxHitStop(45);
+            fxShake(3.5);
+          }
+          spawnImpactBurst(
+            PLAYER_X + 10,
+            nextState.playerY + 12,
+            7,
+            ["#ef4444", "#f59e0b"],
+            [0.04, 0.11]
+          );
         }
 
         // A lap banner in a race adds the gap to the Virtual Partner at that
@@ -2179,8 +2411,34 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
             // Between workouts the watch shows the Training Plan (#1994).
             renderPlanFace(ctx, planView.save, planView.screen);
           } else {
+            const activeSquash = squashRef.current;
+            const runnerSquash: RunnerSquash | null =
+              !reducedMotionRef.current && activeSquash
+                ? {
+                    scaleX:
+                      1 +
+                      (activeSquash.scaleX - 1) *
+                        (activeSquash.ttlMs / activeSquash.maxTtlMs),
+                    scaleY:
+                      1 +
+                      (activeSquash.scaleY - 1) *
+                        (activeSquash.ttlMs / activeSquash.maxTtlMs),
+                  }
+                : null;
+            const impactParticles: ImpactParticle[] | undefined =
+              !reducedMotionRef.current && impactParticlesRef.current.length > 0
+                ? impactParticlesRef.current.map((p) => ({
+                    x: p.x,
+                    y: p.y,
+                    radius: p.radius,
+                    color: p.color,
+                    alpha: p.ttlMs / p.maxTtlMs,
+                  }))
+                : undefined;
             renderWatchFace(ctx, stateRef.current, groundStripRef.current, {
               reducedMotion: reducedMotionRef.current,
+              ...(runnerSquash ? { runnerSquash } : {}),
+              ...(impactParticles ? { impactParticles } : {}),
               ...ghostOptions(
                 stateRef.current,
                 ghostOnRef.current ? ghostTrackRef.current : null,
@@ -2197,17 +2455,6 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
   const currentProfile = DEVICE_PROFILES[deviceTarget];
   const gcFreezeMs = gameState.tuning?.gcFreezeMs ?? runTuning.gcFreezeMs;
 
-  // Screen shake and a red flash fire on discrete impacts only: the run
-  // ending in a crash or power loss, and GC on the High shake setting.
-  // useArcadeFx keeps them off under reduced motion and below 768px.
-  const {
-    stageRef: fxStageRef,
-    flashRef: fxFlashRef,
-    shake: fxShake,
-    flash: fxFlash,
-  } = useArcadeFx({
-    enabled: setupShake !== "none" && !prefersReducedMotion,
-  });
   const lastStatusRef = useRef(gameState.gameState);
   const lastGcRef = useRef(gameState.isGcActive);
   useEffect(() => {

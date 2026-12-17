@@ -9,6 +9,7 @@ import React, {
 } from "react";
 import { ASTNode } from "@/lib/quasi-perfect/types";
 import { findNodeById, renderASTString } from "@/lib/quasi-perfect/engine";
+import { createRng } from "@/lib/arcade";
 import { useResizeObserver } from "@/hooks/useResizeObserver";
 import { ASTNodeView } from "./ASTNodeView";
 import {
@@ -53,6 +54,10 @@ interface ExpressionTreeProps {
   onHoverTarget: (nodeId: string | null) => void;
   isProofComplete?: boolean;
   isTacticActive?: boolean;
+  /** Number of tactic rewrites applied so far; pulses active edges on change. */
+  rewriteCount?: number;
+  /** Optional hit-stop trigger fired briefly when a proof closes. */
+  onHitStop?: (ms: number) => void;
   /** Rule shown before a tap so a wrong target is never a surprise penalty. */
   targetingHint?: string;
   /** Latest simulator message, shown on the board so feedback stays in view. */
@@ -91,11 +96,40 @@ export const ExpressionTree: React.FC<ExpressionTreeProps> = ({
   onHoverTarget,
   isProofComplete = false,
   isTacticActive = false,
+  rewriteCount = 0,
+  onHitStop,
   targetingHint,
   statusMessage,
   fitHeight,
 }) => {
   const calm = useCalmMotion();
+  const wasProofCompleteRef = useRef(isProofComplete);
+
+  useEffect(() => {
+    const wasComplete = wasProofCompleteRef.current;
+    wasProofCompleteRef.current = isProofComplete;
+    if (!wasComplete && isProofComplete && !calm) {
+      onHitStop?.(45);
+    }
+  }, [isProofComplete, calm, onHitStop]);
+
+  const stampParticles = useMemo(() => {
+    const rng = createRng("qp-qed-stamp-burst");
+    const count = 10;
+    return Array.from({ length: count }, (_, idx) => {
+      const baseAngle = (idx / count) * Math.PI * 2;
+      const angle = baseAngle + rng.range(-0.22, 0.22);
+      const distance = rng.range(36, 62);
+      return {
+        id: idx,
+        dx: Math.round(Math.cos(angle) * distance),
+        dy: Math.round(Math.sin(angle) * distance),
+        size: rng.range(4, 7),
+        delayMs: Math.round(rng.range(0, 60)),
+        tone: idx % 3 === 0 ? "#fbbf24" : "#34d399",
+      };
+    });
+  }, []);
   // On the touch cabinet the panel fills the board region and the tree scrolls
   // inside it, so the helper line stays in the box (#2042).
   const inCabinet = useCabinetTouch();
@@ -284,15 +318,18 @@ export const ExpressionTree: React.FC<ExpressionTreeProps> = ({
                 activeTargetId !== null &&
                 (edge.toId === activeTargetId ||
                   edge.fromId === activeTargetId);
+              const pulseRewrite =
+                !calm && !isProofComplete && rewriteCount > 0;
               return (
                 <path
-                  key={`${edge.id}:${edge.d}`}
+                  key={`${edge.id}:${edge.d}:${pulseRewrite ? rewriteCount : 0}`}
                   d={edge.d}
                   fill="none"
                   stroke={lit ? "#818cf8" : "#94a3b8"}
                   strokeOpacity={lit ? 0.9 : isProofComplete ? 0.2 : 0.4}
                   strokeWidth={lit ? 2 : 1.5}
                   strokeLinecap="round"
+                  data-rewrite-pulse={pulseRewrite ? "true" : undefined}
                   className={`qp-edge ${lit ? "[stroke:var(--qp-accent)]" : ""}`}
                 />
               );
@@ -326,6 +363,29 @@ export const ExpressionTree: React.FC<ExpressionTreeProps> = ({
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 flex items-center justify-center"
             >
+              {!calm && (
+                <span
+                  data-testid="qed-stamp-particles"
+                  className="pointer-events-none absolute inset-0 flex items-center justify-center"
+                >
+                  {stampParticles.map((p) => (
+                    <span
+                      key={p.id}
+                      className="qp-stamp-particle absolute rounded-full"
+                      style={
+                        {
+                          width: `${p.size}px`,
+                          height: `${p.size}px`,
+                          backgroundColor: p.tone,
+                          animationDelay: `${p.delayMs}ms`,
+                          "--qp-px": `${p.dx}px`,
+                          "--qp-py": `${p.dy}px`,
+                        } as React.CSSProperties
+                      }
+                    />
+                  ))}
+                </span>
+              )}
               <span
                 data-animate={calm ? undefined : "true"}
                 className="qp-stamp rounded-lg px-4 py-1.5 font-mono text-xl font-extrabold tracking-[0.18em]"

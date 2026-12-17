@@ -601,7 +601,38 @@ const GYM_BEAM = "#18181b";
 const GYM_STRIP = "rgba(254, 249, 195, 0.5)";
 const GYM_STRIP_PERIOD = 90;
 
-function drawSky(ctx: Ctx, lit: boolean, theme: StageTheme, distance: number) {
+const OBSTACLE_SPRITE_PAD = 4;
+const MAX_OBSTACLE_SPRITE_CACHE = 64;
+
+const skyBackdropCache = new Map<string, HTMLCanvasElement>();
+let skylineTileCache: HTMLCanvasElement | null = null;
+let pinesTileCache: HTMLCanvasElement | null = null;
+let bonusBackdropCache: HTMLCanvasElement | null = null;
+let bezelRingTrackCache: HTMLCanvasElement | null = null;
+const obstacleSpriteCache = new Map<string, HTMLCanvasElement>();
+
+function canBlit(ctx: Ctx): boolean {
+  return typeof document !== "undefined" && typeof ctx.drawImage === "function";
+}
+
+function createOffscreenLayer(
+  width: number,
+  height: number
+): { canvas: HTMLCanvasElement; ctx: Ctx } | null {
+  if (typeof document === "undefined") return null;
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const layerCtx = canvas.getContext("2d");
+    if (!layerCtx) return null;
+    return { canvas, ctx: layerCtx };
+  } catch {
+    return null;
+  }
+}
+
+function paintStaticSky(ctx: Ctx, lit: boolean, theme: StageTheme) {
   if (isWaterTheme(theme)) {
     // Air above the deck, then the water column from the surface down.
     ctx.fillStyle = AIR_ABOVE_WATER;
@@ -627,12 +658,6 @@ function drawSky(ctx: Ctx, lit: boolean, theme: StageTheme, distance: number) {
     ctx.fillStyle = GYM_BEAM;
     ctx.fillRect(0, 0, CANVAS_SIZE, 6);
     for (let x = 0; x < CANVAS_SIZE; x += 40) ctx.fillRect(x, 6, 3, 8);
-    // Fluorescent strips that scroll past at track speed.
-    ctx.fillStyle = GYM_STRIP;
-    const off = parallaxOffset(distance, 1, GYM_STRIP_PERIOD);
-    for (let x = -off; x < CANVAS_SIZE; x += GYM_STRIP_PERIOD) {
-      ctx.fillRect(x + 10, 20, 56, 2.5);
-    }
     return;
   }
 
@@ -652,6 +677,37 @@ function drawSky(ctx: Ctx, lit: boolean, theme: StageTheme, distance: number) {
   ctx.beginPath();
   ctx.arc(191, 72, 6, 0, Math.PI * 2);
   ctx.fill();
+}
+
+function drawSky(ctx: Ctx, lit: boolean, theme: StageTheme, distance: number) {
+  let blitted = false;
+  if (canBlit(ctx)) {
+    const key = `${theme}:${lit ? 1 : 0}`;
+    let cached = skyBackdropCache.get(key);
+    if (!cached) {
+      const layer = createOffscreenLayer(CANVAS_SIZE, GROUND_Y);
+      if (layer) {
+        paintStaticSky(layer.ctx, lit, theme);
+        skyBackdropCache.set(key, layer.canvas);
+        cached = layer.canvas;
+      }
+    }
+    if (cached) {
+      ctx.drawImage(cached, 0, 0);
+      blitted = true;
+    }
+  }
+  if (!blitted) {
+    paintStaticSky(ctx, lit, theme);
+  }
+  if (theme === "basement-gym") {
+    // Fluorescent strips that scroll past at track speed.
+    ctx.fillStyle = GYM_STRIP;
+    const off = parallaxOffset(distance, 1, GYM_STRIP_PERIOD);
+    for (let x = -off; x < CANVAS_SIZE; x += GYM_STRIP_PERIOD) {
+      ctx.fillRect(x + 10, 20, 56, 2.5);
+    }
+  }
 }
 
 /** Pool lane ropes, with floats that scroll at track speed. */
@@ -699,9 +755,40 @@ function drawCurrents(
   }
 }
 
+function paintSkylineTile(ctx: Ctx) {
+  SKYLINE.forEach(([x, w, h], i) => {
+    ctx.fillStyle = "#0a252c";
+    ctx.fillRect(x, SKYLINE_BASE - h, w, h);
+    // A few lit windows, fixed per building so they never flicker.
+    ctx.fillStyle = "rgba(34, 211, 238, 0.45)";
+    for (let wy = SKYLINE_BASE - h + 4; wy < SKYLINE_BASE - 6; wy += 6) {
+      for (let wx = 2; wx < w - 2; wx += 4) {
+        if ((i * 7 + wx * 3 + wy) % 5 === 0) {
+          ctx.fillRect(x + wx, wy, 1.5, 2);
+        }
+      }
+    }
+  });
+}
+
 function drawSkyline(ctx: Ctx, distance: number, theme: StageTheme) {
   if (theme !== "track") return;
   const offset = parallaxOffset(distance, 0.15, SKYLINE_TILE);
+  if (canBlit(ctx)) {
+    if (!skylineTileCache) {
+      const layer = createOffscreenLayer(SKYLINE_TILE, GROUND_Y);
+      if (layer) {
+        paintSkylineTile(layer.ctx);
+        skylineTileCache = layer.canvas;
+      }
+    }
+    if (skylineTileCache) {
+      for (let tile = -offset; tile < CANVAS_SIZE; tile += SKYLINE_TILE) {
+        ctx.drawImage(skylineTileCache, tile, 0);
+      }
+      return;
+    }
+  }
   for (let tile = -offset; tile < CANVAS_SIZE; tile += SKYLINE_TILE) {
     SKYLINE.forEach(([x, w, h], i) => {
       const left = tile + x;
@@ -721,9 +808,41 @@ function drawSkyline(ctx: Ctx, distance: number, theme: StageTheme) {
   }
 }
 
+function paintPinesTile(ctx: Ctx) {
+  ctx.fillStyle = "#04161a";
+  for (const [x, h] of PINES) {
+    const half = h * 0.32;
+    for (const shift of [-PINE_TILE, 0, PINE_TILE]) {
+      const cx = x + shift;
+      if (cx + half < 0 || cx - half > PINE_TILE) continue;
+      ctx.beginPath();
+      ctx.moveTo(cx, GROUND_Y - h);
+      ctx.lineTo(cx + half, GROUND_Y);
+      ctx.lineTo(cx - half, GROUND_Y);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+}
+
 function drawPines(ctx: Ctx, distance: number, theme: StageTheme) {
   if (theme !== "track") return;
   const offset = parallaxOffset(distance, 0.45, PINE_TILE);
+  if (canBlit(ctx)) {
+    if (!pinesTileCache) {
+      const layer = createOffscreenLayer(PINE_TILE, GROUND_Y);
+      if (layer) {
+        paintPinesTile(layer.ctx);
+        pinesTileCache = layer.canvas;
+      }
+    }
+    if (pinesTileCache) {
+      for (let tile = -offset; tile < CANVAS_SIZE; tile += PINE_TILE) {
+        ctx.drawImage(pinesTileCache, tile, 0);
+      }
+      return;
+    }
+  }
   ctx.fillStyle = "#04161a";
   for (let tile = -offset; tile < CANVAS_SIZE + PINE_TILE; tile += PINE_TILE) {
     for (const [x, h] of PINES) {
@@ -1430,7 +1549,7 @@ function drawProps(
  * The bonus room behind a Water Station: a warm wall, a row of lockers, a
  * bench and a dark ceiling band. Drawn in place of the outdoor sky.
  */
-function drawBonusRoomBackdrop(ctx: Ctx) {
+function paintBonusRoomBackdrop(ctx: Ctx) {
   ctx.fillStyle = ROOM_COLORS.wall;
   ctx.fillRect(0, 0, CANVAS_SIZE, GROUND_Y);
   ctx.fillStyle = ROOM_COLORS.ceiling;
@@ -1453,6 +1572,23 @@ function drawBonusRoomBackdrop(ctx: Ctx) {
   ctx.fillRect(16, GROUND_Y - 26, 248, 3);
   ctx.fillRect(24, GROUND_Y - 23, 3, 23);
   ctx.fillRect(253, GROUND_Y - 23, 3, 23);
+}
+
+function drawBonusRoomBackdrop(ctx: Ctx) {
+  if (canBlit(ctx)) {
+    if (!bonusBackdropCache) {
+      const layer = createOffscreenLayer(CANVAS_SIZE, GROUND_Y);
+      if (layer) {
+        paintBonusRoomBackdrop(layer.ctx);
+        bonusBackdropCache = layer.canvas;
+      }
+    }
+    if (bonusBackdropCache) {
+      ctx.drawImage(bonusBackdropCache, 0, 0);
+      return;
+    }
+  }
+  paintBonusRoomBackdrop(ctx);
 }
 
 function drawShake(ctx: Ctx, x: number, y: number) {
@@ -1938,7 +2074,8 @@ function movePose(state: GameEngineState): RunnerPose {
 function drawRunner(
   ctx: Ctx,
   state: GameEngineState,
-  swimming = isUnderwater(state)
+  swimming = isUnderwater(state),
+  squash: RunnerSquash | null = null
 ) {
   // Underwater the monkey swims: a stroke in place of the run cycle.
   const pose = swimming ? swimPose(state.distanceMeters) : movePose(state);
@@ -1948,9 +2085,11 @@ function drawRunner(
   if (graceMs > 0 && Math.floor(graceMs / 100) % 2 === 0) return;
   const boxH = playerHeightFor(state.power);
   const scale = boxH / BASE_HEIGHT;
+  const sx = squash ? squash.scaleX : 1;
+  const sy = squash ? squash.scaleY : 1;
   ctx.save();
   ctx.translate(PLAYER_X + 10, state.playerY + boxH - pose.bob);
-  ctx.scale(scale, scale);
+  ctx.scale(scale * sx, scale * sy);
   ctx.translate(-10, -BASE_HEIGHT);
   const highMs = state.starMs ?? 0;
   if (highMs > 0 && (highMs > 1500 || Math.floor(highMs / 120) % 2 === 0)) {
@@ -2396,13 +2535,10 @@ const FITNESS_OBSTACLE_ART: Partial<
   stack_overflow: drawHurdle,
 };
 
-function drawObstacle(ctx: Ctx, obs: Obstacle, fitness = false) {
-  ctx.save();
-  ctx.translate(obs.x, obs.y);
+function paintObstacleArt(ctx: Ctx, obs: Obstacle, fitness: boolean) {
   const fitnessArt = fitness ? FITNESS_OBSTACLE_ART[obs.type] : undefined;
   if (fitnessArt) {
     fitnessArt(ctx, obs.width, obs.height);
-    ctx.restore();
     return;
   }
   switch (OBSTACLE_PICTOGRAMS[obs.type]) {
@@ -2421,6 +2557,41 @@ function drawObstacle(ctx: Ctx, obs: Obstacle, fitness = false) {
     default:
       drawNvCard(ctx, obs.width, obs.height);
   }
+}
+
+function drawObstacle(ctx: Ctx, obs: Obstacle, fitness = false) {
+  if (canBlit(ctx)) {
+    const key = `${fitness ? "fit" : "dev"}:${obs.type}:${Math.round(obs.width)}x${Math.round(obs.height)}:${obs.variablePayload ?? ""}`;
+    let sprite = obstacleSpriteCache.get(key);
+    if (!sprite) {
+      const layer = createOffscreenLayer(
+        Math.ceil(obs.width) + OBSTACLE_SPRITE_PAD * 2,
+        Math.ceil(obs.height) + OBSTACLE_SPRITE_PAD * 2
+      );
+      if (layer) {
+        layer.ctx.save();
+        layer.ctx.translate(OBSTACLE_SPRITE_PAD, OBSTACLE_SPRITE_PAD);
+        paintObstacleArt(layer.ctx, obs, fitness);
+        layer.ctx.restore();
+        if (obstacleSpriteCache.size >= MAX_OBSTACLE_SPRITE_CACHE) {
+          obstacleSpriteCache.clear();
+        }
+        obstacleSpriteCache.set(key, layer.canvas);
+        sprite = layer.canvas;
+      }
+    }
+    if (sprite) {
+      ctx.drawImage(
+        sprite,
+        obs.x - OBSTACLE_SPRITE_PAD,
+        obs.y - OBSTACLE_SPRITE_PAD
+      );
+      return;
+    }
+  }
+  ctx.save();
+  ctx.translate(obs.x, obs.y);
+  paintObstacleArt(ctx, obs, fitness);
   ctx.restore();
 }
 
@@ -2921,12 +3092,7 @@ function drawFoeShots(ctx: Ctx, shots: readonly FoeShot[], camera: number) {
 
 // ------------------------------------------------------- data-field ring
 
-function drawRingArc(
-  ctx: Ctx,
-  side: "ram" | "flash",
-  fraction: number,
-  tone: MeterTone = meterTone(fraction)
-) {
+function paintRingTrack(ctx: Ctx, side: "ram" | "flash") {
   const track = ringFillSpan(side, 1);
   ctx.lineCap = "round";
   ctx.lineWidth = RING_WIDTH;
@@ -2941,8 +3107,37 @@ function drawRingArc(
     track.anticlockwise
   );
   ctx.stroke();
+}
+
+function drawBezelRingTracks(ctx: Ctx): boolean {
+  if (!canBlit(ctx)) return false;
+  if (!bezelRingTrackCache) {
+    const layer = createOffscreenLayer(CANVAS_SIZE, CANVAS_SIZE);
+    if (layer) {
+      paintRingTrack(layer.ctx, "ram");
+      paintRingTrack(layer.ctx, "flash");
+      bezelRingTrackCache = layer.canvas;
+    }
+  }
+  if (!bezelRingTrackCache) return false;
+  ctx.drawImage(bezelRingTrackCache, 0, 0);
+  return true;
+}
+
+function drawRingArc(
+  ctx: Ctx,
+  side: "ram" | "flash",
+  fraction: number,
+  tone: MeterTone = meterTone(fraction),
+  skipTrack = false
+) {
+  if (!skipTrack) {
+    paintRingTrack(ctx, side);
+  }
   if (fraction <= 0) return;
   const fill = ringFillSpan(side, fraction);
+  ctx.lineCap = "round";
+  ctx.lineWidth = RING_WIDTH;
   ctx.strokeStyle = TONE_COLOR[tone];
   ctx.beginPath();
   ctx.arc(
@@ -3005,8 +3200,9 @@ function drawFitnessRing(ctx: Ctx, state: GameEngineState) {
   const bbTone = bb?.bonked ? "danger" : batteryTone(bbValue);
   const stage = state.stage ?? 1;
   const progress = stageProgress(state);
-  drawRingArc(ctx, "ram", bbValue / 100, bbTone);
-  drawRingArc(ctx, "flash", progress, "ok");
+  const tracksCached = drawBezelRingTracks(ctx);
+  drawRingArc(ctx, "ram", bbValue / 100, bbTone, tracksCached);
+  drawRingArc(ctx, "flash", progress, "ok", tracksCached);
 
   drawRunClock(ctx, state);
   drawHeart(ctx, 71, 40);
@@ -3070,8 +3266,15 @@ function drawDataRing(
   const profile = DEVICE_PROFILES[state.device] ?? DEVICE_PROFILES.fenix;
   const ramFraction = state.allocatedRamKb / profile.ramLimitKb;
   const flashFraction = state.allocatedFlashKb / profile.flashLimitKb;
-  drawRingArc(ctx, "ram", ramFraction);
-  drawRingArc(ctx, "flash", flashFraction);
+  const tracksCached = drawBezelRingTracks(ctx);
+  drawRingArc(ctx, "ram", ramFraction, meterTone(ramFraction), tracksCached);
+  drawRingArc(
+    ctx,
+    "flash",
+    flashFraction,
+    meterTone(flashFraction),
+    tracksCached
+  );
 
   // Top row.
   drawRunClock(ctx, state);
@@ -3378,6 +3581,21 @@ interface GhostFrame {
   trail: readonly GhostSample[];
 }
 
+/** A transient impact spark drawn on stomps, slams, or collisions. */
+export interface ImpactParticle {
+  x: number;
+  y: number;
+  radius: number;
+  color: string;
+  alpha: number;
+}
+
+/** Transient squash-and-stretch scale applied around the runner's feet. */
+export interface RunnerSquash {
+  scaleX: number;
+  scaleY: number;
+}
+
 /** Options for one frame of the watch face. */
 interface WatchFaceOptions {
   /**
@@ -3389,6 +3607,23 @@ interface WatchFaceOptions {
   ghost?: GhostFrame | null;
   /** The gap to the Virtual Partner in ms, positive when behind (#2020). */
   ghostGapMs?: number | null;
+  /** Transient impact particles for stomps, slams, and hits. */
+  impactParticles?: readonly ImpactParticle[];
+  /** Transient landing or stomp squash-and-stretch scale. */
+  runnerSquash?: RunnerSquash | null;
+}
+
+function drawImpactParticles(ctx: Ctx, particles: readonly ImpactParticle[]) {
+  ctx.save();
+  for (const p of particles) {
+    if (p.alpha <= 0) continue;
+    ctx.globalAlpha = clamp(p.alpha, 0, 1);
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
 }
 
 /** Whether a ghost sample shares the runner's stage and room, so it can be drawn beside them. */
@@ -3547,7 +3782,19 @@ export function renderWatchFace(
   if (wind?.kind === "night") drawHeadlamp(ctx);
   if (wind?.kind === "taper") drawFloatTrail(ctx, state);
   if (options.ghost) drawGhost(ctx, state, options.ghost);
-  drawRunner(ctx, state);
+  drawRunner(
+    ctx,
+    state,
+    isUnderwater(state),
+    options.reducedMotion ? null : (options.runnerSquash ?? null)
+  );
+  if (
+    !options.reducedMotion &&
+    options.impactParticles &&
+    options.impactParticles.length > 0
+  ) {
+    drawImpactParticles(ctx, options.impactParticles);
+  }
   drawSpin(ctx, state);
   drawBolts(ctx, state.bolts ?? [], camera);
   if (state.thrownBall && !state.bonusRoom) {

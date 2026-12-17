@@ -10,6 +10,7 @@ export * from "./culture";
 export * from "./engine";
 export * from "./finisher";
 export * from "./foes";
+export * from "./foley";
 export * from "./ghost-store";
 export * from "./ghost";
 export * from "./ground-strip";

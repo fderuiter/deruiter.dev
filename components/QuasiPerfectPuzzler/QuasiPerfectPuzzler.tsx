@@ -15,6 +15,8 @@ import {
   isTacticBanned,
   isVariantCleared,
   isVariantRunCleared,
+  playQuasiCardSnapFoley,
+  playQuasiTargetLockFoley,
 } from "@/lib/quasi-perfect";
 import {
   QUASI_PUZZLER_ACTIONS,
@@ -120,7 +122,6 @@ export const QuasiPerfectPuzzler: React.FC = () => {
     modeRules,
     parsedProgress,
     pendingMode,
-    playNote,
     playableLevels,
     proofSteps,
     redoHistory,
@@ -1077,7 +1078,7 @@ export const QuasiPerfectPuzzler: React.FC = () => {
                       selectedTargetId={selectedTargetId}
                       hoveredTargetId={hoveredTargetId}
                       onSelectTarget={(nodeId) => {
-                        playNote(440, 0.05);
+                        playQuasiTargetLockFoley();
                         if (selectedTacticIndex !== null) {
                           executeTacticOnNode(selectedTacticIndex, nodeId);
                         } else {
@@ -1089,6 +1090,8 @@ export const QuasiPerfectPuzzler: React.FC = () => {
                       onHoverTarget={setHoveredTargetId}
                       isProofComplete={levelSolved || activeSubgoal.isCompleted}
                       isTacticActive={selectedTacticIndex !== null}
+                      rewriteCount={proofSteps.length}
+                      onHitStop={fx.hitStop}
                       targetingHint={targetingHint}
                       statusMessage={latestLog}
                     />
@@ -1237,7 +1240,7 @@ export const QuasiPerfectPuzzler: React.FC = () => {
                 currentRam={currentRam}
                 selectedTacticIndex={selectedTacticIndex}
                 onSelectTactic={(idx) => {
-                  playNote(523.25, 0.05);
+                  playQuasiCardSnapFoley();
                   if (selectedTargetId !== null) {
                     executeTacticOnNode(idx, selectedTargetId);
                   } else {
@@ -1248,7 +1251,7 @@ export const QuasiPerfectPuzzler: React.FC = () => {
                 }}
                 onCardDragStart={(idx) => {
                   setSelectedTacticIndex(idx);
-                  playNote(523.25, 0.03);
+                  playQuasiCardSnapFoley();
                 }}
                 onCardDragEnd={handleCardDragEnd}
                 isProofComplete={levelSolved || stepLimitFailed}

@@ -889,17 +889,21 @@
   }
 }
 
-[data-sd-desk] .sd-enter {
+[data-sd-desk] .sd-enter,
+[data-sd-world] .sd-enter {
   animation: sd-enter 220ms ease-out both;
 }
 
-[data-sd-desk] .sd-chip {
+[data-sd-desk] .sd-chip,
+[data-sd-world] .sd-chip {
   animation: sd-chip 200ms ease-out both;
 }
 
 @media (prefers-reduced-motion: reduce) {
   [data-sd-desk] .sd-enter,
-  [data-sd-desk] .sd-chip {
+  [data-sd-world] .sd-enter,
+  [data-sd-desk] .sd-chip,
+  [data-sd-world] .sd-chip {
     animation: none;
   }
 }
@@ -916,20 +920,25 @@
   }
 }
 
-[data-sd-desk] .sd-stamp {
+[data-sd-desk] .sd-stamp,
+[data-sd-world] .sd-stamp {
   animation: sd-stamp 260ms cubic-bezier(0.2, 0.8, 0.2, 1) 200ms both;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-sd-desk] .sd-stamp {
+  [data-sd-desk] .sd-stamp,
+  [data-sd-world] .sd-stamp {
     animation: none;
   }
 }
 
 /* Study Director office scene (#1546): SVG layers animate around their own box. */
 [data-sd-desk] svg .sd-chip,
+[data-sd-world] svg .sd-chip,
 [data-sd-desk] svg .sd-stamp,
-[data-sd-desk] svg .sd-enter {
+[data-sd-world] svg .sd-stamp,
+[data-sd-desk] svg .sd-enter,
+[data-sd-world] svg .sd-enter {
   transform-box: fill-box;
   transform-origin: center;
 }

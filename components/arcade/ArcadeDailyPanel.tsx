@@ -147,6 +147,29 @@ export function ArcadeDailyPanel() {
           Loading today&apos;s seeds…
         </p>
       )}
+
+      <div
+        data-testid="arcade-quick-run-note"
+        className="mt-4 flex flex-wrap items-center justify-between gap-3 border border-zinc-800 bg-[#0d0e11] px-4 py-3"
+      >
+        <p className="min-w-0 flex-1 text-xs text-zinc-300">
+          <strong className="font-mono text-zinc-100">
+            Retro Labyrinth Quick Run:
+          </strong>{" "}
+          Three seeded rooms ending at FaceForge. Phones start in Quick Run on
+          first launch while desktop and tablet default to the six-room full
+          run, and your mode choice persists across reloads. Quick Run tracks
+          its own best score, banks Crypto and Firmware Bay progress at 50%, and
+          keeps Neural Warden trophies full-run only.
+        </p>
+        <IntentLink
+          href="/arcade/retro-labyrinth"
+          className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 border border-zinc-700 px-3 font-mono text-xs font-bold text-zinc-100 uppercase transition-colors hover:border-amber-500/60 hover:text-amber-300 focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:outline-none active:scale-[0.98]"
+        >
+          <IconPlayerPlay className="h-3.5 w-3.5" aria-hidden="true" />
+          Open Retro Labyrinth
+        </IntentLink>
+      </div>
     </section>
   );
 }

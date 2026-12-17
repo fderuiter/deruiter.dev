@@ -223,6 +223,7 @@ export function LabyrinthLayout({
   const {
     gameStatus,
     gameMode,
+    runMode,
     stage,
     runLength,
     isFinalRoom,
@@ -235,6 +236,7 @@ export function LabyrinthLayout({
     roomCrypto,
     score,
     highScore: effectiveHighScore,
+    quickRunHighScore,
     movesCount,
     runMoves,
     runCrypto,
@@ -804,14 +806,28 @@ export function LabyrinthLayout({
 
           <div className="flex items-center gap-1 bg-neutral-900 p-0.5 rounded-lg text-xs">
             <button
-              onClick={intents.newRun}
+              type="button"
+              onClick={() => intents.selectRunMode("full")}
+              aria-pressed={gameMode === "roguelike" && runMode === "full"}
               className={`px-2 py-0.5 rounded cursor-pointer transition-colors [@media(pointer:coarse)]:min-h-11 ${
-                gameMode === "roguelike"
+                gameMode === "roguelike" && runMode === "full"
                   ? "bg-amber-500 text-black font-bold"
                   : "text-neutral-400 hover:text-white"
               }`}
             >
               Graveyard Roguelike
+            </button>
+            <button
+              type="button"
+              onClick={() => intents.selectRunMode("quick")}
+              aria-pressed={gameMode === "roguelike" && runMode === "quick"}
+              className={`px-2 py-0.5 rounded cursor-pointer transition-colors [@media(pointer:coarse)]:min-h-11 ${
+                gameMode === "roguelike" && runMode === "quick"
+                  ? "bg-amber-500 text-black font-bold"
+                  : "text-neutral-400 hover:text-white"
+              }`}
+            >
+              Quick Run
             </button>
             <button
               onClick={() => intents.playClassic(1)}
@@ -937,13 +953,18 @@ export function LabyrinthLayout({
                 {gameStatus === "victory" && (
                   <RoomClearedCard
                     isFinalRoom={isFinalRoom}
+                    runMode={gameMode === "roguelike" ? runMode : "full"}
                     campaignRoomCount={runLength}
                     runMoves={runMoves}
                     runCrypto={runCrypto}
                     movesCount={movesCount}
                     roomCrypto={roomCrypto}
                     score={score}
-                    highScore={effectiveHighScore}
+                    highScore={
+                      gameMode === "roguelike" && runMode === "quick"
+                        ? quickRunHighScore
+                        : effectiveHighScore
+                    }
                     showNextRoom={gameMode === "roguelike" && !isFinalRoom}
                     hint={isFinalRoom ? finalRoomHint : roomClearHint}
                     route={
@@ -958,7 +979,7 @@ export function LabyrinthLayout({
                         : undefined
                     }
                     rewards={
-                      gameMode === "roguelike"
+                      gameMode === "roguelike" && rewardOffer.length > 0
                         ? {
                             offer: rewardOffer,
                             selected: pendingReward,

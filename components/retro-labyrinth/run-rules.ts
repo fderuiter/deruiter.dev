@@ -1,13 +1,16 @@
 import {
+  RETRO_LABYRINTH_RUN_MODE_KEY,
   SCRAMBLE_IMMUNE_CLASSES,
   routeTierOf,
   type ActiveSideEffect,
   type BossState,
   type CyberdeckClassId,
   type DungeonRoom,
+  type LabyrinthRunMode,
   type ParticleEffect,
   type RunReward,
 } from "@/lib/dungeon";
+import { safeGetRawItem, safeSetRawItem } from "@/lib/safe-storage";
 
 // Small rules the Retro Labyrinth cabinet applies to its run (#2291). They
 // are pure, so the component stays a renderer and the tests need no canvas.
@@ -172,4 +175,100 @@ const BOSS_DISPLAY_NAMES: Readonly<
 export function bossVolleyHitLine(boss: Pick<BossState, "kind">): string {
   const name = BOSS_DISPLAY_NAMES[boss.kind ?? "faceforge"];
   return `A ${name} mesh volley severed your cyberdeck proxy tunnel.`;
+}
+
+/** Result of comparing a Quick Run score against the stored Quick Run best (#3467). */
+interface QuickRunBestResult {
+  readonly best: number;
+  readonly isNewBest: boolean;
+}
+
+/**
+ * Compares a Quick Run score against the previous Quick Run best without
+ * touching full-run scores (#3467).
+ *
+ * @param previousBest - The prior Quick Run best score.
+ * @param score - The score reached in this Quick Run.
+ * @returns The updated Quick Run best and whether this run beat it.
+ */
+export function compareQuickRunBest(
+  previousBest: number,
+  score: number
+): QuickRunBestResult {
+  const safePrev =
+    typeof previousBest === "number" && Number.isFinite(previousBest)
+      ? Math.max(0, Math.floor(previousBest))
+      : 0;
+  const safeScore =
+    typeof score === "number" && Number.isFinite(score)
+      ? Math.max(0, Math.floor(score))
+      : 0;
+  const isNewBest = safeScore > safePrev;
+  return {
+    best: isNewBest ? safeScore : safePrev,
+    isNewBest,
+  };
+}
+
+/**
+ * The end-card score line for a completed three-room Quick Run (#3467), kept
+ * distinct from the full-run High Score line.
+ *
+ * @param score - The Quick Run's final score.
+ * @param bestScore - The Quick Run best score (before or after update).
+ * @returns The formatted Quick Run end-card line.
+ */
+export function quickRunEndCardLine(score: number, bestScore: number): string {
+  const safeScore =
+    typeof score === "number" && Number.isFinite(score)
+      ? Math.max(0, Math.floor(score))
+      : 0;
+  const { best } = compareQuickRunBest(bestScore, safeScore);
+  return `Quick Run Score: ${safeScore} · Quick Run Best: ${best}`;
+}
+
+/**
+ * Resolves the initial Retro Labyrinth roguelike run mode (#3467):
+ * explicit saved choice wins on every device; first launch on a phone defaults
+ * to Quick Run while tablet and desktop default to a full run.
+ *
+ * @param formFactor - The active cabinet view form factor.
+ * @param savedChoice - The player's persisted mode choice, or null if unset.
+ * @returns The run mode to start in.
+ */
+export function resolveDefaultRunMode(
+  formFactor: "phone" | "tablet" | "desktop",
+  savedChoice: LabyrinthRunMode | null
+): LabyrinthRunMode {
+  if (savedChoice === "full" || savedChoice === "quick") return savedChoice;
+  return formFactor === "phone" ? "quick" : "full";
+}
+
+/**
+ * Reads the player's explicitly saved Retro Labyrinth run mode from safe
+ * storage, returning null when unset or unreadable (#3467).
+ *
+ * @returns `"full"`, `"quick"`, or null.
+ */
+export function loadSavedRunMode(): LabyrinthRunMode | null {
+  try {
+    const raw = safeGetRawItem(RETRO_LABYRINTH_RUN_MODE_KEY);
+    return raw === "full" || raw === "quick" ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Persists the player's explicit Retro Labyrinth run mode choice through safe
+ * storage (#3467).
+ *
+ * @param mode - The chosen run mode.
+ */
+export function saveRunMode(mode: LabyrinthRunMode): void {
+  try {
+    safeSetRawItem(RETRO_LABYRINTH_RUN_MODE_KEY, mode);
+  } catch {
+    // Gracefully handle storage quota or privacy mode errors
+  }
 }

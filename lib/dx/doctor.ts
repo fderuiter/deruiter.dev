@@ -212,6 +212,7 @@ export interface DoctorOptions {
   ci?: boolean;
   quiet?: boolean;
   workspaceRoot?: string;
+  benchmarkEvidenceMaxAgeMs?: number;
 }
 
 /**
@@ -4431,7 +4432,10 @@ export function checkDirectoryTopology(root: string): DiagnosticCheckResult {
 /**
  * Real-Browser Sub-Route Web Vitals & SLA Performance Gate (AGENTS.md Invariant #14)
  */
-export function checkSubRoutePerformance(root: string): DiagnosticCheckResult {
+export function checkSubRoutePerformance(
+  root: string,
+  options: { maxAgeMs?: number } = {}
+): DiagnosticCheckResult {
   const jsonPath = path.join(
     root,
     DEFAULT_BENCHMARK_EVIDENCE_DIRECTORY,
@@ -4453,7 +4457,11 @@ export function checkSubRoutePerformance(root: string): DiagnosticCheckResult {
     // Same definition of "dirty" as the benchmark script that wrote the
     // evidence: rewritten build artifacts are not source changes (#1377).
     const { revision, dirty } = inspectSourceState(root);
-    const validation = validateBenchmarkEvidence(evidence, { revision, dirty });
+    const validation = validateBenchmarkEvidence(evidence, {
+      revision,
+      dirty,
+      maxAgeMs: options.maxAgeMs,
+    });
     if (!validation.valid) {
       return {
         id: "quality-subroute-performance",
@@ -5374,7 +5382,9 @@ export async function runDiagnostics(
     checkDesignTokens(root),
     checkDeadCode(root),
     checkBundleBudgets(root),
-    checkSubRoutePerformance(root),
+    checkSubRoutePerformance(root, {
+      maxAgeMs: options.benchmarkEvidenceMaxAgeMs,
+    }),
     checkModuleBoundaries(root),
     checkAgentSkillsIntegrity(root),
   ];

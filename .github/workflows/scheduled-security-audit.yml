@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: scheduled-security-audit-${{ github.ref }}
+  group: scheduled-security-audit-${{ github.event.schedule || github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:

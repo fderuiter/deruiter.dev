@@ -58,6 +58,18 @@ export const NON_IMPORTABLE_COVERAGE: Array<{
       /dx-tooling/u,
     ],
   },
+  {
+    match: /^\.github\/(?:workflows|actions)\//u,
+    testNameMatches: [
+      /^ci-/u,
+      /^issue-hygiene-workflow/u,
+      /^neon-backup-workflow/u,
+    ],
+  },
+  {
+    match: /^config\/ci-inputs\.generated\.json$/u,
+    testNameMatches: [/^ci-cache/u, /^ci-input-parity/u, /^ci-run-policy/u],
+  },
 ];
 
 /**

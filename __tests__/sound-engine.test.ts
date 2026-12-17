@@ -316,11 +316,16 @@ describe("SoundEngine (lib/audio/sound-engine)", () => {
       expect(osc.start).toHaveBeenCalledWith(0);
       expect(osc.stop).toHaveBeenCalledWith(0.12);
 
-      expect(createdGains.length).toBe(1);
-      const gain = createdGains[0];
+      // Shared sound + music buses (indices 0, 1) plus the tone's gain (index 2)
+      expect(createdGains.length).toBe(3);
+      const soundBus = createdGains[0];
+      const gain = createdGains[2];
       // Effective gain = volume (0.8) * masterVolume (0.5) = 0.4
       expect(gain.gain.setValueAtTime).toHaveBeenCalledWith(0.4, 0);
-      expect(gain.connect).toHaveBeenCalledWith(mockAudioContext.destination);
+      expect(gain.connect).toHaveBeenCalledWith(soundBus);
+      expect(soundBus.connect).toHaveBeenCalledWith(
+        mockAudioContext.destination
+      );
     });
 
     it("supports ToneOptions object with ADSR envelope and stereo panning", () => {
@@ -346,7 +351,7 @@ describe("SoundEngine (lib/audio/sound-engine)", () => {
       expect(osc.type).toBe("triangle");
       expect(osc.frequency.setValueAtTime).toHaveBeenCalledWith(880, 0);
 
-      const gain = createdGains[0];
+      const gain = createdGains[2];
       expect(gain.gain.setValueAtTime).toHaveBeenCalledWith(0, 0);
       expect(gain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0.6, 0.05); // Attack
       expect(gain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0.3, 0.1); // Decay to sustain (0.6 * 0.5 = 0.3)
@@ -363,7 +368,7 @@ describe("SoundEngine (lib/audio/sound-engine)", () => {
       engine.playTone(440, 0.1);
 
       const osc = createdOscillators[0];
-      const gain = createdGains[0];
+      const gain = createdGains[2];
 
       // Fast-forward past duration + safety margin
       vi.advanceTimersByTime(500);
@@ -444,7 +449,7 @@ describe("SoundEngine (lib/audio/sound-engine)", () => {
       engine.playSequence(notes, seqOpts);
 
       expect(createdOscillators[0].type).toBe("square");
-      expect(createdGains[0].gain.setValueAtTime).toHaveBeenCalledWith(0.2, 0);
+      expect(createdGains[2].gain.setValueAtTime).toHaveBeenCalledWith(0.2, 0);
 
       vi.advanceTimersByTime(50);
       expect(createdOscillators[1].type).toBe("sawtooth");
@@ -481,9 +486,10 @@ describe("SoundEngine (lib/audio/sound-engine)", () => {
       expect(filter.frequency.setValueAtTime).toHaveBeenCalledWith(1500, 0);
       expect(filter.Q.setValueAtTime).toHaveBeenCalledWith(2.0, 0);
 
-      expect(createdGains.length).toBe(1);
+      // Shared sound + music buses (indices 0, 1) plus the noise gain (index 2)
+      expect(createdGains.length).toBe(3);
       // Effective gain = volume (0.4) * masterVolume (0.5) = 0.2
-      expect(createdGains[0].gain.setValueAtTime).toHaveBeenCalledWith(0.2, 0);
+      expect(createdGains[2].gain.setValueAtTime).toHaveBeenCalledWith(0.2, 0);
 
       expect(source.start).toHaveBeenCalledWith(0);
       expect(source.stop).toHaveBeenCalledWith(0.2);
@@ -499,7 +505,7 @@ describe("SoundEngine (lib/audio/sound-engine)", () => {
       expect(createdBufferSources.length).toBe(1);
       expect(createdFilters.length).toBe(0);
       expect(createdBufferSources[0].connect).toHaveBeenCalledWith(
-        createdGains[0]
+        createdGains[2]
       );
     });
   });
@@ -691,9 +697,9 @@ describe("SoundEngine (lib/audio/sound-engine)", () => {
       engine.setChannelVolume("sfx", 0.5);
       engine.setChannelVolume("music", 0.25);
 
-      // Default channel is "sfx": 0.8 * 0.5 * 0.5 = 0.2
+      // Default channel is "sfx": 0.8 * 0.5 * 0.5 = 0.2 (indices 0, 1 are shared buses)
       engine.playTone({ frequency: 440, duration: 0.1, volume: 0.8 });
-      expect(createdGains[0].gain.setValueAtTime).toHaveBeenCalledWith(
+      expect(createdGains[2].gain.setValueAtTime).toHaveBeenCalledWith(
         expect.closeTo(0.2, 6),
         0
       );
@@ -705,14 +711,14 @@ describe("SoundEngine (lib/audio/sound-engine)", () => {
         volume: 0.8,
         channel: "music",
       });
-      expect(createdGains[1].gain.setValueAtTime).toHaveBeenCalledWith(
+      expect(createdGains[3].gain.setValueAtTime).toHaveBeenCalledWith(
         expect.closeTo(0.1, 6),
         0
       );
 
       // Noise on default "sfx" channel: 0.4 * 0.5 * 0.5 = 0.1
       engine.playNoise({ duration: 0.1, volume: 0.4 });
-      expect(createdGains[2].gain.setValueAtTime).toHaveBeenCalledWith(
+      expect(createdGains[4].gain.setValueAtTime).toHaveBeenCalledWith(
         expect.closeTo(0.1, 6),
         0
       );
@@ -751,7 +757,7 @@ describe("SoundEngine (lib/audio/sound-engine)", () => {
 
       engine.playTone({ frequency: 440, duration: 0.1, volume: 0.6 });
       expect(createdOscillators.length).toBe(1);
-      expect(createdGains[0].gain.setValueAtTime).toHaveBeenCalledWith(
+      expect(createdGains[2].gain.setValueAtTime).toHaveBeenCalledWith(
         expect.closeTo(0.3, 6),
         0
       );

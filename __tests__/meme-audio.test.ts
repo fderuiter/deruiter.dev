@@ -18,7 +18,7 @@ import {
   unlockMemeAudio,
   type MemeSoundType,
 } from "@/lib/meme-audio";
-import { getSoundEngine } from "@/lib/audio/sound-engine";
+import { getAudioGainNode, getSoundEngine } from "@/lib/audio";
 
 interface MockOscillator {
   type: OscillatorType;
@@ -461,10 +461,9 @@ describe("Meme Audio & SoundEngine Core Integration (__tests__/meme-audio.test.t
       expect(getMemeAnalyser()).toBeNull();
       expect(getSoundEngine().getOutputTap()).toBeNull();
       playMemeSound("fda-siren");
-      const ctx = getSoundEngine().getAudioContext();
-      expect(createdGains.at(-1)?.connect).toHaveBeenCalledWith(
-        ctx?.destination
-      );
+      const soundBus = getAudioGainNode("sound");
+      expect(soundBus).not.toBeNull();
+      expect(createdGains.at(-1)?.connect).toHaveBeenCalledWith(soundBus);
     });
 
     it("ignores a tap from another context", () => {
@@ -472,10 +471,9 @@ describe("Meme Audio & SoundEngine Core Integration (__tests__/meme-audio.test.t
         fromPartial<AudioNode>({ context: fromPartial<BaseAudioContext>({}) })
       );
       playMemeSound("fda-siren");
-      const ctx = getSoundEngine().getAudioContext();
-      expect(createdGains.at(-1)?.connect).toHaveBeenCalledWith(
-        ctx?.destination
-      );
+      const soundBus = getAudioGainNode("sound");
+      expect(soundBus).not.toBeNull();
+      expect(createdGains.at(-1)?.connect).toHaveBeenCalledWith(soundBus);
       getSoundEngine().setOutputTap(null);
     });
   });

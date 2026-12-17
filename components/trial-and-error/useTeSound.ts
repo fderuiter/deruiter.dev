@@ -1,7 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { getSoundEngine } from "@/lib/audio/sound-engine";
+import {
+  getSoundEngine,
+  hasAudioGesture,
+  installAudioUnlockListeners,
+} from "@/lib/audio";
 import {
   registerAudioCleanup,
   useAudio,
@@ -76,35 +80,6 @@ function subscribeSettings(callback: () => void): () => void {
   };
 }
 
-let gestureSeen = false;
-
-/** Browsers block audio until a user gesture; so does the cabinet. */
-function hasUserGesture(): boolean {
-  if (gestureSeen) return true;
-  const activation =
-    typeof navigator !== "undefined"
-      ? (
-          navigator as Navigator & {
-            userActivation?: { hasBeenActive: boolean };
-          }
-        ).userActivation
-      : undefined;
-  return activation?.hasBeenActive === true;
-}
-
-function subscribeGesture(): () => void {
-  if (typeof window === "undefined" || gestureSeen) return () => {};
-  const mark = () => {
-    gestureSeen = true;
-  };
-  window.addEventListener("pointerdown", mark, { once: true, capture: true });
-  window.addEventListener("keydown", mark, { once: true, capture: true });
-  return () => {
-    window.removeEventListener("pointerdown", mark, { capture: true });
-    window.removeEventListener("keydown", mark, { capture: true });
-  };
-}
-
 /**
  * Named, synthesized cabinet sounds over the shared SoundEngine. Muted by
  * default through the site-wide mute; when sound is not allowed or no gesture
@@ -119,11 +94,11 @@ export function useTeSound(): TeSound {
   const settings = parseSettings(raw);
   const { muted, setMuted } = useAudio();
 
-  useEffect(() => subscribeGesture(), []);
+  useEffect(() => installAudioUnlockListeners(), []);
 
   return {
     play: (cue, options = {}) => {
-      if (!settings.sfx || !hasUserGesture()) return;
+      if (!settings.sfx || !hasAudioGesture()) return;
       const engine = getSoundEngine();
       if (!engine.isSoundAllowed()) return;
       CUE_RECIPES[cue](engine, options);
@@ -175,7 +150,7 @@ export function useTeMusic({
     music.setMusicVolume(musicVolumeRef.current);
     const sync = () => {
       if (document.visibilityState === "hidden") music.stop();
-      else if (hasUserGesture()) music.start(boss);
+      else if (hasAudioGesture()) music.start(boss);
     };
     sync();
     document.addEventListener("visibilitychange", sync);

@@ -12,6 +12,12 @@ import {
   safeRawStorage,
   type RawStorage,
 } from "@/lib/safe-storage";
+import {
+  closeSharedAudioContext,
+  getAudioGainNode,
+  getSharedAudioContext,
+  notifyAudioPlaybackStarted,
+} from "./unlock";
 
 export type WaveformType = OscillatorType;
 
@@ -122,6 +128,7 @@ export class SoundEngine {
   private storage: RawStorage | null;
   private reducedMotionOptIn = false;
   private audioCtx: AudioContext | null = null;
+  private usesSharedContext = false;
   private activeSources = new Set<AudioScheduledSourceNode>();
   private activeSequenceTimeouts = new Set<NodeJS.Timeout | number>();
   private outputTap: AudioNode | null = null;
@@ -184,41 +191,26 @@ export class SoundEngine {
    * Lazily resolves or instantiates the active AudioContext.
    */
   public getAudioContext(): AudioContext | null {
-    if (this.audioCtx && this.audioCtx.state !== "closed") {
-      if (this.audioCtx.state === "suspended") {
-        this.audioCtx.resume().catch(() => {});
+    if (!this.usesSharedContext && this.audioCtx) {
+      if (this.audioCtx.state !== "closed") {
+        if (this.audioCtx.state === "suspended") {
+          this.audioCtx.resume().catch(() => {});
+        }
+        return this.audioCtx;
       }
-      return this.audioCtx;
+      this.audioCtx = null;
     }
 
-    if (
-      typeof window === "undefined" &&
-      typeof globalThis.AudioContext === "undefined"
-    ) {
-      return null;
+    const shared = getSharedAudioContext({ allowWithoutGesture: true });
+    if (shared) {
+      this.audioCtx = shared;
+      this.usesSharedContext = true;
+      return shared;
     }
 
-    const AudioContextClass =
-      globalThis.AudioContext ||
-      (typeof window !== "undefined"
-        ? (
-            window as typeof window & {
-              webkitAudioContext?: typeof AudioContext;
-            }
-          ).webkitAudioContext
-        : undefined);
-
-    if (!AudioContextClass) return null;
-
-    try {
-      this.audioCtx = new AudioContextClass();
-      if (this.audioCtx.state === "suspended") {
-        this.audioCtx.resume().catch(() => {});
-      }
-      return this.audioCtx;
-    } catch {
-      return null;
-    }
+    this.audioCtx = null;
+    this.usesSharedContext = false;
+    return null;
   }
 
   /**
@@ -242,9 +234,20 @@ export class SoundEngine {
     return this.outputTap;
   }
 
-  private outputFor(ctx: AudioContext): AudioNode {
+  private outputFor(
+    ctx: AudioContext,
+    channel: SoundChannel = "sfx"
+  ): AudioNode {
     const tap = this.outputTap;
-    return tap && tap.context === ctx ? tap : ctx.destination;
+    if (tap && tap.context === ctx) return tap;
+    if (this.usesSharedContext) {
+      const bus = getAudioGainNode(
+        channel === "music" ? "music" : "sound",
+        ctx
+      );
+      if (bus) return bus;
+    }
+    return ctx.destination;
   }
 
   /**
@@ -526,11 +529,12 @@ export class SoundEngine {
         } catch {}
       }
 
-      lastNode.connect(this.outputFor(ctx));
+      lastNode.connect(this.outputFor(ctx, channel));
       osc.connect(gainNode);
 
       osc.start(startTime);
       osc.stop(startTime + totalDuration);
+      notifyAudioPlaybackStarted();
 
       setTimeout(
         () => {
@@ -684,10 +688,11 @@ export class SoundEngine {
         } catch {}
       }
 
-      lastNode.connect(this.outputFor(ctx));
+      lastNode.connect(this.outputFor(ctx, options.channel ?? "sfx"));
 
       source.start(startTime);
       source.stop(startTime + options.duration);
+      notifyAudioPlaybackStarted();
 
       setTimeout(
         () => {
@@ -736,6 +741,12 @@ export class SoundEngine {
    */
   public close(): void {
     this.stopAll();
+    if (this.usesSharedContext) {
+      closeSharedAudioContext();
+      this.audioCtx = null;
+      this.usesSharedContext = false;
+      return;
+    }
     if (this.audioCtx) {
       try {
         this.audioCtx.close().catch(() => {});

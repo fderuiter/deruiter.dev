@@ -9,7 +9,11 @@ import React, {
   useMemo,
 } from "react";
 import { useAudio } from "@/components/providers/AudioProvider";
-import { getSoundEngine } from "@/lib/audio/sound-engine";
+import {
+  getAudioGainNode,
+  getSoundEngine,
+  notifyAudioPlaybackStarted,
+} from "@/lib/audio";
 import { useAnimationFrame } from "@/hooks/useAnimationFrame";
 import { useTelemetry } from "@/hooks/useTelemetry";
 import { clamp, gameFont } from "@/lib/game-utils";
@@ -457,12 +461,13 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
       gain.gain.exponentialRampToValueAtTime(0.001, now + 2.2);
 
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(getAudioGainNode("sound", ctx) ?? ctx.destination);
 
       lfo.start(now);
       osc.start(now);
       lfo.stop(now + 2.2);
       osc.stop(now + 2.2);
+      notifyAudioPlaybackStarted();
     } catch {}
   }, [soundEnabled]);
 

@@ -132,8 +132,17 @@ describe("Clinical Study Studio page", () => {
     expect(screen.getByText("10 activities")).toBeTruthy();
     expect(screen.getByText("37 scheduled links")).toBeTruthy();
 
-    const soaTable = screen.getByRole("table");
-    const visitHeaders = within(soaTable).getAllByRole("columnheader").slice(1);
+    const soaGrid = screen.getByRole("grid", {
+      name: "Schedule of activities",
+    });
+    const headerRows = within(soaGrid)
+      .getAllByRole("row")
+      .filter((row) => row.closest("thead") !== null);
+    const visitHeaderRow = headerRows.at(-1);
+    expect(visitHeaderRow).toBeTruthy();
+    const visitHeaders = within(visitHeaderRow!)
+      .getAllByRole("columnheader")
+      .slice(1);
     expect(visitHeaders).toHaveLength(7);
     expect(visitHeaders[0].textContent).toContain("Screening");
     expect(visitHeaders[6].textContent).toContain(

@@ -23,6 +23,10 @@ import {
   type StudyObjectiveView,
   type StudyWorkspace,
 } from "@/lib/study-workspace";
+import {
+  EndpointLineage,
+  type EndpointLineageContext,
+} from "./EndpointLineage";
 import type { StudyApplyFn } from "./StudyDesignGrid";
 import { StudyPopulationCard } from "./StudyPopulationCard";
 
@@ -42,9 +46,11 @@ const MONO = "font-[family-name:var(--font-geist-mono)] tabular-nums";
 export function StudyNarrativePanel({
   workspace,
   apply,
+  pipelineLineage = null,
 }: {
   readonly workspace: StudyWorkspace;
   readonly apply: StudyApplyFn;
+  readonly pipelineLineage?: EndpointLineageContext | null;
 }) {
   const narrative = projectStudyNarrative(workspace);
 
@@ -102,6 +108,7 @@ export function StudyNarrativePanel({
                   index={index}
                   count={narrative.objectives.length}
                   apply={apply}
+                  pipelineLineage={pipelineLineage}
                 />
               </li>
             ))}
@@ -168,11 +175,13 @@ function ObjectiveCard({
   index,
   count,
   apply,
+  pipelineLineage,
 }: {
   readonly objective: StudyObjectiveView;
   readonly index: number;
   readonly count: number;
   readonly apply: StudyApplyFn;
+  readonly pipelineLineage: EndpointLineageContext | null;
 }) {
   const [editing, setEditing] = useState(false);
   const [addingEndpoint, setAddingEndpoint] = useState(false);
@@ -364,6 +373,7 @@ function ObjectiveCard({
                   index={epIndex}
                   count={objective.endpoints.length}
                   apply={apply}
+                  pipelineLineage={pipelineLineage}
                 />
               </li>
             ))}
@@ -387,11 +397,13 @@ function EndpointCard({
   index,
   count,
   apply,
+  pipelineLineage,
 }: {
   readonly endpoint: StudyEndpointView;
   readonly index: number;
   readonly count: number;
   readonly apply: StudyApplyFn;
+  readonly pipelineLineage: EndpointLineageContext | null;
 }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(endpoint.name);
@@ -520,6 +532,17 @@ function EndpointCard({
           </button>
         </div>
       </div>
+
+      <EndpointLineage
+        endpoint={{
+          id: endpoint.id,
+          name: endpoint.name,
+          text: endpoint.text,
+          levelDecode: endpoint.level?.decode,
+          purpose: endpoint.purpose,
+        }}
+        lineage={pipelineLineage}
+      />
 
       {editing && (
         <form

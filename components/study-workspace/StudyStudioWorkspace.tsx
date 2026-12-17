@@ -4,6 +4,10 @@ import { useRef, useState, type KeyboardEvent } from "react";
 import { useStudioHashParams } from "@/hooks/useStudioHashParams";
 import type { StudyRepositoryClient } from "@/components/clinical/study-repository-client";
 import { RandomizationWorkspace } from "@/components/randomization/RandomizationWorkspace";
+import {
+  resolveStudyPipelineLineage,
+  type EndpointLineageContext,
+} from "./EndpointLineage";
 import { StudyAnalysisPanel } from "./StudyAnalysisPanel";
 import { StudyDesignPanel, StudyStudioShell } from "./StudyDesignGrid";
 import { StudyNarrativePanel } from "./StudyNarrativePanel";
@@ -57,8 +61,10 @@ const MONO = "font-[family-name:var(--font-geist-mono)] tabular-nums";
  */
 export function StudyStudioWorkspace({
   repository,
+  pipelineLineage,
 }: {
   readonly repository?: StudyRepositoryClient;
+  readonly pipelineLineage?: EndpointLineageContext | null;
 } = {}) {
   // The open work area lives in the URL hash, so `#view=randomization`
   // links straight to it and Back returns to the previous area (#4016).
@@ -114,6 +120,13 @@ export function StudyStudioWorkspace({
         const currentTabMeta =
           STUDY_STUDIO_TABS.find((t) => t.id === activeTab) ??
           STUDY_STUDIO_TABS[0];
+
+        const resolvedLineage =
+          pipelineLineage !== undefined
+            ? pipelineLineage
+            : activeTab === "narrative" || activeTab === "analysis"
+              ? resolveStudyPipelineLineage(studyId, workspace)
+              : null;
 
         return (
           <div className="space-y-3.5">
@@ -196,6 +209,7 @@ export function StudyStudioWorkspace({
                   key={`narrative:${studyId}:${resetKey}`}
                   workspace={workspace}
                   apply={apply}
+                  pipelineLineage={resolvedLineage}
                 />
               )}
               {activeTab === "analysis" && (
@@ -203,6 +217,7 @@ export function StudyStudioWorkspace({
                   key={`analysis:${studyId}:${resetKey}`}
                   workspace={workspace}
                   apply={apply}
+                  pipelineLineage={resolvedLineage}
                 />
               )}
               {activeTab === "randomization" && (

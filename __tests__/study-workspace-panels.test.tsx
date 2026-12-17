@@ -538,6 +538,93 @@ describe("StudyNarrativePanel", () => {
       screen.getByText(/No structured endpoint text recorded/i)
     ).toBeTruthy();
   });
+
+  it("displays, validates, and updates StudyPopulationCard fields in StudyNarrativePanel", () => {
+    render(<PanelHarness initial={rctWorkspace} panel="narrative" />);
+
+    const popSection = screen.getByRole("region", {
+      name: "Study population",
+    });
+    expect(
+      within(popSection).getByText("Study population", { selector: "h4" })
+    ).toBeTruthy();
+    expect(within(popSection).getByText("Female (C16576)")).toBeTruthy();
+    expect(within(popSection).getByText("Male (C20197)")).toBeTruthy();
+    expect(within(popSection).getByText("65 to 85 Year (C29848)")).toBeTruthy();
+    expect(within(popSection).getByText("Excluded (No)")).toBeTruthy();
+
+    // Open and cancel
+    fireEvent.click(
+      within(popSection).getByRole("button", { name: "Edit population" })
+    );
+    fireEvent.click(within(popSection).getByRole("button", { name: "Cancel" }));
+    expect(
+      within(popSection).queryByRole("form", { name: "Edit study population" })
+    ).toBeNull();
+
+    // Open and trigger inline error for min > max
+    fireEvent.click(
+      within(popSection).getByRole("button", { name: "Edit population" })
+    );
+    fireEvent.change(
+      within(popSection).getByRole("spinbutton", { name: "Minimum age" }),
+      { target: { value: "90" } }
+    );
+    fireEvent.change(
+      within(popSection).getByRole("spinbutton", { name: "Maximum age" }),
+      { target: { value: "40" } }
+    );
+    fireEvent.click(
+      within(popSection).getByRole("button", { name: "Save population" })
+    );
+    expect(within(popSection).getByRole("alert").textContent).toMatch(
+      /minimum age cannot exceed maximum age/i
+    );
+
+    // Update all fields with valid values and save
+    fireEvent.change(
+      within(popSection).getByRole("textbox", { name: "Population name" }),
+      { target: { value: "Elderly AS cohort" } }
+    );
+    fireEvent.change(
+      within(popSection).getByRole("textbox", {
+        name: "Population description",
+      }),
+      { target: { value: "Adults aged 70 to 90 eligible for TAVR." } }
+    );
+    fireEvent.click(
+      within(popSection).getByRole("checkbox", { name: "Male (C20197)" })
+    );
+    fireEvent.change(
+      within(popSection).getByRole("spinbutton", { name: "Minimum age" }),
+      { target: { value: "70" } }
+    );
+    fireEvent.change(
+      within(popSection).getByRole("spinbutton", { name: "Maximum age" }),
+      { target: { value: "90" } }
+    );
+    fireEvent.change(
+      within(popSection).getByRole("combobox", { name: "Age unit" }),
+      { target: { value: "C29848" } }
+    );
+    fireEvent.click(
+      within(popSection).getByRole("checkbox", {
+        name: "Includes healthy subjects",
+      })
+    );
+    fireEvent.click(
+      within(popSection).getByRole("button", { name: "Save population" })
+    );
+
+    expect(within(popSection).getByText("Elderly AS cohort")).toBeTruthy();
+    expect(
+      within(popSection).getByText("Adults aged 70 to 90 eligible for TAVR.")
+    ).toBeTruthy();
+    expect(within(popSection).getByText("Female (C16576)")).toBeTruthy();
+    expect(within(popSection).queryByText("Male (C20197)")).toBeNull();
+    expect(within(popSection).getByText("70 to 90 Year (C29848)")).toBeTruthy();
+    expect(within(popSection).getByText("Included (Yes)")).toBeTruthy();
+  });
 });
 
 describe("StudyAnalysisPanel", () => {

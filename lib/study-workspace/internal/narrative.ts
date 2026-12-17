@@ -1,11 +1,15 @@
 import type {
   StudyCriterionView,
+  StudyDesignTerm,
   StudyEdit,
   StudyEndpointView,
   StudyNarrativeFinding,
   StudyNarrativeView,
   StudyObjectiveView,
   StudyPatchOperation,
+  StudyPopulationAgeRangeView,
+  StudyPopulationChanges,
+  StudyPopulationView,
   StudyWorkspace,
 } from "../types";
 import {
@@ -19,9 +23,11 @@ import {
 } from "./design-grid";
 import { cleanName, findTerm, idMaker, removal } from "./design-ops";
 import {
+  STUDY_AGE_UNITS,
   STUDY_CRITERION_CATEGORIES,
   STUDY_ENDPOINT_LEVELS,
   STUDY_OBJECTIVE_LEVELS,
+  STUDY_SEX_TYPES,
   usdmCode,
 } from "./design-terms";
 import { createStudyEdit } from "./ops";
@@ -75,6 +81,119 @@ export interface StudyCriterionChanges {
   readonly categoryCode?: string;
   readonly text?: string;
   readonly itemName?: string;
+}
+
+function objectOf(value: unknown): JsonRecord | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as JsonRecord)
+    : null;
+}
+
+function aliasTermOf(value: unknown): StudyDesignTerm | null {
+  const rec = objectOf(value);
+  return rec ? termOf(rec.standardCode) : null;
+}
+
+function numberOf(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function projectPopulation(
+  design: JsonRecord,
+  findings: StudyNarrativeFinding[]
+): {
+  readonly view: StudyPopulationView | null;
+  readonly criterionIds: ReadonlySet<string> | null;
+} {
+  const designId = textOf(design.id);
+  const pop = objectOf(design.population);
+  if (!pop) {
+    findings.push({
+      kind: "missing-population",
+      message: "The selected study design has no StudyDesignPopulation record.",
+      ids: [designId],
+    });
+    return { view: null, criterionIds: null };
+  }
+
+  const id = textOf(pop.id);
+  const name = textOf(pop.name);
+  const description = textOf(pop.description);
+  const includesHealthySubjects = pop.includesHealthySubjects === true;
+
+  if (!name.trim()) {
+    findings.push({
+      kind: "missing-population-name",
+      message: `Study population ${id || "(unnamed)"} has no name.`,
+      ids: [id || designId],
+    });
+  }
+
+  const plannedSex: StudyDesignTerm[] = recordsOf(pop.plannedSex).flatMap(
+    (entry) => {
+      const term = termOf(entry);
+      return term ? [term] : [];
+    }
+  );
+
+  const criterionIds = Array.isArray(pop.criterionIds)
+    ? pop.criterionIds.map(textOf).filter(Boolean)
+    : [];
+
+  let plannedAge: StudyPopulationAgeRangeView | null = null;
+  if (pop.plannedAge !== undefined && pop.plannedAge !== null) {
+    const ageRec = objectOf(pop.plannedAge);
+    if (!ageRec) {
+      findings.push({
+        kind: "invalid-population-age",
+        message: "Study population plannedAge is not a valid USDM Range.",
+        ids: [id || designId],
+      });
+    } else {
+      const minRec = objectOf(ageRec.minValue);
+      const maxRec = objectOf(ageRec.maxValue);
+      const minValue = numberOf(minRec?.value);
+      const maxValue = numberOf(maxRec?.value);
+      const minUnit = aliasTermOf(minRec?.unit);
+      const maxUnit = aliasTermOf(maxRec?.unit);
+      const unit = minUnit ?? maxUnit;
+      const isApproximate = ageRec.isApproximate === true;
+
+      if (
+        minValue === null ||
+        maxValue === null ||
+        minValue < 0 ||
+        maxValue < 0 ||
+        minValue > maxValue ||
+        !unit ||
+        (minUnit && maxUnit && minUnit.code !== maxUnit.code)
+      ) {
+        findings.push({
+          kind: "invalid-population-age",
+          message:
+            "Study population plannedAge has invalid bounds or missing/mismatched age units.",
+          ids: [id || designId],
+        });
+      }
+
+      plannedAge = { minValue, maxValue, unit, isApproximate };
+    }
+  }
+
+  return {
+    view: {
+      id,
+      name,
+      description,
+      includesHealthySubjects,
+      plannedSex,
+      plannedAge,
+      criterionIds,
+    },
+    criterionIds: Array.isArray(pop.criterionIds)
+      ? new Set(criterionIds)
+      : null,
+  };
 }
 
 function clampIndex(index: number, length: number): number {
@@ -194,14 +313,8 @@ export function projectStudyNarrative(
     ])
   );
 
-  const population =
-    typeof design.population === "object" && design.population !== null
-      ? (design.population as JsonRecord)
-      : null;
-  const populationCriterionIds =
-    population && Array.isArray(population.criterionIds)
-      ? new Set(population.criterionIds.map(textOf))
-      : null;
+  const { view: population, criterionIds: populationCriterionIds } =
+    projectPopulation(design, findings);
 
   const criteria: StudyCriterionView[] = criterionOrder.items.map((crit) => {
     const id = textOf(crit.id);
@@ -254,11 +367,235 @@ export function projectStudyNarrative(
 
   return {
     designId: textOf(design.id),
+    population,
     objectives,
     endpointCount,
     criteria,
     findings,
   };
+}
+
+// Study Design Population
+
+function buildPlannedSexCodes(
+  existing: unknown,
+  codes: readonly string[],
+  nextId: (prefix: string) => string
+): JsonRecord[] {
+  const existingByCode = new Map<string, string>();
+  for (const entry of recordsOf(existing)) {
+    const code = textOf(entry.code);
+    const id = textOf(entry.id);
+    if (code && id && !existingByCode.has(code)) {
+      existingByCode.set(code, id);
+    }
+  }
+  const seen = new Set<string>();
+  const result: JsonRecord[] = [];
+  for (const rawCode of codes) {
+    const code = rawCode.trim();
+    if (!code || seen.has(code)) continue;
+    seen.add(code);
+    const term = findTerm(STUDY_SEX_TYPES, code, "planned sex");
+    const id = existingByCode.get(term.code) ?? nextId("Code");
+    result.push(usdmCode(id, term));
+  }
+  return result;
+}
+
+function buildPlannedAgeRange(
+  existing: unknown,
+  input: NonNullable<StudyPopulationChanges["plannedAge"]>,
+  nextId: (prefix: string) => string
+): JsonRecord {
+  const { minValue, maxValue, unitCode } = input;
+  if (
+    !Number.isFinite(minValue) ||
+    !Number.isFinite(maxValue) ||
+    minValue < 0 ||
+    maxValue < 0
+  ) {
+    throw new StudyDesignError(
+      "Planned age bounds must be valid non-negative numbers."
+    );
+  }
+  if (minValue > maxValue) {
+    throw new StudyDesignError(
+      "Planned minimum age cannot exceed maximum age."
+    );
+  }
+  const unitTerm = findTerm(STUDY_AGE_UNITS, unitCode.trim(), "age unit");
+
+  const existingRange = objectOf(existing);
+  const existingMin = objectOf(existingRange?.minValue);
+  const existingMax = objectOf(existingRange?.maxValue);
+  const existingMinUnit = objectOf(existingMin?.unit);
+  const existingMaxUnit = objectOf(existingMax?.unit);
+  const existingMinStd = objectOf(existingMinUnit?.standardCode);
+  const existingMaxStd = objectOf(existingMaxUnit?.standardCode);
+
+  const rangeId = textOf(existingRange?.id) || nextId("Range");
+  const minQtyId = textOf(existingMin?.id) || nextId("Quantity");
+  const minUnitId = textOf(existingMinUnit?.id) || nextId("AliasCode");
+  const minStdId = textOf(existingMinStd?.id) || nextId("Code");
+  const maxQtyId = textOf(existingMax?.id) || nextId("Quantity");
+  const maxUnitId = textOf(existingMaxUnit?.id) || nextId("AliasCode");
+  const maxStdId = textOf(existingMaxStd?.id) || nextId("Code");
+
+  const minAliases = Array.isArray(existingMinUnit?.standardCodeAliases)
+    ? existingMinUnit.standardCodeAliases
+    : [];
+  const maxAliases = Array.isArray(existingMaxUnit?.standardCodeAliases)
+    ? existingMaxUnit.standardCodeAliases
+    : [];
+
+  return {
+    id: rangeId,
+    minValue: {
+      id: minQtyId,
+      value: minValue,
+      unit: {
+        id: minUnitId,
+        standardCode: usdmCode(minStdId, unitTerm),
+        standardCodeAliases: minAliases,
+        instanceType: "AliasCode",
+      },
+      instanceType: "Quantity",
+    },
+    maxValue: {
+      id: maxQtyId,
+      value: maxValue,
+      unit: {
+        id: maxUnitId,
+        standardCode: usdmCode(maxStdId, unitTerm),
+        standardCodeAliases: maxAliases,
+        instanceType: "AliasCode",
+      },
+      instanceType: "Quantity",
+    },
+    isApproximate: input.isApproximate ?? existingRange?.isApproximate === true,
+    instanceType: "Range",
+  };
+}
+
+/**
+ * Updates `StudyDesignPopulation` fields on the selected design via RFC 6902
+ * JSON patches while preserving `criterionIds`, `cohorts`, and untouched USDM
+ * fields.
+ */
+export function updateStudyPopulation(
+  workspace: StudyWorkspace,
+  changes: StudyPopulationChanges
+): StudyEdit {
+  const { pointer, design } = selectedDesign(workspace);
+  const nextId = idMaker(workspace);
+  const popPath = `${pointer}/population`;
+  const existing = objectOf(design.population);
+
+  if (!existing) {
+    const name = cleanName(
+      changes.name ?? "Study population",
+      "study population"
+    );
+    const created: JsonRecord = {
+      id: nextId("StudyDesignPopulation"),
+      name,
+      includesHealthySubjects: changes.includesHealthySubjects === true,
+      instanceType: "StudyDesignPopulation",
+    };
+    if (changes.description !== undefined) {
+      created.description = changes.description.trim() || null;
+    }
+    if (changes.plannedSexCodes !== undefined) {
+      created.plannedSex = buildPlannedSexCodes(
+        undefined,
+        changes.plannedSexCodes,
+        nextId
+      );
+    }
+    if (changes.plannedAge !== undefined) {
+      created.plannedAge =
+        changes.plannedAge === null
+          ? null
+          : buildPlannedAgeRange(undefined, changes.plannedAge, nextId);
+    }
+    const op = "population" in design ? "replace" : "add";
+    return createStudyEdit(
+      workspace,
+      [{ op, path: popPath, value: created }],
+      `Update study population "${name}"`
+    );
+  }
+
+  const patch: StudyPatchOperation[] = [];
+  let nextName = textOf(existing.name) || "Study population";
+
+  if (changes.name !== undefined) {
+    nextName = cleanName(changes.name, "study population");
+    patch.push({
+      op: "name" in existing ? "replace" : "add",
+      path: `${popPath}/name`,
+      value: nextName,
+    });
+  }
+
+  if (changes.description !== undefined) {
+    patch.push({
+      op: "description" in existing ? "replace" : "add",
+      path: `${popPath}/description`,
+      value: changes.description.trim() || null,
+    });
+  }
+
+  if (changes.includesHealthySubjects !== undefined) {
+    patch.push({
+      op: "includesHealthySubjects" in existing ? "replace" : "add",
+      path: `${popPath}/includesHealthySubjects`,
+      value: changes.includesHealthySubjects,
+    });
+  }
+
+  if (changes.plannedSexCodes !== undefined) {
+    const nextSex = buildPlannedSexCodes(
+      existing.plannedSex,
+      changes.plannedSexCodes,
+      nextId
+    );
+    patch.push({
+      op: "plannedSex" in existing ? "replace" : "add",
+      path: `${popPath}/plannedSex`,
+      value: nextSex,
+    });
+  }
+
+  if (changes.plannedAge !== undefined) {
+    if (changes.plannedAge === null) {
+      if ("plannedAge" in existing && existing.plannedAge !== null) {
+        patch.push({
+          op: "replace",
+          path: `${popPath}/plannedAge`,
+          value: null,
+        });
+      }
+    } else {
+      const nextAge = buildPlannedAgeRange(
+        existing.plannedAge,
+        changes.plannedAge,
+        nextId
+      );
+      patch.push({
+        op: "plannedAge" in existing ? "replace" : "add",
+        path: `${popPath}/plannedAge`,
+        value: nextAge,
+      });
+    }
+  }
+
+  return createStudyEdit(
+    workspace,
+    patch,
+    `Update study population "${nextName}"`
+  );
 }
 
 // Objectives

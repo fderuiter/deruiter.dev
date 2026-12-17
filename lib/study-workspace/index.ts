@@ -61,6 +61,7 @@ export {
 } from "./internal/design-ops";
 export {
   DATA_GENERATED_WITHIN_STUDY,
+  STUDY_AGE_UNITS,
   STUDY_ARM_TYPES,
   STUDY_BLINDING_SCHEMAS,
   STUDY_CRITERION_CATEGORIES,
@@ -73,6 +74,7 @@ export {
   STUDY_INTERVENTION_TYPES,
   STUDY_OBJECTIVE_LEVELS,
   STUDY_PHASE_TYPES,
+  STUDY_SEX_TYPES,
 } from "./internal/design-terms";
 export {
   addStudyActivity,
@@ -104,6 +106,7 @@ export {
   updateStudyCriterion,
   updateStudyEndpoint,
   updateStudyObjective,
+  updateStudyPopulation,
   type NewStudyCriterionInput,
   type NewStudyEndpointInput,
   type NewStudyObjectiveInput,

@@ -22,6 +22,79 @@ export interface BlogPostData {
 // before it ships; the wording guards in __tests__/ still apply (#3041).
 const rawFallbackBlogPosts: BlogPostData[] = [
   {
+    id: "fallback-blog-24",
+    slug: "ci-supply-chain-controls-for-coding-agents",
+    title: "CI supply-chain controls for coding agents",
+    dek: "How this repository lints GitHub Actions workflows offline, enforces SHA pinning and least-privilege tokens in Vitest, signs CycloneDX SBOMs with SLSA provenance, and keeps high-volume coding agent pull requests moving.",
+    pillar: "agent-first-dx",
+    tags: "agents, ci, supply-chain, github-actions, slsa, sbom, security, developer-experience",
+    published: true,
+    reading_time_minutes: 7,
+    hero_image_url: null,
+    created_at: new Date("2026-12-17T15:00:00.000Z"),
+    updated_at: new Date("2026-12-17T15:00:00.000Z"),
+    body: `
+<p>When coding agents open dozens of pull requests in a week, the CI configuration stops being background plumbing and turns into part of the attack surface. A single unpinned third-party action, a broad <code>GITHUB_TOKEN</code>, or a shell step that interpolates a pull request title can undo every application check you wrote. At the same time, if security checks require manual steps or add twenty minutes to every branch, the merge queue stalls.</p>
+<p>In <a href="/blog/what-agent-first-tooling-actually-requires">What Agent-First Tooling Actually Requires</a> I argued that a convention only counts once a test fails when you disconnect it, and in <a href="/blog/four-lanes-one-merge-slot">Four Lanes, One Merge Slot</a> I covered how parallel coding agent lanes merge through one slot. On <code>main</code>, that pipeline now runs inside a chain of supply-chain controls from pre-commit linting to signed release provenance.</p>
+
+<h2>Pre-commit guardrails that stop drift before push</h2>
+<p>Supply-chain hygiene starts on the local branch before CI ever runs. In <code>lint-staged.config.cjs</code>, staged files go through one ordered task: Prettier formats authored files first (skipping generated artifacts), and then ESLint runs <code>eslint --fix --no-warn-ignored --max-warnings=0</code> on staged JavaScript and TypeScript files.</p>
+<p>That zero-warning cap pairs with <code>reportUnusedDisableDirectives: "warn"</code> in <code>eslint.config.mjs</code>. When a coding agent suppresses a lint rule during a refactor and later fixes the underlying code, the leftover <code>eslint-disable</code> comment becomes a warning, and <code>--max-warnings=0</code> turns that warning into a commit failure. Stale suppressions do not accumulate in review diffs, and CI does not waste runner minutes catching them.</p>
+
+<h2>Allowlist-safe, offline workflow linting</h2>
+<p>Workflow YAML is code with repository credentials attached to it, so it needs its own static analysis. The catch is that reaching for a third-party marketplace action to lint your workflows violates the same third-party allowlist you are trying to enforce.</p>
+<p>To avoid pulling external actions outside GitHub's own namespaces, the repository ships a local composite action at <code>.github/actions/workflow-security-lint/action.yml</code>. It runs inside the <code>static-gate</code> workflow job in <code>.github/workflows/ci.yml</code> on every pull request:</p>
+<ul>
+  <li>It restores <code>~/.cache/workflow-security-lint</code> through SHA-pinned <code>actions/cache</code>, keyed on runner OS, architecture, and the exact tool versions and digest prefixes.</li>
+  <li>On a cache miss, it checks that the runner is Linux <code>x86_64</code>, downloads <code>actionlint</code> 1.7.12 and <code>zizmor</code> 1.33.1 with <code>curl --proto '=https' --tlsv1.2</code>, and verifies both release archives against hardcoded SHA-256 digests via <code>sha256sum -c -</code> before unpacking.</li>
+  <li>On every run, including cache hits, an unconditional verification step checks the extracted <code>actionlint</code> and <code>zizmor</code> binaries against separate hardcoded binary SHA-256 digests with <code>sha256sum -c -</code>. A poisoned cache entry fails before either binary executes.</li>
+  <li>It runs <code>actionlint</code> for workflow syntax and expression checks, then runs <code>zizmor --no-online-audits .github/workflows .github/actions</code> completely offline.</li>
+</ul>
+<p>Running <a href="https://docs.zizmor.sh/">zizmor</a> with <code>--no-online-audits</code> keeps <code>static-gate</code> deterministic and free of GitHub API rate limits. The configuration file at <code>.github/zizmor.yml</code> is eight lines long and disables only the low-severity <code>self-repository</code> style rule, because our policy tests and backwards compatibility require local <code>./.github/...</code> action paths. Every security audit rule stays active.</p>
+
+<pre><code class="language-yaml">
+# .github/zizmor.yml
+rules:
+  self-repository:
+    disable: true
+</code></pre>
+
+<h2>Enforcing workflow policy in Vitest</h2>
+<p>Linters catch generic mistakes, while repository-specific invariants belong in the unit test suite where coding agents already look when something goes red. <code>__tests__/ci-action-pinning.test.ts</code> parses every workflow under <code>.github/workflows/</code> and every composite action under <code>.github/actions/</code> with strict YAML and unique-key checks, then asserts the rules directly:</p>
+<ul>
+  <li>Every external <code>uses:</code> reference must pin to a full 40-character commit SHA with an inline version comment, matching the <a href="https://docs.github.com/en/actions/reference/security/secure-use">GitHub Docs secure use reference for GitHub Actions</a> and the <code>Pinned-Dependencies</code> check in the <a href="https://github.com/ossf/scorecard/blob/main/docs/checks.md">OpenSSF Scorecard checks documentation</a>.</li>
+  <li>Every external action must come from <code>actions/*</code> or <code>github/*</code>; local <code>./</code> composite actions are the only other permitted target.</li>
+  <li>Every container and service <code>image:</code> entry must pin to a 64-hex-character <code>@sha256:</code> digest.</li>
+  <li>Every <code>actions/checkout</code> step must set <code>persist-credentials: false</code> so the git credential helper does not leave a token on disk for subsequent steps.</li>
+  <li>Every <code>run:</code> shell block must avoid untrusted <code>\${{ }}</code> expression interpolation. Workflow scripts allow only static <code>matrix.shard</code> and <code>needs.&lt;job&gt;.result</code>; composite action scripts allow zero <code>\${{ }}</code> interpolations inside <code>run:</code>. Inputs, event fields, refs, SHAs, and step outputs pass through <code>env:</code> instead.</li>
+  <li><code>.github/workflows/weekly-train.yml</code> must declare empty top-level permissions (<code>permissions: {}</code>) and grant least-privilege permissions per workflow job, matching the <code>Token-Permissions</code> check in OpenSSF Scorecard. Scheduled workflows such as <code>standards-watch.yml</code>, <code>cdisc-library-sync.yml</code>, and <code>scheduled-security-audit.yml</code> keep top-level permissions at <code>contents: read</code> and scope write grants to the specific workflow job that opens issues.</li>
+</ul>
+<p>The same test file checks that <code>workflow-security-lint</code> stays wired into <code>static-gate</code> and that its binary verification step has no <code>if:</code> condition. If someone removes the lint step or skips verification on cache hits, Vitest fails locally before the branch is pushed.</p>
+
+<h2>Dependency review inside security-gate</h2>
+<p>Pinning workflow actions protects the runner; reviewing package deltas protects the application. Inside <code>security-gate</code> in <code>.github/workflows/ci.yml</code>, pull requests run <code>actions/dependency-review-action</code> with <code>contents: read</code> permissions, <code>fail-on-severity: moderate</code>, and <code>comment-summary-in-pr: never</code> so review threads stay quiet.</p>
+<p>The <code>allow-licenses</code> list in <code>ci.yml</code> is checked by <code>__tests__/ci-action-pinning.test.ts</code> against <code>config/license-policy.json</code>. If a license is added to or removed from the policy file without updating the workflow, the test fails. Dependency review runs alongside <code>npm run audit:security</code>, R <code>renv.lock</code> OSV auditing, npm override checks, lockfile license verification, and reachable git history secret scanning.</p>
+
+<h2>CycloneDX SBOMs and SLSA build provenance on releases</h2>
+<p>Pull request checks verify changes before merge, and <code>.github/workflows/weekly-train.yml</code> verifies and attests what ships from <code>main</code>. During the <code>rc-build</code> stage, the workflow produces two release supply-chain artifacts:</p>
+<ul>
+  <li>A CycloneDX software bill of materials written to <code>release-artifacts/sbom.cdx.json</code> via <code>npm sbom --sbom-format=cyclonedx</code>.</li>
+  <li>A deterministic archive at <code>release-artifacts/release-bundle.tar.gz</code> built with <code>GZIP=-n</code>, sorted file names, a fixed <code>UTC 1970-01-01</code> mtime, and numeric <code>0:0</code> ownership, excluding <code>.next/cache</code> and <code>.env*</code>.</li>
+</ul>
+<p>Downstream, <code>rc-browser-report</code> merges the Playwright shards and runs DX Doctor and accessibility checks only when <code>success()</code> holds across the upstream build and browser shards (<code>if: \${{ success() &amp;&amp; needs.gate.outputs.rc == 'true' }}</code>). Once both <code>rc-build</code> and <code>rc-browser-report</code> succeed on a ship run, a dedicated <code>attest-release</code> workflow job downloads the supply-chain artifacts and runs <code>actions/attest-build-provenance</code> over both <code>release-bundle.tar.gz</code> and <code>sbom.cdx.json</code>.</p>
+<p>The provenance format follows the <a href="https://slsa.dev/spec/v1.0/">SLSA v1.0 specification</a>, which defines incremental supply-chain levels and verifiable build provenance linking an artifact back to the source commit and workflow that built it. Permission isolation is enforced by test: <code>attest-release</code> is the only workflow job in <code>weekly-train.yml</code> allowed to hold <code>id-token: write</code> and <code>attestations: write</code>, and <code>train</code> requires <code>attest-release</code> to succeed before attaching <code>sbom.cdx.json</code> to the drafted GitHub Release and firing the deploy hook.</p>
+
+<h2>Selective CI parity and App-token bot pull requests</h2>
+<p>Two quieter pieces of infrastructure keep these security gates from creating blind spots or stalled automation.</p>
+<p>First, selective CI needs to know which files affect which gates without hand-maintained glob lists drifting out of date. <code>scripts/generate-ci-inputs.ts</code> traces TypeScript module graphs and static non-module inputs (including <code>.github/workflows/ci.yml</code>, <code>package-lock.json</code>, <code>config/license-policy.json</code>, <code>scripts/requirements.txt</code>, <code>scripts/r/renv.lock</code>, and <code>scripts/study-data-core-constraints.txt</code>) to write <code>config/ci-inputs.generated.json</code>. DX Doctor checks that the committed manifest matches the generator output, so a security or build input cannot silently fall out of selective CI coverage.</p>
+<p>Second, scheduled maintenance workflows such as <code>standards-watch.yml</code> and <code>cdisc-library-sync.yml</code> open pull requests through <code>scripts/open-bot-pr.sh</code>. In GitHub Actions, pull requests opened with the default <code>github.token</code> do not trigger native <code>pull_request</code> workflows, which leaves automated updates waiting for someone to close and reopen them. Passing a short-lived GitHub App installation token scoped to <code>contents</code>, <code>pull-requests</code>, and <code>issues</code> write (with no <code>actions</code> permission) lets <code>gh pr create</code> trigger <code>ci.yml</code> and <code>study-data-core.yml</code> immediately. When the script runs in a fork without App credentials, it falls back to <code>github.token</code> and notes in the pull request body that closing and reopening will start checks.</p>
+
+<h2>What makes this sustainable for coding agents</h2>
+<p>Every control here shares the same shape: it runs fast, works offline where possible, and has a test that fails locally if someone weakens it. Coding agents do not need to memorize a wiki page about SHA pinning, cache verification, or OIDC token isolation. When an agent edits a workflow or adds a dependency, <code>lint-staged</code>, <code>__tests__/ci-action-pinning.test.ts</code>, and <code>workflow-security-lint</code> tell it immediately what broke and which file to fix.</p>
+<p>If you want the rest of the operational model around these gates, read <a href="/blog/what-agent-first-tooling-actually-requires">What Agent-First Tooling Actually Requires</a> on testing that controls stay wired in, and <a href="/blog/four-lanes-one-merge-slot">Four Lanes, One Merge Slot</a> on serializing merges across parallel coding agent lanes.</p>
+`.trim(),
+  },
+  {
     id: "fallback-blog-23",
     slug: "validating-a-clinical-suggestion-tool-by-context-of-use",
     title: "Validating a clinical suggestion tool by context of use",

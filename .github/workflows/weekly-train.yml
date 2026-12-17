@@ -235,21 +235,8 @@ jobs:
           ref: ${{ needs.gate.outputs.candidate }}
           persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: "npm"
-          cache-dependency-path: "package-lock.json"
-
-      - name: Install Dependencies
-        run: npm ci
-
-      - name: Generate Theme and Prisma Schema (Pre-build steps)
-        run: |
-          set -euo pipefail
-          npx --no-install tsx scripts/generate-theme.ts
-          npx --no-install prisma generate
+      - name: Setup Node Workspace
+        uses: ./.github/actions/setup-node-workspace
 
       # Restore only, from the key cache-warm saves on every main push.
       - name: Next.js Cache
@@ -341,21 +328,8 @@ jobs:
           ref: ${{ needs.gate.outputs.candidate }}
           persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: "npm"
-          cache-dependency-path: "package-lock.json"
-
-      - name: Install Dependencies
-        run: npm ci
-
-      - name: Generate Theme and Prisma Schema (Pre-build steps)
-        run: |
-          set -euo pipefail
-          npx --no-install tsx scripts/generate-theme.ts
-          npx --no-install prisma generate
+      - name: Setup Node Workspace
+        uses: ./.github/actions/setup-node-workspace
 
       - name: Download Release Candidate Build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -406,21 +380,8 @@ jobs:
           ref: ${{ needs.gate.outputs.candidate }}
           persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: "npm"
-          cache-dependency-path: "package-lock.json"
-
-      - name: Install Dependencies
-        run: npm ci
-
-      - name: Generate Theme and Prisma Schema (Pre-build steps)
-        run: |
-          set -euo pipefail
-          npx --no-install tsx scripts/generate-theme.ts
-          npx --no-install prisma generate
+      - name: Setup Node Workspace
+        uses: ./.github/actions/setup-node-workspace
 
       - name: Download Playwright Blob Reports
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

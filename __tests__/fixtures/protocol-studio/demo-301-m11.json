@@ -1,0 +1,742 @@
+{
+  "document": {
+    "id": "StudyDefinitionDocument_M11",
+    "name": "ICH_M11_PROTOCOL",
+    "label": "DEMO-301 ICH M11 Protocol",
+    "description": "Structured ICH M11 protocol sections generated from the selected study workspace design.",
+    "language": {
+      "id": "Code_M11_Language_en",
+      "code": "en",
+      "codeSystem": "ISO 639-1",
+      "codeSystemVersion": "2007",
+      "decode": "English",
+      "instanceType": "Code"
+    },
+    "type": {
+      "id": "Code_M11_DocumentType",
+      "code": "C70817",
+      "codeSystem": "http://www.cdisc.org",
+      "codeSystemVersion": "2026-09-25",
+      "decode": "Protocol",
+      "instanceType": "Code"
+    },
+    "templateName": "ICH M11",
+    "versions": [
+      {
+        "id": "StudyDefinitionDocumentVersion_M11_1",
+        "version": "1.0",
+        "status": {
+          "id": "Code_M11_DocumentStatus",
+          "code": "C85255",
+          "codeSystem": "http://www.cdisc.org",
+          "codeSystemVersion": "2026-09-25",
+          "decode": "Draft",
+          "instanceType": "Code"
+        },
+        "contents": [
+          {
+            "id": "NarrativeContent_M11_1",
+            "name": "M11_1",
+            "sectionNumber": "1",
+            "sectionTitle": "Protocol Summary",
+            "displaySectionNumber": true,
+            "displaySectionTitle": true,
+            "childIds": [
+              "NarrativeContent_M11_1_1",
+              "NarrativeContent_M11_1_2",
+              "NarrativeContent_M11_1_3"
+            ],
+            "previousId": null,
+            "nextId": "NarrativeContent_M11_3",
+            "contentItemId": null,
+            "instanceType": "NarrativeContent"
+          },
+          {
+            "id": "NarrativeContent_M11_1_1",
+            "name": "M11_1_1",
+            "sectionNumber": "1.1",
+            "sectionTitle": "Protocol Synopsis",
+            "displaySectionNumber": true,
+            "displaySectionTitle": true,
+            "childIds": [],
+            "previousId": null,
+            "nextId": "NarrativeContent_M11_1_2",
+            "contentItemId": "NarrativeContentItem_M11_1_1",
+            "instanceType": "NarrativeContent"
+          },
+          {
+            "id": "NarrativeContent_M11_1_2",
+            "name": "M11_1_2",
+            "sectionNumber": "1.2",
+            "sectionTitle": "Trial Schema",
+            "displaySectionNumber": true,
+            "displaySectionTitle": true,
+            "childIds": [],
+            "previousId": "NarrativeContent_M11_1_1",
+            "nextId": "NarrativeContent_M11_1_3",
+            "contentItemId": "NarrativeContentItem_M11_1_2",
+            "instanceType": "NarrativeContent"
+          },
+          {
+            "id": "NarrativeContent_M11_1_3",
+            "name": "M11_1_3",
+            "sectionNumber": "1.3",
+            "sectionTitle": "Schedule of Activities",
+            "displaySectionNumber": true,
+            "displaySectionTitle": true,
+            "childIds": [],
+            "previousId": "NarrativeContent_M11_1_2",
+            "nextId": null,
+            "contentItemId": "NarrativeContentItem_M11_1_3",
+            "instanceType": "NarrativeContent"
+          },
+          {
+            "id": "NarrativeContent_M11_3",
+            "name": "M11_3",
+            "sectionNumber": "3",
+            "sectionTitle": "Trial Objectives and Associated Estimands",
+            "displaySectionNumber": true,
+            "displaySectionTitle": true,
+            "childIds": [
+              "NarrativeContent_M11_3_1",
+              "NarrativeContent_M11_3_2",
+              "NarrativeContent_M11_3_3"
+            ],
+            "previousId": "NarrativeContent_M11_1",
+            "nextId": "NarrativeContent_M11_4",
+            "contentItemId": null,
+            "instanceType": "NarrativeContent"
+          },
+          {
+            "id": "NarrativeContent_M11_3_1",
+            "name": "M11_3_1",
+            "sectionNumber": "3.1",
+            "sectionTitle": "Primary Objective(s) and Associated Estimand(s)",
+            "displaySectionNumber": true,
+            "displaySectionTitle": true,
+            "childIds": [],
+            "previousId": null,
+            "nextId": "NarrativeContent_M11_3_2",
+            "contentItemId": "NarrativeContentItem_M11_3_1",
+            "instanceType": "NarrativeContent"
+          },
+          {
+            "id": "NarrativeContent_M11_3_2",
+            "name": "M11_3_2",
+            "sectionNumber": "3.2",
+            "sectionTitle": "Secondary Objective(s) and Associated Estimand(s)",
+            "displaySectionNumber": true,
+            "displaySectionTitle": true,
+            "childIds": [],
+            "previousId": "NarrativeContent_M11_3_1",
+            "nextId": "NarrativeContent_M11_3_3",
+            "contentItemId": "NarrativeContentItem_M11_3_2",
+            "instanceType": "NarrativeContent"
+          },
+          {
+            "id": "NarrativeContent_M11_3_3",
+            "name": "M11_3_3",
+            "sectionNumber": "3.3",
+            "sectionTitle": "Exploratory Objective(s) and Associated Estimand(s)",
+            "displaySectionNumber": true,
+            "displaySectionTitle": true,
+            "childIds": [],
+            "previousId": "NarrativeContent_M11_3_2",
+            "nextId": null,
+            "contentItemId": "NarrativeContentItem_M11_3_3",
+            "instanceType": "NarrativeContent"
+          },
+          {
+            "id": "NarrativeContent_M11_4",
+            "name": "M11_4",
+            "sectionNumber": "4",
+            "sectionTitle": "Trial Design",
+            "displaySectionNumber": true,
+            "displaySectionTitle": true,
+            "childIds": ["NarrativeContent_M11_4_1"],
+            "previousId": "NarrativeContent_M11_3",
+            "nextId": "NarrativeContent_M11_5",
+            "contentItemId": null,
+            "instanceType": "NarrativeContent"
+          },
+          {
+            "id": "NarrativeContent_M11_4_1",
+            "name": "M11_4_1",
+            "sectionNumber": "4.1",
+            "sectionTitle": "Description of Trial Design",
+            "displaySectionNumber": true,
+            "displaySectionTitle": true,
+            "childIds": [],
+            "previousId": null,
+            "nextId": null,
+            "contentItemId": "NarrativeContentItem_M11_4_1",
+            "instanceType": "NarrativeContent"
+          },
+          {
+            "id": "NarrativeContent_M11_5",
+            "name": "M11_5",
+            "sectionNumber": "5",
+            "sectionTitle": "Trial Population",
+            "displaySectionNumber": true,
+            "displaySectionTitle": true,
+            "childIds": [
+              "NarrativeContent_M11_5_1",
+              "NarrativeContent_M11_5_2",
+              "NarrativeContent_M11_5_3"
+            ],
+            "previousId": "NarrativeContent_M11_4",
+            "nextId": "NarrativeContent_M11_6",
+            "contentItemId": null,
+            "instanceType": "NarrativeContent"
+          },
+          {
+            "id": "NarrativeContent_M11_5_1",
+            "name": "M11_5_1",
+            "sectionNumber": "5.1",
+            "sectionTitle": "Description of Trial Population and Rationale",
+            "displaySectionNumber": true,
+            "displaySectionTitle": true,
+            "childIds": [],
+            "previousId": null,
+            "nextId": "NarrativeContent_M11_5_2",
+            "contentItemId": "NarrativeContentItem_M11_5_1",
+            "instanceType": "NarrativeContent"
+          },
+          {
+            "id": "NarrativeContent_M11_5_2",
+            "name": "M11_5_2",
+            "sectionNumber": "5.2",
+            "sectionTitle": "Inclusion Criteria",
+            "displaySectionNumber": true,
+            "displaySectionTitle": true,
+            "childIds": [],
+            "previousId": "NarrativeContent_M11_5_1",
+            "nextId": "NarrativeContent_M11_5_3",
+            "contentItemId": "NarrativeContentItem_M11_5_2",
+            "instanceType": "NarrativeContent"
+          },
+          {
+            "id": "NarrativeContent_M11_5_3",
+            "name": "M11_5_3",
+            "sectionNumber": "5.3",
+            "sectionTitle": "Exclusion Criteria",
+            "displaySectionNumber": true,
+            "displaySectionTitle": true,
+            "childIds": [],
+            "previousId": "NarrativeContent_M11_5_2",
+            "nextId": null,
+            "contentItemId": "NarrativeContentItem_M11_5_3",
+            "instanceType": "NarrativeContent"
+          },
+          {
+            "id": "NarrativeContent_M11_6",
+            "name": "M11_6",
+            "sectionNumber": "6",
+            "sectionTitle": "Trial Intervention and Concomitant Therapy",
+            "displaySectionNumber": true,
+            "displaySectionTitle": true,
+            "childIds": [
+              "NarrativeContent_M11_6_1",
+              "NarrativeContent_M11_6_7"
+            ],
+            "previousId": "NarrativeContent_M11_5",
+            "nextId": "NarrativeContent_M11_8",
+            "contentItemId": null,
+            "instanceType": "NarrativeContent"
+          },
+          {
+            "id": "NarrativeContent_M11_6_1",
+            "name": "M11_6_1",
+            "sectionNumber": "6.1",
+            "sectionTitle": "Description of Investigational Trial Intervention",
+            "displaySectionNumber": true,
+            "displaySectionTitle": true,
+            "childIds": [],
+            "previousId": null,
+            "nextId": "NarrativeContent_M11_6_7",
+            "contentItemId": "NarrativeContentItem_M11_6_1",
+            "instanceType": "NarrativeContent"
+          },
+          {
+            "id": "NarrativeContent_M11_6_7",
+            "name": "M11_6_7",
+            "sectionNumber": "6.7",
+            "sectionTitle": "Trial Intervention Assignment, Randomisation and Blinding",
+            "displaySectionNumber": true,
+            "displaySectionTitle": true,
+            "childIds": [],
+            "previousId": "NarrativeContent_M11_6_1",
+            "nextId": null,
+            "contentItemId": "NarrativeContentItem_M11_6_7",
+            "instanceType": "NarrativeContent"
+          },
+          {
+            "id": "NarrativeContent_M11_8",
+            "name": "M11_8",
+            "sectionNumber": "8",
+            "sectionTitle": "Trial Assessments and Procedures",
+            "displaySectionNumber": true,
+            "displaySectionTitle": true,
+            "childIds": [
+              "NarrativeContent_M11_8_1",
+              "NarrativeContent_M11_8_2",
+              "NarrativeContent_M11_8_3"
+            ],
+            "previousId": "NarrativeContent_M11_6",
+            "nextId": null,
+            "contentItemId": null,
+            "instanceType": "NarrativeContent"
+          },
+          {
+            "id": "NarrativeContent_M11_8_1",
+            "name": "M11_8_1",
+            "sectionNumber": "8.1",
+            "sectionTitle": "Screening/Baseline Assessments and Procedures",
+            "displaySectionNumber": true,
+            "displaySectionTitle": true,
+            "childIds": [],
+            "previousId": null,
+            "nextId": "NarrativeContent_M11_8_2",
+            "contentItemId": "NarrativeContentItem_M11_8_1",
+            "instanceType": "NarrativeContent"
+          },
+          {
+            "id": "NarrativeContent_M11_8_2",
+            "name": "M11_8_2",
+            "sectionNumber": "8.2",
+            "sectionTitle": "Efficacy Assessments and Procedures",
+            "displaySectionNumber": true,
+            "displaySectionTitle": true,
+            "childIds": [],
+            "previousId": "NarrativeContent_M11_8_1",
+            "nextId": "NarrativeContent_M11_8_3",
+            "contentItemId": "NarrativeContentItem_M11_8_2",
+            "instanceType": "NarrativeContent"
+          },
+          {
+            "id": "NarrativeContent_M11_8_3",
+            "name": "M11_8_3",
+            "sectionNumber": "8.3",
+            "sectionTitle": "Safety Assessments and Procedures",
+            "displaySectionNumber": true,
+            "displaySectionTitle": true,
+            "childIds": [],
+            "previousId": "NarrativeContent_M11_8_2",
+            "nextId": null,
+            "contentItemId": "NarrativeContentItem_M11_8_3",
+            "instanceType": "NarrativeContent"
+          }
+        ],
+        "instanceType": "StudyDefinitionDocumentVersion"
+      }
+    ],
+    "childIds": [],
+    "instanceType": "StudyDefinitionDocument"
+  },
+  "documentVersion": {
+    "id": "StudyDefinitionDocumentVersion_M11_1",
+    "version": "1.0",
+    "status": {
+      "id": "Code_M11_DocumentStatus",
+      "code": "C85255",
+      "codeSystem": "http://www.cdisc.org",
+      "codeSystemVersion": "2026-09-25",
+      "decode": "Draft",
+      "instanceType": "Code"
+    },
+    "contents": [
+      {
+        "id": "NarrativeContent_M11_1",
+        "name": "M11_1",
+        "sectionNumber": "1",
+        "sectionTitle": "Protocol Summary",
+        "displaySectionNumber": true,
+        "displaySectionTitle": true,
+        "childIds": [
+          "NarrativeContent_M11_1_1",
+          "NarrativeContent_M11_1_2",
+          "NarrativeContent_M11_1_3"
+        ],
+        "previousId": null,
+        "nextId": "NarrativeContent_M11_3",
+        "contentItemId": null,
+        "instanceType": "NarrativeContent"
+      },
+      {
+        "id": "NarrativeContent_M11_1_1",
+        "name": "M11_1_1",
+        "sectionNumber": "1.1",
+        "sectionTitle": "Protocol Synopsis",
+        "displaySectionNumber": true,
+        "displaySectionTitle": true,
+        "childIds": [],
+        "previousId": null,
+        "nextId": "NarrativeContent_M11_1_2",
+        "contentItemId": "NarrativeContentItem_M11_1_1",
+        "instanceType": "NarrativeContent"
+      },
+      {
+        "id": "NarrativeContent_M11_1_2",
+        "name": "M11_1_2",
+        "sectionNumber": "1.2",
+        "sectionTitle": "Trial Schema",
+        "displaySectionNumber": true,
+        "displaySectionTitle": true,
+        "childIds": [],
+        "previousId": "NarrativeContent_M11_1_1",
+        "nextId": "NarrativeContent_M11_1_3",
+        "contentItemId": "NarrativeContentItem_M11_1_2",
+        "instanceType": "NarrativeContent"
+      },
+      {
+        "id": "NarrativeContent_M11_1_3",
+        "name": "M11_1_3",
+        "sectionNumber": "1.3",
+        "sectionTitle": "Schedule of Activities",
+        "displaySectionNumber": true,
+        "displaySectionTitle": true,
+        "childIds": [],
+        "previousId": "NarrativeContent_M11_1_2",
+        "nextId": null,
+        "contentItemId": "NarrativeContentItem_M11_1_3",
+        "instanceType": "NarrativeContent"
+      },
+      {
+        "id": "NarrativeContent_M11_3",
+        "name": "M11_3",
+        "sectionNumber": "3",
+        "sectionTitle": "Trial Objectives and Associated Estimands",
+        "displaySectionNumber": true,
+        "displaySectionTitle": true,
+        "childIds": [
+          "NarrativeContent_M11_3_1",
+          "NarrativeContent_M11_3_2",
+          "NarrativeContent_M11_3_3"
+        ],
+        "previousId": "NarrativeContent_M11_1",
+        "nextId": "NarrativeContent_M11_4",
+        "contentItemId": null,
+        "instanceType": "NarrativeContent"
+      },
+      {
+        "id": "NarrativeContent_M11_3_1",
+        "name": "M11_3_1",
+        "sectionNumber": "3.1",
+        "sectionTitle": "Primary Objective(s) and Associated Estimand(s)",
+        "displaySectionNumber": true,
+        "displaySectionTitle": true,
+        "childIds": [],
+        "previousId": null,
+        "nextId": "NarrativeContent_M11_3_2",
+        "contentItemId": "NarrativeContentItem_M11_3_1",
+        "instanceType": "NarrativeContent"
+      },
+      {
+        "id": "NarrativeContent_M11_3_2",
+        "name": "M11_3_2",
+        "sectionNumber": "3.2",
+        "sectionTitle": "Secondary Objective(s) and Associated Estimand(s)",
+        "displaySectionNumber": true,
+        "displaySectionTitle": true,
+        "childIds": [],
+        "previousId": "NarrativeContent_M11_3_1",
+        "nextId": "NarrativeContent_M11_3_3",
+        "contentItemId": "NarrativeContentItem_M11_3_2",
+        "instanceType": "NarrativeContent"
+      },
+      {
+        "id": "NarrativeContent_M11_3_3",
+        "name": "M11_3_3",
+        "sectionNumber": "3.3",
+        "sectionTitle": "Exploratory Objective(s) and Associated Estimand(s)",
+        "displaySectionNumber": true,
+        "displaySectionTitle": true,
+        "childIds": [],
+        "previousId": "NarrativeContent_M11_3_2",
+        "nextId": null,
+        "contentItemId": "NarrativeContentItem_M11_3_3",
+        "instanceType": "NarrativeContent"
+      },
+      {
+        "id": "NarrativeContent_M11_4",
+        "name": "M11_4",
+        "sectionNumber": "4",
+        "sectionTitle": "Trial Design",
+        "displaySectionNumber": true,
+        "displaySectionTitle": true,
+        "childIds": ["NarrativeContent_M11_4_1"],
+        "previousId": "NarrativeContent_M11_3",
+        "nextId": "NarrativeContent_M11_5",
+        "contentItemId": null,
+        "instanceType": "NarrativeContent"
+      },
+      {
+        "id": "NarrativeContent_M11_4_1",
+        "name": "M11_4_1",
+        "sectionNumber": "4.1",
+        "sectionTitle": "Description of Trial Design",
+        "displaySectionNumber": true,
+        "displaySectionTitle": true,
+        "childIds": [],
+        "previousId": null,
+        "nextId": null,
+        "contentItemId": "NarrativeContentItem_M11_4_1",
+        "instanceType": "NarrativeContent"
+      },
+      {
+        "id": "NarrativeContent_M11_5",
+        "name": "M11_5",
+        "sectionNumber": "5",
+        "sectionTitle": "Trial Population",
+        "displaySectionNumber": true,
+        "displaySectionTitle": true,
+        "childIds": [
+          "NarrativeContent_M11_5_1",
+          "NarrativeContent_M11_5_2",
+          "NarrativeContent_M11_5_3"
+        ],
+        "previousId": "NarrativeContent_M11_4",
+        "nextId": "NarrativeContent_M11_6",
+        "contentItemId": null,
+        "instanceType": "NarrativeContent"
+      },
+      {
+        "id": "NarrativeContent_M11_5_1",
+        "name": "M11_5_1",
+        "sectionNumber": "5.1",
+        "sectionTitle": "Description of Trial Population and Rationale",
+        "displaySectionNumber": true,
+        "displaySectionTitle": true,
+        "childIds": [],
+        "previousId": null,
+        "nextId": "NarrativeContent_M11_5_2",
+        "contentItemId": "NarrativeContentItem_M11_5_1",
+        "instanceType": "NarrativeContent"
+      },
+      {
+        "id": "NarrativeContent_M11_5_2",
+        "name": "M11_5_2",
+        "sectionNumber": "5.2",
+        "sectionTitle": "Inclusion Criteria",
+        "displaySectionNumber": true,
+        "displaySectionTitle": true,
+        "childIds": [],
+        "previousId": "NarrativeContent_M11_5_1",
+        "nextId": "NarrativeContent_M11_5_3",
+        "contentItemId": "NarrativeContentItem_M11_5_2",
+        "instanceType": "NarrativeContent"
+      },
+      {
+        "id": "NarrativeContent_M11_5_3",
+        "name": "M11_5_3",
+        "sectionNumber": "5.3",
+        "sectionTitle": "Exclusion Criteria",
+        "displaySectionNumber": true,
+        "displaySectionTitle": true,
+        "childIds": [],
+        "previousId": "NarrativeContent_M11_5_2",
+        "nextId": null,
+        "contentItemId": "NarrativeContentItem_M11_5_3",
+        "instanceType": "NarrativeContent"
+      },
+      {
+        "id": "NarrativeContent_M11_6",
+        "name": "M11_6",
+        "sectionNumber": "6",
+        "sectionTitle": "Trial Intervention and Concomitant Therapy",
+        "displaySectionNumber": true,
+        "displaySectionTitle": true,
+        "childIds": ["NarrativeContent_M11_6_1", "NarrativeContent_M11_6_7"],
+        "previousId": "NarrativeContent_M11_5",
+        "nextId": "NarrativeContent_M11_8",
+        "contentItemId": null,
+        "instanceType": "NarrativeContent"
+      },
+      {
+        "id": "NarrativeContent_M11_6_1",
+        "name": "M11_6_1",
+        "sectionNumber": "6.1",
+        "sectionTitle": "Description of Investigational Trial Intervention",
+        "displaySectionNumber": true,
+        "displaySectionTitle": true,
+        "childIds": [],
+        "previousId": null,
+        "nextId": "NarrativeContent_M11_6_7",
+        "contentItemId": "NarrativeContentItem_M11_6_1",
+        "instanceType": "NarrativeContent"
+      },
+      {
+        "id": "NarrativeContent_M11_6_7",
+        "name": "M11_6_7",
+        "sectionNumber": "6.7",
+        "sectionTitle": "Trial Intervention Assignment, Randomisation and Blinding",
+        "displaySectionNumber": true,
+        "displaySectionTitle": true,
+        "childIds": [],
+        "previousId": "NarrativeContent_M11_6_1",
+        "nextId": null,
+        "contentItemId": "NarrativeContentItem_M11_6_7",
+        "instanceType": "NarrativeContent"
+      },
+      {
+        "id": "NarrativeContent_M11_8",
+        "name": "M11_8",
+        "sectionNumber": "8",
+        "sectionTitle": "Trial Assessments and Procedures",
+        "displaySectionNumber": true,
+        "displaySectionTitle": true,
+        "childIds": [
+          "NarrativeContent_M11_8_1",
+          "NarrativeContent_M11_8_2",
+          "NarrativeContent_M11_8_3"
+        ],
+        "previousId": "NarrativeContent_M11_6",
+        "nextId": null,
+        "contentItemId": null,
+        "instanceType": "NarrativeContent"
+      },
+      {
+        "id": "NarrativeContent_M11_8_1",
+        "name": "M11_8_1",
+        "sectionNumber": "8.1",
+        "sectionTitle": "Screening/Baseline Assessments and Procedures",
+        "displaySectionNumber": true,
+        "displaySectionTitle": true,
+        "childIds": [],
+        "previousId": null,
+        "nextId": "NarrativeContent_M11_8_2",
+        "contentItemId": "NarrativeContentItem_M11_8_1",
+        "instanceType": "NarrativeContent"
+      },
+      {
+        "id": "NarrativeContent_M11_8_2",
+        "name": "M11_8_2",
+        "sectionNumber": "8.2",
+        "sectionTitle": "Efficacy Assessments and Procedures",
+        "displaySectionNumber": true,
+        "displaySectionTitle": true,
+        "childIds": [],
+        "previousId": "NarrativeContent_M11_8_1",
+        "nextId": "NarrativeContent_M11_8_3",
+        "contentItemId": "NarrativeContentItem_M11_8_2",
+        "instanceType": "NarrativeContent"
+      },
+      {
+        "id": "NarrativeContent_M11_8_3",
+        "name": "M11_8_3",
+        "sectionNumber": "8.3",
+        "sectionTitle": "Safety Assessments and Procedures",
+        "displaySectionNumber": true,
+        "displaySectionTitle": true,
+        "childIds": [],
+        "previousId": "NarrativeContent_M11_8_2",
+        "nextId": null,
+        "contentItemId": "NarrativeContentItem_M11_8_3",
+        "instanceType": "NarrativeContent"
+      }
+    ],
+    "instanceType": "StudyDefinitionDocumentVersion"
+  },
+  "narrativeContentItems": [
+    {
+      "id": "NarrativeContentItem_M11_1_1",
+      "name": "M11_1_1_CONTENT",
+      "text": "Protocol Identifier: DEMO-301\nStudy Title: DEMO-301\nStudy Phase: Phase III Trial\nBlinding Schema: Double Blind Study\nTrial Intent: Not specified\nArms (3): Placebo; Demoxacin 10 mg; Demoxacin 20 mg\nEpochs (3): SCREENING -> TREATMENT -> FOLLOW-UP\nInterventions (2): Demoxacin (Experimental Intervention); Placebo (Placebo)\nScheduled Visits: 7; Clinical Activities: 8; Scheduled Activity Links: 33\nObjectives: 2; Endpoints: 3; Estimands: 2",
+      "instanceType": "NarrativeContentItem"
+    },
+    {
+      "id": "NarrativeContentItem_M11_1_2",
+      "name": "M11_1_2_CONTENT",
+      "text": "Epoch Sequence: SCREENING (Screening) -> TREATMENT (Treatment) -> FOLLOW-UP (Follow-Up)\nPlacebo [Placebo Comparator Arm] | SCREENING: Screening | TREATMENT: Placebo | FOLLOW-UP: Follow-up\nDemoxacin 10 mg [Experimental Arm] | SCREENING: Screening | TREATMENT: Demoxacin 10 mg | FOLLOW-UP: Follow-up\nDemoxacin 20 mg [Experimental Arm] | SCREENING: Screening | TREATMENT: Demoxacin 20 mg | FOLLOW-UP: Follow-up",
+      "instanceType": "NarrativeContentItem"
+    },
+    {
+      "id": "NarrativeContentItem_M11_1_3",
+      "name": "M11_1_3_CONTENT",
+      "text": "Epoch Bands: SCREENING (1 visits); TREATMENT (5 visits); FOLLOW-UP (1 visits)\nVisits:\n- SCREENING: Day -14 (-14/+13 days)\n- BASELINE: Day 1 (anchor)\n- WEEK 2: Day 15 (-3/+3 days)\n- WEEK 4: Day 29 (-3/+3 days)\n- WEEK 8: Day 57 (-5/+5 days)\n- WEEK 12: Day 85 (-5/+5 days)\n- END OF STUDY: Day 99 (-3/+7 days)\nActivities by Visit:\n- Demographics [DM]: SCREENING\n- Vital signs [VS]: SCREENING, BASELINE, WEEK 2, WEEK 4, WEEK 8, WEEK 12, END OF STUDY\n- Clinical chemistry [LB]: SCREENING, BASELINE, WEEK 4, WEEK 12\n- Haematology [LB]: SCREENING, BASELINE, WEEK 4, WEEK 12\n- 12-lead ECG [EG]: SCREENING, BASELINE, WEEK 4, WEEK 12\n- Study drug administration [EX]: BASELINE, WEEK 2, WEEK 4, WEEK 8, WEEK 12\n- Adverse events [AE]: BASELINE, WEEK 2, WEEK 4, WEEK 8, WEEK 12, END OF STUDY\n- Disposition [DS]: WEEK 12, END OF STUDY",
+      "instanceType": "NarrativeContentItem"
+    },
+    {
+      "id": "NarrativeContentItem_M11_3_1",
+      "name": "M11_3_1_CONTENT",
+      "text": "Objective (Primary objective): To evaluate the effect of Demoxacin compared with placebo on seated systolic blood pressure after 12 weeks of treatment.\n- Endpoint (SYSBP change at Week 12, Primary Endpoint): Change from baseline in seated systolic blood pressure at Week 12.\nEstimand Primary estimand: Effect of Demoxacin versus placebo on systolic blood pressure at Week 12, regardless of treatment discontinuation.\n  Population: Full Analysis Set (Difference in mean change from baseline in seated systolic blood pressure at Week 12, each Demoxacin dose versus placebo.)\n  Variable of Interest: SYSBP change at Week 12\n  Interventions: Demoxacin, Placebo\n  Intercurrent Event (Treatment discontinuation): Permanent discontinuation of study drug before Week 12. [Strategy: Treatment policy]\n  Intercurrent Event (Rescue medication): Start of rescue antihypertensive medication before Week 12. [Strategy: Hypothetical]",
+      "instanceType": "NarrativeContentItem"
+    },
+    {
+      "id": "NarrativeContentItem_M11_3_2",
+      "name": "M11_3_2_CONTENT",
+      "text": "Objective (Safety objective): To evaluate the safety and tolerability of Demoxacin compared with placebo.\n- Endpoint (Time to first TEAE leading to discontinuation, Secondary Endpoint): Time from first dose to the first treatment-emergent adverse event leading to discontinuation of study drug.\nEstimand Secondary estimand: Hazard of a first treatment-emergent adverse event that leads to discontinuation of study drug.\n  Population: Safety Set (Hazard ratio, each Demoxacin dose versus placebo.)\n  Variable of Interest: Time to first TEAE leading to discontinuation\n  Interventions: Demoxacin, Placebo\n  Intercurrent Event (Discontinuation for other reasons): Discontinuation of study drug for a reason other than an adverse event. [Strategy: While on treatment]\n- Endpoint (TEAE incidence, Secondary Endpoint): Incidence of treatment-emergent adverse events by system organ class and preferred term.",
+      "instanceType": "NarrativeContentItem"
+    },
+    {
+      "id": "NarrativeContentItem_M11_3_3",
+      "name": "M11_3_3_CONTENT",
+      "text": "No exploratory objectives are defined in the selected study design.",
+      "instanceType": "NarrativeContentItem"
+    },
+    {
+      "id": "NarrativeContentItem_M11_4_1",
+      "name": "M11_4_1_CONTENT",
+      "text": "Design Classification: Interventional\nPhase: Phase III Trial\nBlinding Schema: Double Blind Study\nTrial Intents: Not specified\nStudy Arms (3):\n- Placebo: Placebo Comparator Arm (Data Generated Within Study)\n- Demoxacin 10 mg: Experimental Arm (Data Generated Within Study)\n- Demoxacin 20 mg: Experimental Arm (Data Generated Within Study)\nStudy Epochs (3):\n- SCREENING: Screening\n- TREATMENT: Treatment\n- FOLLOW-UP: Follow-Up",
+      "instanceType": "NarrativeContentItem"
+    },
+    {
+      "id": "NarrativeContentItem_M11_5_1",
+      "name": "M11_5_1_CONTENT",
+      "text": "Target Population: Adults with mild hypertension\nDescription: Adults aged 18 to 75 with untreated or washed-out mild essential hypertension.\nIncludes Healthy Subjects: No\nPlanned Sex: Female, Male\nPlanned Age Range: 18 to 75 Year\nAnalysis Sets:\n- Full Analysis Set (FAS): All randomised subjects who received at least one dose of study drug, analysed as randomised.\n- Safety Set (SAF): All subjects who received at least one dose of study drug, analysed as treated.",
+      "instanceType": "NarrativeContentItem"
+    },
+    {
+      "id": "NarrativeContentItem_M11_5_2",
+      "name": "M11_5_2_CONTENT",
+      "text": "- 01: Aged 18 to 75 years at screening.\n- 02: Seated systolic blood pressure from 140 to 159 mmHg at screening and baseline.",
+      "instanceType": "NarrativeContentItem"
+    },
+    {
+      "id": "NarrativeContentItem_M11_5_3",
+      "name": "M11_5_3_CONTENT",
+      "text": "- 01: Estimated glomerular filtration rate below 45 mL/min/1.73 m2.",
+      "instanceType": "NarrativeContentItem"
+    },
+    {
+      "id": "NarrativeContentItem_M11_6_1",
+      "name": "M11_6_1_CONTENT",
+      "text": "- Demoxacin (Experimental Intervention; Pharmacologic Substance). Fictional oral angiotensin II receptor blocker, 10 mg or 20 mg once daily. Assigned Elements: Demoxacin 10 mg, Demoxacin 20 mg.\n- Placebo (Placebo; Pharmacologic Substance). Matching placebo tablet once daily. Assigned Elements: Placebo.",
+      "instanceType": "NarrativeContentItem"
+    },
+    {
+      "id": "NarrativeContentItem_M11_6_7",
+      "name": "M11_6_7_CONTENT",
+      "text": "Blinding Schema: Double Blind Study\nArm Assignments (3):\n- Placebo: Screening, Placebo, Follow-up\n- Demoxacin 10 mg: Screening, Demoxacin 10 mg, Follow-up\n- Demoxacin 20 mg: Screening, Demoxacin 20 mg, Follow-up",
+      "instanceType": "NarrativeContentItem"
+    },
+    {
+      "id": "NarrativeContentItem_M11_8_1",
+      "name": "M11_8_1_CONTENT",
+      "text": "Screening and Baseline Visits: SCREENING, BASELINE\n- Demographics [DM]: SCREENING\n- Vital signs [VS]: SCREENING, BASELINE\n- Clinical chemistry [LB]: SCREENING, BASELINE\n- Haematology [LB]: SCREENING, BASELINE\n- 12-lead ECG [EG]: SCREENING, BASELINE\n- Study drug administration [EX]: BASELINE\n- Adverse events [AE]: BASELINE",
+      "instanceType": "NarrativeContentItem"
+    },
+    {
+      "id": "NarrativeContentItem_M11_8_2",
+      "name": "M11_8_2_CONTENT",
+      "text": "Primary Endpoints:\n- SYSBP change at Week 12: Change from baseline in seated systolic blood pressure at Week 12.\nPost-Baseline Assessment Visits: WEEK 2 (Day 15 (-3/+3 days)); WEEK 4 (Day 29 (-3/+3 days)); WEEK 8 (Day 57 (-5/+5 days)); WEEK 12 (Day 85 (-5/+5 days)); END OF STUDY (Day 99 (-3/+7 days))",
+      "instanceType": "NarrativeContentItem"
+    },
+    {
+      "id": "NarrativeContentItem_M11_8_3",
+      "name": "M11_8_3_CONTENT",
+      "text": "Scheduled Safety Activities:\n- Vital signs [VS]: SCREENING, BASELINE, WEEK 2, WEEK 4, WEEK 8, WEEK 12, END OF STUDY\n- Clinical chemistry [LB]: SCREENING, BASELINE, WEEK 4, WEEK 12\n- Haematology [LB]: SCREENING, BASELINE, WEEK 4, WEEK 12\n- 12-lead ECG [EG]: SCREENING, BASELINE, WEEK 4, WEEK 12\n- Adverse events [AE]: BASELINE, WEEK 2, WEEK 4, WEEK 8, WEEK 12, END OF STUDY\n- Disposition [DS]: WEEK 12, END OF STUDY\nSafety Endpoints:\n- Time to first TEAE leading to discontinuation: Time from first dose to the first treatment-emergent adverse event leading to discontinuation of study drug.\n- TEAE incidence: Incidence of treatment-emergent adverse events by system organ class and preferred term.",
+      "instanceType": "NarrativeContentItem"
+    }
+  ],
+  "sectionKeys": [
+    "synopsis",
+    "trial-schema",
+    "schedule-of-activities",
+    "objectives-and-estimands",
+    "design",
+    "population",
+    "intervention",
+    "assessments"
+  ]
+}

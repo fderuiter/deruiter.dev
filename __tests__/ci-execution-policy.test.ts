@@ -517,8 +517,8 @@ describe("CI Execution Policy", () => {
       expect(needsList(block).sort()).toEqual([...GATES].sort());
     });
 
-    it("runs unconditionally with if: always() (no event carve-out)", () => {
-      expect(field(block, "if")).toBe("always()");
+    it("runs with if: ${{ always() && !cancelled() }} (no event carve-out; skips only on cancellation)", () => {
+      expect(field(block, "if")).toBe("${{ always() && !cancelled() }}");
     });
 
     it("hands GitHub's whole needs context to the run policy instead of restating each result (#3601)", () => {

@@ -1,0 +1,35 @@
+name: Cancel Closed PR CodeQL
+
+# Mirrors `cancel-closed-pr-ci.yml`: joins the PR's `CodeQL` concurrency group
+# the moment a pull request targeting `main` closes or merges. With
+# `cancel-in-progress: true`, GitHub cancels any active or pending CodeQL run
+# for that PR when this run is created, before any job starts.
+#
+# The group string must match `codeql.yml`'s, which is
+# `codeql-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}`
+# with the workflow named "CodeQL"; `__tests__/ci-cancel-closed-pr.test.ts`
+# keeps the two in sync. `main` push runs use a different group and are never
+# touched.
+#
+# The single job is skipped with `if: false` so no hosted runner is allocated.
+
+on:
+  pull_request:
+    types: [closed]
+    branches: ["main"]
+
+concurrency:
+  group: codeql-CodeQL-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  cancel-superseded-codeql:
+    name: Cancel CodeQL for closed PR
+    if: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - name: Report
+        run: echo "Skipped by design; the concurrency group above does the cancelling."

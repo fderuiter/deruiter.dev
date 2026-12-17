@@ -1,0 +1,69 @@
+name: CodeQL
+
+# CodeQL Advanced Setup replacing GitHub's out-of-repo Default Setup
+# (`dynamic/github-code-scanning/codeql`), which lacked YAML concurrency
+# cancellation and closed-PR cleanup.
+#
+# Guardrail (PR #4350): CodeQL Default Setup must be disabled in GitHub
+# repository settings (Settings -> Code security -> Code scanning) before this
+# workflow runs on `main`, otherwise GitHub Code Scanning rejects duplicate
+# SARIF uploads.
+#
+# `cancel-closed-pr-codeql.yml` joins this workflow's concurrency group when a
+# pull request closes so active or queued PR runs are cancelled immediately
+# without allocating a runner. Keep this workflow's `name:` and `concurrency`
+# group in sync with `__tests__/ci-cancel-closed-pr.test.ts`.
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+    paths-ignore:
+      - "docs/**"
+      - "adr/**"
+      - "**/*.md"
+      - ".github/ISSUE_TEMPLATE/**"
+      - ".agents/**"
+      - ".claude/**"
+  schedule:
+    - cron: "27 4 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: codeql-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language:
+          - javascript-typescript
+          - actions
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: "/language:${{ matrix.language }}"

@@ -46,8 +46,9 @@ name: CI Pipeline
 # job skipped via `if:` or skipped because a `needs:` predecessor failed
 # reports a neutral/skipped conclusion, which a required-status-check rule
 # treats as passing rather than blocking. `merge-gate` inspects every gating
-# job's actual result with `if: always()` so a failed, cancelled, or skipped
-# required predecessor can never leave the merge gate green. It accepts a
+# job's actual result with `if: ${{ always() && !cancelled() }}` (skipping
+# only when the workflow run itself is cancelled) so a failed, cancelled, or
+# skipped required predecessor can never leave the merge gate green. It accepts a
 # skipped browser gate only when `changes` itself succeeded and reported a
 # docs-only change. #3601: the per-job rules are the run-scope table
 # `MERGE_GATE_JOBS` in scripts/ci-run-policy.mjs. See
@@ -995,10 +996,11 @@ jobs:
   # reported conclusion for the commit under review: a job skipped by its own
   # `if:` or skipped as a side effect of a failed `needs:` predecessor reports
   # "skipped", and a required-status-check rule treats "skipped" as
-  # satisfied, not blocking. This job runs with `if: always()` --
-  # unconditionally, for every trigger this workflow has, including
-  # workflow_dispatch -- then fails deliberately unless every predecessor
-  # required for this event actually reported "success". The only skip it
+  # satisfied, not blocking. This job runs with `if: ${{ always() && !cancelled() }}` --
+  # for every trigger this workflow has, including workflow_dispatch, with no
+  # event carve-out, skipping only on workflow cancellation -- then fails
+  # deliberately unless every predecessor required for this event actually
+  # reported "success". The only skip it
   # accepts is a browser gate on a pull_request that `changes` (which must
   # itself have succeeded) classified as docs-only. A draft PR and a bot PR
   # without the `ci:full` label always fail here. CI-03: any event other than
@@ -1023,7 +1025,7 @@ jobs:
         heavy-gate-report,
         device-gate,
       ]
-    if: always()
+    if: ${{ always() && !cancelled() }}
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:

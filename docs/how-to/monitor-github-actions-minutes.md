@@ -246,7 +246,8 @@ policy allows them), and GitHub's required-status-checks rule treats a
 job skipped by its own `if:` (or skipped as a side effect of a failed
 `needs:` predecessor) the same as a job that never applied: a "skipped"
 conclusion satisfies the requirement instead of blocking it. `merge-gate` runs
-with `if: always()` so it is never skipped that way, then
+with `if: ${{ always() && !cancelled() }}` so it is never skipped on a
+non-cancelled run (exiting only when the workflow run itself is cancelled), then
 inspects `needs.<job>.result` for every job that should have run for the
 current event and fails unless each one is literally `"success"`, so a
 cancelled Playwright shard, a failed `static-gate`, or an unexpectedly
@@ -292,8 +293,9 @@ describes:
    rule treats "skipped" as satisfied rather than blocking. That could allow an
    unsupported trigger to post a passing conclusion without running the gates.
 
-To close this gap, `merge-gate` runs unconditionally (`if: always()`, no
-event exclusion), and its shell script dispatches explicitly on `github.event_name`:
+To close this gap, `merge-gate` runs with `if: ${{ always() && !cancelled() }}`
+(still with no event carve-out, exiting only when the workflow run is cancelled),
+and its script dispatches explicitly on `github.event_name`:
 
 - `pull_request`: requires `changes`, `static-gate`, `security-gate`,
   `unit-gate`, `unit-coverage` and `mutation-gate`, plus every browser gate

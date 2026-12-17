@@ -72,7 +72,6 @@ import {
 } from "@/components/retro-labyrinth/run-rules";
 import { describeAmmoGrants } from "@/components/retro-labyrinth/labels";
 import {
-  RUN_SAVE_KEY,
   clearRun,
   loadRun,
   saveRun,
@@ -998,10 +997,9 @@ export function useRetroLabyrinthSession(
       resumeRun(resume);
       return;
     }
-    // A save of an unknown version or shape is never resumed; drop it.
-    if (safeGetRawItem(RUN_SAVE_KEY) !== null && loadRun() === null) {
-      clearRun();
-    }
+    // Settle any stored save so an unknown version or malformed shape is
+    // quarantined under `<key>:corrupt` by the progress slice.
+    loadRun();
     loadRoom("roguelike", 0);
   }, [loadRoom, resumeRun]);
 

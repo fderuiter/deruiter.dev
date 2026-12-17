@@ -239,8 +239,8 @@ export class SafeStorageAdapter {
       const writeSuccess = this.handleWriteQuotaFailure(
         key,
         jsonString,
-        envelope,
-        error
+        error,
+        true
       );
       this.notifyChange(key);
       return writeSuccess;
@@ -284,9 +284,17 @@ export class SafeStorageAdapter {
         window.localStorage.setItem(key, raw);
         persisted = true;
       } catch (error) {
-        // A caller that opted out of the memory copy expects failed writes
-        // and handles them itself, so only retained writes are reported.
-        if (options?.retainInMemory !== false) {
+        const retainInMemory = options?.retainInMemory !== false;
+        if (this.isQuotaError(error)) {
+          persisted = this.handleWriteQuotaFailure(
+            key,
+            raw,
+            error,
+            retainInMemory
+          );
+        } else if (retainInMemory) {
+          // A caller that opted out of the memory copy expects failed writes
+          // and handles them itself, so only retained writes are reported.
           logger.warn(
             `SafeStorage: setRawItem failed for key "${key}". Value retained in memory.`,
             error
@@ -499,17 +507,37 @@ export class SafeStorageAdapter {
     }
   }
 
+  private isQuotaError(error: unknown): boolean {
+    if (!error || typeof error !== "object") return false;
+    const candidate = error as {
+      name?: unknown;
+      code?: unknown;
+      message?: unknown;
+    };
+    if (
+      candidate.name === "QuotaExceededError" ||
+      candidate.name === "NS_ERROR_DOM_QUOTA_REACHED" ||
+      candidate.code === 22 ||
+      candidate.code === 1014
+    ) {
+      return true;
+    }
+    return (
+      typeof candidate.message === "string" && /quota/i.test(candidate.message)
+    );
+  }
+
   private handleWriteQuotaFailure(
     key: string,
-    jsonString: string,
-    _envelope: StorageEnvelope,
-    initialError: unknown
+    serializedValue: string,
+    initialError: unknown,
+    logFailure: boolean = true
   ): boolean {
     // 1. Prune expired entries first
     this.pruneExpired();
 
     try {
-      window.localStorage.setItem(key, jsonString);
+      window.localStorage.setItem(key, serializedValue);
       return true;
     } catch {
       // Quota still exceeded after pruning expired items
@@ -559,18 +587,20 @@ export class SafeStorageAdapter {
       try {
         window.localStorage.removeItem(candidate.key);
         this.memoryCache.delete(candidate.key);
-        window.localStorage.setItem(key, jsonString);
+        window.localStorage.setItem(key, serializedValue);
         return true; // Success after eviction
       } catch {
         // Continue evicting next candidate
       }
     }
 
-    // If quota constraint persists after evicting all expirable keys, retain active state in memory fallback cache
-    logger.warn(
-      `SafeStorage: Storage quota exceeded for key "${key}". Active state retained in memory.`,
-      initialError
-    );
+    // If quota constraint persists after evicting all expirable keys, report only when retained in memory
+    if (logFailure) {
+      logger.warn(
+        `SafeStorage: Storage quota exceeded for key "${key}". Active state retained in memory.`,
+        initialError
+      );
+    }
 
     return false;
   }

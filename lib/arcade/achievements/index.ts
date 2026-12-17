@@ -33,7 +33,7 @@ import type { ArcadeRun, ArcadeTrophy } from "./types";
 import { WORKING_WITH_DUCK_TROPHIES } from "./working-with-duck";
 
 export { ARCADE_UNIFIED_PROGRESS_KEY, parseScoreValue };
-export type { ArcadeProgress, ArcadeRun, ArcadeTrophy };
+export type { ArcadeProgress, ArcadeRun, ArcadeTrophy, RunTags };
 
 /** Complete Arcade Trophy Registry. */
 export const ARCADE_TROPHIES: ArcadeTrophy[] = [
@@ -271,5 +271,5 @@ export function recordRun(
   const metadata: Record<string, unknown> = { view: run.view };
   if (run.mode !== undefined) metadata.mode = run.mode;
   if (run.durationMs !== undefined) metadata.durationMs = run.durationMs;
-  return recordArcadeScore(gameId, run.score, metadata);
+  return recordArcadeScore(gameId, run.score, metadata, run.tags);
 }

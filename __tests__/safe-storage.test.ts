@@ -280,4 +280,69 @@ describe("safeRawStorage (#1631)", () => {
     expect(safeRawStorage.getItem("sound_volume")).toBeNull();
     expect(() => safeRawStorage.setItem("sound_volume", "1")).toThrow();
   });
+
+  it("evicts expired and expirable LRU entries on QuotaExceededError while keeping raw bytes and non-expirable data intact", () => {
+    // Non-expirable preference and untagged raw save must NEVER be evicted.
+    safeSetItem("user_theme", "dark", { isExpirable: false });
+    mockStorage.setItem("raw_game_save", '{"level":5}');
+
+    // Expired entry and two expirable LRU entries.
+    const now = Date.now();
+    safeSetItem("expired_cache", "old", { expiresAt: now - 5000 });
+    safeSetItem("lru_oldest", "a", { isExpirable: true });
+    safeSetItem("lru_newer", "b", { isExpirable: true });
+
+    const oldestEnv = safeGetEnvelope("lru_oldest");
+    if (oldestEnv) {
+      oldestEnv.lastAccessedAt = now - 4000;
+      mockStorage.setItem("lru_oldest", JSON.stringify(oldestEnv));
+    }
+    const newerEnv = safeGetEnvelope("lru_newer");
+    if (newerEnv) {
+      newerEnv.lastAccessedAt = now - 1000;
+      mockStorage.setItem("lru_newer", JSON.stringify(newerEnv));
+    }
+
+    const originalSetItem = mockStorage.setItem.bind(mockStorage);
+    const originalRemoveItem = mockStorage.removeItem.bind(mockStorage);
+    let evictedOldest = false;
+
+    vi.spyOn(mockStorage, "setItem").mockImplementation(
+      (k: string, v: string) => {
+        if (k === "raw_target" && !evictedOldest) {
+          throw new DOMException("QuotaExceededError", "QuotaExceededError");
+        }
+        originalSetItem(k, v);
+      }
+    );
+    vi.spyOn(mockStorage, "removeItem").mockImplementation((k: string) => {
+      if (k === "lru_oldest") evictedOldest = true;
+      originalRemoveItem(k);
+    });
+
+    safeRawStorage.setItem("raw_target", "exact-raw-bytes");
+
+    expect(mockStorage.getItem("raw_target")).toBe("exact-raw-bytes");
+    expect(mockStorage.getItem("expired_cache")).toBeNull();
+    expect(mockStorage.getItem("lru_oldest")).toBeNull();
+    expect(mockStorage.getItem("lru_newer")).not.toBeNull();
+    expect(safeGetItem("user_theme")).toBe("dark");
+    expect(mockStorage.getItem("raw_game_save")).toBe('{"level":5}');
+  });
+
+  it("returns false and does not retain in memory when quota remains exhausted after eviction with retainInMemory: false", () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    safeSetItem("expirable_item", "x", { isExpirable: true });
+
+    vi.spyOn(mockStorage, "setItem").mockImplementation(() => {
+      throw new DOMException("QuotaExceededError", "QuotaExceededError");
+    });
+
+    const ok = safeStorage.setRawItem("no_mem_key", "payload", {
+      retainInMemory: false,
+    });
+    expect(ok).toBe(false);
+    expect(safeStorage.getRawItem("no_mem_key")).toBeNull();
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
 });

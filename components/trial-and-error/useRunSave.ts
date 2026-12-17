@@ -1,6 +1,14 @@
 "use client";
 
-import { useMemo, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import {
+  ARCADE_PROGRESS_CHANGED_EVENT,
+  getTrialAndErrorRunSaveSlice,
+  read,
+  subscribe,
+  write,
+} from "@/lib/arcade";
+import { emitAppEvent } from "@/lib/event-bus";
 import {
   parseRunSave,
   serializeRun,
@@ -8,36 +16,14 @@ import {
   type RunLog,
   type RunPlan,
 } from "@/lib/trial-and-error";
-import {
-  safeGetRawItem,
-  safeIsAvailable,
-  safeRemoveItem,
-  safeSetRawItem,
-} from "@/lib/safe-storage";
+import { safeIsAvailable, safeRemoveItem } from "@/lib/safe-storage";
 
 /**
- * Browser storage for a resumable run (#1079). The pure core builds and
- * checks the save; this adapter only reads and writes the string. Every
- * access is guarded and wrapped, so a private window, blocked site data or a
- * full quota leaves the game working exactly as it does without saves.
+ * Browser storage for a resumable run (#1079), backed by registered Arcade
+ * progress slices so saves gain schema validation, `<key>:corrupt` quarantine,
+ * and cross-tab sync. Every access is guarded and wrapped, so a private window,
+ * blocked site data or a full quota leaves the game working without saves.
  */
-
-const SAVE_KEY_PREFIX = "te:run-save:";
-const SAVE_CHANGE_EVENT = "te:run-save-change";
-
-const keyFor = (actId: string) => `${SAVE_KEY_PREFIX}${actId}`;
-
-function readSave(actId: string): string | null {
-  return safeGetRawItem(keyFor(actId));
-}
-
-function notify(): void {
-  try {
-    window.dispatchEvent(new Event(SAVE_CHANGE_EVENT));
-  } catch {
-    // No window to notify.
-  }
-}
 
 /**
  * Saves a run log. A log the save format refuses (it outgrew the move cap)
@@ -49,43 +35,32 @@ export function writeRunSave(
   storageKey: string = log.actId
 ): void {
   if (!safeIsAvailable()) return;
+  const slice = getTrialAndErrorRunSaveSlice(storageKey);
   let saved = false;
   try {
-    saved = safeSetRawItem(keyFor(storageKey), serializeRun(log, now), {
-      retainInMemory: false,
-    });
+    const parsed = JSON.parse(serializeRun(log, now)) as Record<
+      string,
+      unknown
+    >;
+    saved = write(slice, parsed);
   } catch {
     // serializeRun refused the log.
   }
   if (!saved) {
     clearRunSave(storageKey);
-    return;
   }
-  notify();
 }
 
 /** Removes an act's saved run, if any. */
 export function clearRunSave(actId: string): void {
   if (!safeIsAvailable()) return;
+  const slice = getTrialAndErrorRunSaveSlice(actId);
   // safeRemoveItem swallows storage errors, so there is nothing to catch.
-  safeRemoveItem(keyFor(actId));
-  notify();
+  safeRemoveItem(slice.key);
+  emitAppEvent(ARCADE_PROGRESS_CHANGED_EVENT, { key: slice.key });
 }
 
-function subscribe(callback: () => void): () => void {
-  if (typeof window === "undefined") return () => {};
-  const onStorage = (event: StorageEvent) => {
-    if (event.key === null || event.key.startsWith(SAVE_KEY_PREFIX)) {
-      callback();
-    }
-  };
-  window.addEventListener("storage", onStorage);
-  window.addEventListener(SAVE_CHANGE_EVENT, callback);
-  return () => {
-    window.removeEventListener("storage", onStorage);
-    window.removeEventListener(SAVE_CHANGE_EVENT, callback);
-  };
-}
+const noRunSave = () => null;
 
 /**
  * The plan's resumable saved run, or null: none saved, storage unavailable,
@@ -96,10 +71,21 @@ export function useSavedRun(
   act: RunPlan,
   enabled: boolean
 ): RestoredRun | null {
-  const json = useSyncExternalStore(
-    subscribe,
-    () => (enabled ? readSave(act.id) : null),
-    () => null
+  const slice = getTrialAndErrorRunSaveSlice(act.id);
+  const subscribeSlice = useCallback(
+    (callback: () => void) => subscribe(slice, callback),
+    [slice]
   );
-  return useMemo(() => parseRunSave(json, [act]), [json, act]);
+  const record = useSyncExternalStore(
+    subscribeSlice,
+    () => (enabled ? slice.store.get() : null),
+    noRunSave
+  );
+  useEffect(() => {
+    if (enabled) read(slice);
+  }, [enabled, slice]);
+  return useMemo(
+    () => parseRunSave(record ? JSON.stringify(record) : null, [act]),
+    [record, act]
+  );
 }

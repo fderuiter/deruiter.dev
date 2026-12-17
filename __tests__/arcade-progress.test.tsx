@@ -30,8 +30,40 @@ import {
   getArcadeProgress,
   recordArcadeMilestone,
   recordArcadeScore,
+  recordRun,
 } from "@/lib/arcade-achievements";
-import { safeStorage } from "@/lib/safe-storage";
+import {
+  clearWeekSave,
+  recordWeekBest,
+  saveWeek,
+  useWeekSave,
+} from "@/components/patty-drive-thru/week-save";
+import {
+  clearStudySave,
+  loadStudySave,
+  saveStudy,
+} from "@/components/study-director/useStudySave";
+import { CODEX_KEY, updateCodex } from "@/components/trial-and-error/useCodex";
+import {
+  clearRunSave,
+  useSavedRun as useTeSavedRun,
+  writeRunSave,
+} from "@/components/trial-and-error/useRunSave";
+import { useSavedRun as useLabyrinthSavedRun } from "@/components/retro-labyrinth/RunResumeChoice";
+import {
+  RUN_SAVE_KEY,
+  clearRun,
+  loadRun,
+  saveRun,
+} from "@/lib/retro-labyrinth";
+import {
+  STUDY_24_081,
+  STUDY_24_081_SITES,
+  STUDY_24_081_TEAM,
+  createStudy,
+} from "@/lib/study-director";
+import { ACT_I } from "@/lib/trial-and-error";
+import { safeSetItem, safeStorage } from "@/lib/safe-storage";
 
 /** `arcade_unified_progress_v1` exactly as safe-storage's setItem wrote it. */
 function todaysUnifiedBytes(value: unknown): string {
@@ -352,8 +384,315 @@ describe("Arcade progress store (#2548)", () => {
         ]),
       ];
       expect(new Set(keys).size).toBe(keys.length);
-      const ids = [arcadeCoreSlice.id, arcadeDailySlice.id];
+      const ids = [
+        arcadeCoreSlice.id,
+        arcadeDailySlice.id,
+        ...ARCADE_PROGRESS_CATALOG.flatMap((entry) =>
+          entry.slices.map((slice) => slice.id)
+        ),
+      ];
       expect(new Set(ids).size).toBe(ids.length);
+    });
+
+    it("registers per-game slices for all 12 cataloged games", () => {
+      expect(ARCADE_PROGRESS_CATALOG).toHaveLength(12);
+      for (const entry of ARCADE_PROGRESS_CATALOG) {
+        expect(entry.slices.length).toBeGreaterThan(0);
+      }
+    });
+  });
+
+  describe("quota recovery for core and daily slices", () => {
+    it("evicts expired and expirable LRU entries so arcadeCoreSlice and arcadeDailySlice persist", () => {
+      safeSetItem("expired_telemetry", "stale", {
+        expiresAt: Date.now() - 5000,
+      });
+      safeSetItem("expirable_cache", "evict-me", { isExpirable: true });
+      safeSetItem("user_pref", "keep-me", { isExpirable: false });
+
+      const setItemSpy = Storage.prototype.setItem;
+      const removeItemSpy = Storage.prototype.removeItem;
+      let freed = false;
+
+      const origSet = localStorage.setItem.bind(localStorage);
+      const origRemove = localStorage.removeItem.bind(localStorage);
+      Storage.prototype.setItem = function (
+        this: Storage,
+        k: string,
+        v: string
+      ) {
+        if (
+          !freed &&
+          (k === ARCADE_UNIFIED_PROGRESS_KEY || k === ARCADE_DAILY_STORAGE_KEY)
+        ) {
+          throw new DOMException("QuotaExceededError", "QuotaExceededError");
+        }
+        origSet(k, v);
+      };
+      Storage.prototype.removeItem = function (this: Storage, k: string) {
+        if (k === "expirable_cache") freed = true;
+        origRemove(k);
+      };
+
+      try {
+        recordArcadeScore("laser-loon", 4200);
+        expect(getArcadeProgress().highScores["laser-loon"]).toBe(4200);
+        expect(localStorage.getItem("expirable_cache")).toBeNull();
+        expect(safeStorage.getItem("user_pref")).toBe("keep-me");
+
+        freed = false;
+        safeSetItem("expirable_cache", "evict-me-again", { isExpirable: true });
+        expect(
+          recordArcadeDailyResult(
+            "for-better-or-bulk",
+            "2026-10-14",
+            { score: 95 },
+            Date.UTC(2026, 9, 14, 12)
+          )
+        ).toBe(true);
+        expect(
+          getArcadeDailyProgress().bests["for-better-or-bulk"]?.["2026-10-14"]
+            ?.score
+        ).toBe(95);
+      } finally {
+        Storage.prototype.setItem = setItemSpy;
+        Storage.prototype.removeItem = removeItemSpy;
+      }
+    });
+  });
+
+  describe("recordRun RunTags forwarding", () => {
+    it("stores bestTags on a new high score and preserves behavior when tags are omitted", () => {
+      const tags = {
+        views: ["desktop"] as const,
+        inputs: ["keyboard"] as const,
+        assists: { aimAssist: "light" },
+      };
+      recordRun("laser-loon", { score: 1500, view: "desktop", tags });
+      expect(getArcadeProgress().highScores["laser-loon"]).toBe(1500);
+      expect(getArcadeProgress().bestTags?.["laser-loon"]).toEqual(tags);
+
+      // A lower score does not overwrite bestTags.
+      recordRun("laser-loon", { score: 800, view: "desktop" });
+      expect(getArcadeProgress().bestTags?.["laser-loon"]).toEqual(tags);
+
+      // A higher score without tags clears bestTags for that game.
+      recordRun("laser-loon", { score: 2500, view: "desktop" });
+      expect(getArcadeProgress().highScores["laser-loon"]).toBe(2500);
+      expect(getArcadeProgress().bestTags?.["laser-loon"]).toBeUndefined();
+    });
+  });
+
+  describe("migrated game save adapters", () => {
+    it("quarantines corrupt Patty's Drive-Thru week save and syncs across tabs", () => {
+      localStorage.setItem("patty-drive-thru:week:v1", "{corrupt");
+
+      function WeekViewer() {
+        const week = useWeekSave();
+        return <p data-testid="week-days">{week ? week.days.length : 0}</p>;
+      }
+
+      render(<WeekViewer />);
+      expect(screen.getByTestId("week-days").textContent).toBe("0");
+      expect(
+        localStorage.getItem(`patty-drive-thru:week:v1${ARCADE_CORRUPT_SUFFIX}`)
+      ).toBe("{corrupt");
+
+      // Cross-tab storage event updates hook.
+      const validWeek = {
+        version: 1,
+        seed: "week-test-seed",
+        days: [
+          {
+            day: "monday",
+            seed: "mon-seed",
+            outcome: "completed",
+            score: 120,
+            netCents: 1500,
+            served: 5,
+            late: 0,
+            expired: 0,
+            drinksDropped: 0,
+            yells: 0,
+            endMeters: { sos: 80, dignity: 75 },
+          },
+        ],
+      };
+      act(() => {
+        localStorage.setItem(
+          "patty-drive-thru:week:v1",
+          JSON.stringify(validWeek)
+        );
+        window.dispatchEvent(
+          new StorageEvent("storage", { key: "patty-drive-thru:week:v1" })
+        );
+      });
+      expect(screen.getByTestId("week-days").textContent).toBe("1");
+
+      act(() => {
+        clearWeekSave();
+      });
+      expect(screen.getByTestId("week-days").textContent).toBe("0");
+
+      // Week best quarantines corrupt data and stores exact integer string.
+      localStorage.setItem("patty-drive-thru:week-best:v1", "not-a-number");
+      expect(recordWeekBest(350)).toBeNull();
+      expect(
+        localStorage.getItem(
+          `patty-drive-thru:week-best:v1${ARCADE_CORRUPT_SUFFIX}`
+        )
+      ).toBe("not-a-number");
+      expect(localStorage.getItem("patty-drive-thru:week-best:v1")).toBe("350");
+
+      // Empty week clears save.
+      saveWeek({ version: 1, seed: "week-test-seed", days: [] });
+      expect(localStorage.getItem("patty-drive-thru:week:v1")).toBeNull();
+    });
+
+    it("quarantines corrupt Study Director save and round-trips valid saves", () => {
+      localStorage.setItem("study_director_save_v1", '{"bad":true}');
+      expect(loadStudySave()).toBeNull();
+      expect(
+        localStorage.getItem(`study_director_save_v1${ARCADE_CORRUPT_SUFFIX}`)
+      ).toBe('{"bad":true}');
+
+      const state = createStudy(
+        "slice-seed",
+        STUDY_24_081,
+        STUDY_24_081_SITES,
+        STUDY_24_081_TEAM
+      );
+      saveStudy(state);
+      expect(loadStudySave()).toEqual(state);
+      clearStudySave();
+      expect(loadStudySave()).toBeNull();
+    });
+
+    it("quarantines corrupt Trial & Error run save and codex and syncs run saves across tabs", () => {
+      const saveKey = `te:run-save:${ACT_I.id}`;
+      localStorage.setItem(saveKey, "{broken-run");
+
+      function RunViewer() {
+        const restored = useTeSavedRun(ACT_I, true);
+        return (
+          <p data-testid="te-save">{restored ? restored.log.seed : "none"}</p>
+        );
+      }
+
+      render(<RunViewer />);
+      expect(screen.getByTestId("te-save").textContent).toBe("none");
+      expect(localStorage.getItem(`${saveKey}${ARCADE_CORRUPT_SUFFIX}`)).toBe(
+        "{broken-run"
+      );
+
+      act(() => {
+        writeRunSave({
+          actId: ACT_I.id,
+          seed: "SLICE-SEED",
+          actions: [],
+        });
+      });
+      expect(screen.getByTestId("te-save").textContent).toBe("SLICE-SEED");
+
+      act(() => {
+        clearRunSave(ACT_I.id);
+      });
+      expect(screen.getByTestId("te-save").textContent).toBe("none");
+
+      // Corrupt codex is quarantined when updateCodex runs.
+      localStorage.setItem(CODEX_KEY, "{broken-codex");
+      expect(updateCodex((codex) => codex)).toBe(false);
+      expect(localStorage.getItem(`${CODEX_KEY}${ARCADE_CORRUPT_SUFFIX}`)).toBe(
+        "{broken-codex"
+      );
+    });
+
+    it("quarantines corrupt Retro Labyrinth run save and syncs across tabs", () => {
+      localStorage.setItem(RUN_SAVE_KEY, '{"version":99}');
+      expect(loadRun()).toBeNull();
+      expect(
+        localStorage.getItem(`${RUN_SAVE_KEY}${ARCADE_CORRUPT_SUFFIX}`)
+      ).toBe('{"version":99}');
+
+      function LabyrinthViewer() {
+        const saved = useLabyrinthSavedRun();
+        return <p data-testid="lab-save">{saved ? saved.seed : "none"}</p>;
+      }
+
+      render(<LabyrinthViewer />);
+      expect(screen.getByTestId("lab-save").textContent).toBe("none");
+
+      act(() => {
+        saveRun({
+          seed: "LAB-SLICE1",
+          route: [0, 1, 2],
+          roomIndex: 1,
+          hp: 80,
+          maxHp: 100,
+          ram: 50,
+          maxRam: 100,
+          crypto: 12,
+          ammo: { npm_install: 10 },
+          loadout: { bonusWeapons: [], passives: [] },
+          classId: "script_kiddie",
+          activeWeaponId: "npm_install",
+          firmware: {
+            maxRamTier: 0,
+            scanSpeedTier: 0,
+            exploitRadiusTier: 0,
+            startChipsTier: 0,
+          },
+          score: 300,
+          elapsedMs: 12000,
+        });
+      });
+      expect(screen.getByTestId("lab-save").textContent).toBe("LAB-SLICE1");
+
+      act(() => {
+        clearRun();
+      });
+      expect(screen.getByTestId("lab-save").textContent).toBe("none");
+    });
+
+    it("preserves valid rngState and quarantines invalid rngState on Retro Labyrinth run saves", () => {
+      const baseRun = {
+        seed: "LAB-RNG1",
+        route: [0, 1, 2],
+        roomIndex: 1,
+        hp: 80,
+        maxHp: 100,
+        ram: 50,
+        maxRam: 100,
+        crypto: 12,
+        ammo: { npm_install: 10 },
+        loadout: { bonusWeapons: [], passives: [] },
+        classId: "script_kiddie" as const,
+        activeWeaponId: "npm_install" as const,
+        firmware: {
+          maxRamTier: 0,
+          scanSpeedTier: 0,
+          exploitRadiusTier: 0,
+          startChipsTier: 0,
+        },
+        score: 300,
+        elapsedMs: 12000,
+        rngState: 0x12345678,
+      };
+
+      expect(saveRun(baseRun)).toBe(true);
+      expect(loadRun()?.rngState).toBe(0x12345678);
+
+      // Corrupt rngState (negative integer) must be quarantined by the slice.
+      const invalidPayload = JSON.stringify({
+        ...baseRun,
+        version: 1,
+        rngState: -1,
+      });
+      localStorage.setItem(RUN_SAVE_KEY, invalidPayload);
+      expect(loadRun()).toBeNull();
+      expect(
+        localStorage.getItem(`${RUN_SAVE_KEY}${ARCADE_CORRUPT_SUFFIX}`)
+      ).toBe(invalidPayload);
     });
   });
 });

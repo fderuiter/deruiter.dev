@@ -1,30 +1,14 @@
 "use client";
 
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { IconPlayerPlay, IconRefresh } from "@tabler/icons-react";
+import { read, retroLabyrinthRunSaveSlice, useProgress } from "@/lib/arcade";
 import {
-  RUN_SAVE_KEY,
   clearRun,
   parseRunSave,
   requestRunResume,
   type RetroLabyrinthRunSave,
 } from "@/lib/retro-labyrinth";
-import { STORAGE_CHANGE_EVENT, safeGetRawItem } from "@/lib/safe-storage";
-
-function subscribe(onChange: () => void): () => void {
-  window.addEventListener("storage", onChange);
-  window.addEventListener(STORAGE_CHANGE_EVENT, onChange);
-  return () => {
-    window.removeEventListener("storage", onChange);
-    window.removeEventListener(STORAGE_CHANGE_EVENT, onChange);
-  };
-}
 
 /**
  * The saved Retro Labyrinth run, if one can be resumed (#3466). The server
@@ -32,12 +16,11 @@ function subscribe(onChange: () => void): () => void {
  * hydrates the same either way.
  */
 export function useSavedRun(): RetroLabyrinthRunSave | null {
-  const raw = useSyncExternalStore(
-    subscribe,
-    () => safeGetRawItem(RUN_SAVE_KEY),
-    () => null
-  );
-  return useMemo(() => (raw === null ? null : parseRunSave(raw)), [raw]);
+  const raw = useProgress(retroLabyrinthRunSaveSlice);
+  useEffect(() => {
+    read(retroLabyrinthRunSaveSlice);
+  }, []);
+  return useMemo(() => (raw ? parseRunSave(JSON.stringify(raw)) : null), [raw]);
 }
 
 /** The room a save resumes in, as the Resume button names it. */

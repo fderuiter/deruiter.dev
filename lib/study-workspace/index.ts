@@ -200,3 +200,9 @@ export {
   type BrowserStudyWorkspaceStoreOptions,
 } from "./internal/browser-store";
 export { STUDY_LENS_RULES, runStudyLensRules } from "./internal/lens";
+export {
+  M11_SECTION_CODE_SYSTEM,
+  M11_SECTION_HEADINGS,
+  getM11SectionHeading,
+} from "./internal/m11/headings";
+export { generateM11ProtocolSections } from "./internal/m11/sections";

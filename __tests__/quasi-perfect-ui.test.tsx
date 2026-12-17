@@ -9,6 +9,7 @@ import { resetMockStorage } from "./helpers/storage-mock";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QuasiPerfectPuzzler } from "@/components/QuasiPerfectPuzzler";
+import { CabinetTutorialContext } from "@/components/arcade/tutorial";
 
 // Mock AudioProvider
 vi.mock("@/components/providers/AudioProvider", () => ({
@@ -424,5 +425,99 @@ describe("QuasiPerfectPuzzler UI Component Suite", () => {
     // 5. Check Victory Modal
     expect(container.textContent).toContain("AST GOAL DISCHARGED · SIMULATED");
     expect(container.textContent).toContain("Disjunction Splitting");
+  });
+
+  it("disables toolbar and screen-reader undo/redo buttons when a normal level is solved", async () => {
+    await act(async () => {
+      root = createRoot(container);
+      root.render(<QuasiPerfectPuzzler />);
+    });
+
+    const rflCard = container.querySelector(
+      '[data-tactic-id="rfl"]'
+    ) as HTMLElement;
+    const goalNode = container.querySelector(
+      '[data-node-id="eq-lvl1"]'
+    ) as HTMLElement;
+
+    await act(async () => {
+      rflCard.click();
+    });
+    await act(async () => {
+      goalNode.click();
+    });
+
+    expect(container.textContent).toContain("AST GOAL DISCHARGED · SIMULATED");
+
+    const buttons = Array.from(container.querySelectorAll("button"));
+    const toolbarUndo = buttons.find((b) => b.textContent?.trim() === "Undo");
+    const toolbarRedo = buttons.find((b) => b.textContent?.trim() === "Redo");
+    const srUndo = buttons.find(
+      (b) => b.textContent?.trim() === "Undo Tactic Step"
+    );
+    const srRedo = buttons.find(
+      (b) => b.textContent?.trim() === "Redo Tactic Step"
+    );
+
+    expect(toolbarUndo?.disabled).toBe(true);
+    expect(toolbarRedo?.disabled).toBe(true);
+    expect(srUndo?.disabled).toBe(true);
+    expect(srRedo?.disabled).toBe(true);
+  });
+
+  it("keeps undo enabled and restores solved state on redo in tutorial runs", async () => {
+    const signal = vi.fn();
+    await act(async () => {
+      root = createRoot(container);
+      root.render(
+        <CabinetTutorialContext.Provider
+          value={{ active: true, stepId: "undo", signal, available: true }}
+        >
+          <QuasiPerfectPuzzler />
+        </CabinetTutorialContext.Provider>
+      );
+    });
+
+    const rflCard = container.querySelector(
+      '[data-tactic-id="rfl"]'
+    ) as HTMLElement;
+    const goalNode = container.querySelector(
+      '[data-node-id="eq-lvl1"]'
+    ) as HTMLElement;
+
+    await act(async () => {
+      rflCard.click();
+    });
+    await act(async () => {
+      goalNode.click();
+    });
+
+    const findButton = (label: string) =>
+      Array.from(container.querySelectorAll("button")).find(
+        (b) => b.textContent?.trim() === label
+      );
+
+    expect(findButton("Undo")?.disabled).toBe(false);
+    expect(findButton("Redo")?.disabled).toBe(true);
+    expect(findButton("Undo Tactic Step")?.disabled).toBe(false);
+    expect(findButton("Redo Tactic Step")?.disabled).toBe(true);
+
+    // Undo via the screen-reader button
+    await act(async () => {
+      findButton("Undo Tactic Step")?.click();
+    });
+    expect(container.textContent).toContain("Steps Applied: 0");
+    expect(findButton("Redo")?.disabled).toBe(false);
+    expect(findButton("Redo Tactic Step")?.disabled).toBe(false);
+
+    // Redo via the screen-reader button restores solved state and gates redo
+    await act(async () => {
+      findButton("Redo Tactic Step")?.click();
+    });
+    expect(container.textContent).toContain("Steps Applied: 1");
+    expect(findButton("Undo")?.disabled).toBe(false);
+    expect(findButton("Redo")?.disabled).toBe(true);
+    expect(findButton("Undo Tactic Step")?.disabled).toBe(false);
+    expect(findButton("Redo Tactic Step")?.disabled).toBe(true);
   });
 });

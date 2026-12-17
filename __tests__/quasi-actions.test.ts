@@ -15,6 +15,8 @@ import {
   resolveQuasiKeyAction,
 } from "@/components/QuasiPerfectPuzzler/actions";
 import { QuasiPerfectPuzzler } from "@/components/QuasiPerfectPuzzler/QuasiPerfectPuzzler";
+import { CabinetTutorialContext } from "@/components/arcade/tutorial";
+import { QUASI_TUTORIAL_SIGNALS } from "@/lib/quasi-perfect";
 import { safeClear } from "@/lib/safe-storage";
 
 const cabinetProps = vi.hoisted(() => ({
@@ -289,5 +291,89 @@ describe("QUASI_PUZZLER_ACTIONS (#3442)", () => {
       "utf8"
     );
     expect(clientSource).toContain("QUASI_PUZZLER_CONTROLS");
+  });
+
+  it("gates keyboard and screen-reader undo/redo on solved levels in normal runs", () => {
+    const { container } = render(React.createElement(QuasiPerfectPuzzler));
+    const section = container.querySelector("section");
+    expect(section).toBeTruthy();
+
+    // Solve Level 1 via the screen-reader rfl button
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Apply Tactic: rfl to the goal/i,
+      })
+    );
+    expect(screen.getByText(/AST GOAL DISCHARGED · SIMULATED/i)).toBeTruthy();
+    expect(screen.getByText(/Steps Applied:\s*1/i)).toBeTruthy();
+
+    const srUndo = screen.getByRole("button", {
+      name: /Undo Tactic Step/i,
+    }) as HTMLButtonElement;
+    const srRedo = screen.getByRole("button", {
+      name: /Redo Tactic Step/i,
+    }) as HTMLButtonElement;
+    expect(srUndo.disabled).toBe(true);
+    expect(srRedo.disabled).toBe(true);
+
+    // Ctrl+Z and Cmd+Z must not undo a solved level outside tutorial mode
+    fireEvent.keyDown(section!, { code: "KeyZ", key: "z", ctrlKey: true });
+    fireEvent.keyDown(section!, { code: "KeyZ", key: "z", metaKey: true });
+    expect(screen.getByText(/Steps Applied:\s*1/i)).toBeTruthy();
+    expect(screen.getByText(/AST GOAL DISCHARGED · SIMULATED/i)).toBeTruthy();
+  });
+
+  it("allows keyboard undo and redo of a solved level during the guided tutorial", () => {
+    const signal = vi.fn();
+    const { container } = render(
+      React.createElement(
+        CabinetTutorialContext.Provider,
+        {
+          value: {
+            active: true,
+            stepId: "undo",
+            signal,
+            available: true,
+          },
+        },
+        React.createElement(QuasiPerfectPuzzler)
+      )
+    );
+    const section = container.querySelector("section");
+    expect(section).toBeTruthy();
+
+    // Solve Level 1 inside the tutorial
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Apply Tactic: rfl to the goal/i,
+      })
+    );
+    expect(screen.getByText(/Steps Applied:\s*1/i)).toBeTruthy();
+
+    const srUndo = screen.getByRole("button", {
+      name: /Undo Tactic Step/i,
+    }) as HTMLButtonElement;
+    const srRedo = screen.getByRole("button", {
+      name: /Redo Tactic Step/i,
+    }) as HTMLButtonElement;
+    expect(srUndo.disabled).toBe(false);
+    expect(srRedo.disabled).toBe(true);
+
+    // Ctrl+Z is allowed in tutorial mode and signals the tutorial
+    fireEvent.keyDown(section!, { code: "KeyZ", key: "z", ctrlKey: true });
+    expect(screen.getByText(/Steps Applied:\s*0/i)).toBeTruthy();
+    expect(signal).toHaveBeenCalledWith(QUASI_TUTORIAL_SIGNALS.undo);
+    expect(srRedo.disabled).toBe(false);
+
+    // Ctrl+Shift+Z redoes back into the solved state and disables redo again
+    fireEvent.keyDown(section!, {
+      code: "KeyZ",
+      key: "Z",
+      ctrlKey: true,
+      shiftKey: true,
+    });
+    expect(screen.getByText(/Steps Applied:\s*1/i)).toBeTruthy();
+    expect(srUndo.disabled).toBe(false);
+    expect(srRedo.disabled).toBe(true);
   });
 });

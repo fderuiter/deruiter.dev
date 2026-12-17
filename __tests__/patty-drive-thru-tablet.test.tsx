@@ -70,9 +70,10 @@ vi.mock("@/components/patty-drive-thru/BoothWorld", () => ({
 import { PattyDriveThruGame } from "@/components/patty-drive-thru/PattyDriveThruGame";
 import BoothScene from "@/components/patty-drive-thru/BoothScene";
 import {
-  PATTY_AUTO_PAUSE_EVENT,
-  requestPattyAutoPause,
-} from "@/components/patty-drive-thru/auto-pause";
+  CabinetPauseProvider,
+  createPauseController,
+  type PauseController,
+} from "@/components/arcade/pause";
 import { createBoothStore } from "@/components/patty-drive-thru/store";
 
 /** A shift nobody has to play to reach its first dilemma. */
@@ -88,13 +89,19 @@ function renderGame(
   view: "3d" | "flat" = "3d",
   config: Parameters<typeof PattyDriveThruGame>[0]["config"] = {
     seed: "e2e-4",
-  }
+  },
+  pauseController: PauseController = createPauseController()
 ) {
-  return render(
-    <CabinetTouchContext.Provider value={touch}>
-      <PattyDriveThruGame config={config} initialView={view} />
-    </CabinetTouchContext.Provider>
-  );
+  return {
+    pauseController,
+    ...render(
+      <CabinetPauseProvider controller={pauseController}>
+        <CabinetTouchContext.Provider value={touch}>
+          <PattyDriveThruGame config={config} initialView={view} />
+        </CabinetTouchContext.Provider>
+      </CabinetPauseProvider>
+    ),
+  };
 }
 
 /** Runs the shift loop in tenth-of-a-second frames. */
@@ -350,17 +357,33 @@ describe("Patty's Drive-Thru in the touch cabinet (#2116)", () => {
     expect(scene.store!.getState().shift.wipeReadyAt).toBeGreaterThan(before);
   });
 
-  it("pauses a running shift when the app is backgrounded", () => {
-    renderGame(true);
-    // Idle: nothing to pause.
-    act(() => requestPattyAutoPause());
+  it("pauses a running shift through the cabinet pause service and tracks wake lock", () => {
+    const { pauseController } = renderGame(false);
+    // Idle: non-setup automatic reasons release at once; setup stays owned by PlayCabinet.
+    act(() => pauseController.pause("hidden"));
     expect(screen.queryByTestId("pdt-paused")).toBeNull();
+    expect(pauseController.getState().paused).toBe(false);
+    expect(pauseController.getState().running).toBe(false);
+
+    act(() => pauseController.pause("setup"));
+    expect(pauseController.getState().reasons.has("setup")).toBe(true);
+    act(() => pauseController.resume("setup"));
+
     clockIn();
-    act(() => {
-      window.dispatchEvent(new Event(PATTY_AUTO_PAUSE_EVENT));
-    });
-    expect(screen.getByRole("dialog", { name: /Shift paused/i })).toBeDefined();
+    expect(pauseController.getState().running).toBe(true);
+    act(() => pauseController.pause("hidden"));
+    expect(screen.getByTestId("pdt-paused")).toBeDefined();
     expect(frame.active).toBe(false);
+    expect(pauseController.getState().paused).toBe(true);
+
+    // Setup while active keeps shift paused after Setup closes until player resumes.
+    fireEvent.click(screen.getByRole("button", { name: /Resume shift/i }));
+    expect(pauseController.getState().paused).toBe(false);
+    act(() => pauseController.pause("setup"));
+    expect(screen.getByTestId("pdt-paused")).toBeDefined();
+    act(() => pauseController.resume("setup"));
+    expect(screen.getByTestId("pdt-paused")).toBeDefined();
+    expect(pauseController.getState().paused).toBe(true);
   });
 
   it("the flat view keeps only the wipe and the pause in the dock", () => {

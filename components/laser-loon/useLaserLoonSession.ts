@@ -29,12 +29,25 @@ import { useResponsiveCanvas } from "@/hooks/useResponsiveCanvas";
 import { useCanvasResolution } from "@/hooks/useCanvasResolution";
 import {
   applyCanvasScale,
+  createFreshSeed,
   createRng,
+  createStepClock,
+  isRngState,
+  isStepCount,
+  readSeedFromUrl,
+  stepChance,
   useActionInput,
   type ActionInput,
   type ObjectPool,
   type SessionRng,
+  type StepClock,
 } from "@/lib/arcade";
+import {
+  arcadeDailyTag,
+  parseArcadeDailyTag,
+  readArcadeDailyParam,
+} from "@/lib/arcade/daily";
+import { recordArcadeDailyResult } from "@/lib/arcade/daily-store";
 import {
   LASER_LOON_ACTIONS,
   nextLaserType,
@@ -150,6 +163,15 @@ const getStarServerSnapshot = () => "";
 /** Stars a full campaign can earn: three per act. */
 export const CAMPAIGN_STAR_TOTAL = CAMPAIGN_ACTS.length * 3;
 
+/** Resolves a run seed from `?seed=` or `?daily=` query parameters. */
+function resolveLoonUrlSeed(): string | null {
+  if (typeof window === "undefined") return null;
+  const fromSeed = readSeedFromUrl(window.location.search);
+  if (fromSeed) return fromSeed;
+  const dailyDate = readArcadeDailyParam(window.location.search);
+  return dailyDate ? arcadeDailyTag(dailyDate, "laser-loon") : null;
+}
+
 /**
  * What the view knows about the device. A session never reads the viewport,
  * pointer or form factor itself (ADR 0062), so the view passes them in.
@@ -163,9 +185,13 @@ interface LaserLoonSessionOptions {
   /** Key names read as taps while the last input was a finger or the Pencil. */
   readonly touchHint: boolean;
   /** The reduced-motion preference, for the backdrop animation. */
-  readonly prefersReducedMotion: boolean;
-  /** Whether screen shake starts on: off when reduced motion was asked for at mount. */
-  readonly initialScreenShake: boolean;
+  readonly prefersReducedMotion?: boolean;
+  /** Optional fixed run seed (defaults to URL `?seed=`/`?daily=` or a fresh seed). */
+  readonly seed?: string;
+  /** Optional saved Mulberry32 state for resuming a RunSnapshot. */
+  readonly initialRngState?: number;
+  /** Optional saved fixed-step count for resuming a RunSnapshot. */
+  readonly initialStep?: number;
 }
 
 /**
@@ -174,8 +200,17 @@ interface LaserLoonSessionOptions {
  * JSX (#3436). It returns everything the view reads or calls.
  */
 export function useLaserLoonSession(options: LaserLoonSessionOptions) {
-  const { touch, touchHint, prefersReducedMotion, initialScreenShake } =
-    options;
+  const {
+    touch,
+    touchHint,
+    prefersReducedMotion = false,
+    seed: explicitSeed,
+    initialRngState,
+    initialStep,
+  } = options;
+  const [seed] = useState<string>(
+    () => explicitSeed ?? resolveLoonUrlSeed() ?? createFreshSeed("loon")
+  );
   const isMounted = useSyncExternalStore(
     emptySubscribe,
     () => true,
@@ -257,9 +292,15 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
     useState<PowerUpType | null>(null);
   const [activePowerUpTimeMs, setActivePowerUpTimeMs] = useState(0);
   const [isFocused, setIsFocused] = useState(false);
-  const [screenShakeEnabled, setScreenShakeEnabled] =
-    useState<boolean>(initialScreenShake);
-  const fx = useArcadeFx({ enabled: screenShakeEnabled });
+  const [screenShakePreference, setScreenShakeEnabled] =
+    useState<boolean>(true);
+  const fx = useArcadeFx({ enabled: screenShakePreference });
+  const calmMotion = fx.calmMotion || prefersReducedMotion;
+  const calmMotionRef = useRef(calmMotion);
+  useEffect(() => {
+    calmMotionRef.current = calmMotion;
+  }, [calmMotion]);
+  const screenShakeEnabled = screenShakePreference && !calmMotion;
   const { stageRef: fxStageRef, flashRef: fxFlashRef } = fx;
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [gravity, setGravity] = useState<number>(0.15); // for sandbox mode
@@ -343,7 +384,32 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
   const powerUpsRef = useRef<PowerUp[]>([]);
   const particlePoolRef = useRef<ObjectPool<Particle> | null>(null);
   const activeParticlesRef = useRef<Particle[]>([]);
-  const sessionRngRef = useRef<SessionRng>(createRng("laser-loon-session"));
+  const [initialStreams] = useState(() => {
+    const gameplay = createRng(seed);
+    if (isRngState(initialRngState)) {
+      gameplay.setState(initialRngState);
+    }
+    const cosmetic = createRng(`${seed}:cosmetic`);
+    const clock = createStepClock({
+      step: isStepCount(initialStep) ? initialStep : 0,
+    });
+    return { gameplay, cosmetic, clock };
+  });
+  const sessionRngRef = useRef<SessionRng>(initialStreams.gameplay);
+  const cosmeticRngRef = useRef<SessionRng>(initialStreams.cosmetic);
+  const stepClockRef = useRef<StepClock>(initialStreams.clock);
+  const getRngState = useCallback(() => sessionRngRef.current.getState(), []);
+  const restoreRngState = useCallback((state: number | undefined) => {
+    if (isRngState(state)) {
+      sessionRngRef.current.setState(state);
+    }
+  }, []);
+  const getStep = useCallback(() => stepClockRef.current.getStep(), []);
+  const restoreStep = useCallback((step: number | undefined) => {
+    if (isStepCount(step)) {
+      stepClockRef.current.setStep(step);
+    }
+  }, []);
   const getParticlePool = useCallback((): ObjectPool<Particle> => {
     if (!particlePoolRef.current) {
       particlePoolRef.current = createLaserLoonParticlePool();
@@ -696,7 +762,7 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
       isIce = false,
       isStar = false
     ) => {
-      const effectiveCount = prefersReducedMotion
+      const effectiveCount = calmMotionRef.current
         ? clamp(Math.floor(count * 0.25), 1, 4)
         : count;
       spawnPooledExplosionParticles(
@@ -708,10 +774,10 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
         effectiveCount,
         isIce,
         isStar,
-        sessionRngRef.current
+        cosmeticRngRef.current
       );
     },
-    [getParticlePool, prefersReducedMotion]
+    [getParticlePool]
   );
 
   // Weapon counter feedback (#2052): every countered hit sparks, a steel
@@ -1082,6 +1148,9 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
 
   // Start game session
   const startGame = useCallback(() => {
+    sessionRngRef.current = createRng(seed);
+    cosmeticRngRef.current = createRng(`${seed}:cosmetic`);
+    stepClockRef.current.setStep(0);
     setRunStartBest(Math.max(bestScoreRef.current[mode] ?? 0, loadedHighScore));
     scoreRef.current = 0;
     setScore(0);
@@ -1119,7 +1188,7 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
     }
 
     recordEvent("laser_loon_start", "project_click").catch(() => {});
-  }, [mode, recordEvent, loadedHighScore, clearParticles]);
+  }, [mode, recordEvent, loadedHighScore, clearParticles, seed]);
 
   // One title screen per game (#1516): inside a cabinet, the attract screen
   // was the title, so Launch opens the campaign straight on the Act 1
@@ -1136,6 +1205,9 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
 
   // Reset Game
   const resetGame = useCallback(() => {
+    sessionRngRef.current = createRng(seed);
+    cosmeticRngRef.current = createRng(`${seed}:cosmetic`);
+    stepClockRef.current.setStep(0);
     setGameState("idle");
     setIsPaused(false);
     scoreRef.current = 0;
@@ -1155,7 +1227,7 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
     clearParticles();
     shockwavesRef.current = [];
     floatingTextsRef.current = [];
-  }, [clearParticles]);
+  }, [clearParticles, seed]);
 
   // Screen reader announcements for major game transitions
   const lastGameStateRef = useRef<string | null>(null);
@@ -1183,9 +1255,20 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
           "assertive"
         );
       }
+      if (
+        (gameState === "gameover" ||
+          gameState === "campaign-victory" ||
+          gameState === "act-failed") &&
+        score > 0
+      ) {
+        const dailyDate = parseArcadeDailyTag(seed, "laser-loon");
+        if (dailyDate) {
+          recordArcadeDailyResult("laser-loon", dailyDate, { score });
+        }
+      }
       lastGameStateRef.current = gameState;
     }
-  }, [gameState, laserType, score, currentActNum, announce]);
+  }, [gameState, laserType, score, currentActNum, announce, seed]);
 
   useEffect(() => {
     if (bossActive && !lastBossActiveRef.current) {
@@ -1384,7 +1467,7 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
       ctx.fillRect(0, 0, width, height);
       drawActBackdrop(ctx, backdropTheme, width, height, time, {
         scale,
-        animate: !prefersReducedMotion,
+        animate: !calmMotionRef.current,
       });
 
       // 2. Loon Position Smooth Lerp
@@ -1402,56 +1485,64 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
         fireWeapon();
       }
 
-      // 3. Spawning targets in playing mode
+      // 3. Spawning targets in playing mode (fixed-step rolls via createStepClock)
       if (gameState === "playing") {
-        if (mode === "campaign") {
-          const act = CAMPAIGN_ACTS.find((a) => a.actNumber === currentActNum);
-          const reqKills = act ? act.requiredMinionKills : 8;
+        const spawnSteps = stepClockRef.current.advance(deltaMs / 1000);
+        const stepDt = stepClockRef.current.dt;
+        for (let stepIdx = 0; stepIdx < spawnSteps; stepIdx++) {
+          if (mode === "campaign") {
+            const act = CAMPAIGN_ACTS.find(
+              (a) => a.actNumber === currentActNum
+            );
+            const reqKills = act ? act.requiredMinionKills : 8;
 
-          if (actKillsRef.current >= reqKills && !bossSpawnedRef.current) {
-            triggerBossEncounter(width, height);
-          } else if (bossSpawnedRef.current) {
-            // A thin trickle of minions keeps the boss fight busy.
-            const boss = targetsRef.current.find((t) => t.isBoss);
-            const minions = targetsRef.current.filter(
-              (t) => !t.isBoss && !t.isProjectile
-            ).length;
-            const cap = (boss?.bossPhase ?? 1) >= 2 ? 3 : 2;
-            if (
-              boss &&
-              minions < cap &&
-              sessionRngRef.current.next() < BOSS_MINION_SPAWN_RATE * dt
+            if (actKillsRef.current >= reqKills && !bossSpawnedRef.current) {
+              triggerBossEncounter(width, height);
+            } else if (bossSpawnedRef.current) {
+              // A thin trickle of minions keeps the boss fight busy.
+              const boss = targetsRef.current.find((t) => t.isBoss);
+              const minions = targetsRef.current.filter(
+                (t) => !t.isBoss && !t.isProjectile
+              ).length;
+              const cap = (boss?.bossPhase ?? 1) >= 2 ? 3 : 2;
+              if (
+                boss &&
+                minions < cap &&
+                sessionRngRef.current.chance(
+                  stepChance(BOSS_MINION_SPAWN_RATE * 60, stepDt)
+                )
+              ) {
+                spawnTarget(width, height);
+              }
+            } else if (
+              !bossSpawnedRef.current &&
+              targetsRef.current.length < 5 &&
+              sessionRngRef.current.chance(stepChance(0.032 * 60, stepDt))
             ) {
               spawnTarget(width, height);
             }
-          } else if (
-            !bossSpawnedRef.current &&
-            targetsRef.current.length < 5 &&
-            sessionRngRef.current.next() < 0.032 * dt
-          ) {
-            spawnTarget(width, height);
+          } else {
+            // Arcade Survival ramps its crowd and rotates the act rosters;
+            // sandbox keeps a steady crowd.
+            const arcade = mode === "arcade";
+            const maxTargets = arcade ? wave.maxTargets : 8;
+            const chance = arcade ? wave.spawnChance : 0.035;
+            if (
+              targetsRef.current.filter((t) => !t.isProjectile).length <
+                maxTargets &&
+              sessionRngRef.current.chance(stepChance(chance * 60, stepDt))
+            ) {
+              spawnTarget(width, height, arcade ? wave.rosterAct : undefined);
+            }
           }
-        } else {
-          // Arcade Survival ramps its crowd and rotates the act rosters;
-          // sandbox keeps a steady crowd.
-          const arcade = mode === "arcade";
-          const maxTargets = arcade ? wave.maxTargets : 8;
-          const chance = arcade ? wave.spawnChance : 0.035;
-          if (
-            targetsRef.current.filter((t) => !t.isProjectile).length <
-              maxTargets &&
-            sessionRngRef.current.next() < chance * dt
-          ) {
-            spawnTarget(width, height, arcade ? wave.rosterAct : undefined);
-          }
-        }
 
-        // Random power-up spawns (Hotdish, Pronto Pup, North Star)
-        if (
-          powerUpsRef.current.length < 2 &&
-          sessionRngRef.current.next() < 0.005 * dt
-        ) {
-          spawnRandomPowerUp(width, height);
+          // Random power-up spawns (Hotdish, Pronto Pup, North Star)
+          if (
+            powerUpsRef.current.length < 2 &&
+            sessionRngRef.current.chance(stepChance(0.005 * 60, stepDt))
+          ) {
+            spawnRandomPowerUp(width, height);
+          }
         }
       }
 
@@ -1699,7 +1790,7 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
         ctx.save();
         const pulse = Math.sin(t.pulsePhase) * 3;
         // Shape-coded silhouette sized to the hit radius (#1597).
-        drawEnemySilhouette(ctx, t, prefersReducedMotion);
+        drawEnemySilhouette(ctx, t, calmMotionRef.current);
 
         // A boss flashes white for a moment whenever it loses HP (#1598).
         if (t.isBoss) {
@@ -1909,7 +2000,7 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
       // Blink after a hit; hold a steady fade when motion is reduced
       const blinkMsLeft = invulnerableUntilRef.current - Date.now();
       if (blinkMsLeft > 0) {
-        ctx.globalAlpha = !screenShakeEnabled
+        ctx.globalAlpha = calmMotionRef.current
           ? 0.5
           : Math.floor(blinkMsLeft / 120) % 2 === 0
             ? 0.25
@@ -1944,7 +2035,7 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
         timeMs: time,
         isFiring: isFiringRef.current && laserType !== "ice-cannon",
         recoil,
-        reducedMotion: prefersReducedMotion,
+        reducedMotion: calmMotionRef.current,
       });
 
       ctx.restore();
@@ -2432,5 +2523,10 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
     handleTouchEnd,
     chooseMode,
     handleAction,
+    seed,
+    getRngState,
+    restoreRngState,
+    getStep,
+    restoreStep,
   };
 }

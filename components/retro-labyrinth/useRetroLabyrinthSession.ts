@@ -26,12 +26,25 @@ import {
   useCabinetRunActive,
 } from "@/components/arcade/pause";
 import {
+  createRng,
+  isRngState,
+  readSeedFromUrl,
+  type SessionRng,
+} from "@/lib/arcade";
+import {
+  arcadeDailyTag,
+  parseArcadeDailyTag,
+  readArcadeDailyParam,
+} from "@/lib/arcade/daily";
+import { recordArcadeDailyResult } from "@/lib/arcade/daily-store";
+import {
   CRTCalibrationConfig,
   CRT_CALIBRATION_STORAGE_KEY,
   loadCRTCalibration,
   saveCRTCalibration,
 } from "@/lib/arcade/crt-pipeline";
 import { useCabinetSetup } from "@/components/arcade/CabinetSetupContext";
+import { useArcadeFx } from "@/hooks/useArcadeFx";
 import type { CabinetTutorialValue } from "@/components/arcade/tutorial";
 import { RETRO_LABYRINTH_TUTORIAL_SIGNALS } from "@/lib/retro-labyrinth";
 import { resolveLabyrinthCrt } from "@/components/retro-labyrinth/labyrinth-crt";
@@ -160,6 +173,8 @@ const BOSS_LEAD_WINDOW_MS = 600;
 const DRONE_CONTACT_DAMAGE = 25;
 /** How long a contact hit protects the player from the next one (#2176). */
 const CONTACT_IMMUNITY_MS = ENEMY_CONTACT_RECOIL_MS;
+/** How long an EMP blast stuns sweeping security drones (matches lib/dungeon/weapons.ts). */
+const EMP_DRONE_STUN_MS = 4000;
 /**
  * Real time between classic Stage 2 drone steps. It used to be a 4% chance
  * per frame, which ran twice as fast on a 120 Hz display (#1665).
@@ -446,6 +461,10 @@ export interface RetroLabyrinthSession {
   readonly subscribe: (listener: (event: LabyrinthEvent) => void) => () => void;
   /** Calls `paint` once per frame. Returns an unsubscribe. */
   readonly onFrame: (paint: LabyrinthPainter) => () => void;
+  /** Current gameplay RNG state for snapshot persistence. */
+  readonly getRngState: () => number;
+  /** Restore a previously saved gameplay RNG state. */
+  readonly restoreRngState: (state: number) => void;
 }
 
 const subscribeHighScore = (callback: () => void) => {
@@ -483,6 +502,8 @@ export function useRetroLabyrinthSession(
   options: RetroLabyrinthSessionOptions
 ): RetroLabyrinthSession {
   const { active, reducedMotion, formFactor = "desktop", tutorial } = options;
+  const { calmMotion: fxCalmMotion } = useArcadeFx();
+  const calmMotion = reducedMotion || fxCalmMotion;
   const practising = tutorial?.active ?? false;
   const tutorialSignal = tutorial?.signal;
   // Read by the save, score and damage paths, which run outside render.
@@ -573,6 +594,16 @@ export function useRetroLabyrinthSession(
   const [runRoute, setRunRoute] = useState<RunRoute>(() =>
     startRunRoute(createRunSeed(0))
   );
+  const sessionRngRef = useRef<SessionRng>(createRng(runRoute.seed));
+  const cosmeticRngRef = useRef<SessionRng>(
+    createRng(`${runRoute.seed}:cosmetic`)
+  );
+  const getRngState = useCallback(() => sessionRngRef.current.getState(), []);
+  const restoreRngState = useCallback((state: number | undefined) => {
+    if (isRngState(state)) {
+      sessionRngRef.current.setState(state);
+    }
+  }, []);
   // The rooms of this run in play order; the current room is roomIndex.
   const campaignRooms = useMemo(
     () => routeRooms(roomLibrary, runRoute),
@@ -639,10 +670,10 @@ export function useRetroLabyrinthSession(
   const [clearedRooms, setClearedRooms] = useState<
     { moves: number; crypto: number }[]
   >([]);
-  // HP lost across the run, retries included, and when the run started and
-  // ended, for the run-complete card (#2291).
+  // HP lost across the run, retries included, and active play time across
+  // the run, for the run-complete card (#2291).
   const [runDamage, setRunDamage] = useState(0);
-  const runStartedAtRef = useRef(0);
+  const runElapsedMsRef = useRef(0);
   const [runTimeMs, setRunTimeMs] = useState<number | null>(null);
   // Hacking Minigame State
   const [hexPuzzle, setHexPuzzle] = useState<HexMatrixPuzzle | null>(null);
@@ -663,6 +694,11 @@ export function useRetroLabyrinthSession(
     ? rawActiveWeaponId
     : loadout[0] || "npm_install";
   const [dronesStunned, setDronesStunned] = useState(false);
+  const droneStunUntilMsRef = useRef(0);
+  // After any contact hit the player is untouchable for a moment, so a held
+  // key or a patrol that keeps bumping costs one hit, not one per keypress
+  // or per enemy step (#2176).
+  const contactImmuneUntilRef = useRef(0);
   const [activeSideEffect, setActiveSideEffect] =
     useState<ActiveSideEffect | null>(null);
 
@@ -753,6 +789,8 @@ export function useRetroLabyrinthSession(
       ];
       setMovesCount(0);
       setRoomCrypto(0);
+      droneStunUntilMsRef.current = 0;
+      contactImmuneUntilRef.current = 0;
       setDronesStunned(false);
       setActiveSideEffect(null);
       setGameStatus("playing");
@@ -779,7 +817,21 @@ export function useRetroLabyrinthSession(
         const activeRunMode = targetRunMode ?? runModeRef.current;
         runModeRef.current = activeRunMode;
         setRunMode(activeRunMode);
-        const activeRoute = route ?? startRunRoute(createRunSeed());
+        const resolveUrlSeed = (): string | null => {
+          if (typeof window === "undefined") return null;
+          const fromSeed = readSeedFromUrl(window.location.search);
+          if (fromSeed) return fromSeed;
+          const dailyDate = readArcadeDailyParam(window.location.search);
+          return dailyDate
+            ? arcadeDailyTag(dailyDate, "retro-labyrinth")
+            : null;
+        };
+        const activeRoute =
+          route ?? startRunRoute(resolveUrlSeed() ?? createRunSeed());
+        if (!route) {
+          sessionRngRef.current = createRng(activeRoute.seed);
+          cosmeticRngRef.current = createRng(`${activeRoute.seed}:cosmetic`);
+        }
         const library =
           activeRunMode === "quick"
             ? generateQuickRunCampaign(activeRoute.seed)
@@ -788,7 +840,7 @@ export function useRetroLabyrinthSession(
           // A room entered without a route starts a new run (#2291).
           setRunDamage(0);
           setRunTimeMs(null);
-          runStartedAtRef.current = Date.now();
+          runElapsedMsRef.current = 0;
         }
         setRoomLibrary(library);
         setRunRoute(activeRoute);
@@ -905,7 +957,7 @@ export function useRetroLabyrinthSession(
       runEndRecordedRef.current = false;
       cveFeedRef.current = false;
       setCveFeedActive(false);
-      runStartedAtRef.current = Date.now() - save.elapsedMs;
+      runElapsedMsRef.current = Math.max(0, save.elapsedMs);
       roomEntryVitalsRef.current = {
         hp: save.hp,
         ram: save.ram,
@@ -917,6 +969,12 @@ export function useRetroLabyrinthSession(
       const resumedRunMode: LabyrinthRunMode = save.runMode ?? "full";
       runModeRef.current = resumedRunMode;
       setRunMode(resumedRunMode);
+      const resumedStream = createRng(save.seed);
+      if (isRngState(save.rngState)) {
+        resumedStream.setState(save.rngState);
+      }
+      sessionRngRef.current = resumedStream;
+      cosmeticRngRef.current = createRng(`${save.seed}:cosmetic`);
       loadRoom(
         "roguelike",
         save.roomIndex,
@@ -960,6 +1018,12 @@ export function useRetroLabyrinthSession(
       );
       return;
     }
+    if (score > 0 && gameMode === "roguelike") {
+      const dailyDate = parseArcadeDailyTag(runRoute.seed, "retro-labyrinth");
+      if (dailyDate) {
+        recordArcadeDailyResult("retro-labyrinth", dailyDate, { score });
+      }
+    }
     if (score <= effectiveHighScore) return;
     setHighScore(score);
     safeSetRawItem(RETRO_LABYRINTH_HIGH_SCORE_KEY, score.toString());
@@ -968,6 +1032,7 @@ export function useRetroLabyrinthSession(
     gameStatus,
     gameMode,
     runMode,
+    runRoute.seed,
     score,
     effectiveHighScore,
     effectiveQuickRunHighScore,
@@ -1242,10 +1307,11 @@ export function useRetroLabyrinthSession(
       activeWeaponId: src.activeWeaponId,
       firmware: src.runFirmware,
       score: entry.score,
-      elapsedMs: Math.max(0, Date.now() - runStartedAtRef.current),
+      elapsedMs: Math.round(runElapsedMsRef.current),
       runLength: src.runLength,
       runDamage: src.runDamage,
       runMode: src.runMode,
+      rngState: sessionRngRef.current.getState(),
     });
   }, []);
 
@@ -1271,7 +1337,8 @@ export function useRetroLabyrinthSession(
     (difficulty: number = 2) => {
       const puzzle = generateHexMatrixPuzzle(
         difficulty,
-        runFirmwareBonus.hexBufferSlots
+        runFirmwareBonus.hexBufferSlots,
+        sessionRngRef.current
       );
       setHexPuzzle(puzzle);
       setHackingFeedback(
@@ -1404,13 +1471,9 @@ export function useRetroLabyrinthSession(
   );
 
   // Attempt player move
-  // After any contact hit the player is untouchable for a moment, so a held
-  // key or a patrol that keeps bumping costs one hit, not one per keypress
-  // or per enemy step (#2176).
-  const contactImmuneUntilRef = useRef(0);
   const takeContactHit = useCallback(
     (damage: number, cause: string, at: { x: number; y: number }) => {
-      const now = performance.now();
+      const now = simClockMsRef.current;
       if (practisingRef.current) return false;
       if (now < contactImmuneUntilRef.current) return false;
       contactImmuneUntilRef.current = now + CONTACT_IMMUNITY_MS;
@@ -1670,7 +1733,7 @@ export function useRetroLabyrinthSession(
         if (nextX === EXIT_X && nextY === EXIT_Y) {
           setGameStatus("victory");
           if (gameMode === "roguelike" && roomIndex >= runLength - 1) {
-            setRunTimeMs(Date.now() - runStartedAtRef.current);
+            setRunTimeMs(Math.round(runElapsedMsRef.current));
             // A finished run has nothing left to resume (#3466).
             clearRun();
           }
@@ -1698,6 +1761,17 @@ export function useRetroLabyrinthSession(
               finalScore.toString()
             );
             recordArcadeScore("retro-labyrinth", finalScore);
+          }
+          if (gameMode === "roguelike" && finalScore > 0) {
+            const dailyDate = parseArcadeDailyTag(
+              runRoute.seed,
+              "retro-labyrinth"
+            );
+            if (dailyDate) {
+              recordArcadeDailyResult("retro-labyrinth", dailyDate, {
+                score: finalScore,
+              });
+            }
           }
 
           // A run ends on its last room (a classic stage is a run of one).
@@ -1788,6 +1862,7 @@ export function useRetroLabyrinthSession(
       playNote,
       playSuccess,
       takeContactHit,
+      runRoute.seed,
       gameMode,
       runMode,
       exploredMap,
@@ -1824,7 +1899,7 @@ export function useRetroLabyrinthSession(
     (wId: WeaponId) => {
       if (gameStatus !== "playing") return;
 
-      const nowMs = Date.now();
+      const simNowMs = simClockMsRef.current;
       const res = fireWeapon(
         wId,
         weapons,
@@ -1834,9 +1909,10 @@ export function useRetroLabyrinthSession(
         maxPlayerHp,
         enemies,
         bossRef.current,
-        nowMs,
+        simNowMs,
         currentRam,
-        runAoeRadiusBonus
+        runAoeRadiusBonus,
+        cosmeticRngRef.current
       );
 
       const firedWeapon = weapons[wId];
@@ -1853,7 +1929,7 @@ export function useRetroLabyrinthSession(
 
       if (!res.success) {
         floatingTextsRef.current.push({
-          id: `ammo-err-${nowMs}`,
+          id: `ammo-err-${Date.now()}`,
           x: playerPosition.x,
           y: playerPosition.y,
           text: res.message,
@@ -1890,9 +1966,9 @@ export function useRetroLabyrinthSession(
       } else if (wId === "stack_overflow") {
         playSuccess();
       } else if (wId === "emp_blast") {
+        droneStunUntilMsRef.current = simNowMs + EMP_DRONE_STUN_MS;
         setDronesStunned(true);
         retroAudio.playAlertPulse();
-        setTimeout(() => setDronesStunned(false), 4000);
       } else {
         playNote(330, 0.18);
       }
@@ -1908,11 +1984,11 @@ export function useRetroLabyrinthSession(
 
       // Under reduced motion a tool's burst holds still and fades (#2291).
       particlesRef.current.push(
-        ...(reducedMotion ? stillParticles(res.particles) : res.particles)
+        ...(calmMotion ? stillParticles(res.particles) : res.particles)
       );
 
       floatingTextsRef.current.push({
-        id: `weap-msg-${nowMs}`,
+        id: `weap-msg-${Date.now()}`,
         x: playerPosition.x,
         y: playerPosition.y,
         text: res.critTriggered ? `CRIT! ${res.message}` : res.message,
@@ -1937,7 +2013,7 @@ export function useRetroLabyrinthSession(
       earnCrypto,
       selectedClassId,
       emit,
-      reducedMotion,
+      calmMotion,
     ]
   );
 
@@ -1984,7 +2060,7 @@ export function useRetroLabyrinthSession(
       const isScrambled = controlsScrambled(
         selectedClassId,
         activeSideEffect,
-        Date.now()
+        simClockMsRef.current
       );
 
       if (dir === "up") {
@@ -2189,7 +2265,7 @@ export function useRetroLabyrinthSession(
 
       if (campaignRooms[roomIndex]?.id !== "blinkbrowse") return;
 
-      if (Math.random() < 0.2) {
+      if (sessionRngRef.current.chance(0.2)) {
         const dx =
           cell.x > playerPosition.x ? 1 : cell.x < playerPosition.x ? -1 : 0;
         const dy =
@@ -2318,7 +2394,7 @@ export function useRetroLabyrinthSession(
     : null;
   const loopState: LabyrinthLoopState = {
     wallTelegraph,
-    reducedMotion,
+    reducedMotion: calmMotion,
     currentMaze,
     playerPosition,
     visibleMap,
@@ -2373,9 +2449,6 @@ export function useRetroLabyrinthSession(
   useAnimationFrame(
     (frameDeltaMs) => {
       const deltaMs = Math.min(40, frameDeltaMs);
-      simClockMsRef.current += deltaMs;
-      const timestamp = simClockMsRef.current;
-      crtFrameRef.current += 1;
       const campaignRooms = campaignRoomsRef.current;
 
       const {
@@ -2392,11 +2465,24 @@ export function useRetroLabyrinthSession(
         takeContactHit,
       } = loopStateRef.current;
 
-      // 1. Update active side effect expiry. fireWeapon stamps expiresAt on
-      // the Date.now() clock, which the key handlers also read, so the loop
-      // checks it on that clock rather than the frame timestamp (#1628).
-      if (activeSideEffect && activeSideEffect.expiresAt <= Date.now()) {
+      if (!reducedMotion) {
+        crtFrameRef.current += 1;
+      }
+
+      if (gameStatus === "playing") {
+        simClockMsRef.current += deltaMs;
+        runElapsedMsRef.current += deltaMs;
+      }
+      const timestamp = simClockMsRef.current;
+
+      // 1. Update active side effect and EMP drone stun expiry on the
+      // simulation clock so pauses and overlays freeze both timers.
+      if (activeSideEffect && activeSideEffect.expiresAt <= timestamp) {
         setActiveSideEffect(null);
+      }
+      if (dronesStunned && timestamp >= droneStunUntilMsRef.current) {
+        droneStunUntilMsRef.current = 0;
+        setDronesStunned(false);
       }
 
       // 2. Update Enemy AI, one step per ENEMY_STEP_INTERVAL_MS of play.
@@ -2411,7 +2497,8 @@ export function useRetroLabyrinthSession(
             currentMaze,
             playerPosition.x,
             playerPosition.y,
-            stepElapsedMs
+            stepElapsedMs,
+            sessionRngRef.current
           );
           setEnemies(updatedEnemies);
 
@@ -2887,5 +2974,5 @@ export function useRetroLabyrinthSession(
     };
   }, []);
 
-  return { view, intents, subscribe, onFrame };
+  return { view, intents, subscribe, onFrame, getRngState, restoreRngState };
 }

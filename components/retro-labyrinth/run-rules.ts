@@ -125,7 +125,7 @@ export function formatRunTime(ms: number): string {
  *
  * @param classId - The Cyberdeck class in play.
  * @param effect - The active side effect, if any.
- * @param now - The time now, in epoch milliseconds.
+ * @param now - The simulation clock time now, in milliseconds.
  * @returns True when up, down, left and right are reversed.
  */
 export function controlsScrambled(

@@ -35,15 +35,19 @@ import {
   RetroLabyrinthSessionProvider,
   useOptionalLabyrinthSession,
 } from "@/components/retro-labyrinth/RetroLabyrinthSession";
-import type {
-  LabyrinthEvent,
-  LabyrinthFrame,
+import {
+  EXIT_X,
+  EXIT_Y,
+  type LabyrinthEvent,
+  type LabyrinthFrame,
 } from "@/components/retro-labyrinth/useRetroLabyrinthSession";
 import { findActionConflicts } from "@/lib/arcade";
 import {
   BOSS_OPENING_GRACE_MS,
   EMPTY_RUN_BUILD,
+  ENEMY_CONTACT_RECOIL_MS,
   generateRoguelikeCampaign,
+  routeRunLength,
   RUN_LOADOUT_SLOTS,
 } from "@/lib/dungeon";
 import {
@@ -548,5 +552,424 @@ describe("Retro Labyrinth monotonic simulation clock for boss combat", () => {
     for (let i = 1; i < timestamps.length; i++) {
       expect(timestamps[i]).toBeGreaterThanOrEqual(timestamps[i - 1]);
     }
+  });
+});
+
+function findPath(
+  maze: string[][],
+  start: { x: number; y: number },
+  goal: { x: number; y: number },
+  blocked: ReadonlySet<string> = new Set()
+): ("up" | "down" | "left" | "right")[] {
+  const dirs = [
+    { dir: "up" as const, dx: 0, dy: -1 },
+    { dir: "down" as const, dx: 0, dy: 1 },
+    { dir: "left" as const, dx: -1, dy: 0 },
+    { dir: "right" as const, dx: 1, dy: 0 },
+  ];
+  const queue: {
+    x: number;
+    y: number;
+    path: ("up" | "down" | "left" | "right")[];
+  }[] = [{ x: start.x, y: start.y, path: [] }];
+  const visited = new Set<string>([`${start.x},${start.y}`]);
+
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    if (current.x === goal.x && current.y === goal.y) return current.path;
+    for (const { dir, dx, dy } of dirs) {
+      const nx = current.x + dx;
+      const ny = current.y + dy;
+      const key = `${nx},${ny}`;
+      if (
+        ny < 0 ||
+        ny >= maze.length ||
+        nx < 0 ||
+        nx >= maze[0].length ||
+        visited.has(key) ||
+        blocked.has(key)
+      ) {
+        continue;
+      }
+      const cell = maze[ny][nx];
+      if (cell === "#" || cell === "W" || cell === "H" || cell === "T") {
+        continue;
+      }
+      visited.add(key);
+      queue.push({ x: nx, y: ny, path: [...current.path, dir] });
+    }
+  }
+  throw new Error(
+    `No path from (${start.x},${start.y}) to (${goal.x},${goal.y})`
+  );
+}
+
+describe("Retro Labyrinth simulation clock timers", () => {
+  it("freezes EMP drone stun across manual pauses and overlays", () => {
+    const { view, intents, session } = renderSession();
+    let lastTimestamp = 0;
+    act(() => {
+      session().onFrame((frame: LabyrinthFrame) => {
+        lastTimestamp = frame.timestamp;
+      });
+    });
+
+    const clock = { now: 1000 };
+    // Anchor the frame loop so simClockMsRef is initialized.
+    frames.tick(clock.now);
+    clock.now += 40;
+
+    act(() => intents().emp());
+    expect(view().dronesStunned).toBe(true);
+
+    // Advance 2,000 ms of active play (half of 4,000 ms EMP stun).
+    for (let i = 0; i < 50; i++) {
+      frames.tick(clock.now);
+      clock.now += 40;
+    }
+    expect(lastTimestamp).toBe(2000);
+    expect(view().dronesStunned).toBe(true);
+
+    // Pause manually and let 10s of wall-clock time elapse.
+    act(() => intents().pause());
+    clock.now += 10_000;
+    act(() => intents().resume());
+    // Anchor after resume (0 ms delta).
+    frames.tick(clock.now);
+    clock.now += 40;
+    expect(lastTimestamp).toBe(2000);
+    expect(view().dronesStunned).toBe(true);
+
+    // Open an overlay; frames ticked while overlay is open must not advance sim clock.
+    act(() => intents().openOverlay("class_select"));
+    expect(view().gameStatus).toBe("class_select");
+    for (let i = 0; i < 60; i++) {
+      frames.tick(clock.now);
+      clock.now += 40;
+    }
+    expect(lastTimestamp).toBe(2000);
+    expect(view().dronesStunned).toBe(true);
+
+    act(() => intents().closeOverlay());
+    act(() => intents().resume());
+    // Anchor after resume.
+    frames.tick(clock.now);
+    clock.now += 40;
+
+    // Advance 1,960 ms (total 3,960 ms < 4,000 ms) -> still stunned.
+    for (let i = 0; i < 49; i++) {
+      frames.tick(clock.now);
+      clock.now += 40;
+    }
+    expect(lastTimestamp).toBe(3960);
+    expect(view().dronesStunned).toBe(true);
+
+    // One more 40 ms frame reaches 4,000 ms -> stun clears.
+    frames.tick(clock.now);
+    clock.now += 40;
+    expect(lastTimestamp).toBe(4000);
+    expect(view().dronesStunned).toBe(false);
+  });
+
+  it("extends EMP drone stun on overlapping casts without premature clear", () => {
+    const { view, intents, session } = renderSession();
+    act(() => {
+      session().onFrame(() => {});
+    });
+
+    const clock = { now: 1000 };
+    frames.tick(clock.now);
+    clock.now += 40;
+
+    // First EMP at t = 0 (deadline = 4,000 ms).
+    act(() => intents().emp());
+    expect(view().dronesStunned).toBe(true);
+
+    // Advance 2,400 ms, then fire a second EMP (new deadline = 6,400 ms).
+    for (let i = 0; i < 60; i++) {
+      frames.tick(clock.now);
+      clock.now += 40;
+    }
+    act(() => intents().emp());
+    expect(view().dronesStunned).toBe(true);
+
+    // Advance 2,000 ms past the first deadline (total 4,400 ms) -> still stunned.
+    for (let i = 0; i < 50; i++) {
+      frames.tick(clock.now);
+      clock.now += 40;
+    }
+    expect(view().dronesStunned).toBe(true);
+
+    // Advance another 1,960 ms (total 6,360 ms < 6,400 ms) -> still stunned.
+    for (let i = 0; i < 49; i++) {
+      frames.tick(clock.now);
+      clock.now += 40;
+    }
+    expect(view().dronesStunned).toBe(true);
+
+    // Final 40 ms reaches 6,400 ms -> stun clears.
+    frames.tick(clock.now);
+    clock.now += 40;
+    expect(view().dronesStunned).toBe(false);
+  });
+
+  it("freezes scrambled_keys side effect across pauses and overlays", () => {
+    const save: RetroLabyrinthRunSave = {
+      version: RUN_SAVE_VERSION,
+      seed: "LAB-SCRM01",
+      route: [0],
+      roomIndex: 0,
+      hp: 80,
+      maxHp: 80,
+      ram: 24,
+      maxRam: 24,
+      crypto: 0,
+      ammo: { stack_overflow: 4 },
+      loadout: { bonusWeapons: ["stack_overflow"], passives: [] },
+      classId: "script_kiddie",
+      activeWeaponId: "stack_overflow",
+      firmware: {
+        maxRamTier: 0,
+        scanSpeedTier: 0,
+        exploitRadiusTier: 0,
+        startChipsTier: 0,
+      },
+      score: 0,
+      elapsedMs: 0,
+    };
+    requestRunResume(save);
+
+    const { view, intents, session } = renderSession();
+    act(() => {
+      session().onFrame(() => {});
+    });
+
+    const clock = { now: 1000 };
+    frames.tick(clock.now);
+    clock.now += 40;
+
+    // Move right to (2, 1) so both left and right are open from (2, 1).
+    act(() => intents().move("right"));
+    expect(view().playerPosition).toEqual({ x: 2, y: 1 });
+
+    // Fire stack_overflow (8,000 ms scrambled_keys).
+    act(() => intents().fireActive());
+    expect(view().activeSideEffect?.type).toBe("scrambled_keys");
+
+    // Verify controls are inverted: "right" moves left to (1, 1).
+    act(() => intents().move("right"));
+    expect(view().playerPosition).toEqual({ x: 1, y: 1 });
+
+    // Advance 4,000 ms of active play.
+    for (let i = 0; i < 100; i++) {
+      frames.tick(clock.now);
+      clock.now += 40;
+    }
+    expect(view().activeSideEffect?.type).toBe("scrambled_keys");
+
+    // Pause manually and open an overlay while wall time jumps far past 8,000 ms.
+    const dateSpy = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+    act(() => intents().pause());
+    clock.now += 20_000;
+    act(() => intents().resume());
+    frames.tick(clock.now);
+    clock.now += 40;
+
+    act(() => intents().openOverlay("class_select"));
+    for (let i = 0; i < 60; i++) {
+      frames.tick(clock.now);
+      clock.now += 40;
+    }
+    act(() => intents().closeOverlay());
+    act(() => intents().resume());
+    frames.tick(clock.now);
+    clock.now += 40;
+
+    // Still scrambled: "left" moves right to (2, 1).
+    expect(view().activeSideEffect?.type).toBe("scrambled_keys");
+    act(() => intents().move("left"));
+    expect(view().playerPosition).toEqual({ x: 2, y: 1 });
+
+    // Advance remaining 3,960 ms (total 7,960 ms < 8,000 ms) -> still active.
+    for (let i = 0; i < 99; i++) {
+      frames.tick(clock.now);
+      clock.now += 40;
+    }
+    expect(view().activeSideEffect?.type).toBe("scrambled_keys");
+
+    // One more 40 ms frame reaches 8,000 ms -> side effect expires.
+    frames.tick(clock.now);
+    clock.now += 40;
+    expect(view().activeSideEffect).toBeNull();
+
+    // Controls are back to normal: "left" moves left to (1, 1).
+    act(() => intents().move("left"));
+    expect(view().playerPosition).toEqual({ x: 1, y: 1 });
+    dateSpy.mockRestore();
+  });
+
+  it("freezes contact immunity across manual pauses", () => {
+    const { view, intents, session } = renderSession();
+    act(() => intents().playClassic(2));
+    act(() => {
+      session().onFrame(() => {});
+    });
+
+    const clock = { now: 1000 };
+    frames.tick(clock.now);
+    clock.now += 40;
+
+    // Walk adjacent to the Stage 2 drone at (6, 5) without stepping onto it.
+    const path = findPath(
+      view().currentMaze,
+      view().playerPosition,
+      { x: 5, y: 5 },
+      new Set(["6,5"])
+    );
+    for (const dir of path) {
+      act(() => intents().move(dir));
+    }
+    expect(view().playerPosition).toEqual({ x: 5, y: 5 });
+
+    const initialHp = view().playerHp;
+    // Bump into the drone at (6, 5) -> takes one contact hit.
+    act(() => intents().move("right"));
+    const afterFirstHitHp = view().playerHp;
+    expect(afterFirstHitHp).toBeLessThan(initialHp);
+
+    // Pause and jump wall-clock performance.now() far past ENEMY_CONTACT_RECOIL_MS.
+    const perfSpy = vi
+      .spyOn(performance, "now")
+      .mockReturnValue(performance.now() + ENEMY_CONTACT_RECOIL_MS + 10_000);
+    act(() => intents().pause());
+    clock.now += 10_000;
+    act(() => intents().resume());
+    frames.tick(clock.now);
+    clock.now += 40;
+
+    // Immunity must still hold because simulation time did not advance.
+    act(() => intents().move("right"));
+    expect(view().playerHp).toBe(afterFirstHitHp);
+
+    // Advance simulation time past ENEMY_CONTACT_RECOIL_MS (1,000 ms).
+    // Stun is off; advance 1,040 ms, then locate the drone/enemy and bump again.
+    for (let i = 0; i < 26; i++) {
+      frames.tick(clock.now);
+      clock.now += 40;
+    }
+    // Re-enter Stage 2? No, keep the same room and bump into the live enemy.
+    const enemy = view().enemies[0];
+    if (
+      view().playerPosition.x !== enemy.x ||
+      view().playerPosition.y !== enemy.y
+    ) {
+      // Walk to a tile adjacent to the enemy and bump into it.
+      const adjacentCandidates = [
+        { x: enemy.x - 1, y: enemy.y, bump: "right" as const },
+        { x: enemy.x + 1, y: enemy.y, bump: "left" as const },
+        { x: enemy.x, y: enemy.y - 1, bump: "down" as const },
+        { x: enemy.x, y: enemy.y + 1, bump: "up" as const },
+      ].filter(
+        ({ x, y }) =>
+          view().currentMaze[y]?.[x] !== "#" &&
+          view().currentMaze[y]?.[x] !== "W"
+      );
+      const target = adjacentCandidates[0];
+      const nextPath = findPath(
+        view().currentMaze,
+        view().playerPosition,
+        { x: target.x, y: target.y },
+        new Set([`${enemy.x},${enemy.y}`])
+      );
+      for (const dir of nextPath) {
+        act(() => intents().move(dir));
+      }
+      act(() => intents().move(target.bump));
+    }
+    expect(view().playerHp).toBeLessThan(afterFirstHitHp);
+    perfSpy.mockRestore();
+  });
+
+  it("freezes runTimeMs across manual pauses and overlays", () => {
+    const library = generateRoguelikeCampaign();
+    const runLength = routeRunLength(library);
+    // Final room uses room 0 (unlocked exit) so we can walk straight to exit.
+    const save: RetroLabyrinthRunSave = {
+      version: RUN_SAVE_VERSION,
+      seed: "LAB-TIME01",
+      route: Array.from({ length: runLength }, () => 0),
+      roomIndex: runLength - 1,
+      hp: 100,
+      maxHp: 100,
+      ram: 100,
+      maxRam: 100,
+      crypto: 0,
+      ammo: {},
+      loadout: EMPTY_RUN_BUILD,
+      classId: "script_kiddie",
+      activeWeaponId: "npm_install",
+      firmware: {
+        maxRamTier: 0,
+        scanSpeedTier: 0,
+        exploitRadiusTier: 0,
+        startChipsTier: 0,
+      },
+      score: 0,
+      elapsedMs: 5000,
+      runLength,
+    };
+    requestRunResume(save);
+
+    const { view, intents, session } = renderSession();
+    act(() => {
+      session().onFrame(() => {});
+    });
+
+    const clock = { now: 1000 };
+    frames.tick(clock.now);
+    clock.now += 40;
+
+    // 1,000 ms of active play.
+    for (let i = 0; i < 25; i++) {
+      frames.tick(clock.now);
+      clock.now += 40;
+    }
+
+    // Manual pause with wall-clock time advancing.
+    act(() => intents().pause());
+    clock.now += 15_000;
+    act(() => intents().resume());
+    frames.tick(clock.now);
+    clock.now += 40;
+
+    // Overlay open with frames ticking must not add to runTimeMs.
+    act(() => intents().openOverlay("class_select"));
+    for (let i = 0; i < 50; i++) {
+      frames.tick(clock.now);
+      clock.now += 40;
+    }
+    act(() => intents().closeOverlay());
+    act(() => intents().resume());
+    frames.tick(clock.now);
+    clock.now += 40;
+
+    // 600 ms more active play.
+    for (let i = 0; i < 15; i++) {
+      frames.tick(clock.now);
+      clock.now += 40;
+    }
+
+    // Stun enemies and walk to the final exit.
+    act(() => intents().emp());
+    const exitPath = findPath(view().currentMaze, view().playerPosition, {
+      x: EXIT_X,
+      y: EXIT_Y,
+    });
+    for (const dir of exitPath) {
+      act(() => intents().move(dir));
+    }
+
+    expect(view().gameStatus).toBe("victory");
+    expect(view().runTimeMs).toBe(6600);
   });
 });

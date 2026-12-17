@@ -4,6 +4,7 @@ import React from "react";
 import { motion, PanInfo } from "framer-motion";
 import { TacticDef } from "@/lib/quasi-perfect/types";
 import { tacticCardArt } from "./boardArt";
+import { useCalmMotion } from "./useCalmMotion";
 
 interface TacticCardProps {
   tactic: TacticDef;
@@ -49,13 +50,18 @@ export const TacticCard: React.FC<TacticCardProps> = ({
 }) => {
   const displayLabel = labelOverride || tactic.label || tactic.name;
   const art = tacticCardArt(tactic.id, tactic.baseRamCost);
+  const calm = useCalmMotion();
 
   return (
     <motion.div
       drag={!disabled}
-      dragSnapToOrigin={true}
-      whileDrag={{ scale: 1.08, zIndex: 50, cursor: "grabbing" }}
-      whileTap={!disabled ? { scale: 0.97 } : {}}
+      dragSnapToOrigin={!calm}
+      whileDrag={
+        calm
+          ? { zIndex: 50, cursor: "grabbing" }
+          : { scale: 1.08, zIndex: 50, cursor: "grabbing" }
+      }
+      whileTap={!disabled && !calm ? { scale: 0.97 } : undefined}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
       data-tactic-id={tactic.id}

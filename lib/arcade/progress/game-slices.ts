@@ -7,6 +7,7 @@
  * game engines or `zod` into shared client bundles.
  */
 
+import { isRngState } from "../rng";
 import { defineSlice, type ArcadeSlice } from "./slice";
 
 type JsonRecord = Record<string, unknown>;
@@ -650,7 +651,8 @@ function isRetroLabyrinthRunSaveRecord(value: unknown): value is JsonRecord {
     (value.runDamage === undefined || isFiniteNonNegative(value.runDamage)) &&
     (value.runMode === undefined ||
       value.runMode === "full" ||
-      value.runMode === "quick")
+      value.runMode === "quick") &&
+    (value.rngState === undefined || isRngState(value.rngState))
   );
 }
 

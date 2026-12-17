@@ -653,5 +653,46 @@ describe("Arcade progress store (#2548)", () => {
       });
       expect(screen.getByTestId("lab-save").textContent).toBe("none");
     });
+
+    it("preserves valid rngState and quarantines invalid rngState on Retro Labyrinth run saves", () => {
+      const baseRun = {
+        seed: "LAB-RNG1",
+        route: [0, 1, 2],
+        roomIndex: 1,
+        hp: 80,
+        maxHp: 100,
+        ram: 50,
+        maxRam: 100,
+        crypto: 12,
+        ammo: { npm_install: 10 },
+        loadout: { bonusWeapons: [], passives: [] },
+        classId: "script_kiddie" as const,
+        activeWeaponId: "npm_install" as const,
+        firmware: {
+          maxRamTier: 0,
+          scanSpeedTier: 0,
+          exploitRadiusTier: 0,
+          startChipsTier: 0,
+        },
+        score: 300,
+        elapsedMs: 12000,
+        rngState: 0x12345678,
+      };
+
+      expect(saveRun(baseRun)).toBe(true);
+      expect(loadRun()?.rngState).toBe(0x12345678);
+
+      // Corrupt rngState (negative integer) must be quarantined by the slice.
+      const invalidPayload = JSON.stringify({
+        ...baseRun,
+        version: 1,
+        rngState: -1,
+      });
+      localStorage.setItem(RUN_SAVE_KEY, invalidPayload);
+      expect(loadRun()).toBeNull();
+      expect(
+        localStorage.getItem(`${RUN_SAVE_KEY}${ARCADE_CORRUPT_SUFFIX}`)
+      ).toBe(invalidPayload);
+    });
   });
 });

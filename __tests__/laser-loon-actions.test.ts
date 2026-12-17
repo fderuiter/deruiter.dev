@@ -20,7 +20,6 @@ const DESKTOP = {
   touch: false,
   touchHint: false,
   prefersReducedMotion: false,
-  initialScreenShake: true,
 };
 
 describe("LASER_LOON_ACTIONS (#3445)", () => {

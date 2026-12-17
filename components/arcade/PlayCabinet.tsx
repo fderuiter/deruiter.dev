@@ -37,7 +37,7 @@ import {
   GameSetupConfig,
 } from "@/components/arcade/PreGameSetupWizard";
 import { logger } from "@/lib/logger";
-import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { useMediaQuery, usePrefersReducedMotion } from "@/hooks/useMediaQuery";
 import { DesktopOnlyGate } from "./DesktopOnlyGate";
 import {
   CabinetTouchContext,
@@ -69,7 +69,6 @@ import {
   showsPauseOverlay,
   useScreenWakeLock,
   type BackOutcome,
-  type PauseReason,
 } from "@/components/arcade/pause";
 import {
   CabinetTutorialContext,
@@ -157,18 +156,10 @@ interface PlayCabinetProps {
    */
   mobileLayout?: "fit" | "scroll";
   /**
-   * Called when the game should pause itself: the tab is hidden, the page is
-   * closing, the window blurs or the device rotates. Listens only while a
-   * touch cabinet is immersive (ADR 0061). Resuming is the game's own choice.
-   * A game on the cabinet's pause service (#2357) reads `useCabinetPause()`
-   * instead and passes nothing here.
-   */
-  onAutoPause?: () => void;
-  /**
    * The game's three views (ADR 0062), from `defineGameViews`. After Launch
    * the cabinet mounts the view `useFormFactor` picks, sets `data-view` on
    * its root, and swaps views live when the viewport crosses a breakpoint,
-   * pausing with reason `view-swap` (and calling `onAutoPause`) first so
+   * pausing with reason `view-swap` first so
    * nothing is lost mid-action. A cabinet with views also shows the shared
    * pause overlay and owns P and Escape (#2357).
    * Without it the cabinet renders `children`, as before.
@@ -287,7 +278,6 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
   singleTitleScreen = true,
   mobileOrientation = "either",
   mobileLayout = "scroll",
-  onAutoPause,
   views,
   setupItems,
   tutorial,
@@ -307,6 +297,8 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
 
   const { announce } = useAnnouncer();
   const deviceSettings = useDeviceSettings();
+  const prefersReducedMotion = usePrefersReducedMotion();
+  const calmMotion = deviceSettings.reducedEffects || prefersReducedMotion;
 
   useEffect(() => {
     const engine = getSoundEngine();
@@ -432,9 +424,8 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
     lastTargetRef.current = targetView;
     if (previous && targetView && previous !== targetView) {
       pauseController.pause("view-swap");
-      onAutoPause?.();
     }
-  }, [targetView, onAutoPause, pauseController]);
+  }, [targetView, pauseController]);
   const [setupConfig, setSetupConfig] = useState<GameSetupConfig>(() =>
     getSavedSetupConfig(gameId)
   );
@@ -446,8 +437,16 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
       runRevision,
       isSetupOpen: showWizard || showSetup,
       skipTitleScreen: singleTitleScreen,
+      calmMotion,
     }),
-    [setupConfig, runRevision, showWizard, showSetup, singleTitleScreen]
+    [
+      setupConfig,
+      runRevision,
+      showWizard,
+      showSetup,
+      singleTitleScreen,
+      calmMotion,
+    ]
   );
 
   // The one CRT layer (#1516): the Setup Wizard's crtFilter mapped onto
@@ -643,17 +642,9 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
   //
   // The pause service hears the page hide on every launched cabinet (desktop
   // and touch, with or without views); the window losing focus and a phone
-  // turning pause only the touch cabinet, as before. The legacy onAutoPause
-  // still fires on touch only.
+  // turning pause only the touch cabinet, as before.
   const hostsViews = Boolean(views) && isLaunched;
-  const handleAutoPause = useCallback(
-    (reason: PauseReason) => {
-      pauseController.pause(reason);
-      if (touchImmersive) onAutoPause?.();
-    },
-    [pauseController, touchImmersive, onAutoPause]
-  );
-  useCabinetAutoPause(isLaunched ? handleAutoPause : undefined, {
+  useCabinetAutoPause(isLaunched ? pauseController.pause : undefined, {
     pauseOnRotate: touchImmersive && phoneOrientation,
     pauseOnBlur: touchImmersive,
     onSuspend: pauseController.suspend,
@@ -1068,7 +1059,6 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
       return "stay";
     }
     pauseController.pause("user");
-    onAutoPause?.();
     setBackArmed(true);
     return "stay";
   };

@@ -80,7 +80,7 @@ export const ARCADE_REGISTRY = [
     listing: "hub",
     views: GATED_ON_PHONE,
     epic: 2420,
-    daily: false,
+    daily: true,
   },
   {
     slug: "laser-loon",
@@ -89,7 +89,7 @@ export const ARCADE_REGISTRY = [
     listing: "hub",
     views: GATED_ON_PHONE,
     epic: 2441,
-    daily: false,
+    daily: true,
   },
   {
     slug: "quasi-puzzler",
@@ -162,7 +162,7 @@ export const ARCADE_REGISTRY = [
     listing: "hub",
     views: GATED_ON_PHONE,
     epic: 2375,
-    daily: false,
+    daily: true,
   },
   {
     slug: "meme-vault",

@@ -1,10 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
-import {
-  getMatchMediaMatches,
-  usePrefersReducedMotion,
-} from "@/hooks/useMediaQuery";
+import React from "react";
+import { usePrefersReducedMotion } from "@/hooks/useMediaQuery";
 import { ActionSinkProvider, touchActionInput } from "@/lib/arcade";
 import {
   LASER_LOON_ACTIONS,
@@ -134,9 +131,6 @@ export const LaserLoon: React.FC = () => {
   const cabinetTouch = useCabinetTouch();
   const touchHint = useTouchHint();
   const prefersReducedMotion = usePrefersReducedMotion();
-  const [initialScreenShake] = useState(
-    () => !getMatchMediaMatches("(prefers-reduced-motion: reduce)")
-  );
   const {
     isMounted,
     actBests,
@@ -223,7 +217,6 @@ export const LaserLoon: React.FC = () => {
     touch: cabinetTouch,
     touchHint,
     prefersReducedMotion,
-    initialScreenShake,
   });
 
   // Neither the desktop nor touch launched cabinet has an h2/h3 above the

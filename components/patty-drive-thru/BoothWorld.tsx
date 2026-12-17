@@ -28,7 +28,7 @@ import {
   SRGBColorSpace,
   Vector2,
 } from "three";
-import { usePrefersReducedMotion } from "@/hooks/useMediaQuery";
+import { useArcadeFx } from "@/hooks/useArcadeFx";
 import { clamp } from "@/lib/game-utils";
 import {
   formatClock,
@@ -373,13 +373,19 @@ function CameraRig({ store }: { store: BoothStore }) {
 }
 
 /** Ceiling troffers and their light; they stutter when the manager yells. */
-function FluorescentLights({ store }: { store: BoothStore }) {
+function FluorescentLights({
+  store,
+  reducedMotion,
+}: {
+  store: BoothStore;
+  reducedMotion: boolean;
+}) {
   const invalidate = useThree((state) => state.invalidate);
   const yells = useBooth(store, (s) => s.yells);
   const lights = useRef<(PointLight | null)[]>([]);
 
   useEffect(() => {
-    if (yells === 0) return undefined;
+    if (yells === 0 || reducedMotion) return undefined;
     const timers: number[] = [];
     const set = (scale: number) => {
       for (const light of lights.current) {
@@ -395,7 +401,7 @@ function FluorescentLights({ store }: { store: BoothStore }) {
       timers.forEach((t) => window.clearTimeout(t));
       set(1);
     };
-  }, [yells, invalidate]);
+  }, [yells, reducedMotion, invalidate]);
 
   return (
     <>
@@ -1443,14 +1449,14 @@ interface BoothWorldProps {
  * fixture. Kept apart from the canvas so tests can render it without WebGL.
  */
 export function BoothWorld({ store, onOpenRegister }: BoothWorldProps) {
-  const reducedMotion = usePrefersReducedMotion();
+  const { calmMotion: reducedMotion } = useArcadeFx();
 
   return (
     <>
       <color attach="background" args={[COLORS.background]} />
       <fog attach="fog" args={[COLORS.background, 4, 11]} />
       <CameraRig store={store} />
-      <FluorescentLights store={store} />
+      <FluorescentLights store={store} reducedMotion={reducedMotion} />
       <BoothShell />
       <Counters store={store} reducedMotion={reducedMotion} />
       <DriveThruWindow store={store} />

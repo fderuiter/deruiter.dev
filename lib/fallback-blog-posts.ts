@@ -22,6 +22,357 @@ export interface BlogPostData {
 // before it ships; the wording guards in __tests__/ still apply (#3041).
 const rawFallbackBlogPosts: BlogPostData[] = [
   {
+    id: "fallback-blog-31",
+    slug: "protocol-lens-workers-and-revision-bound-win-ratio-specs",
+    title:
+      "From live USDM protocol checks to revision-bound win-ratio reporting plans",
+    dek: "How Clinical Study Studio runs debounced USDM and CDISC CORE lens checks in a Web Worker and binds declarative win-ratio analysis specs to content-hashed protocol revisions for CDISC ARS reporting plans.",
+    pillar: "clinical-data-engineering",
+    tags: "clinical-data-engineering, cdisc, usdm, cdisc-ars, cdisc-core, ddf, win-ratio, web-workers, adam",
+    published: true,
+    reading_time_minutes: 8,
+    hero_image_url: null,
+    created_at: new Date("2026-12-17T23:30:00.000Z"),
+    updated_at: new Date("2026-12-17T23:30:00.000Z"),
+    body: `
+<p>Protocol schedules and statistical analysis plans usually live in separate tools, and they drift apart the moment a study team edits a visit window or adjusts an endpoint hierarchy. A schedule editor might drop an epoch reference on a main timeline without noticing until batch conformance checks run days later. Meanwhile, a downstream reporting script might still execute a composite endpoint specification written against an older arm or endpoint list, returning numbers that look clean while silently answering the wrong study revision.</p>
+<p>Earlier posts in this pillar covered <a href="/blog/the-engine-checks-the-standard-not-the-study">running batch CDISC CORE checks in CI</a> and <a href="/blog/an-export-is-a-claim-until-the-schema-agrees">validating exported artifacts against schemas</a>. Two recent commits on <code>main</code> close the loop inside Study Workspace so protocol authoring and reporting plan execution share one typed chain. Commit <code>ef428c3d</code> (PR #4355) added a debounced Web Worker validation host with ported CDISC CORE lens rules for USDM documents. Commit <code>94a36f28</code> (PR #4358) added <code>WorkspaceAnalysisSpec</code> with content-hashed staleness checks and a win-ratio adapter that turns declarative workspace specs into CDISC ARS reporting plans.</p>
+
+<h2>Debounced USDM and lens checks in a shared validation host</h2>
+<p>Running schema validation and rule checks on every keystroke inside a React component either stalls typing or lets slow async runs overwrite newer results when responses return out of order. I separated the message contract, the scheduling host, and the worker bootstrap into three small modules under <code>components/study-workspace/</code>.</p>
+<p><code>components/study-workspace/validation-protocol.ts</code> defines protocol version 1 (<code>STUDY_VALIDATION_PROTOCOL_VERSION = 1</code>) and two command kinds: <code>validate</code> and <code>cancel</code>. Every <code>validate</code> command carries a monotonically increasing non-negative safe integer <code>sequenceId</code>, the working document payload, and an optional <code>debounceMs</code> override. Responses come back as <code>result</code>, <code>canceled</code>, or <code>error</code> with the matching <code>sequenceId</code>. Before the host touches any payload, <code>parseStudyValidationCommand</code> checks the protocol version, command kind, integer bounds on <code>sequenceId</code>, and finite non-negative bounds on <code>debounceMs</code>, returning <code>null</code> on malformed input.</p>
+<p><code>components/study-workspace/validation-host.ts</code> implements <code>createStudyValidationHost</code>. By default it waits 200ms (<code>DEFAULT_VALIDATION_DEBOUNCE_MS = 200</code>) before calling <code>validateUsdmV4Document</code> and <code>runStudyLensRules</code>. When a newer command arrives while a timer is pending, the host clears the timer and emits a <code>canceled</code> response for the superseded <code>sequenceId</code>. If an older command arrives out of order with a <code>sequenceId</code> lower than <code>activeSequenceId</code>, the host drops it immediately with a <code>canceled</code> message. Because schema validation is async, the host also checks <code>disposed || activeSequenceId !== sequenceId</code> both before and after <code>await validateSchema(document)</code> so a slow run can never publish stale findings after a newer edit has already taken over:</p>
+
+<pre><code class="language-typescript">const start = now();
+try {
+  const schemaIssues = await validateSchema(document);
+  if (disposed || activeSequenceId !== sequenceId) {
+    send({
+      protocolVersion: STUDY_VALIDATION_PROTOCOL_VERSION,
+      kind: "canceled",
+      sequenceId,
+    });
+    return;
+  }
+
+  const lensFindings = runLens(document);
+  const elapsedMs = Math.max(0, now() - start);
+
+  send({
+    protocolVersion: STUDY_VALIDATION_PROTOCOL_VERSION,
+    kind: "result",
+    sequenceId,
+    schemaIssues,
+    lensFindings,
+    elapsedMs,
+  });
+} catch (error) {
+  if (disposed || activeSequenceId !== sequenceId) {
+    send({
+      protocolVersion: STUDY_VALIDATION_PROTOCOL_VERSION,
+      kind: "canceled",
+      sequenceId,
+    });
+    return;
+  }
+  const message =
+    error instanceof Error ? error.message : "Validation failed.";
+  send({
+    protocolVersion: STUDY_VALIDATION_PROTOCOL_VERSION,
+    kind: "error",
+    sequenceId,
+    message,
+  });
+}</code></pre>
+
+<p>The worker itself in <code>components/study-workspace/validation.worker.ts</code> is 22 lines. It creates one host wired to <code>self.postMessage</code> and forwards <code>onmessage</code> payloads straight into <code>host.receive(message.data)</code>. Because all debounce, cancellation, and error handling live inside <code>createStudyValidationHost</code>, a worker-less environment (Vitest or a restricted browser context) calls the exact same host function on the main thread with a callback instead of <code>postMessage</code>. Both execution paths keep identical semantics, and neither the host nor the worker imports any React component or client module that constructs the worker, avoiding circular chunk graphs in Webpack.</p>
+
+<h2>Porting CDISC CORE DDF rules to browser lens checks</h2>
+<p>The <a href="https://www.cdisc.org/core">CDISC CORE Open Rules</a> project publishes machine-executable conformance rules for CDISC Foundational Standards, including DDF and USDM. Full CORE runs in CI as a Python engine against exported packages, which is too slow for live feedback while editing a schedule of activities. To surface common structural defects as soon as an edit lands, <code>lib/study-workspace/internal/lens/index.ts</code> registers three ported DDF rules in <code>STUDY_LENS_RULES</code> and runs them in fixed order through <code>runStudyLensRules</code>:</p>
+<ul>
+  <li><code>DDF00006</code> (<code>CORE-000402</code>) in <code>lib/study-workspace/internal/lens/ddf00006.ts</code>: checks every <code>Timing</code> object across schedule timelines and flags any timing where <code>windowLabel</code>, <code>windowLower</code>, and <code>windowUpper</code> are only partially populated (one or two present instead of all three or none).</li>
+  <li><code>DDF00007</code> (<code>CORE-000403</code>) in <code>lib/study-workspace/internal/lens/ddf00007.ts</code>: checks every <code>Timing</code> whose <code>type.code</code> is <code>C201358</code> (Fixed Reference) and flags cases where <code>relativeToScheduledInstanceId</code> is populated and differs from <code>relativeFromScheduledInstanceId</code>.</li>
+  <li><code>DDF00080</code> (<code>CORE-000870</code>) in <code>lib/study-workspace/internal/lens/ddf00080.ts</code>: checks every <code>ScheduledActivityInstance</code> inside a timeline with <code>mainTimeline: true</code> and flags instances whose <code>epochId</code> is missing or empty.</li>
+</ul>
+<p>Each rule emits the canonical CDISC CORE message string, rule ID, CORE ID, severity, JSON path, entity ID, and entity type. The 604-line test suite in <code>__tests__/study-workspace-lens.test.ts</code> verifies all three canonical messages, confirms that <code>DEMO_301_USDM</code> produces zero lens findings, checks malformed or null document inputs without throwing, and exercises the 200ms debounce and <code>sequenceId</code> cancellation paths in <code>createStudyValidationHost</code>.</p>
+
+<h2>Declarative analysis specs and content-hashed staleness</h2>
+<p>Live protocol checks keep the USDM document structurally sound, yet statistical reporting still needs an explicit contract connecting study endpoints to analysis execution. The <a href="https://www.cdisc.org/standards/foundational/analysis-results-standard">CDISC Analysis Results Standard</a> defines machine-readable analysis metadata so reporting events, groupings, and methods can be described once and executed consistently. For hierarchical composite endpoints, the <a href="https://www.fda.gov/regulatory-information/search-fda-guidance-documents/multiple-endpoints-clinical-trials">FDA Multiple Endpoints in Clinical Trials guidance</a> (docket FDA-2016-D-4460) emphasizes pre-specifying component ordering, clinical importance, and interpretation rules so multi-component outcomes stay transparent.</p>
+<p>In <code>lib/study-workspace/internal/analysis-spec.ts</code>, a win-ratio specification is stored inside the workspace as a <code>WorkspaceAnalysisSpec</code> and checked against the selected USDM study version and design by <code>resolveWorkspaceAnalysisSpec</code>. Incomplete or broken specs stay editable in <code>draft</code> status with structured findings and never execute until every check passes. A spec reaches <code>ready</code> status only when every reference and statistical option passes:</p>
+<ul>
+  <li>Design and USDM references: <code>studyVersionId</code> and <code>studyDesignId</code> must match the active workspace selection; <code>objectiveId</code>, <code>endpointId</code> (belonging to that objective), optional <code>estimandId</code>, <code>analysisSetId</code>, and distinct treatment and control arm IDs must all exist on the selected design.</li>
+  <li>Component hierarchy and strata: at least one component with a unique ID, unique <code>ADHCE</code> <code>paramcd</code>, valid endpoint reference, finite non-negative tie margin, and measurement unit; stratification factors must exist on the design and match the weighting mode (<code>unstratified</code> forbids strata, while <code>mantel-haenszel</code> and <code>equal</code> require at least one).</li>
+  <li>Explicit inference options: every runnable spec must state <code>alpha</code> strictly in <code>(0, 1)</code>, <code>sided</code> (<code>two-sided</code> or <code>one-sided</code>), <code>winRatioVariance</code> (<code>restricted</code> or <code>unrestricted</code>, with <code>unrestricted</code> allowed only for unstratified analyses), and <code>missingOutcomePolicy</code> set to <code>tie-at-component</code>.</li>
+</ul>
+<p>When <code>resolveWorkspaceAnalysisSpec</code> returns <code>ready</code>, it hashes the canonical JSON of the spec via <code>computeWorkspaceAnalysisSpecDigest</code> (backed by <code>usdmContentHash</code>) and bundles the digest with the workspace source hash, USDM revision hash, and payload hash. Before running or exporting results, callers create a detached binding with <code>bindWorkspaceAnalysisEvidence</code> and later verify it against the current workspace with <code>checkWorkspaceAnalysisEvidence</code>:</p>
+
+<pre><code class="language-typescript">export function checkWorkspaceAnalysisEvidence(
+  workspace: StudyWorkspace,
+  binding: WorkspaceAnalysisEvidenceBinding
+): WorkspaceAnalysisEvidenceStatus {
+  const reasons: WorkspaceAnalysisStaleReason[] = [];
+  if (binding.sourceSha256 !== workspace.source.sha256) {
+    reasons.push("different-source");
+  }
+  if (
+    binding.studyVersionId !== workspace.selection.studyVersionId ||
+    binding.studyDesignId !== workspace.selection.studyDesignId
+  ) {
+    reasons.push("different-design");
+  }
+  if (binding.usdmSha256 !== workspace.revision.sha256) {
+    reasons.push("study-changed");
+  }
+  const spec = workspace.analyses.find(
+    (item) => item.id === binding.analysisId
+  );
+  if (!spec) {
+    reasons.push("analysis-removed");
+  } else if (!reasons.includes("different-design")) {
+    const resolved = resolveWorkspaceAnalysisSpec(
+      workspace,
+      binding.analysisId
+    );
+    if (resolved.status !== "ready") {
+      reasons.push("analysis-not-ready");
+    } else if (
+      resolved.specSha256 !== binding.specSha256 ||
+      resolved.spec.kind !== binding.kind ||
+      resolved.spec.schemaVersion !== binding.schemaVersion ||
+      resolved.spec.methodVersion !== binding.methodVersion
+    ) {
+      reasons.push("spec-changed");
+    }
+  }
+  if (reasons.length > 0) {
+    return { status: "stale", reasons };
+  }
+  return binding.workspaceRevisionId === workspace.revision.id &amp;&amp;
+    binding.payloadSha256 === workspace.revision.payloadSha256
+    ? { status: "current" }
+    : { status: "provenance-changed" };
+}</code></pre>
+
+<p>Editing an endpoint, changing a tie margin, or reordering two components flips <code>usdmSha256</code> or <code>specSha256</code> and marks the evidence <code>stale</code> with explicit reason codes. When an unrelated workspace payload field changes while the source, design, USDM revision, and spec digest stay identical, the check returns <code>provenance-changed</code> so callers can keep valid statistics.</p>
+
+<h2>Adapting workspace win-ratio specs into CDISC ARS reporting plans</h2>
+<p>Downstream in <code>lib/study-data/internal/tlf/plan.ts</code>, the reporting engine consumes resolved workspace specs without hardcoding study-specific hierarchies. <code>validateWorkspaceWinRatioSpecs</code> checks each <code>WorkspaceWinRatioExecutionSpec</code> against the study definition and, when datasets are present, confirms that the ADaM <code>ADHCE</code> dataset exists and contains every requested <code>PARAMCD</code>. It also verifies that <code>comparison.groupingId</code> maps to <code>TRT01P</code> or <code>TRT01A</code>, that both arms exist in the study definition, and that stratification variables match the design randomization strata.</p>
+<p>Once validated, <code>adaptWorkspaceWinRatioSpecs</code> turns the declarative specs into CDISC ARS structures: grouping factors for treatment arms, hierarchy components, and strata; data subsets; per-analysis specs; table entries; and analysis method descriptions carrying the exact <code>alpha</code>, sidedness, variance estimator, and missing-outcome rule. When multiple win-ratio specs share an identical component hierarchy or stratum definition, the adapter reuses one shared grouping definition across those analyses. Inside <code>buildReportingPlan</code>, passing <code>options.winRatioSpecs</code> runs <code>validateWorkspaceWinRatioSpecs</code> (throwing a <code>RangeError</code> on any finding) and plugs the adapted ARS output directly into the reporting plan in place of the legacy fallback comparison.</p>
+<p>The 728-line test suite in <code>__tests__/study-data-win-ratio-workspace.test.ts</code> checks this path end to end on both <code>DEMO-301</code> (four components ending with continuous Week 12 SBP change and a 5 mmHg tie margin) and <code>TAVR-SAVR</code> (death, disabling stroke, valve-related or heart-failure rehospitalisation, and 1-year VSFS overall summary change with a 5-point tie margin). It verifies numerical parity with the existing fixtures, reversed arm comparisons, reordered component hierarchies, tie-margin equality, missing outcomes, forwarded inference options, ARS separation, and deterministic replay across runs.</p>
+
+<h2>Trade-offs and boundaries</h2>
+<p>Splitting live browser checks from batch CI conformance is a deliberate boundary. The three ported DDF rules in <code>STUDY_LENS_RULES</code> catch the schedule defects an author is most likely to introduce while editing timings and timelines, and they run in milliseconds in a worker. They do not replace the full CDISC CORE engine in CI, which still checks the complete exported dataset and study metadata against the broader rule catalog.</p>
+<p>Requiring explicit inference options on every <code>WorkspaceAnalysisSpec</code> also adds friction when drafting a new analysis. A spec with <code>alpha: null</code> or an unset variance mode stays blocked in <code>draft</code> until an engineer fills it in, which is slower than silently defaulting to two-sided 0.05 restricted variance. I prefer that friction because a declarative reporting spec should put every statistical assumption on the record. Hidden defaults inside an adapter are hard to audit later. Likewise, detached evidence bindings only protect against drift when callers check <code>checkWorkspaceAnalysisEvidence</code> before rendering or exporting results. Keeping both the worker lens host and the content-hashed analysis spec on the same USDM workspace links authoring and reporting: protocol edits get checked as they happen, and any reporting output tied to an older revision flags itself as stale before anyone exports the table.</p>
+`.trim(),
+  },
+  {
+    id: "fallback-blog-30",
+    slug: "bounding-github-actions-runner-budgets-for-coding-agents",
+    title: "Bounding GitHub Actions runner budgets for coding agents",
+    dek: "How I bound GitHub Actions runner usage across 16 workflows using event-aware concurrency groups, zero-runner closed-PR cancellers, a fail-closed merge gate, CodeQL Advanced Setup, and Vitest policy tests.",
+    pillar: "agent-first-dx",
+    tags: "agents, ci, github-actions, concurrency, codeql, vitest, runner-budget, developer-experience",
+    published: true,
+    reading_time_minutes: 9,
+    hero_image_url: null,
+    created_at: new Date("2026-12-17T23:00:00.000Z"),
+    updated_at: new Date("2026-12-17T23:00:00.000Z"),
+    body: `
+<p>On 2026-09-13, fourteen merges to <code>main</code> in one active day exhausted this repository's private GitHub Actions allowance. At the time, <code>.github/workflows/ci.yml</code> set <code>cancel-in-progress</code> only for pull requests, so consecutive pushes to <code>main</code> queued fourteen full runs back to back against a 2,000-minute monthly budget. Two weeks later, on 2026-09-29, 32 of the 45 queued or running workflow runs belonged to pull requests that were already closed or merged.</p>
+<p>The repository became public on 2026-09-23, which made standard hosted-runner minutes free, yet unbounded workflows still hurt. Stale runs clog the shared concurrency pool, stretch pull request turnaround times, and leave coding agents waiting behind jobs for commits nobody cares about anymore. Earlier posts in this pillar covered <a href="/blog/what-agent-first-tooling-actually-requires">wiring repository conventions into executable checks</a>, <a href="/blog/four-lanes-one-merge-slot">serializing merges across parallel agent lanes</a>, and <a href="/blog/supply-chain-ci-for-coding-agents">supply-chain CI controls</a>. On 2026-12-17, seven pull requests on <code>main</code> closed the remaining runner-budget leaks: commits <code>25250668</code> (#4372), <code>be3f74bd</code> (#4373), <code>2bf8dd46</code> (#4374), <code>d8104a40</code> (#4375), <code>26cd913e</code> (#4378), <code>bbcfc18b</code> (#4379), and <code>2ed80ca9</code> (#4380).</p>
+
+<h2>Concurrency group algebra across four triggers</h2>
+<p>GitHub Actions allows at most one running job and one pending job per concurrency group, as described in the <a href="https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency">GitHub Docs guide to workflow concurrency</a>. Picking the wrong group string either lets stale runs pile up or makes unrelated events cancel each other.</p>
+<p>In <code>.github/workflows/ci.yml</code>, three separate event bugs had to be untangled:</p>
+<ul>
+  <li>Label churn: <code>pull_request.types</code> previously included <code>labeled</code>, so adding a triage label could interrupt an in-flight pull request run or spawn a skipped run. Commit <code>25250668</code> (#4372) reduced the list to <code>[opened, synchronize, reopened, ready_for_review]</code>.</li>
+  <li>Accumulating <code>main</code> pushes: disabling <code>cancel-in-progress</code> on <code>push: main</code> meant every rapid merge ran to completion even after a newer commit landed. Commit <code>25250668</code> (#4372) restored unconditional <code>cancel-in-progress: true</code> because only the newest commit on <code>main</code> matters and the workflow writes commit-keyed and content-keyed caches.</li>
+  <li>Manual dispatches colliding with <code>main</code>: a <code>workflow_dispatch</code> run targeting <code>main</code> (such as the 70-minute <code>cross-device-matrix</code> job) resolves <code>github.ref</code> to <code>refs/heads/main</code>. Sharing the <code>main</code> group meant a manual run cancelled an active <code>push: main</code> run, and the next merge cancelled the manual run. Commit <code>26cd913e</code> (#4378) routed <code>workflow_dispatch</code> into its own per-run group using <code>github.run_id</code>.</li>
+</ul>
+
+<pre><code class="language-yaml">on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      cross_device_matrix:
+        description: "Run the full four-device Playwright matrix on demand"
+        type: boolean
+        default: false
+
+concurrency:
+  group: \${{ github.event_name == 'workflow_dispatch' &amp;&amp; format('ci-{0}-dispatch-{1}', github.workflow, github.run_id) || format('ci-{0}-{1}', github.workflow, github.event.pull_request.number || github.ref) }}
+  cancel-in-progress: true</code></pre>
+
+<p>Scheduled workflows have a different collision hazard when one YAML file holds multiple cron expressions. <code>.github/workflows/scheduled-security-audit.yml</code> runs a daily vulnerability audit at <code>0 6 * * *</code> and a monthly npm override re-audit on the 3rd at <code>17 6 3 * *</code>. If both crons share a group keyed only on <code>github.ref</code>, the 06:17 monthly run cancels a slow 06:00 daily run on the 3rd of the month. Commit <code>2ed80ca9</code> (#4380) keyed the group by schedule expression and event name:</p>
+
+<pre><code class="language-yaml">concurrency:
+  group: scheduled-security-audit-\${{ github.event.schedule || github.event_name }}-\${{ github.ref }}
+  cancel-in-progress: true</code></pre>
+
+<p>With that key, a second daily run supersedes a stuck daily run, a monthly run stays isolated from the daily run, and a manual <code>workflow_dispatch</code> stays isolated from both crons.</p>
+
+<h2>Zero-runner closed-PR cancellation workflows</h2>
+<p>A workflow's concurrency group cancels an older run when a newer commit arrives on the same pull request, yet closing or merging a pull request does not fire <code>synchronize</code>. Left alone, the pull request's Playwright shards, CodeQL matrix, and CDISC CORE checks keep burning runners after the branch is dead.</p>
+<p>The fix takes advantage of when GitHub evaluates workflow-level <code>concurrency</code>: cancellation happens as soon as the run is created, before any job requests a runner. By creating a companion workflow triggered on <code>pull_request: types: [closed]</code> that joins the exact same concurrency group with <code>cancel-in-progress: true</code>, <code>permissions: {}</code>, and a single job gated with <code>if: false</code>, the companion cancels the stale run and finishes as skipped with zero runner minutes consumed:</p>
+
+<pre><code class="language-yaml">name: Cancel Closed PR Study Data CORE
+
+on:
+  pull_request:
+    types: [closed]
+
+concurrency:
+  group: study-data-core-\${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  cancel-superseded-study-data-core:
+    name: Cancel Study Data CORE for closed PR
+    if: false
+    runs-on: ubuntu-slim
+    timeout-minutes: 1
+    steps:
+      - name: Report
+        run: echo "Skipped by design; the concurrency group above does the cancelling."</code></pre>
+
+<p>Three heavy workflows now have matching zero-runner cancellers:</p>
+<ul>
+  <li><code>.github/workflows/cancel-closed-pr-ci.yml</code> targets <code>branches: ["main"]</code> and joins <code>ci-CI Pipeline-\${{ github.event.pull_request.number }}</code>.</li>
+  <li><code>.github/workflows/cancel-closed-pr-codeql.yml</code> (commit <code>be3f74bd</code>, #4373) targets <code>branches: ["main"]</code> and joins <code>codeql-CodeQL-\${{ github.event.pull_request.number }}</code>.</li>
+  <li><code>.github/workflows/cancel-closed-pr-study-data-core.yml</code> (commit <code>d8104a40</code>, #4375) omits the branch filter to match <code>study-data-core.yml</code> and joins <code>study-data-core-\${{ github.event.pull_request.number }}</code> on <code>ubuntu-slim</code>.</li>
+</ul>
+<p>Because the canceller relies on an exact string match with the target workflow's <code>name:</code> and <code>concurrency.group</code>, a silent rename would break cleanup. <code>__tests__/ci-cancel-closed-pr.test.ts</code> parses each pair of workflow files and asserts that the group templates match, <code>cancel-in-progress: true</code> is set, <code>permissions: {}</code> holds zero scopes, and the canceller declares exactly one job skipped with <code>if: false</code>.</p>
+
+<h2>Fail-closed merge-gate and the skip-is-a-pass hazard</h2>
+<p>Aggressive cancellation interacts subtly with required status checks. In this repository, branch ruleset <code>main v2</code> requires a single summary check from <code>ci.yml</code>: <code>Merge Gate (Required Checks Summary)</code>, backed by the <code>merge-gate</code> job. As documented in <code>docs/how-to/monitor-github-actions-minutes.md</code>, requiring conditional browser jobs directly does not work because GitHub treats a <code>skipped</code> conclusion as satisfied when evaluating required status checks.</p>
+<p>That skip-is-a-pass behavior also ruled out an earlier event carve-out on <code>merge-gate</code> itself (<code>if: always() &amp;&amp; github.event_name != 'workflow_dispatch'</code>). If <code>merge-gate</code> skips on an unsupported trigger, it posts a <code>skipped</code> conclusion, which satisfies a required-check rule in any head-commit evaluation path. Instead, <code>merge-gate</code> runs <code>node scripts/ci-run-policy.mjs --merge-gate</code> with no event carve-out and fails closed on any event other than <code>pull_request</code> and <code>push</code>.</p>
+<p>Using bare <code>if: always()</code> had one remaining cost: when a newer commit or a closed-PR canceller cancelled an in-flight workflow run, <code>always()</code> still scheduled <code>merge-gate</code> on a fresh runner just to report failure for a superseded commit. Following the <a href="https://docs.github.com/en/actions/reference/workflows-and-actions/expressions">GitHub Docs expressions reference</a>, commit <code>bbcfc18b</code> (#4379) changed the condition to <code>always() &amp;&amp; !cancelled()</code>:</p>
+
+<pre><code class="language-yaml">  merge-gate:
+    name: Merge Gate (Required Checks Summary)
+    needs:
+      [
+        changes,
+        docs-gate,
+        static-gate,
+        unit-gate,
+        unit-coverage,
+        mutation-gate,
+        security-gate,
+        build,
+        heavy-gate,
+        bench-gate,
+        heavy-gate-report,
+        device-gate,
+      ]
+    if: \${{ always() &amp;&amp; !cancelled() }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read</code></pre>
+
+<p>If <code>static-gate</code> or a Playwright shard fails, the workflow run is not cancelled, so <code>always() &amp;&amp; !cancelled()</code> evaluates to <code>true</code> and <code>merge-gate</code> runs and fails closed. If the workflow run itself is cancelled by a superseding push or a closed pull request, <code>!cancelled()</code> evaluates to <code>false</code> and <code>merge-gate</code> exits without allocating a runner.</p>
+
+<h2>Migrating CodeQL from Default Setup to Advanced Setup</h2>
+<p>GitHub's CodeQL Default Setup (<code>dynamic/github-code-scanning/codeql</code>) lives outside the repository. That convenience comes with three blind spots for runner budgets: you cannot attach a YAML <code>concurrency</code> group, you cannot skip docs-only pull requests with <code>paths-ignore</code>, and you cannot pair it with a closed-PR canceller.</p>
+<p>Commit <code>be3f74bd</code> (#4373) replaced Default Setup with an explicit Advanced Setup workflow at <code>.github/workflows/codeql.yml</code>, following the <a href="https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/configure-code-scanning/configuring-advanced-setup-for-code-scanning">GitHub Docs guide to CodeQL Advanced Setup</a>:</p>
+
+<pre><code class="language-yaml">on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+    paths-ignore:
+      - "docs/**"
+      - "adr/**"
+      - "**/*.md"
+      - ".github/ISSUE_TEMPLATE/**"
+      - ".agents/**"
+      - ".claude/**"
+  schedule:
+    - cron: "27 4 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: codeql-\${{ github.workflow }}-\${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  analyze:
+    name: Analyze (\${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language:
+          - javascript-typescript
+          - actions
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: \${{ matrix.language }}
+          build-mode: none
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: "/language:\${{ matrix.language }}"</code></pre>
+
+<p>Using <code>build-mode: none</code> skips a redundant application build during static analysis for <code>javascript-typescript</code> and <code>actions</code>. Bounding the job with <code>timeout-minutes: 45</code> caps any stalled database extraction, <code>paths-ignore</code> keeps documentation and skill edits off the analysis queue, and the workflow concurrency group lets <code>cancel-closed-pr-codeql.yml</code> cancel stale PR scans immediately.</p>
+<p>There is one operational guardrail that lives outside git, recorded in <code>docs/how-to/monitor-github-actions-minutes.md</code>: CodeQL Default Setup must stay disabled under repository Code Scanning settings before <code>codeql.yml</code> runs on <code>main</code>. If Default Setup and Advanced Setup run together, GitHub Code Scanning rejects the duplicate SARIF upload.</p>
+
+<h2>Enforcing concurrency and timeout-minutes across all 16 workflows</h2>
+<p>According to the <a href="https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax">GitHub Actions workflow syntax reference</a>, any job that omits <code>timeout-minutes</code> inherits the default cap of 360 minutes. One hung test or stalled network call on a single job can hold a runner for six hours.</p>
+<p>Writing timeout bounds into <code>ci.yml</code> alone leaves the other fifteen workflows unprotected whenever a coding agent adds a new scheduled check or maintenance script. Commit <code>2bf8dd46</code> (#4374) extended <code>__tests__/ci-execution-policy.test.ts</code> so Vitest checks every <code>.yml</code> file under <code>.github/workflows/</code> on every pull request:</p>
+
+<pre><code class="language-typescript">it("declares a positive timeout-minutes on every non-reusable job across all workflow files", () =&gt; {
+  expect(workflowFiles.length).toBeGreaterThanOrEqual(13);
+  for (const file of workflowFiles) {
+    const text = fs.readFileSync(path.join(workflowsDir, file), "utf8");
+    const { jobsSectionStart: sectionStart, jobs } = parseWorkflowJobs(text);
+    expect(sectionStart, \`\${file} missing jobs: section\`).toBeGreaterThan(-1);
+    expect(jobs.length, \`\${file} has no jobs\`).toBeGreaterThan(0);
+
+    for (const { name, block } of jobs) {
+      if (field(block, "uses")) {
+        continue;
+      }
+      const rawTimeout = field(block, "timeout-minutes");
+      const cleaned = rawTimeout?.replace(/\\s*#.*\$/, "").trim();
+      const value = Number(cleaned);
+      expect(
+        Number.isFinite(value) &amp;&amp; value &gt; 0,
+        \`\${file}:\${name} must declare a positive numeric timeout-minutes\`
+      ).toBe(true);
+    }
+  }
+});</code></pre>
+
+<p>The same file asserts three companion invariants: <code>merge-gate</code> must carry <code>if: \${{ always() &amp;&amp; !cancelled() }}</code>, <code>ci.yml</code> must set <code>cancel-in-progress: true</code> with the per-run <code>dispatch-&lt;run_id&gt;</code> isolation expression, and all 16 workflow files under <code>.github/workflows/</code> must declare a <code>concurrency:</code> block with an explicit <code>group:</code>.</p>
+
+<h2>Trade-offs and operational limits</h2>
+<p>None of this is free to maintain. Splitting cancellation across companion workflows means every new heavy pull-request workflow needs a matching closed-PR canceller and a test entry in <code>__tests__/ci-cancel-closed-pr.test.ts</code>, or renaming a workflow's <code>name:</code> field will silently break cancellation. Moving CodeQL into git gives us concurrency and path filters, while adding a repository setting dependency (keeping Default Setup off) that a unit test cannot read offline.</p>
+<p>The timeout bounds themselves (from 1 minute on cancellers and 5 minutes on <code>merge-gate</code> up to 45 minutes on CodeQL and <code>device-gate</code> shards) are upper bounds, not measured runtimes. They stop a hung process from burning six hours, and they still need periodic review against actual run durations so the caps stay tight without causing false timeouts. Even with those caveats, turning concurrency algebra, closed-PR cleanup, and timeout bounds into Vitest assertions means a coding agent cannot open a pull request with an unbounded job or an unguarded merge gate without tripping a local test in seconds.</p>
+`.trim(),
+  },
+  {
     id: "fallback-blog-29",
     slug: "trusted-types-static-csp-and-boundary-guards-in-nextjs",
     title:

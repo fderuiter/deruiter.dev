@@ -63,6 +63,56 @@ describe("Pre-commit test scope for non-importable paths", () => {
     expect(selected.length).toBeGreaterThan(0);
   });
 
+  it("selects all 12 workflow contract suites when GitHub workflows or actions are staged", () => {
+    const expectedWorkflowSuites = [
+      "__tests__/ci-action-pinning.test.ts",
+      "__tests__/ci-cache.test.ts",
+      "__tests__/ci-cancel-closed-pr.test.ts",
+      "__tests__/ci-execution-policy.test.ts",
+      "__tests__/ci-gate-ordering.test.ts",
+      "__tests__/ci-input-parity.test.ts",
+      "__tests__/ci-run-policy.test.ts",
+      "__tests__/ci-service-isolation.test.ts",
+      "__tests__/ci-support-scripts.test.ts",
+      "__tests__/ci-toolchain-pinning.test.ts",
+      "__tests__/issue-hygiene-workflow.test.ts",
+      "__tests__/neon-backup-workflow.test.ts",
+    ];
+
+    for (const stagedPath of [
+      ".github/workflows/ci.yml",
+      ".github/actions/setup-node-workspace/action.yml",
+    ]) {
+      const selected = resolveNonImportableTests(workspaceRoot, [stagedPath]);
+      expect(selected).toEqual(expectedWorkflowSuites);
+      expect(selected).not.toContain(
+        "__tests__/setup-provider-workflow.test.ts"
+      );
+      expect(selected.length).toBeLessThan(40);
+    }
+  });
+
+  it("selects CI input contract suites when config/ci-inputs.generated.json is staged and deduplicates with workflow paths", () => {
+    const selected = resolveNonImportableTests(workspaceRoot, [
+      "config/ci-inputs.generated.json",
+    ]);
+    expect(selected).toEqual([
+      "__tests__/ci-cache.test.ts",
+      "__tests__/ci-input-parity.test.ts",
+      "__tests__/ci-run-policy.test.ts",
+    ]);
+    expect(selected).not.toContain("__tests__/setup-provider-workflow.test.ts");
+
+    const combined = resolveNonImportableTests(workspaceRoot, [
+      ".github/workflows/ci.yml",
+      "config/ci-inputs.generated.json",
+    ]);
+    expect(combined).toEqual(Array.from(new Set(combined)));
+    expect(combined).toHaveLength(12);
+    expect(combined).not.toContain("__tests__/setup-provider-workflow.test.ts");
+    expect(combined.length).toBeLessThan(40);
+  });
+
   it("recognizes staged ESM TypeScript alongside existing source types", () => {
     const repo = fs.mkdtempSync(path.join(os.tmpdir(), "staged-esm-"));
     const env = { ...process.env };
@@ -187,5 +237,7 @@ describe("Pre-commit test scope for non-importable paths", () => {
     expect(patterns.some((p) => p.includes("husky"))).toBe(true);
     expect(patterns.some((p) => p.includes("skills"))).toBe(true);
     expect(patterns.some((p) => p.includes("package"))).toBe(true);
+    expect(patterns.some((p) => p.includes(".github"))).toBe(true);
+    expect(patterns.some((p) => p.includes("ci-inputs"))).toBe(true);
   });
 });

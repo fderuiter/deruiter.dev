@@ -31,6 +31,7 @@ import {
 } from "@/lib/working-with-duck-engine";
 import {
   DUCK_COAT,
+  DUCK_MUD,
   drawDuckEye,
   drawDuckNose,
   paintMudInPath,
@@ -38,12 +39,26 @@ import {
   type MudBlob,
 } from "./duck-art";
 import {
+  computeDuckFrame,
+  createDuckAnimState,
+  createOfficeFloorEffectsState,
+  stepOfficeFloorEffects,
+  type DuckAnimState,
+  type DuckSceneRig,
+  type OfficeFloorEffectsState,
+  type StrideRig,
+} from "./duck-rig";
+import {
   drawCostumeBody,
   drawCostumeHead,
   drawHalloweenOffice,
   drawTrickOrTreaters,
 } from "./halloween-art";
 import { mulberry32Stream } from "@/lib/utils/prng";
+import {
+  OffscreenSurfaceCache,
+  resolveReducedEffectsPolicy,
+} from "@/lib/arcade/polish";
 import { drawParticles } from "./particles-art";
 
 type Ctx = CanvasRenderingContext2D;
@@ -62,16 +77,9 @@ function tone(color: string): string {
   return TONE_MAP[color.toLowerCase()] ?? color;
 }
 
-let reducedMotionQuery: MediaQueryList | null | undefined;
-
 export function prefersReducedMotion(): boolean {
-  if (reducedMotionQuery === undefined) {
-    reducedMotionQuery =
-      typeof window !== "undefined" && typeof window.matchMedia === "function"
-        ? window.matchMedia("(prefers-reduced-motion: reduce)")
-        : null;
-  }
-  return reducedMotionQuery?.matches ?? false;
+  return resolveReducedEffectsPolicy({ reducedEffects: false })
+    .prefersReducedMotion;
 }
 
 function ellipse(ctx: Ctx, x: number, y: number, rx: number, ry: number) {
@@ -667,42 +675,39 @@ function paintPlant(g: Ctx) {
   }
 }
 
-let roomCache: { scale: number; canvas: HTMLCanvasElement } | null = null;
+const roomSurfaceCache = new OffscreenSurfaceCache<number>();
 
 function getRoom(scale: number): HTMLCanvasElement | null {
-  if (roomCache?.scale === scale) return roomCache.canvas;
-  if (typeof document === "undefined") return null;
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(CANVAS_WIDTH * scale);
-  canvas.height = Math.round(CANVAS_HEIGHT * scale);
-  const g = canvas.getContext("2d");
-  // Partial 2D contexts (headless test harnesses) fall back to a flat floor.
-  if (!g || typeof g.clip !== "function") return null;
-  g.scale(scale, scale);
-  paintFloor(g);
-  paintWall(g);
-  paintWindow(g);
-  paintRug(g);
-  paintDesk(g);
-  paintDogBed(g);
-  paintBowls(g);
-  paintBathroom(g);
-  paintBackDoor(g);
-  paintPlant(g);
-  const vignette = g.createRadialGradient(
-    CANVAS_WIDTH / 2,
-    CANVAS_HEIGHT / 2,
-    CANVAS_HEIGHT * 0.45,
-    CANVAS_WIDTH / 2,
-    CANVAS_HEIGHT / 2,
-    CANVAS_WIDTH * 0.62
+  return roomSurfaceCache.getOrCreate(
+    scale,
+    CANVAS_WIDTH,
+    CANVAS_HEIGHT,
+    (g) => {
+      paintFloor(g);
+      paintWall(g);
+      paintWindow(g);
+      paintRug(g);
+      paintDesk(g);
+      paintDogBed(g);
+      paintBowls(g);
+      paintBathroom(g);
+      paintBackDoor(g);
+      paintPlant(g);
+      const vignette = g.createRadialGradient(
+        CANVAS_WIDTH / 2,
+        CANVAS_HEIGHT / 2,
+        CANVAS_HEIGHT * 0.45,
+        CANVAS_WIDTH / 2,
+        CANVAS_HEIGHT / 2,
+        CANVAS_WIDTH * 0.62
+      );
+      vignette.addColorStop(0, "rgba(0, 0, 0, 0)");
+      vignette.addColorStop(1, "rgba(0, 0, 0, 0.35)");
+      g.fillStyle = vignette;
+      g.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    },
+    scale
   );
-  vignette.addColorStop(0, "rgba(0, 0, 0, 0)");
-  vignette.addColorStop(1, "rgba(0, 0, 0, 0.35)");
-  g.fillStyle = vignette;
-  g.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-  roomCache = { scale, canvas };
-  return canvas;
 }
 
 // --- Props that Duck can chew ---
@@ -928,18 +933,14 @@ function drawHazard(
 
 type Fur = DuckCoat;
 
-/**
- * How muddy the Duck being drawn is, 0 to 1. One Duck is drawn at a time,
- * so drawDuck sets it and the part painters read it.
- */
-let mud = 0;
-
 interface DuckSprite {
   x: number;
   y: number;
   angle: number;
   state: DuckBehaviorState;
   isCarryingBall: boolean;
+  vx?: number;
+  vy?: number;
   tailWagAngle?: number;
 }
 
@@ -951,37 +952,21 @@ interface DuckDrawOptions {
   trick?: DuckTrick | null;
   /** 0 when the trick starts, 1 when it ends. */
   trickProgress?: number;
+  /** Vertical jump elevation in logical pixels; ground shadow stays anchored at duck.y. */
+  jumpHeight?: number;
+  /** Caller-owned per-instance animation state; defaults to a fresh stateless instance. */
+  animState?: DuckAnimState;
+  /** Triggers an expressive open-mouth bark frame. */
+  isBarking?: boolean;
+  /** Triggers a hiccup jolt offset when reduced motion is off. */
+  isHiccuping?: boolean;
+  /** Explicit reduced-motion override; falls back to `prefersReducedMotion()`. */
+  reducedMotion?: boolean;
   /** The chewed prop already shows a warning, so skip Duck's own. */
   chewTargetLabelled?: boolean;
   /** Touch cabinet: name the tap, not the key (#2039). */
   touchHints?: boolean;
 }
-
-type Pose = "stand" | "run" | "sit" | "beg" | "sniff" | "nap" | "flop";
-
-function poseFor(state: DuckBehaviorState, trick: DuckTrick | null): Pose {
-  if (state === "THE_FLOP") return "flop";
-  if (state === "NAP_TIME") return "nap";
-  if (state === "PERFORMING_TRICK" || trick) {
-    if (trick === "HIGH_FIVE") return "beg";
-    if (trick === "SPIN") return "stand";
-    return "sit";
-  }
-  if (state === "ZOOMIES" || state === "FETCHING_BALL") return "run";
-  if (
-    state === "SNIFFING_POTTY" ||
-    state === "SNEAKY_CHEW" ||
-    state === "DRINKING_WATER" ||
-    state === "EATING_KIBBLE"
-  )
-    return "sniff";
-  return "stand";
-}
-
-// One Duck on screen, so the pose-change timing and facing live here.
-let lastPose: Pose | null = null;
-let poseChangedAt = 0;
-let facing = 1;
 
 function leg(
   ctx: Ctx,
@@ -989,14 +974,17 @@ function leg(
   x: number,
   top: number,
   bottom: number,
-  lean = 0
+  lean = 0,
+  mud = 0,
+  lift = 0
 ) {
+  const footY = bottom - lift;
   ctx.strokeStyle = fur.outline;
   ctx.lineWidth = 9;
   ctx.lineCap = "round";
   ctx.beginPath();
   ctx.moveTo(x, top);
-  ctx.lineTo(x + lean, bottom);
+  ctx.lineTo(x + lean, footY);
   ctx.stroke();
   ctx.strokeStyle = fur.base;
   ctx.lineWidth = 6.5;
@@ -1007,15 +995,15 @@ function leg(
     ctx.strokeStyle = DUCK_MUD_LEG;
     ctx.lineWidth = 6.5;
     ctx.beginPath();
-    ctx.moveTo(x + lean * 0.5, (top + bottom) / 2 + 1);
-    ctx.lineTo(x + lean, bottom);
+    ctx.moveTo(x + lean * 0.5, (top + footY) / 2 + 1);
+    ctx.lineTo(x + lean, footY);
     ctx.stroke();
     ctx.globalAlpha = 1;
   }
   ctx.fillStyle = mud > 0.5 ? DUCK_MUD_PAW : fur.light;
   ctx.strokeStyle = fur.outline;
   ctx.lineWidth = 1;
-  ellipse(ctx, x + lean + 1.5, bottom + 0.5, 5.5, 3.2);
+  ellipse(ctx, x + lean + 1.5, footY + 0.5, 5.5, 3.2);
   ctx.fill();
   ctx.stroke();
   ctx.lineCap = "butt";
@@ -1024,7 +1012,15 @@ function leg(
 const DUCK_MUD_LEG = "#6f4c2c";
 const DUCK_MUD_PAW = "#5c3f24";
 
-function tail(ctx: Ctx, fur: Fur, x: number, y: number, wag: number, lift = 0) {
+function tail(
+  ctx: Ctx,
+  fur: Fur,
+  x: number,
+  y: number,
+  wag: number,
+  lift = 0,
+  mud = 0
+) {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(-0.5 - lift + wag * 0.6);
@@ -1074,6 +1070,8 @@ function head(
     tongue?: boolean;
     earFlap?: number;
     ball?: boolean;
+    barkOpen?: number;
+    chewOpen?: number;
   } = {}
 ) {
   ctx.save();
@@ -1109,25 +1107,88 @@ function head(
   ellipse(ctx, 6, 3, 6, 5);
   ctx.fill();
 
-  // Nose, mouth and tongue
+  // Nose, mouth, bark/chew jaw and tongue
   drawDuckNose(ctx, 21, 2.5, 4.2, 3.3, 0.2);
-  ctx.strokeStyle = fur.outline;
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.moveTo(20, 6);
-  ctx.quadraticCurveTo(16, 11, 10, 9);
-  ctx.stroke();
-  if (opts.tongue && !opts.ball) {
+  const barkOpen = opts.barkOpen ?? 0;
+  const chewOpen = opts.chewOpen ?? 0;
+  if (barkOpen > 0 && !opts.ball) {
+    const jawDrop = 2.5 + barkOpen * 4.5;
+    // Open mouth interior
+    ctx.fillStyle = "#5b2323";
+    ctx.beginPath();
+    ctx.ellipse(
+      15.5,
+      8.5 + jawDrop * 0.35,
+      5.2,
+      2.2 + jawDrop * 0.45,
+      0.15,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+    // Pink tongue inside open mouth
     ctx.fillStyle = "#f28b82";
     ctx.beginPath();
-    ctx.ellipse(15, 12, 3.5, 5, 0.2, 0, Math.PI * 2);
+    ctx.ellipse(
+      15.5,
+      9.5 + jawDrop * 0.45,
+      3.2,
+      1.8 + barkOpen * 1.4,
+      0.15,
+      0,
+      Math.PI * 2
+    );
     ctx.fill();
-    ctx.strokeStyle = "#c2554d";
-    ctx.lineWidth = 0.8;
+    // Lower jaw rim
+    ctx.strokeStyle = fur.outline;
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.moveTo(15, 9);
-    ctx.lineTo(15.5, 14);
+    ctx.moveTo(10, 9);
+    ctx.quadraticCurveTo(15.5, 11.5 + jawDrop, 20.5, 8.5 + jawDrop * 0.55);
     ctx.stroke();
+    // Expressive bark sound arcs
+    ctx.strokeStyle = "rgba(251, 191, 36, 0.75)";
+    ctx.lineWidth = 1.4;
+    ctx.lineCap = "round";
+    for (const r of [5, 9]) {
+      ctx.beginPath();
+      ctx.arc(24, 6, r, -0.55, 0.55);
+      ctx.stroke();
+    }
+    ctx.lineCap = "butt";
+  } else if (chewOpen > 0 && !opts.ball) {
+    const jawShift = chewOpen * 3.2;
+    // Animated lower jaw for chewing
+    ctx.fillStyle = fur.light;
+    ctx.strokeStyle = fur.outline;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.ellipse(14.5, 9.5 + jawShift, 6.2, 3.1, 0.12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(20, 6.5);
+    ctx.quadraticCurveTo(15.5, 9.5 + jawShift * 0.65, 10, 8.5);
+    ctx.stroke();
+  } else {
+    ctx.strokeStyle = fur.outline;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(20, 6);
+    ctx.quadraticCurveTo(16, 11, 10, 9);
+    ctx.stroke();
+    if (opts.tongue && !opts.ball) {
+      ctx.fillStyle = "#f28b82";
+      ctx.beginPath();
+      ctx.ellipse(15, 12, 3.5, 5, 0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#c2554d";
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(15, 9);
+      ctx.lineTo(15.5, 14);
+      ctx.stroke();
+    }
   }
   if (opts.ball) {
     ctx.fillStyle = "#c7e03a";
@@ -1436,7 +1497,8 @@ function body(
   y: number,
   rx: number,
   ry: number,
-  tilt = 0
+  tilt = 0,
+  mud = 0
 ) {
   ctx.fillStyle = fur.base;
   ctx.strokeStyle = fur.outline;
@@ -1492,22 +1554,45 @@ function drawStanding(
   fur: Fur,
   pose: "stand" | "run" | "sniff",
   wag: number,
-  bob: number,
+  stride: StrideRig,
+  mud: number,
   opts: {
     tongue: boolean;
     ball: boolean;
-    earFlap: number;
+    eyes: "open" | "closed" | "happy";
+    barkOpen: number;
+    chewOpen: number;
+    headNod: number;
     accessory: DuckAccessory;
   }
 ) {
   const run = pose === "run";
   const sniff = pose === "sniff";
-  tail(ctx, fur, -26, -6 + bob, wag, sniff ? 0.4 : run ? -0.4 : 0);
+  const bob = stride.bob;
+  tail(ctx, fur, -26, -6 + bob, wag, sniff ? 0.4 : run ? -0.4 : 0, mud);
   // Far legs, darker
   const farFur = { ...fur, base: fur.shade };
-  leg(ctx, farFur, -14, 4 + bob, 22, run ? -8 : 0);
-  leg(ctx, farFur, 20, 4 + bob, 22, run ? 8 : 0);
-  body(ctx, fur, 0, bob, run ? 31 : 28, run ? 14 : 16, run ? -0.06 : 0);
+  leg(
+    ctx,
+    farFur,
+    -14,
+    4 + bob,
+    22,
+    stride.farBack.lean,
+    mud,
+    stride.farBack.lift
+  );
+  leg(
+    ctx,
+    farFur,
+    20,
+    4 + bob,
+    22,
+    stride.farFront.lean,
+    mud,
+    stride.farFront.lift
+  );
+  body(ctx, fur, 0, bob, run ? 31 : 28, run ? 14 : 16, run ? -0.06 : 0, mud);
   drawCostumeBody(
     ctx,
     opts.accessory,
@@ -1520,34 +1605,117 @@ function drawStanding(
     },
     [21, -4 + bob]
   );
-  leg(ctx, fur, -20, 6 + bob, 23, run ? 9 : 0);
-  leg(ctx, fur, 14, 6 + bob, 23, run ? -9 : 0);
+  leg(
+    ctx,
+    fur,
+    -20,
+    6 + bob,
+    23,
+    stride.nearBack.lean,
+    mud,
+    stride.nearBack.lift
+  );
+  leg(
+    ctx,
+    fur,
+    14,
+    6 + bob,
+    23,
+    stride.nearFront.lean,
+    mud,
+    stride.nearFront.lift
+  );
   // Chest ruff
   ctx.fillStyle = fur.light;
   ellipse(ctx, 18, 2 + bob, 9, 10);
   ctx.fill();
   const hx = sniff ? 32 : 28;
   const hy = sniff ? 2 + bob : -16 + bob;
-  const headTilt = sniff ? 0.55 : run ? 0.12 : 0;
+  const headTilt = (sniff ? 0.55 : run ? 0.12 : 0) + opts.headNod;
   collar(ctx, 21, -4 + bob + (sniff ? 6 : 0), sniff ? 0.6 : -0.2);
   if (opts.accessory === "blue-cone") {
     drawConeBack(ctx, hx, hy, headTilt);
   }
   head(ctx, fur, hx, hy, {
     tilt: headTilt,
+    eyes: opts.eyes,
     tongue: opts.tongue,
     ball: opts.ball,
-    earFlap: opts.earFlap,
+    earFlap: stride.earFlap,
+    barkOpen: opts.barkOpen,
+    chewOpen: opts.chewOpen,
   });
   accessory(ctx, opts.accessory, {
     head: [hx, hy],
     headTilt,
     neck: [21, -4 + bob],
     feet: [
-      [-20 + (run ? 9 : 0), 23],
-      [14 + (run ? -9 : 0), 23],
-      [-14 + (run ? -8 : 0), 22],
-      [20 + (run ? 8 : 0), 22],
+      [-20 + stride.nearBack.lean, 23 - stride.nearBack.lift],
+      [14 + stride.nearFront.lean, 23 - stride.nearFront.lift],
+      [-14 + stride.farBack.lean, 22 - stride.farBack.lift],
+      [20 + stride.farFront.lean, 22 - stride.farFront.lift],
+    ],
+  });
+}
+
+function drawDragged(
+  ctx: Ctx,
+  fur: Fur,
+  wag: number,
+  ticks: number,
+  calm: boolean,
+  mud: number,
+  opts: {
+    ball: boolean;
+    eyes: "open" | "closed" | "happy";
+    barkOpen: number;
+    accessory: DuckAccessory;
+  }
+) {
+  const swayA = calm ? 0 : Math.sin(ticks * 0.24) * 2.6;
+  const swayB = calm ? 0 : Math.sin(ticks * 0.24 + 1.4) * 2.6;
+  tail(ctx, fur, -26, -3, wag, -0.35, mud);
+  // Limply dangling legs hanging below the lifted torso
+  const farFur = { ...fur, base: fur.shade };
+  leg(ctx, farFur, -15, 7, 29, swayA - 2, mud, 0);
+  leg(ctx, farFur, 18, 7, 29, swayB + 2, mud, 0);
+  body(ctx, fur, 0, -1, 27, 15, -0.1, mud);
+  drawCostumeBody(
+    ctx,
+    opts.accessory,
+    { x: 0, y: -1, rx: 27, ry: 15, tilt: -0.1 },
+    [20, -6]
+  );
+  leg(ctx, fur, -20, 8, 30, swayB - 1.5, mud, 0);
+  leg(ctx, fur, 13, 8, 30, swayA + 1.5, mud, 0);
+  // Chest ruff
+  ctx.fillStyle = fur.light;
+  ellipse(ctx, 17, 1, 8.5, 9.5);
+  ctx.fill();
+  const hx = 26;
+  const hy = -18;
+  const headTilt = -0.15;
+  collar(ctx, 20, -6, -0.25);
+  if (opts.accessory === "blue-cone") {
+    drawConeBack(ctx, hx, hy, headTilt);
+  }
+  head(ctx, fur, hx, hy, {
+    tilt: headTilt,
+    eyes: opts.eyes,
+    tongue: false,
+    ball: opts.ball,
+    earFlap: calm ? -0.15 : -0.2 + Math.sin(ticks * 0.24) * 0.08,
+    barkOpen: opts.barkOpen,
+  });
+  accessory(ctx, opts.accessory, {
+    head: [hx, hy],
+    headTilt,
+    neck: [20, -6],
+    feet: [
+      [-20 + swayB - 1.5, 30],
+      [13 + swayA + 1.5, 30],
+      [-15 + swayA - 2, 29],
+      [18 + swayB + 2, 29],
     ],
   });
 }
@@ -1557,7 +1725,14 @@ function drawSitting(
   fur: Fur,
   beg: boolean,
   wag: number,
-  opts: { tongue: boolean; ball: boolean; accessory: DuckAccessory }
+  mud: number,
+  opts: {
+    tongue: boolean;
+    ball: boolean;
+    eyes: "open" | "closed" | "happy";
+    barkOpen: number;
+    accessory: DuckAccessory;
+  }
 ) {
   // Tail sweeps the floor
   ctx.save();
@@ -1593,7 +1768,7 @@ function drawSitting(
   ellipse(ctx, -10, 20, 11, 4);
   ctx.fill();
   // Upright chest
-  body(ctx, fur, 6, -4, 13, 19, -0.15);
+  body(ctx, fur, 6, -4, 13, 19, -0.15, mud);
   drawCostumeBody(
     ctx,
     opts.accessory,
@@ -1601,7 +1776,7 @@ function drawSitting(
     [11, -16]
   );
   const farFur = { ...fur, base: fur.shade };
-  leg(ctx, farFur, 12, 4, 23);
+  leg(ctx, farFur, 12, 4, 23, 0, mud);
   if (beg) {
     // Paw raised for a high five
     ctx.strokeStyle = fur.outline;
@@ -1619,7 +1794,7 @@ function drawSitting(
     ellipse(ctx, 26, -7, 4, 4.5);
     ctx.fill();
   } else {
-    leg(ctx, fur, 6, 4, 24);
+    leg(ctx, fur, 6, 4, 24, 0, mud);
   }
   ctx.fillStyle = fur.light;
   ellipse(ctx, 10, -2, 8, 11);
@@ -1632,7 +1807,8 @@ function drawSitting(
     tilt: beg ? -0.12 : 0,
     tongue: opts.tongue,
     ball: opts.ball,
-    eyes: beg ? "happy" : "open",
+    eyes: beg ? "happy" : opts.eyes,
+    barkOpen: opts.barkOpen,
   });
   accessory(ctx, opts.accessory, {
     head: [16, -28],
@@ -1651,6 +1827,7 @@ function drawNap(
   ctx: Ctx,
   fur: Fur,
   breath: number,
+  mud: number,
   accessoryKind: DuckAccessory
 ) {
   ctx.save();
@@ -1666,7 +1843,7 @@ function drawNap(
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
-  body(ctx, fur, -2, 0, 30, 17);
+  body(ctx, fur, -2, 0, 30, 17, 0, mud);
   drawCostumeBody(
     ctx,
     accessoryKind,
@@ -1698,6 +1875,7 @@ function drawFlop(
   fur: Fur,
   ticks: number,
   calm: boolean,
+  mud: number,
   accessoryKind: DuckAccessory
 ) {
   const kick = calm ? 0 : Math.sin(ticks * 0.3) * 0.15;
@@ -1723,7 +1901,7 @@ function drawFlop(
   };
   pawUp(-16, -12, -0.4 - kick);
   pawUp(12, -12, 0.4 + kick);
-  body(ctx, fur, 0, 2, 30, 16);
+  body(ctx, fur, 0, 2, 30, 16, 0, mud);
   // Pink belly
   ctx.fillStyle = "#f6c7b6";
   ellipse(ctx, 0, -2, 18, 9);
@@ -1746,54 +1924,40 @@ function drawFlop(
  * float above him on dark pills.
  */
 export function drawDuck(ctx: Ctx, duck: DuckSprite, options: DuckDrawOptions) {
-  const calm = prefersReducedMotion();
+  const calm = options.reducedMotion ?? prefersReducedMotion();
   const fur = DUCK_COAT;
-  mud = options.isMuddy ? 1 : 0;
-  const trick = options.trick ?? null;
-  const pose = poseFor(duck.state, trick);
+  const mud = options.isMuddy ? 1 : 0;
   const ticks = options.ticks;
   const accessoryKind = options.accessory ?? "none";
-
-  if (pose !== lastPose) {
-    lastPose = pose;
-    poseChangedAt = ticks;
-  }
-  const cos = Math.cos(duck.angle);
-  if (cos > 0.2) facing = 1;
-  else if (cos < -0.2) facing = -1;
-
-  // Squash on a pose change, easing back over a fifth of a second
-  let sx = 1;
-  let sy = 1;
-  const since = ticks - poseChangedAt;
-  if (!calm && since >= 0 && since < 12) {
-    const t = since / 12;
-    const amount = Math.sin(t * Math.PI) * (1 - t) * 0.16;
-    sx = 1 + amount;
-    sy = 1 - amount;
-  }
-  let flip: number = facing;
-  if (trick === "SPIN" && !calm) {
-    const p = options.trickProgress ?? 0;
-    flip = facing * Math.cos(p * Math.PI * 4);
-    if (Math.abs(flip) < 0.15) flip = flip < 0 ? -0.15 : 0.15;
-  }
-
-  const wag = duck.tailWagAngle ?? (calm ? 0 : Math.sin(ticks * 0.3) * 0.4);
+  const animState = options.animState ?? createDuckAnimState();
+  const rig = computeDuckFrame(duck, options, animState, calm);
+  const jumpHeight = Math.max(
+    0,
+    Number.isFinite(options.jumpHeight) ? (options.jumpHeight as number) : 0
+  );
   const lifted = duck.state === "DRAGGED";
+  const awakeEyes = rig.isBlinking ? "closed" : "open";
 
   ctx.save();
   ctx.translate(duck.x, duck.y);
 
-  // Ground shadow
-  ctx.fillStyle = "rgba(0, 0, 0, 0.3)";
-  ellipse(ctx, 0, lifted ? 30 : 24, lifted ? 24 : 32, lifted ? 5 : 7);
+  // Ground contact shadow stays anchored at ground duck.y and scales with jumpHeight
+  ctx.fillStyle = `rgba(0, 0, 0, ${rig.shadowAlpha.toFixed(3)})`;
+  ellipse(
+    ctx,
+    0,
+    lifted ? 30 : 24,
+    (lifted ? 24 : 32) * rig.shadowScale,
+    (lifted ? 5 : 7) * rig.shadowScale
+  );
   ctx.fill();
-  if (lifted) ctx.translate(0, -8);
 
-  ctx.scale(flip * sx, sy);
+  const bodyLiftY = (lifted ? -8 : 0) - jumpHeight + rig.hiccupJoltY;
+  if (bodyLiftY !== 0) ctx.translate(0, bodyLiftY);
+
+  ctx.scale(rig.flip * rig.sx, rig.sy);
   // Anchor the squash at the feet
-  ctx.translate(0, (1 - sy) * 22);
+  ctx.translate(0, (1 - rig.sy) * 22);
 
   const happy =
     duck.state === "ZOOMIES" ||
@@ -1801,27 +1965,42 @@ export function drawDuck(ctx: Ctx, duck: DuckSprite, options: DuckDrawOptions) {
     duck.state === "NO_TAKE_THROW" ||
     duck.state === "PERFORMING_TRICK";
 
-  if (pose === "flop") {
-    drawFlop(ctx, fur, ticks, calm, accessoryKind);
-  } else if (pose === "nap") {
-    drawNap(ctx, fur, calm ? 0 : Math.sin(ticks * 0.05) * 0.03, accessoryKind);
-  } else if (pose === "sit" || pose === "beg") {
-    drawSitting(ctx, fur, pose === "beg", wag, {
+  if (rig.pose === "dragged") {
+    drawDragged(ctx, fur, rig.wag, ticks, calm, mud, {
+      ball: duck.isCarryingBall,
+      eyes: awakeEyes,
+      barkOpen: rig.barkOpen,
+      accessory: accessoryKind,
+    });
+  } else if (rig.pose === "flop") {
+    drawFlop(ctx, fur, ticks, calm, mud, accessoryKind);
+  } else if (rig.pose === "nap") {
+    drawNap(
+      ctx,
+      fur,
+      calm ? 0 : Math.sin(ticks * 0.05) * 0.03,
+      mud,
+      accessoryKind
+    );
+  } else if (rig.pose === "sit" || rig.pose === "beg") {
+    drawSitting(ctx, fur, rig.pose === "beg", rig.wag, mud, {
       tongue: happy,
       ball: duck.isCarryingBall,
+      eyes: awakeEyes,
+      barkOpen: rig.barkOpen,
       accessory: accessoryKind,
     });
   } else {
-    const bob =
-      pose === "run" && !calm ? Math.abs(Math.sin(ticks * 0.5)) * -3 : 0;
-    drawStanding(ctx, fur, pose, wag, bob, {
+    drawStanding(ctx, fur, rig.pose, rig.wag, rig.stride, mud, {
       tongue: happy,
       ball: duck.isCarryingBall,
-      earFlap:
-        pose === "run" && !calm ? -0.5 + Math.sin(ticks * 0.4) * 0.15 : 0,
+      eyes: awakeEyes,
+      barkOpen: rig.barkOpen,
+      chewOpen: rig.chewOpen,
+      headNod: rig.headNod,
       accessory: accessoryKind,
     });
-    if (pose === "run") {
+    if (rig.pose === "run") {
       ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
       ctx.lineWidth = 2;
       ctx.lineCap = "round";
@@ -1840,27 +2019,35 @@ export function drawDuck(ctx: Ctx, duck: DuckSprite, options: DuckDrawOptions) {
   }
   ctx.restore();
 
-  if (pose === "flop") {
+  const labelAnchorY = duck.y - jumpHeight;
+
+  if (rig.pose === "flop") {
     const progress = Math.round(options.bellyRubProgress ?? 0);
-    pill(ctx, `Scrub the tummy ${progress}%`, duck.x, duck.y - 46, "#f9a8d4");
+    pill(
+      ctx,
+      `Scrub the tummy ${progress}%`,
+      duck.x,
+      labelAnchorY - 46,
+      "#f9a8d4"
+    );
     ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
-    ctx.fillRect(duck.x - 35, duck.y - 34, 70, 5);
+    ctx.fillRect(duck.x - 35, labelAnchorY - 34, 70, 5);
     ctx.fillStyle = "#f472b6";
     ctx.fillRect(
       duck.x - 35,
-      duck.y - 34,
+      labelAnchorY - 34,
       (70 * Math.min(100, progress)) / 100,
       5
     );
     return;
   }
-  if (pose === "nap") {
+  if (rig.pose === "nap") {
     ctx.save();
     ctx.fillStyle = "#cbd5e1";
     ctx.font = gameFont(14, "bold");
     ctx.textAlign = "center";
     const drift = calm ? 0 : Math.sin(ticks * 0.08) * 4;
-    ctx.fillText("z z z", duck.x + facing * 12, duck.y - 30 - drift);
+    ctx.fillText("z z z", duck.x + rig.facing * 12, labelAnchorY - 30 - drift);
     ctx.restore();
     return;
   }
@@ -1870,7 +2057,7 @@ export function drawDuck(ctx: Ctx, duck: DuckSprite, options: DuckDrawOptions) {
       ? NO_TAKE_TOUCH_LABEL
       : STATE_LABELS[duck.state];
   if (label && !(duck.state === "SNEAKY_CHEW" && options.chewTargetLabelled)) {
-    pill(ctx, label[0], duck.x, duck.y - 48, label[1]);
+    pill(ctx, label[0], duck.x, labelAnchorY - 48, label[1]);
   }
 }
 
@@ -1990,6 +2177,44 @@ function drawDaylight(ctx: Ctx, progress: number) {
   }
 }
 
+function drawOfficeFloorEffects(
+  ctx: Ctx,
+  effects: OfficeFloorEffectsState,
+  calm: boolean
+) {
+  // Fading muddy paw prints on the floor
+  for (const print of effects.pawPrints) {
+    ctx.save();
+    ctx.translate(print.x, print.y);
+    ctx.rotate(print.angle);
+    ctx.globalAlpha = print.alpha;
+    ctx.fillStyle = DUCK_MUD.dark;
+    ellipse(ctx, 0, 0, 4.2, 3.2);
+    ctx.fill();
+    for (const [tx, ty] of [
+      [4.5, -2.6],
+      [5.4, 0],
+      [4.5, 2.6],
+    ]) {
+      ellipse(ctx, tx, ty, 1.5, 1.2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Zoomies dust puffs (suppressed under reduced motion)
+  if (!calm) {
+    for (const puff of effects.dustPuffs) {
+      ctx.save();
+      ctx.globalAlpha = puff.alpha;
+      ctx.fillStyle = "#e7dfd1";
+      ellipse(ctx, puff.x, puff.y, puff.radius, puff.radius * 0.72);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+}
+
 /**
  * Paints the whole office for one frame: the cached room, then everything
  * that changes with the game state, then Duck, particles and alerts.
@@ -2000,9 +2225,10 @@ export function drawOfficeScene(
   scale = 1,
   touchHints = false,
   halloween = false,
-  reducedEffects = false
+  reducedEffects = false,
+  rig?: DuckSceneRig
 ) {
-  const calm = prefersReducedMotion() || reducedEffects;
+  const calm = resolveReducedEffectsPolicy({ reducedEffects }).reduced;
   const room = typeof ctx.drawImage === "function" ? getRoom(scale) : null;
   if (room) {
     ctx.drawImage(room, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
@@ -2283,6 +2509,15 @@ export function drawOfficeScene(
     ctx.stroke();
   }
 
+  const floorEffects = rig?.floorEffects ?? createOfficeFloorEffectsState();
+  stepOfficeFloorEffects(floorEffects, state.duck, {
+    ticks: state.ticks,
+    isMuddy: state.isMuddy,
+    calm,
+  });
+  drawOfficeFloorEffects(ctx, floorEffects, calm);
+
+  const hiccuping = isDuckHiccuping(state);
   drawDuck(ctx, state.duck, {
     ticks: state.ticks,
     bellyRubProgress: state.bellyRubProgress,
@@ -2292,6 +2527,10 @@ export function drawOfficeScene(
     trickProgress: state.activeTrick
       ? 1 - state.activeTrick.timer / Math.max(1, state.activeTrick.maxTimer)
       : 0,
+    animState: rig?.officeDuck,
+    isBarking: state.soundCueQueue?.includes("bark") ?? false,
+    isHiccuping: hiccuping,
+    reducedMotion: calm,
     chewTargetLabelled: state.activeHazardTarget !== null,
     touchHints,
   });
@@ -2299,13 +2538,12 @@ export function drawOfficeScene(
   // Puppy hiccups (#2051): "hic!" while he hiccups, the cue in between,
   // stacked above any state label.
   if (state.activeSurpriseEvent?.type === "puppy-hiccups") {
-    const hic = isDuckHiccuping(state);
     pill(
       ctx,
-      hic ? "hic!" : "trick now",
+      hiccuping ? "hic!" : "trick now",
       state.duck.x,
       Math.max(14, state.duck.y - 66),
-      hic ? "#fbbf24" : "#4ade80"
+      hiccuping ? "#fbbf24" : "#4ade80"
     );
   }
 

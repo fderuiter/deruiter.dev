@@ -4,7 +4,7 @@ import { logger } from "@/lib/logger";
 import { getScopedRedisKey, isRedisConfigured, redis } from "@/lib/redis";
 import { createFailure, createSuccess } from "@/lib/services/service-result";
 import {
-  hydrateBlogReactionCounts,
+  hydrateBlogReactionCountsBatch,
   type BlogReactionFlushResult,
   type BufferedBlogReactionEvent,
 } from "../shared";
@@ -30,17 +30,24 @@ export interface FlushBlogReactionsPrismaPort {
 export interface FlushBlogReactionsDeps {
   reactions?: FlushBlogReactionsPrismaPort;
   hydrateCounts?: (slug: string) => Promise<Record<string, number>>;
+  hydrateCountsBatch?: (
+    slugs: readonly string[]
+  ) => Promise<Record<string, Record<string, number>>>;
 }
 
 export class FlushBlogReactionsHandler implements FlushBlogReactionsSpec {
   private readonly reactions: FlushBlogReactionsPrismaPort;
-  private readonly hydrateCounts: (
+  private readonly hydrateCounts?: (
     slug: string
   ) => Promise<Record<string, number>>;
+  private readonly hydrateCountsBatch?: (
+    slugs: readonly string[]
+  ) => Promise<Record<string, Record<string, number>>>;
 
   constructor(deps: FlushBlogReactionsDeps = {}) {
     this.reactions = deps.reactions ?? prisma.blogPostReaction;
-    this.hydrateCounts = deps.hydrateCounts ?? hydrateBlogReactionCounts;
+    this.hydrateCounts = deps.hydrateCounts;
+    this.hydrateCountsBatch = deps.hydrateCountsBatch;
   }
 
   async execute(
@@ -149,31 +156,65 @@ export class FlushBlogReactionsHandler implements FlushBlogReactionsSpec {
 
       await ack.exec();
 
-      for (const slug of Object.keys(flushedCountsBySlug)) {
-        const bufferKey = getScopedRedisKey(`blog:reactions_buffer:${slug}`);
-        let remainingBuffer: Record<string, string | number> | null = null;
+      const flushedSlugs = Object.keys(flushedCountsBySlug);
+      if (flushedSlugs.length > 0) {
+        let remainingBuffers: Array<Record<string, string | number> | null> =
+          [];
         try {
-          remainingBuffer =
-            await redis.hgetall<Record<string, string | number>>(bufferKey);
+          const inspect = redis.pipeline();
+          for (const slug of flushedSlugs) {
+            inspect.hgetall(getScopedRedisKey(`blog:reactions_buffer:${slug}`));
+          }
+          const inspectResults = await inspect.exec();
+          if (Array.isArray(inspectResults)) {
+            remainingBuffers = inspectResults as Array<Record<
+              string,
+              string | number
+            > | null>;
+          }
         } catch {
           // Tolerated
         }
 
-        const isBufferEmpty =
-          !remainingBuffer ||
-          Object.values(remainingBuffer).every((val) => Number(val) <= 0);
+        const emptySlugs: string[] = [];
+        for (let i = 0; i < flushedSlugs.length; i++) {
+          const slug = flushedSlugs[i];
+          const remainingBuffer = remainingBuffers[i] ?? null;
+          const isBufferEmpty =
+            !remainingBuffer ||
+            typeof remainingBuffer !== "object" ||
+            Object.values(remainingBuffer).every((val) => Number(val) <= 0);
 
-        if (isBufferEmpty) {
+          if (isBufferEmpty) {
+            emptySlugs.push(slug);
+          }
+        }
+
+        if (emptySlugs.length > 0) {
           try {
-            await redis.srem(dirtyKey, slug);
+            const cleanup = redis.pipeline();
+            for (const slug of emptySlugs) {
+              cleanup.srem(dirtyKey, slug);
+            }
+            await cleanup.exec();
           } catch {
             // Tolerated
           }
         }
-      }
 
-      for (const slug of Object.keys(flushedCountsBySlug)) {
-        await this.hydrateCounts(slug);
+        try {
+          if (this.hydrateCountsBatch) {
+            await this.hydrateCountsBatch(flushedSlugs);
+          } else if (this.hydrateCounts) {
+            for (const slug of flushedSlugs) {
+              await this.hydrateCounts(slug);
+            }
+          } else {
+            await hydrateBlogReactionCountsBatch(flushedSlugs);
+          }
+        } catch {
+          // Tolerated
+        }
       }
 
       return createSuccess({

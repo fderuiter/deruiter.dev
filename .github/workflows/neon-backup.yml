@@ -29,8 +29,7 @@ concurrency:
   group: neon-backup
   cancel-in-progress: false
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   backup:

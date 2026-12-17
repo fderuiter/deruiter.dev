@@ -356,6 +356,60 @@ export async function hydrateBlogReactionCounts(
   return counts;
 }
 
+export async function hydrateBlogReactionCountsBatch(
+  slugs: readonly string[]
+): Promise<Record<string, Record<string, number>>> {
+  const uniqueSlugs = Array.from(new Set(slugs.filter(Boolean)));
+  const countsBySlug: Record<string, Record<string, number>> = {};
+
+  for (const slug of uniqueSlugs) {
+    countsBySlug[slug] = getDefaultBlogReactionCounts();
+  }
+
+  if (uniqueSlugs.length === 0) {
+    return countsBySlug;
+  }
+
+  try {
+    const reactions = await prisma.blogPostReaction.groupBy({
+      by: ["blogPostSlug", "reactionType"],
+      where: { blogPostSlug: { in: uniqueSlugs } },
+      _count: { id: true },
+    });
+
+    if (Array.isArray(reactions)) {
+      for (const r of reactions) {
+        const slugCounts = countsBySlug[r.blogPostSlug];
+        if (slugCounts && slugCounts[r.reactionType] !== undefined) {
+          slugCounts[r.reactionType] = r._count.id;
+        }
+      }
+    }
+
+    if (isRedisConfigured()) {
+      const pipeline = redis.pipeline();
+      for (const slug of uniqueSlugs) {
+        const baseKey = getScopedRedisKey(`blog:reactions_counts:${slug}`);
+        pipeline.set(baseKey, countsBySlug[slug]);
+      }
+      await withRedisTimeout(
+        pipeline.exec(),
+        1500,
+        "Redis hydrateBlogReactionCountsBatch timeout"
+      );
+    }
+  } catch (err) {
+    if (env.VERCEL_ENV === "production" && !isBuildPhase()) {
+      logger.warn(
+        `BlogPost: Failed to hydrate base reactions for ${uniqueSlugs.length} slug(s):`,
+        err
+      );
+    }
+  }
+
+  return countsBySlug;
+}
+
 export async function safeRevalidateBlogPath(
   path: string,
   type?: "layout" | "page"

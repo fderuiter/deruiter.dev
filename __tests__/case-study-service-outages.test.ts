@@ -30,8 +30,12 @@ const m = vi.hoisted(() => ({
   },
   pipe: {
     sadd: vi.fn(),
+    srem: vi.fn(),
+    set: vi.fn(),
     expire: vi.fn(),
+    hgetall: vi.fn(),
     hincrby: vi.fn(),
+    hdel: vi.fn(),
     rpush: vi.fn(),
     lmove: vi.fn(),
     lrem: vi.fn(),
@@ -1501,10 +1505,10 @@ describe("flushBufferedReactionsToDatabase with Redis up/down", () => {
     m.redis.llen.mockResolvedValueOnce(2);
     m.pipe.exec
       .mockResolvedValueOnce([event("e1", "a"), null, "OK"])
-      .mockResolvedValueOnce([]);
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ insightful: "0", thorough: "3" }])
+      .mockRejectedValueOnce(redisDown());
     m.prisma.caseStudyReaction.createMany.mockResolvedValueOnce({ count: 1 });
-    m.redis.hgetall.mockResolvedValueOnce({ insightful: "0", thorough: "3" });
-    m.redis.hdel.mockRejectedValueOnce(redisDown());
 
     const result = await CaseStudyService.flushBufferedReactionsToDatabase();
 
@@ -1512,6 +1516,8 @@ describe("flushBufferedReactionsToDatabase with Redis up/down", () => {
       success: true,
       data: { processed: 1, inserted: 1 },
     });
+    expect(m.pipe.hdel).toHaveBeenCalledTimes(1);
+    expect(m.pipe.srem).not.toHaveBeenCalled();
     expect(m.redis.srem).not.toHaveBeenCalled();
   });
 
@@ -1520,9 +1526,10 @@ describe("flushBufferedReactionsToDatabase with Redis up/down", () => {
     m.redis.lrange.mockResolvedValueOnce([event("e1", "b")]);
     m.redis.llen.mockResolvedValueOnce(0);
     m.prisma.caseStudyReaction.createMany.mockResolvedValueOnce({ count: 1 });
-    m.redis.hgetall.mockRejectedValueOnce(redisDown());
-    m.redis.del.mockRejectedValueOnce(redisDown());
-    m.redis.srem.mockRejectedValueOnce(redisDown());
+    m.pipe.exec
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(redisDown())
+      .mockRejectedValueOnce(redisDown());
 
     const result = await CaseStudyService.flushBufferedReactionsToDatabase();
 
@@ -1530,6 +1537,6 @@ describe("flushBufferedReactionsToDatabase with Redis up/down", () => {
       success: true,
       data: { processed: 1, inserted: 1 },
     });
-    expect(m.redis.srem).toHaveBeenCalledTimes(1);
+    expect(m.pipe.srem).toHaveBeenCalledTimes(1);
   });
 });

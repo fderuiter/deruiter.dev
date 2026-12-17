@@ -362,7 +362,7 @@ describe("GitHub Actions Least-Privilege & Expression Hardening", () => {
   it("scheduled-security-audit.yml configures concurrency and scopes issues: write to the job", () => {
     const content = readWorkflow("scheduled-security-audit.yml");
     expect(content).toContain(
-      "group: scheduled-security-audit-${{ github.ref }}"
+      "group: scheduled-security-audit-${{ github.event.schedule || github.event_name }}-${{ github.ref }}"
     );
     expect(content).toContain("cancel-in-progress: true");
     const header = content.slice(0, content.indexOf("\njobs:\n"));

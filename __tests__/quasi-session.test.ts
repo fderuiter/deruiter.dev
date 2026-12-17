@@ -132,6 +132,61 @@ describe("useQuasiSession history", () => {
     expect(result.current.proofSteps).toHaveLength(0);
     expect(result.current.history).toHaveLength(0);
   });
+
+  it("restores levelSolved and currentScore on redo without duplicating saves or events", () => {
+    const setItemSpy = vi.spyOn(Storage.prototype, "setItem");
+    const { result, events } = renderSession();
+
+    act(() => result.current.applyTactic(0, result.current.goalAST.id));
+    expect(result.current.levelSolved).toBe(true);
+    const originalScore = result.current.currentScore;
+    expect(originalScore).not.toBeNull();
+    expect(events.filter((e) => e.type === "levelSolved")).toHaveLength(1);
+
+    const progressSavesBeforeUndo = setItemSpy.mock.calls.filter(
+      ([key]) => key === "quasi_perfect_puzzler_progress_v1"
+    ).length;
+    expect(progressSavesBeforeUndo).toBeGreaterThan(0);
+
+    act(() => result.current.undo());
+    expect(result.current.levelSolved).toBe(false);
+    expect(result.current.currentScore).toBeNull();
+
+    act(() => result.current.redo());
+    expect(result.current.levelSolved).toBe(true);
+    expect(result.current.currentScore).toEqual(originalScore);
+    expect(events.filter((e) => e.type === "levelSolved")).toHaveLength(1);
+
+    const progressSavesAfterRedo = setItemSpy.mock.calls.filter(
+      ([key]) => key === "quasi_perfect_puzzler_progress_v1"
+    ).length;
+    expect(progressSavesAfterRedo).toBe(progressSavesBeforeUndo);
+    setItemSpy.mockRestore();
+  });
+
+  it("restores sorry solved state and morality penalty on redo without duplicate events", () => {
+    const { result, events } = renderSession();
+
+    act(() => result.current.admitSorry());
+    expect(result.current.levelSolved).toBe(true);
+    const originalScore = result.current.currentScore;
+    expect(originalScore).toMatchObject({
+      completed: true,
+      usedSorry: true,
+      morality: -100,
+    });
+
+    act(() => result.current.undo());
+    expect(result.current.levelSolved).toBe(false);
+    expect(result.current.currentScore).toBeNull();
+
+    act(() => result.current.redo());
+    expect(result.current.levelSolved).toBe(true);
+    expect(result.current.currentScore).toEqual(originalScore);
+    expect(result.current.currentScore?.usedSorry).toBe(true);
+    expect(result.current.currentScore?.morality).toBe(-100);
+    expect(events.filter((e) => e.type === "levelSolved")).toHaveLength(1);
+  });
 });
 
 describe("useQuasiSession goals", () => {

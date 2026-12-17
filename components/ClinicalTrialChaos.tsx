@@ -3130,6 +3130,9 @@ export const ClinicalTrialChaos: React.FC = () => {
                           `${validatingObs.subjectId}:${validatingObs.obs.id}`
                         ] ?? [];
                       const isRejected = rejectedHere.includes(opt);
+                      const isVerified = Boolean(
+                        validatingObs.feedback?.isValid
+                      );
                       // Focus lands on the first answer still open (#1671).
                       const isFirstOpen =
                         !isRejected &&
@@ -3141,8 +3144,8 @@ export const ClinicalTrialChaos: React.FC = () => {
                           ref={isFirstOpen ? firstFixOptionRef : undefined}
                           type="button"
                           onClick={() => handleSelectChoice(opt)}
-                          disabled={isRejected}
-                          aria-disabled={isRejected}
+                          disabled={isRejected || isVerified}
+                          aria-disabled={isRejected || isVerified}
                           data-rejected={isRejected ? "true" : undefined}
                           className={`p-2.5 min-h-[44px] rounded-xl border text-left font-mono text-xs transition ${
                             validatingObs.selectedChoice === opt &&
@@ -3150,7 +3153,9 @@ export const ClinicalTrialChaos: React.FC = () => {
                               ? "border-emerald-500 bg-emerald-950/60 text-emerald-300 font-bold"
                               : isRejected
                                 ? "border-rose-500/70 bg-rose-950/40 text-rose-300 cursor-not-allowed"
-                                : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-brand-cyan hover:bg-zinc-800"
+                                : isVerified
+                                  ? "border-zinc-800 bg-zinc-900 text-zinc-500 cursor-not-allowed opacity-60"
+                                  : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-brand-cyan hover:bg-zinc-800"
                           }`}
                         >
                           <span className="flex items-center gap-2">

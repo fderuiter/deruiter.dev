@@ -603,6 +603,23 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
     selectedChoice?: string;
     feedback?: { isValid: boolean; text: string };
   } | null>(null);
+  const verifiedObsKeyRef = useRef<string | null>(null);
+  const closeValidatingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
+  const clearValidatingCloseTimer = useCallback(() => {
+    if (closeValidatingTimerRef.current !== null) {
+      clearTimeout(closeValidatingTimerRef.current);
+      closeValidatingTimerRef.current = null;
+    }
+  }, []);
+  useEffect(() => {
+    if (!validatingObs?.feedback?.isValid) {
+      verifiedObsKeyRef.current = null;
+      clearValidatingCloseTimer();
+    }
+  }, [validatingObs, clearValidatingCloseTimer]);
+  useEffect(() => clearValidatingCloseTimer, [clearValidatingCloseTimer]);
   // Answers already rejected in a fix dialog, keyed by subject and
   // observation. A rejected answer stays disabled, even after the dialog is
   // closed and reopened, so the same mistake is never charged twice (#1554).
@@ -1252,14 +1269,16 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
   // 12. Handle Multi-Choice Validation Selection
   const handleSelectChoice = useCallback(
     (choice: string) => {
-      if (!validatingObs) return;
+      if (!validatingObs || validatingObs.feedback?.isValid) return;
       const { subjectId, obs } = validatingObs;
       const rejectionKey = `${subjectId}:${obs.id}`;
+      if (verifiedObsKeyRef.current === rejectionKey) return;
       if (rejectedChoices[rejectionKey]?.includes(choice)) return;
 
       const result = validateObservationChoice(obs, choice, activeProtocol);
 
       if (result.isValid) {
+        verifiedObsKeyRef.current = rejectionKey;
         triggerSound("validate");
         const now = performance.now();
         const anim = floorAnimRef.current;
@@ -1302,8 +1321,10 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
           result.suspicionDelta
         );
 
-        // Auto close after brief display
-        setTimeout(() => {
+        // Auto close after brief display; cancelled on manual close or switch.
+        clearValidatingCloseTimer();
+        closeValidatingTimerRef.current = setTimeout(() => {
+          closeValidatingTimerRef.current = null;
           setValidatingObs(null);
         }, 550);
       } else {
@@ -1366,6 +1387,7 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
       setPowerUps,
       signal,
       readCalmMotion,
+      clearValidatingCloseTimer,
     ]
   );
 

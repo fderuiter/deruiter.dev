@@ -7,11 +7,21 @@
  * (`hover: none`) the footstep, the only cue that can fire many times a
  * second, is dropped.
  */
+import { playArcadeFoley } from "@/lib/arcade";
 import { getSoundEngine } from "@/lib/audio";
 
 /** The cues the office can play. */
 export type WorldSoundCue =
-  "footstep" | "door" | "phoneRing" | "emailChime" | "coffee" | "stamp";
+  | "footstep"
+  | "door"
+  | "phoneRing"
+  | "emailChime"
+  | "coffee"
+  | "stamp"
+  | "crisis"
+  | "deviation"
+  | "dayRollover"
+  | "closeout";
 
 /** Every cue, for the manual and for tests. */
 export const WORLD_SOUND_CUES: readonly WorldSoundCue[] = [
@@ -21,6 +31,10 @@ export const WORLD_SOUND_CUES: readonly WorldSoundCue[] = [
   "emailChime",
   "coffee",
   "stamp",
+  "crisis",
+  "deviation",
+  "dayRollover",
+  "closeout",
 ];
 
 function touchOnly(): boolean {
@@ -98,6 +112,18 @@ export function playWorldCue(cue: WorldSoundCue): void {
           duration: 0.06,
           volume: 0.06,
         });
+        return;
+      case "crisis":
+        playArcadeFoley("crisisAlert", { engine });
+        return;
+      case "deviation":
+        playArcadeFoley("protocolDeviation", { engine });
+        return;
+      case "dayRollover":
+        playArcadeFoley("dayRollover", { engine });
+        return;
+      case "closeout":
+        playArcadeFoley("closeoutFanfare", { engine });
         return;
     }
   } catch {

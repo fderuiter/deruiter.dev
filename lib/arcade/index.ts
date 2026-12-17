@@ -12,3 +12,4 @@ export * from "./step-clock";
 export * from "./run-tags";
 export * from "./tutorial";
 export * from "./achievements";
+export * from "./foley";

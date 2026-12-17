@@ -34,7 +34,7 @@ export const FIELD = `min-h-12 w-full min-w-0 border border-zinc-700 bg-[#0d0e11
 
 /** Scroll container for a wide table. */
 export const TABLE_SCROLL =
-  "min-w-0 max-w-full overflow-auto border border-white/[0.08] bg-[#0d0e11]";
+  "min-w-0 max-w-full overflow-auto scroll-pt-11 border border-white/[0.08] bg-[#0d0e11]";
 
 /** Grid cell padding and type. */
 export const CELL =

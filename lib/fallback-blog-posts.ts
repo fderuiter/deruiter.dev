@@ -22,6 +22,96 @@ export interface BlogPostData {
 // before it ships; the wording guards in __tests__/ still apply (#3041).
 const rawFallbackBlogPosts: BlogPostData[] = [
   {
+    id: "fallback-blog-32",
+    slug: "automated-copy-and-prose-guards-in-ci",
+    title: "Stopping internal jargon and filler prose before merge",
+    dek: "How three small checks enforce plain visitor copy across 91 UI files, block dash punctuation and 34 filler terms across blog posts and docs, and run automatically in pre-commit hooks and CI.",
+    pillar: "field-notes",
+    tags: "field-notes, plain-language, prose-linting, vitest, lint-staged, accessibility, wcag, engineering-practice",
+    published: true,
+    reading_time_minutes: 8,
+    hero_image_url: null,
+    created_at: new Date("2026-12-17T23:45:00.000Z"),
+    updated_at: new Date("2026-12-17T23:45:00.000Z"),
+    body: `
+<p>Copy decays faster than code because nothing breaks when a bad sentence ships. A component renders, TypeScript compiles, and the page looks fine in a screenshot. Then a visitor opens an architecture overview and reads about a "lifecycle reducer" that emits "inert typed patches" under "ADR 0067", or a feedback form warns that their note is "queued in memory until durable storage recovers". Every word made sense to the person or coding agent who wrote the module. To a reader outside the repository, it reads like leaked internal plumbing.</p>
+<p>Two accessibility standards and one federal writing guide put a plain name on this problem. <a href="https://www.w3.org/WAI/WCAG22/Understanding/unusual-words.html">W3C WCAG 2.2 SC 3.1.3 (Unusual Words)</a> notes that specialized jargon impedes comprehension when readers have no mechanism to decode it. <a href="https://www.w3.org/WAI/WCAG22/Understanding/reading-level.html">W3C WCAG 2.2 SC 3.1.5 (Reading Level)</a> reinforces that clear, direct phrasing helps readers navigate complex technical material without unnecessary friction. The <a href="https://digital.gov/guides/plain-language/">Digital.gov Plain Language guide series</a> goes further for public web copy: write for the person using the page, use words they already know, and leave agency shorthand out of the interface.</p>
+<p>Manual review catches some of this, mostly when you happen to notice it on a slow afternoon. Under steady daily merges, review fatigue wins. Over three pull requests on <code>main</code>, I moved the repeat offenders into automated checks across three layers: a Vitest visitor-copy scanner (PR #4394, commit <code>ab81d46b</code>), a shared prose and dash linter wired into the blog test suite (PR #4371, commit <code>74484eb1</code>), and pre-commit plus CI hook wiring (PR #4386, commit <code>9e044a41</code>).</p>
+
+<h2>Layer 1: blocking internal jargon in visitor-facing files</h2>
+<p>In PR #4394 (merge commit <code>ab81d46b</code>), I replaced internal shorthand across 25 files and added <code>__tests__/visitor-copy-policy.test.ts</code> so those strings cannot quietly return. The test defines 14 rules in <code>FORBIDDEN_VISITOR_COPY_RULES</code>. They catch the exact shapes that kept leaking from engineering notes into rendered pages: raw GitHub issue URLs, tracker labels like <code>Planned in #</code> or <code>Issue #</code>, raw four-digit ADR numbers, internal module paths pointing at <code>@/lib/clinical-platform</code>, QA alt text like <code>Validated hero media</code>, non-arcade <code>Easter Egg</code> banners, backend labels like <code>Rate-Limited</code>, <code>queued in memory</code>, and <code>durable storage</code>, implementation phrases like <code>lifecycle reducer</code>, <code>inert typed patches</code>, and <code>Blocked at architectural boundary</code>, plus <code>post-mortem</code> in feedback UI and <code>content pillar</code> in public editorial copy.</p>
+<p>The hard part of scanning TypeScript and JSX files with regular expressions is avoiding false positives on legitimate engineering references. An ADR number belongs in a code comment explaining why a check exists. A module path belongs in an <code>import</code> statement. <code>stripCommentsAndImports</code> strips block comments, line comments, JSX comments, and <code>@/lib/clinical-platform</code> import or export specifiers before any rule runs:</p>
+
+<pre><code class="language-typescript">function stripCommentsAndImports(source: string): string {
+  const withoutComments = source
+    .replace(/\\{\\/\\*[\\s\\S]*?\\*\\/\\}/g, (match) =&gt; match.replace(/[^\\n]/g, " "))
+    .replace(/\\/\\*[\\s\\S]*?\\*\\//g, (match) =&gt; match.replace(/[^\\n]/g, " "))
+    .replace(/(^|[^:\\\\])\\/\\/.*$/gm, "$1");
+
+  return withoutComments
+    .split("\\n")
+    .map((line) =&gt;
+      /^\\s*(?:import|export|\\})?\\s*.*\\bfrom\\s+["']@\\/lib\\/clinical-platform/.test(
+        line
+      )
+        ? ""
+        : line
+    )
+    .join("\\n");
+}</code></pre>
+
+<p><code>SCANNED_PATHS</code> points the scanner at 13 directories and files covering clinical pages, platform architecture views, case studies, blog components, footer widgets, and supporting copy modules. At merge time that resolved to 91 <code>.ts</code> and <code>.tsx</code> files. Keeping the path list explicit avoids scanning test fixtures or internal scripts while still covering every visitor surface where jargon previously slipped through. The suite also includes unit fixtures that assert each forbidden pattern fails and each allowed comment, import, or plain-language string passes, following the rule from <a href="/blog/the-cost-of-being-wrong-quietly">The Cost of Being Wrong Quietly</a>: a green check only counts if you have proved what turns it red.</p>
+
+<h2>Layer 2: one prose and dash guard for docs, SVGs, and blog posts</h2>
+<p>UI strings are only half the writing on the site. Repository documentation, diagrams under <code>docs/assets/</code>, and long-form blog posts drift in a different way: dash punctuation sneaks into sentences, and coding agents reach for the same recycled filler vocabulary. Maintaining separate word lists for Markdown files and HTML blog bodies would guarantee the two lists fall out of sync within a month.</p>
+<p><code>scripts/readme-lint.ts</code> holds the single shared definition. <code>BANNED_TERMS</code> lists 34 filler words and phrases matched case-insensitively on word boundaries. <code>DASH_PATTERNS</code> defines 5 regular expressions covering the Unicode em dash (<code>U+2014</code>), the Unicode en dash (<code>U+2013</code>), named and numeric HTML em dash entities, named and numeric HTML en dash entities, and a spaced double hyphen used as a sentence dash.</p>
+<p>Because the same rules inspect three different formats, <code>scripts/readme-lint.ts</code> exposes three small extractors that strip syntax while keeping line numbers intact:</p>
+<ul>
+  <li><code>proseLines</code> blanks out fenced Markdown code blocks, inline code spans, Markdown link targets, HTML <code>src</code>/<code>srcset</code>/<code>href</code> attributes, and bare URLs for <code>README.md</code>, <code>CONTRIBUTING.md</code>, and <code>SECURITY.md</code>.</li>
+  <li><code>svgTextLines</code> extracts the inner text of <code>&lt;text&gt;</code>, <code>&lt;tspan&gt;</code>, <code>&lt;title&gt;</code>, and <code>&lt;desc&gt;</code> elements line by line across <code>docs/assets/*.svg</code>.</li>
+  <li><code>htmlProseLines</code> strips <code>&lt;pre&gt;</code> blocks, <code>&lt;code&gt;</code> elements, HTML tags, and URLs, and normalizes HTML apostrophe entities back to straight apostrophes so contractions inside banned phrases still match.</li>
+</ul>
+<p>In PR #4371 (merge commit <code>74484eb1</code>), I added <code>__tests__/blog-prose-guard.test.ts</code> to run <code>checkProse</code> against the <code>title</code>, <code>dek</code>, and <code>body</code> of every entry in <code>FALLBACK_BLOG_POSTS</code>. One detail in that test is easy to get wrong if you pass the same stripped text to every rule. Filler words and CLI flags like <code>--port 3000</code> belong inside code blocks, so filler checks and the spaced double-hyphen rule run on <code>htmlProseLines(html)</code>. Literal Unicode dashes and HTML dash entities do not belong in code samples either, so <code>checkProse</code> takes a second <code>rawLines</code> argument. In the blog test, <code>tagStrippedLines</code> strips HTML tags (including glossary tooltip attributes injected by <code>compileTerms</code>) while keeping the inner text of <code>&lt;pre&gt;</code> and <code>&lt;code&gt;</code> blocks:</p>
+
+<pre><code class="language-typescript">function tagStrippedLines(html: string): string[] {
+  return html
+    .replace(/&lt;[^&gt;]+&gt;/g, (match) =&gt;
+      match.includes("\\n") ? match.replace(/[^\\n]/g, "") : " "
+    )
+    .split("\\n");
+}
+
+function checkHtmlField(label: string, html: string) {
+  return checkProse(label, htmlProseLines(html), tagStrippedLines(html));
+}</code></pre>
+
+<p>That split gives the right behavior on both sides. A bash snippet showing <code>npm run dev -- --port 3000</code> passes, a glossary span carrying tooltip metadata passes, and a stray Unicode dash or HTML dash entity inside a code block still fails with the exact line number.</p>
+
+<h2>Layer 3: local pre-commit hooks and the quality gate</h2>
+<p>A linter that only runs when someone remembers its script name is a suggestion. In PR #4386 (merge commit <code>9e044a41</code>), I wired the Markdown and prose checks into both local commits and the main quality pipeline so the same rules run before a branch ever reaches review.</p>
+<p>In <code>lint-staged.config.cjs</code>, a single staged-file task orders Prettier first, then ESLint on staged code files, then <code>markdownlint</code> on staged <code>.md</code> files, and finally <code>npm run lint:readme</code> whenever <code>isReadmeLintTarget</code> matches a staged file. <code>isReadmeLintTarget</code> normalizes path separators and returns true for <code>README.md</code>, <code>CONTRIBUTING.md</code>, <code>SECURITY.md</code>, or any SVG under <code>docs/assets/</code>:</p>
+
+<pre><code class="language-javascript">if (markdownFiles.length &gt; 0) {
+  commands.push(\`markdownlint \${markdownFiles.map(quote).join(" ")}\`);
+}
+if (needsReadmeLint) {
+  commands.push("npm run lint:readme");
+}</code></pre>
+
+<p>In <code>package.json</code>, <code>npm run quality</code> chains both <code>npm run lint:docs</code> and <code>npm run lint:readme</code> right after <code>npm run check</code> (typecheck, ESLint, Prettier, and dependency boundaries) and before docs drift, security audits, accessibility checks, page benchmarks, and <code>npm run verify</code>. Meanwhile, <code>npm test</code> runs <code>__tests__/visitor-copy-policy.test.ts</code> and <code>__tests__/blog-prose-guard.test.ts</code> alongside the existing peer-narrative and clinical-claims copy tests. A contributor editing a README gets feedback at commit time in a couple of seconds; a contributor editing a blog post or UI component gets the failure in Vitest and CI.</p>
+
+<h2>Trade-offs of regex-based prose guards</h2>
+<p>Pattern-matching guards are cheap to run and deterministic, which makes them well suited for CI. They also have real limits that are worth stating plainly before you copy the setup:</p>
+<ul>
+  <li>Allowlists and exclusions require upkeep. Every time a new surface or helper is added, someone has to decide whether it belongs in <code>SCANNED_PATHS</code> or needs an exclusion. Too broad a scan triggers false positives on internal tooling; too narrow a scan leaves new routes unchecked.</li>
+  <li>Regex rules only catch known symptoms. A blocklist stops 34 filler words and 14 jargon phrases, yet it cannot tell whether a paragraph answers the reader's question, whether an architecture explanation skips a needed step, or whether a claim matches the shipped code.</li>
+  <li>Technical terms occasionally collide with prose rules. Words like <code>robust</code> have legitimate statistical meanings (as in <code>robust standard errors</code>), and writing about a banned phrase in a meta article requires putting the term inside a code span or describing it indirectly so the scanner does not flag the explanation itself.</li>
+  <li>Over-tuning a linter turns it into noise. Adding speculative rules for phrases that have never actually appeared in a diff slows authors down without improving the site. Every rule in these three files was added after a real phrase showed up in review or on a live page.</li>
+</ul>
+<p>Automated copy checks clear out the mechanical mistakes (stray dashes, leaked ticket numbers, recycled filler) so human review can spend its time on accuracy, structure, and whether the technical opinion holds up.</p>
+`.trim(),
+  },
+  {
     id: "fallback-blog-31",
     slug: "protocol-lens-workers-and-revision-bound-win-ratio-specs",
     title:

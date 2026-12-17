@@ -45,36 +45,60 @@ import {
 describe("CI Execution Policy", () => {
   const ciPath = path.join(process.cwd(), ".github/workflows/ci.yml");
   const ci = fs.readFileSync(ciPath, "utf8");
-  const lines = ci.split("\n");
+  /** Parses a workflow's `jobs:` section into `{ name, block }` entries. */
+  const parseWorkflowJobs = (
+    text: string
+  ): {
+    jobsSectionStart: number;
+    jobs: Array<{ name: string; block: string }>;
+  } => {
+    const workflowLines = text.split(/\r?\n/);
+    const jobsSectionStart = workflowLines.findIndex(
+      (line) => line === "jobs:"
+    );
+    if (jobsSectionStart === -1) {
+      return { jobsSectionStart, jobs: [] };
+    }
 
-  const jobsSectionStart = lines.findIndex((line) => line === "jobs:");
+    const nextTopLevelOffset = workflowLines
+      .slice(jobsSectionStart + 1)
+      .findIndex((line) => /^[a-zA-Z0-9_-]+:/.test(line));
+    const jobsSectionEnd =
+      nextTopLevelOffset === -1
+        ? workflowLines.length
+        : jobsSectionStart + 1 + nextTopLevelOffset;
 
-  /** Every top-level job id and the line index its header starts at. */
-  const jobHeaders = lines
-    .map((line, index) => ({ line, index }))
-    .filter(
-      ({ line, index }) =>
-        index > jobsSectionStart && /^ {2}[a-zA-Z0-9_-]+:\s*$/.test(line)
-    )
-    .map(({ line, index }) => ({
-      name: line.trim().replace(/:$/, ""),
-      index,
-    }));
+    const headers = workflowLines
+      .slice(jobsSectionStart + 1, jobsSectionEnd)
+      .map((line, offset) => ({ line, index: jobsSectionStart + 1 + offset }))
+      .filter(({ line }) => /^ {2}[a-zA-Z0-9_-]+:\s*(?:#.*)?$/.test(line))
+      .map(({ line, index }) => ({
+        name: line.trim().replace(/:.*$/, ""),
+        index,
+      }));
+
+    const jobs = headers.map((header, i) => {
+      const end =
+        i + 1 < headers.length ? headers[i + 1].index : jobsSectionEnd;
+      return {
+        name: header.name,
+        block: workflowLines.slice(header.index, end).join("\n"),
+      };
+    });
+
+    return { jobsSectionStart, jobs };
+  };
+
+  const { jobsSectionStart, jobs: ciJobs } = parseWorkflowJobs(ci);
+  const ciJobBlocks = new Map(ciJobs.map((job) => [job.name, job.block]));
 
   it("finds the jobs: section and at least one job in it", () => {
     expect(jobsSectionStart).toBeGreaterThan(-1);
-    expect(jobHeaders.length).toBeGreaterThan(0);
+    expect(ciJobs.length).toBeGreaterThan(0);
   });
 
   /** Raw text of one job block, from its header to the next job's header. */
-  const jobBlock = (name: string): string => {
-    const i = jobHeaders.findIndex((h) => h.name === name);
-    if (i === -1) return "";
-    const start = jobHeaders[i].index;
-    const end =
-      i + 1 < jobHeaders.length ? jobHeaders[i + 1].index : lines.length;
-    return lines.slice(start, end).join("\n");
-  };
+  const jobBlock = (name: string): string => ciJobBlocks.get(name) ?? "";
 
   /** The single-line value of a `key:` field at 4-space indent in a block. */
   const field = (block: string, key: string): string | undefined =>
@@ -104,7 +128,7 @@ describe("CI Execution Policy", () => {
   const BROWSER_GATE_IF =
     "github.event_name == 'pull_request' && needs.changes.outputs.run_browser == 'true'";
 
-  const jobNames = jobHeaders.map((h) => h.name);
+  const jobNames = ciJobs.map((job) => job.name);
 
   describe("regression: targeted device coverage is present on pull_request", () => {
     it("finds at least one job that runs both device-engine dependent specs", () => {
@@ -1099,6 +1123,37 @@ describe("CI Execution Policy", () => {
       for (const file of workflowFiles) {
         const text = fs.readFileSync(path.join(workflowsDir, file), "utf8");
         expect(text, file).toMatch(/^(?: {4})?concurrency:\n {2,6}group: /m);
+      }
+    });
+
+    it("declares a positive timeout-minutes on every non-reusable job across all workflow files", () => {
+      expect(workflowFiles.length).toBeGreaterThanOrEqual(13);
+      for (const file of workflowFiles) {
+        const text = fs.readFileSync(path.join(workflowsDir, file), "utf8");
+        const { jobsSectionStart: sectionStart, jobs } =
+          parseWorkflowJobs(text);
+        expect(sectionStart, `${file} missing jobs: section`).toBeGreaterThan(
+          -1
+        );
+        expect(jobs.length, `${file} has no jobs`).toBeGreaterThan(0);
+
+        for (const { name, block } of jobs) {
+          if (field(block, "uses")) {
+            continue;
+          }
+          const rawTimeout = field(block, "timeout-minutes");
+          const location = `${file}:${name}`;
+          expect(
+            rawTimeout,
+            `${location} must declare timeout-minutes`
+          ).toBeDefined();
+          const cleaned = rawTimeout?.replace(/\s*#.*$/, "").trim();
+          const value = Number(cleaned);
+          expect(
+            Number.isFinite(value) && value > 0,
+            `${location} must declare a positive numeric timeout-minutes (got ${rawTimeout})`
+          ).toBe(true);
+        }
       }
     });
 

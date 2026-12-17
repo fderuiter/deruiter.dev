@@ -650,23 +650,19 @@ describe("CI run policy (#1773)", () => {
       expect(job).toContain("GITHUB_TOKEN: ${{ github.token }}");
     });
 
-    it("keeps one concurrency group per active PR and isolates ignored labeled runs", () => {
+    it("keeps one concurrency group per active PR or ref and cancels superseded runs", () => {
       // Splitting the group by event action would leave the stale push run
       // alive beside the ready run, and would stop cancel-closed-pr-ci.yml,
       // which joins this exact group, from cancelling a closed PR's runs.
-      // Only non-promoting `labeled` events are isolated so triage labels
-      // never cancel an in-flight PR run.
       const ci = fs.readFileSync(
         path.resolve(process.cwd(), ".github/workflows/ci.yml"),
         "utf-8"
       );
-      expect(ci).toContain(
-        "format('ci-{0}-{1}', github.workflow, github.event.pull_request.number || github.ref)"
-      );
-      expect(ci).toContain("format('ci-ignored-label-{0}', github.run_id)");
       expect(ci).toMatch(
-        /^\s+cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}$/m
+        /^\s+group: \$\{\{ format\('ci-\{0\}-\{1\}', github\.workflow, github\.event\.pull_request\.number \|\| github\.ref\) \}\}$/m
       );
+      expect(ci).not.toContain("ci-ignored-label-");
+      expect(ci).toMatch(/^\s+cancel-in-progress: true$/m);
     });
   });
 

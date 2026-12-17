@@ -117,6 +117,15 @@ describe("clinical data journey map", () => {
       step: CLINICAL_JOURNEY[1],
       isStep: false,
     });
+    expect(journeyPlacement("/case-studies/equipose-randomization")).toEqual({
+      step: CLINICAL_JOURNEY[0],
+      isStep: false,
+    });
+    expect(CLINICAL_JOURNEY[0].views).toContainEqual({
+      id: "randomization",
+      title: "Randomization",
+      href: "/study-studio#view=randomization",
+    });
     expect(journeyPlacement("/neuro")).toBeNull();
     expect(journeyPlacement("/case-studies/laser-loon")).toBeNull();
   });

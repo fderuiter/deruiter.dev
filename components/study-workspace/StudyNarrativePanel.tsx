@@ -24,6 +24,7 @@ import {
   type StudyWorkspace,
 } from "@/lib/study-workspace";
 import type { StudyApplyFn } from "./StudyDesignGrid";
+import { StudyPopulationCard } from "./StudyPopulationCard";
 
 const BUTTON =
   "min-h-12 rounded border border-white/[0.08] bg-[#0d0e11] px-3 py-1.5 text-sm text-[#f4f4f6] hover:border-slate-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400 disabled:cursor-not-allowed disabled:opacity-50 active:scale-[0.98]";
@@ -108,6 +109,8 @@ export function StudyNarrativePanel({
         )}
         <AddObjectiveForm apply={apply} />
       </section>
+
+      <StudyPopulationCard population={narrative.population} apply={apply} />
 
       <section
         aria-labelledby="narrative-criteria-heading"

@@ -465,8 +465,49 @@ export interface StudyCriterionView {
   readonly hasCriterionItem: boolean;
 }
 
+/** Planned age range projected from `StudyDesignPopulation.plannedAge`. */
+export interface StudyPopulationAgeRangeView {
+  readonly minValue: number | null;
+  readonly maxValue: number | null;
+  readonly unit: StudyDesignTerm | null;
+  readonly isApproximate: boolean;
+}
+
+/** Target study design population projected from `design.population`. */
+export interface StudyPopulationView {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+  readonly includesHealthySubjects: boolean;
+  readonly plannedSex: readonly StudyDesignTerm[];
+  readonly plannedAge: StudyPopulationAgeRangeView | null;
+  readonly criterionIds: readonly string[];
+}
+
+/** Changes accepted by `updateStudyPopulation`. */
+export interface StudyPopulationChanges {
+  readonly name?: string;
+  readonly description?: string;
+  readonly includesHealthySubjects?: boolean;
+  /** CDISC Sex codes from `STUDY_SEX_TYPES`; an empty list clears `plannedSex`. */
+  readonly plannedSexCodes?: readonly string[];
+  /**
+   * Planned age range (`minValue` less than or equal to `maxValue` with a CDISC
+   * Age Unit code from `STUDY_AGE_UNITS`), or `null` to clear `plannedAge`.
+   */
+  readonly plannedAge?: {
+    readonly minValue: number;
+    readonly maxValue: number;
+    readonly unitCode: string;
+    readonly isApproximate?: boolean;
+  } | null;
+}
+
 /** What the narrative view found missing or inconsistent in the study. */
 export type StudyNarrativeFindingKind =
+  | "missing-population"
+  | "missing-population-name"
+  | "invalid-population-age"
   | "missing-objective-text"
   | "missing-objective-level"
   | "missing-endpoint-text"
@@ -485,9 +526,10 @@ export interface StudyNarrativeFinding {
   readonly ids: readonly string[];
 }
 
-/** Objectives, nested endpoints and eligibility criteria of the selected design. */
+/** Objectives, nested endpoints, population and eligibility criteria of the selected design. */
 export interface StudyNarrativeView {
   readonly designId: string;
+  readonly population: StudyPopulationView | null;
   readonly objectives: readonly StudyObjectiveView[];
   readonly endpointCount: number;
   readonly criteria: readonly StudyCriterionView[];

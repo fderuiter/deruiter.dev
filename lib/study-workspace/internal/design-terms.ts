@@ -108,6 +108,21 @@ export const STUDY_CRITERION_CATEGORIES: readonly StudyDesignTerm[] = [
   { code: "C25370", decode: "Exclusion Criteria" },
 ];
 
+/** Planned sex terms: the SDTM Sex codelist (C66731). */
+export const STUDY_SEX_TYPES: readonly StudyDesignTerm[] = [
+  { code: "C16576", decode: "Female" },
+  { code: "C20197", decode: "Male" },
+  { code: "C45908", decode: "Intersex" },
+  { code: "C17998", decode: "Unknown" },
+];
+
+/** Planned age unit terms: verified SDTM Age Unit codelist terms (C66781). */
+export const STUDY_AGE_UNITS: readonly StudyDesignTerm[] = [
+  { code: "C29848", decode: "Year" },
+  { code: "C29844", decode: "Week" },
+  { code: "C25301", decode: "Day" },
+];
+
 /** ICH E9(R1) strategies for addressing intercurrent events in an estimand. */
 export const STUDY_INTERCURRENT_EVENT_STRATEGIES: readonly string[] = [
   "Treatment policy",

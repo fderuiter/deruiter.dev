@@ -181,8 +181,8 @@ function buildPopulatedSimulationState(
 }
 
 describe("Bidirectional ODM 1.3.2 ClinicalData, EDC query lifecycle, live SAS/R, and CSV exchange", () => {
-  it("validates all 6 STUDY_PRESETS against plain ODM 1.3.2 XSD when simulationState holds subjects, audits, queries, and signatures", async () => {
-    expect(STUDY_PRESETS.length).toBe(6);
+  it("validates all 7 STUDY_PRESETS against plain ODM 1.3.2 XSD when simulationState holds subjects, audits, queries, and signatures", async () => {
+    expect(STUDY_PRESETS.length).toBe(7);
 
     const documents = Object.fromEntries(
       STUDY_PRESETS.map((preset) => {

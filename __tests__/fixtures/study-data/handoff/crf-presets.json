@@ -695,6 +695,169 @@
     "assumptions": [],
     "unplannedEncounters": []
   },
+  "demo_301": {
+    "studyId": "DEMO-301",
+    "title": "A Randomised, Double-Blind, Placebo-Controlled Study of Demoxacin in Adults with Mild Hypertension",
+    "activities": [
+      {
+        "id": "act_dm",
+        "name": "Demographics",
+        "domain": "DM",
+        "tabulated": true,
+        "tests": [],
+        "skippedConcepts": []
+      },
+      {
+        "id": "act_vs",
+        "name": "Vital signs",
+        "domain": "VS",
+        "tabulated": true,
+        "tests": [
+          {
+            "conceptId": "bc_sysbp",
+            "testCode": "SYSBP",
+            "unit": "mmHg"
+          },
+          {
+            "conceptId": "bc_diabp",
+            "testCode": "DIABP",
+            "unit": "mmHg"
+          },
+          {
+            "conceptId": "bc_pulse",
+            "testCode": "PULSE",
+            "unit": "beats/min"
+          },
+          {
+            "conceptId": "bc_weight",
+            "testCode": "WEIGHT",
+            "unit": "kg"
+          }
+        ],
+        "skippedConcepts": []
+      },
+      {
+        "id": "act_lb_chem",
+        "name": "Clinical chemistry",
+        "domain": "LB",
+        "tabulated": true,
+        "tests": [
+          {
+            "conceptId": "bc_alt",
+            "testCode": "ALT",
+            "unit": "U/L"
+          },
+          {
+            "conceptId": "bc_ast",
+            "testCode": "AST",
+            "unit": "U/L"
+          },
+          {
+            "conceptId": "bc_bili",
+            "testCode": "BILI",
+            "unit": "umol/L"
+          },
+          {
+            "conceptId": "bc_creat",
+            "testCode": "CREAT",
+            "unit": "umol/L"
+          },
+          {
+            "conceptId": "bc_gluc",
+            "testCode": "GLUC",
+            "unit": "mmol/L"
+          }
+        ],
+        "skippedConcepts": []
+      },
+      {
+        "id": "act_lb_hem",
+        "name": "Haematology",
+        "domain": "LB",
+        "tabulated": true,
+        "tests": [
+          {
+            "conceptId": "bc_hgb",
+            "testCode": "HGB",
+            "unit": "g/L"
+          },
+          {
+            "conceptId": "bc_wbc",
+            "testCode": "WBC",
+            "unit": "10^9/L"
+          },
+          {
+            "conceptId": "bc_plat",
+            "testCode": "PLAT",
+            "unit": "10^9/L"
+          }
+        ],
+        "skippedConcepts": []
+      },
+      {
+        "id": "act_eg",
+        "name": "12-lead ECG",
+        "domain": "EG",
+        "tabulated": true,
+        "tests": [
+          {
+            "conceptId": "bc_eghrmn",
+            "testCode": "EGHRMN",
+            "unit": "beats/min"
+          },
+          {
+            "conceptId": "bc_prag",
+            "testCode": "PRAG",
+            "unit": "ms"
+          },
+          {
+            "conceptId": "bc_qrsag",
+            "testCode": "QRSAG",
+            "unit": "ms"
+          },
+          {
+            "conceptId": "bc_qtag",
+            "testCode": "QTAG",
+            "unit": "ms"
+          },
+          {
+            "conceptId": "bc_rrag",
+            "testCode": "RRAG",
+            "unit": "ms"
+          }
+        ],
+        "skippedConcepts": []
+      },
+      {
+        "id": "act_ex",
+        "name": "Study drug administration",
+        "domain": "EX",
+        "tabulated": true,
+        "tests": [],
+        "skippedConcepts": []
+      },
+      {
+        "id": "act_ae",
+        "name": "Adverse events",
+        "domain": "AE",
+        "tabulated": true,
+        "tests": [],
+        "skippedConcepts": []
+      },
+      {
+        "id": "act_ds",
+        "name": "Disposition",
+        "domain": "DS",
+        "tabulated": true,
+        "tests": [],
+        "skippedConcepts": []
+      }
+    ],
+    "tabulatedDomains": ["DM", "EX", "VS", "LB", "EG", "AE", "DS"],
+    "notTabulatedDomains": [],
+    "assumptions": [],
+    "unplannedEncounters": []
+  },
   "custom_blank": {
     "studyId": "CUSTOM-2026-001",
     "title": "Custom Protocol Canvas",

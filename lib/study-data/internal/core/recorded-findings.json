@@ -6725,6 +6725,22 @@
         "CORE-000989": "SKIPPED"
       }
     },
+    "demo_301": {
+      "inputSha256": "f299ec0b29fdb438c5cc0da47d1ee75a61bbdaa6c2afa7e896fd7d98b98dd6c4",
+      "usdm": {
+        "lines": [
+          "CORE-000873 StudyVersion study_version_1 parent_entity=Study|parent_id=null|parent_rel=versions|id=study_version_1|versionIdentifier=1.0|id.GovernanceDate=Not in dataset|name=Not in dataset|type.code=Not in dataset|type.decode=Not in dataset|type.code.GeographicScope=Not in dataset|type.decode.GeographicScope=Not in dataset|code.standardCode.code=Not in dataset|code.standardCode.decode=Not in dataset|dateValue=Not in dataset"
+        ],
+        "counts": {
+          "CORE-000873 StudyVersion": 1
+        }
+      },
+      "status": {
+        "CORE-000861": "SKIPPED",
+        "CORE-000978": "SKIPPED",
+        "CORE-000989": "SKIPPED"
+      }
+    },
     "custom_blank": {
       "inputSha256": "111a416b7380312b49212250f18137946a5e74f2bf38933b7c2191e49c7f0b1d",
       "usdm": {

@@ -56,11 +56,31 @@ import {
 import { safeStorage } from "@/lib/safe-storage";
 
 function installFrames() {
+  let nextId = 1;
+  const pending = new Map<number, FrameRequestCallback>();
   vi.stubGlobal(
     "requestAnimationFrame",
-    vi.fn(() => 1)
+    vi.fn((callback: FrameRequestCallback) => {
+      const id = nextId++;
+      pending.set(id, callback);
+      return id;
+    })
   );
-  vi.stubGlobal("cancelAnimationFrame", vi.fn());
+  vi.stubGlobal(
+    "cancelAnimationFrame",
+    vi.fn((id: number) => {
+      pending.delete(id);
+    })
+  );
+  return {
+    tick(time: number) {
+      const callbacks = [...pending.values()];
+      pending.clear();
+      act(() => {
+        for (const callback of callbacks) callback(time);
+      });
+    },
+  };
 }
 
 function renderSession(controller: PauseController = createPauseController()) {
@@ -74,6 +94,7 @@ function renderSession(controller: PauseController = createPauseController()) {
   });
   return {
     controller,
+    session: () => hook.result.current,
     view: () => hook.result.current.view,
     intents: () => hook.result.current.intents,
   };
@@ -125,10 +146,12 @@ function savedAt(
   };
 }
 
+let frames: ReturnType<typeof installFrames>;
+
 beforeEach(() => {
   window.localStorage.clear();
   safeStorage.clearCache();
-  installFrames();
+  frames = installFrames();
 });
 
 afterEach(() => {
@@ -146,16 +169,22 @@ describe("Retro Labyrinth run save (#3466)", () => {
   });
 
   it("saves the room entry again, with the time played, when the page hides", () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-10-30T12:00:00Z"));
     requestRunResume(savedAt(2, { hp: 5 }));
     const session = renderSession();
+    act(() => {
+      session.session().onFrame(() => {});
+    });
 
-    vi.setSystemTime(new Date("2026-10-30T12:01:30Z"));
+    // Advance 1,000 ms of active simulation time (first tick anchors delta at 0).
+    let now = 1000;
+    for (let i = 0; i <= 25; i++) {
+      frames.tick(now);
+      now += 40;
+    }
     act(() => session.controller.suspend());
 
     const save = loadRun()!;
-    expect(save.elapsedMs).toBeGreaterThanOrEqual(100_000);
+    expect(save.elapsedMs).toBe(11_000);
     expect(save.hp).toBe(5);
     expect(save.roomIndex).toBe(1);
     expect(save.runLength).toBe(RUN_LENGTH);

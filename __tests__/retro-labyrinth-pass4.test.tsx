@@ -58,8 +58,6 @@ vi.mock("@/lib/dungeon", async (importOriginal) => {
   };
 });
 
-let contactSkew = 0;
-
 import { RetroLabyrinth } from "@/components/RetroLabyrinth";
 import { RETRO_LABYRINTH_HIGH_SCORE_KEY } from "@/lib/dungeon";
 import { safeRemoveItem } from "@/lib/safe-storage";
@@ -116,14 +114,6 @@ describe("Retro Labyrinth pass-4 fixes", () => {
     vi.useFakeTimers({
       toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"],
     });
-    // A contact hit protects the player for a moment (#2176). Each key
-    // press here moves the contact clock past it, without running frames,
-    // so repeated bumps each land.
-    contactSkew = 0;
-    const fakeNow = performance.now.bind(performance);
-    vi.spyOn(performance, "now").mockImplementation(
-      () => fakeNow() + contactSkew
-    );
     // Before #1665 a 5% roll per frame gated each enemy step; pin it so the
     // old code would step on every frame.
     vi.spyOn(Math, "random").mockReturnValue(0);
@@ -213,7 +203,6 @@ describe("Retro Labyrinth pass-4 fixes", () => {
   }
 
   async function press(key: string, target: HTMLElement = board()) {
-    contactSkew += 1000;
     let event: KeyboardEvent | undefined;
     await act(async () => {
       event = new KeyboardEvent("keydown", {
@@ -318,7 +307,10 @@ describe("Retro Labyrinth pass-4 fixes", () => {
 
       // Die on the drone further down the room.
       for (let i = 0; i < 4; i++) await press("ArrowDown");
-      for (let i = 0; i < 10 && !isCaught(); i++) await press("ArrowDown");
+      for (let i = 0; i < 10 && !isCaught(); i++) {
+        await advance(1050);
+        await press("ArrowDown");
+      }
       expect(isCaught()).toBe(true);
 
       await act(async () => {
@@ -447,7 +439,10 @@ describe("Retro Labyrinth pass-4 fixes", () => {
         ...actual.generateRoguelikeCampaign().slice(1),
       ];
       await mount();
-      for (let i = 0; i < 4; i++) await press("ArrowUp");
+      for (let i = 0; i < 4; i++) {
+        await advance(1050);
+        await press("ArrowUp");
+      }
       expect(isCaught()).toBe(true);
       for (const key of ["ArrowUp", "ArrowDown", " ", "s", "PageDown"]) {
         expect((await press(key)).defaultPrevented, key).toBe(true);

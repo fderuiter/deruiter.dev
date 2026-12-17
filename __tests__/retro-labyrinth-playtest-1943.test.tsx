@@ -69,8 +69,6 @@ vi.mock("@/lib/dungeon", async (importOriginal) => {
   };
 });
 
-let contactSkew = 0;
-
 import { RetroLabyrinth } from "@/components/RetroLabyrinth";
 import { RETRO_LABYRINTH_HIGH_SCORE_KEY } from "@/lib/dungeon";
 import { safeRemoveItem } from "@/lib/safe-storage";
@@ -127,14 +125,6 @@ describe("Retro Labyrinth playtest fixes (#1943)", () => {
     vi.useFakeTimers({
       toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"],
     });
-    // A contact hit protects the player for a moment (#2176). Each key
-    // press here moves the contact clock past it, without running frames,
-    // so repeated bumps each land.
-    contactSkew = 0;
-    const fakeNow = performance.now.bind(performance);
-    vi.spyOn(performance, "now").mockImplementation(
-      () => fakeNow() + contactSkew
-    );
     // Before #1665 a 5% roll per frame gated each enemy step; pin it so the
     // old code would step on every frame.
     vi.spyOn(Math, "random").mockReturnValue(0);
@@ -209,7 +199,6 @@ describe("Retro Labyrinth playtest fixes (#1943)", () => {
   }
 
   async function press(key: string, target: HTMLElement = board()) {
-    contactSkew += 1000;
     let event: KeyboardEvent | undefined;
     await act(async () => {
       event = new KeyboardEvent("keydown", {
@@ -220,6 +209,12 @@ describe("Retro Labyrinth playtest fixes (#1943)", () => {
       target.dispatchEvent(event);
     });
     return event!;
+  }
+
+  async function advance(ms: number) {
+    await act(async () => {
+      vi.advanceTimersByTime(ms);
+    });
   }
 
   async function mount() {
@@ -288,7 +283,10 @@ describe("Retro Labyrinth playtest fixes (#1943)", () => {
   it("opens the next room with at least half health", async () => {
     mockCampaign.build = bruisingRun;
     await mount();
-    for (let i = 0; i < 3; i++) await press("ArrowLeft");
+    for (let i = 0; i < 3; i++) {
+      await advance(1050);
+      await press("ArrowLeft");
+    }
     expect(hp()).toBe(5);
     await press("ArrowDown");
     await press("ArrowRight");
@@ -302,7 +300,10 @@ describe("Retro Labyrinth playtest fixes (#1943)", () => {
   it("names what traced the player", async () => {
     mockCampaign.build = bruisingRun;
     await mount();
-    for (let i = 0; i < 4; i++) await press("ArrowLeft");
+    for (let i = 0; i < 4; i++) {
+      await advance(1050);
+      await press("ArrowLeft");
+    }
     expect(isCaught()).toBe(true);
     expect(
       container.querySelector('[data-testid="labyrinth-trace-cause"]')

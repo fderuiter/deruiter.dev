@@ -145,12 +145,16 @@ export const QuasiPerfectPuzzler: React.FC = () => {
     practice: tutorialActive,
   });
 
+  const canUndo = history.length > 0 && (!levelSolved || tutorialActive);
+  const canRedo = redoHistory.length > 0 && !levelSolved;
+
   // Undo and Reset, from the keys, the buttons and the screen-reader row,
   // tell the tutorial when they did something.
   const undoStep = useCallback(() => {
-    if (history.length > 0) signalTutorial(QUASI_TUTORIAL_SIGNALS.undo);
+    if (!canUndo) return;
+    signalTutorial(QUASI_TUTORIAL_SIGNALS.undo);
     handleUndo();
-  }, [history.length, handleUndo, signalTutorial]);
+  }, [canUndo, handleUndo, signalTutorial]);
   const resetLevel = useCallback(() => {
     signalTutorial(QUASI_TUTORIAL_SIGNALS.reset);
     handleResetLevel();
@@ -343,11 +347,13 @@ export const QuasiPerfectPuzzler: React.FC = () => {
         return;
       }
       case "undo":
+        if (!canUndo) return;
         if (shouldPreventDefault) e.preventDefault();
         undoStep();
         return;
       case "redo":
       case "redo-shift":
+        if (!canRedo) return;
         if (shouldPreventDefault) e.preventDefault();
         handleRedo();
         return;
@@ -852,9 +858,7 @@ export const QuasiPerfectPuzzler: React.FC = () => {
                   data-tutorial-target="undo"
                   onClick={undoStep}
                   // The tutorial undoes the proof it just found (#3454).
-                  disabled={
-                    history.length === 0 || (levelSolved && !tutorialActive)
-                  }
+                  disabled={!canUndo}
                   className={quietButtonClass}
                 >
                   <IconArrowBackUp className="w-3.5 h-3.5" />
@@ -863,7 +867,7 @@ export const QuasiPerfectPuzzler: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleRedo}
-                  disabled={redoHistory.length === 0 || levelSolved}
+                  disabled={!canRedo}
                   className={quietButtonClass}
                 >
                   <IconArrowForwardUp className="w-3.5 h-3.5" />
@@ -1180,10 +1184,11 @@ export const QuasiPerfectPuzzler: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
+                    if (!canUndo) return;
                     undoStep();
                     announce("Reverted last tactic step.", "polite");
                   }}
-                  disabled={history.length === 0}
+                  disabled={!canUndo}
                 >
                   Undo Tactic Step
                 </button>
@@ -1191,10 +1196,11 @@ export const QuasiPerfectPuzzler: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
+                    if (!canRedo) return;
                     handleRedo();
                     announce("Restored tactic step.", "polite");
                   }}
-                  disabled={redoHistory.length === 0}
+                  disabled={!canRedo}
                 >
                   Redo Tactic Step
                 </button>

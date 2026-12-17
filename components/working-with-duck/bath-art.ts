@@ -6,7 +6,7 @@
  * bathtub state (mud until rinsed, lather while scrubbing, a spray while
  * rinsing, a clean ivory Duck at the end).
  */
-import { clamp, gameFont } from "@/lib/game-utils";
+import { gameFont } from "@/lib/game-utils";
 import {
   BATHTUB_SCENE_GEOMETRY,
   CANVAS_HEIGHT,
@@ -24,6 +24,7 @@ import {
   type MudBlob,
 } from "./duck-art";
 import { prefersReducedMotion } from "./office-art";
+import { drawBubbleGlyph, drawParticles } from "./particles-art";
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -185,11 +186,45 @@ function paintRoom(ctx: Ctx) {
   ctx.fill();
 }
 
-function paintWater(ctx: Ctx, ticks: number, calm: boolean) {
-  const water = ctx.createLinearGradient(0, WATER.y, 0, WATER.y + WATER.h);
-  water.addColorStop(0, "#a9d8e6");
-  water.addColorStop(1, "#7fbfd6");
-  ctx.fillStyle = water;
+let bathRoomCache: { scale: number; canvas: HTMLCanvasElement } | null = null;
+
+function getBathRoom(scale: number): HTMLCanvasElement | null {
+  if (bathRoomCache?.scale === scale) return bathRoomCache.canvas;
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(CANVAS_WIDTH * scale);
+  canvas.height = Math.round(CANVAS_HEIGHT * scale);
+  const g = canvas.getContext("2d");
+  // Partial 2D contexts (headless test harnesses) fall back to direct painting.
+  if (!g || typeof g.clip !== "function") return null;
+  g.scale(scale, scale);
+  paintRoom(g);
+  bathRoomCache = { scale, canvas };
+  return canvas;
+}
+
+const waterGradientCache = new WeakMap<Ctx, Map<number, CanvasGradient>>();
+
+function getWaterGradient(ctx: Ctx, scale: number): CanvasGradient | null {
+  if (typeof ctx.createLinearGradient !== "function") return null;
+  let byScale = waterGradientCache.get(ctx);
+  if (!byScale) {
+    byScale = new Map();
+    waterGradientCache.set(ctx, byScale);
+  }
+  let gradient = byScale.get(scale);
+  if (!gradient) {
+    gradient = ctx.createLinearGradient(0, WATER.y, 0, WATER.y + WATER.h);
+    gradient.addColorStop(0, "#a9d8e6");
+    gradient.addColorStop(1, "#7fbfd6");
+    byScale.set(scale, gradient);
+  }
+  return gradient;
+}
+
+function paintWater(ctx: Ctx, ticks: number, calm: boolean, scale: number) {
+  const water = getWaterGradient(ctx, scale);
+  ctx.fillStyle = water ?? "#8ecce0";
   roundRect(ctx, WATER.x, WATER.y, WATER.w, WATER.h, WATER.r);
   ctx.fill();
   // Restrained highlights that drift slowly unless motion is reduced
@@ -503,25 +538,12 @@ function paintSprayer(ctx: Ctx, spraying: boolean) {
   ctx.lineCap = "butt";
 }
 
-function paintBubbles(ctx: Ctx, state: WorkingWithDuckState) {
-  for (const b of state.bathtubState.bubbles) {
-    const a = clamp(b.alpha, 0, 1);
-    ctx.fillStyle = `rgba(255, 255, 255, ${0.35 * a})`;
-    ctx.strokeStyle = `rgba(255, 255, 255, ${0.9 * a})`;
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.arc(b.x, b.y, b.size, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = `rgba(255, 255, 255, ${0.8 * a})`;
-    ellipse(
-      ctx,
-      b.x - b.size * 0.35,
-      b.y - b.size * 0.35,
-      b.size * 0.22,
-      b.size * 0.16
-    );
-    ctx.fill();
+function paintBubbles(ctx: Ctx, state: WorkingWithDuckState, calm: boolean) {
+  const bubbles = state.bathtubState.bubbles;
+  for (let i = 0; i < bubbles.length; i++) {
+    if (calm && i % 2 === 1) continue;
+    const b = bubbles[i];
+    drawBubbleGlyph(ctx, b.x, b.y, b.size, b.alpha);
   }
 }
 
@@ -655,8 +677,13 @@ function paintRestingCone(ctx: Ctx) {
  * rinsed, lather grows with scrubbing and washes off with the rinse, and a
  * finished bath leaves a clean, wet, ivory Duck.
  */
-export function drawBathtubScene(ctx: Ctx, state: WorkingWithDuckState) {
-  const calm = prefersReducedMotion();
+export function drawBathtubScene(
+  ctx: Ctx,
+  state: WorkingWithDuckState,
+  scale = 1,
+  reducedEffects = false
+) {
+  const calm = prefersReducedMotion() || reducedEffects;
   const bath = state.bathtubState;
   const phase = getBathtubPhase(bath);
   const clean = isBathtubComplete(bath);
@@ -665,11 +692,17 @@ export function drawBathtubScene(ctx: Ctx, state: WorkingWithDuckState) {
   const mud = state.isMuddy ? 1 - rinsed : 0;
   const lather = (Math.min(100, bath.soapLather) / 100) * (1 - rinsed);
 
-  paintRoom(ctx);
+  const room = typeof ctx.drawImage === "function" ? getBathRoom(scale) : null;
+  if (room) {
+    ctx.drawImage(room, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  } else {
+    paintRoom(ctx);
+  }
   if (state.activeAccessory === "blue-cone") paintRestingCone(ctx);
-  paintWater(ctx, state.ticks, calm);
+  paintWater(ctx, state.ticks, calm, scale);
   paintWetDuck(ctx, mud, lather, clean, state.ticks, calm);
   paintSprayer(ctx, phase === "rinse" && bath.rinseLevel > 0);
-  paintBubbles(ctx, state);
+  paintBubbles(ctx, state, calm);
+  drawParticles(ctx, state.particles, { reduced: calm });
   paintHud(ctx, bath);
 }

@@ -29,6 +29,19 @@ import {
   recordArcadeMilestone,
   recordArcadeScore,
 } from "@/lib/arcade-achievements";
+import {
+  createFreshSeed,
+  createRng,
+  isRngState,
+  readSeedFromUrl,
+  type SessionRng,
+} from "@/lib/arcade";
+import {
+  arcadeDailyTag,
+  parseArcadeDailyTag,
+  readArcadeDailyParam,
+} from "@/lib/arcade/daily";
+import { recordArcadeDailyResult } from "@/lib/arcade/daily-store";
 import { type DuckTouchSnapshot } from "@/components/working-with-duck/touch-bridge";
 import { duckInputContext } from "@/lib/working-with-duck-actions";
 import {
@@ -302,10 +315,23 @@ const getStoredBestStars = (): DuckBestStars => {
 type InterruptionReason =
   "manual" | "scrapbook" | "wardrobe" | "manual_guide" | "hidden";
 
+/** Resolves a run seed from `?seed=` or `?daily=` query parameters. */
+function resolveDuckUrlSeed(): string | null {
+  if (typeof window === "undefined") return null;
+  const fromSeed = readSeedFromUrl(window.location.search);
+  if (fromSeed) return fromSeed;
+  const dailyDate = readArcadeDailyParam(window.location.search);
+  return dailyDate ? arcadeDailyTag(dailyDate, "working-with-duck") : null;
+}
+
 /** What the session reads from the page, supplied by the view. */
 interface DuckSessionOptions {
   /** A state to start from instead of the saved one, as in tests. */
   readonly initialState?: WorkingWithDuckState;
+  /** Optional fixed run seed (defaults to URL `?seed=`/`?daily=` or a fresh seed). */
+  readonly seed?: string;
+  /** Optional saved Mulberry32 state for resuming a RunSnapshot. */
+  readonly initialRngState?: number;
   /**
    * The cabinet's guided tutorial (#3453). While it is active the meters
    * are frozen and the player's moves are sent to it as signals.
@@ -320,7 +346,34 @@ interface DuckSessionOptions {
  * WorkingWithDuck.tsx, which draws and renders what it returns.
  */
 export function useDuckSession(options: DuckSessionOptions) {
-  const { initialState, tutorial } = options;
+  const {
+    initialState,
+    seed: explicitSeed,
+    initialRngState,
+    tutorial,
+  } = options;
+  const [seed] = useState<string>(
+    () => explicitSeed ?? resolveDuckUrlSeed() ?? createFreshSeed("duck")
+  );
+  const [sessionRng] = useState<SessionRng>(() => {
+    const stream = createRng(seed);
+    if (isRngState(initialRngState)) {
+      stream.setState(initialRngState);
+    }
+    return stream;
+  });
+  const [cosmeticRng] = useState<SessionRng>(() =>
+    createRng(`${seed}:cosmetic`)
+  );
+  const getRngState = useCallback(() => sessionRng.getState(), [sessionRng]);
+  const restoreRngState = useCallback(
+    (state: number | undefined) => {
+      if (isRngState(state)) {
+        sessionRng.setState(state);
+      }
+    },
+    [sessionRng]
+  );
   // The loop and every transition read the tutorial through a ref, so a step
   // change never restarts the loop.
   const tutorialActive = tutorial?.active ?? false;
@@ -491,7 +544,9 @@ export function useDuckSession(options: DuckSessionOptions) {
             const engineStep = stepDuckGame(
               state.halloween === halloweenRef.current
                 ? state
-                : { ...state, halloween: halloweenRef.current }
+                : { ...state, halloween: halloweenRef.current },
+              sessionRng,
+              cosmeticRng
             );
             // A tutorial sprint's meters are frozen (#3453).
             const stepped = tutorialRef.current?.active
@@ -517,7 +572,7 @@ export function useDuckSession(options: DuckSessionOptions) {
         }
       }
     },
-    [applyTransition]
+    [applyTransition, sessionRng, cosmeticRng]
   );
 
   // Forget the previous frame, so the next one counts as one fixed step.
@@ -715,6 +770,12 @@ export function useDuckSession(options: DuckSessionOptions) {
         (uiState.status === "won" || uiState.status === "failed");
       if (sprintOver && uiState.totalScore > 0) {
         recordArcadeScore("working-with-duck", uiState.totalScore);
+        const dailyDate = parseArcadeDailyTag(seed, "working-with-duck");
+        if (dailyDate) {
+          recordArcadeDailyResult("working-with-duck", dailyDate, {
+            score: uiState.totalScore,
+          });
+        }
         // Duck keeps its own best: the arcade no longer mirrors scores into
         // game keys (#2548).
         if (uiState.totalScore > (parseInt(getHighScoreSnapshot(), 10) || 0)) {
@@ -782,6 +843,7 @@ export function useDuckSession(options: DuckSessionOptions) {
     uiState.currentLevel,
     uiState.sprintStars,
     loadedHighScore,
+    seed,
   ]);
 
   // Save the endless best when a run ends, apart from the high score (#2051).
@@ -840,6 +902,9 @@ export function useDuckSession(options: DuckSessionOptions) {
     pendingDragReleaseRef,
     rawSprintBests,
     removeInterruption,
+    restoreRngState,
+    seed,
+    getRngState,
     startSprint,
     toggleManualPause,
     touchScene,

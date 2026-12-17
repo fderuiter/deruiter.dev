@@ -1,3 +1,4 @@
+import { createRng, type SessionRng } from "../arcade/rng";
 import {
   CDISCDomain,
   ClinicalObservation,
@@ -872,8 +873,42 @@ const STUDY_SITES = [
   "Site 033 (Oxford Clinical Hub)",
 ];
 
-// Seeded scenarios use SUBJ-1001..1003, so generated subjects start after them.
-let globalSubjSeq = 1004;
+/** Starting sequence number for generated subjects (after SEEDED_SCENARIOS SUBJ-1001..1003). */
+export const INITIAL_SUBJECT_SEQ = 1004;
+
+/** Random source accepted by Clinical Trial Chaos scenario generators. */
+export type ClinicalChaosRandom = SessionRng | (() => number);
+
+/** Session-owned subject sequence counter (replaces module-global mutable state). */
+export interface SubjectSequence {
+  /** Returns the current sequence number and increments it. */
+  readonly next: () => number;
+  /** Returns the next sequence number that will be issued. */
+  readonly get: () => number;
+  /** Sets the next sequence number (for snapshot restore or reset). */
+  readonly set: (seq: number) => void;
+}
+
+/** Creates a session-owned subject sequence starting at `start` (default 1004). */
+export function createSubjectSequence(
+  start: number = INITIAL_SUBJECT_SEQ
+): SubjectSequence {
+  let current = start;
+  return {
+    next: () => current++,
+    get: () => current,
+    set: (seq: number) => {
+      current = seq;
+    },
+  };
+}
+
+const defaultScenarioRng: SessionRng = createRng("clinical-chaos-scenarios");
+
+function resolveRandomFn(random?: ClinicalChaosRandom): () => number {
+  if (!random) return defaultScenarioRng.next;
+  return typeof random === "function" ? random : random.next;
+}
 
 /** Fisher-Yates shuffle of a copy, driven by `random`. */
 function shuffleWith<T>(items: readonly T[], random: () => number): T[] {
@@ -891,17 +926,24 @@ function shuffleWith<T>(items: readonly T[], random: () => number): T[] {
  * (#2088), so values and options differ from run to run; the rest come from
  * the authored templates.
  *
+ * @param errorProbability - Probability that each observation has a data error.
+ * @param forceSAE - Whether to force an SAE subject.
+ * @param customSeq - Session-owned subject sequence number (defaults to INITIAL_SUBJECT_SEQ).
+ * @param activeDomains - Active CDISC domains for routing.
  * @param random - Random source returning values in [0, 1); pass a seeded
- *   one to make the subject repeatable.
+ *   SessionRng or function to make the subject repeatable.
+ * @param createdAt - Deterministic timestamp in ms (defaults to 0).
  */
 export function generateClinicalSubject(
   errorProbability = 0.5,
   forceSAE = false,
   customSeq?: number,
   activeDomains: CDISCDomain[] = ["DM", "VS", "AE", "LB"],
-  random: () => number = Math.random
+  random?: ClinicalChaosRandom,
+  createdAt = 0
 ): ClinicalSubject {
-  const seq = customSeq ?? globalSubjSeq++;
+  const rand = resolveRandomFn(random);
+  const seq = customSeq ?? INITIAL_SUBJECT_SEQ;
   const subjectLabel = `SUBJ-${seq}`;
   const siteIndex = seq % STUDY_SITES.length;
   const studySite = STUDY_SITES[siteIndex];
@@ -917,9 +959,9 @@ export function generateClinicalSubject(
       : MOCK_OBSERVATION_TEMPLATES;
 
   // Pick 2 to 3 observations across different CDISC domains
-  const pickedTemplates = shuffleWith(pool, random).slice(
+  const pickedTemplates = shuffleWith(pool, rand).slice(
     0,
-    forceSAE ? 3 : Math.floor(random() * 2) + 2
+    forceSAE ? 3 : Math.floor(rand() * 2) + 2
   );
 
   // If forceSAE, guarantee at least one AE observation
@@ -932,16 +974,16 @@ export function generateClinicalSubject(
 
   const observations: ClinicalObservation[] = pickedTemplates.map(
     (template, idx) => {
-      const hasError = random() < errorProbability;
+      const hasError = rand() < errorProbability;
       const canGenerate = hasProceduralGenerator(template.field);
       if (hasError && canGenerate) {
         const useGenerator =
           template.corruptions.length === 0 ||
-          random() < PROCEDURAL_OBSERVATION_SHARE;
+          rand() < PROCEDURAL_OBSERVATION_SHARE;
         const generated = useGenerator
           ? generateProceduralObservation({
               field: template.field,
-              random,
+              random: rand,
               id: `obs-${seq}-${idx}`,
               ruleId: `ast_rule_${seq}_${idx}`,
             })
@@ -951,7 +993,7 @@ export function generateClinicalSubject(
       if (hasError && template.corruptions.length > 0) {
         const corruption =
           template.corruptions[
-            Math.floor(random() * template.corruptions.length)
+            Math.floor(rand() * template.corruptions.length)
           ];
         const astRule: EditCheckRule = {
           id: `ast_rule_${seq}_${idx}`,
@@ -988,7 +1030,7 @@ export function generateClinicalSubject(
       } else {
         const validVal =
           template.validValues[
-            Math.floor(random() * template.validValues.length)
+            Math.floor(rand() * template.validValues.length)
           ];
         const astRule: EditCheckRule = {
           id: `ast_rule_valid_${seq}_${idx}`,
@@ -1023,7 +1065,7 @@ export function generateClinicalSubject(
   const maxTime = forceSAE ? 22 : 36;
 
   return {
-    id: `subject-${seq}-${Date.now()}`,
+    id: `subject-${seq}-${createdAt}`,
     subjectLabel,
     studySite,
     observations,
@@ -1031,7 +1073,7 @@ export function generateClinicalSubject(
     isSAE: forceSAE,
     timeRemaining: maxTime,
     maxTime,
-    createdAt: Date.now(),
+    createdAt,
   };
 }
 
@@ -1113,9 +1155,12 @@ export function generateClinicalSubjectFromProtocol(
   errorProbability = 0.5,
   forceSAE = false,
   customSeq?: number,
-  activeDomains: CDISCDomain[] = ["DM", "VS", "AE", "LB"]
+  activeDomains: CDISCDomain[] = ["DM", "VS", "AE", "LB"],
+  random?: ClinicalChaosRandom,
+  createdAt = 0
 ): ClinicalSubject {
-  const seq = customSeq ?? globalSubjSeq++;
+  const rand = resolveRandomFn(random);
+  const seq = customSeq ?? INITIAL_SUBJECT_SEQ;
   const subjectLabel = `SUBJ-${seq}`;
   const siteIndex = seq % STUDY_SITES.length;
   const studySite = STUDY_SITES[siteIndex];
@@ -1186,7 +1231,7 @@ export function generateClinicalSubjectFromProtocol(
       queryMessage: `Query on ${field.label || field.variableName}: the selected entry does not satisfy ${ruleName}.`,
     };
 
-    const hasError = Math.random() < errorProbability;
+    const hasError = rand() < errorProbability;
     const rawValue = hasError ? invalidVal : validVal;
 
     observations.push({
@@ -1216,15 +1261,17 @@ export function generateClinicalSubjectFromProtocol(
     return generateClinicalSubject(
       errorProbability,
       forceSAE,
-      customSeq,
-      activeDomains
+      seq,
+      activeDomains,
+      rand,
+      createdAt
     );
   }
 
   const maxTime = forceSAE ? 22 : 36;
 
   return {
-    id: `subject-${seq}-${Date.now()}`,
+    id: `subject-${seq}-${createdAt}`,
     subjectLabel,
     studySite,
     observations,
@@ -1232,7 +1279,7 @@ export function generateClinicalSubjectFromProtocol(
     isSAE: forceSAE,
     timeRemaining: maxTime,
     maxTime,
-    createdAt: Date.now(),
+    createdAt,
   };
 }
 

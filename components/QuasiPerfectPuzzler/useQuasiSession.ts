@@ -384,10 +384,12 @@ export function useQuasiSession(options: QuasiSessionOptions) {
     writeStoredProgress({ ...existing, currentLevelIndex: index });
   }, []);
 
+  const logSeqRef = useRef(0);
   const addLog = useCallback(
     (text: string, type: "info" | "success" | "warning" | "error" = "info") => {
+      logSeqRef.current += 1;
       const entry: CompilerLogEntry = {
-        id: `log-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+        id: `log-${Date.now()}-${logSeqRef.current}`,
         timestamp: new Date().toLocaleTimeString("en-US", { hour12: false }),
         type,
         text,

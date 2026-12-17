@@ -137,6 +137,10 @@ import {
 import { drawOfficeScene } from "@/components/working-with-duck/office-art";
 import { drawBathtubScene } from "@/components/working-with-duck/bath-art";
 import { drawDogParkScene } from "@/components/working-with-duck/park-art";
+import {
+  createDuckSceneRig,
+  type DuckSceneRig,
+} from "@/components/working-with-duck/duck-rig";
 import { emitDuckStepFx } from "@/components/working-with-duck/fx-triggers";
 import { setHalloweenMode } from "@/components/working-with-duck/halloween";
 import {
@@ -158,7 +162,8 @@ function drawCanvas(
   scale = 1,
   touchHints = false,
   halloween = false,
-  reducedEffects = false
+  reducedEffects = false,
+  rig?: DuckSceneRig
 ) {
   ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
@@ -170,18 +175,27 @@ function drawCanvas(
       scale,
       touchHints,
       halloween,
-      reducedEffects
+      reducedEffects,
+      rig
     );
     return;
   }
 
   // Costumes come off for the bath, so the tub stays as it is.
   if (state.inBathtub) {
-    drawBathtubScene(ctx, state, scale, reducedEffects);
+    drawBathtubScene(ctx, state, scale, reducedEffects, rig);
     return;
   }
 
-  drawOfficeScene(ctx, state, scale, touchHints, halloween, reducedEffects);
+  drawOfficeScene(
+    ctx,
+    state,
+    scale,
+    touchHints,
+    halloween,
+    reducedEffects,
+    rig
+  );
 }
 
 // --- Main React Component ---
@@ -853,6 +867,13 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
   );
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const sceneRigRef = useRef<DuckSceneRig | null>(null);
+  const getSceneRig = () => {
+    if (!sceneRigRef.current) {
+      sceneRigRef.current = createDuckSceneRig();
+    }
+    return sceneRigRef.current;
+  };
   const { toGameCoordinates } = useResponsiveCanvas({
     canvasRef,
     internalWidth: CANVAS_WIDTH,
@@ -876,7 +897,8 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
         scale,
         canvasTouchRef.current,
         halloweenRef.current,
-        reducedEffectsRef.current
+        reducedEffectsRef.current,
+        getSceneRig()
       );
     },
   });
@@ -1075,7 +1097,15 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
 
       advanceClock(
         clockMs,
-        (cue) => playSoundCueRef.current(cue),
+        (cue) => {
+          if (cue === "bark") {
+            const rig = getSceneRig();
+            const until = gameStateRef.current.ticks + 18;
+            rig.officeDuck.barkUntilTick = until;
+            rig.parkDuck.barkUntilTick = until;
+          }
+          playSoundCueRef.current(cue);
+        },
         (prev, next) =>
           emitDuckStepFx(
             prev,
@@ -1135,7 +1165,8 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
             scale,
             canvasTouchRef.current,
             halloweenRef.current,
-            reducedEffectsRef.current
+            reducedEffectsRef.current,
+            getSceneRig()
           );
           polishParticles.render(ctx);
           polishFloatingText.render(ctx);

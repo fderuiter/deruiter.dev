@@ -25,9 +25,14 @@ import type { CabinetTutorialValue } from "@/components/arcade/tutorial";
 import {
   applyCanvasScale,
   computeCanvasResolution,
+  createFreshSeed,
+  createRng,
+  isRngState,
+  readSeedFromUrl,
   useActionInput,
   useDeviceSettings,
   type ActionInput,
+  type SessionRng,
 } from "@/lib/arcade";
 import {
   CLINICAL_CHAOS_ACTIONS,
@@ -91,6 +96,7 @@ import {
 import {
   getStationsForPhase,
   SEEDED_SCENARIOS,
+  INITIAL_SUBJECT_SEQ,
   generateClinicalSubject,
   generateClinicalSubjectFromProtocol,
   DEFAULT_STRESS_PARAMS,
@@ -409,6 +415,12 @@ function loopStateChangesDisplay(
   );
 }
 
+/** Resolves a run seed from `?seed=` query parameter. */
+function resolveClinicalChaosUrlSeed(): string | null {
+  if (typeof window === "undefined") return null;
+  return readSeedFromUrl(window.location.search);
+}
+
 /** What the session reads from the device, supplied by the view (ADR 0062). */
 interface ClinicalChaosSessionOptions {
   /** Whether the game runs in the touch cabinet. */
@@ -419,6 +431,10 @@ interface ClinicalChaosSessionOptions {
   readonly readCalmMotion: () => boolean;
   /** The cabinet's tutorial (#3458): a practice shift while it runs. */
   readonly tutorial?: CabinetTutorialValue;
+  /** Optional fixed run seed (defaults to URL `?seed=` or a fresh seed). */
+  readonly seed?: string;
+  /** Optional saved Mulberry32 state for resuming a RunSnapshot. */
+  readonly initialRngState?: number;
 }
 
 /**
@@ -432,7 +448,29 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
     readReducedMotion,
     readCalmMotion,
     tutorial,
+    seed: explicitSeed,
+    initialRngState,
   } = options;
+  const [seed] = useState<string>(
+    () =>
+      explicitSeed ?? resolveClinicalChaosUrlSeed() ?? createFreshSeed("ctc")
+  );
+  const [initialRng] = useState<SessionRng>(() => {
+    const stream = createRng(seed);
+    if (isRngState(initialRngState)) {
+      stream.setState(initialRngState);
+    }
+    return stream;
+  });
+  const sessionRngRef = useRef<SessionRng>(initialRng);
+  const subjectSeqRef = useRef<number>(INITIAL_SUBJECT_SEQ);
+  const getRngState = useCallback(() => sessionRngRef.current.getState(), []);
+  const restoreRngState = useCallback((state: number | undefined) => {
+    if (isRngState(state)) {
+      sessionRngRef.current.setState(state);
+    }
+  }, []);
+  const getSubjectSeq = useCallback(() => subjectSeqRef.current, []);
   // The guided tutorial plays a practice shift whose clocks stand still and
   // whose score is never saved (#3458). The loop reads the ref.
   const practising = tutorial?.active ?? false;
@@ -897,6 +935,11 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
       // tallies and charged lifelines carry over, so the campaign ends on one
       // total (#1325). Phase 1 and endless start fresh.
       const continuesCampaign = mode === "campaign" && targetPhase > 1;
+      if (!continuesCampaign) {
+        sessionRngRef.current = createRng(seed);
+        subjectSeqRef.current = INITIAL_SUBJECT_SEQ;
+        officeSiteSeqRef.current = 0;
+      }
       setRuleViolations([]);
       ruleViolationsRef.current = [];
       setRejectedChoices({});
@@ -911,42 +954,59 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
 
       // Initial subjects: Seeded for Phase 1 campaign or populated from active protocol
       const activeDomains = phaseStations.map((s) => s.id);
-      // Generated openers draw from the shared subject sequence so labels stay
-      // unique (SUBJ-1004+) instead of reusing fixed three-digit ids per run.
+      const nextSubjSeq = () => subjectSeqRef.current++;
+      // Generated openers draw from the session-owned subject sequence so labels
+      // start at SUBJ-1004+ and reproduce identically for the same seed.
       const baseSubs: ClinicalSubject[] = activeProtocol
         ? [
             generateClinicalSubjectFromProtocol(
               activeProtocol,
               0.4,
               false,
-              undefined,
-              activeDomains
+              nextSubjSeq(),
+              activeDomains,
+              sessionRngRef.current
             ),
             generateClinicalSubjectFromProtocol(
               activeProtocol,
               0.6,
               false,
-              undefined,
-              activeDomains
+              nextSubjSeq(),
+              activeDomains,
+              sessionRngRef.current
             ),
             generateClinicalSubjectFromProtocol(
               activeProtocol,
               0.7,
               targetPhase >= 2,
-              undefined,
-              activeDomains
+              nextSubjSeq(),
+              activeDomains,
+              sessionRngRef.current
             ),
           ]
         : targetPhase === 1 && mode === "campaign"
           ? cloneDeep(SEEDED_SCENARIOS as unknown as ClinicalSubject[])
           : [
-              generateClinicalSubject(0.4, false, undefined, activeDomains),
-              generateClinicalSubject(0.6, false, undefined, activeDomains),
+              generateClinicalSubject(
+                0.4,
+                false,
+                nextSubjSeq(),
+                activeDomains,
+                sessionRngRef.current
+              ),
+              generateClinicalSubject(
+                0.6,
+                false,
+                nextSubjSeq(),
+                activeDomains,
+                sessionRngRef.current
+              ),
               generateClinicalSubject(
                 0.7,
                 targetPhase >= 2,
-                undefined,
-                activeDomains
+                nextSubjSeq(),
+                activeDomains,
+                sessionRngRef.current
               ),
             ];
 
@@ -1016,6 +1076,7 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
       office,
       outfit,
       isFullscreen,
+      seed,
       setAuditor,
       setConveyorSubjects,
       setPowerUps,
@@ -2362,7 +2423,7 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
       if (amendmentTimerRef.current > amendmentInterval) {
         uiNeedsSync = true;
         amendmentTimerRef.current = 0;
-        const newAmendment = triggerRandomAmendment();
+        const newAmendment = triggerRandomAmendment(sessionRngRef.current);
         setActiveAmendment(newAmendment);
         triggerSoundRef.current("amendment");
         addAuditLogRef.current(
@@ -2406,8 +2467,9 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
             generateClinicalSubject(
               0.7,
               true,
-              undefined,
-              stationsRef.current.map((s) => s.id)
+              subjectSeqRef.current++,
+              stationsRef.current.map((s) => s.id),
+              sessionRngRef.current
             ),
             officeRef.current,
             officeSiteSeqRef.current++
@@ -2443,21 +2505,25 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
           baseErrorChance,
           officeRef.current
         );
-        const isSAE = Math.random() < getSAEChance(phaseRef.current);
+        const isSAE = sessionRngRef.current.chance(
+          getSAEChance(phaseRef.current)
+        );
         const newSub = applyOfficeToSubject(
           activeProtocolRef.current
             ? generateClinicalSubjectFromProtocol(
                 activeProtocolRef.current,
                 errorChance,
                 isSAE,
-                undefined,
-                stationsRef.current.map((s) => s.id)
+                subjectSeqRef.current++,
+                stationsRef.current.map((s) => s.id),
+                sessionRngRef.current
               )
             : generateClinicalSubject(
                 errorChance,
                 isSAE,
-                undefined,
-                stationsRef.current.map((s) => s.id)
+                subjectSeqRef.current++,
+                stationsRef.current.map((s) => s.id),
+                sessionRngRef.current
               ),
           officeRef.current,
           officeSiteSeqRef.current++
@@ -2475,7 +2541,7 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
         const { state: nextSponsor, events: sponsorEvents } = tickSponsor(
           prevSponsor,
           deltaSeconds,
-          Math.random,
+          sessionRngRef.current.next,
           getSponsorMoodDecayPerSecond(phaseRef.current)
         );
         sponsorRef.current = nextSponsor;
@@ -2985,5 +3051,9 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
     triggerSound,
     validatingObs,
     watchedStationId,
+    seed,
+    getRngState,
+    restoreRngState,
+    getSubjectSeq,
   };
 }

@@ -5,6 +5,7 @@
  */
 import type { PlanRun } from "./plan";
 import type { RaceSetup } from "./race";
+import { createFreshNumericSeed } from "../arcade/rng";
 import { clamp } from "../game-utils";
 import {
   BLOCK_SIZE,
@@ -1156,8 +1157,7 @@ export function startGame(
   const runTuning = tuning ?? state.tuning;
   // A race runs its own seed on the simulated clock, under fitness rules (#2019).
   const now = race ? 0 : Date.now();
-  const courseSeed =
-    race?.seed ?? plan?.seed ?? Math.floor(Math.random() * 1e9);
+  const courseSeed = race?.seed ?? plan?.seed ?? createFreshNumericSeed();
   // A Training Plan workout plays its one stage (#1994).
   const stage = plan?.stage ?? 1;
   const runRules = race ? "fitness" : (state.pendingRules ?? state.rules);

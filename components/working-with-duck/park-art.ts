@@ -19,6 +19,7 @@ import {
   resolveReducedEffectsPolicy,
 } from "@/lib/arcade/polish";
 import { drawHalloweenPark } from "./halloween-art";
+import type { DuckSceneRig } from "./duck-rig";
 import { drawDuck } from "./office-art";
 import { drawHeartGlyph, drawParticles } from "./particles-art";
 
@@ -488,7 +489,8 @@ export function drawDogParkScene(
   scale = 1,
   touchHints = false,
   halloween = false,
-  reducedEffects = false
+  reducedEffects = false,
+  rig?: DuckSceneRig
 ): void {
   const park = state.parkState;
   const calm = resolveReducedEffectsPolicy({ reducedEffects }).reduced;
@@ -550,13 +552,13 @@ export function drawDogParkScene(
     ctx.setLineDash([]);
   }
 
-  // Duck in park with jump offset
-  const jumpOffset = park.jumpHeight || 0;
+  // Duck in park: keep ground contact shadow anchored at park.duckY while body arcs by jumpHeight
+  const jumpHeight = Math.max(0, park.jumpHeight || 0);
   drawDuck(
     ctx,
     {
       x: park.duckX,
-      y: park.duckY - jumpOffset,
+      y: park.duckY,
       angle: park.duckAngle,
       state: park.status === "retrieving" ? "FETCHING_BALL" : "IDLE_ROAM",
       isCarryingBall: park.status === "retrieving",
@@ -565,6 +567,10 @@ export function drawDogParkScene(
       ticks: state.ticks,
       accessory: state.activeAccessory,
       isMuddy: park.status === "muddy",
+      jumpHeight,
+      animState: rig?.parkDuck,
+      isBarking: state.soundCueQueue?.includes("bark") ?? false,
+      reducedMotion: calm,
     }
   );
 

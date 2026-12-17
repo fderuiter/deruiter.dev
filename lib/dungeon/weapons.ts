@@ -2,6 +2,7 @@
  * Cybersecurity Exploits, Developer Weapons & CVE Synergy Engine
  */
 
+import { createRng, type SessionRng } from "../arcade/rng";
 import {
   ActiveSideEffect,
   BossState,
@@ -10,6 +11,15 @@ import {
   Weapon,
   WeaponId,
 } from "./types";
+
+const defaultWeaponCosmeticRng: SessionRng = createRng(
+  "dungeon-weapons-cosmetic"
+);
+
+function drawWeaponCosmetic(rng?: SessionRng | (() => number)): number {
+  if (!rng) return defaultWeaponCosmeticRng.next();
+  return typeof rng === "function" ? rng() : rng.next();
+}
 
 export const DEFAULT_WEAPONS: Record<WeaponId, Weapon> = {
   npm_install: {
@@ -177,7 +187,8 @@ export function fireWeapon(
   boss: BossState | undefined,
   nowMs: number,
   currentRam: number = 32,
-  aoeRadiusBonus: number = 0
+  aoeRadiusBonus: number = 0,
+  cosmeticRng?: SessionRng | (() => number)
 ): WeaponFireResult {
   const weapon = weapons[weaponId];
   if (!weapon || weapon.ammo <= 0) {
@@ -273,8 +284,8 @@ export function fireWeapon(
       };
 
       for (let i = 0; i < 30; i++) {
-        const angle = Math.random() * Math.PI * 2;
-        const speed = 0.8 + Math.random() * 3.0;
+        const angle = drawWeaponCosmetic(cosmeticRng) * Math.PI * 2;
+        const speed = 0.8 + drawWeaponCosmetic(cosmeticRng) * 3.0;
         particles.push({
           x: playerX,
           y: playerY,
@@ -380,7 +391,7 @@ export function fireWeapon(
       }));
 
       for (let i = 0; i < 20; i++) {
-        const angle = Math.random() * Math.PI * 2;
+        const angle = drawWeaponCosmetic(cosmeticRng) * Math.PI * 2;
         particles.push({
           x: playerX,
           y: playerY,
@@ -431,8 +442,8 @@ export function fireWeapon(
         "webpack",
       ];
       for (let i = 0; i < 24; i++) {
-        const angle = Math.random() * Math.PI * 2;
-        const speed = 0.5 + Math.random() * 2.5;
+        const angle = drawWeaponCosmetic(cosmeticRng) * Math.PI * 2;
+        const speed = 0.5 + drawWeaponCosmetic(cosmeticRng) * 2.5;
         particles.push({
           x: playerX,
           y: playerY,
@@ -499,7 +510,7 @@ export function fireWeapon(
 
       for (let i = 0; i < 40; i++) {
         const angle = (i * 2 * Math.PI) / 40;
-        const speed = 1.0 + Math.random() * 3.5;
+        const speed = 1.0 + drawWeaponCosmetic(cosmeticRng) * 3.5;
         particles.push({
           x: playerX,
           y: playerY,
@@ -544,8 +555,8 @@ export function fireWeapon(
       };
 
       for (let i = 0; i < 18; i++) {
-        const angle = Math.random() * Math.PI * 2;
-        const speed = 0.5 + Math.random() * 1.5;
+        const angle = drawWeaponCosmetic(cosmeticRng) * Math.PI * 2;
+        const speed = 0.5 + drawWeaponCosmetic(cosmeticRng) * 1.5;
         particles.push({
           x: playerX,
           y: playerY,

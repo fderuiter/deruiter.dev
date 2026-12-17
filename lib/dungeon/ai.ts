@@ -2,8 +2,16 @@
  * Enemy AI State Machine, CVE Recognition & Collision Handling
  */
 
+import { createRng, type SessionRng } from "../arcade/rng";
 import { hasLineOfSight } from "./fov";
 import { Enemy, SecurityDrone } from "./types";
+
+const defaultAiRng: SessionRng = createRng("dungeon-ai-default");
+
+function drawAiRandom(rng?: SessionRng | (() => number)): number {
+  if (!rng) return defaultAiRng.next();
+  return typeof rng === "function" ? rng() : rng.next();
+}
 
 export interface AIUpdateResult {
   updatedEnemies: Enemy[];
@@ -103,13 +111,15 @@ function stepPatrol(
  *
  * @param deltaMs - Real time since the previous call, which counts down the
  * stun, freeze and confusion timers.
+ * @param rng - Optional seeded SessionRng or random function for confused movement.
  */
 export function updateEnemyAI(
   enemies: Enemy[],
   grid: string[][],
   playerX: number,
   playerY: number,
-  deltaMs: number
+  deltaMs: number,
+  rng?: SessionRng | (() => number)
 ): AIUpdateResult {
   let damageToPlayer = 0;
   let contactedPlayer = false;
@@ -188,7 +198,7 @@ export function updateEnemyAI(
     if (state === "confused") {
       // Confused movement: erratic jitter
       const dirs = ["left", "right", "up", "down"] as const;
-      nextDir = dirs[Math.floor(Math.random() * dirs.length)];
+      nextDir = dirs[Math.floor(drawAiRandom(rng) * dirs.length)];
       const stepX = nextDir === "right" ? 1 : nextDir === "left" ? -1 : 0;
       const stepY = nextDir === "down" ? 1 : nextDir === "up" ? -1 : 0;
       const candX = enemy.x + stepX;

@@ -4844,7 +4844,12 @@ const NON_SESSION_ENGINE_PATHS = [
  * Session-owned modules whose names do not say so, which the check also
  * scans: game-state code that #2544 found drawing outside a seeded stream.
  */
-const SESSION_OWNED_MODULES = ["lib/clinical-trial-chaos/scenarios.ts"];
+const SESSION_OWNED_MODULES = [
+  "lib/clinical-trial-chaos/scenarios.ts",
+  "lib/dungeon/ai.ts",
+  "lib/dungeon/hacking.ts",
+  "lib/dungeon/weapons.ts",
+];
 
 /**
  * Existing callers, allowed until their game's seam issue threads a seeded
@@ -4855,25 +4860,19 @@ const SESSION_OWNED_MODULES = ["lib/clinical-trial-chaos/scenarios.ts"];
 export const SESSION_DETERMINISM_ALLOWLIST: Readonly<Record<string, string>> = {
   "app/proof/useProofSession.ts": "Proof Studio log ids, not an arcade session",
   "components/retro-labyrinth/useRetroLabyrinthSession.ts":
-    "Retro Labyrinth pilot: game code moved verbatim by #2376; seeding follows in the pilot",
+    "Retro Labyrinth: gameplay RNG is seeded; Date.now() remains for wall-clock run timer, cooldowns, and floating text ids",
   "components/clinical-trial-chaos/useClinicalChaosSession.ts":
-    "Clinical Trial Chaos seam: game code moved verbatim from ClinicalTrialChaos.tsx by #3438; seeding follows in #2456",
-  "lib/clinical-trial-chaos/engine.ts": "Clinical Trial Chaos seam",
-  "lib/clinical-trial-chaos/scenarios.ts": "Clinical Trial Chaos seam",
+    "Clinical Trial Chaos: gameplay RNG and subject sequence are seeded; Date.now() remains for frame delta, input guard, and export filenames",
   "components/garmin-watch/useMonkeyCSession.ts":
     "Garmin Watch seam: game code moved verbatim from GarminWatchSimulator.tsx by #3435; its clock reads move to createStepClock in #2432",
-  "lib/garmin/engine.ts": "Garmin Watch seam (race runs are already seeded)",
+  "lib/garmin/engine.ts":
+    "Garmin Watch seam: race runs and course seeds are seeded; Date.now() remains for non-race wall clock",
   "components/trial-and-error/useTrialAndErrorSession.ts":
     "Trial & Error: Date.now() only date-stamps Codex history entries, moved verbatim from CardTable.tsx by #3434; runs are seeded",
-  "components/study-director/useStudyDirectorSession.ts":
-    "Study Director desk: Date.now() and Math.random() only name a new study's seed, moved verbatim by #3437; the study runs from that seed",
-  "components/study-director-world/useStudyDirectorWorldSession.ts":
-    "Study Director office: Date.now() and Math.random() only name a new run's seed, moved verbatim by #3437; the run is seeded",
   "components/laser-loon/useLaserLoonSession.ts":
-    "Laser Loon seam: game code moved verbatim from LaserLoon.tsx by #3436; seeding follows in #2442",
-  "lib/laser-loon/engine.ts": "Laser Loon seam",
+    "Laser Loon: gameplay RNG and fixed-step spawns are seeded; Date.now() remains for pointer/touch debounce and power-up/blink wall timers",
   "components/QuasiPerfectPuzzler/useQuasiSession.ts":
-    "Quasi-Perfect Puzzler: Date.now() and Math.random() only id and time-stamp log entries, proof steps and the saved score, moved verbatim by #3433; tactics are deterministic",
+    "Quasi-Perfect Puzzler: log ids use a session counter; Date.now() only timestamps log entries, proof steps and saved scores",
   "components/QuasiPerfectPuzzler/useQuasiSandboxSession.ts":
     "Quasi-Perfect Puzzler sandbox: Date.now() only ids log entries, moved verbatim from SandboxMode.tsx by #3433",
   "components/patty-drive-thru/usePattySession.ts":
@@ -4881,7 +4880,6 @@ export const SESSION_DETERMINISM_ALLOWLIST: Readonly<Record<string, string>> = {
   "components/for-better-or-bulk/useForBetterOrBulkSession.ts":
     "For Better or Bulk: Date.now() and new Date() only read today's date for the Arcade Daily seed and result, moved verbatim from ForBetterOrBulkGame.tsx by #3440; the day runs from its seed",
   "lib/quasi-perfect/engine.ts": "Quasi-Perfect Puzzler seam",
-  "lib/working-with-duck-engine.ts": "Working with Duck seam",
 };
 
 function toPosix(relative: string): string {

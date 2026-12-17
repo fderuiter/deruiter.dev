@@ -78,7 +78,8 @@ export const BANNED_TERMS: readonly string[] = [
   "we're thrilled",
 ];
 
-const DASH_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
+/** Dash patterns banned in prose (and literal dashes/entities in code). */
+export const DASH_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/\u2014/, "an em dash (U+2014)"],
   [/\u2013/, "an en dash (U+2013)"],
   [/&mdash;|&#8212;|&#x2014;/i, "an HTML em dash entity"],
@@ -119,6 +120,28 @@ export function proseLines(text: string): string[] {
       .replace(/(src|srcset|href)="[^"]*"/g, "")
       .replace(/https?:\/\/\S+/g, "");
   });
+}
+
+/**
+ * Returns each line of an HTML fragment with `<pre>` blocks, `<code>`
+ * elements, HTML tags, and URLs stripped, and HTML apostrophe entities
+ * normalized to `'`, while preserving newline positions for line reporting.
+ */
+export function htmlProseLines(html: string): string[] {
+  return html
+    .replace(/<pre\b[\s\S]*?<\/pre>/gi, (match) => match.replace(/[^\n]/g, ""))
+    .replace(/<code\b[\s\S]*?<\/code>/gi, (match) =>
+      match.replace(/[^\n]/g, "")
+    )
+    .replace(/<[^>]+>/g, (match) =>
+      match.includes("\n") ? match.replace(/[^\n]/g, "") : " "
+    )
+    .split("\n")
+    .map((line) =>
+      line
+        .replace(/https?:\/\/\S+/g, "")
+        .replace(/&#(?:0*39|x0*27);|&apos;/gi, "'")
+    );
 }
 
 /** Text content of an SVG's `text`, `title` and `desc` elements, per line. */

@@ -944,7 +944,7 @@ export const ActiveFormGrid: React.FC<ActiveFormGridProps> = ({
       {/* Spreadsheet Table Container */}
       <ScrollableRegion
         aria-label="Form fields spreadsheet"
-        className="flex-1 overflow-auto rounded-xl border studio-border-default studio-surface-subtle shadow-inner"
+        className="flex-1 overflow-auto scroll-pt-12 rounded-xl border studio-border-default studio-surface-subtle shadow-inner"
       >
         <table className="w-full text-left border-collapse font-mono text-xs studio-fg-secondary">
           <caption className="sr-only">Form Fields Spreadsheet Grid</caption>

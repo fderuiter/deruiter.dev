@@ -176,14 +176,14 @@ export const FieldRenderer: React.FC<FieldRendererProps> = ({
                 required: nextTier !== "optional",
               });
             }}
-            className={`px-1.5 py-0.5 rounded text-[9px] font-mono whitespace-nowrap transition-colors border ${
+            className={`inline-flex items-center justify-center min-h-6 min-w-6 px-1.5 py-0.5 rounded text-[9px] font-mono whitespace-nowrap transition-colors border ${
               field.requirementTier === "auto_query"
                 ? "studio-accent-amber font-bold"
                 : field.requirementTier === "hard_stop" ||
                     (!field.requirementTier && field.required)
                   ? "studio-accent-red font-bold"
                   : "studio-surface-card studio-fg-muted studio-border-default studio-hover-fg-primary"
-            } pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:min-h-11`}
+            } pointer-coarse:min-h-11`}
             tooltip={`Requirement Tier: ${
               field.requirementTier === "auto_query"
                 ? "Auto-Query on empty"
@@ -244,7 +244,7 @@ export const FieldRenderer: React.FC<FieldRendererProps> = ({
                 handleAdjustSpan(-1);
               }}
               disabled={field.columnSpan <= 1}
-              className="studio-hover-fg-primary disabled:opacity-30 px-0.5 font-bold"
+              className="inline-flex items-center justify-center min-h-6 min-w-6 studio-hover-fg-primary disabled:opacity-30 px-0.5 font-bold pointer-coarse:min-h-11 pointer-coarse:min-w-11"
               tooltip="Shrink column span"
               aria-label="Shrink column span"
             >
@@ -259,7 +259,7 @@ export const FieldRenderer: React.FC<FieldRendererProps> = ({
                 handleAdjustSpan(1);
               }}
               disabled={field.columnSpan >= 12}
-              className="studio-hover-fg-primary disabled:opacity-30 px-0.5 font-bold"
+              className="inline-flex items-center justify-center min-h-6 min-w-6 studio-hover-fg-primary disabled:opacity-30 px-0.5 font-bold pointer-coarse:min-h-11 pointer-coarse:min-w-11"
               tooltip="Expand column span"
               aria-label="Expand column span"
             >
@@ -284,7 +284,7 @@ export const FieldRenderer: React.FC<FieldRendererProps> = ({
                   onMoveUp();
                 }}
                 disabled={!canMoveUp}
-                className="p-1 rounded studio-hover-surface studio-fg-muted studio-hover-fg-primary disabled:opacity-25 disabled:cursor-not-allowed disabled:hover:bg-transparent transition-colors pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:justify-center"
+                className="inline-flex items-center justify-center min-h-6 min-w-6 p-1 rounded studio-hover-surface studio-fg-muted studio-hover-fg-primary disabled:opacity-25 disabled:cursor-not-allowed disabled:hover:bg-transparent transition-colors pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                 tooltip="Move Field Up"
                 aria-label="Move Field Up"
               >
@@ -300,7 +300,7 @@ export const FieldRenderer: React.FC<FieldRendererProps> = ({
                   onMoveDown();
                 }}
                 disabled={!canMoveDown}
-                className="p-1 rounded studio-hover-surface studio-fg-muted studio-hover-fg-primary disabled:opacity-25 disabled:cursor-not-allowed disabled:hover:bg-transparent transition-colors pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:justify-center"
+                className="inline-flex items-center justify-center min-h-6 min-w-6 p-1 rounded studio-hover-surface studio-fg-muted studio-hover-fg-primary disabled:opacity-25 disabled:cursor-not-allowed disabled:hover:bg-transparent transition-colors pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                 tooltip="Move Field Down"
                 aria-label="Move Field Down"
               >
@@ -312,7 +312,7 @@ export const FieldRenderer: React.FC<FieldRendererProps> = ({
                 triggerLabel="Move to Section"
                 triggerTooltip="Move field to another section"
                 triggerIcon={<IconFolderSymlink className="w-3.5 h-3.5" />}
-                triggerClassName="p-1 studio-hover-surface studio-fg-muted studio-hover-fg-cyan"
+                triggerClassName="min-h-6 min-w-6 p-1 studio-hover-surface studio-fg-muted studio-hover-fg-cyan"
                 menuLabel={`Move ${field.label} to section`}
                 restoreFocusOnSelect={false}
                 items={sections
@@ -337,7 +337,7 @@ export const FieldRenderer: React.FC<FieldRendererProps> = ({
                   setIsInlineEditing(true);
                 }
               }}
-              className="hidden sm:inline-flex p-1 rounded studio-hover-surface studio-fg-muted studio-hover-fg-cyan transition-colors"
+              className="hidden sm:inline-flex items-center justify-center min-h-6 min-w-6 p-1 rounded studio-hover-surface studio-fg-muted studio-hover-fg-cyan transition-colors pointer-coarse:min-h-11 pointer-coarse:min-w-11"
               tooltip={isInlineEditing ? "Save Inline Edit" : "Quick Edit"}
               aria-label={isInlineEditing ? "Save Inline Edit" : "Quick Edit"}
             >
@@ -353,7 +353,7 @@ export const FieldRenderer: React.FC<FieldRendererProps> = ({
                 e.stopPropagation();
                 onDuplicate();
               }}
-              className="hidden sm:inline-flex p-1 rounded studio-hover-surface studio-fg-muted studio-hover-fg-primary transition-colors"
+              className="hidden sm:inline-flex items-center justify-center min-h-6 min-w-6 p-1 rounded studio-hover-surface studio-fg-muted studio-hover-fg-primary transition-colors pointer-coarse:min-h-11 pointer-coarse:min-w-11"
               tooltip="Duplicate Field"
               aria-label="Duplicate Field"
             >
@@ -365,7 +365,7 @@ export const FieldRenderer: React.FC<FieldRendererProps> = ({
                 e.stopPropagation();
                 onDelete();
               }}
-              className="hidden sm:inline-flex p-1 rounded studio-hover-bg-red studio-fg-muted studio-hover-fg-red transition-colors"
+              className="hidden sm:inline-flex items-center justify-center min-h-6 min-w-6 p-1 rounded studio-hover-bg-red studio-fg-muted studio-hover-fg-red transition-colors pointer-coarse:min-h-11 pointer-coarse:min-w-11"
               tooltip="Delete Field"
               aria-label="Delete Field"
             >
@@ -380,7 +380,7 @@ export const FieldRenderer: React.FC<FieldRendererProps> = ({
                 e.stopPropagation();
                 setIsMobileMenuOpen((prev) => !prev);
               }}
-              className="p-1 rounded studio-surface-card studio-fg-muted studio-hover-fg-primary pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+              className="inline-flex items-center justify-center min-h-6 min-w-6 p-1 rounded studio-surface-card studio-fg-muted studio-hover-fg-primary pointer-coarse:min-h-11 pointer-coarse:min-w-11"
               tooltip="Field Actions"
               aria-label="Field Actions"
             >

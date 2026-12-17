@@ -365,7 +365,7 @@ export const StudySpine: React.FC<StudySpineProps> = ({
             </span>
             <TooltipButton
               onClick={onAddVisit}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded studio-surface-muted studio-hover-active studio-fg-primary text-[11px] font-mono transition-colors border studio-border-strong"
+              className="inline-flex items-center justify-center gap-1 min-h-6 min-w-6 px-2 py-0.5 rounded studio-surface-muted studio-hover-active studio-fg-primary text-[11px] font-mono transition-colors border studio-border-strong pointer-coarse:min-h-11 pointer-coarse:min-w-11"
               tooltip="Add New Protocol Visit"
             >
               <IconPlus className="w-3 h-3" />
@@ -470,7 +470,7 @@ export const StudySpine: React.FC<StudySpineProps> = ({
                                       e.stopPropagation();
                                       toggleVisitCollapse(visit.id);
                                     }}
-                                    className="p-0.5 studio-hover-surface rounded studio-fg-muted studio-hover-fg-secondary"
+                                    className="inline-flex items-center justify-center min-h-6 min-w-6 p-0.5 studio-hover-surface rounded studio-fg-muted studio-hover-fg-secondary shrink-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                                     aria-label={
                                       isVisitCollapsed
                                         ? `Expand ${visit.name}`
@@ -520,7 +520,7 @@ export const StudySpine: React.FC<StudySpineProps> = ({
                                     triggerIcon={
                                       <IconFilePlus className="w-3.5 h-3.5" />
                                     }
-                                    triggerClassName="p-1 studio-hover-surface studio-fg-muted studio-hover-fg-cyan"
+                                    triggerClassName="min-h-6 min-w-6 p-1 studio-hover-surface studio-fg-muted studio-hover-fg-cyan"
                                     menuLabel={`Assign form to ${visit.name}`}
                                     emptyMessage="All protocol forms are already assigned"
                                     items={[
@@ -582,7 +582,7 @@ export const StudySpine: React.FC<StudySpineProps> = ({
                                         e.stopPropagation();
                                         onDeleteVisit(visit.id);
                                       }}
-                                      className="p-1 rounded opacity-0 group-hover:opacity-100 focus-visible:opacity-100 studio-hover-bg-red studio-fg-muted studio-hover-fg-red transition-all"
+                                      className="inline-flex items-center justify-center min-h-6 min-w-6 p-1 rounded opacity-0 group-hover:opacity-100 focus-visible:opacity-100 studio-hover-bg-red studio-fg-muted studio-hover-fg-red transition-all pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                                       tooltip="Delete Visit"
                                       aria-label="Delete Visit"
                                     >
@@ -656,7 +656,7 @@ export const StudySpine: React.FC<StudySpineProps> = ({
                                                   form.id
                                                 );
                                               }}
-                                              className="p-0.5 rounded studio-fg-muted studio-hover-fg-red studio-hover-surface transition-colors"
+                                              className="inline-flex items-center justify-center min-h-6 min-w-6 p-0.5 rounded studio-fg-muted studio-hover-fg-red studio-hover-surface transition-colors shrink-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                                               tooltip={`Unassign ${form.name} from ${visit.name}`}
                                               aria-label={`Unassign ${form.name} from ${visit.name}`}
                                             >
@@ -698,7 +698,7 @@ export const StudySpine: React.FC<StudySpineProps> = ({
               </span>
               <TooltipButton
                 onClick={onAddForm}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded studio-surface-muted studio-hover-active studio-fg-primary text-[11px] font-mono transition-colors border studio-border-strong"
+                className="inline-flex items-center justify-center gap-1 min-h-6 min-w-6 px-2 py-0.5 rounded studio-surface-muted studio-hover-active studio-fg-primary text-[11px] font-mono transition-colors border studio-border-strong pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                 tooltip="Add Blank Form"
               >
                 <IconPlus className="w-3 h-3" />
@@ -789,7 +789,7 @@ export const StudySpine: React.FC<StudySpineProps> = ({
                               e.stopPropagation();
                               setVariantFormId(form.id);
                             }}
-                            className="p-1 rounded studio-hover-surface studio-fg-muted studio-hover-fg-primary"
+                            className="inline-flex items-center justify-center min-h-6 min-w-6 p-1 rounded studio-hover-surface studio-fg-muted studio-hover-fg-primary pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                             tooltip="Visit uses & variants"
                             aria-label={`Inspect visit uses of form ${form.name}`}
                           >
@@ -801,7 +801,7 @@ export const StudySpine: React.FC<StudySpineProps> = ({
                             e.stopPropagation();
                             onDuplicateForm(form.id);
                           }}
-                          className="p-1 rounded studio-hover-surface studio-fg-muted studio-hover-fg-primary"
+                          className="inline-flex items-center justify-center min-h-6 min-w-6 p-1 rounded studio-hover-surface studio-fg-muted studio-hover-fg-primary pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                           tooltip="Duplicate Form"
                           aria-label={`Duplicate form ${form.name}`}
                         >
@@ -813,7 +813,7 @@ export const StudySpine: React.FC<StudySpineProps> = ({
                               e.stopPropagation();
                               handleDeleteFormClick(form);
                             }}
-                            className="p-1 rounded studio-hover-bg-red studio-fg-muted studio-hover-fg-red"
+                            className="inline-flex items-center justify-center min-h-6 min-w-6 p-1 rounded studio-hover-bg-red studio-fg-muted studio-hover-fg-red pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                             tooltip="Delete Form"
                             aria-label={`Delete form ${form.name}`}
                           >

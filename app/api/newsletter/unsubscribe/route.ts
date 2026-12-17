@@ -13,6 +13,7 @@ import {
 } from "@/lib/route-wrapper";
 import { logger } from "@/lib/logger";
 import { newsletterLinkPage } from "../link-page";
+import { checkNewsletterTokenRateLimit } from "../token-rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +22,29 @@ export const dynamic = "force-dynamic";
  * single GET with no sign-in and no confirmation step.
  */
 export const GET = createApiHandler(
-  async (_req, { data }) => {
+  async (req, { data }) => {
+    const rateLimitCheck = await checkNewsletterTokenRateLimit(
+      req,
+      "unsubscribe",
+      data.token
+    );
+    if (rateLimitCheck.status === "unavailable") {
+      return newsletterLinkPage(
+        503,
+        "Unsubscribe temporarily unavailable",
+        "We could not update your subscription right now. Please try opening this link again in a few minutes.",
+        rateLimitCheck.headers
+      );
+    }
+    if (rateLimitCheck.status === "rate_limited") {
+      return newsletterLinkPage(
+        429,
+        "Too many unsubscribe attempts",
+        "We received too many requests for this unsubscribe link. Please wait a few minutes and try again.",
+        rateLimitCheck.headers
+      );
+    }
+
     const result = await new UnsubscribeSubscriberHandler().execute({
       token: data.token,
     });
@@ -78,8 +101,17 @@ export const GET = createApiHandler(
             },
           },
         },
+        429: {
+          description: "Rate-limited unsubscribe request HTML page",
+          content: {
+            "text/html": {
+              schema: z.string(),
+            },
+          },
+        },
         503: {
-          description: "Temporary storage unavailability HTML page",
+          description:
+            "Temporary storage or rate-limit unavailability HTML page",
           content: {
             "text/html": {
               schema: z.string(),
@@ -96,20 +128,69 @@ export const GET = createApiHandler(
  * List-Unsubscribe URL (body `List-Unsubscribe=One-Click`).
  */
 export const POST = createApiHandler(
-  async (_req, { data }) => {
+  async (req, { data }) => {
+    const rateLimitCheck = await checkNewsletterTokenRateLimit(
+      req,
+      "unsubscribe",
+      data.token
+    );
+    if (rateLimitCheck.status === "unavailable") {
+      return NextResponse.json(
+        {
+          error:
+            "Rate limiting service is temporarily unavailable. Please try again later.",
+        },
+        {
+          status: 503,
+          headers: {
+            ...rateLimitCheck.headers,
+            "Cache-Control": "no-store",
+          },
+        }
+      );
+    }
+    if (rateLimitCheck.status === "rate_limited") {
+      return NextResponse.json(
+        {
+          error: "Too many unsubscribe attempts. Please try again later.",
+        },
+        {
+          status: 429,
+          headers: {
+            ...rateLimitCheck.headers,
+            "Cache-Control": "no-store",
+          },
+        }
+      );
+    }
+
     const result = await new UnsubscribeSubscriberHandler().execute({
       token: data.token,
     });
     if (!result.success) {
       if (result.error.code === "INVALID_TOKEN") {
-        return NextResponse.json({ error: "Unknown token" }, { status: 404 });
+        return NextResponse.json(
+          { error: "Unknown token" },
+          {
+            status: 404,
+            headers: { "Cache-Control": "no-store" },
+          }
+        );
       }
-      return serviceFailureResponse(result, {
+      const failureResponse = serviceFailureResponse(result, {
         errorMessage: "Unable to process unsubscribe request right now",
         logContext: "Newsletter RFC 8058 unsubscribe storage failure:",
       });
+      failureResponse.headers.set("Cache-Control", "no-store");
+      return failureResponse;
     }
-    return NextResponse.json({ success: true }, { status: 200 });
+    return NextResponse.json(
+      { success: true },
+      {
+        status: 200,
+        headers: { "Cache-Control": "no-store" },
+      }
+    );
   },
   {
     auth: "public",
@@ -143,12 +224,17 @@ export const POST = createApiHandler(
           description: "Unknown unsubscribe token",
           schema: openApiRef("ErrorResponse", ErrorResponseSchema),
         },
+        429: {
+          description: "Too many unsubscribe attempts",
+          schema: openApiRef("ErrorResponse", ErrorResponseSchema),
+        },
         500: {
           description: "Internal server error",
           schema: openApiRef("ErrorResponse", ErrorResponseSchema),
         },
         503: {
-          description: "Subscriber storage temporarily unavailable",
+          description:
+            "Subscriber storage or rate-limiting service temporarily unavailable",
           schema: openApiRef("ErrorResponse", ErrorResponseSchema),
         },
       },

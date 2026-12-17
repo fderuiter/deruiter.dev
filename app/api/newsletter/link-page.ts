@@ -8,7 +8,8 @@ import { escapeHtml } from "@/lib/email-templates";
 export function newsletterLinkPage(
   status: number,
   heading: string,
-  message: string
+  message: string,
+  extraHeaders?: Record<string, string>
 ): NextResponse {
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -29,6 +30,7 @@ export function newsletterLinkPage(
   return new NextResponse(html, {
     status,
     headers: {
+      ...extraHeaders,
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "no-store",
       "X-Robots-Tag": "noindex",

@@ -1416,8 +1416,18 @@
               }
             }
           },
+          "429": {
+            "description": "Rate-limited confirmation request HTML page",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "503": {
-            "description": "Temporary storage unavailability HTML page",
+            "description": "Temporary storage or rate-limit unavailability HTML page",
             "content": {
               "text/html": {
                 "schema": {
@@ -1476,8 +1486,18 @@
               }
             }
           },
+          "429": {
+            "description": "Rate-limited unsubscribe request HTML page",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "503": {
-            "description": "Temporary storage unavailability HTML page",
+            "description": "Temporary storage or rate-limit unavailability HTML page",
             "content": {
               "text/html": {
                 "schema": {
@@ -1559,6 +1579,16 @@
               }
             }
           },
+          "429": {
+            "description": "Too many unsubscribe attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Internal server error",
             "content": {
@@ -1570,7 +1600,7 @@
             }
           },
           "503": {
-            "description": "Subscriber storage temporarily unavailable",
+            "description": "Subscriber storage or rate-limiting service temporarily unavailable",
             "content": {
               "application/json": {
                 "schema": {

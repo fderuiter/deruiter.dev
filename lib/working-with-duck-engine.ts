@@ -2,7 +2,19 @@
  * Working With Duck - Deterministic Game Engine & State Machine
  * Zero external framework dependencies. 60 FPS deterministic loop.
  */
+import { createRng, type SessionRng } from "./arcade/rng";
 import { clamp } from "./game-utils";
+
+/** Random source accepted by Working With Duck engine helpers. */
+export type DuckRng = SessionRng | (() => number);
+
+const defaultGameplayRng: SessionRng = createRng("working-with-duck-gameplay");
+const defaultCosmeticRng: SessionRng = createRng("working-with-duck-cosmetic");
+
+function drawRandom(rng: DuckRng | undefined, fallback: SessionRng): number {
+  if (!rng) return fallback.next();
+  return typeof rng === "function" ? rng() : rng.next();
+}
 
 export const CANVAS_WIDTH = 800;
 export const CANVAS_HEIGHT = 500;
@@ -1250,7 +1262,9 @@ export function shouldSyncDuckHudState(
  * Deterministic Game Step Loop (60 FPS)
  */
 export function stepDuckGame(
-  state: WorkingWithDuckState
+  state: WorkingWithDuckState,
+  rng?: DuckRng,
+  cosmeticRng?: DuckRng
 ): WorkingWithDuckState {
   if (state.status !== "running") {
     return state;
@@ -1549,7 +1563,7 @@ export function stepDuckGame(
     (duck.state === "IDLE_ROAM" || twist === "window-watch");
   const nextSurpriseDue = surpriseWaiting && !surpriseRolls;
   if (surpriseRolls) {
-    const roll = Math.random();
+    const roll = drawRandom(rng, defaultGameplayRng);
     const withHiccups = state.mode === "endless" || state.currentLevel >= 2;
     const windowWatch = twist === "window-watch";
     const deliveryCut = windowWatch ? 0 : withHiccups ? 1 / 3 : 0.5;
@@ -1756,9 +1770,10 @@ export function stepDuckGame(
 
       // Pick new wander target when timer runs out
       if (duck.stateTimer <= 0) {
-        duck.targetX = 220 + Math.random() * 360;
-        duck.targetY = 120 + Math.random() * 240;
-        duck.stateTimer = 100 + Math.floor(Math.random() * 120);
+        duck.targetX = 220 + drawRandom(rng, defaultGameplayRng) * 360;
+        duck.targetY = 120 + drawRandom(rng, defaultGameplayRng) * 240;
+        duck.stateTimer =
+          100 + Math.floor(drawRandom(rng, defaultGameplayRng) * 120);
         duck.maxStateTimer = duck.stateTimer;
       }
 
@@ -1788,7 +1803,7 @@ export function stepDuckGame(
       // Periodic random impulse generation (persisting lastImpulseTick)
       if (nextTicks - state.lastImpulseTick > impulseRate) {
         nextLastImpulseTick = nextTicks;
-        const impulseChoice = Math.random();
+        const impulseChoice = drawRandom(rng, defaultGameplayRng);
         // Endless cable chewing (#2051): chews come more often, go for the
         // power cable while it is intact, and take less time.
         if (impulseChoice < (hasCableChewing ? 0.6 : 0.45)) {
@@ -1800,7 +1815,11 @@ export function stepDuckGame(
             ? unchewedHazards.find((h) => h.id === "power-cable")
             : undefined;
           const pickedHazard =
-            hazardPool[Math.floor(Math.random() * hazardPool.length)];
+            hazardPool[
+              Math.floor(
+                drawRandom(rng, defaultGameplayRng) * hazardPool.length
+              )
+            ];
           const randomHazard = cable ?? pickedHazard;
           const chewTicks = hasCableChewing ? CABLE_CHEW_TICKS : CHEW_TICKS;
           duck.state = "SNEAKY_CHEW";
@@ -1862,10 +1881,13 @@ export function stepDuckGame(
           soundCues.push("water-lap");
           particles.push({
             id: state.nextParticleId + particles.length,
-            x: WATER_BOWL_BOUNDS.x + 25 + (Math.random() - 0.5) * 16,
+            x:
+              WATER_BOWL_BOUNDS.x +
+              25 +
+              (drawRandom(cosmeticRng, defaultCosmeticRng) - 0.5) * 16,
             y: WATER_BOWL_BOUNDS.y + 15,
-            vx: (Math.random() - 0.5) * 0.8,
-            vy: -0.6 - Math.random() * 0.6,
+            vx: (drawRandom(cosmeticRng, defaultCosmeticRng) - 0.5) * 0.8,
+            vy: -0.6 - drawRandom(cosmeticRng, defaultCosmeticRng) * 0.6,
             alpha: 1,
             color: "#38bdf8",
             decay: 0.03,
@@ -2084,10 +2106,13 @@ export function stepDuckGame(
       if (nextTicks % 30 === 0) {
         particles.push({
           id: state.nextParticleId + particles.length,
-          x: duck.x + (Math.random() - 0.5) * 30,
-          y: duck.y - 10 + (Math.random() - 0.5) * 20,
-          vx: (Math.random() - 0.5) * 0.5,
-          vy: -0.8 - Math.random() * 0.6,
+          x: duck.x + (drawRandom(cosmeticRng, defaultCosmeticRng) - 0.5) * 30,
+          y:
+            duck.y -
+            10 +
+            (drawRandom(cosmeticRng, defaultCosmeticRng) - 0.5) * 20,
+          vx: (drawRandom(cosmeticRng, defaultCosmeticRng) - 0.5) * 0.5,
+          vy: -0.8 - drawRandom(cosmeticRng, defaultCosmeticRng) * 0.6,
           alpha: 1,
           color: "#f472b6",
           decay: 0.02,
@@ -2729,7 +2754,8 @@ export function performTrick(
  * Player Action: Active Coding / Commit Burst at Desk (Spacebar or Desk Click)
  */
 export function activeCodeBurst(
-  state: WorkingWithDuckState
+  state: WorkingWithDuckState,
+  cosmeticRng?: DuckRng
 ): WorkingWithDuckState {
   if (state.status !== "running" || state.inDogPark || state.inBathtub)
     return state;
@@ -2774,10 +2800,13 @@ export function activeCodeBurst(
     ...state.particles,
     {
       id: state.nextParticleId + 1,
-      x: DESK_BOUNDS.x + 85 + (Math.random() - 0.5) * 40,
+      x:
+        DESK_BOUNDS.x +
+        85 +
+        (drawRandom(cosmeticRng, defaultCosmeticRng) - 0.5) * 40,
       y: DESK_BOUNDS.y + 60,
-      vx: (Math.random() - 0.5) * 1.5,
-      vy: -1.5 - Math.random(),
+      vx: (drawRandom(cosmeticRng, defaultCosmeticRng) - 0.5) * 1.5,
+      vy: -1.5 - drawRandom(cosmeticRng, defaultCosmeticRng),
       alpha: 1,
       color: "#22c55e",
       decay: 0.03,
@@ -2899,7 +2928,8 @@ export function enterBathtub(
 export function scrubBathtub(
   state: WorkingWithDuckState,
   x: number,
-  y: number
+  y: number,
+  cosmeticRng?: DuckRng
 ): WorkingWithDuckState {
   if (
     state.status !== "running" ||
@@ -2923,9 +2953,9 @@ export function scrubBathtub(
     ...bath.bubbles,
     {
       id: state.nextParticleId + nextScrubCount,
-      x: x + (Math.random() - 0.5) * 40,
-      y: y + (Math.random() - 0.5) * 30,
-      size: 8 + Math.random() * 12,
+      x: x + (drawRandom(cosmeticRng, defaultCosmeticRng) - 0.5) * 40,
+      y: y + (drawRandom(cosmeticRng, defaultCosmeticRng) - 0.5) * 30,
+      size: 8 + drawRandom(cosmeticRng, defaultCosmeticRng) * 12,
       alpha: 1,
     },
   ];
@@ -3366,7 +3396,8 @@ export function giveTreat(state: WorkingWithDuckState): WorkingWithDuckState {
 export function scrubBelly(
   state: WorkingWithDuckState,
   x: number,
-  y: number
+  y: number,
+  cosmeticRng?: DuckRng
 ): WorkingWithDuckState {
   if (isSprintPaused(state)) return state;
   if (state.duck.state !== "THE_FLOP") return state;
@@ -3386,10 +3417,10 @@ export function scrubBelly(
 
   newParticles.push({
     id: state.nextParticleId + nextScrubCount,
-    x: state.duck.x + (Math.random() - 0.5) * 30,
-    y: state.duck.y + (Math.random() - 0.5) * 20,
-    vx: (Math.random() - 0.5) * 1.2,
-    vy: -1.4 - Math.random() * 0.8,
+    x: state.duck.x + (drawRandom(cosmeticRng, defaultCosmeticRng) - 0.5) * 30,
+    y: state.duck.y + (drawRandom(cosmeticRng, defaultCosmeticRng) - 0.5) * 20,
+    vx: (drawRandom(cosmeticRng, defaultCosmeticRng) - 0.5) * 1.2,
+    vy: -1.4 - drawRandom(cosmeticRng, defaultCosmeticRng) * 0.8,
     alpha: 1,
     color: "#ec4899",
     decay: 0.025,
@@ -3450,7 +3481,8 @@ export function scrubBelly(
 export function mopIndoorPuddle(
   state: WorkingWithDuckState,
   x: number,
-  y: number
+  y: number,
+  cosmeticRng?: DuckRng
 ): WorkingWithDuckState {
   if (isSprintPaused(state)) return state;
   if (!state.indoorPuddles || state.indoorPuddles.length === 0) return state;
@@ -3472,10 +3504,14 @@ export function mopIndoorPuddle(
 
         particles.push({
           id: state.nextParticleId + particles.length,
-          x: puddle.x + (Math.random() - 0.5) * puddle.radius,
-          y: puddle.y + (Math.random() - 0.5) * puddle.radius,
-          vx: (Math.random() - 0.5) * 1.0,
-          vy: -1.0 - Math.random() * 0.8,
+          x:
+            puddle.x +
+            (drawRandom(cosmeticRng, defaultCosmeticRng) - 0.5) * puddle.radius,
+          y:
+            puddle.y +
+            (drawRandom(cosmeticRng, defaultCosmeticRng) - 0.5) * puddle.radius,
+          vx: (drawRandom(cosmeticRng, defaultCosmeticRng) - 0.5) * 1.0,
+          vy: -1.0 - drawRandom(cosmeticRng, defaultCosmeticRng) * 0.8,
           alpha: 1,
           color: "#38bdf8",
           decay: 0.03,

@@ -212,9 +212,10 @@ describe("Working With Duck - Fixed-Timestep Simulation (#600)", () => {
   const realCancelRaf = window.cancelAnimationFrame;
 
   beforeEach(() => {
-    // Deterministic: avoid low-probability random events (surprise
-    // deliveries, impulse rolls) diverging the three Hz runs for reasons
-    // unrelated to timing.
+    // Deterministic: pin the session RNG seed so low-probability random
+    // events (surprise deliveries, impulse rolls) match identically across
+    // the 30Hz, 60Hz, and 120Hz runs.
+    window.history.replaceState({}, "", "?seed=fixed-timestep-600");
     randomSpy = vi.spyOn(Math, "random").mockReturnValue(0.95);
     // The sound cues' delayed notes are timers; with fake timers they never
     // fire on the wall clock while a test runs (#2601).
@@ -224,6 +225,7 @@ describe("Working With Duck - Fixed-Timestep Simulation (#600)", () => {
   });
 
   afterEach(() => {
+    window.history.replaceState({}, "", "/");
     randomSpy.mockRestore();
     vi.clearAllTimers();
     vi.useRealTimers();

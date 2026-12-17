@@ -7,6 +7,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { createFreshSeed } from "@/lib/arcade";
 import {
   PRIORITIES,
   SITE_CHECKS,
@@ -250,7 +251,7 @@ function openWorld(): {
   }
   if (saved && saved.study.status === "running")
     return { ...firstMorningOf(saved), fresh: true };
-  const seed = `sdw-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`;
+  const seed = createFreshSeed("sdw");
   return { ...firstMorning(seed, "standard"), fresh: true };
 }
 

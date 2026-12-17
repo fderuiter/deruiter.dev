@@ -26,6 +26,18 @@ import {
   useCabinetRunActive,
 } from "@/components/arcade/pause";
 import {
+  createRng,
+  isRngState,
+  readSeedFromUrl,
+  type SessionRng,
+} from "@/lib/arcade";
+import {
+  arcadeDailyTag,
+  parseArcadeDailyTag,
+  readArcadeDailyParam,
+} from "@/lib/arcade/daily";
+import { recordArcadeDailyResult } from "@/lib/arcade/daily-store";
+import {
   CRTCalibrationConfig,
   CRT_CALIBRATION_STORAGE_KEY,
   loadCRTCalibration,
@@ -447,6 +459,10 @@ export interface RetroLabyrinthSession {
   readonly subscribe: (listener: (event: LabyrinthEvent) => void) => () => void;
   /** Calls `paint` once per frame. Returns an unsubscribe. */
   readonly onFrame: (paint: LabyrinthPainter) => () => void;
+  /** Current gameplay RNG state for snapshot persistence. */
+  readonly getRngState: () => number;
+  /** Restore a previously saved gameplay RNG state. */
+  readonly restoreRngState: (state: number) => void;
 }
 
 const subscribeHighScore = (callback: () => void) => {
@@ -574,6 +590,16 @@ export function useRetroLabyrinthSession(
   const [runRoute, setRunRoute] = useState<RunRoute>(() =>
     startRunRoute(createRunSeed(0))
   );
+  const sessionRngRef = useRef<SessionRng>(createRng(runRoute.seed));
+  const cosmeticRngRef = useRef<SessionRng>(
+    createRng(`${runRoute.seed}:cosmetic`)
+  );
+  const getRngState = useCallback(() => sessionRngRef.current.getState(), []);
+  const restoreRngState = useCallback((state: number | undefined) => {
+    if (isRngState(state)) {
+      sessionRngRef.current.setState(state);
+    }
+  }, []);
   // The rooms of this run in play order; the current room is roomIndex.
   const campaignRooms = useMemo(
     () => routeRooms(roomLibrary, runRoute),
@@ -780,7 +806,21 @@ export function useRetroLabyrinthSession(
         const activeRunMode = targetRunMode ?? runModeRef.current;
         runModeRef.current = activeRunMode;
         setRunMode(activeRunMode);
-        const activeRoute = route ?? startRunRoute(createRunSeed());
+        const resolveUrlSeed = (): string | null => {
+          if (typeof window === "undefined") return null;
+          const fromSeed = readSeedFromUrl(window.location.search);
+          if (fromSeed) return fromSeed;
+          const dailyDate = readArcadeDailyParam(window.location.search);
+          return dailyDate
+            ? arcadeDailyTag(dailyDate, "retro-labyrinth")
+            : null;
+        };
+        const activeRoute =
+          route ?? startRunRoute(resolveUrlSeed() ?? createRunSeed());
+        if (!route) {
+          sessionRngRef.current = createRng(activeRoute.seed);
+          cosmeticRngRef.current = createRng(`${activeRoute.seed}:cosmetic`);
+        }
         const library =
           activeRunMode === "quick"
             ? generateQuickRunCampaign(activeRoute.seed)
@@ -918,6 +958,12 @@ export function useRetroLabyrinthSession(
       const resumedRunMode: LabyrinthRunMode = save.runMode ?? "full";
       runModeRef.current = resumedRunMode;
       setRunMode(resumedRunMode);
+      const resumedStream = createRng(save.seed);
+      if (isRngState(save.rngState)) {
+        resumedStream.setState(save.rngState);
+      }
+      sessionRngRef.current = resumedStream;
+      cosmeticRngRef.current = createRng(`${save.seed}:cosmetic`);
       loadRoom(
         "roguelike",
         save.roomIndex,
@@ -962,6 +1008,12 @@ export function useRetroLabyrinthSession(
       );
       return;
     }
+    if (score > 0 && gameMode === "roguelike") {
+      const dailyDate = parseArcadeDailyTag(runRoute.seed, "retro-labyrinth");
+      if (dailyDate) {
+        recordArcadeDailyResult("retro-labyrinth", dailyDate, { score });
+      }
+    }
     if (score <= effectiveHighScore) return;
     setHighScore(score);
     safeSetRawItem(RETRO_LABYRINTH_HIGH_SCORE_KEY, score.toString());
@@ -970,6 +1022,7 @@ export function useRetroLabyrinthSession(
     gameStatus,
     gameMode,
     runMode,
+    runRoute.seed,
     score,
     effectiveHighScore,
     effectiveQuickRunHighScore,
@@ -1248,6 +1301,7 @@ export function useRetroLabyrinthSession(
       runLength: src.runLength,
       runDamage: src.runDamage,
       runMode: src.runMode,
+      rngState: sessionRngRef.current.getState(),
     });
   }, []);
 
@@ -1273,7 +1327,8 @@ export function useRetroLabyrinthSession(
     (difficulty: number = 2) => {
       const puzzle = generateHexMatrixPuzzle(
         difficulty,
-        runFirmwareBonus.hexBufferSlots
+        runFirmwareBonus.hexBufferSlots,
+        sessionRngRef.current
       );
       setHexPuzzle(puzzle);
       setHackingFeedback(
@@ -1701,6 +1756,17 @@ export function useRetroLabyrinthSession(
             );
             recordArcadeScore("retro-labyrinth", finalScore);
           }
+          if (gameMode === "roguelike" && finalScore > 0) {
+            const dailyDate = parseArcadeDailyTag(
+              runRoute.seed,
+              "retro-labyrinth"
+            );
+            if (dailyDate) {
+              recordArcadeDailyResult("retro-labyrinth", dailyDate, {
+                score: finalScore,
+              });
+            }
+          }
 
           // A run ends on its last room (a classic stage is a run of one).
           // One that was lost and retried was counted when it was lost, so
@@ -1790,6 +1856,7 @@ export function useRetroLabyrinthSession(
       playNote,
       playSuccess,
       takeContactHit,
+      runRoute.seed,
       gameMode,
       runMode,
       exploredMap,
@@ -1838,7 +1905,8 @@ export function useRetroLabyrinthSession(
         bossRef.current,
         nowMs,
         currentRam,
-        runAoeRadiusBonus
+        runAoeRadiusBonus,
+        cosmeticRngRef.current
       );
 
       const firedWeapon = weapons[wId];
@@ -2191,7 +2259,7 @@ export function useRetroLabyrinthSession(
 
       if (campaignRooms[roomIndex]?.id !== "blinkbrowse") return;
 
-      if (Math.random() < 0.2) {
+      if (sessionRngRef.current.chance(0.2)) {
         const dx =
           cell.x > playerPosition.x ? 1 : cell.x < playerPosition.x ? -1 : 0;
         const dy =
@@ -2413,7 +2481,8 @@ export function useRetroLabyrinthSession(
             currentMaze,
             playerPosition.x,
             playerPosition.y,
-            stepElapsedMs
+            stepElapsedMs,
+            sessionRngRef.current
           );
           setEnemies(updatedEnemies);
 
@@ -2889,5 +2958,5 @@ export function useRetroLabyrinthSession(
     };
   }, []);
 
-  return { view, intents, subscribe, onFrame };
+  return { view, intents, subscribe, onFrame, getRngState, restoreRngState };
 }

@@ -169,3 +169,62 @@ export function createRng(seed: RngSeed): SessionRng {
 
   return { next, int, range, chance, pick, getState, setState };
 }
+
+let freshSeedCounter = 0;
+
+function randomUint32(): number {
+  freshSeedCounter = (freshSeedCounter + 1) >>> 0;
+  if (
+    typeof globalThis.crypto !== "undefined" &&
+    typeof globalThis.crypto.getRandomValues === "function"
+  ) {
+    const buf = new Uint32Array(1);
+    globalThis.crypto.getRandomValues(buf);
+    return buf[0];
+  }
+  return mulberry32(
+    (0x9e3779b9 ^ Math.imul(freshSeedCounter, MULBERRY32_INCREMENT)) >>> 0
+  );
+}
+
+/**
+ * Generates a fresh run seed string prefixed with `prefix` (for example
+ * `duck-k3m9x1a`), using Web Crypto when available so session hooks never
+ * need `Math.random()` or `Date.now()` just to name a new run.
+ *
+ * @param prefix - Short game prefix for the seed.
+ * @returns A fresh seed string.
+ */
+export function createFreshSeed(prefix: string): string {
+  const high = randomUint32().toString(36);
+  const low = (randomUint32() & 0xffff).toString(36);
+  return `${prefix}-${high}${low}`;
+}
+
+/**
+ * Generates a fresh non-negative integer seed in [1, 1_000_000_000) for
+ * engines that expect numeric seeds (such as Garmin Watch).
+ *
+ * @returns A fresh positive integer seed.
+ */
+export function createFreshNumericSeed(): number {
+  return (randomUint32() % 999_999_999) + 1;
+}
+
+const URL_SEED_PATTERN = /^[\w-]{1,40}$/;
+
+/**
+ * Reads a validated `?seed=` parameter from a URL query string (such as
+ * `window.location.search`), or returns `null` when absent or invalid.
+ *
+ * @param search - Query string, with or without a leading `?`.
+ * @returns The validated seed string, or `null`.
+ */
+export function readSeedFromUrl(search: string): string | null {
+  try {
+    const seed = new URLSearchParams(search.replace(/^\?/, "")).get("seed");
+    return seed && URL_SEED_PATTERN.test(seed) ? seed : null;
+  } catch {
+    return null;
+  }
+}

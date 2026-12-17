@@ -101,9 +101,6 @@ describe("CI Execution Policy", () => {
     '--project="Mobile Chrome"',
   ];
 
-  const LABELED_GUARD =
-    "github.event_name != 'pull_request' || github.event.action != 'labeled' || (github.event.label.name == 'ci:full' && (startsWith(github.head_ref, 'stitch/') || startsWith(github.head_ref, 'jules/')))";
-
   const BROWSER_GATE_IF =
     "github.event_name == 'pull_request' && needs.changes.outputs.run_browser == 'true'";
 
@@ -439,7 +436,7 @@ describe("CI Execution Policy", () => {
       (job, row) => {
         const condition = field(jobBlock(job), "if");
         if (row.runFlag === null) {
-          expect(condition).toBe(LABELED_GUARD);
+          expect(condition).toBeUndefined();
         } else {
           expect(condition).toContain(
             `needs.changes.outputs.${row.runFlag} == 'true'`
@@ -496,8 +493,8 @@ describe("CI Execution Policy", () => {
       expect(needsList(block).sort()).toEqual([...GATES].sort());
     });
 
-    it("runs with if: always() gated only by the non-promoting labeled trigger guard (no other event carve-out)", () => {
-      expect(field(block, "if")).toBe(`always() && (${LABELED_GUARD})`);
+    it("runs unconditionally with if: always() (no event carve-out)", () => {
+      expect(field(block, "if")).toBe("always()");
     });
 
     it("hands GitHub's whole needs context to the run policy instead of restating each result (#3601)", () => {
@@ -941,7 +938,7 @@ describe("CI Execution Policy", () => {
   describe("#1773: triggers and policy wiring", () => {
     it("runs pull requests on the activity types that can change the verdict", () => {
       expect(ci).toMatch(
-        /pull_request:\n\s+branches: \["main"\]\n(?:\s+#.*\n)*\s+types: \[opened, synchronize, reopened, ready_for_review, labeled\]/
+        /pull_request:\n\s+branches: \["main"\]\n(?:\s+#.*\n)*\s+types: \[opened, synchronize, reopened, ready_for_review\]/
       );
     });
 
@@ -1013,9 +1010,9 @@ describe("CI Execution Policy", () => {
   });
 
   /**
-   * Step 3 concurrency policy: `pull_request` runs cancel superseded in-flight
-   * runs, while `push: main` (which only warms `.next/cache` and saves the
-   * Stryker incremental baseline) is never cancelled mid-write.
+   * ADR 0039 concurrency policy: superseded runs cancel automatically on both
+   * `pull_request` and `push: main`, using a single per-PR or per-ref group
+   * with no `ci-ignored-label-` split.
    */
   describe("redundant runs supersede rather than accumulate", () => {
     const concurrency = ci.slice(
@@ -1023,19 +1020,15 @@ describe("CI Execution Policy", () => {
       ci.indexOf("\npermissions:")
     );
 
-    it("cancels superseded pull_request runs while preserving main cache-warm and baseline writes", () => {
-      expect(concurrency).toMatch(
-        /^\s+cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}$/m
-      );
+    it("cancels superseded runs on both pull_request and push to main", () => {
+      expect(concurrency).toMatch(/^\s+cancel-in-progress: true$/m);
     });
 
-    it("keys the concurrency group per active pull request or per ref while isolating ignored labeled runs", () => {
-      expect(concurrency).toContain(
-        "format('ci-{0}-{1}', github.workflow, github.event.pull_request.number || github.ref)"
+    it("keys the concurrency group per active pull request or per ref without label isolation", () => {
+      expect(concurrency).toMatch(
+        /^\s+group: \$\{\{ format\('ci-\{0\}-\{1\}', github\.workflow, github\.event\.pull_request\.number \|\| github\.ref\) \}\}$/m
       );
-      expect(concurrency).toContain(
-        "format('ci-ignored-label-{0}', github.run_id)"
-      );
+      expect(concurrency).not.toContain("ci-ignored-label-");
     });
   });
 

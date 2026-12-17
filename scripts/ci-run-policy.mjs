@@ -66,9 +66,9 @@ export const HUMAN_BRANCH_PREFIXES = Object.freeze([
 ]);
 
 /**
- * Promotes a bot PR to the full suite. CI applies it once the PR is ready
- * for review (`label-ready-bot-pr` in ci.yml); a maintainer can still apply
- * it by hand, and the `labeled` trigger then re-runs CI.
+ * Records full-suite promotion on a bot PR. `label-ready-bot-pr` in ci.yml
+ * applies this label when a bot pull request is ready for review; label edits
+ * do not trigger `ci.yml`.
  */
 export const FULL_SUITE_LABEL = "ci:full";
 

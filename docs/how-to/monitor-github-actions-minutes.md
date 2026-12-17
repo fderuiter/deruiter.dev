@@ -188,17 +188,16 @@ in `scripts/ci-run-policy.mjs`: Markdown outside the app source directories,
 `adr/`, `docs/`, `.github/ISSUE_TEMPLATE/`, `.agents/skills/`,
 `.claude/skills/`, and a few
 named files. Any other path counts as code. A bot PR promotes itself once it
-is ready for review: `changes` runs it with every gate and the
-`label-ready-bot-pr` job applies the `ci:full` label. A label added with
-`GITHUB_TOKEN` starts no new workflow run, so the full suite runs once, not
-twice. A maintainer can still apply `ci:full` by hand (the `labeled` trigger
-re-runs CI), and the job leaves fork PRs, whose token is read-only, to a
-maintainer. To keep a bot PR on quick checks, convert it to a draft; removing
-the label alone does not, because the next push applies it again.
-Adding any label re-runs the whole workflow, because the new run cancels the
-one in progress, so open a pull request as a draft and add labels before
-marking it ready. The bot prefix list lives in `scripts/ci-run-policy.mjs`,
-and `__tests__/ci-run-policy.test.ts` ties it to `validateBranchName()`.
+is ready for review: marking it ready triggers `ready_for_review`, `changes`
+runs it with every gate, and the `label-ready-bot-pr` job applies the `ci:full`
+label on same-repo PRs (fork PRs still run the full suite and pass Merge Gate
+even though `label-ready-bot-pr` skips when the token is read-only). Label edits
+never trigger or cancel `CI Pipeline` runs, so adding triage labels or editing
+`ci:full` does not interrupt an in-progress run or spawn skipped runs. To keep a
+bot PR on quick checks, convert it to a draft; removing the label alone does
+not, because the next push or `ready_for_review` event promotes it again. The
+bot prefix list lives in `scripts/ci-run-policy.mjs`, and
+`__tests__/ci-run-policy.test.ts` ties it to `validateBranchName()`.
 
 ## CI-02: targeted device coverage gates pull requests to `main`
 

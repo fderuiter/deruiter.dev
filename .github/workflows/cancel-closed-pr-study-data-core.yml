@@ -1,0 +1,40 @@
+name: Cancel Closed PR Study Data CORE
+
+# `study-data-core.yml` triggers on every `pull_request` event without a branch
+# filter and runs a 5-minute `scope` job plus a 45-minute `core` job. Its
+# concurrency group cancels older runs when a PR receives a new push, but
+# nothing cancelled queued or running runs when the PR closed or merged.
+#
+# This workflow joins the PR's Study Data CORE concurrency group the moment the
+# PR closes. With `cancel-in-progress: true`, its arrival cancels the PR's
+# running Study Data CORE run and replaces any pending one. The group string
+# must match `study-data-core.yml`'s
+# `study-data-core-${{ github.event.pull_request.number || github.ref }}`;
+# `__tests__/ci-cancel-closed-pr.test.ts` keeps the two in sync. Push runs on
+# `main` use `study-data-core-refs/heads/main` and are never touched.
+#
+# Following the zero-runner pattern from `cancel-closed-pr-ci.yml` (#1492),
+# GitHub applies the workflow-level `concurrency` block when the run is created,
+# before any job starts. The single job is skipped with `if: false`, so the run
+# cancels the PR's Study Data CORE run and finishes as skipped without consuming
+# hosted runner minutes.
+
+on:
+  pull_request:
+    types: [closed]
+
+concurrency:
+  group: study-data-core-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  cancel-superseded-study-data-core:
+    name: Cancel Study Data CORE for closed PR
+    if: false
+    runs-on: ubuntu-slim
+    timeout-minutes: 1
+    steps:
+      - name: Report
+        run: echo "Skipped by design; the concurrency group above does the cancelling."

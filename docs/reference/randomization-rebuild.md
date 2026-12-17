@@ -1,4 +1,4 @@
-﻿# Clinical Study Studio Randomization Rebuild Traceability
+# Clinical Study Studio Randomization Rebuild Traceability
 
 This reference is the durable repository traceability register for epic
 [#3997](https://github.com/fderuiter/deruiter.dev/issues/3997) (*rebuild
@@ -289,6 +289,25 @@ and 303 random plans with closing caps gave identical rows in both engines.
   generation took over an hour once sites times intersections reached about
   8,000, and days at the ceilings. At 256 sites and 4,096 intersections,
   100,000 rows now extrapolate to about 31 s from a 2,000-subject run.
-- **Browser figures:** long tasks, render cost and messaging were not measured
-  in a browser here. The page benchmark (`npm run bench:pages`) covers the
-  Study Studio route.
+- **Browser figures (measured in headless Chromium on production build):**
+  - Generating a 4,000-row block schedule (2 sites × 2,000 subjects) in the
+    randomization Web Worker completed in 396 ms wall time with **0**
+    main-thread long tasks (>50 ms), a maximum `requestAnimationFrame` frame
+    gap of 16.8 ms (60 fps render budget preserved), and bounded worker
+    messaging (3 outbound messages / 1,864 B, 6 inbound messages / 7,104 B;
+    full schedule rows stay inside the worker).
+  - Running 50 Monte Carlo QA repetitions on that 4,000-row plan (200,000
+    aggregate rows) in the dedicated QA Web Worker completed in 900 ms wall
+    time with **0** main-thread long tasks (>50 ms), a maximum
+    `requestAnimationFrame` frame gap of 16.8 ms, and 1 outbound message
+    (1,375 B) plus 19 inbound progress and summary messages (6,542 B).
+- **Host page and bundle gates:**
+  - `npm run bench:pages` (1 warmup + 3 measured runs against production
+    `next start`): `/study-studio` TTFB 5.1 ms, LCP 220 ms, CLS 0.000
+    (PASS); `/clinical` TTFB 9.2 ms, LCP 232 ms, CLS 0.000 (PASS);
+    `/study-data` TTFB 9.2 ms, LCP 240 ms, CLS 0.000 (PASS) — all within
+    the host budgets (LCP <= 2,500 ms, TTFB <= 800 ms, CLS <= 0.1).
+  - `npm run analyze:bundle`: initial shared gzip **146.7 kB** (within the
+    400 KiB host budget and 525 kB guard limit), 454 production chunks with
+    all ordinary chunks within the 350 kB chunk budget; workbook/PDF
+    document exporters remain dynamically imported on demand.

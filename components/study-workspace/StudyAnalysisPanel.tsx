@@ -22,6 +22,10 @@ import {
   type StudyIntercurrentEventView,
   type StudyWorkspace,
 } from "@/lib/study-workspace";
+import {
+  EndpointLineage,
+  type EndpointLineageContext,
+} from "./EndpointLineage";
 import type { StudyApplyFn } from "./StudyDesignGrid";
 
 const BUTTON =
@@ -39,9 +43,11 @@ const MONO = "font-[family-name:var(--font-geist-mono)] tabular-nums";
 export function StudyAnalysisPanel({
   workspace,
   apply,
+  pipelineLineage = null,
 }: {
   readonly workspace: StudyWorkspace;
   readonly apply: StudyApplyFn;
+  readonly pipelineLineage?: EndpointLineageContext | null;
 }) {
   const analysis = projectStudyAnalysisIntent(workspace);
 
@@ -108,6 +114,7 @@ export function StudyAnalysisPanel({
                   populations={analysis.analysisPopulations}
                   interventions={analysis.availableInterventions}
                   apply={apply}
+                  pipelineLineage={pipelineLineage}
                 />
               </li>
             ))}
@@ -175,6 +182,7 @@ function EstimandCard({
   populations,
   interventions,
   apply,
+  pipelineLineage,
 }: {
   readonly estimand: StudyEstimandView;
   readonly index: number;
@@ -183,6 +191,7 @@ function EstimandCard({
   readonly populations: readonly StudyAnalysisPopulationView[];
   readonly interventions: readonly StudyAnalysisInterventionOption[];
   readonly apply: StudyApplyFn;
+  readonly pipelineLineage: EndpointLineageContext | null;
 }) {
   const [editing, setEditing] = useState(false);
   const [addingEvent, setAddingEvent] = useState(false);
@@ -303,6 +312,16 @@ function EstimandCard({
               </dd>
             </div>
           </dl>
+
+          <EndpointLineage
+            endpoint={{
+              id: estimand.variableOfInterestId,
+              name:
+                estimand.endpointName ??
+                (estimand.variableOfInterestId || "Unlinked endpoint"),
+            }}
+            lineage={pipelineLineage}
+          />
 
           <div className="text-sm">
             <span className={`${MONO} text-xs text-slate-400`}>

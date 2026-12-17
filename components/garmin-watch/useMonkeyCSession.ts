@@ -146,8 +146,12 @@ import {
   type GarminDockKey,
   type GarminDockMode,
 } from "@/components/garmin-watch/GarminTouchDock";
-import { GARMIN_AUTO_PAUSE_EVENT } from "@/components/garmin-watch/auto-pause";
 import "@/components/garmin-watch/garmin-touch.css";
+import {
+  AUTOMATIC_REASONS,
+  useCabinetPauseController,
+  useCabinetRunActive,
+} from "@/components/arcade/pause";
 import type { CabinetTutorialValue } from "@/components/arcade/tutorial";
 import {
   GARMIN_TUTORIAL_SIGNALS,
@@ -593,7 +597,6 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
   const setupShake = cabinetSetup?.config.screenShake ?? "none";
   const setupCrt = cabinetSetup?.config.crtFilter ?? "off";
   const setupRunRevision = cabinetSetup?.runRevision ?? 0;
-  const isSetupOpen = cabinetSetup?.isSetupOpen ?? false;
   const runTuning = useMemo(
     () =>
       setupDifficulty && setupLoadout
@@ -1373,23 +1376,6 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
     }, 0);
   }, [setupRunRevision, beginRun, recordEvent, playSuccess, announce]);
 
-  // Reopening Setup mid-run pauses the run underneath the wizard. Confirming
-  // restarts (handled above); skipping resumes exactly where it stopped.
-  const pausedBySetupRef = useRef(false);
-  useEffect(() => {
-    if (isSetupOpen) {
-      if (stateRef.current.gameState === "playing") {
-        pausedBySetupRef.current = true;
-        applyTransition((state) => pauseGame(state));
-      }
-    } else if (pausedBySetupRef.current) {
-      pausedBySetupRef.current = false;
-      if (stateRef.current.gameState === "paused") {
-        applyTransition((state) => resumeGame(state));
-      }
-    }
-  }, [isSetupOpen, applyTransition]);
-
   // A mouse or touch click on a setup control hands the keyboard back to the
   // watch, so Enter starts or reboots the run instead of pressing that
   // control again (#1649). Keyboard activation (click detail 0) keeps focus
@@ -1505,21 +1491,54 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
     else handleBack();
   };
 
-  // The touch cabinet asks the game to stop when the tab is hidden or the app
-  // is backgrounded (onAutoPause on PlayCabinet, #2122). A run in progress
-  // pauses and held keys let go; resuming is the player's choice.
+  // The cabinet's pause service pauses a run in progress when the tab hides,
+  // Setup opens, or a touch cabinet blurs/rotates (#2122, #2357). Held jump
+  // and run inputs let go; resuming is always the player's explicit choice.
+  // With no active run, automatic reasons other than Setup release at once.
+  const pauseService = useCabinetPauseController();
+  useEffect(
+    () =>
+      pauseService.onPause((reason) => {
+        if (reason === "user") {
+          if (stateRef.current.gameState !== "playing") return;
+          handleJumpRelease();
+          releaseDockRun();
+          handleRunInput(0);
+          applyTransition((state) => pauseGame(state));
+          return;
+        }
+        if (!AUTOMATIC_REASONS.has(reason)) return;
+        handleJumpRelease();
+        releaseDockRun();
+        handleRunInput(0);
+        if (stateRef.current.gameState === "playing") {
+          applyTransition((state) => pauseGame(state, undefined, true));
+        } else if (
+          stateRef.current.gameState !== "paused" &&
+          reason !== "setup"
+        ) {
+          pauseService.resume();
+        }
+      }),
+    [
+      applyTransition,
+      handleJumpRelease,
+      handleRunInput,
+      pauseService,
+      releaseDockRun,
+    ]
+  );
+  // Mirror manual pause state to the cabinet so P, Escape, Resume, and
+  // automatic pauses agree on whether the run is paused.
   useEffect(() => {
-    const pauseRun = () => {
-      handleJumpRelease();
-      releaseDockRun();
-      handleRunInput(0);
-      if (stateRef.current.gameState === "playing") {
-        applyTransition((state) => pauseGame(state, undefined, true));
-      }
-    };
-    window.addEventListener(GARMIN_AUTO_PAUSE_EVENT, pauseRun);
-    return () => window.removeEventListener(GARMIN_AUTO_PAUSE_EVENT, pauseRun);
-  }, [applyTransition, handleJumpRelease, handleRunInput, releaseDockRun]);
+    if (gameState.gameState === "paused") {
+      pauseService.pause("user");
+    } else {
+      pauseService.resume();
+    }
+  }, [gameState.gameState, pauseService]);
+  // Keep the screen awake while a run plays.
+  useCabinetRunActive(gameState.gameState === "playing");
 
   // The tutorial (#3452) starts and ends on an idle watch: starting one ends
   // any run in progress without saving it, so its first practice is START,

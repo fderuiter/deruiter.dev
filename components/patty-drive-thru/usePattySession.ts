@@ -23,8 +23,12 @@ import {
 import { parseArcadeDailyTag } from "@/lib/arcade/daily";
 import { recordArcadeDailyResult } from "@/lib/arcade/daily-store";
 import { useCabinetSetup } from "@/components/arcade/CabinetSetupContext";
+import {
+  AUTOMATIC_REASONS,
+  useCabinetPauseController,
+  useCabinetRunActive,
+} from "@/components/arcade/pause";
 import { getPattyTurnDirection } from "./actions";
-import { PATTY_AUTO_PAUSE_EVENT } from "./auto-pause";
 import { useBooth } from "./hooks";
 import { createBoothStore, type BoothStore } from "./store";
 import {
@@ -297,17 +301,39 @@ export function usePattySession(options: PattySessionOptions) {
     else openRegister();
   }, [store, openRegister, closeRegister]);
 
-  // The touch cabinet asks the game to stop when the tab is hidden, the page
-  // is closing or the window loses focus (#2116). Only a shift in progress
-  // pauses, and resuming is the player's choice.
+  // The cabinet's pause service stops a shift in progress when the tab hides,
+  // Setup opens, or a touch cabinet blurs/rotates (#2116, #2357). Resuming is
+  // always the player's choice; with no shift running, automatic reasons other
+  // than Setup release the cabinet at once.
+  const pauseService = useCabinetPauseController();
+  useEffect(
+    () =>
+      pauseService.onPause((reason) => {
+        if (reason === "user") {
+          if (store.getState().phase !== "shift") return;
+          setPaused(true);
+          return;
+        }
+        if (!AUTOMATIC_REASONS.has(reason)) return;
+        if (store.getState().phase === "shift") {
+          setPaused(true);
+        } else if (reason !== "setup") {
+          pauseService.resume();
+        }
+      }),
+    [pauseService, setPaused, store]
+  );
+  // Mirror manual pause state to the cabinet so P, Escape, Resume, and
+  // automatic pauses agree on whether the shift is paused.
   useEffect(() => {
-    const pauseForBackground = () => {
-      if (store.getState().phase === "shift") setPaused(true);
-    };
-    window.addEventListener(PATTY_AUTO_PAUSE_EVENT, pauseForBackground);
-    return () =>
-      window.removeEventListener(PATTY_AUTO_PAUSE_EVENT, pauseForBackground);
-  }, [store, setPaused]);
+    if (userPaused && phase === "shift") {
+      pauseService.pause("user");
+    } else {
+      pauseService.resume();
+    }
+  }, [userPaused, phase, pauseService]);
+  // Keep the screen awake while a shift plays.
+  useCabinetRunActive(phase === "shift");
 
   // Answers the open dilemma with its first (0) or second (1) option, as Q
   // and E do (#2087). False when no dilemma is open.

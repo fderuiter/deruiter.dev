@@ -19,11 +19,15 @@ import {
 } from "@/lib/for-better-or-bulk";
 import { CabinetTouchContext } from "@/components/arcade/mobile";
 import {
+  CabinetPauseProvider,
+  createPauseController,
+  type PauseController,
+} from "@/components/arcade/pause";
+import {
   STICK_DEAD_ZONE,
   stickCodes,
   TOUCH_KEYS,
 } from "@/components/for-better-or-bulk/touch-input";
-import { requestFbbAutoPause } from "@/components/for-better-or-bulk/auto-pause";
 
 const frame = vi.hoisted(() => ({
   callback: null as null | ((deltaMs: number) => void),
@@ -78,12 +82,20 @@ function game(): HTMLElement {
   return screen.getByTestId("fbb-game");
 }
 
-function renderTouch(props: React.ComponentProps<typeof ForBetterOrBulkGame>) {
-  return render(
-    <CabinetTouchContext.Provider value={true}>
-      <ForBetterOrBulkGame {...props} />
-    </CabinetTouchContext.Provider>
-  );
+function renderTouch(
+  props: React.ComponentProps<typeof ForBetterOrBulkGame>,
+  pauseController: PauseController = createPauseController()
+) {
+  return {
+    pauseController,
+    ...render(
+      <CabinetPauseProvider controller={pauseController}>
+        <CabinetTouchContext.Provider value={true}>
+          <ForBetterOrBulkGame {...props} />
+        </CabinetTouchContext.Provider>
+      </CabinetPauseProvider>
+    ),
+  };
 }
 
 function start() {
@@ -378,16 +390,22 @@ describe("For Better or Bulk in the touch cabinet (#2123)", () => {
     );
   });
 
-  it("pauses a running day when the cabinet asks, and only then", () => {
-    renderTouch({ initialSetup: SOLO });
-    act(() => requestFbbAutoPause());
+  it("pauses a running day through the cabinet pause service, and tracks wake lock", () => {
+    const { pauseController } = renderTouch({ initialSetup: SOLO });
+    act(() => pauseController.pause("hidden"));
     expect(screen.getByRole("button", { name: "Start setup" })).toBeTruthy();
+    expect(pauseController.getState().paused).toBe(false);
+    expect(pauseController.getState().running).toBe(false);
+
     start();
-    act(() => requestFbbAutoPause());
+    expect(pauseController.getState().running).toBe(true);
+    act(() => pauseController.pause("hidden"));
     expect(screen.getByText(/^Paused at/)).toBeTruthy();
     expect(frame.active).toBe(false);
+    expect(pauseController.getState().paused).toBe(true);
     // A second request while paused keeps it paused.
-    act(() => requestFbbAutoPause());
+    act(() => pauseController.pause("hidden"));
     expect(screen.getByText(/^Paused at/)).toBeTruthy();
+    expect(pauseController.getState().paused).toBe(true);
   });
 });

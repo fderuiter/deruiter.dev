@@ -381,7 +381,7 @@ export function drawActBackdrop(
   });
 }
 
-export interface DrawLoonOptions {
+interface DrawLoonOptions {
   /** Elapsed time in ms driving wingbeat and wake ripples. */
   timeMs?: number;
   /** Whether the loon is actively firing a laser (triggers muzzle flash). */

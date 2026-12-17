@@ -958,7 +958,7 @@ describe("tactile FX (useArcadeFx) and haptics across components", () => {
         table: { ...DEMOGRAPHICS_SCENARIO.table, startingCpu: 2 },
       };
       render(<CardTable scenario={failScenario} />);
-      fireEvent.click(card("C-T14.1.1-C"));
+      fireEvent.click(card("C-T14.1.1-A"));
       fireEvent.click(screen.getByRole("button", { name: /Play Hand/ }));
       for (let t = 0; t < 6000; t += 10) act(() => vi.advanceTimersByTime(10));
 

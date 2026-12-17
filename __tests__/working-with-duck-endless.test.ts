@@ -4,7 +4,7 @@
 // one hazard per wave) and scores quarters survived plus work done; the
 // puppy-hiccups surprise fires and makes tricks fail unless timed between
 // hiccups.
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect } from "vitest";
 import {
   BACK_DOOR_BOUNDS,
   ENDLESS_QUARTER_POINTS,
@@ -27,13 +27,13 @@ import {
   type WorkingWithDuckState,
 } from "@/lib/working-with-duck-engine";
 
-/** Deterministic Math.random so each seed replays the same run. */
-function seedRandom(seed: number) {
+/** Deterministic RNG so each seed replays the same run. */
+function makeSeededRng(seed: number): () => number {
   let value = seed;
-  vi.spyOn(Math, "random").mockImplementation(() => {
+  return () => {
     value = (value * 1664525 + 1013904223) % 4294967296;
     return value / 4294967296;
-  });
+  };
 }
 
 /** A running endless run in the given quarter, with Duck calmly roaming. */
@@ -77,10 +77,6 @@ function dropAtBackDoor(state: WorkingWithDuckState): WorkingWithDuckState {
   );
   return releaseDuck(next);
 }
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
 
 describe("endless pace (#2051)", () => {
   it("plays quarter 1 at the sprint 5 rates with no hazards", () => {
@@ -133,9 +129,9 @@ describe("endless waves (#2051)", () => {
   });
 
   it("advances a quarter every ENDLESS_QUARTER_WORK work units with a Q1 → Q2 banner", () => {
-    vi.spyOn(Math, "random").mockReturnValue(0.99);
+    const rng = () => 0.99;
     const state = endlessRun(1, { workProgress: ENDLESS_QUARTER_WORK - 0.001 });
-    const next = stepDuckGame(state);
+    const next = stepDuckGame(state, rng);
     expect(next.endlessQuarter).toBe(2);
     expect(next.activeSkillToast?.badge).toBe("Q1 → Q2");
     expect(next.activeSkillToast?.text).toMatch(/Surprises come more often/);
@@ -143,32 +139,34 @@ describe("endless waves (#2051)", () => {
     expect(next.status).toBe("running");
 
     const later = stepDuckGame(
-      endlessRun(2, { workProgress: 2 * ENDLESS_QUARTER_WORK - 0.001 })
+      endlessRun(2, { workProgress: 2 * ENDLESS_QUARTER_WORK - 0.001 }),
+      rng
     );
     expect(later.endlessQuarter).toBe(3);
     expect(later.activeSkillToast?.badge).toBe("Q2 → Q3");
   });
 
   it("never changes quarter in the campaign", () => {
-    vi.spyOn(Math, "random").mockReturnValue(0.99);
     const base = createInitialDuckGameState(5);
-    const next = stepDuckGame({
-      ...base,
-      status: "running",
-      workProgress: 200,
-      // Past sprint 5's opening twist banner (#2161).
-      ticks: 10,
-      lastImpulseTick: 10,
-    });
+    const next = stepDuckGame(
+      {
+        ...base,
+        status: "running",
+        workProgress: 200,
+        // Past sprint 5's opening twist banner (#2161).
+        ticks: 10,
+        lastImpulseTick: 10,
+      },
+      () => 0.99
+    );
     expect(next.endlessQuarter).toBe(1);
     expect(next.activeSkillToast).toBeNull();
   });
 
   it("fills the meters faster in later quarters", () => {
-    vi.spyOn(Math, "random").mockReturnValue(0.99);
     const rise = (quarter: number) => {
       const state = endlessRun(quarter);
-      const next = stepDuckGame(state);
+      const next = stepDuckGame(state, () => 0.99);
       return {
         excitement: next.excitement - state.excitement,
         bladder: next.bladder - state.bladder,
@@ -179,9 +177,11 @@ describe("endless waves (#2051)", () => {
   });
 
   it("rolls surprise events more often once the surprises hazard is active", () => {
-    vi.spyOn(Math, "random").mockReturnValue(0.1);
     const at = (quarter: number) =>
-      stepDuckGame(endlessRun(quarter, { ticks: 299, lastImpulseTick: 299 }));
+      stepDuckGame(
+        endlessRun(quarter, { ticks: 299, lastImpulseTick: 299 }),
+        () => 0.1
+      );
     expect(at(1).activeSurpriseEvent).toBeNull();
     expect(at(2).activeSurpriseEvent?.type).toBe("amazon-delivery");
   });
@@ -195,18 +195,19 @@ describe("endless waves (#2051)", () => {
     };
     expect(dropAtBackDoor(campaign).isMuddy).toBe(false);
 
-    vi.spyOn(Math, "random").mockReturnValue(0.99);
     const work = (isMuddy: boolean) => {
       const state = endlessRun(3, { isMuddy });
-      return stepDuckGame(state).workProgress - state.workProgress;
+      return stepDuckGame(state, () => 0.99).workProgress - state.workProgress;
     };
     expect(work(true)).toBeCloseTo(work(false) * 0.8, 6);
   });
 
   it("sends Duck for the power cable, chewing faster, from Q4", () => {
-    vi.spyOn(Math, "random").mockReturnValue(0.5);
     const impulse = (quarter: number) =>
-      stepDuckGame(endlessRun(quarter, { ticks: 1000, lastImpulseTick: 0 }));
+      stepDuckGame(
+        endlessRun(quarter, { ticks: 1000, lastImpulseTick: 0 }),
+        () => 0.5
+      );
     const q4 = impulse(4);
     expect(q4.duck.state).toBe("SNEAKY_CHEW");
     expect(q4.activeHazardTarget).toBe("power-cable");
@@ -217,16 +218,15 @@ describe("endless waves (#2051)", () => {
 
   it("loses a long idle run", () => {
     for (const seed of [1, 7, 42, 1234, 99991]) {
-      seedRandom(seed);
+      const rng = makeSeededRng(seed);
       let state: WorkingWithDuckState = {
         ...createInitialDuckGameState(5, "endless"),
         status: "running",
       };
       for (let t = 0; t < 60 * 600 && state.status === "running"; t++) {
-        state = stepDuckGame(state);
+        state = stepDuckGame(state, rng);
       }
       expect(state.status).toBe("failed");
-      vi.restoreAllMocks();
     }
   });
 });
@@ -260,24 +260,24 @@ describe("puppy hiccups (#2051)", () => {
   }
 
   it("joins the random surprise pool from sprint 2 and in endless", () => {
-    vi.spyOn(Math, "random").mockReturnValue(0.9);
-    const sprint2 = stepDuckGame(beforeSurprise(2, "campaign"));
+    const sprint2 = stepDuckGame(beforeSurprise(2, "campaign"), () => 0.9);
     expect(sprint2.activeSurpriseEvent?.type).toBe("puppy-hiccups");
     expect(sprint2.activeSurpriseEvent?.timer).toBe(HICCUP_EVENT_TICKS);
     expect(sprint2.soundCueQueue).toContain("hiccup");
     expect(
-      stepDuckGame(beforeSurprise(5, "endless")).activeSurpriseEvent?.type
+      stepDuckGame(beforeSurprise(5, "endless"), () => 0.9).activeSurpriseEvent
+        ?.type
     ).toBe("puppy-hiccups");
   });
 
   it("leaves sprint 1's surprise pool as it was", () => {
-    vi.spyOn(Math, "random").mockReturnValue(0.9);
     expect(
-      stepDuckGame(beforeSurprise(1, "campaign")).activeSurpriseEvent?.type
+      stepDuckGame(beforeSurprise(1, "campaign"), () => 0.9).activeSurpriseEvent
+        ?.type
     ).toBe("squirrel-window");
-    vi.spyOn(Math, "random").mockReturnValue(0.4);
     expect(
-      stepDuckGame(beforeSurprise(1, "campaign")).activeSurpriseEvent?.type
+      stepDuckGame(beforeSurprise(1, "campaign"), () => 0.4).activeSurpriseEvent
+        ?.type
     ).toBe("amazon-delivery");
   });
 
@@ -321,12 +321,11 @@ describe("puppy hiccups (#2051)", () => {
   });
 
   it("hiccups once per period and resolves cleanly when the bout ends", () => {
-    vi.spyOn(Math, "random").mockReturnValue(0.99);
     let state = hiccupping(0);
     let hiccups = 0;
     for (let t = 0; t < HICCUP_EVENT_TICKS; t++) {
       const queued = state.soundCueQueue.length;
-      state = stepDuckGame(state);
+      state = stepDuckGame(state, () => 0.99);
       hiccups += state.soundCueQueue
         .slice(queued)
         .filter((cue) => cue === "hiccup").length;

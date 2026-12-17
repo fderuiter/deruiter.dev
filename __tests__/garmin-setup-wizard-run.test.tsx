@@ -148,7 +148,7 @@ describe("Garmin cabinet setup wizard starts the run (#1209)", () => {
     ).toBe("scanlines");
   });
 
-  it("reopening Setup mid-run pauses, and skipping resumes the same run", async () => {
+  it("reopening Setup mid-run pauses, and skipping holds pause until explicit resume", async () => {
     await launch();
     await act(async () => {
       fireEvent.click(screen.getByText(/START SIMULATION/i));
@@ -167,6 +167,14 @@ describe("Garmin cabinet setup wizard starts the run (#1209)", () => {
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /Skip Setup/i }));
+    });
+    // Closing Setup clears only the setup reason; explicit resume is required (#4403).
+    expect(status()).toBe("paused");
+
+    const boundary = document.querySelector("[data-keyboard-boundary='true']");
+    expect(boundary).not.toBeNull();
+    await act(async () => {
+      fireEvent.keyDown(boundary as Element, { key: "Escape" });
     });
     expect(status()).toBe("playing");
   });

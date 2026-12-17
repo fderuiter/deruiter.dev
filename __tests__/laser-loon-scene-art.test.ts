@@ -19,15 +19,13 @@ function makeRecordingCtx() {
   const base = ctx();
   const wrapped = Object.create(base) as CanvasRenderingContext2D;
   const track = (name: keyof CanvasRenderingContext2D) => {
-    (wrapped as unknown as Record<string, unknown>)[name] = (
-      ...args: unknown[]
-    ) => {
+    Reflect.set(wrapped, name, (...args: unknown[]) => {
       ops.push(
         `${String(name)}(${args
           .map((a) => (typeof a === "number" ? a.toFixed(2) : String(a)))
           .join(",")})`
       );
-    };
+    });
   };
   track("translate");
   track("rotate");

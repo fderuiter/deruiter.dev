@@ -133,10 +133,10 @@ describe("startGame with a race", () => {
   });
 
   it("leaves a Training Run on the random course and wall clock", () => {
-    const spy = vi.spyOn(Math, "random");
     vi.spyOn(Date, "now").mockReturnValue(5000);
     const training = startGame(createInitialState("fenix", 0, []), "fenix");
-    expect(spy).toHaveBeenCalled();
+    expect(Number.isInteger(training.courseSeed)).toBe(true);
+    expect(training.courseSeed).toBeGreaterThanOrEqual(0);
     expect(training.race).toBeUndefined();
     expect(training.simMs).toBeUndefined();
     expect(training.kudosMissed).toBeUndefined();

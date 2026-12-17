@@ -682,23 +682,25 @@ describe("arcade loops read current state (#1628)", () => {
   }
 
   it("ends a Retro Labyrinth side effect after its stated duration", () => {
-    let now = 1_800_000_000_000;
-    vi.spyOn(Date, "now").mockImplementation(() => now);
     const { container } = render(<RetroLabyrinth isMounted={true} />);
-    // Keep enemy AI and cursor steering out of the way.
-    vi.spyOn(Math, "random").mockReturnValue(0.5);
     scheduler.tick(1000);
 
-    // Slot 1 is npm install, whose dependency bloat lasts 4 seconds.
+    // Slot 1 is npm install, whose dependency bloat lasts 4 seconds on the
+    // simulation clock (clamped to 40 ms per frame).
     fireEvent.keyDown(labyrinthBoard(container), { key: "1" });
     expect(container.textContent).toContain("DEPENDENCY_BLOAT.LOG");
 
-    now += 3900;
-    scheduler.tick(4900);
+    let t = 1000;
+    for (let i = 0; i < 97; i++) {
+      t += 40;
+      scheduler.tick(t);
+    }
     expect(container.textContent).toContain("DEPENDENCY_BLOAT.LOG");
 
-    now += 200;
-    scheduler.tick(5100);
+    for (let i = 0; i < 5; i++) {
+      t += 40;
+      scheduler.tick(t);
+    }
     expect(container.textContent).not.toContain("DEPENDENCY_BLOAT.LOG");
   });
 
@@ -863,11 +865,15 @@ describe("arcade hover and timer bars (#1639)", () => {
     }
     expect(playerLocation(container)).toEqual(["12", "7"]);
 
-    // The cursor is on the player's row, to the left.
-    fireEvent.mouseMove(labyrinthCanvas(container), {
-      clientX: 40,
-      clientY: 120,
-    });
+    // The cursor is on the player's row, to the left. BlinkBrowse steers on a
+    // seeded 20% roll per pointer move, so step until the first pull lands.
+    const canvas = labyrinthCanvas(container);
+    for (let i = 0; i < 30 && playerLocation(container)?.[0] === "12"; i++) {
+      fireEvent.mouseMove(canvas, {
+        clientX: 40,
+        clientY: 120,
+      });
+    }
     expect(playerLocation(container)).toEqual(["11", "7"]);
   });
 

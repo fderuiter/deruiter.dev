@@ -119,8 +119,9 @@ describe("Working With Duck trick-or-treaters in the cabinet (#2740)", () => {
   beforeEach(() => {
     safeClear();
     announce.mockClear();
-    // A roll under one half is the package's slot on sprint 1.
-    vi.spyOn(Math, "random").mockReturnValue(0.1);
+    // Pin a seed whose first roll (< 0.5) lands in the package/trick-or-treat
+    // slot on sprint 1.
+    window.history.replaceState({}, "", "/?seed=door-test-1");
     originalRaf = window.requestAnimationFrame;
     frame = null;
     window.requestAnimationFrame = ((cb: FrameRequestCallback) => {
@@ -134,6 +135,7 @@ describe("Working With Duck trick-or-treaters in the cabinet (#2740)", () => {
 
   afterEach(async () => {
     vi.restoreAllMocks();
+    window.history.replaceState({}, "", "/");
     window.requestAnimationFrame = originalRaf;
     await act(async () => {
       root.unmount();

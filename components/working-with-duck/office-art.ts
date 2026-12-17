@@ -44,6 +44,7 @@ import {
   drawTrickOrTreaters,
 } from "./halloween-art";
 import { mulberry32Stream } from "@/lib/utils/prng";
+import { drawParticles } from "./particles-art";
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -1889,42 +1890,6 @@ const STATE_LABELS: Partial<Record<DuckBehaviorState, [string, string]>> = {
   EATING_KIBBLE: ["Munch crunch...", "#fcd34d"],
 };
 
-/** The engine marks snores as purple star particles; they draw as a "z". */
-const SNORE_COLOR = "#c084fc";
-
-function sparkle(ctx: Ctx, x: number, y: number, r: number) {
-  ctx.beginPath();
-  ctx.moveTo(x, y - r);
-  ctx.quadraticCurveTo(x, y, x + r, y);
-  ctx.quadraticCurveTo(x, y, x, y + r);
-  ctx.quadraticCurveTo(x, y, x - r, y);
-  ctx.quadraticCurveTo(x, y, x, y - r);
-  ctx.fill();
-}
-
-function heart(ctx: Ctx, x: number, y: number, size: number) {
-  const s = size / 2;
-  ctx.beginPath();
-  ctx.moveTo(x, y + s * 0.8);
-  ctx.bezierCurveTo(
-    x - s * 1.4,
-    y - s * 0.2,
-    x - s * 0.6,
-    y - s * 1.3,
-    x,
-    y - s * 0.45
-  );
-  ctx.bezierCurveTo(
-    x + s * 0.6,
-    y - s * 1.3,
-    x + s * 1.4,
-    y - s * 0.2,
-    x,
-    y + s * 0.8
-  );
-  ctx.fill();
-}
-
 /** How many light steps a sprint passes through, so gradients are reused. */
 const DAYLIGHT_STEPS = 24;
 
@@ -2034,9 +1999,10 @@ export function drawOfficeScene(
   state: WorkingWithDuckState,
   scale = 1,
   touchHints = false,
-  halloween = false
+  halloween = false,
+  reducedEffects = false
 ) {
-  const calm = prefersReducedMotion();
+  const calm = prefersReducedMotion() || reducedEffects;
   const room = typeof ctx.drawImage === "function" ? getRoom(scale) : null;
   if (room) {
     ctx.drawImage(room, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
@@ -2343,24 +2309,7 @@ export function drawOfficeScene(
     );
   }
 
-  state.particles.forEach((p) => {
-    ctx.save();
-    ctx.globalAlpha = p.alpha;
-    ctx.fillStyle = tone(p.color);
-    if (p.shape === "heart") {
-      heart(ctx, p.x, p.y, p.size);
-    } else if (p.shape === "star" && p.color.toLowerCase() === SNORE_COLOR) {
-      ctx.font = gameFont(p.size, "bold");
-      ctx.textAlign = "center";
-      ctx.fillText("z", p.x, p.y);
-    } else if (p.shape === "star") {
-      sparkle(ctx, p.x, p.y, p.size / 2);
-    } else {
-      ellipse(ctx, p.x, p.y, p.size / 2, p.size / 2);
-      ctx.fill();
-    }
-    ctx.restore();
-  });
+  drawParticles(ctx, state.particles, { reduced: calm });
 
   state.floatingAlerts.forEach((a) => {
     ctx.save();

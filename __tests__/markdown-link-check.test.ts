@@ -213,28 +213,17 @@ describe("markdown link integrity checking (ADR 0023)", () => {
     );
   });
 
-  it("scans .agents/skills directories by default while skipping worktrees", () => {
+  it("skips worktree markdown files when scanning .agents explicitly", () => {
     const root = createFullWorkspaceFixture();
-    const canonicalSkillDir = path.join(
-      root,
-      ".agents",
-      "skills",
-      "demo-skill"
-    );
-    const referencesDir = path.join(canonicalSkillDir, "references");
+    const canonicalDir = path.join(root, ".agents", "notes");
     const worktreeDir = path.join(root, ".agents", "worktrees", "wt-1");
 
-    fs.mkdirSync(referencesDir, { recursive: true });
+    fs.mkdirSync(canonicalDir, { recursive: true });
     fs.mkdirSync(worktreeDir, { recursive: true });
 
     fs.writeFileSync(
-      path.join(referencesDir, "guide.md"),
-      "Back to [SKILL](../SKILL.md).\n",
-      "utf8"
-    );
-    fs.writeFileSync(
-      path.join(canonicalSkillDir, "SKILL.md"),
-      "See [guide](references/guide.md) and [missing](missing.md).\n",
+      path.join(canonicalDir, "GUIDE.md"),
+      "See [missing](missing.md).\n",
       "utf8"
     );
     fs.writeFileSync(
@@ -244,13 +233,13 @@ describe("markdown link integrity checking (ADR 0023)", () => {
     );
 
     const files = listMarkdownFiles([".agents"], root);
-    expect(files).toContain(path.join(canonicalSkillDir, "SKILL.md"));
+    expect(files).toContain(path.join(canonicalDir, "GUIDE.md"));
     expect(files).not.toContain(path.join(worktreeDir, "STALE.md"));
 
-    const result = checkMarkdownLinkIntegrity(root);
+    const result = checkMarkdownLinkIntegrity(root, [".agents"]);
     expect(result.status).toBe("fail");
     expect(result.details).toContain(
-      ".agents/skills/demo-skill/SKILL.md: broken link to 'missing.md'"
+      ".agents/notes/GUIDE.md: broken link to 'missing.md'"
     );
   });
 
@@ -292,7 +281,7 @@ describe("markdown link integrity checking (ADR 0023)", () => {
     });
   });
 
-  it("passes across all real repository markdown targets including .agents/skills and .claude/skills", () => {
+  it("passes across all real repository markdown targets", () => {
     const result = checkMarkdownLinkIntegrity(process.cwd());
     expect(result).toEqual({ status: "pass", details: [] });
   });

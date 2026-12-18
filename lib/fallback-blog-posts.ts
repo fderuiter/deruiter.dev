@@ -18,8 +18,8 @@ export interface BlogPostData {
   updated_at: Date;
 }
 
-// Edit post prose with the humanizer skill in .agents/skills/humanizer/
-// before it ships; the wording guards in __tests__/ still apply (#3041).
+// Review post prose against docs/agents/writing.md before it ships;
+// the wording guards in __tests__/ still apply (#3041).
 const rawFallbackBlogPosts: BlogPostData[] = [
   {
     id: "fallback-blog-34",

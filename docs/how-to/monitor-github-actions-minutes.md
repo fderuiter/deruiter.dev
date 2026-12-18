@@ -185,8 +185,7 @@ a gate or lowering a threshold:
 
 A change is docs-only when every changed file is on the explicit allowlist
 in `scripts/ci-run-policy.mjs`: Markdown outside the app source directories,
-`adr/`, `docs/`, `.github/ISSUE_TEMPLATE/`, `.agents/skills/`,
-`.claude/skills/`, and a few
+`adr/`, `docs/`, `.github/ISSUE_TEMPLATE/`, and a few
 named files. Any other path counts as code. A bot PR promotes itself once it
 is ready for review: marking it ready triggers `ready_for_review`, `changes`
 runs it with every gate, and the `label-ready-bot-pr` job applies the `ci:full`

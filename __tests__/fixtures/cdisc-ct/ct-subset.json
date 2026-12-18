@@ -7184,6 +7184,15 @@
         "C78735": "CLINICAL STUDY SPONSOR"
       }
     },
+    "C70817": {
+      "names": [
+        "protocol",
+        "study protocol"
+      ],
+      "memberOf": {
+        "C215477": "Protocol"
+      }
+    },
     "C71485": {
       "names": [
         "screening",
@@ -7307,6 +7316,14 @@
       ],
       "memberOf": {
         "C99076": "SINGLE GROUP"
+      }
+    },
+    "C85255": {
+      "names": [
+        "draft"
+      ],
+      "memberOf": {
+        "C188723": "Draft"
       }
     },
     "C85826": {

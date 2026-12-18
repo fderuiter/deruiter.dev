@@ -2323,13 +2323,15 @@ describe("Arcade loops read current state (#1628)", () => {
     );
     expect(res.activeSideEffect?.expiresAt).toBe(nowMs + 4000);
 
+    const labyrinth = readLabyrinthSession();
+    expect(labyrinth).toContain("const simNowMs = simClockMsRef.current;");
     const body = loopBody(
-      readLabyrinthSession(),
+      labyrinth,
       "// Main Real-Time Game Loop",
       "isActive: isLoopActive"
     );
-    expect(body).toContain("activeSideEffect.expiresAt <= Date.now()");
-    expect(body).not.toContain("expiresAt <= timestamp");
+    expect(body).toContain("const timestamp = simClockMsRef.current;");
+    expect(body).toContain("activeSideEffect.expiresAt <= timestamp");
   });
 
   it("reads the current Retro Labyrinth rooms and Clinical Chaos subjects", () => {

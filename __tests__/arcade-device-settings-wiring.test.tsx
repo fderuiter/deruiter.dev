@@ -13,7 +13,7 @@ import {
   defineActions,
   setDeviceSettings,
 } from "@/lib/arcade";
-import { getSoundEngine, type ToneOptions } from "@/lib/audio/sound-engine";
+import { getSoundEngine } from "@/lib/audio/sound-engine";
 import { AudioProvider, useAudio } from "@/components/providers/AudioProvider";
 import { PlayCabinet } from "@/components/arcade/PlayCabinet";
 import { DockFrame, useFormFactor } from "@/components/arcade/mobile";
@@ -486,9 +486,11 @@ describe("AudioProvider, TeMusicLoop, Clinical Trial Chaos BGM, and WorkingWithD
 
   it("stops the WorkingWithDuck 2.4-second chord loop when device music is 0 and routes notes to music channel", () => {
     vi.useFakeTimers();
+    const { FakeAudioContext } = createFakeAudioContext();
+    vi.stubGlobal("AudioContext", FakeAudioContext);
     const engine = getSoundEngine();
     engine.close();
-    const playToneSpy = vi.spyOn(engine, "playTone");
+    const playSequenceSpy = vi.spyOn(engine, "playSequence");
 
     const runningState = {
       ...createInitialDuckGameState(),
@@ -512,19 +514,17 @@ describe("AudioProvider, TeMusicLoop, Clinical Trial Chaos BGM, and WorkingWithD
     });
 
     const countMusicCalls = () =>
-      playToneSpy.mock.calls.filter((call) => {
-        const arg: unknown = call[0];
+      playSequenceSpy.mock.calls.filter((call) => {
+        const opts = call[1];
         return (
-          typeof arg === "object" &&
-          arg !== null &&
-          (arg as ToneOptions).channel === "music"
+          typeof opts === "object" && opts !== null && opts.channel === "music"
         );
       }).length;
 
     const musicCallsBefore = countMusicCalls();
     expect(musicCallsBefore).toBeGreaterThan(0);
 
-    // Setting music to 0 clears the interval and stops all further music notes
+    // Setting music to 0 stops the scheduler and halts all further music chords
     change({ music: 0 });
     const countAfterMute = countMusicCalls();
 

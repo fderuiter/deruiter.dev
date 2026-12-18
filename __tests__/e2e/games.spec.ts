@@ -145,7 +145,7 @@ test.describe("Arcade Games & Simulators Suite", () => {
     );
 
     // Reopening Setup mid-run pauses the run underneath the sheet and the
-    // wizard.
+    // wizard; closing Setup holds pause until explicit resume (#4403).
     await page.locator('[data-tooltip="Setup"]').first().click();
     await expect(watch).toHaveAttribute("aria-label", /Status: paused/);
     await page
@@ -154,6 +154,9 @@ test.describe("Arcade Games & Simulators Suite", () => {
       .click();
     await expect(watch).toHaveAttribute("aria-label", /Status: paused/);
     await page.getByRole("button", { name: /Skip Setup/i }).click();
+    await expect(watch).toHaveAttribute("aria-label", /Status: paused/);
+    await page.locator('[data-keyboard-boundary="true"]').focus();
+    await page.keyboard.press("Escape");
     await expect(watch).toHaveAttribute("aria-label", /Status: playing/);
   });
 

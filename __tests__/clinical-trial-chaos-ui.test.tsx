@@ -612,56 +612,58 @@ describe("ClinicalTrialChaos React Component UI Suite", () => {
 
   it("accepts a compliant choice and lets the player retry after a rejection with a CRF Studio protocol loaded (#1150)", async () => {
     vi.useFakeTimers();
-    // Every generated field starts flagged.
-    const randomSpy = vi.spyOn(Math, "random").mockReturnValue(0);
+    const prevUrl = window.location.pathname + window.location.search;
+    window.history.replaceState({}, "", "/?seed=ctc-test-1");
     mockStorage.setItem(
       "crf_active_protocol",
       JSON.stringify(EMPTY_STUDY_PRESET)
     );
 
-    await act(async () => {
-      root.render(<ClinicalTrialChaos />);
-    });
-    const startBtn = Array.from(container.querySelectorAll("button")).find(
-      (b) => b.textContent?.includes("Start 3-Phase Campaign")
-    );
-    await act(async () => {
-      startBtn?.click();
-    });
-
-    const obsCard = Array.from(container.querySelectorAll("span"))
-      .find((s) => s.textContent?.includes("Validate Choice"))
-      ?.closest(".cursor-pointer") as HTMLElement;
-    expect(obsCard).toBeTruthy();
-    await act(async () => {
-      obsCard.click();
-    });
-
-    const dialog = () =>
-      container.querySelector('[aria-labelledby="cc-fix-dialog-title"]');
-    const choice = (label: string) =>
-      Array.from(dialog()?.querySelectorAll("button") ?? []).find(
-        (b) => b.textContent?.trim().replace(/^\d/, "") === label
+    try {
+      await act(async () => {
+        root.render(<ClinicalTrialChaos />);
+      });
+      const startBtn = Array.from(container.querySelectorAll("button")).find(
+        (b) => b.textContent?.includes("Start 3-Phase Campaign")
       );
-    expect(dialog()?.textContent).toContain("Date Informed Consent Signed");
+      await act(async () => {
+        startBtn?.click();
+      });
 
-    await act(async () => {
-      choice("Unknown")?.click();
-    });
-    expect(dialog()?.textContent).toContain("Regulatory Query");
-    expect(dialog()?.textContent).toContain("Date Informed Consent Signed");
+      const obsCard = Array.from(container.querySelectorAll("span"))
+        .find((s) => s.textContent?.includes("Validate Choice"))
+        ?.closest(".cursor-pointer") as HTMLElement;
+      expect(obsCard).toBeTruthy();
+      await act(async () => {
+        obsCard.click();
+      });
 
-    await act(async () => {
-      choice("2024-03-15")?.click();
-    });
-    expect(dialog()?.textContent).toContain("Standard Verified");
-    await act(async () => {
-      vi.advanceTimersByTime(600);
-    });
-    expect(dialog()).toBeNull();
+      const dialog = () =>
+        container.querySelector('[aria-labelledby="cc-fix-dialog-title"]');
+      const choice = (label: string) =>
+        Array.from(dialog()?.querySelectorAll("button") ?? []).find(
+          (b) => b.textContent?.trim().replace(/^\d/, "") === label
+        );
+      expect(dialog()?.textContent).toContain("Date Informed Consent Signed");
 
-    randomSpy.mockRestore();
-    vi.useRealTimers();
+      await act(async () => {
+        choice("Unknown")?.click();
+      });
+      expect(dialog()?.textContent).toContain("Regulatory Query");
+      expect(dialog()?.textContent).toContain("Date Informed Consent Signed");
+
+      await act(async () => {
+        choice("2024-03-15")?.click();
+      });
+      expect(dialog()?.textContent).toContain("Standard Verified");
+      await act(async () => {
+        vi.advanceTimersByTime(600);
+      });
+      expect(dialog()).toBeNull();
+    } finally {
+      window.history.replaceState({}, "", prevUrl || "/");
+      vi.useRealTimers();
+    }
   });
 
   describe("first-shift calibration (#834)", () => {

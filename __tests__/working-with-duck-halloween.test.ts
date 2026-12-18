@@ -38,11 +38,12 @@ function seededRandom(seed: number) {
 }
 
 function runSprint(state: WorkingWithDuckState, ticks: number) {
-  const random = seededRandom(2737);
-  const spy = vi.spyOn(Math, "random").mockImplementation(random);
+  const gameplayRng = seededRandom(2737);
+  const cosmeticRng = seededRandom(2738);
   let next: WorkingWithDuckState = { ...state, status: "running" };
-  for (let i = 0; i < ticks; i++) next = stepDuckGame(next);
-  spy.mockRestore();
+  for (let i = 0; i < ticks; i++) {
+    next = stepDuckGame(next, gameplayRng, cosmeticRng);
+  }
   return next;
 }
 

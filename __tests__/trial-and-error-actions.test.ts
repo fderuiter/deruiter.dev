@@ -137,6 +137,11 @@ describe("Trial & Error action map (#3443)", () => {
       path.join(process.cwd(), "components/trial-and-error/useRunSave.ts"),
       "utf8"
     );
-    expect(runSaveSource).toContain('const SAVE_KEY_PREFIX = "te:run-save:";');
+    expect(runSaveSource).toContain("getTrialAndErrorRunSaveSlice");
+    const gameSlicesSource = fs.readFileSync(
+      path.join(process.cwd(), "lib/arcade/progress/game-slices.ts"),
+      "utf8"
+    );
+    expect(gameSlicesSource).toContain("key: `te:run-save:${actId}`");
   });
 });

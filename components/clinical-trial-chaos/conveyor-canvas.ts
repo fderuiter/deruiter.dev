@@ -44,7 +44,7 @@ const MANILA_BACK = "#c7ad74";
 const INK = "#2b2418";
 
 /** One pooled canvas particle rendered on the Clinical Trial Chaos floor. */
-export interface FloorParticle {
+interface FloorParticle {
   x: number;
   y: number;
   vx: number;

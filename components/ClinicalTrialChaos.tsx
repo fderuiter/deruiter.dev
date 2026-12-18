@@ -3154,7 +3154,7 @@ export const ClinicalTrialChaos: React.FC = () => {
                               : isRejected
                                 ? "border-rose-500/70 bg-rose-950/40 text-rose-300 cursor-not-allowed"
                                 : isVerified
-                                  ? "border-zinc-800 bg-zinc-900 text-zinc-500 cursor-not-allowed opacity-60"
+                                  ? "border-zinc-800 bg-zinc-900 text-zinc-400 cursor-not-allowed opacity-60"
                                   : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-brand-cyan hover:bg-zinc-800"
                           }`}
                         >

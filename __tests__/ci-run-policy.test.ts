@@ -91,8 +91,6 @@ describe("CI run policy (#1773)", () => {
       "docs/reference/api/README.md",
       ".github/ISSUE_TEMPLATE/bug_report.yml",
       ".github/pull_request_template.md",
-      ".agents/skills/example/SKILL.md",
-      ".claude/skills/tdd",
       "LICENSE",
     ])("%s is documentation", (file) => {
       expect(isNonCodePath(file)).toBe(true);

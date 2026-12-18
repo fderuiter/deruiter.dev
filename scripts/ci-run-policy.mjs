@@ -99,8 +99,6 @@ const NON_CODE_DIRECTORIES = Object.freeze([
   "adr/",
   "docs/",
   ".github/ISSUE_TEMPLATE/",
-  ".agents/skills/",
-  ".claude/skills/",
 ]);
 
 /**

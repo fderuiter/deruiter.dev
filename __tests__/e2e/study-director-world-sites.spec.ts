@@ -18,6 +18,8 @@ async function openDirectory(page: Page) {
 }
 
 async function launchWorld(page: Page) {
+  // Disable .sd-enter opacity fade-in so axe-core checks settled modal contrast.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.addInitScript(() => {
     window.localStorage.setItem("study_director_world_intro_seen", "1");
   });

@@ -277,19 +277,22 @@ export function scanDeadCode(
 
   // 1. Check for orphaned non-entrypoint files (never imported or referenced)
   for (const f of targetFilesToAnalyze) {
-    const baseName = path.basename(f).replace(/\.[^/.]+$/, "");
+    // Library and types files might be imported via index or folder paths
+    if (isPublicLibrarySurface(f)) continue;
+
+    const fullBaseName = path.basename(f);
+    const baseName = fullBaseName.replace(/\.[^/.]+$/, "");
     let fileReferenced = false;
 
     for (const [otherFile, content] of fileContents.entries()) {
       if (otherFile === f) continue;
-      if (content.includes(baseName) || content.includes(path.basename(f))) {
+      if (content.includes(baseName) || content.includes(fullBaseName)) {
         fileReferenced = true;
         break;
       }
     }
 
-    // Library and types files might be imported via index or folder paths
-    if (!fileReferenced && !isPublicLibrarySurface(f)) {
+    if (!fileReferenced) {
       orphanedFiles.push(f);
     }
   }

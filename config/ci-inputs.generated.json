@@ -110,7 +110,6 @@
       "lib/error-sanitization.ts",
       "lib/game-utils.ts",
       "lib/logger.ts",
-      "lib/privacy.ts",
       "lib/randomization/index.ts",
       "lib/randomization/internal/contracts.ts",
       "lib/randomization/internal/disclosure/policy.ts",
@@ -228,7 +227,6 @@
       "lib/error-sanitization.ts",
       "lib/game-utils.ts",
       "lib/logger.ts",
-      "lib/privacy.ts",
       "lib/randomization/**",
       "lib/safe-storage.ts",
       "lib/search-utils.ts",
@@ -239,7 +237,7 @@
       "scripts/requirements.txt",
       "scripts/study-data-core*"
     ],
-    "scopePattern": "^(\\.github/workflows/study-data-core\\.yml$|lib/arcade/utils\\.ts$|lib/client-env\\.ts$|lib/clinical-standards/|lib/crf/|lib/domain\\.ts$|lib/download\\.ts$|lib/error-sanitization\\.ts$|lib/game-utils\\.ts$|lib/logger\\.ts$|lib/privacy\\.ts$|lib/randomization/|lib/safe-storage\\.ts$|lib/search-utils\\.ts$|lib/sha256\\.ts$|lib/study-data/|lib/utils\\.ts$|lib/utils/|scripts/requirements\\.txt$|scripts/study-data-core)"
+    "scopePattern": "^(\\.github/workflows/study-data-core\\.yml$|lib/arcade/utils\\.ts$|lib/client-env\\.ts$|lib/clinical-standards/|lib/crf/|lib/domain\\.ts$|lib/download\\.ts$|lib/error-sanitization\\.ts$|lib/game-utils\\.ts$|lib/logger\\.ts$|lib/randomization/|lib/safe-storage\\.ts$|lib/search-utils\\.ts$|lib/sha256\\.ts$|lib/study-data/|lib/utils\\.ts$|lib/utils/|scripts/requirements\\.txt$|scripts/study-data-core)"
   },
   "securityAudit": {
     "entrypoints": [
@@ -387,7 +385,6 @@
       "lib/logger.ts",
       "lib/merch-data.ts",
       "lib/navigation.ts",
-      "lib/privacy.ts",
       "lib/route-wrapper.ts",
       "lib/security-headers.ts",
       "lib/security.ts",

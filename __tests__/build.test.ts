@@ -125,7 +125,7 @@ describe("build.js script execution", () => {
     expect(flags).toContain("--experimental-require-module");
     expect(
       flags.filter((f: string) => f.startsWith("--max-old-space-size"))
-    ).toEqual(["--max-old-space-size=3584"]);
+    ).toEqual(["--max-old-space-size=3072"]);
   });
 
   it("replaces the underscore spelling of the heap flag that Vercel's NODE_OPTIONS used", async () => {
@@ -144,7 +144,8 @@ describe("build.js script execution", () => {
     expect(flags).toContain("--experimental-require-module");
     expect(
       flags.filter((f: string) => /^--max[-_]old[-_]space[-_]size/.test(f))
-    ).toEqual(["--max-old-space-size=3584"]);
+    ).toEqual(["--max-old-space-size=3072"]);
+    expect(nextBuild[2].env.MALLOC_ARENA_MAX).toBe("2");
   });
 
   it("compiles the TypeDoc reference outside Vercel and skips it on Vercel, where CI already checks it", async () => {

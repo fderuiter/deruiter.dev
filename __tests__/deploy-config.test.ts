@@ -248,11 +248,12 @@ describe("production deploy configuration", () => {
   });
 
   // The webpack compile ran Vercel's 8 GB build machine out of memory on
-  // 2026-10-28; Next's webpack memory optimizations keep it under the limit.
-  it("keeps Next's webpack memory optimizations on for the 8 GB build machine", () => {
-    expect(read("next.config.ts")).toMatch(
-      /webpackMemoryOptimizations:\s*true/
-    );
+  // 2026-10-28; Next's webpack memory optimizations and disabling the
+  // production filesystem pack cache keep it well under the 85% (6.80 GiB) limit.
+  it("keeps Next's webpack memory optimizations on and production pack cache off for the 8 GB build machine", () => {
+    const config = read("next.config.ts");
+    expect(config).toMatch(/webpackMemoryOptimizations:\s*true/);
+    expect(config).toMatch(/if\s*\(!dev\)\s*\{\s*config\.cache\s*=\s*false;/);
   });
 
   // Sentry source maps took the single-process compile past its heap cap on

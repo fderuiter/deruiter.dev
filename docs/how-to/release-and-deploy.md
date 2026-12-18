@@ -482,11 +482,17 @@ and a 4096 MB heap cap.
 
 Four settings now keep the build inside the machine:
 
-- `scripts/build.js` sets the heap cap itself (`BUILD_HEAP_MB`, 3584 MB). It
-  replaces any heap flag in an inherited `NODE_OPTIONS`, spelled with dashes
-  or underscores, so Vercel, CI and a laptop compile under the same limit. The build log prints
-  the value as `Node heap cap for this build`.
-- `next.config.ts` keeps `experimental.webpackMemoryOptimizations` on.
+- `scripts/build.js` sets the heap cap itself (`BUILD_HEAP_MB`, 3072 MB) and
+  defaults `MALLOC_ARENA_MAX=2` to limit glibc arena fragmentation across
+  Node and SWC worker threads on Linux. It replaces any heap flag in an
+  inherited `NODE_OPTIONS`, spelled with dashes or underscores, so Vercel, CI
+  and a laptop compile under the same limit. The build log prints the value
+  as `Node heap cap for this build`.
+- `next.config.ts` keeps `experimental.webpackMemoryOptimizations` on and
+  sets `config.cache = false` for production builds (`!dev`), preventing
+  webpack's `PackFileCacheStrategy` from serializing ~2.0 GiB (server) and
+  ~1.7 GiB (client) of pack-file cache buffers in memory at the end of each
+  compile while keeping persistent caching enabled for `next dev`.
 - `next.config.ts` turns on `experimental.webpackBuildWorker`. Next runs the
   server, edge and client compiles one after another, each in its own
   process under the heap cap, instead of all three in one process. Next only

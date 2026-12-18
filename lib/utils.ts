@@ -55,42 +55,6 @@ export function escapeXml(
     .replace(/'/g, singleQuote);
 }
 
-import {
-  extractClientIp,
-  generateClientConnectionHashSync,
-  extractHeaderValue,
-  type RequestOrHeaders,
-} from "@/lib/privacy";
-
-export type { RequestOrHeaders };
-
-/**
- * Extracts client IP address from proxy request headers with trimmed whitespace.
- * Utility alias wrapper over primary privacy service implementation.
- */
-export function getClientIp(reqOrHeaders?: RequestOrHeaders): string {
-  return extractClientIp(reqOrHeaders);
-}
-
-/**
- * Computes an anonymous device hash incorporating trimmed proxy IP and optional User-Agent.
- * Utility alias wrapper forwarding callers to standard privacy service hashing primitives.
- */
-export function getAnonymousDeviceHash(
-  reqOrHeaders?: RequestOrHeaders,
-  includeUserAgent: boolean = true
-): string {
-  const ip = extractClientIp(reqOrHeaders);
-
-  let userAgent = "";
-  if (includeUserAgent && reqOrHeaders) {
-    userAgent = extractHeaderValue(reqOrHeaders, "user-agent") || "";
-  }
-
-  const input = includeUserAgent && userAgent ? `${ip}:${userAgent}` : ip;
-  return generateClientConnectionHashSync(input);
-}
-
 /**
  * Options accepted by {@link generateId}.
  */

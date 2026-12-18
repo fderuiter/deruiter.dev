@@ -1,6 +1,7 @@
 /**
- * Pure, runtime-agnostic request IP extraction and SHA-256 connection hashing
- * primitives safe for Node, Edge, and client-shared utility graphs.
+ * Server-only request IP extraction and SHA-256 connection hashing primitives.
+ * `generateClientConnectionHashSync` invokes Node's `require("crypto")`, so
+ * this module must not be imported into client-reachable bundles.
  * Never logs or persists raw IP addresses.
  */
 

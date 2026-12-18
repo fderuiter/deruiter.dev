@@ -499,7 +499,7 @@ describe("Developer Experience (DX) Tooling Suite", () => {
         bundleGuard.printBundleReport(report, { limit: 2 });
         logSpy.mockRestore();
 
-        // Exceed 220 KB rootMainFiles ceiling and 525 KB shared ceiling with incompressible bytes -> status "fail".
+        // Exceed 220 KB rootMainFiles ceiling and 400 KB shared ceiling with incompressible bytes -> status "fail".
         fs.writeFileSync(
           path.join(chunksDir, "root-a.js"),
           crypto.randomBytes(240 * 1024)

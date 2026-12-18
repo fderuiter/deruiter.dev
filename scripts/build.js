@@ -60,7 +60,7 @@ const { runVercelPreviewPreflight } = require("./vercel-preview-preflight");
 // runs well above its heap, so a larger cap trades a heap failure for the
 // machine killing the build. Change it only with a measured Vercel-shaped
 // build (docs/how-to/release-and-deploy.md#build-memory).
-const BUILD_HEAP_MB = 3584;
+const BUILD_HEAP_MB = 3072;
 
 // Node accepts the flag with dashes or underscores, and Vercel's NODE_OPTIONS
 // used underscores (2026-10-28), so both spellings are replaced.
@@ -147,6 +147,11 @@ async function runBuildPipeline() {
   process.env.WS_NO_BUFFER_UTIL = "1";
   process.env.WS_NO_UTF_8_VALIDATE = "1";
   process.env.SKIP_DB_HEALTH_CHECK = "true";
+  // Bound glibc malloc arena fragmentation across Node/libuv/SWC worker threads
+  // on Linux build machines (Vercel & GitHub Actions) without affecting output.
+  if (!process.env.MALLOC_ARENA_MAX) {
+    process.env.MALLOC_ARENA_MAX = "2";
+  }
 
   // Helper function to run a step and exit if it fails
   function runStep(command, rawArgs, env = process.env) {

@@ -50,8 +50,9 @@ describe("bundle-guard per-view Arcade phone chunk budgets (#2366)", () => {
     }
   });
 
-  it("enforces a 150 KB gzip default ceiling for phone view chunks", () => {
+  it("enforces a 150 KB gzip default ceiling for phone view chunks and 400 KB for initial shared chunks", () => {
     expect(DEFAULT_BUDGETS.maxPhoneViewChunkGzip).toBe(150 * 1024);
+    expect(DEFAULT_BUDGETS.maxInitialSharedGzip).toBe(400 * 1024);
   });
 
   it("discovers real phone view modules wired through components/<game>/views/PhoneView and defineGameViews", () => {

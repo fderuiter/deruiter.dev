@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: mutation-weekly-${{ github.ref }}
+  group: ${{ github.event_name == 'workflow_dispatch' && format('mutation-weekly-dispatch-{0}', github.run_id) || format('mutation-weekly-schedule-{0}', github.ref) }}
   cancel-in-progress: true
 
 permissions: {}

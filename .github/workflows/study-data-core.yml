@@ -70,7 +70,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: study-data-core-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.event_name == 'workflow_dispatch' && format('study-data-core-dispatch-{0}', github.run_id) || github.event_name == 'schedule' && format('study-data-core-schedule-{0}', github.ref) || format('study-data-core-{0}', github.event.pull_request.number || github.ref) }}
   cancel-in-progress: true
 
 permissions:

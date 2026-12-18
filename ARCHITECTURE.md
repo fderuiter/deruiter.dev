@@ -487,7 +487,7 @@ To guarantee that technical specifications, API documentation, and internal arch
   - `npm run dx doctor` and `npm run verify` check documentation and API parity alongside the architectural invariants registered in `lib/dx/doctor.ts`.
   - Running `npm run doctor:fix` automatically synchronizes `openapi.json`.
 - **Strict Hygiene Boundaries:**
-  - Brainstorming notes, intermediate agent traces, and temporary scratchpad directories (`.scratch/`, `scratch/`, `tmp/`) are excluded from markdown linting and repository tracking to preserve documentation integrity. Curated agent skills in `.agents/skills/` are tracked.
+  - Brainstorming notes, intermediate agent traces, and temporary scratchpad directories (`.scratch/`, `scratch/`, `tmp/`) are excluded from markdown linting and repository tracking to preserve documentation integrity.
 
 ## Defect Remediation & Root-Cause Quality Architecture
 

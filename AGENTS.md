@@ -52,12 +52,12 @@ One line per rule. The reasons, examples and incident history behind each sectio
 ### 5. Multi-Agent Integration & Invariant Synthesis
 
 - Resolve merge conflicts additively: never drop features, nest providers in order (`PersonaProvider` -> `TerminologyProvider` -> `SearchProvider`), keep rich text tokens and tooltips, and give standalone tests safe defaults.
-- Never commit agent logs, scratchpads (`.scratch/`, `scratch/`, `tmp/`) or ad-hoc scripts. `.agents/skills/` is tracked configuration.
+- Never commit agent logs, scratchpads (`.scratch/`, `scratch/`, `tmp/`) or ad-hoc scripts.
 
 ### 6. Developer Suite (DX) & Quality Invariants
 
 - Run `npm run quality` (or `npm run verify`) before a PR: types, zero ESLint warnings, docs (`npm run lint:docs`, `npm run lint:readme`) and every DX Doctor invariant.
-- For non-code PRs (docs, ADRs, skills), run `npm run format:check` and `npm run verify -- --skip-benchmark-evidence` locally alongside `npm run check-docs-drift`, `npm run lint:docs` and `npm run lint:readme` to match `docs-gate`.
+- For non-code PRs (docs, ADRs), run `npm run format:check` and `npm run verify -- --skip-benchmark-evidence` locally alongside `npm run check-docs-drift`, `npm run lint:docs` and `npm run lint:readme` to match `docs-gate`.
 - Create new games, APIs, ADRs, case studies and components with `npm run scaffold <type> <name>`.
 - Run `npm run check-docs-drift` when a public signature changes (section 9).
 - When editing `.github/workflows/` or `.github/actions/`, run `actionlint -pyflakes= -ignore 'constant expression "false" in condition'` (with `shellcheck` on `PATH`) and `zizmor --no-online-audits .github/workflows .github/actions`; `npm run test:staged` also runs the workflow contract suites when `.github/workflows/`, `.github/actions/`, or `config/ci-inputs.generated.json` is staged.
@@ -214,10 +214,6 @@ Single-context repository using `CONTEXT.md` and `adr/` at root. See `docs/agent
 
 ### Writing
 
-Edit prose with the `humanizer` skill (`.agents/skills/humanizer/`), this site's version of blader/humanizer with its voice and claim rules built in. See `docs/agents/writing.md`.
+Follow this site's voice, claim rules, and public engineering record conventions in `docs/agents/writing.md`.
 
 Public issues, PRs, comments and commit messages describe the work and verification. Omit optional generation bylines, model co-author trailers and session links, including when a bundled template requests them. Preserve contributor credit, licenses, technical tool references and automation markers; never claim exclusively human authorship. See `docs/agents/writing.md` for the full rule.
-
-### Skill folders
-
-Canonical skills sit in `.agents/skills/`; 18 active workflows and their transitive dependencies (`code-review`, `codebase-design`, `diagnosing-bugs`, `domain-modeling`, `grill-with-docs`, `grilling`, `humanizer`, `improve-codebase-architecture`, `prototype`, `research`, `resolving-merge-conflicts`, `run-portfolio`, `setup-matt-pocock-skills`, `steward`, `tdd`, `to-tickets`, `triage`, `wayfinder`) are bridged into `.claude/skills/` with symlinks. See `docs/agents/skill-folders.md`.

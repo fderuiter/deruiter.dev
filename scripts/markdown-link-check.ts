@@ -139,13 +139,8 @@ function getDefaultTargetPaths(workspaceRoot: string): string[] {
     }
   }
 
-  // docs/, adr/, and tracked skill subtrees
-  for (const relativeDir of [
-    "docs",
-    "adr",
-    ".agents/skills",
-    ".claude/skills",
-  ]) {
+  // docs/ and adr/
+  for (const relativeDir of ["docs", "adr"]) {
     const candidateDir = path.join(workspaceRoot, relativeDir);
     if (fs.existsSync(candidateDir)) {
       targets.push(candidateDir);
@@ -209,8 +204,8 @@ function stripFragmentAndQuery(url: string): string {
 
 /**
  * Validates that relative inline markdown links inside configured target paths
- * (defaulting to workspace root markdown files, docs/, adr/, .agents/skills/,
- * and .claude/skills/) resolve to real files on disk, so a moved or renamed
+ * (defaulting to workspace root markdown files, docs/, and adr/)
+ * resolve to real files on disk, so a moved or renamed
  * guide doesn't silently orphan a link.
  */
 export function checkMarkdownLinkIntegrity(

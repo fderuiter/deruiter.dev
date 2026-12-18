@@ -38,12 +38,8 @@ export const NON_IMPORTABLE_COVERAGE: Array<{
     ],
   },
   {
-    match: /^(?:\.agents\/skills|\.claude\/skills|docs\/agents)\//u,
-    testNameMatches: [
-      /^claude-skills-symlinks/u,
-      /^humanizer-skill-attribution/u,
-      /^agents-rule-index/u,
-    ],
+    match: /^docs\/agents\//u,
+    testNameMatches: [/^agents-rule-index/u],
   },
   {
     match: /^vitest\.config\.[cm]?ts$/u,

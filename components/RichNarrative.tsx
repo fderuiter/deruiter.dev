@@ -152,6 +152,12 @@ export function RichNarrative({ html, className }: RichNarrativeProps) {
         "li",
         "span",
         "abbr",
+        "table",
+        "thead",
+        "tbody",
+        "tr",
+        "th",
+        "td",
       ],
       ALLOWED_ATTR: [
         "id",
@@ -323,6 +329,35 @@ export function RichNarrative({ html, className }: RichNarrativeProps) {
             >
               {children}
             </CodeBlock>
+          );
+        }
+
+        if (tagName === "table") {
+          const tableClassName = [
+            "w-full min-w-[40rem] border-collapse text-left text-sm leading-snug",
+            "[&_thead_th]:border-b [&_thead_th]:border-zinc-700 [&_thead_th]:px-3 [&_thead_th]:py-2.5 [&_thead_th]:align-top [&_thead_th]:font-semibold [&_thead_th]:text-zinc-100",
+            "[&_tbody_td]:border-b [&_tbody_td]:border-zinc-800/80 [&_tbody_td]:px-3 [&_tbody_td]:py-2.5 [&_tbody_td]:align-top",
+            props.className,
+          ]
+            .filter(Boolean)
+            .join(" ");
+
+          return (
+            <div
+              key={`table-wrap-${index}`}
+              className="my-6 overflow-x-auto rounded-lg border border-zinc-800/80 bg-zinc-950/40"
+              // Scrollable table regions need keyboard focusability (WCAG 2.1 AA)
+              // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+              tabIndex={0}
+              role="region"
+              aria-label="Data table"
+            >
+              {React.createElement(
+                tagName,
+                { ...props, className: tableClassName },
+                children
+              )}
+            </div>
           );
         }
 

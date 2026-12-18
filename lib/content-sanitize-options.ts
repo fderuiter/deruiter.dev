@@ -27,6 +27,12 @@ export const CONTENT_SANITIZE_OPTIONS = {
     "blockquote",
     "br",
     "div",
+    "table",
+    "thead",
+    "tbody",
+    "tr",
+    "th",
+    "td",
   ],
   ALLOWED_ATTR: [
     "id",

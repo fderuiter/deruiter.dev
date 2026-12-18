@@ -57,6 +57,17 @@ async function expectNoBlockingViolations(
   selector: string,
   state: string
 ) {
+  // Wait for finite entrance animations (such as the 220ms .sd-enter fade-in)
+  // to finish so axe measures contrast on the settled overlay rather than
+  // mid-opacity frames.
+  await page.locator(selector).evaluate((el) =>
+    Promise.all(
+      el
+        .getAnimations({ subtree: true })
+        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => undefined))
+    )
+  );
   const results = await new AxeBuilder({ page })
     .include(selector)
     .withTags(WCAG_TAGS)
@@ -167,6 +178,7 @@ test.describe("Study Director world: a working day (#1688, #1689)", () => {
   test("rings the phone when a call is due, and the overlays pass axe", async ({
     page,
   }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await launchWorld(page, QUIET_PHONE_SEED);
     // Move the saved day on to the afternoon, when the sponsor's call is due.
     await page.evaluate((key) => {

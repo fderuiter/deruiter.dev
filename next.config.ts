@@ -84,7 +84,7 @@ const nextConfig: NextConfig = {
     "@exodus/bytes",
     "html-encoding-sniffer",
   ],
-  webpack: (config, { isServer }) => {
+  webpack: (config, { dev, isServer }) => {
     if (isServer) {
       config.externals = config.externals || [];
       config.externals.push("bufferutil", "utf-8-validate");
@@ -96,6 +96,14 @@ const nextConfig: NextConfig = {
         ...config.resolve.alias,
         "@duckdb/duckdb-wasm": false,
       };
+    }
+    // Next.js enables a persistent filesystem pack cache for production builds,
+    // which serializes ~2.0 GiB (server) + ~1.7 GiB (client) of module graphs
+    // and source maps into in-memory Buffers at the end of each compile.
+    // Disabling it in production keeps peak anonymous memory well below
+    // Vercel's 8 GB (85% = 6.80 GiB) budget while dev keeps persistent caching.
+    if (!dev) {
+      config.cache = false;
     }
     // Fails the build on a cycle between runtime chunks instead of letting
     // webpack print a warning (AGENTS.md section 21, #853).

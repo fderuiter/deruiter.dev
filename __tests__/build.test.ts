@@ -145,6 +145,7 @@ describe("build.js script execution", () => {
     expect(
       flags.filter((f: string) => /^--max[-_]old[-_]space[-_]size/.test(f))
     ).toEqual(["--max-old-space-size=3584"]);
+    expect(nextBuild[2].env.MALLOC_ARENA_MAX).toBe("2");
   });
 
   it("compiles the TypeDoc reference outside Vercel and skips it on Vercel, where CI already checks it", async () => {

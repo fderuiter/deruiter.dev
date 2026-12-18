@@ -38,14 +38,25 @@ export interface SubmitCaseStudyFeedbackPrismaPort {
   }): Promise<CaseStudyFeedbackStoredRow>;
 }
 
+export interface SubmitCaseStudyFeedbackTxContext {
+  feedback: SubmitCaseStudyFeedbackPrismaPort;
+  acquireLock: (lockKey: string) => Promise<void>;
+}
+
+export type SubmitCaseStudyFeedbackTransactionRunner = <T>(
+  fn: (tx: SubmitCaseStudyFeedbackTxContext) => Promise<T>
+) => Promise<T>;
+
 export interface SubmitCaseStudyFeedbackDeps {
   feedback?: SubmitCaseStudyFeedbackPrismaPort;
   getCaseStudyBySlug?: GetCaseStudyBySlugSpec;
+  runInTransaction?: SubmitCaseStudyFeedbackTransactionRunner;
 }
 
 export class SubmitCaseStudyFeedbackHandler implements SubmitCaseStudyFeedbackSpec {
   private readonly feedback: SubmitCaseStudyFeedbackPrismaPort;
   private readonly getCaseStudyBySlug: GetCaseStudyBySlugSpec;
+  private readonly runInTransaction: SubmitCaseStudyFeedbackTransactionRunner;
 
   constructor(deps: SubmitCaseStudyFeedbackDeps = {}) {
     this.feedback =
@@ -53,6 +64,28 @@ export class SubmitCaseStudyFeedbackHandler implements SubmitCaseStudyFeedbackSp
       (prisma.caseStudyFeedback as unknown as SubmitCaseStudyFeedbackPrismaPort);
     this.getCaseStudyBySlug =
       deps.getCaseStudyBySlug ?? new GetCaseStudyBySlugHandler();
+    if (deps.runInTransaction) {
+      this.runInTransaction = deps.runInTransaction;
+    } else if (deps.feedback) {
+      const injectedFeedback = deps.feedback;
+      this.runInTransaction = async (fn) =>
+        fn({
+          feedback: injectedFeedback,
+          acquireLock: async () => {},
+        });
+    } else {
+      this.runInTransaction = (fn) =>
+        prisma.$transaction((tx) =>
+          fn({
+            feedback:
+              tx.caseStudyFeedback as unknown as SubmitCaseStudyFeedbackPrismaPort,
+            acquireLock: (lockKey: string) =>
+              tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`.then(
+                () => undefined
+              ),
+          })
+        );
+    }
   }
 
   async execute(
@@ -86,9 +119,9 @@ export class SubmitCaseStudyFeedbackHandler implements SubmitCaseStudyFeedbackSp
         },
       });
 
-    const findReplay = () =>
+    const findReplay = (port: SubmitCaseStudyFeedbackPrismaPort) =>
       operationKey
-        ? this.feedback.findFirst({
+        ? port.findFirst({
             where: { connectionHash, operationKey },
           })
         : Promise.resolve(null);
@@ -110,28 +143,32 @@ export class SubmitCaseStudyFeedbackHandler implements SubmitCaseStudyFeedbackSp
         );
       }
 
-      const replay = await findReplay();
-      if (replay) return accepted(replay, true);
+      const lockKey = `case-study-feedback:${caseStudySlug}:${connectionHash}`;
 
-      const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
-      const existing = await this.feedback.findFirst({
-        where: {
-          caseStudySlug,
-          connectionHash,
-          createdAt: { gte: oneHourAgo },
-        },
-      });
+      return await this.runInTransaction(async ({ feedback, acquireLock }) => {
+        await acquireLock(lockKey);
 
-      if (existing) {
-        return createFailure(
-          "RATE_LIMITED",
-          "Feedback already submitted for this case study. Please try again later.",
-          { recoverable: true }
-        );
-      }
+        const replay = await findReplay(feedback);
+        if (replay) return accepted(replay, true);
 
-      try {
-        const created = await this.feedback.create({
+        const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
+        const existing = await feedback.findFirst({
+          where: {
+            caseStudySlug,
+            connectionHash,
+            createdAt: { gte: oneHourAgo },
+          },
+        });
+
+        if (existing) {
+          return createFailure(
+            "RATE_LIMITED",
+            "Feedback already submitted for this case study. Please try again later.",
+            { recoverable: true }
+          );
+        }
+
+        const created = await feedback.create({
           data: {
             caseStudySlug,
             takeaways: JSON.stringify(takeaways),
@@ -141,18 +178,20 @@ export class SubmitCaseStudyFeedbackHandler implements SubmitCaseStudyFeedbackSp
           },
         });
         return accepted(created, false);
-      } catch (createErr) {
-        if (operationKey && isPrismaUniqueViolation(createErr)) {
-          const winner = await findReplay();
-          if (winner) return accepted(winner, true);
-        }
-        return createFailure(
-          "STORAGE_UNAVAILABLE",
-          "Case study feedback storage is temporarily unavailable.",
-          { recoverable: true, details: createErr }
-        );
-      }
+      });
     } catch (dbErr) {
+      if (operationKey && isPrismaUniqueViolation(dbErr)) {
+        try {
+          const winner = await findReplay(this.feedback);
+          if (winner) return accepted(winner, true);
+        } catch (replayErr) {
+          return createFailure(
+            "STORAGE_UNAVAILABLE",
+            "Case study feedback storage is temporarily unavailable.",
+            { recoverable: true, details: replayErr }
+          );
+        }
+      }
       return createFailure(
         "STORAGE_UNAVAILABLE",
         "Case study feedback storage is temporarily unavailable.",

@@ -43,6 +43,8 @@ const m = vi.hoisted(() => ({
     exec: vi.fn(),
   },
   prisma: {
+    $executeRaw: vi.fn(),
+    $transaction: vi.fn(),
     caseStudy: {
       findMany: vi.fn(),
       findUnique: vi.fn(),
@@ -241,6 +243,12 @@ function resetMocks() {
   ]) {
     for (const fn of Object.values(group)) fn.mockReset();
   }
+  m.prisma.$executeRaw.mockReset();
+  m.prisma.$transaction.mockReset();
+  m.prisma.$executeRaw.mockResolvedValue(1);
+  m.prisma.$transaction.mockImplementation(
+    async (fn: (tx: typeof m.prisma) => Promise<unknown>) => fn(m.prisma)
+  );
   m.redisConfigured.value = true;
   m.redis.get.mockResolvedValue(null);
   m.redis.set.mockResolvedValue("OK");

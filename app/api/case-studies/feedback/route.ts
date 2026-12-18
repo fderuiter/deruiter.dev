@@ -17,7 +17,7 @@ import {
   serviceFailureResponse,
   zodIssueDetails,
 } from "@/lib/route-wrapper";
-import { checkSubmissionAttemptRateLimit } from "@/lib/moderation";
+import { checkDistributedRateLimit } from "@/lib/rate-limit";
 import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
@@ -28,9 +28,42 @@ export const dynamic = "force-dynamic";
  */
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9._:-]{1,128}$/;
 
+const FEEDBACK_RATE_LIMIT_MAX_ATTEMPTS = 10;
+const FEEDBACK_RATE_LIMIT_WINDOW_MS = 60_000;
+
 export const POST = createApiHandler(
-  async (req: NextRequest, { data }) => {
+  async (req: NextRequest) => {
     try {
+      const connectionHash = await getConnectionHashFromRequest(req);
+
+      const rateLimitCheck = await checkDistributedRateLimit({
+        namespace: "ratelimit:case-study-feedback",
+        identifier: connectionHash,
+        maxAttempts: FEEDBACK_RATE_LIMIT_MAX_ATTEMPTS,
+        windowMs: FEEDBACK_RATE_LIMIT_WINDOW_MS,
+      });
+      if (rateLimitCheck.status === "unavailable") {
+        return NextResponse.json(
+          {
+            error:
+              "Rate limiting service is temporarily unavailable. Please try again later.",
+          },
+          {
+            status: 503,
+            headers: rateLimitCheck.headers,
+          }
+        );
+      }
+      if (rateLimitCheck.status === "rate_limited") {
+        return NextResponse.json(
+          { error: "Too many submission attempts. Please try again later." },
+          {
+            status: 429,
+            headers: rateLimitCheck.headers,
+          }
+        );
+      }
+
       const rawKey = req.headers.get("idempotency-key");
       if (rawKey !== null && !IDEMPOTENCY_KEY.test(rawKey)) {
         return NextResponse.json(
@@ -40,15 +73,41 @@ export const POST = createApiHandler(
       }
       const operationKey = rawKey ?? undefined;
 
-      const connectionHash = await getConnectionHashFromRequest(req);
-
-      const rateLimitCheck = checkSubmissionAttemptRateLimit(connectionHash);
-      if (rateLimitCheck.isRateLimited) {
+      let body: unknown;
+      try {
+        body = await req.json();
+      } catch {
         return NextResponse.json(
-          { error: "Too many submission attempts. Please try again later." },
-          { status: 429 }
+          {
+            error: "Invalid JSON body payload",
+            details: [
+              { path: "body", message: "Request body must be valid JSON" },
+            ],
+          },
+          { status: 400 }
         );
       }
+
+      const parsed = FeedbackSubmissionSchema.safeParse(body);
+      if (!parsed.success) {
+        const isToneViolation = parsed.error.issues.some(
+          (issue) =>
+            issue.message.toLowerCase().includes("tone") ||
+            issue.message.toLowerCase().includes("constructive") ||
+            issue.message.toLowerCase().includes("profanity")
+        );
+        return NextResponse.json(
+          {
+            error: isToneViolation
+              ? "Submission rejected: Content violates community tone standards."
+              : "Validation failed",
+            details: zodIssueDetails(parsed.error),
+          },
+          { status: 400 }
+        );
+      }
+
+      const data = parsed.data;
 
       const result = await new SubmitCaseStudyFeedbackHandler().execute({
         caseStudySlug: data.caseStudySlug,
@@ -111,28 +170,6 @@ export const POST = createApiHandler(
   },
   {
     auth: "public",
-    schema: FeedbackSubmissionSchema,
-    type: "body",
-    customJsonError: "Invalid JSON body payload",
-    customValidationError: (err) => {
-      const issues = (
-        err as {
-          issues: Array<{ path: Array<string | number>; message: string }>;
-        }
-      ).issues;
-      const isToneViolation = issues.some(
-        (i) =>
-          i.message.toLowerCase().includes("tone") ||
-          i.message.toLowerCase().includes("constructive") ||
-          i.message.toLowerCase().includes("profanity")
-      );
-      return {
-        error: isToneViolation
-          ? "Submission rejected: Content violates community tone standards."
-          : "Validation failed",
-        details: zodIssueDetails(err),
-      };
-    },
     openApi: {
       summary: "Submit learning feedback for a case study",
       description:
@@ -146,7 +183,7 @@ export const POST = createApiHandler(
         },
       },
       requestBody: {
-        schemaRef: "FeedbackSubmission",
+        schema: openApiRef("FeedbackSubmission", FeedbackSubmissionSchema),
       },
       responses: {
         201: {
@@ -173,7 +210,8 @@ export const POST = createApiHandler(
           schema: openApiRef("ErrorResponse", ErrorResponseSchema),
         },
         503: {
-          description: "Feedback storage temporarily unavailable",
+          description:
+            "Feedback storage or rate limiting service temporarily unavailable",
           schema: openApiRef("ErrorResponse", ErrorResponseSchema),
         },
       },

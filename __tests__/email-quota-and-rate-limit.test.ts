@@ -206,15 +206,12 @@ describe("Distributed Rate Limits, Slug Validation, and Daily Email Quota Guard"
       expect(newsletterRes.headers.get("X-RateLimit-Remaining")).toBe("0");
     });
 
-    it("keeps /api/case-studies/feedback on in-memory rate limiting without calling Upstash (ADR 0036)", async () => {
+    it("uses distributed Upstash rate limiting with fail-closed HTTP 503 on /api/case-studies/feedback", async () => {
       vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://redis.upstash.io");
       vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "live_token");
       vi.stubEnv("VERCEL_ENV", "production");
-      mockRatelimitLimit.mockRejectedValue(
-        new Error("Upstash should not be called by feedback route")
-      );
-      vi.spyOn(prisma.caseStudy, "findUnique").mockResolvedValueOnce(
-        null as never
+      mockRatelimitLimit.mockRejectedValueOnce(
+        new Error("Upstash connection lost")
       );
 
       const feedbackRes = await feedbackPOST(
@@ -227,12 +224,13 @@ describe("Distributed Rate Limits, Slug Validation, and Daily Email Quota Guard"
           body: JSON.stringify({
             caseStudySlug: "unknown-slug",
             takeaways: ["Architecture & System Design"],
-            comments: "Verifying feedback route uses in-memory limiter.",
+            comments: "Verifying feedback route uses distributed limiter.",
           }),
         })
       );
-      expect(feedbackRes.status).toBe(404);
-      expect(mockRatelimitLimit).not.toHaveBeenCalled();
+      expect(feedbackRes.status).toBe(503);
+      expect(feedbackRes.headers.get("Retry-After")).toBe("60");
+      expect(mockRatelimitLimit).toHaveBeenCalledTimes(1);
     });
 
     it("fails closed with HTTP 503 on production Redis errors across contact and newsletter routes", async () => {

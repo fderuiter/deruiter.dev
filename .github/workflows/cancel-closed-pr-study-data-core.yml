@@ -8,10 +8,10 @@ name: Cancel Closed PR Study Data CORE
 # This workflow joins the PR's Study Data CORE concurrency group the moment the
 # PR closes. With `cancel-in-progress: true`, its arrival cancels the PR's
 # running Study Data CORE run and replaces any pending one. The group string
-# must match `study-data-core.yml`'s
-# `study-data-core-${{ github.event.pull_request.number || github.ref }}`;
-# `__tests__/ci-cancel-closed-pr.test.ts` keeps the two in sync. Push runs on
-# `main` use `study-data-core-refs/heads/main` and are never touched.
+# must match `study-data-core.yml`'s PR fallback
+# `format('study-data-core-{0}', github.event.pull_request.number || github.ref)`;
+# `__tests__/ci-cancel-closed-pr.test.ts` keeps the two in sync. `main` push,
+# schedule, and manual dispatch runs use different groups and are never touched.
 #
 # Following the zero-runner pattern from `cancel-closed-pr-ci.yml` (#1492),
 # GitHub applies the workflow-level `concurrency` block when the run is created,

@@ -543,7 +543,7 @@ describe("CI & Release Supply-Chain Controls", () => {
     expect(doc.permissions).toEqual({});
     expect(doc.concurrency).toEqual({
       group:
-        "codeql-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}",
+        "${{ github.event_name == 'workflow_dispatch' && format('codeql-{0}-dispatch-{1}', github.workflow, github.run_id) || github.event_name == 'schedule' && format('codeql-{0}-schedule-{1}', github.workflow, github.ref) || format('codeql-{0}-{1}', github.workflow, github.event.pull_request.number || github.ref) }}",
       "cancel-in-progress": true,
     });
 

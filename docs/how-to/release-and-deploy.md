@@ -482,7 +482,7 @@ and a 4096 MB heap cap.
 
 Four settings now keep the build inside the machine:
 
-- `scripts/build.js` sets the heap cap itself (`BUILD_HEAP_MB`, 3584 MB) and
+- `scripts/build.js` sets the heap cap itself (`BUILD_HEAP_MB`, 3072 MB) and
   defaults `MALLOC_ARENA_MAX=2` to limit glibc arena fragmentation across
   Node and SWC worker threads on Linux. It replaces any heap flag in an
   inherited `NODE_OPTIONS`, spelled with dashes or underscores, so Vercel, CI

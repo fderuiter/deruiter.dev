@@ -60,7 +60,7 @@ const { runVercelPreviewPreflight } = require("./vercel-preview-preflight");
 // runs well above its heap, so a larger cap trades a heap failure for the
 // machine killing the build. Change it only with a measured Vercel-shaped
 // build (docs/how-to/release-and-deploy.md#build-memory).
-const BUILD_HEAP_MB = 3584;
+const BUILD_HEAP_MB = 3072;
 
 // Node accepts the flag with dashes or underscores, and Vercel's NODE_OPTIONS
 // used underscores (2026-10-28), so both spellings are replaced.

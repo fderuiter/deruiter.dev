@@ -17,7 +17,7 @@ review the commands.
 | Ignored Build Step | Repository | `node scripts/vercel-ignore-build.js` |
 | Output directory | Framework default | Next.js default |
 | Node.js version | Dashboard | 24.x, within the range in `package.json` |
-| Build heap limit | Repository | 3584 MB, set by `scripts/build.js` |
+| Build heap limit | Repository | 3072 MB, set by `scripts/build.js` |
 | Automatic Git deployments | Repository | Disabled through `git.deploymentEnabled` |
 
 ## Verification

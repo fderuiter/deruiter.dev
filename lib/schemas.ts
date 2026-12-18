@@ -405,17 +405,31 @@ export const ALLOWED_REACTIONS = [
   "thorough",
 ] as const;
 
+function createReactionSlugSchema(fieldName: string) {
+  return z
+    .string()
+    .trim()
+    .min(1, `${fieldName} must be a non-empty string`)
+    .max(120, `${fieldName} cannot exceed 120 characters`)
+    .regex(BLOG_SLUG_PATTERN, `${fieldName} must be lowercase kebab-case`);
+}
+
 /**
  * Schema for Feedback POST payload validation
  */
 export const FeedbackSubmissionSchema = z
   .object({
-    caseStudySlug: z
-      .string()
-      .min(1, "caseStudySlug must be a non-empty string"),
+    caseStudySlug: createReactionSlugSchema("caseStudySlug"),
     takeaways: z
-      .array(z.string().min(1, "Takeaway cannot be empty"))
-      .min(1, "Please select at least one learning takeaway."),
+      .array(
+        z
+          .string()
+          .trim()
+          .min(1, "Takeaway cannot be empty")
+          .max(120, "Takeaway cannot exceed 120 characters.")
+      )
+      .min(1, "Please select at least one learning takeaway.")
+      .max(10, "Please select at most 10 learning takeaways."),
     comments: z
       .string()
       .min(3, "Please add a comment (at least 3 characters).")
@@ -450,15 +464,6 @@ export const FeedbackSubmissionSchema = z
       });
     }
   });
-
-function createReactionSlugSchema(fieldName: string) {
-  return z
-    .string()
-    .trim()
-    .min(1, `${fieldName} must be a non-empty string`)
-    .max(120, `${fieldName} cannot exceed 120 characters`)
-    .regex(BLOG_SLUG_PATTERN, `${fieldName} must be lowercase kebab-case`);
-}
 
 /**
  * Schema for Reaction POST payload validation

@@ -9,6 +9,8 @@ import {
   GET as reactionGET,
 } from "@/app/api/case-studies/reactions/route";
 import { resetSubmissionAttemptRateLimit } from "@/lib/moderation";
+import * as rateLimitModule from "@/lib/rate-limit";
+import * as moderationModule from "@/lib/moderation";
 import {
   createMemoryOfflineQueueStore,
   createOfflineDispatcher,
@@ -37,6 +39,8 @@ const storedReactions: MockReactionRow[] = [];
 
 vi.mock("@/lib/db", () => ({
   prisma: {
+    $executeRaw: vi.fn(),
+    $transaction: vi.fn(),
     caseStudy: {
       findUnique: vi.fn(),
     },
@@ -56,9 +60,16 @@ vi.mock("@/lib/db", () => ({
 describe("Case Study Feedback & Reaction API Routes", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.restoreAllMocks();
     resetSubmissionAttemptRateLimit();
+    rateLimitModule.resetDistributedRateLimiters();
     storedFeedback.length = 0;
     storedReactions.length = 0;
+
+    vi.mocked(prisma.$executeRaw).mockResolvedValue(1);
+    vi.mocked(prisma.$transaction).mockImplementation((async (
+      fn: (tx: typeof prisma) => Promise<unknown>
+    ) => fn(prisma)) as never);
 
     vi.mocked(prisma.caseStudy.findUnique).mockImplementation((async (args: {
       where: { slug: string };
@@ -435,6 +446,186 @@ describe("Case Study Feedback & Reaction API Routes", () => {
       const remaining = await store.list();
       expect(remaining).toHaveLength(1);
       expect(remaining[0]?.retries).toBe(1);
+    });
+
+    it("returns 429 with rate-limit headers from checkDistributedRateLimit before parsing JSON or running moderation", async () => {
+      const rateLimitSpy = vi
+        .spyOn(rateLimitModule, "checkDistributedRateLimit")
+        .mockResolvedValueOnce({
+          status: "rate_limited",
+          limit: 10,
+          remaining: 0,
+          resetMs: Date.now() + 30_000,
+          retryAfterSeconds: 30,
+          headers: {
+            "X-RateLimit-Limit": "10",
+            "X-RateLimit-Remaining": "0",
+            "X-RateLimit-Reset": "1700000030",
+            "Retry-After": "30",
+          },
+          source: "redis",
+        });
+      const moderationSpy = vi.spyOn(
+        moderationModule,
+        "validateConstructiveContent"
+      );
+
+      const req = new NextRequest(
+        "http://localhost/api/case-studies/feedback",
+        {
+          method: "POST",
+          headers: {
+            "x-forwarded-for": "10.55.0.1",
+            "user-agent": "rate-limited-agent",
+          },
+          body: "{not valid json",
+        }
+      );
+      const jsonSpy = vi.spyOn(req, "json");
+
+      const res = await feedbackRoute.POST(req);
+      expect(res.status).toBe(429);
+      expect(res.headers.get("X-RateLimit-Limit")).toBe("10");
+      expect(res.headers.get("X-RateLimit-Remaining")).toBe("0");
+      expect(res.headers.get("Retry-After")).toBe("30");
+      expect(rateLimitSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          namespace: "ratelimit:case-study-feedback",
+          maxAttempts: 10,
+          windowMs: 60_000,
+        })
+      );
+      expect(jsonSpy).not.toHaveBeenCalled();
+      expect(moderationSpy).not.toHaveBeenCalled();
+    });
+
+    it("fails closed with 503 and Retry-After header when distributed rate limiter is unavailable", async () => {
+      vi.spyOn(
+        rateLimitModule,
+        "checkDistributedRateLimit"
+      ).mockResolvedValueOnce({
+        status: "unavailable",
+        limit: 10,
+        remaining: 0,
+        resetMs: Date.now() + 60_000,
+        retryAfterSeconds: 60,
+        headers: {
+          "Retry-After": "60",
+        },
+        source: "redis_error",
+      });
+      const moderationSpy = vi.spyOn(
+        moderationModule,
+        "validateConstructiveContent"
+      );
+
+      const req = new NextRequest(
+        "http://localhost/api/case-studies/feedback",
+        {
+          method: "POST",
+          headers: {
+            "x-forwarded-for": "10.55.0.2",
+            "user-agent": "outage-agent",
+          },
+          body: JSON.stringify({
+            caseStudySlug: "imednet-python-sdk",
+            takeaways: ["Architecture & System Design"],
+            comments: "This whole case study is complete garbage.",
+          }),
+        }
+      );
+      const jsonSpy = vi.spyOn(req, "json");
+
+      const res = await feedbackRoute.POST(req);
+      expect(res.status).toBe(503);
+      expect(res.headers.get("Retry-After")).toBe("60");
+      const json = await res.json();
+      expect(json.error).toContain(
+        "Rate limiting service is temporarily unavailable"
+      );
+      expect(jsonSpy).not.toHaveBeenCalled();
+      expect(moderationSpy).not.toHaveBeenCalled();
+    });
+
+    it("rejects invalid JSON body with 400 after rate limit passes", async () => {
+      const req = new NextRequest(
+        "http://localhost/api/case-studies/feedback",
+        {
+          method: "POST",
+          headers: {
+            "x-forwarded-for": "10.55.0.3",
+            "user-agent": "bad-json-agent",
+          },
+          body: "{not-valid-json",
+        }
+      );
+
+      const res = await feedbackRoute.POST(req);
+      expect(res.status).toBe(400);
+      const json = await res.json();
+      expect(json.error).toBe("Invalid JSON body payload");
+      expect(json.details).toEqual([
+        { path: "body", message: "Request body must be valid JSON" },
+      ]);
+    });
+
+    it("rejects oversized caseStudySlug and oversized takeaways arrays or items with 400", async () => {
+      const oversizedSlugReq = new NextRequest(
+        "http://localhost/api/case-studies/feedback",
+        {
+          method: "POST",
+          headers: {
+            "x-forwarded-for": "10.55.0.4",
+            "user-agent": "bounds-agent",
+          },
+          body: JSON.stringify({
+            caseStudySlug: "a".repeat(121),
+            takeaways: ["Architecture & System Design"],
+            comments: "Valid comment text.",
+          }),
+        }
+      );
+      const slugRes = await feedbackRoute.POST(oversizedSlugReq);
+      expect(slugRes.status).toBe(400);
+
+      const tooManyTakeawaysReq = new NextRequest(
+        "http://localhost/api/case-studies/feedback",
+        {
+          method: "POST",
+          headers: {
+            "x-forwarded-for": "10.55.0.5",
+            "user-agent": "bounds-agent",
+          },
+          body: JSON.stringify({
+            caseStudySlug: "imednet-python-sdk",
+            takeaways: Array.from(
+              { length: 11 },
+              (_, i) => `Takeaway ${i + 1}`
+            ),
+            comments: "Valid comment text.",
+          }),
+        }
+      );
+      const countRes = await feedbackRoute.POST(tooManyTakeawaysReq);
+      expect(countRes.status).toBe(400);
+
+      const oversizedTakeawayItemReq = new NextRequest(
+        "http://localhost/api/case-studies/feedback",
+        {
+          method: "POST",
+          headers: {
+            "x-forwarded-for": "10.55.0.6",
+            "user-agent": "bounds-agent",
+          },
+          body: JSON.stringify({
+            caseStudySlug: "imednet-python-sdk",
+            takeaways: ["t".repeat(121)],
+            comments: "Valid comment text.",
+          }),
+        }
+      );
+      const itemRes = await feedbackRoute.POST(oversizedTakeawayItemReq);
+      expect(itemRes.status).toBe(400);
     });
   });
 

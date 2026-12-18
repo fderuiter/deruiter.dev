@@ -948,7 +948,7 @@
             }
           },
           "503": {
-            "description": "Feedback storage temporarily unavailable",
+            "description": "Feedback storage or rate limiting service temporarily unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -3045,14 +3045,18 @@
         "properties": {
           "caseStudySlug": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
           },
           "takeaways": {
             "minItems": 1,
+            "maxItems": 10,
             "type": "array",
             "items": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "maxLength": 120
             }
           },
           "comments": {

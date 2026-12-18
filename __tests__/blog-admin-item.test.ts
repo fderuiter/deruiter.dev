@@ -161,11 +161,13 @@ describe("GET and PATCH /api/admin/blog/[id]", () => {
     });
     expect(redis.del).toHaveBeenCalledWith(
       "test:blog:slug:original-draft",
-      "test:blog:all_published"
+      "test:blog:all_published",
+      "test:blog:all_published_summaries"
     );
     expect(redis.del).toHaveBeenCalledWith(
       "test:blog:slug:renamed-draft",
-      "test:blog:all_published"
+      "test:blog:all_published",
+      "test:blog:all_published_summaries"
     );
   });
 

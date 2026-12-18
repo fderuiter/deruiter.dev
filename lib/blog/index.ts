@@ -5,14 +5,14 @@ export * from "./related";
 
 import {
   GetPublishedBlogPostHandler,
-  ListPublishedBlogPostsHandler,
+  ListPublishedBlogPostSummariesHandler,
   toValidBlogPosts,
+  type BlogPostSummaryRecord,
 } from "@/lib/services";
-import type { BlogPostData } from "@/lib/fallback-blog-posts";
 import type { BlogPost, BlogPostSummary, ContentPillar } from "./types";
 
-/** Maps a post whose dates `toValidBlogPosts` has already coerced. */
-function toBlogPostSummary(parsed: BlogPostData): BlogPostSummary {
+/** Maps a validated post or summary record whose dates have already been coerced. */
+function toBlogPostSummary(parsed: BlogPostSummaryRecord): BlogPostSummary {
   return {
     slug: parsed.slug,
     title: parsed.title,
@@ -40,22 +40,21 @@ function toBlogPostSummary(parsed: BlogPostData): BlogPostSummary {
 /**
  * Returns every published post, newest first.
  *
- * Backed by `ListPublishedBlogPostsHandler`'s Resilient Hybrid Fallback (Neon,
- * Redis read-through cache, then the static `FALLBACK_BLOG_POSTS` safety net).
- * Guarantees valid date and pillar contracts and deterministic newest-first ordering.
+ * Backed by `ListPublishedBlogPostSummariesHandler`'s Resilient Hybrid Fallback
+ * (Neon, Redis read-through cache, then the static `FALLBACK_BLOG_POSTS` safety
+ * net). Guarantees valid date and pillar contracts and deterministic
+ * newest-first ordering without fetching or caching full HTML bodies.
  */
 export async function getAllPublishedBlogPosts(): Promise<BlogPostSummary[]> {
-  const result = await new ListPublishedBlogPostsHandler().execute();
+  const result = await new ListPublishedBlogPostSummariesHandler().execute();
   const posts = result.success ? result.data : [];
-  return toValidBlogPosts(posts)
-    .map(toBlogPostSummary)
-    .sort((a, b) => {
-      const timeDiff = b.publishedAt.getTime() - a.publishedAt.getTime();
-      if (timeDiff !== 0) {
-        return timeDiff;
-      }
-      return a.slug.localeCompare(b.slug);
-    });
+  return posts.map(toBlogPostSummary).sort((a, b) => {
+    const timeDiff = b.publishedAt.getTime() - a.publishedAt.getTime();
+    if (timeDiff !== 0) {
+      return timeDiff;
+    }
+    return a.slug.localeCompare(b.slug);
+  });
 }
 
 /**

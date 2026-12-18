@@ -30,6 +30,20 @@ export interface PersistedBlogPostRecord {
   updated_at: Date;
 }
 
+export interface BlogPostSummaryRecord {
+  id: string;
+  slug: string;
+  title: string;
+  dek: string;
+  pillar: string;
+  tags: string;
+  published: boolean;
+  reading_time_minutes: number | null;
+  hero_image_url: string | null;
+  created_at: Date;
+  updated_at: Date;
+}
+
 export interface BlogPostReactionSubmissionInput {
   blogPostSlug: string;
   reactionType: string;
@@ -171,7 +185,9 @@ export function parseValidDate(value: unknown): Date | null {
   return null;
 }
 
-export function isValidBlogPost(item: unknown): item is BlogPostData {
+export function isValidBlogPostSummary(
+  item: unknown
+): item is BlogPostSummaryRecord {
   if (!item || typeof item !== "object") return false;
   const p = item as Record<string, unknown>;
   if (
@@ -182,7 +198,6 @@ export function isValidBlogPost(item: unknown): item is BlogPostData {
     typeof p.title !== "string" ||
     !p.title.trim() ||
     typeof p.dek !== "string" ||
-    typeof p.body !== "string" ||
     !isValidPillar(p.pillar) ||
     typeof p.tags !== "string" ||
     p.published !== true
@@ -215,6 +230,38 @@ export function isValidBlogPost(item: unknown): item is BlogPostData {
   }
 
   return true;
+}
+
+export function isValidBlogPost(item: unknown): item is BlogPostData {
+  if (!isValidBlogPostSummary(item)) return false;
+  const p = item as unknown as Record<string, unknown>;
+  return typeof p.body === "string";
+}
+
+export function toValidBlogPostSummaries(
+  items: readonly unknown[]
+): BlogPostSummaryRecord[] {
+  const summaries: BlogPostSummaryRecord[] = [];
+  for (const item of items) {
+    if (!isValidBlogPostSummary(item)) continue;
+    const createdAt = parseValidDate(item.created_at);
+    const updatedAt = parseValidDate(item.updated_at);
+    if (!createdAt || !updatedAt) continue;
+    summaries.push({
+      id: item.id,
+      slug: item.slug,
+      title: item.title,
+      dek: item.dek,
+      pillar: item.pillar,
+      tags: item.tags,
+      published: item.published,
+      reading_time_minutes: item.reading_time_minutes ?? null,
+      hero_image_url: item.hero_image_url ?? null,
+      created_at: createdAt,
+      updated_at: updatedAt,
+    });
+  }
+  return summaries;
 }
 
 export function parseBlogPostDates(post: BlogPostData): BlogPostDatesResult {

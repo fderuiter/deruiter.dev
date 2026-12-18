@@ -28,12 +28,15 @@ export class EvictBlogCacheHandler implements EvictBlogCacheSpec {
 
     const cacheKey = getScopedRedisKey(`blog:slug:${trimmedSlug}`);
     const allPublishedKey = getScopedRedisKey("blog:all_published");
+    const allPublishedSummariesKey = getScopedRedisKey(
+      "blog:all_published_summaries"
+    );
 
     let evicted = false;
     if (isRedisConfigured()) {
       try {
         await withRedisTimeout(
-          redis.del(cacheKey, allPublishedKey),
+          redis.del(cacheKey, allPublishedKey, allPublishedSummariesKey),
           1500,
           "Redis cache eviction timeout"
         );

@@ -107,7 +107,9 @@ describe("Garmin difficulty ramp (#1320)", () => {
       const run = {
         ...startGame(createInitialState("fenix", 0, []), "fenix"),
         distanceMeters,
+        course: EMPTY_COURSE,
         props: EMPTY_PROPS,
+        foes: [],
         obstacles: [],
         lastObstacleTime: 0,
         lastAllocTime: clock,
@@ -201,6 +203,9 @@ describe("Garmin tokens pay for the memory they cost (#1320)", () => {
   function collect(type: "mem_token" | "flash_token") {
     const run = {
       ...startGame(createInitialState("fenix", 0, []), "fenix"),
+      course: EMPTY_COURSE,
+      props: EMPTY_PROPS,
+      foes: [],
       lastAllocTime: clock,
       lastObstacleTime: clock + 60_000,
       obstacles: [

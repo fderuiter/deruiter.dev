@@ -27,9 +27,12 @@ const ROOT_LAYOUT_CLIENT_ENTRYPOINTS = [
 
 const FORBIDDEN_STATIC_TARGETS = new Set([
   "zod",
+  "crypto",
+  "node:crypto",
   "lib/env.ts",
   "lib/schemas.ts",
   "lib/moderation.ts",
+  "lib/privacy.ts",
 ]);
 
 function stripComments(source: string): string {
@@ -108,7 +111,14 @@ function findForbiddenImportPaths(entrypoints: string[]): string[] {
 
     const source = fs.readFileSync(fullPath, "utf8");
     for (const specifier of extractStaticSpecifiers(source)) {
-      if (specifier === "zod" || specifier.startsWith("zod/")) {
+      if (
+        specifier === "zod" ||
+        specifier.startsWith("zod/") ||
+        specifier === "crypto" ||
+        specifier.startsWith("crypto/") ||
+        specifier === "node:crypto" ||
+        specifier.startsWith("node:crypto/")
+      ) {
         violations.push([...trail, specifier].join(" -> "));
         continue;
       }
@@ -133,12 +143,12 @@ function findForbiddenImportPaths(entrypoints: string[]): string[] {
 }
 
 describe("Root layout initial bundle isolation", () => {
-  it("does not statically import zod, lib/env.ts, lib/schemas.ts, or lib/moderation.ts from root layout client entrypoints", () => {
+  it("does not statically import zod, crypto, node:crypto, lib/env.ts, lib/schemas.ts, lib/moderation.ts, or lib/privacy.ts from root layout client entrypoints", () => {
     const violations = findForbiddenImportPaths(ROOT_LAYOUT_CLIENT_ENTRYPOINTS);
     expect(violations).toEqual([]);
   });
 
-  it("keeps zod, lib/env.ts, lib/schemas.ts, and lib/moderation.ts out of built initial shared chunks when .next exists", () => {
+  it("keeps zod, Node crypto polyfills, lib/env.ts, lib/schemas.ts, lib/moderation.ts, and lib/privacy.ts out of built initial shared chunks when .next exists", () => {
     const report = inspectBundleChunks(root);
     if (!report.isBuilt) {
       return;
@@ -149,6 +159,8 @@ describe("Root layout initial bundle isolation", () => {
 
     const forbiddenMarkers: Array<{ name: string; pattern: RegExp }> = [
       { name: "zod", pattern: /\bZodError\b/ },
+      { name: "crypto-browserify", pattern: /crypto-browserify/ },
+      { name: "readable-stream", pattern: /\bReadableState\b/ },
       {
         name: "lib/env.ts",
         pattern: /ENV VALIDATION WARNING|UPSTASH_REDIS_REST_URL/,

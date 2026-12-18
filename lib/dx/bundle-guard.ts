@@ -33,7 +33,7 @@ export interface BundleBudgetOptions {
 
 export const DEFAULT_BUDGETS = {
   maxRootMainFilesGzip: 220 * 1024, // 220 KB
-  maxInitialSharedGzip: 525 * 1024, // 525 KB
+  maxInitialSharedGzip: 400 * 1024, // 400 KB
   maxSingleChunkGzip: 350 * 1024, // 350 KB
   maxPhoneViewChunkGzip: 150 * 1024, // 150 KB
 };

@@ -232,4 +232,30 @@ describe("RichNarrative Time-Sliced Rehydration", () => {
       '<b data-xss-canary="with-gt">bold</b> trailing'
     );
   });
+
+  it("preserves semantic HTML tables across sanitization and rehydration", () => {
+    const tableHtml =
+      "<table><thead><tr><th>Inputs</th><th>Baseline</th></tr></thead><tbody><tr><td>USDM</td><td>Deterministic</td></tr></tbody></table>";
+    const serverSanitized = sanitizeContentHtml(tableHtml);
+
+    const { container } = render(<RichNarrative html={serverSanitized} />);
+
+    // Pre-hydration fallback paint preserves the table structure
+    expect(container.querySelector("table")).not.toBeNull();
+    expect(container.querySelectorAll("thead th").length).toBe(2);
+    expect(container.querySelectorAll("tbody td").length).toBe(2);
+
+    while (scheduledCallbacks.size > 0) {
+      runNextIdleCallback(50);
+    }
+
+    // Post-rehydration keeps the table inside a keyboard-scrollable region
+    const region = container.querySelector(
+      '[role="region"][aria-label="Data table"]'
+    );
+    expect(region).not.toBeNull();
+    expect(region?.querySelector("table")).not.toBeNull();
+    expect(container.querySelectorAll("thead th").length).toBe(2);
+    expect(container.querySelectorAll("tbody td").length).toBe(2);
+  });
 });

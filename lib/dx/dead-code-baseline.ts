@@ -158,7 +158,6 @@ export const DEAD_CODE_INTERNAL_EXPORT_BASELINE: readonly string[] = [
   "lib/quasi-perfect/ram.ts:EXHAUSTION_RULE",
   "lib/quasi-perfect/tactics.ts:resolveHypothesis",
   "lib/quasi-perfect/variants.ts:PUZZLER_VARIANT_KINDS",
-  "lib/rate-limit.ts:DEFAULT_RATE_LIMIT_TIMEOUT_MS",
   "lib/reaction-route.ts:REACTION_RATE_LIMIT_MAX_ATTEMPTS",
   "lib/reaction-route.ts:REACTION_RATE_LIMIT_WINDOW_MS",
   "lib/schemas.ts:CONTACT_SPAM_REJECTION_REASONS",

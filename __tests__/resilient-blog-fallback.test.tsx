@@ -665,7 +665,8 @@ describe("Resilient Hybrid Blog Post Fallback Suite", () => {
       expect(evicted).toBe(true);
       expect(redis.del).toHaveBeenCalledWith(
         "test:blog:slug:zero-cls-canvas-text",
-        "test:blog:all_published"
+        "test:blog:all_published",
+        "test:blog:all_published_summaries"
       );
       expect(revalidatePath).toHaveBeenCalledWith(
         "/blog/zero-cls-canvas-text",

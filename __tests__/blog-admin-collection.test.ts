@@ -145,7 +145,8 @@ describe("GET and POST /api/admin/blog", () => {
     });
     expect(redis.del).toHaveBeenCalledWith(
       "test:blog:slug:safer-draft-pipeline",
-      "test:blog:all_published"
+      "test:blog:all_published",
+      "test:blog:all_published_summaries"
     );
   });
 

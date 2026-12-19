@@ -99,6 +99,8 @@ export * from "./case-study/submit-case-study-feedback/handler";
 export * from "./blog/shared";
 export * from "./blog/list-published-blog-posts/spec";
 export * from "./blog/list-published-blog-posts/handler";
+export * from "./blog/list-published-blog-post-summaries/spec";
+export * from "./blog/list-published-blog-post-summaries/handler";
 export * from "./blog/get-published-blog-post/spec";
 export * from "./blog/get-published-blog-post/handler";
 export * from "./blog/get-blog-rss-feed/spec";

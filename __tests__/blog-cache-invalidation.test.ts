@@ -119,7 +119,8 @@ describe("Blog Cache Contracts & Concrete Invalidation Suite", () => {
       // Scoped Redis keys deleted
       expect(redis.del).toHaveBeenCalledWith(
         "test:blog:slug:resilient-blog-engine",
-        "test:blog:all_published"
+        "test:blog:all_published",
+        "test:blog:all_published_summaries"
       );
 
       // Concrete rendered routes invalidated
@@ -324,7 +325,8 @@ describe("Blog Cache Contracts & Concrete Invalidation Suite", () => {
       expect(warmedFallback?.slug).toBe("conflicting-draft-slug");
       expect(redis.del).toHaveBeenCalledWith(
         "test:blog:slug:conflicting-draft-slug",
-        "test:blog:all_published"
+        "test:blog:all_published",
+        "test:blog:all_published_summaries"
       );
       expect(publicDetail).toBeNull();
       expect(publicList).not.toContainEqual(

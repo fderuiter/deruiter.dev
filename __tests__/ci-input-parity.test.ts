@@ -8,8 +8,10 @@ import { checkCiInputParity } from "../lib/dx/doctor";
 import { checkCiInputsDrift } from "../scripts/check-drift";
 import {
   CI_INPUTS_MANIFEST_RELATIVE_PATH,
+  PIP_AUDIT_REQUIREMENTS_RELATIVE_PATH,
   PYTHON_REQUIREMENTS_RELATIVE_PATH,
   STUDY_DATA_CORE_CONSTRAINTS_RELATIVE_PATH,
+  renderPythonRequirementsFromConstraints,
   syncCiInputsToDisk,
   workflowPathToScopeBranch,
 } from "../scripts/generate-ci-inputs";
@@ -387,5 +389,53 @@ describe("ci-input-parity DX Doctor check and auto-remediation", () => {
     });
     expect(output).toContain("device-gate: success");
     expect(output).not.toContain("::error::");
+  });
+
+  it("preserves multi-line --hash=sha256: continuations deterministically in renderPythonRequirementsFromConstraints", () => {
+    const constraints = [
+      "# Header comment",
+      "",
+      "altgraph==0.17.5 \\",
+      "    --hash=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \\",
+      "    --hash=sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "# Inline comment",
+      "wheel==0.48.0 \\",
+      "  --hash=sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "",
+    ].join("\r\n");
+
+    const rendered = renderPythonRequirementsFromConstraints(constraints);
+    expect(rendered).toBe(
+      [
+        "# Generated from scripts/study-data-core-constraints.txt by `npm run doctor:fix` (`scripts/generate-ci-inputs.ts`).",
+        "# Provides a GitHub Dependency Graph and Dependabot-supported pip manifest for /scripts; do not edit by hand.",
+        "altgraph==0.17.5 \\",
+        "    --hash=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \\",
+        "    --hash=sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "wheel==0.48.0 \\",
+        "    --hash=sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "",
+      ].join("\n")
+    );
+  });
+
+  it("registers scripts/pip-audit-requirements.txt in securityAudit.inputs and preserves hashes in live requirements.txt", () => {
+    const manifest = JSON.parse(
+      fs.readFileSync(
+        path.join(repoRoot, CI_INPUTS_MANIFEST_RELATIVE_PATH),
+        "utf8"
+      )
+    ) as { securityAudit: { inputs: string[] } };
+    expect(manifest.securityAudit.inputs).toContain(
+      PIP_AUDIT_REQUIREMENTS_RELATIVE_PATH
+    );
+
+    const liveRequirements = fs.readFileSync(
+      path.join(repoRoot, PYTHON_REQUIREMENTS_RELATIVE_PATH),
+      "utf8"
+    );
+    expect(liveRequirements).toContain("    --hash=sha256:");
+    expect(liveRequirements).toContain("setuptools==");
+    expect(liveRequirements).toContain("wheel==");
   });
 });

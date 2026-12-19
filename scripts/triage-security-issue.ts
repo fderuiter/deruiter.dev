@@ -10,6 +10,8 @@ import {
   readNpmAuditReport,
   extractGhsaId,
   filterWithdrawnAdvisories,
+  type Advisory,
+  type ParsedIgnoreRule,
 } from "./security-audit";
 import {
   findExpiringExceptions,
@@ -132,9 +134,206 @@ function collectLicensePolicyTriageItems(
   }
 }
 
+export interface PipAuditVulnerability {
+  id?: string;
+  fix_versions?: string[];
+  aliases?: string[];
+  description?: string;
+  severity?: string;
+}
+
+export interface PipAuditDependency {
+  name?: string;
+  version?: string;
+  vulns?: PipAuditVulnerability[];
+}
+
+export interface PipAuditReport {
+  dependencies?: PipAuditDependency[];
+}
+
+function normalizePipAuditSeverity(
+  rawSeverity?: string
+): "critical" | "high" | "moderate" {
+  const normalized = (rawSeverity || "").trim().toLowerCase();
+  if (normalized === "critical") return "critical";
+  if (normalized === "moderate" || normalized === "medium") return "moderate";
+  return "high";
+}
+
+function selectPipAuditAdvisoryIds(vuln: PipAuditVulnerability): {
+  primaryId: string;
+  allIds: string[];
+  ghsaId?: string;
+} {
+  const rawCandidates = [
+    vuln.id,
+    ...(Array.isArray(vuln.aliases) ? vuln.aliases : []),
+  ];
+  const seenLower = new Set<string>();
+  const allIds: string[] = [];
+
+  for (const candidate of rawCandidates) {
+    if (typeof candidate !== "string") continue;
+    const trimmed = candidate.trim();
+    if (!trimmed) continue;
+    const lower = trimmed.toLowerCase();
+    if (seenLower.has(lower)) continue;
+    seenLower.add(lower);
+    allIds.push(trimmed);
+  }
+
+  let ghsaId: string | undefined;
+  let pysecId: string | undefined;
+  let cveId: string | undefined;
+
+  for (const id of allIds) {
+    if (!ghsaId && /^ghsa-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}$/i.test(id)) {
+      ghsaId = `GHSA-${id.slice(5).toLowerCase()}`;
+    } else if (!pysecId && /^pysec-\d{4}-\d+$/i.test(id)) {
+      pysecId = id.toUpperCase();
+    } else if (!cveId && /^cve-\d{4}-\d+$/i.test(id)) {
+      cveId = id.toUpperCase();
+    }
+  }
+
+  const primaryId = ghsaId || pysecId || cveId || allIds[0] || "Unknown";
+  return { primaryId, allIds, ghsaId };
+}
+
+export function readPipAuditReport(reportPath?: string): PipAuditReport | null {
+  if (!reportPath || !reportPath.trim()) {
+    return null;
+  }
+
+  const resolvedPath = reportPath.trim();
+  if (!fs.existsSync(resolvedPath)) {
+    console.warn(
+      `pip-audit report not found at ${sanitizeLogDetails(resolvedPath)}; skipping PyPI triage items.`
+    );
+    return null;
+  }
+
+  try {
+    const raw = fs.readFileSync(resolvedPath, "utf8").trim();
+    if (!raw) {
+      console.warn(
+        `pip-audit report at ${sanitizeLogDetails(resolvedPath)} is empty; skipping PyPI triage items.`
+      );
+      return null;
+    }
+    const parsed = JSON.parse(raw) as unknown;
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      Array.isArray(parsed) ||
+      !Array.isArray((parsed as { dependencies?: unknown }).dependencies)
+    ) {
+      console.warn(
+        `Invalid pip-audit report format at ${sanitizeLogDetails(resolvedPath)}; skipping PyPI triage items.`
+      );
+      return null;
+    }
+    return parsed as PipAuditReport;
+  } catch {
+    console.warn(
+      `Failed to parse pip-audit report at ${sanitizeLogDetails(resolvedPath)}; skipping PyPI triage items.`
+    );
+    return null;
+  }
+}
+
+export function collectPipAuditTriageItems(
+  reportPath: string | undefined,
+  ignoreRules: ParsedIgnoreRule[]
+): SecurityTriageItem[] {
+  const report = readPipAuditReport(reportPath);
+  if (!report || !Array.isArray(report.dependencies)) {
+    return [];
+  }
+
+  const items: SecurityTriageItem[] = [];
+
+  for (const dep of report.dependencies) {
+    const pkgName = (dep.name || "").trim();
+    if (!pkgName || !Array.isArray(dep.vulns) || dep.vulns.length === 0) {
+      continue;
+    }
+
+    for (const vuln of dep.vulns) {
+      const { primaryId, allIds, ghsaId } = selectPipAuditAdvisoryIds(vuln);
+      const severity = normalizePipAuditSeverity(vuln.severity);
+      const firstLine = (vuln.description || "")
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .find((line) => line.length > 0);
+      const title = firstLine
+        ? firstLine.length > 200
+          ? `${firstLine.slice(0, 197)}...`
+          : firstLine
+        : `PyPI vulnerability ${primaryId} in ${pkgName}`;
+      const url = ghsaId
+        ? `https://github.com/advisories/${ghsaId}`
+        : primaryId !== "Unknown"
+          ? `https://osv.dev/vulnerability/${primaryId}`
+          : undefined;
+      const fixVersions = Array.isArray(vuln.fix_versions)
+        ? vuln.fix_versions.filter(
+            (v): v is string => typeof v === "string" && v.trim().length > 0
+          )
+        : [];
+      const version = (dep.version || "").trim();
+      const range = version
+        ? fixVersions.length > 0
+          ? `==${version} (fixed in ${fixVersions.join(", ")})`
+          : `==${version}`
+        : undefined;
+
+      const syntheticAdvisory: Advisory & { id?: string[] } = {
+        source: primaryId,
+        id: allIds,
+        name: pkgName,
+        dependency: pkgName,
+        title,
+        url,
+        severity,
+        range,
+      };
+
+      if (
+        isPretextRelated(pkgName, {
+          name: pkgName,
+          via: [syntheticAdvisory],
+        })
+      ) {
+        throw new Error(PRETEXT_HALT_MESSAGE);
+      }
+
+      const matchingRule = ignoreRules.find((r) =>
+        matchAdvisoryRule(r, syntheticAdvisory, pkgName)
+      );
+      if (!matchingRule) {
+        items.push({
+          type: "unhandled",
+          advisoryId: primaryId,
+          pkgName,
+          affectedPackages: [pkgName],
+          severity,
+          title,
+          url,
+          range,
+        });
+      }
+    }
+  }
+
+  return items;
+}
+
 export function collectTriageItems(
   now: Date = new Date(),
-  workspaceRoot: string = path.resolve(__dirname, "..")
+  workspaceRoot: string = path.resolve(__dirname, ".."),
+  pipAuditReportPath: string | undefined = process.env.PIP_AUDIT_REPORT_PATH
 ): SecurityTriageItem[] {
   const ignoreRules = loadIgnoreList(now);
   const items: SecurityTriageItem[] = [];
@@ -261,6 +460,7 @@ export function collectTriageItems(
   }
 
   items.push(...unhandled.values());
+  items.push(...collectPipAuditTriageItems(pipAuditReportPath, ignoreRules));
   items.push(...collectLicensePolicyTriageItems(now, workspaceRoot));
 
   // Deduplicate items by advisoryId and type
@@ -317,6 +517,7 @@ export async function triageSecurityIssues(options?: {
   /** Report-first default: only mutates GitHub issues when true or SECURITY_TRIAGE_APPLY=true. */
   apply?: boolean;
   workspaceRoot?: string;
+  pipAuditReportPath?: string;
 }): Promise<{ created: number; updated: number; closed: number }> {
   const token =
     options?.token || process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
@@ -329,7 +530,11 @@ export async function triageSecurityIssues(options?: {
     return { created: 0, updated: 0, closed: 0 };
   }
 
-  let items = collectTriageItems(options?.now, options?.workspaceRoot);
+  let items = collectTriageItems(
+    options?.now,
+    options?.workspaceRoot,
+    options?.pipAuditReportPath
+  );
   const shouldCheckWithdrawn =
     options?.checkWithdrawnAdvisories ??
     (Boolean(options?.fetchImpl) || typeof process.env.VITEST === "undefined");

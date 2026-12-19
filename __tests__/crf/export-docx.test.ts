@@ -1,9 +1,16 @@
 // @vitest-environment node
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { fromPartial } from "@total-typescript/shoehorn";
 import JSZip from "jszip";
 import {
   generateStudyDocx,
   generateFormDocx,
+  generateStudyDocxArrayBuffer,
+  processExportDocxWorkerRequest,
+  registerExportDocxWorker,
+  type ExportDocxWorkerRequest,
+  type ExportDocxWorkerResponse,
+  type ExportDocxWorkerTarget,
   TABLE_WIDTH_DXA,
   STANDARD_COL_WIDTH_1,
   STANDARD_COL_WIDTH_2,
@@ -319,4 +326,405 @@ describe("CRF Studio - Microsoft Word (.docx) Exporter", () => {
       ).toHaveLength(2);
     }
   );
+
+  it("exports DOCX bytes as an ArrayBuffer via generateStudyDocxArrayBuffer with OOXML parity", async () => {
+    const options = {
+      mode: "annotated" as const,
+      scope: "all" as const,
+      includeTableOfContents: true,
+      includeSdtmAppendix: true,
+    };
+    const [buffer, blob] = await Promise.all([
+      generateStudyDocxArrayBuffer(ONCOLOGY_RECIST_PRESET, options),
+      generateStudyDocx(ONCOLOGY_RECIST_PRESET, options),
+    ]);
+
+    expect(buffer).toBeInstanceOf(ArrayBuffer);
+    expect(buffer.byteLength).toBeGreaterThan(1000);
+    const header = Buffer.from(buffer, 0, 2).toString("ascii");
+    expect(header).toBe("PK");
+
+    const bufferZip = await JSZip.loadAsync(new Uint8Array(buffer));
+    const bufferDocumentXml = await bufferZip
+      .file("word/document.xml")
+      ?.async("string");
+    const blobDocumentXml = await getDocxDocumentXml(blob);
+
+    expect(bufferDocumentXml).toBeDefined();
+    expect(bufferDocumentXml).toBe(blobDocumentXml);
+  });
+
+  it("handles worker requests with zero-copy ArrayBuffer transferables and structured RangeError replies", async () => {
+    const okResult = await processExportDocxWorkerRequest({
+      id: "docx_worker_ok",
+      study: ONCOLOGY_RECIST_PRESET,
+      options: {
+        mode: "blank",
+        scope: "single",
+        selectedFormIds: [ONCOLOGY_RECIST_PRESET.forms[0]!.id],
+      },
+    });
+
+    expect("buffer" in okResult.response).toBe(true);
+    if ("buffer" in okResult.response) {
+      expect(okResult.response.id).toBe("docx_worker_ok");
+      expect(okResult.response.buffer).toBeInstanceOf(ArrayBuffer);
+      expect(okResult.response.buffer.byteLength).toBeGreaterThan(500);
+      expect(okResult.transferables).toEqual([okResult.response.buffer]);
+    }
+
+    const errResult = await processExportDocxWorkerRequest({
+      id: "docx_worker_err",
+      study: ONCOLOGY_RECIST_PRESET,
+      options: {
+        mode: "blank",
+        scope: "single",
+        selectedFormIds: [],
+      },
+    });
+
+    expect("errorMessage" in errResult.response).toBe(true);
+    if ("errorMessage" in errResult.response) {
+      expect(errResult.response.id).toBe("docx_worker_err");
+      expect(errResult.response.errorName).toBe("RangeError");
+      expect(errResult.response.errorMessage).toContain("selectedFormIds");
+    }
+    expect(errResult.transferables).toEqual([]);
+  });
+
+  it("posts worker replies with transferables through registerExportDocxWorker", async () => {
+    const posted: Array<{
+      message: ExportDocxWorkerResponse;
+      transfer?: Transferable[];
+    }> = [];
+    let resolvePosted!: () => void;
+    const postedPromise = new Promise<void>((resolve) => {
+      resolvePosted = resolve;
+    });
+
+    const target: ExportDocxWorkerTarget = Object.assign(new EventTarget(), {
+      postMessage: (
+        message: ExportDocxWorkerResponse,
+        transfer?: Transferable[]
+      ) => {
+        posted.push({ message, transfer });
+        resolvePosted();
+      },
+    });
+
+    const unbind = registerExportDocxWorker(target);
+    target.dispatchEvent(
+      new MessageEvent("message", {
+        data: {
+          id: "docx_target_1",
+          study: ONCOLOGY_RECIST_PRESET,
+          options: {
+            mode: "blank",
+            scope: "single",
+            selectedFormIds: [ONCOLOGY_RECIST_PRESET.forms[0]!.id],
+          },
+        } satisfies ExportDocxWorkerRequest,
+      })
+    );
+    await postedPromise;
+    unbind();
+
+    expect(posted).toHaveLength(1);
+    const first = posted[0]!;
+    expect("buffer" in first.message).toBe(true);
+    if ("buffer" in first.message) {
+      expect(first.message.id).toBe("docx_target_1");
+      expect(first.transfer).toEqual([first.message.buffer]);
+    }
+  });
+});
+
+const DOCX_MIME_TYPE =
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+class FakeDocxWorker {
+  static instances: FakeDocxWorker[] = [];
+  static throwOnConstruct = false;
+  static failPostMessage = false;
+  onmessage: ((event: MessageEvent<ExportDocxWorkerResponse>) => void) | null =
+    null;
+  onerror: ((event: unknown) => void) | null = null;
+  onmessageerror: ((event: unknown) => void) | null = null;
+  requests: ExportDocxWorkerRequest[] = [];
+  terminated = false;
+
+  constructor() {
+    if (FakeDocxWorker.throwOnConstruct) {
+      throw new Error("Worker startup blocked");
+    }
+    FakeDocxWorker.instances.push(this);
+  }
+
+  postMessage(request: ExportDocxWorkerRequest) {
+    if (FakeDocxWorker.failPostMessage) {
+      throw new Error("DataCloneError");
+    }
+    this.requests.push(request);
+  }
+
+  terminate() {
+    this.terminated = true;
+  }
+
+  reply(response: ExportDocxWorkerResponse) {
+    this.onmessage?.(
+      fromPartial<MessageEvent<ExportDocxWorkerResponse>>({ data: response })
+    );
+  }
+}
+
+async function loadExportDocxModule() {
+  vi.resetModules();
+  return import("@/lib/crf/export-docx");
+}
+
+describe("CRF Studio - DOCX Web Worker dispatch and fallback", () => {
+  afterEach(() => {
+    FakeDocxWorker.instances = [];
+    FakeDocxWorker.throwOnConstruct = false;
+    FakeDocxWorker.failPostMessage = false;
+    vi.unstubAllGlobals();
+  });
+
+  it("dispatches browser exports to the worker and wraps the returned ArrayBuffer in a DOCX Blob with OOXML parity", async () => {
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("Worker", FakeDocxWorker);
+
+    const options = {
+      mode: "blank" as const,
+      scope: "single" as const,
+      selectedFormIds: [ONCOLOGY_RECIST_PRESET.forms[0]!.id],
+    };
+
+    const { generateStudyDocx: workerGenerateStudyDocx } =
+      await loadExportDocxModule();
+    const pending = workerGenerateStudyDocx(ONCOLOGY_RECIST_PRESET, options);
+
+    expect(FakeDocxWorker.instances).toHaveLength(1);
+    const worker = FakeDocxWorker.instances[0]!;
+    expect(worker.requests).toHaveLength(1);
+
+    const req = worker.requests[0]!;
+    const { response } = await processExportDocxWorkerRequest(req);
+    worker.reply(response);
+
+    const blob = await pending;
+    expect(blob).toBeInstanceOf(Blob);
+    expect(blob.type).toBe(DOCX_MIME_TYPE);
+    if ("buffer" in response) {
+      expect(blob.size).toBe(response.buffer.byteLength);
+    }
+    expect(worker.terminated).toBe(false);
+
+    // Compare OOXML document contents with Node/in-process generation.
+    vi.unstubAllGlobals();
+    const inProcessBlob = await generateStudyDocx(
+      ONCOLOGY_RECIST_PRESET,
+      options
+    );
+    expect(await getDocxDocumentXml(blob)).toBe(
+      await getDocxDocumentXml(inProcessBlob)
+    );
+  });
+
+  it("routes generateFormDocx through the worker in browser environments", async () => {
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("Worker", FakeDocxWorker);
+
+    const { generateFormDocx: workerGenerateFormDocx } =
+      await loadExportDocxModule();
+    const pending = workerGenerateFormDocx(
+      ONCOLOGY_RECIST_PRESET.forms[0]!,
+      ONCOLOGY_RECIST_PRESET,
+      { mode: "blank" }
+    );
+
+    expect(FakeDocxWorker.instances).toHaveLength(1);
+    const worker = FakeDocxWorker.instances[0]!;
+    const { response } = await processExportDocxWorkerRequest(
+      worker.requests[0]!
+    );
+    worker.reply(response);
+
+    const blob = await pending;
+    expect(blob).toBeInstanceOf(Blob);
+    expect(blob.type).toBe(DOCX_MIME_TYPE);
+    expect(blob.size).toBeGreaterThan(500);
+    expect(worker.terminated).toBe(false);
+  });
+
+  it("reconstructs RangeError and TypeError rejections from the worker without retiring it", async () => {
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("Worker", FakeDocxWorker);
+
+    const { generateStudyDocx: workerGenerateStudyDocx } =
+      await loadExportDocxModule();
+    const pendingRange = workerGenerateStudyDocx(ONCOLOGY_RECIST_PRESET, {
+      mode: "blank",
+      scope: "single",
+      selectedFormIds: [],
+    });
+
+    const worker = FakeDocxWorker.instances[0]!;
+    const { response } = await processExportDocxWorkerRequest(
+      worker.requests[0]!
+    );
+    worker.reply(response);
+
+    await expect(pendingRange).rejects.toThrow(RangeError);
+    expect(worker.terminated).toBe(false);
+
+    const pendingType = workerGenerateStudyDocx(ONCOLOGY_RECIST_PRESET, {
+      mode: "blank",
+      scope: "single",
+      selectedFormIds: [ONCOLOGY_RECIST_PRESET.forms[0]!.id],
+    });
+
+    expect(FakeDocxWorker.instances).toHaveLength(1);
+    const typeReq = worker.requests[1]!;
+    worker.reply({
+      id: typeReq.id,
+      errorName: "TypeError",
+      errorMessage: "Invalid study payload",
+    });
+
+    await expect(pendingType).rejects.toThrow(TypeError);
+    expect(worker.terminated).toBe(false);
+  });
+
+  it("falls back in-process when Worker is undefined in a browser-like environment", async () => {
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("Worker", undefined);
+
+    const { generateStudyDocx: fallbackGenerateStudyDocx } =
+      await loadExportDocxModule();
+    const blob = await fallbackGenerateStudyDocx(ONCOLOGY_RECIST_PRESET, {
+      mode: "blank",
+      scope: "single",
+      selectedFormIds: [ONCOLOGY_RECIST_PRESET.forms[0]!.id],
+    });
+
+    expect(blob).toBeInstanceOf(Blob);
+    expect(blob.size).toBeGreaterThan(500);
+  });
+
+  it("falls back in-process when Worker construction throws", async () => {
+    FakeDocxWorker.throwOnConstruct = true;
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("Worker", FakeDocxWorker);
+
+    const { generateStudyDocx: fallbackGenerateStudyDocx } =
+      await loadExportDocxModule();
+    const blob = await fallbackGenerateStudyDocx(ONCOLOGY_RECIST_PRESET, {
+      mode: "blank",
+      scope: "single",
+      selectedFormIds: [ONCOLOGY_RECIST_PRESET.forms[0]!.id],
+    });
+
+    expect(blob).toBeInstanceOf(Blob);
+    expect(blob.size).toBeGreaterThan(500);
+  });
+
+  it("falls back in-process when postMessage throws and retires the worker", async () => {
+    FakeDocxWorker.failPostMessage = true;
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("Worker", FakeDocxWorker);
+
+    const { generateStudyDocx: fallbackGenerateStudyDocx } =
+      await loadExportDocxModule();
+    const blob = await fallbackGenerateStudyDocx(ONCOLOGY_RECIST_PRESET, {
+      mode: "blank",
+      scope: "single",
+      selectedFormIds: [ONCOLOGY_RECIST_PRESET.forms[0]!.id],
+    });
+
+    expect(blob).toBeInstanceOf(Blob);
+    expect(blob.size).toBeGreaterThan(500);
+    expect(FakeDocxWorker.instances[0]!.terminated).toBe(true);
+  });
+
+  it("retires the worker on error, settles every in-flight request via fallback, and spawns a fresh worker next time", async () => {
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("Worker", FakeDocxWorker);
+
+    const { generateStudyDocx: workerGenerateStudyDocx } =
+      await loadExportDocxModule();
+    const formId = ONCOLOGY_RECIST_PRESET.forms[0]!.id;
+
+    const first = workerGenerateStudyDocx(ONCOLOGY_RECIST_PRESET, {
+      mode: "blank",
+      scope: "single",
+      selectedFormIds: [formId],
+    });
+    const second = workerGenerateStudyDocx(ONCOLOGY_RECIST_PRESET, {
+      mode: "annotated",
+      scope: "single",
+      selectedFormIds: [formId],
+    });
+
+    const crashed = FakeDocxWorker.instances[0]!;
+    expect(crashed.requests).toHaveLength(2);
+
+    crashed.onerror?.(new Error("worker crashed"));
+
+    const [a, b] = await Promise.all([first, second]);
+    expect(a).toBeInstanceOf(Blob);
+    expect(b).toBeInstanceOf(Blob);
+    expect(a.size).toBeGreaterThan(500);
+    expect(b.size).toBeGreaterThan(500);
+    expect(crashed.terminated).toBe(true);
+
+    // Late replies from the retired worker are ignored.
+    expect(() =>
+      crashed.reply({
+        id: crashed.requests[0]!.id,
+        buffer: new ArrayBuffer(8),
+      })
+    ).not.toThrow();
+
+    // Subsequent call starts a fresh worker.
+    const next = workerGenerateStudyDocx(ONCOLOGY_RECIST_PRESET, {
+      mode: "blank",
+      scope: "single",
+      selectedFormIds: [formId],
+    });
+    expect(FakeDocxWorker.instances).toHaveLength(2);
+    const fresh = FakeDocxWorker.instances[1]!;
+    const { response } = await processExportDocxWorkerRequest(
+      fresh.requests[0]!
+    );
+    fresh.reply(response);
+
+    const nextBlob = await next;
+    expect(nextBlob).toBeInstanceOf(Blob);
+    expect(nextBlob.type).toBe(DOCX_MIME_TYPE);
+  });
+
+  it("retires the worker on messageerror and settles in-flight requests via fallback", async () => {
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("Worker", FakeDocxWorker);
+
+    const { generateStudyDocx: workerGenerateStudyDocx } =
+      await loadExportDocxModule();
+    const formId = ONCOLOGY_RECIST_PRESET.forms[0]!.id;
+
+    const pending = workerGenerateStudyDocx(ONCOLOGY_RECIST_PRESET, {
+      mode: "blank",
+      scope: "single",
+      selectedFormIds: [formId],
+    });
+
+    const broken = FakeDocxWorker.instances[0]!;
+    broken.onmessageerror?.(new Error("deserialization failed"));
+
+    const blob = await pending;
+    expect(blob).toBeInstanceOf(Blob);
+    expect(blob.size).toBeGreaterThan(500);
+    expect(broken.terminated).toBe(true);
+  });
 });

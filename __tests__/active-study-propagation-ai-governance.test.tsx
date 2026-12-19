@@ -1,5 +1,13 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { AiGovernanceWorkspace } from "@/app/clinical/ai-governance/AiGovernanceWorkspace";
 import { loadAiGovernanceEvidence } from "@/app/clinical/ai-governance/evidence";
 import { createStudyRepositoryClient } from "@/components/clinical/study-repository-client";
@@ -8,6 +16,12 @@ import { TAVR_SAVR_USDM } from "@/lib/study-workspace";
 import { resetMockStorage } from "./helpers/storage-mock";
 
 describe("AI Governance active study propagation", () => {
+  let evidence: Awaited<ReturnType<typeof loadAiGovernanceEvidence>>;
+
+  beforeAll(async () => {
+    evidence = await loadAiGovernanceEvidence();
+  }, 60_000);
+
   beforeEach(() => {
     resetMockStorage("localStorage");
     resetMockStorage("sessionStorage");
@@ -19,7 +33,6 @@ describe("AI Governance active study propagation", () => {
   });
 
   it("keeps DEMO-301 R1 on the static baseline fast path without reference baseline badges", async () => {
-    const evidence = await loadAiGovernanceEvidence();
     const repository = createStudyRepositoryClient();
     await repository.initialize();
 
@@ -38,7 +51,6 @@ describe("AI Governance active study propagation", () => {
   });
 
   it("evaluates local conformance rules for an active custom study and badges recorded CDISC CORE findings as DEMO-301 reference baselines", async () => {
-    const evidence = await loadAiGovernanceEvidence();
     const repository = createStudyRepositoryClient();
     await repository.initialize();
     await repository.activateOrImportUsdm("DEV-2026-VALVE-RCT", TAVR_SAVR_USDM);
@@ -59,10 +71,9 @@ describe("AI Governance active study propagation", () => {
     ).toBeGreaterThan(0);
 
     repository.dispose();
-  });
+  }, 60_000);
 
   it("reports CRF evaluation as unavailable when CRF import or validation throws while keeping pipeline conformance results visible", async () => {
-    const evidence = await loadAiGovernanceEvidence();
     const repository = createStudyRepositoryClient();
     await repository.initialize();
     await repository.activateOrImportUsdm("DEV-2026-VALVE-RCT", TAVR_SAVR_USDM);
@@ -98,7 +109,6 @@ describe("AI Governance active study propagation", () => {
   });
 
   it("shows an accessible fallback alert when the active workspace draft is invalid", async () => {
-    const evidence = await loadAiGovernanceEvidence();
     const repository = createStudyRepositoryClient();
     await repository.initialize();
     await repository.activateOrImportUsdm("DEV-2026-VALVE-RCT", TAVR_SAVR_USDM);

@@ -13,7 +13,14 @@ interface WorkflowStep {
   run?: string;
 }
 
+interface ContainerConfig {
+  image?: string;
+}
+
 interface WorkflowJob {
+  uses?: string;
+  container?: string | ContainerConfig;
+  services?: Record<string, string | ContainerConfig>;
   needs?: string | string[];
   permissions?: Record<string, string>;
   "timeout-minutes"?: number;
@@ -24,6 +31,141 @@ interface WorkflowJob {
   };
   steps?: WorkflowStep[];
 }
+
+interface UsesReference {
+  location: string;
+  value: string;
+  comment: string | null;
+}
+
+const SHA_PIN_PATTERN = /^[\w\-./]+@[a-f0-9]{40}$/i;
+const GITHUB_OWNED_ACTION_PATTERN = /^(actions|github)\//;
+const IMAGE_DIGEST_PATTERN = /^[\w.\-/]+:[\w.\-]+@sha256:[0-9a-f]{64}$/;
+
+const parseYamlDocument = (content: string): yaml.Document.Parsed =>
+  yaml.parseDocument(content, {
+    strict: true,
+    uniqueKeys: true,
+  });
+
+const extractUsesReference = (
+  node: unknown,
+  location: string
+): UsesReference | null => {
+  if (!yaml.isScalar(node) || typeof node.value !== "string") {
+    return null;
+  }
+  return {
+    location,
+    value: node.value.trim(),
+    comment: node.comment ?? null,
+  };
+};
+
+const collectStepsUses = (
+  stepsNode: unknown,
+  prefix: string,
+  refs: UsesReference[]
+): void => {
+  if (!yaml.isSeq(stepsNode)) return;
+  stepsNode.items.forEach((stepNode, index) => {
+    if (!yaml.isMap(stepNode)) return;
+    const stepNameNode = stepNode.get("name", true);
+    const stepLabel =
+      yaml.isScalar(stepNameNode) && typeof stepNameNode.value === "string"
+        ? stepNameNode.value
+        : `step[${index}]`;
+    const ref = extractUsesReference(
+      stepNode.get("uses", true),
+      `${prefix} -> ${stepLabel}`
+    );
+    if (ref) refs.push(ref);
+  });
+};
+
+const collectWorkflowUses = (doc: yaml.Document.Parsed): UsesReference[] => {
+  const refs: UsesReference[] = [];
+  const jobsNode = doc.get("jobs", true);
+  if (!yaml.isMap(jobsNode)) return refs;
+
+  for (const pair of jobsNode.items) {
+    const jobId = yaml.isScalar(pair.key)
+      ? String(pair.key.value)
+      : String(pair.key);
+    const jobNode = pair.value;
+    if (!yaml.isMap(jobNode)) continue;
+
+    const jobUses = extractUsesReference(
+      jobNode.get("uses", true),
+      `job:${jobId}`
+    );
+    if (jobUses) refs.push(jobUses);
+
+    collectStepsUses(jobNode.get("steps", true), `job:${jobId}`, refs);
+  }
+
+  return refs;
+};
+
+const collectActionUses = (doc: yaml.Document.Parsed): UsesReference[] => {
+  const refs: UsesReference[] = [];
+  collectStepsUses(doc.getIn(["runs", "steps"], true), "runs", refs);
+  return refs;
+};
+
+const findUnpinnedUses = (refs: UsesReference[]): string[] => {
+  const unpinned: string[] = [];
+  for (const ref of refs) {
+    if (ref.value.startsWith("./")) continue;
+    const trimmedComment = ref.comment?.trim();
+    const hasValidComment =
+      trimmedComment === undefined || /^\S+$/.test(trimmedComment);
+    if (!SHA_PIN_PATTERN.test(ref.value) || !hasValidComment) {
+      unpinned.push(
+        ref.comment !== null
+          ? `${ref.location}: ${ref.value} #${ref.comment}`
+          : `${ref.location}: ${ref.value}`
+      );
+    }
+  }
+  return unpinned;
+};
+
+const findDisallowedUses = (refs: UsesReference[]): string[] => {
+  const disallowed: string[] = [];
+  for (const ref of refs) {
+    if (ref.value.startsWith("./")) continue;
+    if (!GITHUB_OWNED_ACTION_PATTERN.test(ref.value)) {
+      disallowed.push(`${ref.location}: ${ref.value}`);
+    }
+  }
+  return disallowed;
+};
+
+const extractImageFromConfig = (
+  config: string | ContainerConfig | undefined
+): string | null => {
+  if (typeof config === "string") return config.trim();
+  if (config && typeof config.image === "string") return config.image.trim();
+  return null;
+};
+
+const collectWorkflowImages = (doc: WorkflowDocument): string[] => {
+  const images: string[] = [];
+  for (const job of Object.values(doc.jobs ?? {})) {
+    const containerImage = extractImageFromConfig(job.container);
+    if (containerImage !== null) images.push(containerImage);
+
+    for (const service of Object.values(job.services ?? {})) {
+      const serviceImage = extractImageFromConfig(service);
+      if (serviceImage !== null) images.push(serviceImage);
+    }
+  }
+  return images;
+};
+
+const findUnpinnedImages = (images: string[]): string[] =>
+  images.filter((image) => !IMAGE_DIGEST_PATTERN.test(image));
 
 interface WorkflowDocument {
   on?: Record<string, unknown>;
@@ -40,15 +182,13 @@ describe("GitHub Actions SHA Pinning & Dependabot Verification", () => {
     .readdirSync(workflowDir)
     .filter((file) => file.endsWith(".yml") || file.endsWith(".yaml"));
 
-  const parseWorkflow = (file: string): WorkflowDocument => {
+  const parseWorkflowDocument = (file: string): yaml.Document.Parsed => {
     const content = fs.readFileSync(path.join(workflowDir, file), "utf8");
-    return yaml
-      .parseDocument(content, {
-        strict: true,
-        uniqueKeys: true,
-      })
-      .toJS() as WorkflowDocument;
+    return parseYamlDocument(content);
   };
+
+  const parseWorkflow = (file: string): WorkflowDocument =>
+    parseWorkflowDocument(file).toJS() as WorkflowDocument;
 
   it("finds workflow files to inspect", () => {
     expect(workflowFiles.length).toBeGreaterThan(0);
@@ -65,26 +205,8 @@ describe("GitHub Actions SHA Pinning & Dependabot Verification", () => {
   it.each(workflowFiles)(
     "%s pins all external actions to full 40-character commit SHAs with inline comments",
     (file) => {
-      const content = fs.readFileSync(path.join(workflowDir, file), "utf8");
-      const unpinnedActions: string[] = [];
-
-      for (const rawLine of content.split("\n")) {
-        const line = rawLine.trim();
-        if (line.startsWith("uses:")) {
-          const usesValue = line.substring(5).trim();
-          // Skip local actions (e.g., ./...)
-          if (usesValue.startsWith("./")) continue;
-
-          // Match format: action-name@40-char-sha # version-comment
-          const shaMatch = usesValue.match(
-            /^[\w\-./]+@([a-f0-9]{40})(?:\s+#\s*\S+)?$/i
-          );
-          if (!shaMatch) {
-            unpinnedActions.push(usesValue);
-          }
-        }
-      }
-
+      const doc = parseWorkflowDocument(file);
+      const unpinnedActions = findUnpinnedUses(collectWorkflowUses(doc));
       expect(unpinnedActions).toEqual([]);
     }
   );
@@ -92,20 +214,8 @@ describe("GitHub Actions SHA Pinning & Dependabot Verification", () => {
   it.each(workflowFiles)(
     "%s uses only GitHub-owned external actions (actions/* or github/*)",
     (file) => {
-      const content = fs.readFileSync(path.join(workflowDir, file), "utf8");
-      const disallowed: string[] = [];
-
-      for (const rawLine of content.split("\n")) {
-        const line = rawLine.trim();
-        if (line.startsWith("uses:")) {
-          const usesValue = line.substring(5).trim();
-          if (usesValue.startsWith("./")) continue;
-          if (!/^(actions|github)\//.test(usesValue)) {
-            disallowed.push(usesValue);
-          }
-        }
-      }
-
+      const doc = parseWorkflowDocument(file);
+      const disallowed = findDisallowedUses(collectWorkflowUses(doc));
       expect(disallowed).toEqual([]);
     }
   );
@@ -113,13 +223,8 @@ describe("GitHub Actions SHA Pinning & Dependabot Verification", () => {
   it.each(workflowFiles)(
     "%s pins every container and service image by sha256 digest",
     (file) => {
-      const content = fs.readFileSync(path.join(workflowDir, file), "utf8");
-      const images = [...content.matchAll(/^\s+image:\s*(\S+)\s*$/gm)].map(
-        (match) => match[1]
-      );
-      const unpinned = images.filter(
-        (image) => !/^[\w.\-/]+:[\w.\-]+@sha256:[0-9a-f]{64}$/.test(image)
-      );
+      const doc = parseWorkflow(file);
+      const unpinned = findUnpinnedImages(collectWorkflowImages(doc));
       expect(unpinned).toEqual([]);
     }
   );
@@ -401,15 +506,13 @@ describe("GitHub Composite Actions SHA Pinning & Hardening", () => {
         .sort()
     : [];
 
-  const parseAction = (relPath: string): CompositeActionDocument => {
+  const parseActionDocument = (relPath: string): yaml.Document.Parsed => {
     const content = fs.readFileSync(path.join(actionsDir, relPath), "utf8");
-    return yaml
-      .parseDocument(content, {
-        strict: true,
-        uniqueKeys: true,
-      })
-      .toJS() as CompositeActionDocument;
+    return parseYamlDocument(content);
   };
+
+  const parseAction = (relPath: string): CompositeActionDocument =>
+    parseActionDocument(relPath).toJS() as CompositeActionDocument;
 
   it("discovers composite actions under .github/actions", () => {
     expect(compositeActionFiles).toContain("setup-node-workspace/action.yml");
@@ -429,24 +532,8 @@ describe("GitHub Composite Actions SHA Pinning & Hardening", () => {
   it.each(compositeActionFiles)(
     "%s pins all external actions to full 40-character commit SHAs with inline comments",
     (relPath) => {
-      const content = fs.readFileSync(path.join(actionsDir, relPath), "utf8");
-      const unpinnedActions: string[] = [];
-
-      for (const rawLine of content.split("\n")) {
-        const line = rawLine.trim();
-        if (line.startsWith("uses:")) {
-          const usesValue = line.substring(5).trim();
-          if (usesValue.startsWith("./")) continue;
-
-          const shaMatch = usesValue.match(
-            /^[\w\-./]+@([a-f0-9]{40})(?:\s+#\s*\S+)?$/i
-          );
-          if (!shaMatch) {
-            unpinnedActions.push(usesValue);
-          }
-        }
-      }
-
+      const doc = parseActionDocument(relPath);
+      const unpinnedActions = findUnpinnedUses(collectActionUses(doc));
       expect(unpinnedActions).toEqual([]);
     }
   );
@@ -454,20 +541,8 @@ describe("GitHub Composite Actions SHA Pinning & Hardening", () => {
   it.each(compositeActionFiles)(
     "%s uses only GitHub-owned external actions (actions/* or github/*)",
     (relPath) => {
-      const content = fs.readFileSync(path.join(actionsDir, relPath), "utf8");
-      const disallowed: string[] = [];
-
-      for (const rawLine of content.split("\n")) {
-        const line = rawLine.trim();
-        if (line.startsWith("uses:")) {
-          const usesValue = line.substring(5).trim();
-          if (usesValue.startsWith("./")) continue;
-          if (!/^(actions|github)\//.test(usesValue)) {
-            disallowed.push(usesValue);
-          }
-        }
-      }
-
+      const doc = parseActionDocument(relPath);
+      const disallowed = findDisallowedUses(collectActionUses(doc));
       expect(disallowed).toEqual([]);
     }
   );
@@ -752,5 +827,93 @@ describe("CI & Release Supply-Chain Controls", () => {
     );
     expect(draftStep?.run).toContain("sbom.cdx.json#sbom-${tag}.cdx.json");
     expect(draftStep?.run).toContain("SHA256SUMS.txt#SHA256SUMS-${tag}.txt");
+  });
+});
+
+describe("YAML AST Pinning Helper Regression Checks", () => {
+  const validSha = "0123456789abcdef0123456789abcdef01234567";
+  const validDigest =
+    "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+  it("catches unnamed - uses: steps in workflows and composite actions", () => {
+    const workflowDoc = parseYamlDocument(`
+jobs:
+  build:
+    steps:
+      - uses: third-party/action@v1
+      - uses: actions/checkout@${validSha} # v6.0.2
+`);
+    const workflowRefs = collectWorkflowUses(workflowDoc);
+    expect(findUnpinnedUses(workflowRefs)).toEqual([
+      "job:build -> step[0]: third-party/action@v1",
+    ]);
+    expect(findDisallowedUses(workflowRefs)).toEqual([
+      "job:build -> step[0]: third-party/action@v1",
+    ]);
+
+    const actionDoc = parseYamlDocument(`
+runs:
+  using: composite
+  steps:
+    - uses: third-party/helper@v2
+    - uses: ./local-helper
+`);
+    const actionRefs = collectActionUses(actionDoc);
+    expect(findUnpinnedUses(actionRefs)).toEqual([
+      "runs -> step[0]: third-party/helper@v2",
+    ]);
+    expect(findDisallowedUses(actionRefs)).toEqual([
+      "runs -> step[0]: third-party/helper@v2",
+    ]);
+  });
+
+  it("catches job-level unpinned or non-GitHub uses: while exempting local reusable workflows", () => {
+    const workflowDoc = parseYamlDocument(`
+jobs:
+  local-reuse:
+    uses: ./.github/workflows/synthetic-probes.yml
+  external-unpinned:
+    uses: actions/reusable-workflow/.github/workflows/ci.yml@v1
+  external-third-party:
+    uses: third-party/reusable/.github/workflows/ci.yml@${validSha} # v1.0.0
+  external-bad-comment:
+    uses: actions/reusable/.github/workflows/ci.yml@${validSha} # two words
+`);
+    const refs = collectWorkflowUses(workflowDoc);
+    expect(findUnpinnedUses(refs)).toEqual([
+      "job:external-unpinned: actions/reusable-workflow/.github/workflows/ci.yml@v1",
+      `job:external-bad-comment: actions/reusable/.github/workflows/ci.yml@${validSha} # two words`,
+    ]);
+    expect(findDisallowedUses(refs)).toEqual([
+      `job:external-third-party: third-party/reusable/.github/workflows/ci.yml@${validSha}`,
+    ]);
+  });
+
+  it("catches quoted, trailing-comment, and shorthand container/service images without sha256 digests", () => {
+    const workflow = parseYamlDocument(`
+jobs:
+  quoted-container:
+    container:
+      image: "postgres:17"
+  commented-service:
+    services:
+      db:
+        image: postgres:17 # temporary override
+  shorthand-container:
+    container: node:22-alpine
+  pinned-all:
+    container: "mcr.microsoft.com/playwright:v1.65.1-noble@sha256:${validDigest}" # pinned
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:17@sha256:${validDigest} # pinned
+`).toJS() as WorkflowDocument;
+
+    const images = collectWorkflowImages(workflow);
+    expect(images).toHaveLength(5);
+    expect(findUnpinnedImages(images)).toEqual([
+      "postgres:17",
+      "postgres:17",
+      "node:22-alpine",
+    ]);
   });
 });

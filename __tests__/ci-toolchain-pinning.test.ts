@@ -2,7 +2,354 @@
 import { describe, it, expect } from "vitest";
 import fs from "fs";
 import path from "path";
+import yaml from "yaml";
 import { TYPECHECK_BUDGET_ARGS } from "../scripts/typecheck-budget";
+
+interface ParsedWorkflowOrAction {
+  jobs?: Record<
+    string,
+    {
+      steps?: Array<{
+        run?: unknown;
+      }>;
+    }
+  >;
+  runs?: {
+    steps?: Array<{
+      run?: unknown;
+    }>;
+  };
+}
+
+const ENV_ASSIGNMENT_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*=/;
+const SHELL_COMMAND_PREFIX_KEYWORDS = new Set([
+  "then",
+  "do",
+  "else",
+  "elif",
+  "if",
+  "while",
+  "until",
+  "!",
+]);
+
+const extractRunScriptsFromYaml = (content: string): string[] => {
+  const doc = yaml
+    .parseDocument(content, {
+      strict: true,
+      uniqueKeys: true,
+    })
+    .toJS() as ParsedWorkflowOrAction | null;
+
+  if (!doc || typeof doc !== "object") return [];
+
+  const scripts: string[] = [];
+  for (const job of Object.values(doc.jobs ?? {})) {
+    for (const step of job?.steps ?? []) {
+      if (typeof step?.run === "string") {
+        scripts.push(step.run);
+      }
+    }
+  }
+  for (const step of doc.runs?.steps ?? []) {
+    if (typeof step?.run === "string") {
+      scripts.push(step.run);
+    }
+  }
+  return scripts;
+};
+
+const findClosingCommandSub = (script: string, startIndex: number): number => {
+  let depth = 1;
+  let inSingle = false;
+  let inDouble = false;
+
+  for (let i = startIndex; i < script.length; i += 1) {
+    const ch = script[i];
+    if (inSingle) {
+      if (ch === "'") inSingle = false;
+      continue;
+    }
+    if (ch === "\\") {
+      i += 1;
+      continue;
+    }
+    if (inDouble) {
+      if (ch === '"') {
+        inDouble = false;
+      } else if (ch === "$" && script[i + 1] === "(") {
+        depth += 1;
+        i += 1;
+      }
+      continue;
+    }
+    if (ch === "'") {
+      inSingle = true;
+    } else if (ch === '"') {
+      inDouble = true;
+    } else if (ch === "(") {
+      depth += 1;
+    } else if (ch === ")") {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return script.length;
+};
+
+const extractShellCommands = (script: string): string[][] => {
+  const commands: string[][] = [];
+  let currentTokens: string[] = [];
+  let token = "";
+  let hasToken = false;
+  let inSingle = false;
+  let inDouble = false;
+  const pendingHeredocs: Array<{ delimiter: string; stripTabs: boolean }> = [];
+
+  const flushToken = () => {
+    if (hasToken) {
+      currentTokens.push(token);
+      token = "";
+      hasToken = false;
+    }
+  };
+
+  const flushCommand = () => {
+    flushToken();
+    if (currentTokens.length === 0) return;
+
+    let start = 0;
+    while (start < currentTokens.length) {
+      const candidate = currentTokens[start];
+      if (
+        SHELL_COMMAND_PREFIX_KEYWORDS.has(candidate) ||
+        ENV_ASSIGNMENT_PATTERN.test(candidate)
+      ) {
+        start += 1;
+      } else {
+        break;
+      }
+    }
+
+    if (start < currentTokens.length) {
+      commands.push(currentTokens.slice(start));
+    }
+    currentTokens = [];
+  };
+
+  for (let i = 0; i < script.length; i += 1) {
+    const ch = script[i];
+
+    if (inSingle) {
+      if (ch === "'") {
+        inSingle = false;
+      } else {
+        token += ch;
+        hasToken = true;
+      }
+      continue;
+    }
+
+    if (inDouble) {
+      if (ch === "\\" && i + 1 < script.length) {
+        if (script[i + 1] === "\n") {
+          i += 1;
+          continue;
+        }
+        if (script[i + 1] === "\r" && script[i + 2] === "\n") {
+          i += 2;
+          continue;
+        }
+        token += script[i + 1];
+        hasToken = true;
+        i += 1;
+        continue;
+      }
+      if (ch === '"') {
+        inDouble = false;
+        hasToken = true;
+        continue;
+      }
+      if (ch === "$" && script[i + 1] === "(" && script[i + 2] === "(") {
+        const end = script.indexOf("))", i + 3);
+        const closeIndex = end === -1 ? script.length : end + 1;
+        token += script.slice(i, closeIndex + 1);
+        hasToken = true;
+        i = closeIndex;
+        continue;
+      }
+      if (ch === "$" && script[i + 1] === "(") {
+        const closeIndex = findClosingCommandSub(script, i + 2);
+        const nested = script.slice(i + 2, closeIndex);
+        commands.push(...extractShellCommands(nested));
+        token += script.slice(i, closeIndex + 1);
+        hasToken = true;
+        i = closeIndex;
+        continue;
+      }
+      token += ch;
+      hasToken = true;
+      continue;
+    }
+
+    if (ch === "\\") {
+      if (script[i + 1] === "\n") {
+        i += 1;
+        continue;
+      }
+      if (script[i + 1] === "\r" && script[i + 2] === "\n") {
+        i += 2;
+        continue;
+      }
+      if (i + 1 < script.length) {
+        token += script[i + 1];
+        hasToken = true;
+        i += 1;
+      }
+      continue;
+    }
+
+    if (ch === "'") {
+      inSingle = true;
+      hasToken = true;
+      continue;
+    }
+
+    if (ch === '"') {
+      inDouble = true;
+      hasToken = true;
+      continue;
+    }
+
+    if (ch === "#" && !hasToken) {
+      const nl = script.indexOf("\n", i);
+      if (nl === -1) break;
+      i = nl - 1;
+      continue;
+    }
+
+    if (ch === "$" && script[i + 1] === "(" && script[i + 2] === "(") {
+      const end = script.indexOf("))", i + 3);
+      const closeIndex = end === -1 ? script.length : end + 1;
+      token += script.slice(i, closeIndex + 1);
+      hasToken = true;
+      i = closeIndex;
+      continue;
+    }
+
+    if (ch === "$" && script[i + 1] === "(") {
+      const closeIndex = findClosingCommandSub(script, i + 2);
+      const nested = script.slice(i + 2, closeIndex);
+      commands.push(...extractShellCommands(nested));
+      token += script.slice(i, closeIndex + 1);
+      hasToken = true;
+      i = closeIndex;
+      continue;
+    }
+
+    if (ch === "<" && script[i + 1] === "<" && script[i + 2] !== "<") {
+      flushToken();
+      let j = i + 2;
+      let stripTabs = false;
+      if (script[j] === "-") {
+        stripTabs = true;
+        j += 1;
+      }
+      while (j < script.length && (script[j] === " " || script[j] === "\t")) {
+        j += 1;
+      }
+      let delimiter = "";
+      while (j < script.length && !/[\s;|&()]/.test(script[j])) {
+        if (script[j] !== "'" && script[j] !== '"' && script[j] !== "\\") {
+          delimiter += script[j];
+        }
+        j += 1;
+      }
+      if (delimiter.length > 0) {
+        pendingHeredocs.push({ delimiter, stripTabs });
+      }
+      i = j - 1;
+      continue;
+    }
+
+    if (ch === "\n") {
+      flushCommand();
+      while (pendingHeredocs.length > 0) {
+        const heredoc = pendingHeredocs.shift();
+        if (!heredoc) break;
+        while (i + 1 < script.length) {
+          const lineStart = i + 1;
+          const nextNl = script.indexOf("\n", lineStart);
+          const lineEnd = nextNl === -1 ? script.length : nextNl;
+          const rawLine = script.slice(lineStart, lineEnd).replace(/\r$/, "");
+          const comparable = heredoc.stripTabs
+            ? rawLine.replace(/^\t+/, "")
+            : rawLine;
+          i = nextNl === -1 ? script.length : nextNl;
+          if (comparable === heredoc.delimiter) {
+            break;
+          }
+        }
+      }
+      continue;
+    }
+
+    if (ch === "\r" || ch === " " || ch === "\t") {
+      flushToken();
+      continue;
+    }
+
+    if (ch === ">" && script[i + 1] === "&") {
+      flushToken();
+      i += 1;
+      continue;
+    }
+
+    if (
+      (ch === "&" && script[i + 1] === "&") ||
+      (ch === "|" && script[i + 1] === "|")
+    ) {
+      flushCommand();
+      i += 1;
+      continue;
+    }
+
+    if (ch === ";" || ch === "|" || ch === "&" || ch === "(" || ch === ")") {
+      flushCommand();
+      continue;
+    }
+
+    token += ch;
+    hasToken = true;
+  }
+
+  flushCommand();
+  return commands;
+};
+
+const findBareProjectBinaryCommands = (
+  script: string,
+  binaries: readonly string[]
+): string[] => {
+  const binarySet = new Set(binaries);
+  const offenders: string[] = [];
+  for (const tokens of extractShellCommands(script)) {
+    if (binarySet.has(tokens[0])) {
+      offenders.push(tokens.join(" "));
+    }
+  }
+  return offenders;
+};
+
+const findUnpinnedNpxCommands = (script: string): string[] => {
+  const offenders: string[] = [];
+  for (const tokens of extractShellCommands(script)) {
+    if (tokens[0] === "npx" && tokens[1] !== "--no-install") {
+      offenders.push(tokens.join(" "));
+    }
+  }
+  return offenders;
+};
 
 /**
  * A GitHub Actions `run:` step is a plain shell; unlike an `npm run` script it
@@ -30,6 +377,11 @@ describe("CI Workflow Toolchain Pinning", () => {
     "markdownlint",
     "tsx",
     "typedoc",
+    "prettier",
+    "stryker",
+    "husky",
+    "lint-staged",
+    "concurrently",
   ];
 
   const workflowFiles = fs
@@ -69,49 +421,9 @@ describe("CI Workflow Toolchain Pinning", () => {
         path.join(process.cwd(), relPath),
         "utf8"
       );
-      const offenders: string[] = [];
-
-      let insideRunBlock = false;
-      let runBlockIndent = 0;
-
-      for (const rawLine of content.split("\n")) {
-        const line = rawLine.replace(/\s+$/, "");
-        if (line.trim() === "") continue;
-
-        const indent = line.length - line.trimStart().length;
-        const trimmed = line.trim();
-
-        // A `run: |` opens a block whose body is indented further.
-        const blockRun = trimmed.match(/^run:\s*[|>][-+]?\s*$/);
-        if (blockRun) {
-          insideRunBlock = true;
-          runBlockIndent = indent;
-          continue;
-        }
-
-        // A single-line `run: <command>`.
-        const inlineRun = trimmed.match(/^run:\s*(\S.*)$/);
-        if (inlineRun) {
-          insideRunBlock = false;
-          const first = inlineRun[1].trim().split(/\s+/)[0];
-          if (projectBinaries.includes(first)) {
-            offenders.push(inlineRun[1].trim());
-          }
-          continue;
-        }
-
-        if (insideRunBlock) {
-          if (indent <= runBlockIndent) {
-            insideRunBlock = false;
-          } else {
-            const first = trimmed.split(/\s+/)[0];
-            if (projectBinaries.includes(first)) {
-              offenders.push(trimmed);
-            }
-            continue;
-          }
-        }
-      }
+      const offenders = extractRunScriptsFromYaml(content).flatMap((script) =>
+        findBareProjectBinaryCommands(script, projectBinaries)
+      );
 
       expect(offenders).toEqual([]);
     }
@@ -124,47 +436,100 @@ describe("CI Workflow Toolchain Pinning", () => {
         path.join(process.cwd(), relPath),
         "utf8"
       );
-      const unpinnedNpx: string[] = [];
-
-      let insideRunBlock = false;
-      let runBlockIndent = 0;
-
-      for (const rawLine of content.split("\n")) {
-        const line = rawLine.replace(/\s+$/, "");
-        if (line.trim() === "") continue;
-
-        const indent = line.length - line.trimStart().length;
-        const trimmed = line.trim();
-
-        const blockRun = trimmed.match(/^run:\s*[|>][-+]?\s*$/);
-        if (blockRun) {
-          insideRunBlock = true;
-          runBlockIndent = indent;
-          continue;
-        }
-
-        const inlineRun = trimmed.match(/^run:\s*(\S.*)$/);
-        if (inlineRun) {
-          insideRunBlock = false;
-          const cmd = inlineRun[1].trim();
-          if (/^npx\s+(?!--no-install\b)/.test(cmd)) {
-            unpinnedNpx.push(cmd);
-          }
-          continue;
-        }
-
-        if (insideRunBlock) {
-          if (indent <= runBlockIndent) {
-            insideRunBlock = false;
-          } else if (/^npx\s+(?!--no-install\b)/.test(trimmed)) {
-            unpinnedNpx.push(trimmed);
-          }
-        }
-      }
+      const unpinnedNpx = extractRunScriptsFromYaml(content).flatMap((script) =>
+        findUnpinnedNpxCommands(script)
+      );
 
       expect(unpinnedNpx).toEqual([]);
     }
   );
+
+  describe("YAML run extraction and shell command-position scanner", () => {
+    it("catches bare project binaries in unnamed - run: steps, env-prefixed commands, chained statements, and command substitutions", () => {
+      const syntheticWorkflow = `
+jobs:
+  check:
+    steps:
+      - run: prettier --check .
+      - run: |
+          CI=true stryker run
+          echo "starting" && husky
+          false || lint-staged
+          echo ok; concurrently "npm:a" "npm:b"
+          cat list.txt | eslint --stdin
+          if [ -f package.json ]; then tsc --noEmit; fi
+          for f in a b; do vitest run "$f"; done
+          VERSION=$(prettier --version)
+          echo "$(tsx scripts/check.ts)"
+`;
+      const offenders = extractRunScriptsFromYaml(syntheticWorkflow).flatMap(
+        (script) => findBareProjectBinaryCommands(script, projectBinaries)
+      );
+
+      expect(offenders).toEqual([
+        "prettier --check .",
+        "stryker run",
+        "husky",
+        "lint-staged",
+        "concurrently npm:a npm:b",
+        "eslint --stdin",
+        "tsc --noEmit",
+        "vitest run $f",
+        "prettier --version",
+        "tsx scripts/check.ts",
+      ]);
+    });
+
+    it("catches unpinned npx in unnamed - run: steps, env-prefixed commands, chained statements, and command substitutions", () => {
+      const syntheticAction = `
+runs:
+  using: composite
+  steps:
+    - run: npx tsx scripts/a.ts
+    - run: |
+        NODE_ENV=test npx vitest run
+        echo ok && npx prettier --check .
+        OUT="$(npx tsx scripts/b.ts)"
+        npx --no-install tsx scripts/ok.ts
+`;
+      const unpinnedNpx = extractRunScriptsFromYaml(syntheticAction).flatMap(
+        (script) => findUnpinnedNpxCommands(script)
+      );
+
+      expect(unpinnedNpx).toEqual([
+        "npx tsx scripts/a.ts",
+        "npx vitest run",
+        "npx prettier --check .",
+        "npx tsx scripts/b.ts",
+      ]);
+    });
+
+    it("ignores shell comments, quoted string arguments, variable assignments, and heredocs", () => {
+      const safeWorkflow = `
+jobs:
+  safe:
+    steps:
+      - run: |
+          # tsc --noEmit && npx tsx scripts/commented.ts
+          echo "npx tsx scripts/study-data-core.ts record"
+          echo 'prettier --check . && stryker run'
+          next="1.2.3"
+          if [ "$major" -eq 0 ]; then next="0.$((minor + 1)).0"; fi
+          body=$(cat <<EOF
+          The next weekly run; prettier and npx tsx in prose.
+          EOF
+          )
+          npm run lint && npx --no-install prettier --check .
+`;
+      const scripts = extractRunScriptsFromYaml(safeWorkflow);
+      expect(
+        scripts.flatMap((s) =>
+          findBareProjectBinaryCommands(s, projectBinaries)
+        )
+      ).toEqual([]);
+      expect(scripts.flatMap((s) => findUnpinnedNpxCommands(s))).toEqual([]);
+    });
+  });
 
   it("runs the typecheck gate through the pinned compiler", () => {
     const ciPath = path.join(workflowDir, "ci.yml");

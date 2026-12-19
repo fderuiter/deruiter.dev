@@ -31,6 +31,11 @@ describe("ListPublishedBlogPostSummariesHandler (Logic & Projection Regression)"
     vi.mocked(redis.get).mockResolvedValueOnce(null as never);
     vi.mocked(redis.set).mockResolvedValueOnce("OK" as never);
 
+    const latestFallbackTimestamp = Math.max(
+      ...FALLBACK_BLOG_POSTS.map((post) => post.created_at.getTime())
+    );
+    const newestSummaryDate = new Date(latestFallbackTimestamp + 86_400_000);
+
     const dbSummary: BlogPostSummaryRecord = {
       id: "db-summary-1",
       slug: "db-projected-summary",
@@ -41,8 +46,8 @@ describe("ListPublishedBlogPostSummariesHandler (Logic & Projection Regression)"
       published: true,
       reading_time_minutes: 4,
       hero_image_url: null,
-      created_at: new Date("2026-12-19T12:00:00.000Z"),
-      updated_at: new Date("2026-12-19T12:00:00.000Z"),
+      created_at: newestSummaryDate,
+      updated_at: newestSummaryDate,
     };
 
     const findMany = vi.fn().mockResolvedValue([dbSummary]);

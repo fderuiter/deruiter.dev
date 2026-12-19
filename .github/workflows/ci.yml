@@ -587,6 +587,36 @@ jobs:
         timeout-minutes: 5
         run: npm run audit:r-renv
 
+      - name: Setup Python
+        id: python
+        if: github.event_name != 'pull_request' || needs.changes.outputs.run_security_audit == 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Check requirements.txt matches the CORE constraints
+        if: github.event_name != 'pull_request' || needs.changes.outputs.run_security_audit == 'true'
+        run: |
+          set -euo pipefail
+          diff -u \
+            <(grep -vE '^(#|$)' scripts/study-data-core-constraints.txt) \
+            <(grep -vE '^(#|$)' scripts/requirements.txt)
+
+      - name: Audit Python Study-Data-Core Requirements
+        if: github.event_name != 'pull_request' || needs.changes.outputs.run_security_audit == 'true'
+        env:
+          PYTHON: ${{ steps.python.outputs.python-path }}
+        run: |
+          set -euo pipefail
+          "$PYTHON" -m venv "$RUNNER_TEMP/pip-audit-venv"
+          "$RUNNER_TEMP/pip-audit-venv/bin/pip" install --quiet \
+            --require-hashes --no-deps \
+            -r scripts/pip-audit-requirements.txt
+          "$RUNNER_TEMP/pip-audit-venv/bin/pip-audit" \
+            -r scripts/requirements.txt \
+            --no-deps \
+            --disable-pip
+
       - name: Verify npm Package Overrides
         if: (github.event_name != 'pull_request' || needs.changes.outputs.run_security_audit == 'true') && github.event.pull_request.user.login != 'dependabot[bot]'
         run: npm run audit:overrides -- --check

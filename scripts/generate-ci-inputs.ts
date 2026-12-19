@@ -14,6 +14,10 @@ export const STUDY_DATA_CORE_CONSTRAINTS_RELATIVE_PATH =
 /** Relative path to the generated pip manifest for Dependabot and Dependency Graph. */
 export const PYTHON_REQUIREMENTS_RELATIVE_PATH = "scripts/requirements.txt";
 
+/** Relative path to the hash-pinned pip-audit lockfile. */
+export const PIP_AUDIT_REQUIREMENTS_RELATIVE_PATH =
+  "scripts/pip-audit-requirements.txt";
+
 /** Relative path to the pinned R CRAN lockfile audited against OSV. */
 export const R_RENV_LOCKFILE_RELATIVE_PATH = "scripts/r/renv.lock";
 
@@ -45,6 +49,7 @@ export const STATIC_SECURITY_AUDIT_INPUTS = [
   "package-lock.json",
   "package.json",
   "scripts/ci-run-policy.mjs",
+  PIP_AUDIT_REQUIREMENTS_RELATIVE_PATH,
   PYTHON_REQUIREMENTS_RELATIVE_PATH,
   R_RENV_LOCKFILE_RELATIVE_PATH,
   STUDY_DATA_CORE_CONSTRAINTS_RELATIVE_PATH,
@@ -1089,11 +1094,22 @@ export function renderCiInputsManifest(manifest: CiInputsManifest): string {
 export function renderPythonRequirementsFromConstraints(
   constraintsText: string
 ): string {
-  const pins = constraintsText
-    .replace(/\r\n/g, "\n")
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith("#"));
+  const lines = constraintsText.replace(/\r\n/g, "\n").split("\n");
+  const pins: string[] = [];
+  let inContinuation = false;
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (trimmed.length === 0 || trimmed.startsWith("#")) {
+      continue;
+    }
+    if (inContinuation || trimmed.startsWith("--hash=")) {
+      pins.push(`    ${trimmed}`);
+    } else {
+      pins.push(trimmed);
+    }
+    inContinuation = trimmed.endsWith("\\");
+  }
 
   return [
     "# Generated from scripts/study-data-core-constraints.txt by `npm run doctor:fix` (`scripts/generate-ci-inputs.ts`).",

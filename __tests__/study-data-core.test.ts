@@ -581,7 +581,9 @@ describe("study-data-core.yml (#2603)", () => {
     expect(workflow).toMatch(/CORE_TAG: v\d+\.\d+\.\d+/);
     expect(workflow).toMatch(/CORE_COMMIT: [0-9a-f]{40}/);
     expect(workflow).toContain('if [ "$actual" != "$CORE_COMMIT" ]; then');
-    expect(workflow).toContain("-c scripts/study-data-core-constraints.txt");
+    expect(workflow).toContain("--require-hashes --no-deps");
+    expect(workflow).toContain("-r scripts/study-data-core-constraints.txt");
+    expect(workflow).toContain("--no-deps --no-build-isolation");
   });
 
   // #3706: CORE v1.0.0, like v0.17.1, refuses any Python but 3.12, and ubuntu-latest moved
@@ -617,7 +619,11 @@ describe("study-data-core.yml (#2603)", () => {
     expect(workflow).toMatch(/schedule:\n\s+- cron:/);
     expect(workflow).toMatch(/timeout-minutes: \d+/);
     expect(workflow).toContain("permissions:\n  contents: read");
-    expect(read(".github/workflows/ci.yml")).not.toContain("study-data-core");
+    // ci.yml may check manifest parity for scripts/study-data-core-constraints.txt
+    // in security-gate, but must never invoke the CORE workflow or runner scripts.
+    expect(read(".github/workflows/ci.yml")).not.toMatch(
+      /study-data-core(?!-constraints\.txt\b)/
+    );
   });
 
   it("runs CORE over every view and fails when the recorded findings are stale", () => {
@@ -760,7 +766,29 @@ describe("study-data-core.yml (#2603)", () => {
       .split("\n")
       .filter((line) => line.trim() !== "" && !line.startsWith("#"));
     expect(constraints.length).toBeGreaterThan(0);
-    for (const line of constraints) expect(line).toMatch(/^[\w.-]+==[\w.]+$/);
+
+    let packageCount = 0;
+    let expectingHash = false;
+    let hashesForCurrentPackage = 0;
+
+    for (const line of constraints) {
+      if (!expectingHash) {
+        expect(line).toMatch(/^[\w.-]+==[\w.]+\s+\\$/);
+        packageCount += 1;
+        expectingHash = true;
+        hashesForCurrentPackage = 0;
+      } else {
+        expect(line).toMatch(/^\s+--hash=sha256:[0-9a-f]{64}(?:\s+\\)?$/);
+        hashesForCurrentPackage += 1;
+        if (!line.trimEnd().endsWith("\\")) {
+          expect(hashesForCurrentPackage).toBeGreaterThan(0);
+          expectingHash = false;
+        }
+      }
+    }
+
+    expect(packageCount).toBeGreaterThan(0);
+    expect(expectingHash).toBe(false);
     expect(requirements).toEqual(constraints);
   });
 });

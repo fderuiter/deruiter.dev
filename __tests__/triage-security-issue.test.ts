@@ -1034,4 +1034,371 @@ describe("Triage Security Issue Script", () => {
       expect(globalFetchSpy).toHaveBeenCalledTimes(4);
     });
   });
+
+  describe("pip-audit JSON ingestion", () => {
+    it("ingests GHSA, PYSEC, and CVE vulnerabilities from PIP_AUDIT_REPORT_PATH", () => {
+      const fixedNow = new Date("2026-12-19T12:00:00Z");
+      const reportPath = "/tmp/mock-pip-audit.json";
+      vi.stubEnv("PIP_AUDIT_REPORT_PATH", reportPath);
+
+      vi.spyOn(fs, "existsSync").mockImplementation((target: any) => {
+        const s = String(target);
+        return s === reportPath || s.includes("security-audit-ignore.json");
+      });
+      vi.spyOn(fs, "readFileSync").mockImplementation((target: any) => {
+        if (String(target) === reportPath) {
+          return JSON.stringify({
+            dependencies: [
+              {
+                name: "requests",
+                version: "2.31.0",
+                vulns: [
+                  {
+                    id: "PYSEC-2024-999",
+                    aliases: ["GHSA-9wx4-h78v-vm56", "CVE-2024-35195"],
+                    fix_versions: ["2.32.0"],
+                    description:
+                      "Requests Session object does not verify requests after making first request with verify=False.",
+                  },
+                ],
+              },
+              {
+                name: "urllib3",
+                version: "2.2.0",
+                vulns: [
+                  {
+                    id: "PYSEC-2025-100",
+                    aliases: ["CVE-2025-10001"],
+                    fix_versions: ["2.2.3"],
+                    description: "Proxy-Authorization header leak on redirect.",
+                  },
+                ],
+              },
+              {
+                name: "pyyaml",
+                version: "6.0.1",
+                vulns: [
+                  {
+                    id: "CVE-2026-99999",
+                    aliases: [],
+                    fix_versions: [],
+                    description: "Arbitrary code execution in unsafe loader.",
+                  },
+                ],
+              },
+              {
+                name: "click",
+                version: "8.5.1",
+                vulns: [],
+              },
+            ],
+          });
+        }
+        return JSON.stringify([]);
+      });
+
+      vi.mocked(spawnSync).mockReturnValue(
+        fromPartial<SpawnSyncReturns<string>>({
+          stdout: JSON.stringify({
+            auditReportVersion: 2,
+            vulnerabilities: {},
+          }),
+        })
+      );
+
+      const items = collectTriageItems(fixedNow);
+      expect(items).toHaveLength(3);
+
+      expect(items[0]).toMatchObject({
+        type: "unhandled",
+        advisoryId: "GHSA-9wx4-h78v-vm56",
+        pkgName: "requests",
+        severity: "high",
+        url: "https://github.com/advisories/GHSA-9wx4-h78v-vm56",
+        range: "==2.31.0 (fixed in 2.32.0)",
+      });
+      expect(items[1]).toMatchObject({
+        type: "unhandled",
+        advisoryId: "PYSEC-2025-100",
+        pkgName: "urllib3",
+        severity: "high",
+        url: "https://osv.dev/vulnerability/PYSEC-2025-100",
+        range: "==2.2.0 (fixed in 2.2.3)",
+      });
+      expect(items[2]).toMatchObject({
+        type: "unhandled",
+        advisoryId: "CVE-2026-99999",
+        pkgName: "pyyaml",
+        severity: "high",
+        url: "https://osv.dev/vulnerability/CVE-2026-99999",
+        range: "==6.0.1",
+      });
+    });
+
+    it("suppresses waived PyPI vulnerabilities matched by primary ID or alias in security-audit-ignore.json", () => {
+      const fixedNow = new Date("2026-12-19T12:00:00Z");
+      const reportPath = "/tmp/mock-pip-audit-waived.json";
+
+      const rawIgnoreData = [
+        {
+          advisory: "CVE-2024-35195",
+          package: "requests",
+          createdAt: "2026-12-10",
+          expiresAt: "2027-01-08",
+          severity: "high",
+          reason: "Awaiting upstream CORE constraint bump",
+          owner: "fderuiter",
+          followUp: "#4200",
+        },
+        {
+          advisory: "PYSEC-2025-100",
+          package: "urllib3",
+          createdAt: "2026-12-10",
+          expiresAt: "2027-01-08",
+          severity: "high",
+          reason: "Awaiting upstream CORE constraint bump",
+          owner: "fderuiter",
+          followUp: "#4201",
+        },
+      ];
+
+      vi.spyOn(fs, "existsSync").mockImplementation((target: any) => {
+        const s = String(target);
+        return s === reportPath || s.includes("security-audit-ignore.json");
+      });
+      vi.spyOn(fs, "readFileSync").mockImplementation((target: any) => {
+        if (String(target) === reportPath) {
+          return JSON.stringify({
+            dependencies: [
+              {
+                name: "requests",
+                version: "2.31.0",
+                vulns: [
+                  {
+                    id: "GHSA-9wx4-h78v-vm56",
+                    aliases: ["CVE-2024-35195"],
+                    fix_versions: ["2.32.0"],
+                    description: "Waived via CVE alias.",
+                  },
+                ],
+              },
+              {
+                name: "urllib3",
+                version: "2.2.0",
+                vulns: [
+                  {
+                    id: "PYSEC-2025-100",
+                    aliases: [],
+                    fix_versions: ["2.2.3"],
+                    description: "Waived via PYSEC id.",
+                  },
+                ],
+              },
+              {
+                name: "lxml",
+                version: "5.1.0",
+                vulns: [
+                  {
+                    id: "GHSA-abcd-efgh-ijkl",
+                    aliases: ["CVE-2026-12345"],
+                    fix_versions: ["6.1.3"],
+                    description: "Unwaived advisory.",
+                  },
+                ],
+              },
+            ],
+          });
+        }
+        return JSON.stringify(rawIgnoreData);
+      });
+
+      vi.mocked(spawnSync).mockReturnValue(
+        fromPartial<SpawnSyncReturns<string>>({
+          stdout: JSON.stringify({
+            auditReportVersion: 2,
+            vulnerabilities: {},
+          }),
+        })
+      );
+
+      const items = collectTriageItems(fixedNow, process.cwd(), reportPath);
+      const unhandledItems = items.filter((item) => item.type === "unhandled");
+      expect(unhandledItems).toHaveLength(1);
+      expect(unhandledItems[0]).toMatchObject({
+        advisoryId: "GHSA-abcd-efgh-ijkl",
+        pkgName: "lxml",
+      });
+    });
+
+    it("handles missing or malformed pip-audit report paths without failing triage", () => {
+      const fixedNow = new Date("2026-12-19T12:00:00Z");
+      const missingPath = "/tmp/does-not-exist-pip-audit.json";
+      const malformedPath = "/tmp/malformed-pip-audit.json";
+
+      vi.spyOn(fs, "existsSync").mockImplementation((target: any) => {
+        const s = String(target);
+        if (s === missingPath) return false;
+        return s === malformedPath || s.includes("security-audit-ignore.json");
+      });
+      vi.spyOn(fs, "readFileSync").mockImplementation((target: any) => {
+        if (String(target) === malformedPath) {
+          return "{not-valid-json";
+        }
+        return JSON.stringify([]);
+      });
+      vi.mocked(spawnSync).mockReturnValue(
+        fromPartial<SpawnSyncReturns<string>>({
+          stdout: JSON.stringify({
+            auditReportVersion: 2,
+            vulnerabilities: {},
+          }),
+        })
+      );
+
+      expect(collectTriageItems(fixedNow, process.cwd(), missingPath)).toEqual(
+        []
+      );
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining("pip-audit report not found")
+      );
+
+      expect(
+        collectTriageItems(fixedNow, process.cwd(), malformedPath)
+      ).toEqual([]);
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining("Failed to parse pip-audit report")
+      );
+    });
+
+    it("filters withdrawn GHSA pip-audit advisories and creates deduplicated issues for active ones", async () => {
+      const fixedNow = new Date("2026-12-19T12:00:00Z");
+      const reportPath = "/tmp/mock-pip-audit-triage.json";
+
+      vi.spyOn(fs, "existsSync").mockImplementation((target: any) => {
+        const s = String(target);
+        return s === reportPath || s.includes("security-audit-ignore.json");
+      });
+      vi.spyOn(fs, "readFileSync").mockImplementation((target: any) => {
+        if (String(target) === reportPath) {
+          return JSON.stringify({
+            dependencies: [
+              {
+                name: "withdrawn-py-pkg",
+                version: "1.0.0",
+                vulns: [
+                  {
+                    id: "GHSA-1111-2222-3333",
+                    aliases: [],
+                    fix_versions: ["1.0.1"],
+                    description: "Withdrawn advisory.",
+                  },
+                ],
+              },
+              {
+                name: "active-py-pkg",
+                version: "2.0.0",
+                vulns: [
+                  {
+                    id: "PYSEC-2026-555",
+                    aliases: ["GHSA-4444-5555-6666"],
+                    fix_versions: ["2.0.1"],
+                    description: "Active PyPI advisory.",
+                  },
+                ],
+              },
+            ],
+          });
+        }
+        return JSON.stringify([]);
+      });
+
+      vi.mocked(spawnSync).mockReturnValue(
+        fromPartial<SpawnSyncReturns<string>>({
+          stdout: JSON.stringify({
+            auditReportVersion: 2,
+            vulnerabilities: {},
+          }),
+        })
+      );
+
+      const mockAdvisoryFetch = vi.fn<typeof fetch>(
+        async (url: string | URL | Request) => {
+          const urlStr = String(url);
+          if (urlStr.includes("GHSA-1111-2222-3333")) {
+            return fromPartial<Response>({
+              ok: true,
+              status: 200,
+              json: async () => ({
+                ghsa_id: "GHSA-1111-2222-3333",
+                withdrawn_at: "2026-12-18T00:00:00Z",
+              }),
+            });
+          }
+          return fromPartial<Response>({
+            ok: true,
+            status: 200,
+            json: async () => ({
+              ghsa_id: "GHSA-4444-5555-6666",
+              withdrawn_at: null,
+            }),
+          });
+        }
+      );
+
+      globalFetchSpy
+        .mockResolvedValueOnce(
+          fromPartial<Response>({ ok: true, json: async () => [] })
+        )
+        .mockResolvedValueOnce(
+          fromPartial<Response>({ ok: true, json: async () => [] })
+        )
+        .mockResolvedValueOnce(
+          fromPartial<Response>({ ok: true, json: async () => [] })
+        )
+        .mockResolvedValueOnce(
+          fromPartial<Response>({ ok: true, json: async () => [] })
+        )
+        .mockResolvedValueOnce(
+          fromPartial<Response>({
+            ok: true,
+            json: async () => ({
+              number: 5001,
+              title: "Created",
+              state: "open",
+              body: "",
+            }),
+          })
+        );
+
+      const result = await triageSecurityIssues({
+        token: "example_dev_token",
+        repo: "fderuiter/deruiter.dev",
+        now: fixedNow,
+        apply: true,
+        pipAuditReportPath: reportPath,
+        checkWithdrawnAdvisories: true,
+        fetchImpl: mockAdvisoryFetch,
+      });
+
+      expect(result).toEqual({ created: 1, updated: 0, closed: 0 });
+      const postCall = globalFetchSpy.mock.calls.find(
+        (call: unknown[]) =>
+          (call[1] as RequestInit | undefined)?.method === "POST"
+      );
+      expect(postCall).toBeDefined();
+      const createdPayload = JSON.parse(
+        String((postCall![1] as RequestInit).body)
+      ) as { title: string; body: string };
+      expect(createdPayload.title).toContain("GHSA-4444-5555-6666");
+      expect(createdPayload.body).toContain(
+        buildTriageMarker({
+          type: "unhandled",
+          advisoryId: "GHSA-4444-5555-6666",
+          pkgName: "active-py-pkg",
+          severity: "high",
+        })
+      );
+      expect(createdPayload.body).not.toContain("GHSA-1111-2222-3333");
+    });
+  });
 });

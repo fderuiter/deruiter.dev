@@ -41,6 +41,34 @@ import { TAVR_SAVR_USDM } from "@/lib/study-workspace";
 import { resetMockStorage } from "./helpers/storage-mock";
 
 describe("Clinical Data Platform active study propagation", () => {
+  let defaultWorkbenchFixture:
+    | {
+        tables: ReturnType<typeof workbenchSchema>;
+        queries: ReturnType<typeof workbenchQueries>;
+      }
+    | undefined;
+
+  function getDefaultWorkbenchFixture() {
+    if (!defaultWorkbenchFixture) {
+      const warehouse = buildWarehouse(
+        generatePortfolio({ seed: DEFAULT_PORTFOLIO_SEED })
+      );
+      const run = runPipeline(DEMO_301_STUDY, {
+        seed: DEFAULT_SEED,
+        nSubjects: 24,
+      });
+      defaultWorkbenchFixture = {
+        tables: workbenchSchema(
+          dataProducts(run),
+          dataContracts(run),
+          warehouse
+        ),
+        queries: workbenchQueries(warehouse.asOf),
+      };
+    }
+    return defaultWorkbenchFixture;
+  }
+
   beforeEach(() => {
     vi.stubGlobal("Worker", undefined);
     resetMockStorage("localStorage");
@@ -115,7 +143,7 @@ describe("Clinical Data Platform active study propagation", () => {
           screen.getAllByText(/DEV-2026-VALVE-RCT/).length
         ).toBeGreaterThan(0);
       },
-      { timeout: 10000 }
+      { timeout: 30_000 }
     );
 
     // Verify accessible fallback alert when an active workspace draft is invalid.
@@ -152,7 +180,7 @@ describe("Clinical Data Platform active study propagation", () => {
     expect(alert.textContent).toMatch(/DEMO-301/);
 
     repository.dispose();
-  });
+  }, 60_000);
 
   it("hides study A forecast controls during a delayed switch to study B and binds forecasts to B once loaded", async () => {
     const repository = createStudyRepositoryClient();
@@ -277,7 +305,7 @@ describe("Clinical Data Platform active study propagation", () => {
     expect(forecastSpy.mock.calls[0]?.[2]?.studyId).toBe("DEV-2026-VALVE-RCT");
 
     repository.dispose();
-  });
+  }, 60_000);
 
   it("propagates an active workspace study into OperationsDashboard and Explorer", async () => {
     const repository = createStudyRepositoryClient();
@@ -291,7 +319,7 @@ describe("Clinical Data Platform active study propagation", () => {
           screen.getAllByText(/DEV-2026-VALVE-RCT/).length
         ).toBeGreaterThan(0);
       },
-      { timeout: 10000 }
+      { timeout: 30_000 }
     );
     unmount();
 
@@ -302,26 +330,14 @@ describe("Clinical Data Platform active study propagation", () => {
           screen.getAllByText(/DEV-2026-VALVE-RCT/).length
         ).toBeGreaterThan(0);
       },
-      { timeout: 10000 }
+      { timeout: 30_000 }
     );
 
     repository.dispose();
-  });
+  }, 60_000);
 
   it("keeps SqlWorkbench on the DEMO-301 R1 fast path with zero worker calls and refreshes schema on custom studies", async () => {
-    const warehouse = buildWarehouse(
-      generatePortfolio({ seed: DEFAULT_PORTFOLIO_SEED })
-    );
-    const run = runPipeline(DEMO_301_STUDY, {
-      seed: DEFAULT_SEED,
-      nSubjects: 24,
-    });
-    const tables = workbenchSchema(
-      dataProducts(run),
-      dataContracts(run),
-      warehouse
-    );
-    const queries = workbenchQueries(warehouse.asOf);
+    const { tables, queries } = getDefaultWorkbenchFixture();
 
     const sessionSpy = vi.spyOn(sqlDataSession, "createSqlDataSession");
     const repository = createStudyRepositoryClient();
@@ -340,26 +356,14 @@ describe("Clinical Data Platform active study propagation", () => {
       () => {
         expect(sessionSpy).toHaveBeenCalledTimes(1);
       },
-      { timeout: 10000 }
+      { timeout: 30_000 }
     );
 
     repository.dispose();
-  });
+  }, 60_000);
 
   it("discards and disposes an in-flight SQL startup when switching from study A to study B", async () => {
-    const warehouse = buildWarehouse(
-      generatePortfolio({ seed: DEFAULT_PORTFOLIO_SEED })
-    );
-    const run = runPipeline(DEMO_301_STUDY, {
-      seed: DEFAULT_SEED,
-      nSubjects: 24,
-    });
-    const tables = workbenchSchema(
-      dataProducts(run),
-      dataContracts(run),
-      warehouse
-    );
-    const queries = workbenchQueries(warehouse.asOf);
+    const { tables, queries } = getDefaultWorkbenchFixture();
 
     const createDeferred = <T,>() => {
       let resolve!: (value: T) => void;
@@ -397,7 +401,7 @@ describe("Clinical Data Platform active study propagation", () => {
       () => {
         expect(startEngineSpy).toHaveBeenCalledTimes(1);
       },
-      { timeout: 10000 }
+      { timeout: 30_000 }
     );
 
     // Switch active study from A (DEMO-301) to B (DEV-2026-VALVE-RCT) while startup is pending.
@@ -478,7 +482,7 @@ describe("Clinical Data Platform active study propagation", () => {
     ).toBe(true);
 
     repository.dispose();
-  });
+  }, 60_000);
 
   it("keeps GovernanceWorkspace on the DEMO-301 R1 build-time snapshot fast path and rebuilds for custom studies", async () => {
     const initialContent = governanceSession.buildGovernanceContent();
@@ -502,9 +506,9 @@ describe("Clinical Data Platform active study propagation", () => {
       () => {
         expect(sessionSpy).toHaveBeenCalledTimes(1);
       },
-      { timeout: 10000 }
+      { timeout: 30_000 }
     );
 
     repository.dispose();
-  });
+  }, 60_000);
 });

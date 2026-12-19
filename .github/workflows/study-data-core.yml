@@ -175,7 +175,11 @@ jobs:
           "$PYTHON" --version
           "$PYTHON" -m venv "$RUNNER_TEMP/core-venv"
           "$RUNNER_TEMP/core-venv/bin/pip" install --quiet \
-            -c scripts/study-data-core-constraints.txt "$RUNNER_TEMP/core"
+            --require-hashes --no-deps \
+            -r scripts/study-data-core-constraints.txt
+          "$RUNNER_TEMP/core-venv/bin/pip" install --quiet \
+            --no-deps --no-build-isolation \
+            "$RUNNER_TEMP/core"
 
       - name: Export Pipeline Outputs
         run: |

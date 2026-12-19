@@ -288,6 +288,7 @@
       "scripts/deps-fix.ts",
       "scripts/license-audit.ts",
       "scripts/overrides-audit.ts",
+      "scripts/pip-audit-requirements.txt",
       "scripts/r-renv-audit.ts",
       "scripts/r/renv.lock",
       "scripts/requirements.txt",

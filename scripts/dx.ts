@@ -613,16 +613,24 @@ export function handleDeadCodeCommand(parsed: ParsedCliArgs): void {
   const report = scanDeadCode(workspaceRoot, { limit, filter });
   const durationMs = Date.now() - startTime;
 
+  const hasStaleBaseline = (report.staleBaselineEntries?.length ?? 0) > 0;
+  const ceilingExceeded =
+    (report.baselineCount ?? 0) >
+    (report.baselineCeiling ?? report.baselineCount ?? 0);
+
   if (isJson) {
     printJsonEnvelope(
       createDxEnvelope({
         command: "dead-code",
         success:
-          report.totalUnusedExports === 0 && report.totalOrphanedFiles === 0,
+          report.totalUnusedExports === 0 &&
+          report.totalOrphanedFiles === 0 &&
+          !hasStaleBaseline &&
+          !ceilingExceeded,
         durationMs,
         data: report,
         remediations:
-          report.totalUnusedExports > 0
+          report.totalUnusedExports > 0 || hasStaleBaseline || ceilingExceeded
             ? [
                 {
                   id: "dead-code-clean",

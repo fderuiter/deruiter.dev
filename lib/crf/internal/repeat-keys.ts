@@ -62,19 +62,6 @@ export function normalizeRepeatKey(value?: RepeatKeyInput): string {
 }
 
 /**
- * Returns true when both `formRepeatKey` and `itemGroupRepeatKey` resolve to the default `("1", "1")` instance.
- */
-export function isDefaultRepeatTuple(
-  formRepeatKey?: RepeatKeyInput,
-  itemGroupRepeatKey?: RepeatKeyInput
-): boolean {
-  return (
-    normalizeRepeatKey(formRepeatKey) === DEFAULT_REPEAT_KEY &&
-    normalizeRepeatKey(itemGroupRepeatKey) === DEFAULT_REPEAT_KEY
-  );
-}
-
-/**
  * Builds the canonical simulation storage key for `(subjectId, visitId, formRepeatKey, itemGroupRepeatKey, fieldId)`.
  * Maps the default instance `(1, 1)` to `${subjectId}_${visitId}_${fieldId}` for backward compatibility
  * while escaping any literal `::rk` sequence inside identifier segments to prevent repeat-token collisions.

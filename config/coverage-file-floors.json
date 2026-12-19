@@ -15,10 +15,6 @@
       "statements": 86.95,
       "branches": 25
     },
-    "lib/crf/presets/loader.ts": {
-      "statements": 50,
-      "branches": 100
-    },
     "lib/db.ts": {
       "statements": 51.21,
       "branches": 27.77

@@ -1,7 +1,13 @@
 import fs from "fs";
 import path from "path";
+import ts from "typescript";
 import type { DiagnosticCheckResult } from "./doctor";
+import {
+  DEAD_CODE_INTERNAL_EXPORT_BASELINE,
+  DEAD_CODE_INTERNAL_EXPORT_CEILING,
+} from "./dead-code-baseline";
 import { colors, formatHeader } from "./utils";
+import { shouldSkipWorkspaceDirectory } from "./workspace-config";
 
 export interface ExportItem {
   name: string;
@@ -18,14 +24,20 @@ export interface DeadCodeReport {
   totalOrphanedFiles: number;
   unusedExports: ExportItem[];
   orphanedFiles: string[];
+  staleBaselineEntries?: string[];
+  baselineCount?: number;
+  baselineCeiling?: number;
 }
 
 export interface DeadCodeScanOptions {
   limit?: number;
   filter?: string;
+  baseline?: readonly string[];
+  baselineCeiling?: number;
 }
 
 function findSourceFiles(
+  workspaceRoot: string,
   dir: string,
   extensions: string[] = [".ts", ".tsx"]
 ): string[] {
@@ -37,6 +49,7 @@ function findSourceFiles(
     const fullPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       if (
+        !shouldSkipWorkspaceDirectory(workspaceRoot, fullPath) &&
         ![
           "node_modules",
           ".git",
@@ -49,7 +62,7 @@ function findSourceFiles(
           "tmp",
         ].includes(entry.name)
       ) {
-        results.push(...findSourceFiles(fullPath, extensions));
+        results.push(...findSourceFiles(workspaceRoot, fullPath, extensions));
       }
     } else if (
       extensions.includes(path.extname(entry.name)) &&
@@ -112,124 +125,381 @@ function isConventionEntrypoint(filePath: string): boolean {
 }
 
 /**
- * Checks if a file belongs to the public library and TypeDoc contract surface.
+ * Checks if a file is a declaration-only type contract module (`types/`).
  */
-function isPublicLibrarySurface(filePath: string): boolean {
-  const normalized = filePath.replace(/\\/g, "/");
+function isTypeContractFile(filePath: string, workspaceRoot?: string): boolean {
+  const normalized = workspaceRoot
+    ? path.relative(workspaceRoot, filePath).replace(/\\/g, "/")
+    : filePath.replace(/\\/g, "/");
+  return normalized.startsWith("types/") || normalized.includes("/types/");
+}
+
+/**
+ * Checks if a file is an intentional TypeDoc barrel entrypoint (`lib/*\/index.ts`)
+ * as configured in `typedoc.json`.
+ */
+function isBarrelEntrypoint(filePath: string, workspaceRoot?: string): boolean {
+  const normalized = workspaceRoot
+    ? path.relative(workspaceRoot, filePath).replace(/\\/g, "/")
+    : filePath.replace(/\\/g, "/");
+  return /(?:^|\/)lib\/[^/]+\/index\.tsx?$/.test(normalized);
+}
+
+/**
+ * Checks if a file resides under `lib/` or `hooks/`.
+ */
+function isLibOrHooksFile(filePath: string, workspaceRoot?: string): boolean {
+  const normalized = workspaceRoot
+    ? path.relative(workspaceRoot, filePath).replace(/\\/g, "/")
+    : filePath.replace(/\\/g, "/");
   return (
+    normalized.startsWith("lib/") ||
+    normalized.startsWith("hooks/") ||
     normalized.includes("/lib/") ||
-    normalized.includes("/types/") ||
     normalized.includes("/hooks/")
   );
 }
 
+function isDeadCodeBaselineFile(
+  filePath: string,
+  workspaceRoot?: string
+): boolean {
+  const normalized = workspaceRoot
+    ? path.relative(workspaceRoot, filePath).replace(/\\/g, "/")
+    : filePath.replace(/\\/g, "/");
+  return (
+    normalized === "lib/dx/dead-code-baseline.ts" ||
+    normalized.endsWith("/lib/dx/dead-code-baseline.ts")
+  );
+}
+
+const NOT_SEEN = Symbol("NOT_SEEN");
+const MULTIPLE_FILES = Symbol("MULTIPLE_FILES");
+type ReferenceState = string | typeof NOT_SEEN | typeof MULTIPLE_FILES;
+
+function buildReferenceIndexes(
+  fileContents: Map<string, string>,
+  workspaceRoot: string,
+  wantedIdentifiers: ReadonlySet<string>,
+  wantedKebabs: ReadonlySet<string>
+): {
+  identifierIndex: Map<string, ReferenceState>;
+  kebabIndex: Map<string, ReferenceState>;
+} {
+  const identifierIndex = new Map<string, ReferenceState>();
+  for (const token of wantedIdentifiers) {
+    identifierIndex.set(token, NOT_SEEN);
+  }
+
+  const kebabIndex = new Map<string, ReferenceState>();
+  for (const token of wantedKebabs) {
+    kebabIndex.set(token, NOT_SEEN);
+  }
+
+  const tokenRegex = /[A-Za-z0-9_$]+/g;
+  const kebabRegex = /[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)+/g;
+  const hasWantedIdentifiers = identifierIndex.size > 0;
+  const hasWantedKebabs = kebabIndex.size > 0;
+
+  for (const [filePath, content] of fileContents.entries()) {
+    // Do not let the baseline allowlist file count as a reference to the symbols it lists.
+    if (isDeadCodeBaselineFile(filePath, workspaceRoot)) {
+      continue;
+    }
+
+    if (hasWantedIdentifiers) {
+      const tokens = content.match(tokenRegex);
+      if (tokens) {
+        for (let i = 0; i < tokens.length; i++) {
+          const token = tokens[i];
+          const existing = identifierIndex.get(token);
+          if (
+            existing !== undefined &&
+            existing !== filePath &&
+            existing !== MULTIPLE_FILES
+          ) {
+            identifierIndex.set(
+              token,
+              existing === NOT_SEEN ? filePath : MULTIPLE_FILES
+            );
+          }
+        }
+      }
+    }
+
+    if (hasWantedKebabs && content.includes("-")) {
+      const kebabs = content.match(kebabRegex);
+      if (kebabs) {
+        for (let i = 0; i < kebabs.length; i++) {
+          const token = kebabs[i];
+          const existing = kebabIndex.get(token);
+          if (
+            existing !== undefined &&
+            existing !== filePath &&
+            existing !== MULTIPLE_FILES
+          ) {
+            kebabIndex.set(
+              token,
+              existing === NOT_SEEN ? filePath : MULTIPLE_FILES
+            );
+          }
+        }
+      }
+    }
+  }
+
+  return { identifierIndex, kebabIndex };
+}
+
+function isTokenReferencedElsewhere(
+  index: Map<string, ReferenceState>,
+  token: string,
+  selfFilePath: string
+): boolean {
+  const ref = index.get(token);
+  return (
+    ref === MULTIPLE_FILES ||
+    (ref !== undefined && ref !== NOT_SEEN && ref !== selfFilePath)
+  );
+}
+
+function isRuntimeExport(item: ExportItem): boolean {
+  return item.kind !== "type" && item.kind !== "interface";
+}
+
+function formatBaselineKey(workspaceRoot: string, item: ExportItem): string {
+  const relPath = path
+    .relative(workspaceRoot, item.filePath)
+    .replace(/\\/g, "/");
+  return `${relPath}:${item.name}`;
+}
+
+function hasModifier(node: ts.Node, kind: ts.SyntaxKind): boolean {
+  if (!ts.canHaveModifiers(node)) return false;
+  const modifiers = ts.getModifiers(node);
+  return Boolean(modifiers?.some((mod) => mod.kind === kind));
+}
+
+function getLineNumber(sourceFile: ts.SourceFile, node: ts.Node): number {
+  return (
+    sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1
+  );
+}
+
+function collectBindingIdentifiers(
+  name: ts.BindingName,
+  out: ts.Identifier[]
+): void {
+  if (ts.isIdentifier(name)) {
+    out.push(name);
+    return;
+  }
+  for (const element of name.elements) {
+    if (ts.isBindingElement(element)) {
+      collectBindingIdentifiers(element.name, out);
+    }
+  }
+}
+
+function getScriptKind(filePath: string): ts.ScriptKind {
+  if (filePath.endsWith(".tsx")) return ts.ScriptKind.TSX;
+  if (filePath.endsWith(".jsx")) return ts.ScriptKind.JSX;
+  if (/\.(?:js|mjs|cjs)$/.test(filePath)) return ts.ScriptKind.JS;
+  return ts.ScriptKind.TS;
+}
+
 /**
- * Extract exported symbols from TypeScript/TSX code using regex parsing.
+ * Extract top-level exported symbols from TypeScript/TSX code using the
+ * TypeScript compiler AST (`ts.createSourceFile`), ignoring template/string
+ * literals and comments.
  */
 export function extractExports(
   filePath: string,
   content: string
 ): ExportItem[] {
+  if (!content.includes("export")) {
+    return [];
+  }
+
+  const sourceFile = ts.createSourceFile(
+    filePath,
+    content,
+    ts.ScriptTarget.Latest,
+    false,
+    getScriptKind(filePath)
+  );
+
+  // Map top-level local declarations to their kind so `export { foo }` resolves accurately.
+  const localKinds = new Map<string, ExportItem["kind"]>();
+  for (const stmt of sourceFile.statements) {
+    if (ts.isFunctionDeclaration(stmt) && stmt.name) {
+      localKinds.set(stmt.name.text, "function");
+    } else if (ts.isVariableStatement(stmt)) {
+      for (const decl of stmt.declarationList.declarations) {
+        const ids: ts.Identifier[] = [];
+        collectBindingIdentifiers(decl.name, ids);
+        for (const id of ids) {
+          localKinds.set(id.text, "const");
+        }
+      }
+    } else if (ts.isTypeAliasDeclaration(stmt)) {
+      localKinds.set(stmt.name.text, "type");
+    } else if (ts.isInterfaceDeclaration(stmt)) {
+      localKinds.set(stmt.name.text, "interface");
+    } else if (ts.isClassDeclaration(stmt) && stmt.name) {
+      localKinds.set(stmt.name.text, "class");
+    } else if (ts.isEnumDeclaration(stmt)) {
+      localKinds.set(stmt.name.text, "enum");
+    }
+  }
+
   const exports: ExportItem[] = [];
-  const lines = content.split("\n");
+  const seen = new Set<string>();
+  const pushExport = (item: ExportItem): void => {
+    const key = `${item.name}:${item.kind}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    exports.push(item);
+  };
 
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].trim();
-    const lineNum = i + 1;
-
-    // Skip comments
-    if (line.startsWith("//") || line.startsWith("/*") || line.startsWith("*"))
+  for (const stmt of sourceFile.statements) {
+    // `export default expr;`
+    if (ts.isExportAssignment(stmt)) {
+      if (!stmt.isExportEquals) {
+        pushExport({
+          name: "default",
+          kind: "default",
+          filePath,
+          line: getLineNumber(sourceFile, stmt),
+        });
+      }
       continue;
+    }
 
-    // Default export
-    if (/^export\s+default\s+/.test(line)) {
-      exports.push({
+    // Local `export { a, b as c }` (skip re-exports with `from "..."`)
+    if (ts.isExportDeclaration(stmt)) {
+      if (
+        !stmt.moduleSpecifier &&
+        stmt.exportClause &&
+        ts.isNamedExports(stmt.exportClause)
+      ) {
+        for (const specifier of stmt.exportClause.elements) {
+          const exportedName = specifier.name.text;
+          const localName = specifier.propertyName?.text ?? exportedName;
+          const kind: ExportItem["kind"] =
+            exportedName === "default"
+              ? "default"
+              : stmt.isTypeOnly || specifier.isTypeOnly
+                ? "type"
+                : (localKinds.get(localName) ?? "const");
+          pushExport({
+            name: exportedName,
+            kind,
+            filePath,
+            line: getLineNumber(sourceFile, specifier),
+          });
+        }
+      }
+      continue;
+    }
+
+    if (!hasModifier(stmt, ts.SyntaxKind.ExportKeyword)) {
+      continue;
+    }
+
+    // `export default function ...` / `export default class ...`
+    if (hasModifier(stmt, ts.SyntaxKind.DefaultKeyword)) {
+      pushExport({
         name: "default",
         kind: "default",
         filePath,
-        line: lineNum,
+        line: getLineNumber(sourceFile, stmt),
       });
       continue;
     }
 
-    // Named function
-    const funcMatch = line.match(
-      /^export\s+(?:async\s+)?function\s+([A-Za-z0-9_$]+)/
-    );
-    if (funcMatch) {
-      exports.push({
-        name: funcMatch[1],
+    if (ts.isFunctionDeclaration(stmt) && stmt.name) {
+      pushExport({
+        name: stmt.name.text,
         kind: "function",
         filePath,
-        line: lineNum,
+        line: getLineNumber(sourceFile, stmt),
       });
-      continue;
-    }
-
-    // Named const/let/var
-    const constMatch = line.match(/^export\s+const\s+([A-Za-z0-9_$]+)/);
-    if (constMatch) {
-      exports.push({
-        name: constMatch[1],
-        kind: "const",
-        filePath,
-        line: lineNum,
-      });
-      continue;
-    }
-
-    // Named type
-    const typeMatch = line.match(/^export\s+type\s+([A-Za-z0-9_$]+)/);
-    if (typeMatch) {
-      exports.push({
-        name: typeMatch[1],
+    } else if (ts.isVariableStatement(stmt)) {
+      for (const decl of stmt.declarationList.declarations) {
+        const ids: ts.Identifier[] = [];
+        collectBindingIdentifiers(decl.name, ids);
+        for (const id of ids) {
+          pushExport({
+            name: id.text,
+            kind: "const",
+            filePath,
+            line: getLineNumber(sourceFile, id),
+          });
+        }
+      }
+    } else if (ts.isTypeAliasDeclaration(stmt)) {
+      pushExport({
+        name: stmt.name.text,
         kind: "type",
         filePath,
-        line: lineNum,
+        line: getLineNumber(sourceFile, stmt),
       });
-      continue;
-    }
-
-    // Named interface
-    const ifaceMatch = line.match(/^export\s+interface\s+([A-Za-z0-9_$]+)/);
-    if (ifaceMatch) {
-      exports.push({
-        name: ifaceMatch[1],
+    } else if (ts.isInterfaceDeclaration(stmt)) {
+      pushExport({
+        name: stmt.name.text,
         kind: "interface",
         filePath,
-        line: lineNum,
+        line: getLineNumber(sourceFile, stmt),
       });
-      continue;
-    }
-
-    // Named class
-    const classMatch = line.match(
-      /^export\s+(?:abstract\s+)?class\s+([A-Za-z0-9_$]+)/
-    );
-    if (classMatch) {
-      exports.push({
-        name: classMatch[1],
+    } else if (ts.isClassDeclaration(stmt) && stmt.name) {
+      pushExport({
+        name: stmt.name.text,
         kind: "class",
         filePath,
-        line: lineNum,
+        line: getLineNumber(sourceFile, stmt),
       });
-      continue;
-    }
-
-    // Named enum
-    const enumMatch = line.match(/^export\s+enum\s+([A-Za-z0-9_$]+)/);
-    if (enumMatch) {
-      exports.push({
-        name: enumMatch[1],
+    } else if (ts.isEnumDeclaration(stmt)) {
+      pushExport({
+        name: stmt.name.text,
         kind: "enum",
         filePath,
-        line: lineNum,
+        line: getLineNumber(sourceFile, stmt),
       });
-      continue;
     }
   }
 
   return exports;
+}
+
+function resolveBaselineConfig(
+  workspaceRoot: string,
+  options: DeadCodeScanOptions
+): { entries: readonly string[]; ceiling: number } {
+  if (options.baseline !== undefined) {
+    return {
+      entries: options.baseline,
+      ceiling: options.baselineCeiling ?? options.baseline.length,
+    };
+  }
+
+  const repoBaselinePath = path.join(
+    workspaceRoot,
+    "lib",
+    "dx",
+    "dead-code-baseline.ts"
+  );
+  if (fs.existsSync(repoBaselinePath)) {
+    return {
+      entries: DEAD_CODE_INTERNAL_EXPORT_BASELINE,
+      ceiling: options.baselineCeiling ?? DEAD_CODE_INTERNAL_EXPORT_CEILING,
+    };
+  }
+
+  return {
+    entries: [],
+    ceiling: options.baselineCeiling ?? 0,
+  };
 }
 
 /**
@@ -252,7 +522,7 @@ export function scanDeadCode(
 
   for (const dir of scanDirs) {
     const fullDir = path.join(workspaceRoot, dir);
-    allSourceFiles.push(...findSourceFiles(fullDir));
+    allSourceFiles.push(...findSourceFiles(workspaceRoot, fullDir));
   }
 
   // Load all file contents into memory for fast matching
@@ -272,73 +542,172 @@ export function scanDeadCode(
     allExports.push(...fileExports);
   }
 
+  const { entries: baselineEntries, ceiling: baselineCeiling } =
+    resolveBaselineConfig(workspaceRoot, options);
+  const baselineSet = new Set(baselineEntries);
+  const matchedBaselineEntries = new Set<string>();
+
+  const wantedIdentifiers = new Set<string>();
+  const wantedKebabs = new Set<string>();
+  const identifierPattern = /^[A-Za-z0-9_]+$/;
+  const exportIdentifierPattern = /^[A-Za-z0-9_$]+$/;
+  const kebabPattern = /^[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)+$/;
+
+  for (const f of targetFilesToAnalyze) {
+    if (
+      isTypeContractFile(f, workspaceRoot) ||
+      isBarrelEntrypoint(f, workspaceRoot)
+    ) {
+      continue;
+    }
+    const baseName = path.basename(f).replace(/\.[^/.]+$/, "");
+    if (identifierPattern.test(baseName)) {
+      wantedIdentifiers.add(baseName);
+    } else if (kebabPattern.test(baseName)) {
+      wantedKebabs.add(baseName);
+    }
+  }
+
+  for (const exp of allExports) {
+    if (
+      isTypeContractFile(exp.filePath, workspaceRoot) ||
+      isBarrelEntrypoint(exp.filePath, workspaceRoot)
+    ) {
+      continue;
+    }
+    if (
+      isLibOrHooksFile(exp.filePath, workspaceRoot) &&
+      !isRuntimeExport(exp)
+    ) {
+      continue;
+    }
+    if (exp.name === "default") {
+      continue;
+    }
+    if (exportIdentifierPattern.test(exp.name)) {
+      wantedIdentifiers.add(exp.name);
+    }
+  }
+
+  const { identifierIndex, kebabIndex } = buildReferenceIndexes(
+    fileContents,
+    workspaceRoot,
+    wantedIdentifiers,
+    wantedKebabs
+  );
+
+  const isFileNameReferencedElsewhere = (
+    filePath: string,
+    baseName: string,
+    fullBaseName: string
+  ): boolean => {
+    if (
+      /^[A-Za-z0-9_]+$/.test(baseName) &&
+      isTokenReferencedElsewhere(identifierIndex, baseName, filePath)
+    ) {
+      return true;
+    }
+    if (
+      /^[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)+$/.test(baseName) &&
+      isTokenReferencedElsewhere(kebabIndex, baseName, filePath)
+    ) {
+      return true;
+    }
+    for (const [otherFile, content] of fileContents.entries()) {
+      if (
+        otherFile === filePath ||
+        isDeadCodeBaselineFile(otherFile, workspaceRoot)
+      ) {
+        continue;
+      }
+      if (content.includes(baseName) || content.includes(fullBaseName)) {
+        return true;
+      }
+    }
+    return false;
+  };
+
   let unusedExports: ExportItem[] = [];
   let orphanedFiles: string[] = [];
 
   // 1. Check for orphaned non-entrypoint files (never imported or referenced)
   for (const f of targetFilesToAnalyze) {
-    // Library and types files might be imported via index or folder paths
-    if (isPublicLibrarySurface(f)) continue;
+    if (
+      isTypeContractFile(f, workspaceRoot) ||
+      isBarrelEntrypoint(f, workspaceRoot)
+    ) {
+      continue;
+    }
 
     const fullBaseName = path.basename(f);
     const baseName = fullBaseName.replace(/\.[^/.]+$/, "");
-    let fileReferenced = false;
-
-    for (const [otherFile, content] of fileContents.entries()) {
-      if (otherFile === f) continue;
-      if (content.includes(baseName) || content.includes(fullBaseName)) {
-        fileReferenced = true;
-        break;
-      }
-    }
-
-    if (!fileReferenced) {
+    if (!isFileNameReferencedElsewhere(f, baseName, fullBaseName)) {
       orphanedFiles.push(f);
     }
   }
 
-  // 2. Check for unused exports in private UI and internal modules (components/ and app/)
+  // 2. Check for unused exports across app/, components/, lib/, and hooks/
   for (const exp of allExports) {
-    if (isPublicLibrarySurface(exp.filePath)) {
+    if (
+      isTypeContractFile(exp.filePath, workspaceRoot) ||
+      isBarrelEntrypoint(exp.filePath, workspaceRoot)
+    ) {
+      continue;
+    }
+
+    const inLibOrHooks = isLibOrHooksFile(exp.filePath, workspaceRoot);
+    if (inLibOrHooks && !isRuntimeExport(exp)) {
       continue;
     }
 
     if (exp.name === "default") {
-      const baseName = path.basename(exp.filePath).replace(/\.[^/.]+$/, "");
-      let referenced = false;
-      for (const [f, content] of fileContents.entries()) {
-        if (f === exp.filePath) continue;
-        if (
-          content.includes(baseName) ||
-          content.includes(path.basename(exp.filePath))
-        ) {
-          referenced = true;
-          break;
+      const fullBaseName = path.basename(exp.filePath);
+      const baseName = fullBaseName.replace(/\.[^/.]+$/, "");
+      if (
+        !isFileNameReferencedElsewhere(exp.filePath, baseName, fullBaseName)
+      ) {
+        const key = formatBaselineKey(workspaceRoot, exp);
+        if (inLibOrHooks && baselineSet.has(key)) {
+          matchedBaselineEntries.add(key);
+        } else {
+          unusedExports.push(exp);
         }
-      }
-      if (!referenced) {
-        unusedExports.push(exp);
       }
       continue;
     }
 
     let referenced = false;
-    const nameRegex = new RegExp(`\\b${exp.name}\\b`);
-
-    for (const [f, content] of fileContents.entries()) {
-      if (f === exp.filePath) {
-        continue;
-      }
-      if (content.includes(exp.name) && nameRegex.test(content)) {
-        referenced = true;
-        break;
+    if (/^[A-Za-z0-9_$]+$/.test(exp.name)) {
+      referenced = isTokenReferencedElsewhere(
+        identifierIndex,
+        exp.name,
+        exp.filePath
+      );
+    } else {
+      for (const [f, content] of fileContents.entries()) {
+        if (f === exp.filePath || isDeadCodeBaselineFile(f, workspaceRoot)) {
+          continue;
+        }
+        if (content.includes(exp.name)) {
+          referenced = true;
+          break;
+        }
       }
     }
 
     if (!referenced) {
-      unusedExports.push(exp);
+      const key = formatBaselineKey(workspaceRoot, exp);
+      if (inLibOrHooks && baselineSet.has(key)) {
+        matchedBaselineEntries.add(key);
+      } else {
+        unusedExports.push(exp);
+      }
     }
   }
+
+  const staleBaselineEntries = baselineEntries.filter(
+    (entry) => !matchedBaselineEntries.has(entry)
+  );
 
   // Apply filter if specified
   if (options.filter) {
@@ -369,15 +738,66 @@ export function scanDeadCode(
     totalOrphanedFiles,
     unusedExports,
     orphanedFiles,
+    ...(staleBaselineEntries.length > 0 ? { staleBaselineEntries } : {}),
+    ...(baselineEntries.length > 0 || baselineCeiling > 0
+      ? { baselineCount: baselineEntries.length, baselineCeiling }
+      : {}),
   };
 }
 
 /**
  * Diagnostic check for Dead Code & Unused Exports in doctor.ts.
  */
-export function checkDeadCode(root: string): DiagnosticCheckResult {
-  const report = scanDeadCode(root);
+export function checkDeadCode(
+  root: string,
+  options: DeadCodeScanOptions = {}
+): DiagnosticCheckResult {
+  const report = scanDeadCode(root, options);
+  const staleEntries = report.staleBaselineEntries ?? [];
+  const baselineCount = report.baselineCount ?? 0;
+  const baselineCeiling = report.baselineCeiling ?? baselineCount;
+  const ceilingExceeded = baselineCount > baselineCeiling;
   const issues = [...report.unusedExports, ...report.orphanedFiles];
+
+  if (staleEntries.length > 0 || ceilingExceeded) {
+    const details: string[] = [];
+
+    if (ceilingExceeded) {
+      details.push(
+        `Baseline count (${baselineCount}) exceeds DEAD_CODE_INTERNAL_EXPORT_CEILING (${baselineCeiling}). Remove exports instead of raising the baseline.`
+      );
+    }
+
+    for (const stale of staleEntries.slice(0, 10)) {
+      details.push(`[stale baseline] ${stale}`);
+    }
+    if (staleEntries.length > 10) {
+      details.push(`... and ${staleEntries.length - 10} more stale entries`);
+    }
+
+    for (const u of report.unusedExports.slice(0, 5)) {
+      const relPath = path.relative(root, u.filePath);
+      details.push(`${relPath}:${u.line} - [${u.kind}] ${u.name}`);
+    }
+
+    return {
+      id: "dead-code-scanner",
+      name: "Dead Code & Unused Export Scanner",
+      category: "quality",
+      status: "fail",
+      message: ceilingExceeded
+        ? `Dead-code baseline (${baselineCount}) exceeds ceiling (${baselineCeiling}).`
+        : `Found ${staleEntries.length} stale dead-code baseline entry(ies) that must be removed to ratchet down the ceiling.`,
+      details,
+      remediation: {
+        id: "dead-code-review",
+        title: "Remove stale baseline entries and lower the baseline ceiling",
+        command: "npm run dx dead-code",
+        autoFixable: false,
+        scope: "quality",
+      },
+    };
+  }
 
   if (issues.length > 0) {
     const details: string[] = [];
@@ -413,12 +833,17 @@ export function checkDeadCode(root: string): DiagnosticCheckResult {
     };
   }
 
+  const baselineNote =
+    baselineCount > 0
+      ? ` (${baselineCount}/${baselineCeiling} tracked legacy internal exports baselined)`
+      : "";
+
   return {
     id: "dead-code-scanner",
     name: "Dead Code & Unused Export Scanner",
     category: "quality",
     status: "pass",
-    message: `All ${report.totalExports} analyzed exports across ${report.totalScannedFiles} files are active and referenced.`,
+    message: `All ${report.totalExports} analyzed exports across ${report.totalScannedFiles} files are active and referenced${baselineNote}.`,
   };
 }
 
@@ -441,11 +866,22 @@ export function printDeadCodeDocument(
     `### Scan Overview · ${report.totalScannedFiles} files scanned · ${report.totalExports} exports analyzed\n`
   );
 
-  if (report.totalUnusedExports === 0 && report.totalOrphanedFiles === 0) {
+  const staleEntries = report.staleBaselineEntries ?? [];
+
+  if (
+    report.totalUnusedExports === 0 &&
+    report.totalOrphanedFiles === 0 &&
+    staleEntries.length === 0
+  ) {
     console.log(`### Codebase is Pristine\n`);
     console.log(
       `No orphaned files or unreferenced exports detected across ${report.totalScannedFiles} source files.`
     );
+    if (report.baselineCount !== undefined && report.baselineCount > 0) {
+      console.log(
+        `Tracked legacy internal export baseline: ${report.baselineCount}/${report.baselineCeiling ?? report.baselineCount}.`
+      );
+    }
     console.log(`Next step: inspect production bundle performance:`);
     console.log(`\n  ${colors.brightGreen}npm run dx analyze${colors.reset}\n`);
     return;
@@ -482,11 +918,21 @@ export function printDeadCodeDocument(
     console.log("");
   }
 
+  if (staleEntries.length > 0) {
+    console.log(`### Stale Baseline Entries · ${staleEntries.length} item(s)`);
+    for (const entry of staleEntries) {
+      console.log(`  ${colors.yellow}• ${entry}${colors.reset}`);
+    }
+    console.log("");
+  }
+
   console.log(`### What's Actionable\n`);
   console.log(`To resolve dead code:`);
-  console.log(`1. Remove unused private helper functions from components/`);
   console.log(
-    `2. If intended for public library export, re-export from lib/index.ts`
+    `1. Remove unused exports or private helpers from app/, components/, lib/, or hooks/`
+  );
+  console.log(
+    `2. Remove stale entries from lib/dx/dead-code-baseline.ts and lower DEAD_CODE_INTERNAL_EXPORT_CEILING`
   );
   console.log(`\n  ${colors.brightGreen}npm run quality${colors.reset}\n`);
 

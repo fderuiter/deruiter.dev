@@ -293,22 +293,6 @@ export function generateExplosionTrajectories(
   });
 }
 
-/**
- * Trajectory calculation formula.
- * Computes current position of a particle at a given time ratio under trajectory velocity.
- */
-export function calculateParticleTrajectory(
-  initial: Point2D,
-  velocity: Point2D,
-  gravity: number,
-  time: number
-): Point2D {
-  return {
-    x: initial.x + velocity.x * time,
-    y: initial.y + velocity.y * time + 0.5 * gravity * time * time,
-  };
-}
-
 // --- Canvas font families ---
 
 /**

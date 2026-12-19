@@ -208,9 +208,6 @@ export const WEAKNESS_DAMAGE_MULTIPLIER = 2;
  */
 export const RESISTED_DAMAGE_MULTIPLIER = 0.5;
 
-// Backward-compatibility export for existing tests/references
-export const BUG_TYPES = ENEMY_TYPES;
-
 export interface WeaponConfig {
   name: string;
   keyNumber: string;
@@ -471,8 +468,6 @@ export const SURVIVAL_FULL_HEAT_SECONDS = 240;
 export const COMBO_TIMEOUT_MS = 1800;
 export const MAX_MULTIPLIER = 5;
 export const ULTIMATE_CHARGE_PER_KILL = 12;
-export const ULTIMATE_CHARGE_PER_BOSS_HIT = 4;
-export const ULTIMATE_DURATION_MS = 2400;
 
 /** Hits the loon can take in one campaign act before the act is failed. */
 export const LOON_MAX_HITS = 3;

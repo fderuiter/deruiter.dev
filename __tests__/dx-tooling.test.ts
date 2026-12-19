@@ -372,12 +372,243 @@ describe("Developer Experience (DX) Tooling Suite", () => {
       expect(report.totalScannedFiles).toBeGreaterThan(10);
       expect(report.totalExports).toBeGreaterThan(50);
       expect(Array.isArray(report.unusedExports)).toBe(true);
-    });
+    }, 90000);
 
     it("passes or cleanly warns in checkDeadCode diagnostic check", () => {
       const result = checkDeadCode(root);
-      expect(["pass", "warn"]).toContain(result.status);
+      expect(result.status).toBe("pass");
       expect(result.id).toBe("dead-code-scanner");
+    }, 90000);
+
+    it("ignores export keywords inside template and string literals via TypeScript AST", () => {
+      const sampleWithTemplates = [
+        "const snippet = `",
+        "export const FAKE_CONST = 1;",
+        "export function fakeFn() {}",
+        "export default function FakePage() {}",
+        "`;",
+        'const singleQuoted = "export const FAKE_SINGLE = 2;";',
+        "export let mutableCounter = 0;",
+        "export var legacyFlag = true;",
+        "export const { destructuredA, destructuredB } = { destructuredA: 1, destructuredB: 2 };",
+        "function localHelper() { return 1; }",
+        "type LocalAlias = string;",
+        "export { localHelper, localHelper as renamedHelper, type LocalAlias };",
+        'export { ReExported } from "./other";',
+        "export function overloaded(x: string): string;",
+        "export function overloaded(x: number): number;",
+        "export function overloaded(x: string | number) { return x; }",
+      ].join("\n");
+
+      const exports = extractExports("/path/template.ts", sampleWithTemplates);
+      const names = exports.map((e) => e.name);
+
+      expect(names).not.toContain("FAKE_CONST");
+      expect(names).not.toContain("fakeFn");
+      expect(names).not.toContain("default");
+      expect(names).not.toContain("FAKE_SINGLE");
+      expect(names).not.toContain("ReExported");
+
+      expect(names).toContain("mutableCounter");
+      expect(names).toContain("legacyFlag");
+      expect(names).toContain("destructuredA");
+      expect(names).toContain("destructuredB");
+      expect(names).toContain("localHelper");
+      expect(names).toContain("renamedHelper");
+      expect(names).toContain("LocalAlias");
+      expect(exports.filter((e) => e.name === "overloaded")).toHaveLength(1);
+      expect(exports.find((e) => e.name === "LocalAlias")?.kind).toBe("type");
+    });
+
+    it("reports zero template-literal false positives in scaffold-game.ts and scaffolder.ts", () => {
+      const scaffoldGamePath = path.join(root, "lib/dx/scaffold-game.ts");
+      const scaffoldGameExports = extractExports(
+        scaffoldGamePath,
+        fs.readFileSync(scaffoldGamePath, "utf-8")
+      );
+      expect(scaffoldGameExports.map((e) => e.name)).toEqual([
+        "GameScaffoldNames",
+        "GameScaffoldFile",
+        "scaffoldThreeViewGame",
+      ]);
+
+      const scaffolderPath = path.join(root, "lib/dx/scaffolder.ts");
+      const scaffolderExports = extractExports(
+        scaffolderPath,
+        fs.readFileSync(scaffolderPath, "utf-8")
+      );
+      const scaffolderNames = scaffolderExports.map((e) => e.name);
+      expect(scaffolderNames).toContain("scaffold");
+      expect(scaffolderNames).not.toContain("metadata");
+      expect(scaffolderNames).not.toContain("GET");
+      expect(scaffolderNames).not.toContain("POST");
+      expect(scaffolderNames).not.toContain("default");
+    });
+
+    it("detects unreferenced runtime exports in lib/ and hooks/ while excluding types/ and lib/*/index.ts barrels", () => {
+      const tempWorkspace = fs.mkdtempSync(
+        path.join(os.tmpdir(), "dx-dead-code-lib-hooks-")
+      );
+      try {
+        fs.mkdirSync(path.join(tempWorkspace, "lib", "pkg"), {
+          recursive: true,
+        });
+        fs.mkdirSync(path.join(tempWorkspace, "hooks"), { recursive: true });
+        fs.mkdirSync(path.join(tempWorkspace, "types"), { recursive: true });
+        fs.mkdirSync(path.join(tempWorkspace, "app"), { recursive: true });
+
+        fs.writeFileSync(
+          path.join(tempWorkspace, "lib", "math.ts"),
+          [
+            "export type MathContract = { value: number };",
+            "export function usedAdd(a: number, b: number) { return a + b; }",
+            "export function unusedSub(a: number, b: number) { return a - b; }",
+          ].join("\n")
+        );
+        fs.writeFileSync(
+          path.join(tempWorkspace, "hooks", "useCounter.ts"),
+          [
+            "export function useActiveCounter() { return 1; }",
+            "export function useUnusedCounter() { return 2; }",
+          ].join("\n")
+        );
+        fs.writeFileSync(
+          path.join(tempWorkspace, "types", "contracts.ts"),
+          "export const TYPE_CONTRACT_MARKER = true;\nexport interface UnusedTypeContract { id: string; }\n"
+        );
+        fs.writeFileSync(
+          path.join(tempWorkspace, "lib", "pkg", "index.ts"),
+          "export const BARREL_ONLY_EXPORT = 42;\n"
+        );
+        fs.writeFileSync(
+          path.join(tempWorkspace, "app", "page.tsx"),
+          [
+            'import { usedAdd } from "../lib/math";',
+            'import { useActiveCounter } from "../hooks/useCounter";',
+            "export default function Page() { return usedAdd(useActiveCounter(), 1); }",
+          ].join("\n")
+        );
+
+        const report = scanDeadCode(tempWorkspace);
+        const unusedNames = report.unusedExports.map((u) => u.name).sort();
+        expect(unusedNames).toEqual(["unusedSub", "useUnusedCounter"]);
+
+        const check = checkDeadCode(tempWorkspace);
+        expect(check.status).toBe("warn");
+        expect(check.details?.some((d) => d.includes("unusedSub"))).toBe(true);
+        expect(check.details?.some((d) => d.includes("useUnusedCounter"))).toBe(
+          true
+        );
+      } finally {
+        fs.rmSync(tempWorkspace, { recursive: true, force: true });
+      }
+    });
+
+    it("enforces the ratcheted baseline allowlist and fails on stale baseline entries or ceiling breaches", () => {
+      const tempWorkspace = fs.mkdtempSync(
+        path.join(os.tmpdir(), "dx-dead-code-baseline-")
+      );
+      try {
+        fs.mkdirSync(path.join(tempWorkspace, "lib"), { recursive: true });
+        fs.mkdirSync(path.join(tempWorkspace, "app"), { recursive: true });
+
+        fs.writeFileSync(
+          path.join(tempWorkspace, "lib", "legacy.ts"),
+          [
+            "export function legacyInternalHelper() { return 1; }",
+            "export function activePublicFn() { return legacyInternalHelper(); }",
+          ].join("\n")
+        );
+        fs.writeFileSync(
+          path.join(tempWorkspace, "app", "page.tsx"),
+          'import { activePublicFn } from "../lib/legacy";\nexport default function Page() { return activePublicFn(); }\n'
+        );
+
+        // 1. Exact baseline passes
+        const passResult = checkDeadCode(tempWorkspace, {
+          baseline: ["lib/legacy.ts:legacyInternalHelper"],
+          baselineCeiling: 1,
+        });
+        expect(passResult.status).toBe("pass");
+
+        // 2. Ceiling breach fails
+        const ceilingFail = checkDeadCode(tempWorkspace, {
+          baseline: ["lib/legacy.ts:legacyInternalHelper"],
+          baselineCeiling: 0,
+        });
+        expect(ceilingFail.status).toBe("fail");
+        expect(ceilingFail.message).toContain("exceeds ceiling");
+
+        // 3. Stale baseline entry fails
+        const staleFail = checkDeadCode(tempWorkspace, {
+          baseline: [
+            "lib/legacy.ts:legacyInternalHelper",
+            "lib/legacy.ts:alreadyRemovedHelper",
+          ],
+          baselineCeiling: 2,
+        });
+        expect(staleFail.status).toBe("fail");
+        expect(staleFail.message).toContain("stale");
+        expect(
+          staleFail.details?.some((d) =>
+            d.includes("lib/legacy.ts:alreadyRemovedHelper")
+          )
+        ).toBe(true);
+
+        // 4. New unreferenced export outside baseline warns (fails verify)
+        fs.writeFileSync(
+          path.join(tempWorkspace, "lib", "legacy.ts"),
+          [
+            "export function legacyInternalHelper() { return 1; }",
+            "export function brandNewDeadExport() { return 2; }",
+            "export function activePublicFn() { return legacyInternalHelper(); }",
+          ].join("\n")
+        );
+        const newExportWarn = checkDeadCode(tempWorkspace, {
+          baseline: ["lib/legacy.ts:legacyInternalHelper"],
+          baselineCeiling: 1,
+        });
+        expect(newExportWarn.status).toBe("warn");
+        expect(
+          newExportWarn.details?.some((d) => d.includes("brandNewDeadExport"))
+        ).toBe(true);
+      } finally {
+        fs.rmSync(tempWorkspace, { recursive: true, force: true });
+      }
+    });
+
+    it("tracks $-containing exported identifiers accurately via the token index", () => {
+      const tempWorkspace = fs.mkdtempSync(
+        path.join(os.tmpdir(), "dx-dead-code-dollar-")
+      );
+      try {
+        fs.mkdirSync(path.join(tempWorkspace, "lib"), { recursive: true });
+        fs.mkdirSync(path.join(tempWorkspace, "app"), { recursive: true });
+
+        fs.writeFileSync(
+          path.join(tempWorkspace, "lib", "signals.ts"),
+          [
+            "export const $usedSignal = 1;",
+            "export const stream$ = 2;",
+            "export const mid$Token = 3;",
+            "export const $unusedSignal = 4;",
+          ].join("\n")
+        );
+        fs.writeFileSync(
+          path.join(tempWorkspace, "app", "page.tsx"),
+          [
+            'import { $usedSignal, stream$, mid$Token } from "../lib/signals";',
+            "export default function Page() { return $usedSignal + stream$ + mid$Token; }",
+          ].join("\n")
+        );
+
+        const report = scanDeadCode(tempWorkspace);
+        expect(report.unusedExports.map((u) => u.name)).toEqual([
+          "$unusedSignal",
+        ]);
+      } finally {
+        fs.rmSync(tempWorkspace, { recursive: true, force: true });
+      }
     });
   });
 

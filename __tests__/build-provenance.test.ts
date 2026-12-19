@@ -147,7 +147,7 @@ describe("build provenance (#1769)", () => {
     const clearTypes = build.indexOf(
       'fs.rmSync(path.join(buildCwd, ".next", "types")'
     );
-    const typecheck = build.indexOf('runStep("npm", ["run", "typecheck"])');
+    const typecheck = build.indexOf('runStep("npx", ["next", "typegen"])');
     const nextBuild = build.indexOf(
       'runStep("npx", ["next", "build", "--webpack"])'
     );

@@ -131,4 +131,25 @@ describe("production-safe postinstall and prisma.config.ts", () => {
       shouldSkipOssCredits({ root, env: { OSS_CREDITS_CACHED: "1" } })
     ).toBe(true);
   });
+
+  it("skips oss-credits on Vercel (VERCEL=1|true) when all generated files exist, and falls back if any file is missing", () => {
+    const root = makeFakeRoot(["prisma", "tsx"]);
+    expect(shouldSkipOssCredits({ root, env: { VERCEL: "1" } })).toBe(false);
+
+    writeOssCreditsOutputs(root);
+    expect(shouldSkipOssCredits({ root, env: { VERCEL: "1" } })).toBe(true);
+    expect(shouldSkipOssCredits({ root, env: { VERCEL: "true" } })).toBe(true);
+
+    for (const rel of OSS_CREDITS_OUTPUTS) {
+      const missingRoot = makeFakeRoot(["prisma", "tsx"]);
+      writeOssCreditsOutputs(
+        missingRoot,
+        OSS_CREDITS_OUTPUTS.filter((item) => item !== rel)
+      );
+      expect(
+        shouldSkipOssCredits({ root: missingRoot, env: { VERCEL: "1" } }),
+        `expected fallback when ${rel} is missing`
+      ).toBe(false);
+    }
+  });
 });

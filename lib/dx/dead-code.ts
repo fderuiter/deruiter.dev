@@ -173,47 +173,77 @@ function isDeadCodeBaselineFile(
   );
 }
 
+const NOT_SEEN = Symbol("NOT_SEEN");
 const MULTIPLE_FILES = Symbol("MULTIPLE_FILES");
+type ReferenceState = string | typeof NOT_SEEN | typeof MULTIPLE_FILES;
 
 function buildReferenceIndexes(
   fileContents: Map<string, string>,
-  workspaceRoot: string
+  workspaceRoot: string,
+  wantedIdentifiers: ReadonlySet<string>,
+  wantedKebabs: ReadonlySet<string>
 ): {
-  identifierIndex: Map<string, string | typeof MULTIPLE_FILES>;
-  kebabIndex: Map<string, string | typeof MULTIPLE_FILES>;
+  identifierIndex: Map<string, ReferenceState>;
+  kebabIndex: Map<string, ReferenceState>;
 } {
-  const identifierIndex = new Map<string, string | typeof MULTIPLE_FILES>();
-  const kebabIndex = new Map<string, string | typeof MULTIPLE_FILES>();
+  const identifierIndex = new Map<string, ReferenceState>();
+  for (const token of wantedIdentifiers) {
+    identifierIndex.set(token, NOT_SEEN);
+  }
+
+  const kebabIndex = new Map<string, ReferenceState>();
+  for (const token of wantedKebabs) {
+    kebabIndex.set(token, NOT_SEEN);
+  }
+
   const tokenRegex = /[A-Za-z0-9_$]+/g;
   const kebabRegex = /[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)+/g;
-
-  const record = (
-    map: Map<string, string | typeof MULTIPLE_FILES>,
-    token: string,
-    filePath: string
-  ): void => {
-    const existing = map.get(token);
-    if (existing === undefined) {
-      map.set(token, filePath);
-    } else if (existing !== filePath && existing !== MULTIPLE_FILES) {
-      map.set(token, MULTIPLE_FILES);
-    }
-  };
+  const hasWantedIdentifiers = identifierIndex.size > 0;
+  const hasWantedKebabs = kebabIndex.size > 0;
 
   for (const [filePath, content] of fileContents.entries()) {
     // Do not let the baseline allowlist file count as a reference to the symbols it lists.
     if (isDeadCodeBaselineFile(filePath, workspaceRoot)) {
       continue;
     }
-    let match: RegExpExecArray | null;
-    tokenRegex.lastIndex = 0;
-    while ((match = tokenRegex.exec(content)) !== null) {
-      record(identifierIndex, match[0], filePath);
+
+    if (hasWantedIdentifiers) {
+      const tokens = content.match(tokenRegex);
+      if (tokens) {
+        for (let i = 0; i < tokens.length; i++) {
+          const token = tokens[i];
+          const existing = identifierIndex.get(token);
+          if (
+            existing !== undefined &&
+            existing !== filePath &&
+            existing !== MULTIPLE_FILES
+          ) {
+            identifierIndex.set(
+              token,
+              existing === NOT_SEEN ? filePath : MULTIPLE_FILES
+            );
+          }
+        }
+      }
     }
-    if (content.includes("-")) {
-      kebabRegex.lastIndex = 0;
-      while ((match = kebabRegex.exec(content)) !== null) {
-        record(kebabIndex, match[0], filePath);
+
+    if (hasWantedKebabs && content.includes("-")) {
+      const kebabs = content.match(kebabRegex);
+      if (kebabs) {
+        for (let i = 0; i < kebabs.length; i++) {
+          const token = kebabs[i];
+          const existing = kebabIndex.get(token);
+          if (
+            existing !== undefined &&
+            existing !== filePath &&
+            existing !== MULTIPLE_FILES
+          ) {
+            kebabIndex.set(
+              token,
+              existing === NOT_SEEN ? filePath : MULTIPLE_FILES
+            );
+          }
+        }
       }
     }
   }
@@ -222,12 +252,15 @@ function buildReferenceIndexes(
 }
 
 function isTokenReferencedElsewhere(
-  index: Map<string, string | typeof MULTIPLE_FILES>,
+  index: Map<string, ReferenceState>,
   token: string,
   selfFilePath: string
 ): boolean {
   const ref = index.get(token);
-  return ref === MULTIPLE_FILES || (ref !== undefined && ref !== selfFilePath);
+  return (
+    ref === MULTIPLE_FILES ||
+    (ref !== undefined && ref !== NOT_SEEN && ref !== selfFilePath)
+  );
 }
 
 function isRuntimeExport(item: ExportItem): boolean {
@@ -513,9 +546,54 @@ export function scanDeadCode(
     resolveBaselineConfig(workspaceRoot, options);
   const baselineSet = new Set(baselineEntries);
   const matchedBaselineEntries = new Set<string>();
+
+  const wantedIdentifiers = new Set<string>();
+  const wantedKebabs = new Set<string>();
+  const identifierPattern = /^[A-Za-z0-9_]+$/;
+  const exportIdentifierPattern = /^[A-Za-z0-9_$]+$/;
+  const kebabPattern = /^[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)+$/;
+
+  for (const f of targetFilesToAnalyze) {
+    if (
+      isTypeContractFile(f, workspaceRoot) ||
+      isBarrelEntrypoint(f, workspaceRoot)
+    ) {
+      continue;
+    }
+    const baseName = path.basename(f).replace(/\.[^/.]+$/, "");
+    if (identifierPattern.test(baseName)) {
+      wantedIdentifiers.add(baseName);
+    } else if (kebabPattern.test(baseName)) {
+      wantedKebabs.add(baseName);
+    }
+  }
+
+  for (const exp of allExports) {
+    if (
+      isTypeContractFile(exp.filePath, workspaceRoot) ||
+      isBarrelEntrypoint(exp.filePath, workspaceRoot)
+    ) {
+      continue;
+    }
+    if (
+      isLibOrHooksFile(exp.filePath, workspaceRoot) &&
+      !isRuntimeExport(exp)
+    ) {
+      continue;
+    }
+    if (exp.name === "default") {
+      continue;
+    }
+    if (exportIdentifierPattern.test(exp.name)) {
+      wantedIdentifiers.add(exp.name);
+    }
+  }
+
   const { identifierIndex, kebabIndex } = buildReferenceIndexes(
     fileContents,
-    workspaceRoot
+    workspaceRoot,
+    wantedIdentifiers,
+    wantedKebabs
   );
 
   const isFileNameReferencedElsewhere = (

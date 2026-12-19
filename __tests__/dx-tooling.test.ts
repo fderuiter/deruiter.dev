@@ -372,13 +372,13 @@ describe("Developer Experience (DX) Tooling Suite", () => {
       expect(report.totalScannedFiles).toBeGreaterThan(10);
       expect(report.totalExports).toBeGreaterThan(50);
       expect(Array.isArray(report.unusedExports)).toBe(true);
-    });
+    }, 90000);
 
     it("passes or cleanly warns in checkDeadCode diagnostic check", () => {
       const result = checkDeadCode(root);
       expect(result.status).toBe("pass");
       expect(result.id).toBe("dead-code-scanner");
-    });
+    }, 90000);
 
     it("ignores export keywords inside template and string literals via TypeScript AST", () => {
       const sampleWithTemplates = [

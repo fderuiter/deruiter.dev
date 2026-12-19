@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState, useRef, useCallback } from "react";
-import { prepare, layout } from "@chenglou/pretext";
+import { prepare, layout, clearCache } from "@chenglou/pretext";
+import { registerFontCacheInvalidator } from "@/lib/font-cache-registry";
 import {
   IconBolt,
   IconCpu,
@@ -11,6 +12,8 @@ import {
 } from "@tabler/icons-react";
 import { useAudio } from "@/components/providers/AudioProvider";
 import { formatNumber } from "@/lib/utils";
+
+registerFontCacheInvalidator(clearCache);
 
 const DATASETS = [
   {

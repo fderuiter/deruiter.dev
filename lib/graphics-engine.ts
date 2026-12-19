@@ -1,7 +1,13 @@
 import { designManifest } from "./design-manifest";
 import { logger } from "@/lib/logger";
-import { prepare, layout, type PreparedText } from "@chenglou/pretext";
+import {
+  prepare,
+  layout,
+  clearCache,
+  type PreparedText,
+} from "@chenglou/pretext";
 import { LRUCache, toCanvasFontFamily } from "./graphics-math";
+import { registerFontCacheInvalidator } from "./font-cache-registry";
 
 export * from "./graphics-math";
 
@@ -15,6 +21,14 @@ export const textLayoutCache = new LRUCache<
 // Bounded style and font caches with strict capacity limits to avoid memory growth
 export const cssPropertyCache = new LRUCache<string, string>(100);
 export const fontConfigCache = new LRUCache<string, unknown>(100);
+
+registerFontCacheInvalidator(() => {
+  cssPropertyCache.clear();
+  fontConfigCache.clear();
+  textPrepareCache.clear();
+  textLayoutCache.clear();
+  clearCache();
+});
 
 let lastResizeTime = 0;
 if (typeof window !== "undefined") {

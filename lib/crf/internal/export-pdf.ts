@@ -1,6 +1,6 @@
 import { standardCitation } from "@/lib/clinical-standards";
 import jsPDF from "jspdf";
-import autoTable, { type UserOptions } from "jspdf-autotable";
+import autoTable from "jspdf-autotable";
 import { CRFForm, StudyProtocol, CRFField, ExportPdfOptions } from "../types";
 import { getStudyBranding } from "./branding-defaults";
 import { consultationUrl, sdtmTargetFor } from "./export-annotations";
@@ -76,6 +76,427 @@ function formatResponseMock(
   }
 
   return `_______________________ ${field.unit ? `(${field.unit})` : ""}`;
+}
+
+type RgbTuple = readonly [number, number, number];
+type FontStyle = "normal" | "bold" | "italic";
+
+interface DirectTableColumn {
+  width: number;
+  fontStyle?: FontStyle;
+  textColor?: RgbTuple;
+  fillColor?: RgbTuple;
+}
+
+interface DirectTableOptions {
+  startY: number;
+  margin: number;
+  topY: number;
+  bottomLimit: number;
+  headers: readonly string[];
+  rows: readonly (readonly string[])[];
+  columns: readonly DirectTableColumn[];
+  theme: "grid" | "striped";
+  headerStyle: {
+    fillColor: RgbTuple;
+    textColor: RgbTuple;
+    fontSize: number;
+    lineColor?: RgbTuple;
+    lineWidth?: number;
+  };
+  bodyStyle: {
+    fontSize: number;
+    cellPadding: number;
+    textColor: RgbTuple;
+    lineColor?: RgbTuple;
+    lineWidth?: number;
+    alternateRowFillColor?: RgbTuple;
+  };
+}
+
+/**
+ * Tracks active jsPDF graphics/text state within a page so operators are
+ * emitted only when values actually change. Reset on every `doc.addPage()`.
+ */
+class PdfDrawState {
+  private fontStyle: FontStyle | null = null;
+  private fontSize: number | null = null;
+  private textColor: RgbTuple | null = null;
+  private fillColor: RgbTuple | null = null;
+  private drawColor: RgbTuple | null = null;
+  private lineWidth: number | null = null;
+
+  constructor(private readonly doc: jsPDF) {}
+
+  reset(): void {
+    this.fontStyle = null;
+    this.fontSize = null;
+    this.textColor = null;
+    this.fillColor = null;
+    this.drawColor = null;
+    this.lineWidth = null;
+  }
+
+  setFont(style: FontStyle, size: number): void {
+    if (this.fontStyle !== style) {
+      this.doc.setFont("helvetica", style);
+      this.fontStyle = style;
+    }
+    if (this.fontSize !== size) {
+      this.doc.setFontSize(size);
+      this.fontSize = size;
+    }
+  }
+
+  setTextColor(color: RgbTuple): void {
+    const cur = this.textColor;
+    if (
+      cur === null ||
+      cur[0] !== color[0] ||
+      cur[1] !== color[1] ||
+      cur[2] !== color[2]
+    ) {
+      this.doc.setTextColor(color[0], color[1], color[2]);
+      this.textColor = color;
+    }
+  }
+
+  setFillColor(color: RgbTuple): void {
+    const cur = this.fillColor;
+    if (
+      cur === null ||
+      cur[0] !== color[0] ||
+      cur[1] !== color[1] ||
+      cur[2] !== color[2]
+    ) {
+      this.doc.setFillColor(color[0], color[1], color[2]);
+      this.fillColor = color;
+    }
+  }
+
+  setStroke(color: RgbTuple, width: number): void {
+    const cur = this.drawColor;
+    if (
+      cur === null ||
+      cur[0] !== color[0] ||
+      cur[1] !== color[1] ||
+      cur[2] !== color[2]
+    ) {
+      this.doc.setDrawColor(color[0], color[1], color[2]);
+      this.drawColor = color;
+    }
+    if (this.lineWidth !== width) {
+      this.doc.setLineWidth(width);
+      this.lineWidth = width;
+    }
+  }
+}
+
+const DEFAULT_LINE_HEIGHT_FACTOR = 1.15;
+const TEXT_ASCENT_RATIO = 0.78;
+/** Conservative upper bound for widest Helvetica WinAnsi glyph width / em. */
+const MAX_GLYPH_WIDTH_RATIO = 1.05;
+
+/**
+ * Wraps cell text to fit within `maxWidth` (mm). Uses a fast path that avoids
+ * `doc.splitTextToSize` whenever a line has no newline and fits on one line.
+ * Caller must ensure the target font style and size are active on `doc`.
+ */
+function wrapCellText(
+  doc: jsPDF,
+  state: PdfDrawState,
+  fontStyle: FontStyle,
+  fontSize: number,
+  text: string,
+  maxWidth: number,
+  fontSizeMm: number
+): string | string[] {
+  if (text.length === 0) return "";
+
+  const fastCharLimit = maxWidth / (fontSizeMm * MAX_GLYPH_WIDTH_RATIO);
+
+  if (!text.includes("\n")) {
+    if (text.length <= fastCharLimit) {
+      return text;
+    }
+    state.setFont(fontStyle, fontSize);
+    if (doc.getTextWidth(text) <= maxWidth) {
+      return text;
+    }
+    const wrapped = doc.splitTextToSize(text, maxWidth) as string[];
+    return wrapped.length === 1 ? wrapped[0]! : wrapped;
+  }
+
+  const paragraphs = text.split("\n");
+  const lines: string[] = [];
+  let fontSynced = false;
+  for (let i = 0; i < paragraphs.length; i++) {
+    const para = paragraphs[i]!;
+    if (para.length === 0 || para.length <= fastCharLimit) {
+      lines.push(para);
+    } else {
+      if (!fontSynced) {
+        state.setFont(fontStyle, fontSize);
+        fontSynced = true;
+      }
+      if (doc.getTextWidth(para) <= maxWidth) {
+        lines.push(para);
+      } else {
+        const wrapped = doc.splitTextToSize(para, maxWidth) as string[];
+        for (let j = 0; j < wrapped.length; j++) {
+          lines.push(wrapped[j]!);
+        }
+      }
+    }
+  }
+  return lines.length === 1 ? lines[0]! : lines;
+}
+
+/**
+ * Direct fixed-column jsPDF table renderer for high-volume CRF sections and
+ * SDTM appendices. Emits minimal graphics-state operators and paginates with
+ * repeating headers, including clean splitting of cells taller than one page.
+ */
+function renderDirectTable(doc: jsPDF, options: DirectTableOptions): number {
+  const {
+    margin,
+    topY,
+    bottomLimit,
+    headers,
+    rows,
+    columns,
+    theme,
+    headerStyle,
+    bodyStyle,
+  } = options;
+
+  const scaleFactor = doc.internal.scaleFactor;
+  const pad = bodyStyle.cellPadding;
+  const pad2 = pad * 2;
+  const colCount = columns.length;
+
+  const colXs = new Array<number>(colCount);
+  const colTextWidths = new Array<number>(colCount);
+  let totalWidth = 0;
+  for (let c = 0; c < colCount; c++) {
+    colXs[c] = margin + totalWidth;
+    const width = columns[c]!.width;
+    colTextWidths[c] = Math.max(1, width - pad2);
+    totalWidth += width;
+  }
+
+  const headerFontSizeMm = headerStyle.fontSize / scaleFactor;
+  const headerLineHeight = headerFontSizeMm * DEFAULT_LINE_HEIGHT_FACTOR;
+  const headerAscent = headerFontSizeMm * TEXT_ASCENT_RATIO;
+
+  const bodyFontSizeMm = bodyStyle.fontSize / scaleFactor;
+  const bodyLineHeight = bodyFontSizeMm * DEFAULT_LINE_HEIGHT_FACTOR;
+  const bodyAscent = bodyFontSizeMm * TEXT_ASCENT_RATIO;
+
+  const state = new PdfDrawState(doc);
+
+  // Pre-wrap header labels once for reuse across continuation pages.
+  const wrappedHeaders = new Array<string | string[]>(colCount);
+  let headerMaxLines = 1;
+  for (let c = 0; c < colCount; c++) {
+    const wrapped = wrapCellText(
+      doc,
+      state,
+      "bold",
+      headerStyle.fontSize,
+      headers[c] ?? "",
+      colTextWidths[c]!,
+      headerFontSizeMm
+    );
+    wrappedHeaders[c] = wrapped;
+    const lineCount = Array.isArray(wrapped) ? wrapped.length : 1;
+    if (lineCount > headerMaxLines) {
+      headerMaxLines = lineCount;
+    }
+  }
+  const headerHeight = headerMaxLines * headerLineHeight + pad2;
+
+  const drawHeader = (y: number): number => {
+    state.setFillColor(headerStyle.fillColor);
+    doc.rect(margin, y, totalWidth, headerHeight, "F");
+
+    if (
+      theme === "grid" &&
+      headerStyle.lineColor &&
+      headerStyle.lineWidth !== undefined
+    ) {
+      state.setStroke(headerStyle.lineColor, headerStyle.lineWidth);
+      for (let c = 0; c < colCount; c++) {
+        doc.rect(colXs[c]!, y, columns[c]!.width, headerHeight, "S");
+      }
+    }
+
+    state.setFont("bold", headerStyle.fontSize);
+    state.setTextColor(headerStyle.textColor);
+    const baselineY = y + pad + headerAscent;
+    for (let c = 0; c < colCount; c++) {
+      const content = wrappedHeaders[c]!;
+      if (content.length > 0) {
+        doc.text(content, colXs[c]! + pad, baselineY);
+      }
+    }
+
+    return y + headerHeight;
+  };
+
+  const startContinuationPage = (): number => {
+    doc.addPage();
+    state.reset();
+    return drawHeader(topY);
+  };
+
+  const drawRowBox = (y: number, height: number, rowIndex: number): void => {
+    if (theme === "striped") {
+      if (bodyStyle.alternateRowFillColor && rowIndex % 2 === 0) {
+        state.setFillColor(bodyStyle.alternateRowFillColor);
+        doc.rect(margin, y, totalWidth, height, "F");
+      }
+      return;
+    }
+
+    const lineColor = bodyStyle.lineColor;
+    const lineWidth = bodyStyle.lineWidth;
+    if (lineColor && lineWidth !== undefined) {
+      state.setStroke(lineColor, lineWidth);
+    }
+
+    for (let c = 0; c < colCount; c++) {
+      const col = columns[c]!;
+      const x = colXs[c]!;
+      if (col.fillColor) {
+        state.setFillColor(col.fillColor);
+        doc.rect(x, y, col.width, height, lineColor ? "FD" : "F");
+      } else if (lineColor) {
+        doc.rect(x, y, col.width, height, "S");
+      }
+    }
+  };
+
+  let currentY = options.startY;
+  if (currentY + headerHeight > bottomLimit) {
+    currentY = startContinuationPage();
+  } else {
+    currentY = drawHeader(currentY);
+  }
+
+  if (rows.length === 0) {
+    return currentY;
+  }
+
+  const maxBodyHeight = Math.max(
+    bodyLineHeight + pad2,
+    bottomLimit - (topY + headerHeight)
+  );
+  const cellWrapped = new Array<string | string[]>(colCount);
+
+  for (let r = 0; r < rows.length; r++) {
+    const row = rows[r]!;
+    let maxLines = 1;
+
+    for (let c = 0; c < colCount; c++) {
+      const col = columns[c]!;
+      const wrapped = wrapCellText(
+        doc,
+        state,
+        col.fontStyle ?? "normal",
+        bodyStyle.fontSize,
+        row[c] ?? "",
+        colTextWidths[c]!,
+        bodyFontSizeMm
+      );
+      cellWrapped[c] = wrapped;
+      const lineCount = Array.isArray(wrapped) ? wrapped.length : 1;
+      if (lineCount > maxLines) {
+        maxLines = lineCount;
+      }
+    }
+
+    const rowHeight = maxLines * bodyLineHeight + pad2;
+
+    // Fast path: row fits on a single page (either current or fresh continuation).
+    if (rowHeight <= maxBodyHeight) {
+      if (currentY + rowHeight > bottomLimit) {
+        currentY = startContinuationPage();
+      }
+
+      drawRowBox(currentY, rowHeight, r);
+
+      const baselineY = currentY + pad + bodyAscent;
+      for (let c = 0; c < colCount; c++) {
+        const content = cellWrapped[c]!;
+        if (content.length === 0) continue;
+        const col = columns[c]!;
+        state.setFont(col.fontStyle ?? "normal", bodyStyle.fontSize);
+        state.setTextColor(col.textColor ?? bodyStyle.textColor);
+        doc.text(content, colXs[c]! + pad, baselineY);
+      }
+
+      currentY += rowHeight;
+      continue;
+    }
+
+    // Oversized cell path: split wrapped lines across pages cleanly.
+    const cellLineArrays = cellWrapped.map((entry) =>
+      Array.isArray(entry) ? entry : entry.length > 0 ? [entry] : []
+    );
+    let lineOffset = 0;
+
+    while (lineOffset < maxLines) {
+      let availHeight = bottomLimit - currentY;
+      let fitLines = Math.floor((availHeight - pad2) / bodyLineHeight);
+
+      if (fitLines < 1) {
+        if (currentY > topY + headerHeight + 0.01) {
+          currentY = startContinuationPage();
+          availHeight = bottomLimit - currentY;
+          fitLines = Math.max(
+            1,
+            Math.floor((availHeight - pad2) / bodyLineHeight)
+          );
+        } else {
+          // Guarantee forward progress even on degenerate page geometry.
+          fitLines = 1;
+        }
+      }
+
+      const chunkLines = Math.min(fitLines, maxLines - lineOffset);
+      const chunkHeight = chunkLines * bodyLineHeight + pad2;
+
+      drawRowBox(currentY, chunkHeight, r);
+
+      const baselineY = currentY + pad + bodyAscent;
+      for (let c = 0; c < colCount; c++) {
+        const colLines = cellLineArrays[c]!;
+        if (lineOffset >= colLines.length) continue;
+        const end = Math.min(lineOffset + chunkLines, colLines.length);
+        const col = columns[c]!;
+        state.setFont(col.fontStyle ?? "normal", bodyStyle.fontSize);
+        state.setTextColor(col.textColor ?? bodyStyle.textColor);
+        if (end - lineOffset === 1) {
+          const singleLine = colLines[lineOffset]!;
+          if (singleLine.length > 0) {
+            doc.text(singleLine, colXs[c]! + pad, baselineY);
+          }
+        } else {
+          doc.text(colLines.slice(lineOffset, end), colXs[c]! + pad, baselineY);
+        }
+      }
+
+      currentY += chunkHeight;
+      lineOffset += chunkLines;
+
+      if (lineOffset < maxLines) {
+        currentY = startContinuationPage();
+      }
+    }
+  }
+
+  return currentY;
 }
 
 /**
@@ -258,49 +679,41 @@ function buildStudyPdfDocument(
   }
 
   // 3. Render Forms & Sections
-  const sectionTableMargin: UserOptions["margin"] = {
-    left: margin,
-    right: margin,
-  };
-  const sectionTableHead: UserOptions["head"] = isAnnotated
+  const usableWidth = pageWidth - margin * 2;
+  const tableTopY = 16;
+  const tableBottomLimit = pageHeight - 16;
+  const sectionHeaders: readonly string[] = isAnnotated
+    ? ["Question / Variable Prompt", "Clinical Value Blank", "SDTM / aCRF Tag"]
+    : ["Question / Variable Prompt", "Clinical Value / Observations"];
+  const sectionColumns: readonly DirectTableColumn[] = isAnnotated
     ? [
-        [
-          "Question / Variable Prompt",
-          "Clinical Value Blank",
-          "SDTM / aCRF Tag",
-        ],
-      ]
-    : [["Question / Variable Prompt", "Clinical Value / Observations"]];
-  const sectionTableHeadStyles: UserOptions["headStyles"] = {
-    fillColor: [241, 245, 249],
-    textColor: [15, 23, 42],
-    fontStyle: "bold",
-    fontSize: 8,
-    lineColor: [203, 213, 225],
-    lineWidth: 0.1,
-  };
-  const sectionTableStyles: UserOptions["styles"] = {
-    fontSize: 8,
-    cellPadding: 2.5,
-    lineColor: [226, 232, 240],
-    lineWidth: 0.1,
-    textColor: [30, 41, 59],
-  };
-  const sectionTableColumnStyles: UserOptions["columnStyles"] = isAnnotated
-    ? {
-        0: { cellWidth: 60, fontStyle: "bold" },
-        1: { cellWidth: "auto" },
-        2: {
-          cellWidth: 45,
-          textColor: [accentRgb[0], accentRgb[1], accentRgb[2]],
+        { width: 60, fontStyle: "bold" },
+        { width: usableWidth - 105, fontStyle: "normal" },
+        {
+          width: 45,
           fontStyle: "bold",
+          textColor: accentRgb,
           fillColor: [248, 250, 252],
         },
-      }
-    : {
-        0: { cellWidth: 70, fontStyle: "bold" },
-        1: { cellWidth: "auto" },
-      };
+      ]
+    : [
+        { width: 70, fontStyle: "bold" },
+        { width: usableWidth - 70, fontStyle: "normal" },
+      ];
+  const sectionHeaderStyle = {
+    fillColor: [241, 245, 249] as const,
+    textColor: [15, 23, 42] as const,
+    fontSize: 8,
+    lineColor: [203, 213, 225] as const,
+    lineWidth: 0.1,
+  };
+  const sectionBodyStyle = {
+    fontSize: 8,
+    cellPadding: 2.5,
+    textColor: [30, 41, 59] as const,
+    lineColor: [226, 232, 240] as const,
+    lineWidth: 0.1,
+  };
 
   formsToInclude.forEach((form, fIdx) => {
     if (fIdx > 0) {
@@ -353,18 +766,20 @@ function buildStudyPdfDocument(
         return [promptCol, valCol];
       });
 
-      autoTable(doc, {
+      const finalY = renderDirectTable(doc, {
         startY,
-        margin: sectionTableMargin,
-        head: sectionTableHead,
-        body: tableData,
+        margin,
+        topY: tableTopY,
+        bottomLimit: tableBottomLimit,
+        headers: sectionHeaders,
+        rows: tableData,
+        columns: sectionColumns,
         theme: "grid",
-        headStyles: sectionTableHeadStyles,
-        styles: sectionTableStyles,
-        columnStyles: sectionTableColumnStyles,
+        headerStyle: sectionHeaderStyle,
+        bodyStyle: sectionBodyStyle,
       });
 
-      startY = (doc as JsPDFWithAutoTable).lastAutoTable.finalY + 8;
+      startY = finalY + 8;
     });
   });
 
@@ -392,21 +807,43 @@ function buildStudyPdfDocument(
       });
     });
 
-    autoTable(doc, {
+    const sdtmWidthScale = usableWidth / 182;
+    const sdtmColumns: readonly DirectTableColumn[] = [
+      { width: 16 * sdtmWidthScale },
+      { width: 28 * sdtmWidthScale },
+      { width: 56 * sdtmWidthScale },
+      { width: 48 * sdtmWidthScale },
+      { width: 18 * sdtmWidthScale },
+      { width: 16 * sdtmWidthScale },
+    ];
+
+    renderDirectTable(doc, {
       startY: 25,
-      margin: { left: margin, right: margin },
-      head: [
-        ["Domain", "Variable", "CDASH Label", "SDTM Target", "Origin", "Core"],
+      margin,
+      topY: tableTopY,
+      bottomLimit: tableBottomLimit,
+      headers: [
+        "Domain",
+        "Variable",
+        "CDASH Label",
+        "SDTM Target",
+        "Origin",
+        "Core",
       ],
-      body: sdtmRows,
+      rows: sdtmRows,
+      columns: sdtmColumns,
       theme: "striped",
-      headStyles: {
+      headerStyle: {
         fillColor: [15, 23, 42],
         textColor: [255, 255, 255],
-        fontStyle: "bold",
         fontSize: 8,
       },
-      styles: { fontSize: 7.5, cellPadding: 2 },
+      bodyStyle: {
+        fontSize: 7.5,
+        cellPadding: 2,
+        textColor: [30, 41, 59],
+        alternateRowFillColor: [245, 245, 245],
+      },
     });
   }
 

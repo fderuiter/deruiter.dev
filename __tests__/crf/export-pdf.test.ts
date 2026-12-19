@@ -64,10 +64,14 @@ vi.mock("jspdf", async (importOriginal) => {
         if (
           text.startsWith("Section: ") ||
           text === "Question / Variable Prompt" ||
+          (pdfCurrentSection.title === "SDTM Appendix" && text === "Domain") ||
           text.includes("Boundary footer safety field") ||
           text === "Appendix: CDISC SDTM Mapping Specification" ||
           text.includes("EXPORT_SCOPE_") ||
-          text.includes("EXPSCOPE")
+          text.includes("EXPSCOPE") ||
+          text.includes("PAGINATION_TEST_") ||
+          text.includes("TALL_CELL_START") ||
+          text.includes("TALL_CELL_END")
         ) {
           pdfTextCalls.push({
             text,
@@ -436,6 +440,236 @@ describe("CRF Studio - Direct PDF Exporter", () => {
     if ("buffer" in first.message) {
       expect(first.message.id).toBe("pdf_target_1");
       expect(first.transfer).toEqual([first.message.buffer]);
+    }
+  });
+
+  it("repeats section table headers across multi-page sections and stays clear of footers", async () => {
+    const study = structuredClone(ONCOLOGY_RECIST_PRESET);
+    const form = study.forms[0]!;
+    const baseSection = form.sections[0]!;
+    const baseField = baseSection.fields[0]!;
+
+    form.sections = [
+      {
+        ...baseSection,
+        title: "Multi-page clinical observations",
+        fields: Array.from({ length: 30 }, (_, index) => ({
+          ...baseField,
+          id: `mp-field-${index}`,
+          variableName: `MPVAR${index}`,
+          label: `PAGINATION_TEST_FIELD_${index}`,
+          description:
+            "Detailed clinical observation prompt requiring multiple wrapped lines for pagination testing.",
+        })),
+      },
+    ];
+    study.forms = [form];
+
+    pdfTextCalls.length = 0;
+    pdfCurrentSection.title = "";
+
+    const blob = await generateStudyPdf(study, {
+      mode: "annotated",
+      scope: "all",
+      includeTableOfContents: false,
+      includeSdtmAppendix: false,
+    });
+
+    expect(blob.size).toBeGreaterThan(1000);
+
+    const sectionHeaders = pdfTextCalls.filter(
+      (call) =>
+        call.text === "Question / Variable Prompt" &&
+        call.section === "Section: Multi-page clinical observations"
+    );
+    const fieldCalls = pdfTextCalls.filter((call) =>
+      call.text.includes("PAGINATION_TEST_FIELD_")
+    );
+
+    expect(sectionHeaders.length).toBeGreaterThanOrEqual(2);
+    const headerPages = new Set(sectionHeaders.map((call) => call.page));
+    expect(headerPages.size).toBe(sectionHeaders.length);
+    expect(fieldCalls).toHaveLength(30);
+
+    for (const call of [...sectionHeaders, ...fieldCalls]) {
+      expect(call.y).toBeGreaterThan(11);
+      expect(call.y).toBeLessThan(297 - 15);
+    }
+  });
+
+  it("repeats SDTM appendix headers across multiple pages", async () => {
+    const study = structuredClone(ONCOLOGY_RECIST_PRESET);
+    const form = study.forms[0]!;
+    const baseSection = form.sections[0]!;
+    const baseField = baseSection.fields[0]!;
+
+    form.sections = [
+      {
+        ...baseSection,
+        title: "Appendix scale section",
+        fields: Array.from({ length: 85 }, (_, index) => ({
+          ...baseField,
+          id: `sdtm-field-${index}`,
+          variableName: `SDTMVAR${index}`,
+          label: `PAGINATION_TEST_SDTM_${index}`,
+        })),
+      },
+    ];
+    study.forms = [form];
+
+    pdfTextCalls.length = 0;
+    pdfCurrentSection.title = "";
+
+    const blob = await generateStudyPdf(study, {
+      mode: "annotated",
+      scope: "all",
+      includeTableOfContents: false,
+      includeSdtmAppendix: true,
+    });
+
+    expect(blob.size).toBeGreaterThan(1000);
+
+    const appendixHeaders = pdfTextCalls.filter(
+      (call) => call.section === "SDTM Appendix" && call.text === "Domain"
+    );
+    const appendixRows = pdfTextCalls.filter(
+      (call) =>
+        call.section === "SDTM Appendix" &&
+        call.text.includes("PAGINATION_TEST_SDTM_")
+    );
+
+    expect(appendixHeaders.length).toBeGreaterThanOrEqual(2);
+    const appendixHeaderPages = new Set(
+      appendixHeaders.map((call) => call.page)
+    );
+    expect(appendixHeaderPages.size).toBe(appendixHeaders.length);
+    expect(appendixRows).toHaveLength(85);
+
+    for (const call of [...appendixHeaders, ...appendixRows]) {
+      expect(call.y).toBeGreaterThan(11);
+      expect(call.y).toBeLessThan(297 - 15);
+    }
+  });
+
+  it("renders empty sections with banner and table header without page overflow", async () => {
+    const study = structuredClone(ONCOLOGY_RECIST_PRESET);
+    const form = study.forms[0]!;
+    const baseSection = form.sections[0]!;
+    const baseField = baseSection.fields[0]!;
+
+    form.sections = [
+      {
+        ...baseSection,
+        id: "empty-sec",
+        title: "Empty clinical section",
+        fields: [],
+      },
+      {
+        ...baseSection,
+        id: "following-sec",
+        title: "Following populated section",
+        fields: [
+          {
+            ...baseField,
+            id: "after-empty-field",
+            label: "PAGINATION_TEST_AFTER_EMPTY",
+          },
+        ],
+      },
+    ];
+    study.forms = [form];
+
+    pdfTextCalls.length = 0;
+    pdfCurrentSection.title = "";
+
+    const blob = await generateStudyPdf(study, {
+      mode: "blank",
+      scope: "all",
+      includeTableOfContents: false,
+      includeSdtmAppendix: false,
+    });
+
+    expect(blob.size).toBeGreaterThan(500);
+
+    const emptyBanner = pdfTextCalls.find(
+      (call) => call.text === "Section: Empty clinical section"
+    );
+    const emptyHeader = pdfTextCalls.find(
+      (call) =>
+        call.text === "Question / Variable Prompt" &&
+        call.section === "Section: Empty clinical section"
+    );
+    const followingField = pdfTextCalls.find((call) =>
+      call.text.includes("PAGINATION_TEST_AFTER_EMPTY")
+    );
+
+    expect(emptyBanner).toBeDefined();
+    expect(emptyHeader).toBeDefined();
+    expect(followingField).toBeDefined();
+    expect(emptyHeader!.page).toBe(emptyBanner!.page);
+    expect(emptyHeader!.y).toBeLessThan(297 - 15);
+    expect(followingField!.y).toBeLessThan(297 - 15);
+  });
+
+  it("splits a single very-tall wrapped cell across multiple pages without looping", async () => {
+    const study = structuredClone(ONCOLOGY_RECIST_PRESET);
+    const form = study.forms[0]!;
+    const baseSection = form.sections[0]!;
+    const baseField = baseSection.fields[0]!;
+
+    const longBody = Array.from(
+      { length: 120 },
+      (_, idx) => `Line ${idx + 1}: clinical protocol narrative entry`
+    ).join("\n");
+
+    form.sections = [
+      {
+        ...baseSection,
+        title: "Oversized cell section",
+        fields: [
+          {
+            ...baseField,
+            id: "tall-cell-field",
+            variableName: "TALLVAR",
+            label: "TALL_CELL_START",
+            description: `${longBody}\nTALL_CELL_END`,
+          },
+        ],
+      },
+    ];
+    study.forms = [form];
+
+    pdfTextCalls.length = 0;
+    pdfCurrentSection.title = "";
+
+    const blob = await generateStudyPdf(study, {
+      mode: "annotated",
+      scope: "all",
+      includeTableOfContents: false,
+      includeSdtmAppendix: false,
+    });
+
+    expect(blob.size).toBeGreaterThan(1000);
+
+    const startCall = pdfTextCalls.find((call) =>
+      call.text.includes("TALL_CELL_START")
+    );
+    const endCall = pdfTextCalls.find((call) =>
+      call.text.includes("TALL_CELL_END")
+    );
+    const headers = pdfTextCalls.filter(
+      (call) =>
+        call.text === "Question / Variable Prompt" &&
+        call.section === "Section: Oversized cell section"
+    );
+
+    expect(startCall).toBeDefined();
+    expect(endCall).toBeDefined();
+    expect(endCall!.page).toBeGreaterThan(startCall!.page);
+    expect(headers.length).toBeGreaterThanOrEqual(2);
+    for (const call of [...headers, startCall!, endCall!]) {
+      expect(call.y).toBeGreaterThan(11);
+      expect(call.y).toBeLessThan(297 - 15);
     }
   });
 });

@@ -576,6 +576,40 @@ describe("Developer Experience (DX) Tooling Suite", () => {
         fs.rmSync(tempWorkspace, { recursive: true, force: true });
       }
     });
+
+    it("tracks $-containing exported identifiers accurately via the token index", () => {
+      const tempWorkspace = fs.mkdtempSync(
+        path.join(os.tmpdir(), "dx-dead-code-dollar-")
+      );
+      try {
+        fs.mkdirSync(path.join(tempWorkspace, "lib"), { recursive: true });
+        fs.mkdirSync(path.join(tempWorkspace, "app"), { recursive: true });
+
+        fs.writeFileSync(
+          path.join(tempWorkspace, "lib", "signals.ts"),
+          [
+            "export const $usedSignal = 1;",
+            "export const stream$ = 2;",
+            "export const mid$Token = 3;",
+            "export const $unusedSignal = 4;",
+          ].join("\n")
+        );
+        fs.writeFileSync(
+          path.join(tempWorkspace, "app", "page.tsx"),
+          [
+            'import { $usedSignal, stream$, mid$Token } from "../lib/signals";',
+            "export default function Page() { return $usedSignal + stream$ + mid$Token; }",
+          ].join("\n")
+        );
+
+        const report = scanDeadCode(tempWorkspace);
+        expect(report.unusedExports.map((u) => u.name)).toEqual([
+          "$unusedSignal",
+        ]);
+      } finally {
+        fs.rmSync(tempWorkspace, { recursive: true, force: true });
+      }
+    });
   });
 
   describe("4. Bundle Performance Budget Guard", () => {

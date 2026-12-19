@@ -184,7 +184,7 @@ function buildReferenceIndexes(
 } {
   const identifierIndex = new Map<string, string | typeof MULTIPLE_FILES>();
   const kebabIndex = new Map<string, string | typeof MULTIPLE_FILES>();
-  const tokenRegex = /[A-Za-z0-9_]+/g;
+  const tokenRegex = /[A-Za-z0-9_$]+/g;
   const kebabRegex = /[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)+/g;
 
   const record = (
@@ -599,19 +599,18 @@ export function scanDeadCode(
     }
 
     let referenced = false;
-    if (!exp.name.includes("$")) {
+    if (/^[A-Za-z0-9_$]+$/.test(exp.name)) {
       referenced = isTokenReferencedElsewhere(
         identifierIndex,
         exp.name,
         exp.filePath
       );
     } else {
-      const nameRegex = new RegExp(`\\b${exp.name.replace(/\$/g, "\\$")}\\b`);
       for (const [f, content] of fileContents.entries()) {
         if (f === exp.filePath || isDeadCodeBaselineFile(f, workspaceRoot)) {
           continue;
         }
-        if (content.includes(exp.name) && nameRegex.test(content)) {
+        if (content.includes(exp.name)) {
           referenced = true;
           break;
         }

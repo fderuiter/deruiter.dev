@@ -361,6 +361,10 @@ describe("CI Workflow Dual Caching and Isolation Suite", () => {
           section.includes(".eslintcache") &&
           section.includes(".prettiercache")
       );
+    const expectedHashExpr =
+      "hashFiles('package-lock.json', 'eslint.config.mjs', '.prettierrc', '.prettierignore')";
+    const expectedKey = `key: static-incremental-\${{ ${expectedHashExpr} }}-\${{ github.sha }}`;
+    const expectedRestorePrefix = `static-incremental-\${{ ${expectedHashExpr} }}-`;
 
     it("restores lint/prettier caches on PRs (docs-gate and static-gate) and saves only from main pushes (cache-warm)", () => {
       // docs-gate: restore; static-gate: restore; cache-warm: restore + save.
@@ -382,6 +386,23 @@ describe("CI Workflow Dual Caching and Isolation Suite", () => {
       expect(saves[0]).toContain(
         "if: github.event_name == 'push' && github.ref == 'refs/heads/main'"
       );
+    });
+
+    it("hashes lockfile alongside eslint and prettier configs in every static-incremental key and restore-keys prefix", () => {
+      expect(staticSections).toHaveLength(4);
+      for (const section of staticSections) {
+        expect(section).toContain(expectedKey);
+      }
+      const restores = staticSections.filter((s) =>
+        /uses: actions\/cache\/restore@[0-9a-f]{40}/.test(s)
+      );
+      expect(restores).toHaveLength(3);
+      for (const section of restores) {
+        expect(section).toMatch(
+          /restore-keys:\s*\|\n\s+static-incremental-\$\{\{ hashFiles\('package-lock\.json', 'eslint\.config\.mjs', '\.prettierrc', '\.prettierignore'\) \}\}-/
+        );
+        expect(section).toContain(expectedRestorePrefix);
+      }
     });
   });
 

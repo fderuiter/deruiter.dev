@@ -548,7 +548,7 @@ describe("CI & Release Supply-Chain Controls", () => {
     });
 
     const on = doc.on as {
-      push?: { branches?: string[] };
+      push?: { branches?: string[]; "paths-ignore"?: string[] };
       pull_request?: { branches?: string[]; "paths-ignore"?: string[] };
       schedule?: Array<{ cron?: string }>;
       workflow_dispatch?: unknown;
@@ -557,6 +557,9 @@ describe("CI & Release Supply-Chain Controls", () => {
     expect(on.pull_request?.branches).toContain("main");
     expect(on.pull_request?.["paths-ignore"]).toEqual(
       expect.arrayContaining(["docs/**", "adr/**", "**/*.md"])
+    );
+    expect(on.push?.["paths-ignore"]).toEqual(
+      on.pull_request?.["paths-ignore"]
     );
     expect(Array.isArray(on.schedule)).toBe(true);
     expect(on.schedule?.length).toBeGreaterThan(0);

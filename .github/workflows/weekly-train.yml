@@ -82,6 +82,7 @@ jobs:
     permissions:
       contents: read
       checks: read
+      actions: read
       issues: write
     outputs:
       candidate: ${{ steps.select.outputs.candidate }}
@@ -94,6 +95,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       SITE: "https://deruiter.dev"
       MERGE_GATE: "Merge Gate (Required Checks Summary)"
+      CORE_GATE: "CDISC CORE (SDTMIG 3.4, USDM 4.0)"
 
     steps:
       - name: Select and gate
@@ -135,11 +137,13 @@ jobs:
             fi
           fi
 
-          live=$(curl -fsS --retry 3 "$SITE/api/version" | jq -r '.sha')
+          live=$(curl -fsS --connect-timeout 10 --max-time 30 --retry 3 "$SITE/api/version" | jq -r '.sha')
           echo "live=$live" >> "$GITHUB_OUTPUT"
 
-          # Wait up to 45 minutes for Merge Gate on main HEAD. If a merge lands
-          # meanwhile, follow the new HEAD: its run is the one that will finish.
+          # Wait up to 45 minutes for Merge Gate and CDISC CORE on main HEAD.
+          # If a merge lands meanwhile, follow the new HEAD: its runs are the
+          # ones that will finish. When path filters skip study-data-core.yml on
+          # the candidate commit, fall back to the latest push run on main.
           deadline=$(( $(date +%s) + 45 * 60 ))
           while :; do
             candidate=$(gh api "repos/$GH_REPO/commits/main" --jq '.sha')
@@ -148,9 +152,39 @@ jobs:
             fi
             run=$(gh api -X GET "repos/$GH_REPO/commits/$candidate/check-runs" \
               -f check_name="$MERGE_GATE" -f filter=latest \
-              --jq '.check_runs | sort_by(.started_at) | last | "\(.status) \(.conclusion)"')
+              --jq '(.check_runs | sort_by(.started_at) | last) // empty | "\(.status) \(.conclusion)"')
             case "$run" in
-              "completed success") break ;;
+              "completed success")
+                core_run=$(gh api -X GET "repos/$GH_REPO/commits/$candidate/check-runs" \
+                  -f check_name="$CORE_GATE" -f filter=latest \
+                  --jq '(.check_runs | sort_by(.started_at) | last) // empty | "\(.status) \(.conclusion)"')
+                if [ -n "$core_run" ]; then
+                  case "$core_run" in
+                    "completed success") break ;;
+                    # A newer merge cancels this run; the next pass reads the new HEAD.
+                    "completed cancelled") ;;
+                    "completed "*)
+                      echo "::error::CDISC CORE on main HEAD ${candidate:0:7} finished as '${core_run#completed }'; nothing shipped this week."
+                      exit 1
+                      ;;
+                  esac
+                else
+                  core_workflow_run=$(gh api \
+                    "repos/$GH_REPO/actions/workflows/study-data-core.yml/runs?branch=main&event=push&per_page=1" \
+                    --jq '(.workflow_runs[0]) // empty | "\(.status) \(.conclusion)"')
+                  case "$core_workflow_run" in
+                    "completed success") break ;;
+                    "completed "*)
+                      echo "::error::Latest study-data-core.yml push run on main finished as '${core_workflow_run#completed }'; nothing shipped this week."
+                      exit 1
+                      ;;
+                    "")
+                      echo "::error::No study-data-core.yml push run found on main; nothing shipped this week."
+                      exit 1
+                      ;;
+                  esac
+                fi
+                ;;
               # A newer merge cancels this run; the next pass reads the new HEAD.
               "completed cancelled") ;;
               "completed "*)
@@ -159,7 +193,7 @@ jobs:
                 ;;
             esac
             if [ "$(date +%s)" -ge "$deadline" ]; then
-              echo "::error::Merge Gate on main HEAD ${candidate:0:7} did not finish within 45 minutes; nothing shipped this week."
+              echo "::error::Merge Gate or CDISC CORE on main HEAD ${candidate:0:7} did not finish within 45 minutes; nothing shipped this week."
               exit 1
             fi
             sleep 60
@@ -500,6 +534,9 @@ jobs:
           name: release-supply-chain-artifacts
           path: release-artifacts
 
+      - name: Verify Release Supply-Chain Artifact Checksums
+        run: (cd release-artifacts && sha256sum -c SHA256SUMS.txt)
+
       - name: Attest Release Bundle, CycloneDX SBOM, and SHA256SUMS Provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -542,6 +579,10 @@ jobs:
         with:
           name: release-supply-chain-artifacts
           path: ${{ runner.temp }}/release-artifacts
+
+      - name: Verify Release Supply-Chain Artifact Checksums
+        if: needs.gate.outputs.ship == 'true'
+        run: (cd "$RUNNER_TEMP/release-artifacts" && sha256sum -c SHA256SUMS.txt)
 
       - name: Draft the versioned GitHub Release
         id: version
@@ -634,7 +675,7 @@ jobs:
             echo "::error::main moved to ${head:0:7} while the release candidate ${CANDIDATE:0:7} was being tested, and the hook can only build HEAD; nothing shipped. Run the workflow again."
             exit 1
           fi
-          curl -fsS --retry 3 -X POST "$HOOK" -o /dev/null
+          curl -fsS --connect-timeout 10 --max-time 30 -X POST "$HOOK" -o /dev/null
           echo "fired=true" >> "$GITHUB_OUTPUT"
           echo "Deploy Hook fired for \`$CANDIDATE\`." >> "$GITHUB_STEP_SUMMARY"
 
@@ -652,7 +693,7 @@ jobs:
           fi
           deadline=$(( $(date +%s) + 40 * 60 ))
           while [ "$(date +%s)" -lt "$deadline" ]; do
-            sha=$(curl -fsS "$SITE/api/version" | jq -r '.sha' || true)
+            sha=$(curl -fsS --connect-timeout 10 --max-time 30 "$SITE/api/version" | jq -r '.sha' || true)
             if [ "$sha" = "$CANDIDATE" ]; then
               echo "verified=true" >> "$GITHUB_OUTPUT"
               echo "Live: \`$sha\` on $SITE." >> "$GITHUB_STEP_SUMMARY"

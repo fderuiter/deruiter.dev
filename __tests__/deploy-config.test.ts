@@ -153,7 +153,7 @@ describe("production deploy configuration", () => {
     // release jobs can write contents.
     expect(train).toMatch(/^permissions: \{\}$/m);
     expect(train).toMatch(
-      /\n {2}gate:\n[\s\S]*?permissions:\s*\n\s*contents: read\s*\n\s*checks: read\s*\n\s*issues: write\s*\n/
+      /\n {2}gate:\n[\s\S]*?permissions:\s*\n\s*contents: read\s*\n\s*checks: read\s*\n\s*actions: read\s*\n\s*issues: write\s*\n/
     );
     expect(train).toMatch(/permissions:\s*\n\s*contents: write\s*\n/);
     expect(train).toMatch(/timeout-minutes: \d+/);
@@ -208,10 +208,45 @@ describe("production deploy configuration", () => {
     expect(job("rc-browser-report")).toContain(
       "generate-accessibility-report.js"
     );
-    expect(job("train")).toContain("needs.rc-browser.result == 'success'");
-    expect(job("train")).toContain(
-      "needs.rc-browser-report.result == 'success'"
+    const gateJob = job("gate");
+    expect(gateJob).toContain("CDISC CORE (SDTMIG 3.4, USDM 4.0)");
+    expect(gateJob).toContain("study-data-core.yml");
+
+    const attestRelease = job("attest-release");
+    const attestDownload = attestRelease.indexOf(
+      "Download Release Supply-Chain Artifacts"
     );
+    const attestVerify = attestRelease.indexOf("sha256sum -c SHA256SUMS.txt");
+    const attestStep = attestRelease.indexOf("actions/attest-build-provenance");
+    expect(attestDownload).toBeGreaterThan(-1);
+    expect(attestVerify).toBeGreaterThan(attestDownload);
+    expect(attestStep).toBeGreaterThan(attestVerify);
+
+    const trainJob = job("train");
+    expect(trainJob).toContain("needs.rc-browser.result == 'success'");
+    expect(trainJob).toContain("needs.rc-browser-report.result == 'success'");
+    const trainDownload = trainJob.indexOf(
+      "Download Release Supply-Chain Artifacts"
+    );
+    const trainVerify = trainJob.indexOf("sha256sum -c SHA256SUMS.txt");
+    const trainReleaseCreate = trainJob.indexOf("gh release create");
+    expect(trainDownload).toBeGreaterThan(-1);
+    expect(trainVerify).toBeGreaterThan(trainDownload);
+    expect(trainReleaseCreate).toBeGreaterThan(trainVerify);
+
+    const curlLines = train
+      .split("\n")
+      .filter((line) => /\bcurl\s+/.test(line));
+    expect(curlLines.length).toBeGreaterThanOrEqual(3);
+    for (const line of curlLines) {
+      expect(line, line.trim()).toMatch(/--connect-timeout\s+\d+/);
+      expect(line, line.trim()).toMatch(/--max-time\s+\d+/);
+    }
+    const deployHookLine = curlLines.find((line) =>
+      line.includes('-X POST "$HOOK"')
+    );
+    expect(deployHookLine).toBeDefined();
+    expect(deployHookLine).not.toContain("--retry");
     const secrets = [...train.matchAll(/secrets\.(\w+)/g)].map((m) => m[1]);
     expect(new Set(secrets)).toEqual(new Set(["VERCEL_DEPLOY_HOOK_MAIN"]));
 

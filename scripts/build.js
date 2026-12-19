@@ -73,6 +73,26 @@ function withBuildHeapCap(nodeOptions) {
   return [...kept, `--max-old-space-size=${BUILD_HEAP_MB}`].join(" ");
 }
 
+function isPrismaClientFresh(cwd) {
+  const schemaPath = path.join(cwd, "prisma", "schema.prisma");
+  const clientPath = path.join(cwd, "app", "generated", "prisma", "client.ts");
+  try {
+    const schemaStat = fs.statSync(schemaPath);
+    const clientStat = fs.statSync(clientPath);
+    return (
+      clientStat.isFile() &&
+      clientStat.size > 0 &&
+      clientStat.mtimeMs >= schemaStat.mtimeMs
+    );
+  } catch {
+    return false;
+  }
+}
+
+function formatSeconds(ms) {
+  return `${(ms / 1000).toFixed(2)}s`;
+}
+
 const {
   captureSourceState,
   cleanEphemeralSentryTunnel,
@@ -80,6 +100,21 @@ const {
   writeBuildProvenance,
 } = require("./build-provenance");
 async function runBuildPipeline() {
+  const pipelineStartMs = performance.now();
+  const phaseTimings = [];
+
+  async function runPhase(label, fn) {
+    const startMs = performance.now();
+    let skipped = false;
+    await fn(() => {
+      skipped = true;
+    });
+    const elapsedMs = performance.now() - startMs;
+    phaseTimings.push({ label, elapsedMs, skipped });
+    const suffix = skipped ? " (skipped)" : "";
+    console.log(`[timing] ${label}: ${formatSeconds(elapsedMs)}${suffix}`);
+  }
+
   const buildCwd = process.cwd();
   const hadSentryTunnelBeforeBuild = fs.existsSync(
     path.join(buildCwd, "app", "sentry-tunnel")
@@ -90,24 +125,26 @@ async function runBuildPipeline() {
   const sourceBeforeBuild = captureSourceState();
   clearBuildProvenance();
 
-  if (!runVercelProductionPreflight(process.env)) {
-    process.exit(1);
-  }
-  if (!runVercelPreviewPreflight(process.env)) {
-    process.exit(1);
-  }
-
-  if (shouldRunPreflight(process.env)) {
-    console.log("Checking Upstash REST authentication...");
-    const upstashCheck = await verifyUpstashCredentials(process.env);
-    if (!upstashCheck.ok) {
-      console.error(
-        `Production configuration preflight failed: ${upstashCheck.name} ${upstashCheck.reason}.`
-      );
+  await runPhase("Phase 0: Preflight", async () => {
+    if (!runVercelProductionPreflight(process.env)) {
       process.exit(1);
     }
-    console.log("Upstash REST authentication passed.");
-  }
+    if (!runVercelPreviewPreflight(process.env)) {
+      process.exit(1);
+    }
+
+    if (shouldRunPreflight(process.env)) {
+      console.log("Checking Upstash REST authentication...");
+      const upstashCheck = await verifyUpstashCredentials(process.env);
+      if (!upstashCheck.ok) {
+        console.error(
+          `Production configuration preflight failed: ${upstashCheck.name} ${upstashCheck.reason}.`
+        );
+        process.exit(1);
+      }
+      console.log("Upstash REST authentication passed.");
+    }
+  });
 
   // 1. Connection String & Secret Fallback for Offline/Local Compilation
   if (!process.env.DATABASE_URL) {
@@ -173,18 +210,31 @@ async function runBuildPipeline() {
   }
 
   // 2. Client Generation & Pre-Build Specifications (Phase 1)
-  console.log("\n--- Phase 1: Generating Prisma Client ---");
-  runStep("npx", ["prisma", "generate"]);
+  await runPhase("Phase 1: Prisma Client Generation", (markSkipped) => {
+    if (isPrismaClientFresh(buildCwd)) {
+      console.log(
+        "\n--- Phase 1: Prisma Client already fresh on disk; skipping prisma generate ---"
+      );
+      markSkipped();
+      return;
+    }
+    console.log("\n--- Phase 1: Generating Prisma Client ---");
+    runStep("npx", ["prisma", "generate"]);
+  });
 
-  console.log(
-    "\n--- Phase 1.2: Verifying & Generating OpenAPI Specification ---"
-  );
-  runStep("npx", ["tsx", "scripts/generate-openapi.ts"]);
+  await runPhase("Phase 1.2: OpenAPI Specification", () => {
+    console.log(
+      "\n--- Phase 1.2: Verifying & Generating OpenAPI Specification ---"
+    );
+    runStep("npx", ["tsx", "scripts/generate-openapi.ts"]);
+  });
 
-  console.log(
-    "\n--- Phase 1.3: Verifying Terminology Glossary & Template Compiler Integrity ---"
-  );
-  runStep("npx", ["tsx", "scripts/verify-terms.ts"]);
+  await runPhase("Phase 1.3: Terminology Glossary", () => {
+    console.log(
+      "\n--- Phase 1.3: Verifying Terminology Glossary & Template Compiler Integrity ---"
+    );
+    runStep("npx", ["tsx", "scripts/verify-terms.ts"]);
+  });
 
   // 2.6. Type Checking Phase (Phase 1.4). Runs before migrations so a type
   // error never touches the database, and in its own process because inside
@@ -193,21 +243,33 @@ async function runBuildPipeline() {
   // (#2100). next.config.ts skips Next's own check, so this phase is the
   // build's type gate. Since ADR 0072 it runs the TypeScript 7 compiler,
   // which peaked at about 3.0 GB resident here against 3.3 GB for 6.0.
-  console.log("\n--- Phase 1.4: Type Checking (Standalone Process) ---");
-  // Clear `.next/types` before `next typegen` so a rebuild over an existing
-  // `.next/` cannot fail on stale route types (such as a downloaded build's
-  // Sentry tunnel stub or a deleted route) that `next typegen` does not prune.
-  fs.rmSync(path.join(buildCwd, ".next", "types"), {
-    recursive: true,
-    force: true,
+  // Invoked directly (instead of `npm run typecheck`) so npm's `pretypecheck`
+  // hook does not trigger a duplicate `prisma generate` after Phase 1.
+  await runPhase("Phase 1.4: Type Checking", () => {
+    console.log("\n--- Phase 1.4: Type Checking (Standalone Process) ---");
+    // Clear `.next/types` before `next typegen` so a rebuild over an existing
+    // `.next/` cannot fail on stale route types (such as a downloaded build's
+    // Sentry tunnel stub or a deleted route) that `next typegen` does not prune.
+    fs.rmSync(path.join(buildCwd, ".next", "types"), {
+      recursive: true,
+      force: true,
+    });
+    runStep("npx", ["next", "typegen"]);
+    runStep("node", [
+      "node_modules/@typescript/native/bin/tsc",
+      "--noEmit",
+      "--checkers",
+      "2",
+    ]);
   });
-  runStep("npm", ["run", "typecheck"]);
 
   // 3. Pre-Build Offline Migration Validation (Phase 1.5)
-  console.log(
-    "\n--- Phase 1.5: Offline Migration Integrity and Safety Validation ---"
-  );
-  runStep("npm", ["run", "check:migrations"]);
+  await runPhase("Phase 1.5: Offline Migration Validation", () => {
+    console.log(
+      "\n--- Phase 1.5: Offline Migration Integrity and Safety Validation ---"
+    );
+    runStep("npm", ["run", "check:migrations"]);
+  });
 
   // 3.2. Production Migrations (Phase 1.6, ADR 0049)
   //
@@ -219,18 +281,20 @@ async function runBuildPipeline() {
   // provisions as DATABASE_URL_UNPOOLED. A failure here stops the build, so
   // nothing is promoted over a schema it was not built against.
   if (process.env.VERCEL === "1" && process.env.VERCEL_ENV === "production") {
-    console.log("\n--- Phase 1.6: Applying Production Migrations ---");
-    const migrationUrl = process.env.DATABASE_URL_UNPOOLED;
-    if (!migrationUrl) {
-      console.error(
-        "Error: DATABASE_URL_UNPOOLED is not set. Production migrations need the " +
-          "unpooled Neon endpoint; reconnect the Neon integration in Vercel."
-      );
-      process.exit(1);
-    }
-    runStep("npx", ["prisma", "migrate", "deploy"], {
-      ...process.env,
-      DIRECT_URL: migrationUrl,
+    await runPhase("Phase 1.6: Production Migrations", () => {
+      console.log("\n--- Phase 1.6: Applying Production Migrations ---");
+      const migrationUrl = process.env.DATABASE_URL_UNPOOLED;
+      if (!migrationUrl) {
+        console.error(
+          "Error: DATABASE_URL_UNPOOLED is not set. Production migrations need the " +
+            "unpooled Neon endpoint; reconnect the Neon integration in Vercel."
+        );
+        process.exit(1);
+      }
+      runStep("npx", ["prisma", "migrate", "deploy"], {
+        ...process.env,
+        DIRECT_URL: migrationUrl,
+      });
     });
   }
 
@@ -240,16 +304,19 @@ async function runBuildPipeline() {
   // drift check already verifies it on the same commit, and the prebuild step
   // has written the llms.txt files compile-docs would regenerate. On Vercel it
   // cost about a minute per deploy and rewrote pages nobody ships.
-  if (process.env.VERCEL === "1") {
-    console.log(
-      "\n--- Phase 1.8: Documentation compilation skipped on Vercel (CI checks it) ---"
-    );
-  } else {
-    console.log(
-      "\n--- Phase 1.8: Strictly Compiling and Verifying Documentation ---"
-    );
-    runStep("npm", ["run", "compile-docs"]);
-  }
+  await runPhase("Phase 1.8: Documentation Compilation", (markSkipped) => {
+    if (process.env.VERCEL === "1") {
+      console.log(
+        "\n--- Phase 1.8: Documentation compilation skipped on Vercel (CI checks it) ---"
+      );
+      markSkipped();
+    } else {
+      console.log(
+        "\n--- Phase 1.8: Strictly Compiling and Verifying Documentation ---"
+      );
+      runStep("npm", ["run", "compile-docs"]);
+    }
+  });
 
   // 4. Application Compilation Phase (Phase 2)
   // Under VERCEL=1, @sentry/nextjs writes an untracked app/sentry-tunnel/route.js
@@ -258,29 +325,43 @@ async function runBuildPipeline() {
   // up immediately after `next build` (even on failure) so the checkout stays
   // clean for writeBuildProvenance() and downstream jobs that download .next/
   // without app/sentry-tunnel do not fail typecheck with TS2307.
-  console.log("\n--- Phase 2: Compiling Frontend Application ---");
-  const cleanupSentryTunnel = () =>
-    cleanEphemeralSentryTunnel(hadSentryTunnelBeforeBuild, buildCwd);
-  process.once("exit", cleanupSentryTunnel);
-  try {
-    runStep("npx", ["next", "build", "--webpack"]);
-  } finally {
-    process.removeListener("exit", cleanupSentryTunnel);
-    cleanupSentryTunnel();
-  }
+  await runPhase("Phase 2: Frontend Compilation (next build)", () => {
+    console.log("\n--- Phase 2: Compiling Frontend Application ---");
+    const cleanupSentryTunnel = () =>
+      cleanEphemeralSentryTunnel(hadSentryTunnelBeforeBuild, buildCwd);
+    process.once("exit", cleanupSentryTunnel);
+    try {
+      runStep("npx", ["next", "build", "--webpack"]);
+    } finally {
+      process.removeListener("exit", cleanupSentryTunnel);
+      cleanupSentryTunnel();
+    }
+  });
 
   // 4.5. Standalone Engine Asset Target Compilation & Budget Validation Phase (Phase 2.5)
   // Runs after `next build` because Next's distDir cleanup removes custom
   // subdirectories under `.next/` before compiling.
-  console.log(
-    "\n--- Phase 2.5: Compiling & Verifying Standalone Engine Asset Target ---"
-  );
-  runStep("npx", ["tsx", "scripts/build-standalone-engine.ts"]);
+  await runPhase("Phase 2.5: Standalone Engine Build", () => {
+    console.log(
+      "\n--- Phase 2.5: Compiling & Verifying Standalone Engine Asset Target ---"
+    );
+    runStep("npx", ["tsx", "scripts/build-standalone-engine.ts"]);
+  });
 
   // 5. Build Provenance (Phase 3, #1769): lets `bench:pages --assert` reuse
   // this build instead of rebuilding, but only when the record proves a clean
   // build of the exact revision it is about to measure.
-  writeBuildProvenance(sourceBeforeBuild);
+  await runPhase("Phase 3: Build Provenance", () => {
+    writeBuildProvenance(sourceBeforeBuild);
+  });
+
+  const totalElapsedMs = performance.now() - pipelineStartMs;
+  console.log("\n--- Build Timing Summary ---");
+  for (const entry of phaseTimings) {
+    const suffix = entry.skipped ? " (skipped)" : "";
+    console.log(`  ${entry.label}: ${formatSeconds(entry.elapsedMs)}${suffix}`);
+  }
+  console.log(`  Total: ${formatSeconds(totalElapsedMs)}`);
 
   console.log("\n--- Build Pipeline Completed Successfully! ---");
   process.exit(0);

@@ -51,7 +51,8 @@ export function shouldSkipPostinstall(options = {}) {
 /**
  * True when OSS credits generation can be skipped cleanly during postinstall:
  * either explicitly disabled (`SKIP_OSS_CREDITS=1|true`), or marked cached
- * (`OSS_CREDITS_CACHED=1|true`) with all generated outputs present on disk.
+ * (`OSS_CREDITS_CACHED=1|true`) or running on Vercel (`VERCEL=1|true`) with
+ * all generated outputs present on disk.
  *
  * @param {{ env?: Record<string, string | undefined>; root?: string }} [options]
  */
@@ -62,7 +63,7 @@ export function shouldSkipOssCredits(options = {}) {
   if (isTruthyFlag(env.SKIP_OSS_CREDITS)) {
     return true;
   }
-  if (!isTruthyFlag(env.OSS_CREDITS_CACHED)) {
+  if (!isTruthyFlag(env.OSS_CREDITS_CACHED) && !isTruthyFlag(env.VERCEL)) {
     return false;
   }
   return OSS_CREDITS_OUTPUTS.every((rel) =>

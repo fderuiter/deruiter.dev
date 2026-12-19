@@ -180,12 +180,19 @@ describe("build.js script execution", () => {
     const calls = spawnSpy.mock.calls.map(
       (c: any[]) => `${c[0]} ${c[1].join(" ")}`
     );
-    const typecheckIndex = calls.indexOf("npm run typecheck");
-    expect(typecheckIndex).toBeGreaterThan(-1);
-    expect(typecheckIndex).toBeLessThan(
+    const typegenIndex = calls.indexOf("npx --no-install next typegen");
+    const tscIndex = calls.indexOf(
+      "node node_modules/@typescript/native/bin/tsc --noEmit --checkers 2"
+    );
+    expect(typegenIndex).toBeGreaterThan(-1);
+    expect(tscIndex).toBe(typegenIndex + 1);
+    // Must not invoke `npm run typecheck`, which would trigger `pretypecheck`
+    // (`prisma generate`) a redundant time.
+    expect(calls).not.toContain("npm run typecheck");
+    expect(tscIndex).toBeLessThan(
       calls.findIndex((c: string) => c.includes("check:migrations"))
     );
-    expect(typecheckIndex).toBeLessThan(
+    expect(tscIndex).toBeLessThan(
       calls.findIndex((c: string) => c.includes("next build"))
     );
   });
@@ -216,7 +223,7 @@ describe("build.js script execution", () => {
 
     let typesClearedBeforeTypecheck = false;
     spawnSpy.mockImplementation((cmd: string, args: string[]) => {
-      if (cmd === "npm" && args[0] === "run" && args[1] === "typecheck") {
+      if (cmd === "npx" && args.includes("next") && args.includes("typegen")) {
         typesClearedBeforeTypecheck = !fs.existsSync(
           path.join(tempCwd, ".next", "types")
         );
@@ -526,6 +533,111 @@ describe("build.js script execution", () => {
     } finally {
       cwdSpy.mockRestore();
       fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("skips Phase 1 prisma generate when a fresh generated client already exists on disk", async () => {
+    setProductionConfig();
+    const schemaPath = path.join(tempCwd, "prisma", "schema.prisma");
+    const clientPath = path.join(
+      tempCwd,
+      "app",
+      "generated",
+      "prisma",
+      "client.ts"
+    );
+    fs.mkdirSync(path.dirname(schemaPath), { recursive: true });
+    fs.mkdirSync(path.dirname(clientPath), { recursive: true });
+    fs.writeFileSync(
+      schemaPath,
+      'generator client { provider = "prisma-client" }\n'
+    );
+    fs.writeFileSync(clientPath, "export class PrismaClient {}\n");
+    const earlier = new Date("2026-01-01T00:00:00Z");
+    const later = new Date("2026-01-01T00:01:00Z");
+    fs.utimesSync(schemaPath, earlier, earlier);
+    fs.utimesSync(clientPath, later, later);
+
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await expect(require("../scripts/build.js")).rejects.toThrow(
+        "Process exited with code 0"
+      );
+
+      expect(spawnSpy).not.toHaveBeenCalledWith(
+        "npx",
+        ["--no-install", "prisma", "generate"],
+        expect.any(Object)
+      );
+      expect(spawnSpy).not.toHaveBeenCalledWith(
+        "npm",
+        ["run", "typecheck"],
+        expect.any(Object)
+      );
+      const output = logSpy.mock.calls.flat().join("\n");
+      expect(output).toContain("skipping prisma generate");
+      expect(output).toContain("Phase 1: Prisma Client Generation:");
+      expect(output).toContain("(skipped)");
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  it("regenerates Prisma client in Phase 1 when the generated client is older than prisma/schema.prisma", async () => {
+    process.env.VERCEL_ENV = "preview";
+    const schemaPath = path.join(tempCwd, "prisma", "schema.prisma");
+    const clientPath = path.join(
+      tempCwd,
+      "app",
+      "generated",
+      "prisma",
+      "client.ts"
+    );
+    fs.mkdirSync(path.dirname(schemaPath), { recursive: true });
+    fs.mkdirSync(path.dirname(clientPath), { recursive: true });
+    fs.writeFileSync(
+      schemaPath,
+      'generator client { provider = "prisma-client" }\n'
+    );
+    fs.writeFileSync(clientPath, "export class PrismaClient {}\n");
+    const older = new Date("2026-01-01T00:00:00Z");
+    const newer = new Date("2026-01-01T00:05:00Z");
+    fs.utimesSync(clientPath, older, older);
+    fs.utimesSync(schemaPath, newer, newer);
+
+    await expect(require("../scripts/build.js")).rejects.toThrow(
+      "Process exited with code 0"
+    );
+
+    expect(spawnSpy).toHaveBeenCalledWith(
+      "npx",
+      ["--no-install", "prisma", "generate"],
+      expect.any(Object)
+    );
+  });
+
+  it("prints per-phase wall-clock timings and a total duration summary", async () => {
+    setProductionConfig();
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await expect(require("../scripts/build.js")).rejects.toThrow(
+        "Process exited with code 0"
+      );
+
+      const output = logSpy.mock.calls.flat().join("\n");
+      expect(output).toMatch(
+        /\[timing\] Phase 1: Prisma Client Generation: \d+\.\d{2}s/
+      );
+      expect(output).toMatch(
+        /\[timing\] Phase 1\.4: Type Checking: \d+\.\d{2}s/
+      );
+      expect(output).toMatch(
+        /\[timing\] Phase 2: Frontend Compilation \(next build\): \d+\.\d{2}s/
+      );
+      expect(output).toContain("--- Build Timing Summary ---");
+      expect(output).toMatch(/Total: \d+\.\d{2}s/);
+    } finally {
+      logSpy.mockRestore();
     }
   });
 });

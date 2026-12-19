@@ -264,6 +264,17 @@ describe("production deploy configuration", () => {
     expect(config).toMatch(/webpackBuildWorker:\s*true/);
     expect(config).toMatch(/deleteSourcemapsAfterUpload:\s*true/);
     expect(config).not.toMatch(/sourcemaps:\s*\{[^}]*disable:\s*true/);
+    // Narrow client source map uploads by default; opt in explicitly via env.
+    expect(config).not.toMatch(/widenClientFileUpload:\s*true/);
+    expect(config).toContain("SENTRY_WIDEN_CLIENT_FILE_UPLOAD");
+  });
+
+  it("keeps pretypecheck in package.json for standalone npm run typecheck callers", () => {
+    const pkg = JSON.parse(read("package.json")) as {
+      scripts?: Record<string, string>;
+    };
+    expect(pkg.scripts?.pretypecheck).toBe("prisma generate");
+    expect(pkg.scripts?.typecheck).toContain("next typegen");
   });
 
   // Issue #995: bundling jsdom pulled @exodus/bytes (ESM-only) through

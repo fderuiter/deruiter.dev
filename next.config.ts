@@ -259,11 +259,18 @@ const nextConfig: NextConfig = {
   },
 };
 
+const widenClientFileUpload =
+  process.env.SENTRY_WIDEN_CLIENT_FILE_UPLOAD === "1" ||
+  process.env.SENTRY_WIDEN_CLIENT_FILE_UPLOAD === "true";
+
 export default withSentryConfig(withSerwist(nextConfig), {
   silent: true,
   org: process.env.SENTRY_ORG || "dummy-org",
   project: process.env.SENTRY_PROJECT || "dummy-project",
-  widenClientFileUpload: true,
+  // Narrow client source map uploads by default to keep Vercel builds fast;
+  // opt back in with SENTRY_WIDEN_CLIENT_FILE_UPLOAD=1|true when full client
+  // bundle map coverage is needed.
+  widenClientFileUpload,
   // Source maps were off from 2026-10-28 because generating them took the
   // single-process webpack compile past its 3584 MB heap cap on Vercel's
   // 8 GB build machine. With `experimental.webpackBuildWorker` above, each

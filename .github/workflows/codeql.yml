@@ -17,6 +17,13 @@ name: CodeQL
 on:
   push:
     branches: ["main"]
+    paths-ignore:
+      - "docs/**"
+      - "adr/**"
+      - "**/*.md"
+      - ".github/ISSUE_TEMPLATE/**"
+      - ".agents/**"
+      - ".claude/**"
   pull_request:
     branches: ["main"]
     paths-ignore:

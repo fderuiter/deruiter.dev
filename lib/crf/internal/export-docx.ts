@@ -343,6 +343,7 @@ function createSectionTable(
   }
 
   // Field Rows
+  const resolvedAccentColor = cleanHex(accentColor, "0284C7");
   fields.forEach((field) => {
     const isRequired = field.required;
     const isDerived = field.dataType === "calculated";
@@ -400,7 +401,7 @@ function createSectionTable(
           text: sdtmTarget,
           bold: true,
           size: 20,
-          color: isDerived ? "7C3AED" : cleanHex(accentColor, "0284C7"),
+          color: isDerived ? "7C3AED" : resolvedAccentColor,
           font: "Courier New",
         }),
         new TextRun({
@@ -561,7 +562,10 @@ function createTableOfContentsTable(forms: CRFForm[]): Table {
   ];
 
   forms.forEach((f, idx) => {
-    const totalFields = f.sections.flatMap((s) => s.fields).length;
+    let totalFields = 0;
+    for (const section of f.sections) {
+      totalFields += section.fields.length;
+    }
     rows.push(
       new TableRow({
         children: [
@@ -815,20 +819,10 @@ function createSdtmSpecificationTable(forms: CRFForm[]): Table {
   });
 }
 
-/**
- * Generates a complete Microsoft Word (.docx) document representing the CRF Study or a Single Form.
- *
- * @param study - StudyProtocol definition
- * @param options - Export options. `all` includes every form; `single` includes the form matching
- *   the first `selectedFormIds` entry; `selected` includes matching requested forms in study order.
- *   Those scopes throw a `RangeError` if `selectedFormIds` is missing or empty, if the first ID
- *   does not resolve for `single`, or if no IDs resolve for `selected`.
- * @returns Promise resolving to binary Blob
- */
-export async function generateStudyDocx(
+function buildStudyDocxDocument(
   study: StudyProtocol,
   options: ExportDocxOptions
-): Promise<Blob> {
+): Document {
   const context = prepareExportContext(study, options);
   const formsToInclude = context.forms;
 
@@ -1206,7 +1200,7 @@ export async function generateStudyDocx(
     ],
   });
 
-  const doc = new Document({
+  return new Document({
     sections: [
       {
         headers: { default: headerContent },
@@ -1225,8 +1219,34 @@ export async function generateStudyDocx(
       },
     ],
   });
+}
 
-  return await Packer.toBlob(doc);
+/**
+ * Generates a complete Microsoft Word (.docx) document as an `ArrayBuffer` so
+ * Web Workers can transfer the DOCX bytes without intermediate `Blob` copies.
+ */
+export async function generateStudyDocxArrayBuffer(
+  study: StudyProtocol,
+  options: ExportDocxOptions
+): Promise<ArrayBuffer> {
+  return Packer.toArrayBuffer(buildStudyDocxDocument(study, options));
+}
+
+/**
+ * Generates a complete Microsoft Word (.docx) document representing the CRF Study or a Single Form.
+ *
+ * @param study - StudyProtocol definition
+ * @param options - Export options. `all` includes every form; `single` includes the form matching
+ *   the first `selectedFormIds` entry; `selected` includes matching requested forms in study order.
+ *   Those scopes throw a `RangeError` if `selectedFormIds` is missing or empty, if the first ID
+ *   does not resolve for `single`, or if no IDs resolve for `selected`.
+ * @returns Promise resolving to binary Blob
+ */
+export async function generateStudyDocx(
+  study: StudyProtocol,
+  options: ExportDocxOptions
+): Promise<Blob> {
+  return await Packer.toBlob(buildStudyDocxDocument(study, options));
 }
 
 /**

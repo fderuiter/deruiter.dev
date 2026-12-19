@@ -806,23 +806,6 @@ export const BlogDraftUpdateResponseSchema = z.object({
   data: BlogDraftSchema,
 });
 
-/** Schema for individual learning feedback item */
-export const FeedbackItemSchema = z.object({
-  id: z.string(),
-  takeaways: z.array(z.string()),
-  comments: z.string(),
-  createdAt: z.iso.datetime(),
-});
-
-/** Schema for Feedback GET response */
-export const FeedbackGetResponseSchema = z.object({
-  success: z.boolean(),
-  caseStudySlug: z.string(),
-  hasSubmitted: z.boolean(),
-  totalFeedback: z.number().int(),
-  feedback: z.array(FeedbackItemSchema),
-});
-
 /** Schema for Feedback POST response */
 export const FeedbackPostResponseSchema = z.object({
   success: z.boolean(),

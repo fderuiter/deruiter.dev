@@ -14,7 +14,6 @@ export * from "./clinical-trial-chaos/inspection";
 export * from "./clinical-trial-chaos/terminology";
 export * from "./clinical-trial-chaos/tutorial";
 
-import { SEEDED_SCENARIOS } from "./clinical-trial-chaos/scenarios";
 import { CDISCDomain } from "./clinical-trial-chaos/types";
 
 export interface ClinicalScenario {
@@ -27,16 +26,3 @@ export interface ClinicalScenario {
     destination: CDISCDomain;
   }[];
 }
-
-/** Legacy export for backwards compatibility with earlier scaffold consumers */
-export const clinicalChaosScenarios: readonly ClinicalScenario[] =
-  SEEDED_SCENARIOS.map((subj) => ({
-    id: subj.id,
-    subjectLabel: subj.subjectLabel,
-    observations: subj.observations.map((obs) => ({
-      field: obs.field,
-      value: obs.rawValue,
-      correction: obs.correctedValue,
-      destination: obs.destination,
-    })),
-  }));

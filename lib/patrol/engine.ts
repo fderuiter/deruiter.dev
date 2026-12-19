@@ -78,13 +78,6 @@ export function getAvailableActions(
 }
 
 /**
- * Determines whether scene safety is currently verified and secured.
- */
-export function isSceneSafetySecured(state: ShiftState): boolean {
-  return state.sceneSafetySecured === true;
-}
-
-/**
  * Derives progressive patient assessment state from cumulative action and vitals history.
  */
 export function deriveRevealedPatientState(

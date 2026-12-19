@@ -1088,11 +1088,6 @@ export class OetDescentEngine extends ArcadeEngine<
 }
 
 /**
- * Convenience alias for OetDescentEngine.
- */
-export const OetEngine = OetDescentEngine;
-
-/**
  * Evaluates OET compliance score and debrief rules.
  *
  * Checks scenario debrief rules alongside live descent metrics when available.

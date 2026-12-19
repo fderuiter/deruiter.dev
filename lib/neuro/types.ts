@@ -544,16 +544,6 @@ export interface TissueSegmentLabels {
   SKULL: 6;
 }
 
-export const TISSUE_LABELS: TissueSegmentLabels = {
-  BACKGROUND: 0,
-  CSF: 1,
-  GRAY_MATTER: 2,
-  WHITE_MATTER: 3,
-  SUBCORTICAL: 4,
-  DURA: 5,
-  SKULL: 6,
-};
-
 export type { AssetProgressEvent, ProgressSubscriber } from "./progress-bus";
 export { progressBus, formatBytes } from "./progress-bus";
 

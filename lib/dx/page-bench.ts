@@ -10,8 +10,6 @@ import {
   PUBLIC_ROUTE_REGISTRY,
   type PublicRouteDefinition,
 } from "@/lib/public-routes";
-import fs from "fs";
-import path from "path";
 
 export type PageBenchmarkRoute = PublicRouteDefinition;
 
@@ -792,35 +790,4 @@ export function generateMarkdownReport(
   md += `| **CLS** | ≤ 0.100 | 0.100 - 0.250 | > 0.250 |\n`;
 
   return md;
-}
-
-/**
- * Save benchmark results to disk in Markdown and JSON formats
- */
-export function exportBenchmarkResults(
-  summaries: PageBenchmarkSummary[],
-  outDir = process.cwd(),
-  baseUrl = "http://localhost:3000"
-): {
-  jsonPath: string;
-  markdownPath: string;
-} {
-  const jsonPath = path.join(outDir, "benchmark-results.json");
-  const markdownPath = path.join(outDir, "benchmark-results.md");
-
-  const jsonPayload = {
-    targetUrl: baseUrl,
-    timestamp: new Date().toISOString(),
-    thresholds: DEFAULT_THRESHOLDS,
-    routes: summaries,
-  };
-
-  fs.writeFileSync(jsonPath, JSON.stringify(jsonPayload, null, 2), "utf-8");
-  fs.writeFileSync(
-    markdownPath,
-    generateMarkdownReport(summaries, baseUrl),
-    "utf-8"
-  );
-
-  return { jsonPath, markdownPath };
 }

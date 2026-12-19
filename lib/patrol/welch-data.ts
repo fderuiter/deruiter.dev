@@ -1748,9 +1748,6 @@ export function getWelchPoiById(id: string): WelchPoi | undefined {
   return WELCH_POIS.find((p) => p.id === id);
 }
 
-/** Target commit rate for the descent simulation on desktop viewports (uncapped). */
-export const DESCENT_COMMIT_FPS_DESKTOP = 60;
-
 /** Target commit rate for the descent simulation on mobile viewports. */
 export const DESCENT_COMMIT_FPS_MOBILE = 30;
 

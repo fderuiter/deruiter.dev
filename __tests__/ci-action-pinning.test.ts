@@ -206,6 +206,7 @@ describe("GitHub Actions SHA Pinning & Dependabot Verification", () => {
     expect(doc.jobs?.gate?.permissions).toEqual({
       contents: "read",
       checks: "read",
+      actions: "read",
       issues: "write",
     });
     expect(doc.jobs?.["rc-build"]?.permissions).toEqual({ contents: "read" });

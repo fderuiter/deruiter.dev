@@ -2,13 +2,7 @@
 
 import { useCallback, useEffect } from "react";
 import { usePersistentState } from "@/hooks/usePersistentState";
-import { clearCache } from "@chenglou/pretext";
-import {
-  cssPropertyCache,
-  fontConfigCache,
-  textPrepareCache,
-  textLayoutCache,
-} from "@/lib/graphics-engine";
+import { invalidateFontCaches } from "@/lib/font-cache-registry";
 
 export type FontMode = "default" | "opendyslexic";
 
@@ -22,7 +16,7 @@ export interface FontPreferenceReturn {
 /**
  * Manages persistent typography mode preference (default Atkinson/Lexend vs OpenDyslexic).
  * Automatically updates data-font-mode attribute on document.documentElement
- * and clears userland Pretext caches to trigger zero-CLS text reflow.
+ * and clears registered font-dependent caches to trigger zero-CLS text reflow.
  */
 export function useFontPreference(): FontPreferenceReturn {
   const [fontMode, setStoredFontMode] = usePersistentState<FontMode>(
@@ -33,11 +27,7 @@ export function useFontPreference(): FontPreferenceReturn {
   const isDyslexic = fontMode === "opendyslexic";
 
   const clearAllFontCaches = useCallback(() => {
-    cssPropertyCache.clear();
-    fontConfigCache.clear();
-    textPrepareCache.clear();
-    textLayoutCache.clear();
-    clearCache();
+    invalidateFontCaches();
   }, []);
 
   const setFontMode = useCallback(

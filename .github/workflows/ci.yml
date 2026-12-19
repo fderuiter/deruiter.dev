@@ -191,9 +191,9 @@ jobs:
           path: |
             .eslintcache
             .prettiercache
-          key: static-incremental-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          key: static-incremental-${{ hashFiles('package-lock.json', 'eslint.config.mjs', '.prettierrc', '.prettierignore') }}-${{ github.sha }}
           restore-keys: |
-            static-incremental-${{ hashFiles('package-lock.json') }}-
+            static-incremental-${{ hashFiles('package-lock.json', 'eslint.config.mjs', '.prettierrc', '.prettierignore') }}-
 
       - name: Check Formatting (Prettier)
         run: npm run format:check -- --cache --cache-location .prettiercache
@@ -292,9 +292,9 @@ jobs:
           path: |
             .eslintcache
             .prettiercache
-          key: static-incremental-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          key: static-incremental-${{ hashFiles('package-lock.json', 'eslint.config.mjs', '.prettierrc', '.prettierignore') }}-${{ github.sha }}
           restore-keys: |
-            static-incremental-${{ hashFiles('package-lock.json') }}-
+            static-incremental-${{ hashFiles('package-lock.json', 'eslint.config.mjs', '.prettierrc', '.prettierignore') }}-
 
       # #2014: the typecheck runs from scratch and fails when the compiler
       # reports more memory than the budget in scripts/typecheck-budget.ts,
@@ -1204,9 +1204,9 @@ jobs:
           path: |
             .eslintcache
             .prettiercache
-          key: static-incremental-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          key: static-incremental-${{ hashFiles('package-lock.json', 'eslint.config.mjs', '.prettierrc', '.prettierignore') }}-${{ github.sha }}
           restore-keys: |
-            static-incremental-${{ hashFiles('package-lock.json') }}-
+            static-incremental-${{ hashFiles('package-lock.json', 'eslint.config.mjs', '.prettierrc', '.prettierignore') }}-
 
       - name: Warm ESLint & Prettier Incremental Cache
         if: steps.eslint-cache.outputs.cache-hit != 'true'
@@ -1222,7 +1222,7 @@ jobs:
           path: |
             .eslintcache
             .prettiercache
-          key: static-incremental-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          key: static-incremental-${{ hashFiles('package-lock.json', 'eslint.config.mjs', '.prettierrc', '.prettierignore') }}-${{ github.sha }}
 
   # Not a gate and not required by merge-gate. A bot PR (stitch/, jules/)
   # that is ready for review and lacks `ci:full` was already run as promoted

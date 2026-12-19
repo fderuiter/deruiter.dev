@@ -242,7 +242,7 @@ describe("CI Execution Policy", () => {
       expect(block).not.toMatch(/uses:\s*actions\/cache@/);
       expect(block).toMatch(/uses:\s*actions\/cache\/restore@[0-9a-f]{40}/);
       expect(block).toMatch(
-        /key: static-incremental-\$\{\{ hashFiles\('package-lock\.json'\) \}\}-\$\{\{ github\.sha \}\}/
+        /key: static-incremental-\$\{\{ hashFiles\('package-lock\.json', 'eslint\.config\.mjs', '\.prettierrc', '\.prettierignore'\) \}\}-\$\{\{ github\.sha \}\}/
       );
       for (const command of [
         "npm run check-docs-drift",
@@ -329,7 +329,7 @@ describe("CI Execution Policy", () => {
         "npm run format:check -- --cache --cache-location .prettiercache"
       );
       expect(block).toMatch(
-        /key: static-incremental-\$\{\{ hashFiles\('package-lock\.json'\) \}\}-\$\{\{ github\.sha \}\}/
+        /key: static-incremental-\$\{\{ hashFiles\('package-lock\.json', 'eslint\.config\.mjs', '\.prettierrc', '\.prettierignore'\) \}\}-\$\{\{ github\.sha \}\}/
       );
     });
   });

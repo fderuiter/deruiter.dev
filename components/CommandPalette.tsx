@@ -11,6 +11,7 @@ import React, {
 } from "react";
 import { createPortal } from "react-dom";
 import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
+import { StatusRegion } from "@/components/ui/StatusRegion";
 import { getNavGroupForHref } from "@/lib/navigation";
 import { logger } from "@/lib/logger";
 import { apiClient } from "@/lib/api-client";
@@ -251,6 +252,7 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   const deferredQuery = useDeferredValue(debouncedQuery);
 
   const [activeIndex, setActiveIndex] = useState(0);
+  const [hasSearched, setHasSearched] = useState(false);
   const [isNamingMacro, setIsNamingMacro] = useState(false);
   const [macroNameDraft, setMacroNameDraft] = useState("");
   const [recentIds, setRecentIds] = useState<string[]>(() =>
@@ -793,6 +795,7 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
 
   const handleClearQuery = () => {
     navSourceRef.current = "reset";
+    setHasSearched(true);
     setQuery("");
     setActiveIndex(0);
     inputRef.current?.focus();
@@ -904,6 +907,16 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   const activeEntry = filteredEntries[activeIndex] || filteredEntries[0];
   const activeItem = activeEntry?.item;
 
+  const trimmedDeferredQuery = deferredQuery.trim();
+  const searchStatusMessage =
+    trimmedDeferredQuery.length > 0
+      ? filteredEntries.length === 0
+        ? `No outcomes match "${trimmedDeferredQuery}".`
+        : `${filteredEntries.length} ${filteredEntries.length === 1 ? "search result" : "search results"} for "${trimmedDeferredQuery}".`
+      : hasSearched
+        ? `${filteredEntries.length} ${filteredEntries.length === 1 ? "search result" : "search results"} available.`
+        : "";
+
   useEffect(() => {
     if (navSourceRef.current !== "keyboard") return;
     navSourceRef.current = "reset";
@@ -932,6 +945,13 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         ref={trapRef}
         className="w-full max-w-3xl bg-[#13151a] border border-zinc-800/90 rounded-3xl overflow-hidden flex flex-col relative my-auto sm:my-0 max-h-[85vh]"
       >
+        <StatusRegion
+          variant="status"
+          visuallyHidden
+          data-testid="command-palette-status"
+        >
+          {searchStatusMessage}
+        </StatusRegion>
         {isNamingMacro ? (
           <>
             <div className="relative z-10 flex items-center justify-between border-b border-zinc-800/60 p-3 sm:p-4 gap-2 sm:gap-3">
@@ -1015,6 +1035,7 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                 value={query}
                 onChange={(e) => {
                   navSourceRef.current = "reset";
+                  setHasSearched(true);
                   setQuery(e.target.value);
                   setActiveIndex(0);
                 }}

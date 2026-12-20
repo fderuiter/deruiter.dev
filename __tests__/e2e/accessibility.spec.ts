@@ -1060,3 +1060,116 @@ test.describe("Dyslexia Mode pre-hydration envelope unwrap & monospace token", (
     }
   });
 });
+
+test.describe("Live Regions, Post-Commit Form Error Focus & Telemetry Muting", () => {
+  test("Audit: Live Regions, Post-Commit Form Error Focus & LaserLoon Telemetry Muting", async ({
+    page,
+  }, testInfo) => {
+    // 1. ContactForm post-commit invalid-field focus + aria-describedby
+    await page.goto("/contact", { waitUntil: "domcontentloaded" });
+    const submitBtn = page.getByRole("button", { name: /Send Message/i });
+    await expect(submitBtn).toBeVisible();
+
+    const nameInput = page.locator("#contact_name");
+    await nameInput.evaluate((el) => {
+      const win = window as unknown as {
+        __contactFocusSnapshot?: {
+          ariaInvalid: string | null;
+          ariaDescribedBy: string | null;
+        };
+      };
+      el.addEventListener(
+        "focus",
+        () => {
+          win.__contactFocusSnapshot = {
+            ariaInvalid: el.getAttribute("aria-invalid"),
+            ariaDescribedBy: el.getAttribute("aria-describedby"),
+          };
+        },
+        { once: true }
+      );
+    });
+
+    await submitBtn.click();
+    await expect(nameInput).toBeFocused();
+    const focusSnapshot = await page.evaluate(
+      () =>
+        (
+          window as unknown as {
+            __contactFocusSnapshot?: {
+              ariaInvalid: string | null;
+              ariaDescribedBy: string | null;
+            };
+          }
+        ).__contactFocusSnapshot
+    );
+    expect(focusSnapshot).toEqual({
+      ariaInvalid: "true",
+      ariaDescribedBy: "name_error",
+    });
+    await auditAndAssert(page, testInfo, "ContactForm Validation Error State");
+
+    // 2. CommandPalette persistent in-dialog StatusRegion (not blocked by inert root)
+    await page.waitForFunction(
+      () => typeof window.__openSearch === "function",
+      {
+        timeout: 15000,
+      }
+    );
+    await page.evaluate(() => {
+      window.__openSearch?.();
+    });
+    const dialog = page.getByRole("dialog", { name: "Command Palette" });
+    await expect(dialog).toBeVisible();
+    const statusRegion = dialog.getByTestId("command-palette-status");
+    await expect(statusRegion).toHaveAttribute("role", "status");
+    await expect(statusRegion).toHaveAttribute("aria-live", "polite");
+
+    const combobox = dialog.getByRole("combobox");
+    await combobox.fill("zzzz-no-match-999");
+    await expect(statusRegion).toContainText(
+      'No outcomes match "zzzz-no-match-999".'
+    );
+    await combobox.fill("schedule");
+    await expect(statusRegion).toContainText(/search results? for "schedule"/);
+    await auditAndAssert(
+      page,
+      testInfo,
+      "CommandPalette In-Dialog Live Region"
+    );
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+
+    // 3. Schedule page persistent agenda summary StatusRegion
+    await page.goto("/schedule", { waitUntil: "domcontentloaded" });
+    const agendaStatus = page
+      .locator('[role="status"]')
+      .filter({ hasText: "Agenda Summary" })
+      .first();
+    await expect(agendaStatus).toBeVisible();
+    await expect(agendaStatus).toHaveAttribute("aria-live", "polite");
+    await auditAndAssert(page, testInfo, "Schedule Agenda Live Region");
+
+    // 4. LaserLoon telemetry <output> nodes stay muted with aria-live="off"
+    await page.goto("/arcade/laser-loon", { waitUntil: "domcontentloaded" });
+    const launchBtn = page.getByRole("button", { name: /Launch Cabinet/i });
+    if (await launchBtn.isVisible()) {
+      await expect(async () => {
+        await launchBtn.click();
+        await expect(page.locator("output").first()).toBeAttached({
+          timeout: 3000,
+        });
+      }).toPass({ timeout: 15000 });
+    }
+    const outputStates = await page.evaluate(() =>
+      Array.from(document.querySelectorAll("output")).map((el) => ({
+        htmlFor: el.getAttribute("for"),
+        ariaLive: el.getAttribute("aria-live"),
+      }))
+    );
+    expect(outputStates.length).toBeGreaterThanOrEqual(9);
+    for (const item of outputStates) {
+      expect(item.ariaLive).toBe("off");
+    }
+  });
+});

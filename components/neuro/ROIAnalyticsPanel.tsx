@@ -8,6 +8,7 @@ import {
   VoxelCoord,
 } from "@/lib/neuro/types";
 import { formatNumber } from "@/lib/utils";
+import { StatusRegion } from "@/components/ui/StatusRegion";
 import {
   IconActivity,
   IconAlertTriangle,
@@ -282,49 +283,54 @@ export const ROIAnalyticsPanel: React.FC<ROIAnalyticsPanelProps> = ({
           </div>
 
           <div className="flex-1 overflow-y-auto max-h-44 flex flex-col gap-2 pr-1">
-            {qaAlerts.length > 0 ? (
-              qaAlerts.map((alert) => (
-                <div
-                  key={alert.id}
-                  className={`p-2.5 rounded-lg border flex flex-col gap-1 transition-all ${
-                    alert.severity === "critical"
-                      ? "bg-rose-950/30 border-rose-500/40 text-rose-300"
-                      : "bg-amber-950/30 border-amber-500/40 text-amber-300"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="font-bold text-[11px] uppercase tracking-wide flex items-center gap-1">
-                      <IconAlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                      {alert.type.replace(/_/g, " ")}
-                    </span>
+            <StatusRegion variant="alert" className="flex flex-col gap-2">
+              {qaAlerts.length > 0
+                ? qaAlerts.map((alert) => (
+                    <div
+                      key={alert.id}
+                      className={`p-2.5 rounded-lg border flex flex-col gap-1 transition-all ${
+                        alert.severity === "critical"
+                          ? "bg-rose-950/30 border-rose-500/40 text-rose-300"
+                          : "bg-amber-950/30 border-amber-500/40 text-amber-300"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-bold text-[11px] uppercase tracking-wide flex items-center gap-1">
+                          <IconAlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                          {alert.type.replace(/_/g, " ")}
+                        </span>
 
-                    {onJumpToCoord && (
-                      <button
-                        type="button"
-                        onClick={() => onJumpToCoord(alert.voxelCoord)}
-                        className="px-2 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-brand-cyan hover:text-white text-[10px] font-bold transition-all flex items-center gap-1 shrink-0"
-                      >
-                        <IconMapPin className="w-3 h-3" />
-                        <span>JUMP TO SLICE</span>
-                      </button>
-                    )}
-                  </div>
+                        {onJumpToCoord && (
+                          <button
+                            type="button"
+                            onClick={() => onJumpToCoord(alert.voxelCoord)}
+                            className="px-2 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-brand-cyan hover:text-white text-[10px] font-bold transition-all flex items-center gap-1 shrink-0"
+                          >
+                            <IconMapPin className="w-3 h-3" />
+                            <span>JUMP TO SLICE</span>
+                          </button>
+                        )}
+                      </div>
 
-                  <p className="text-[10px] opacity-90 leading-snug">
-                    {alert.description}
-                  </p>
+                      <p className="text-[10px] opacity-90 leading-snug">
+                        {alert.description}
+                      </p>
 
-                  <p className="text-[9px] text-zinc-400 font-mono">
-                    SUGGESTION: {alert.suggestedAction}
-                  </p>
-                </div>
-              ))
-            ) : (
-              <div className="flex-1 flex items-center justify-center text-center text-emerald-400 text-xs p-4 bg-emerald-950/20 border border-emerald-500/30 rounded-lg">
-                ✓ Full volume scanned: Zero anomaly defects or signal dropouts
-                detected.
-              </div>
-            )}
+                      <p className="text-[9px] text-zinc-400 font-mono">
+                        SUGGESTION: {alert.suggestedAction}
+                      </p>
+                    </div>
+                  ))
+                : null}
+            </StatusRegion>
+            <StatusRegion
+              variant="status"
+              className="flex-1 flex items-center justify-center text-center text-emerald-400 text-xs p-4 bg-emerald-950/20 border border-emerald-500/30 rounded-lg"
+            >
+              {qaAlerts.length === 0
+                ? "✓ Full volume scanned: Zero anomaly defects or signal dropouts detected."
+                : null}
+            </StatusRegion>
           </div>
         </div>
       </div>

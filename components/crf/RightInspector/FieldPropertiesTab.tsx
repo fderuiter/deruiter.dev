@@ -25,6 +25,8 @@ import {
   IconListDetails,
 } from "@tabler/icons-react";
 import { useToast } from "@/hooks/useToast";
+import { useFormErrorFocus } from "@/hooks/useFormErrorFocus";
+import { StatusRegion } from "@/components/ui/StatusRegion";
 import { TooltipButton } from "@/components/ui/Tooltip";
 
 interface FieldPropertiesTabProps {
@@ -236,6 +238,8 @@ export const FieldPropertiesTab: React.FC<FieldPropertiesTabProps> = ({
   const toast = useToast();
   const [renameSuccess, setRenameSuccess] = useState<string | null>(null);
   const renameTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const variableNameInputRef = useRef<HTMLInputElement>(null);
+  const { requestErrorFocus } = useFormErrorFocus();
   const [variableNameDraft, setVariableNameDraft] = useState(
     field.variableName
   );
@@ -406,6 +410,8 @@ export const FieldPropertiesTab: React.FC<FieldPropertiesTabProps> = ({
   };
 
   const varValidation = validateCdashVariableName(variableNameDraft);
+  const hasVarError = !varValidation.isValid && Boolean(variableNameDraft);
+  const varErrorId = "field-prop-variable-name-error";
 
   return (
     <div className="space-y-4 p-4 text-xs font-sans">
@@ -423,23 +429,34 @@ export const FieldPropertiesTab: React.FC<FieldPropertiesTabProps> = ({
           </span>
         </div>
         <input
+          ref={variableNameInputRef}
           id="field-prop-variable-name"
           type="text"
           maxLength={8}
           value={variableNameDraft}
           onChange={(e) => setVariableNameDraft(e.target.value.toUpperCase())}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && hasVarError) {
+              e.preventDefault();
+              requestErrorFocus(variableNameInputRef);
+            }
+          }}
+          aria-invalid={hasVarError}
+          aria-describedby={hasVarError ? varErrorId : undefined}
           className={`w-full px-2.5 py-1.5 studio-surface-subtle border rounded-lg studio-fg-primary font-mono uppercase focus:outline-none ${
-            !varValidation.isValid && variableNameDraft
+            hasVarError
               ? "border-red-500/70 studio-border-red ring-1 ring-red-500/20"
               : "studio-border-default studio-focus-input"
           }`}
           placeholder="e.g. BRTHYR, SYSBP, AETERM, DITERM"
         />
-        {!varValidation.isValid && variableNameDraft && (
-          <p className="text-[10px] studio-fg-red font-mono mt-1">
-            ⚠ {varValidation.error}
-          </p>
-        )}
+        <StatusRegion
+          id={varErrorId}
+          variant="alert"
+          className="text-[10px] studio-fg-red font-mono mt-1"
+        >
+          {hasVarError ? `⚠ ${varValidation.error}` : null}
+        </StatusRegion>
         {onRenameEverywhere && varValidation.isValid && variableNameDraft && (
           <div className="mt-1.5 flex items-center gap-2">
             <TooltipButton
@@ -450,11 +467,12 @@ export const FieldPropertiesTab: React.FC<FieldPropertiesTabProps> = ({
             >
               <span>Rename Everywhere (Atomic)</span>
             </TooltipButton>
-            {renameSuccess && (
-              <span className="text-[10px] font-mono studio-fg-emerald animate-in fade-in">
-                ✓ {renameSuccess}
-              </span>
-            )}
+            <StatusRegion
+              variant="status"
+              className="text-[10px] font-mono studio-fg-emerald animate-in fade-in"
+            >
+              {renameSuccess ? `✓ ${renameSuccess}` : null}
+            </StatusRegion>
           </div>
         )}
       </div>

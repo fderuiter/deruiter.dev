@@ -688,36 +688,40 @@ export const LaserLoon: React.FC = () => {
               aria-label="Laser Loon Telemetry and Status"
               className="sr-only"
             >
-              <output htmlFor="laser-loon-score">Score: {score}</output>
-              <output htmlFor="laser-loon-highscore">
+              <output aria-live="off" htmlFor="laser-loon-score">
+                Score: {score}
+              </output>
+              <output aria-live="off" htmlFor="laser-loon-highscore">
                 High Score: {effectiveHighScore}
               </output>
-              <output htmlFor="laser-loon-mode">
+              <output aria-live="off" htmlFor="laser-loon-mode">
                 Mode: {MODE_NAMES[mode]}
               </output>
-              <output htmlFor="laser-loon-status">
+              <output aria-live="off" htmlFor="laser-loon-status">
                 Game Status: {GAME_STATE_NAMES[gameState]}
               </output>
-              <output htmlFor="laser-loon-act">
+              <output aria-live="off" htmlFor="laser-loon-act">
                 Act: {currentActNum} of 4
               </output>
-              <output htmlFor="laser-loon-combo">Combo: {combo}x</output>
-              <output htmlFor="laser-loon-multiplier">
+              <output aria-live="off" htmlFor="laser-loon-combo">
+                Combo: {combo}x
+              </output>
+              <output aria-live="off" htmlFor="laser-loon-multiplier">
                 Multiplier: {multiplier}x
               </output>
               {mode === "arcade" && (
-                <output htmlFor="laser-loon-timer">
+                <output aria-live="off" htmlFor="laser-loon-timer">
                   Time Survived: {formatRunClock(survivalSecs)}
                 </output>
               )}
-              <output htmlFor="laser-loon-ultimate">
+              <output aria-live="off" htmlFor="laser-loon-ultimate">
                 Ultimate Tremolo: {ultimateMeter}%
               </output>
-              <output htmlFor="laser-loon-weapon">
+              <output aria-live="off" htmlFor="laser-loon-weapon">
                 Selected Optics: {WEAPONS[laserType]?.name || laserType}
               </output>
               {bossActive && (
-                <output htmlFor="laser-loon-boss">
+                <output aria-live="off" htmlFor="laser-loon-boss">
                   Boss {bossName}: {Math.max(0, Math.ceil(bossHp))} /{" "}
                   {bossMaxHp} HP
                 </output>

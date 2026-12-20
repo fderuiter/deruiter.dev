@@ -22,6 +22,7 @@ import {
   type OfflineRequestInput,
 } from "@/hooks/useOfflineQueue";
 import { FeedbackSubmissionSchema } from "@/lib/schemas";
+import { useFormErrorFocus } from "@/hooks/useFormErrorFocus";
 import { logger } from "@/lib/logger";
 import { apiClient } from "@/lib/api-client";
 import { generateId } from "@/lib/utils";
@@ -89,6 +90,9 @@ export function CaseStudyFeedbackSection({
   const [submissionState, setSubmissionState] =
     useState<FeedbackSubmissionState>("idle");
   const trackedFeedbackIdRef = useRef<string | null>(null);
+  const commentsInputRef = useRef<HTMLTextAreaElement>(null);
+  const { requestErrorFocus } = useFormErrorFocus();
+  const commentsErrorId = `comments-error-${slug}`;
 
   // Listen for DLQ failure and durable sync events
   useEffect(() => {
@@ -376,6 +380,7 @@ export function CaseStudyFeedbackSection({
     });
     if (!parsed.success) {
       setErrorMsg(parsed.error.issues[0].message);
+      requestErrorFocus(commentsInputRef);
       return;
     }
     const payload = parsed.data;
@@ -570,6 +575,7 @@ export function CaseStudyFeedbackSection({
                   </span>
                 </div>
                 <textarea
+                  ref={commentsInputRef}
                   id={`comments-${slug}`}
                   rows={3}
                   value={comments}
@@ -577,6 +583,8 @@ export function CaseStudyFeedbackSection({
                     setErrorMsg(null);
                     setComments(e.target.value.slice(0, 2000));
                   }}
+                  aria-invalid={Boolean(errorMsg)}
+                  aria-describedby={errorMsg ? commentsErrorId : undefined}
                   placeholder="Describe key insights, questions, or actionable observations from reading this case study..."
                   className="w-full rounded-lg bg-zinc-900/80 border border-zinc-800 p-3 text-sm text-neutral-100 placeholder-zinc-600 focus:outline-none focus:border-accent/60 focus:ring-1 focus:ring-accent/30 transition-all font-sans leading-relaxed"
                 />
@@ -585,6 +593,7 @@ export function CaseStudyFeedbackSection({
               {/* Error Message Display */}
               {errorMsg && (
                 <div
+                  id={commentsErrorId}
                   role="alert"
                   className="p-3 rounded-lg bg-red-950/40 border border-red-800/50 text-red-300 text-xs font-mono flex items-center gap-2"
                 >

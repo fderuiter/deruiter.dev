@@ -21,6 +21,7 @@ import {
 import { logger } from "@/lib/logger";
 import { apiClient } from "@/lib/api-client";
 import { useAnnouncer } from "@/hooks/useAnnouncer";
+import { useFormErrorFocus } from "@/hooks/useFormErrorFocus";
 import { usePersistentState } from "@/hooks/usePersistentState";
 import { safeRemoveItem } from "@/lib/safe-storage";
 
@@ -177,6 +178,7 @@ export function ContactForm({
 
   const mountedRef = useRef(false);
   const { announce } = useAnnouncer();
+  const { requestErrorFocus } = useFormErrorFocus();
   const nameInputRef = useRef<HTMLInputElement>(null);
   const emailInputRef = useRef<HTMLInputElement>(null);
   const subjectInputRef = useRef<HTMLInputElement>(null);
@@ -200,7 +202,7 @@ export function ContactForm({
             ? messageInputRef
             : null;
     if (firstInvalidRef) {
-      firstInvalidRef.current?.focus();
+      requestErrorFocus(firstInvalidRef);
       return true;
     }
     return false;
@@ -226,10 +228,19 @@ export function ContactForm({
     if (!parsed.success) {
       const errors = toFieldErrors(parsed.error);
       setFieldErrors(errors);
-      // Move focus to the first invalid field (in visual/DOM order) so
-      // keyboard and screen-reader users are told a submission failed and
-      // where to fix it, instead of focus silently staying on the submit
-      // button with no announcement.
+      const errorEntries = Object.values(errors).filter(Boolean);
+      const errorCount = errorEntries.length || parsed.error.issues.length;
+      const firstIssue =
+        errorEntries[0] ??
+        parsed.error.issues[0]?.message ??
+        "Please check the highlighted fields.";
+      announce(
+        `Form validation failed with ${errorCount} ${errorCount === 1 ? "error" : "errors"}. ${firstIssue}`,
+        "assertive"
+      );
+      // Move focus to the first invalid field (in visual/DOM order) after React
+      // commits aria-invalid and aria-describedby so keyboard and screen-reader
+      // users are told a submission failed and where to fix it.
       if (!focusFirstInvalidField(errors)) {
         // An issue on a field with no input (none today) must still be
         // shown, or the submit would fail with no feedback at all.

@@ -2,6 +2,7 @@
 
 import React, { useMemo, useEffect } from "react";
 import { CaseStudyBentoCard } from "@/components/ui/CaseStudyBentoCard";
+import { StatusRegion } from "@/components/ui/StatusRegion";
 import { GitHubStats } from "@/lib/github";
 import { motion, AnimatePresence } from "framer-motion";
 import { designManifest } from "@/lib/design-manifest";
@@ -260,17 +261,16 @@ const CaseStudyShowcaseInner: React.FC<CaseStudyShowcaseProps> = ({
       </div>
 
       {/* Empty States fallback */}
-      {filteredStudies.length === 0 && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          className="text-center py-16 px-6 bg-zinc-900/10 border border-zinc-900/40 border-dashed rounded-2xl w-full max-w-lg mt-4"
-        >
+      <StatusRegion
+        variant="status"
+        className="text-center py-16 px-6 bg-zinc-900/10 border border-zinc-900/40 border-dashed rounded-2xl w-full max-w-lg mt-4"
+      >
+        {filteredStudies.length === 0 ? (
           <p className="text-sm text-zinc-500 italic">
             No projects found matching the active filter criteria.
           </p>
-        </motion.div>
-      )}
+        ) : null}
+      </StatusRegion>
     </div>
   );
 };

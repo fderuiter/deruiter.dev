@@ -7,6 +7,7 @@ import {
   AssetProgressEvent,
 } from "@/lib/neuro/progress-bus";
 import { clamp } from "@/lib/game-utils";
+import { useAnnouncer } from "@/hooks/useAnnouncer";
 import {
   Icon3dCubeSphere,
   IconCheck,
@@ -23,6 +24,11 @@ export const ProgressHUD: React.FC<ProgressHUDProps> = ({ className = "" }) => {
   const [visible, setVisible] = useState(false);
   const [isFadingOut, setIsFadingOut] = useState(false);
   const dismissTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const lastMilestoneRef = useRef<{
+    url: string;
+    status: AssetProgressEvent["status"];
+  } | null>(null);
+  const { announce } = useAnnouncer();
 
   useEffect(() => {
     const unsubscribe = progressBus.subscribe((newEvent) => {
@@ -33,15 +39,40 @@ export const ProgressHUD: React.FC<ProgressHUDProps> = ({ className = "" }) => {
 
       setEvent(newEvent);
 
+      const eventFilename = newEvent.url.split("/").pop() || newEvent.url;
+      const prevMilestone = lastMilestoneRef.current;
+      const isNewMilestone =
+        !prevMilestone ||
+        prevMilestone.url !== newEvent.url ||
+        prevMilestone.status !== newEvent.status;
+
       if (newEvent.status === "loading") {
         setVisible(true);
         setIsFadingOut(false);
+        if (isNewMilestone) {
+          lastMilestoneRef.current = {
+            url: newEvent.url,
+            status: newEvent.status,
+          };
+          announce(`Loading ${eventFilename}`, "polite");
+        }
       } else if (
         newEvent.status === "complete" ||
         newEvent.status === "error"
       ) {
         setVisible(true);
         setIsFadingOut(true);
+        if (isNewMilestone) {
+          lastMilestoneRef.current = {
+            url: newEvent.url,
+            status: newEvent.status,
+          };
+          if (newEvent.status === "complete") {
+            announce(`Asset Ready: ${eventFilename}`, "polite");
+          } else {
+            announce(`Fetch Failed: ${eventFilename}`, "assertive");
+          }
+        }
         dismissTimerRef.current = setTimeout(() => {
           setVisible(false);
           setIsFadingOut(false);
@@ -56,7 +87,7 @@ export const ProgressHUD: React.FC<ProgressHUDProps> = ({ className = "" }) => {
         clearTimeout(dismissTimerRef.current);
       }
     };
-  }, []);
+  }, [announce]);
 
   if (!visible || !event) return null;
 
@@ -100,7 +131,20 @@ export const ProgressHUD: React.FC<ProgressHUDProps> = ({ className = "" }) => {
       </div>
 
       {/* Hardware-Accelerated Progress Bar Track */}
-      <div className="w-full bg-zinc-800/80 h-2 rounded-full overflow-hidden relative border border-zinc-700/50">
+      <div
+        role="progressbar"
+        aria-valuenow={Math.round(clamp(event.percentage, 0, 100))}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-label={
+          isError
+            ? `Fetch Failed: ${filename}`
+            : isComplete
+              ? `Asset Ready: ${filename}`
+              : `Loading ${filename}`
+        }
+        className="w-full bg-zinc-800/80 h-2 rounded-full overflow-hidden relative border border-zinc-700/50"
+      >
         <div
           data-testid="progress-bar-fill"
           className={`h-full rounded-full transition-transform duration-100 ease-out origin-left will-change-transform ${

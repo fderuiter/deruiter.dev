@@ -1101,7 +1101,7 @@ describe("CI Execution Policy", () => {
     const workflowsDir = path.join(process.cwd(), ".github/workflows");
     const workflowFiles = fs
       .readdirSync(workflowsDir)
-      .filter((file) => file.endsWith(".yml"))
+      .filter((file) => file.endsWith(".yml") || file.endsWith(".yaml"))
       .sort();
 
     it.each(jobNames)(

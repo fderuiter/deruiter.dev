@@ -17,6 +17,7 @@ const SCANNED_DIRS = [
   "hooks",
   "lib/blog",
   "lib/case-studies",
+  "lib/fallback-blog-posts",
 ];
 
 /**

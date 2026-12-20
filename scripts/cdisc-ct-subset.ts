@@ -112,6 +112,8 @@ const SWEEP_EXCLUDES = new Set([
   "lib/fallback-blog-posts.ts",
 ]);
 
+const SWEEP_EXCLUDE_PREFIXES = ["lib/fallback-blog-posts/"] as const;
+
 const CODE = /\bC\d{3,7}\b/g;
 
 /** A codelist of the subset. */
@@ -211,7 +213,12 @@ export function citedCodes(root: string): Map<string, string[]> {
   for (const dir of SWEPT_DIRS) {
     for (const file of sourceFiles(path.join(root, dir))) {
       const relative = path.relative(root, file).split(path.sep).join("/");
-      if (SWEEP_EXCLUDES.has(relative)) continue;
+      if (
+        SWEEP_EXCLUDES.has(relative) ||
+        SWEEP_EXCLUDE_PREFIXES.some((prefix) => relative.startsWith(prefix))
+      ) {
+        continue;
+      }
       for (const match of fs.readFileSync(file, "utf8").matchAll(CODE)) {
         const files = cited.get(match[0]) ?? [];
         if (!files.includes(relative)) files.push(relative);

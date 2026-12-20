@@ -162,6 +162,7 @@ export default defineConfig({
         "lib/study-workspace/index.ts",
         "lib/case-studies/types.ts",
         "lib/case-studies/index.ts",
+        "lib/fallback-blog-posts/types.ts",
         "lib/proof/index.ts",
         "lib/arcade/manuals/types.ts",
         "lib/arcade/manuals/index.ts",

@@ -8,7 +8,7 @@
  * it, remove its `"relative/path.ts:symbolName"` entry here and lower
  * {@link DEAD_CODE_INTERNAL_EXPORT_CEILING} to match.
  */
-export const DEAD_CODE_INTERNAL_EXPORT_CEILING = 270;
+export const DEAD_CODE_INTERNAL_EXPORT_CEILING = 269;
 
 export const DEAD_CODE_INTERNAL_EXPORT_BASELINE: readonly string[] = [
   "hooks/useHotkeys.ts:isApplePlatform",
@@ -226,7 +226,6 @@ export const DEAD_CODE_INTERNAL_EXPORT_BASELINE: readonly string[] = [
   "lib/study-workspace/internal/lens/ddf00080.ts:DDF00080_CORE_ID",
   "lib/study-workspace/internal/lens/ddf00080.ts:DDF00080_MESSAGE",
   "lib/study-workspace/internal/lens/ddf00080.ts:evaluateDdf00080",
-  "lib/term-compiler.ts:escapeAttr",
   "lib/trial-and-error/internal/shop.ts:shopSeed",
   "lib/trial-and-error/types.ts:AdverseEventSchema",
   "lib/trial-and-error/types.ts:ArmSchema",

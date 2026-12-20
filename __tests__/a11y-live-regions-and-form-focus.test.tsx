@@ -35,7 +35,7 @@ import { getOncologyPresetSync } from "@/lib/crf";
 import { safeStorage } from "@/lib/safe-storage";
 import { LaserLoon } from "@/components/LaserLoon";
 import type { QAAnomalyAlert } from "@/lib/neuro/types";
-import type { FallacyDiagnosis } from "@/lib/proof";
+import type { FallacyDiagnosis, TheoremDefinition } from "@/lib/proof";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
@@ -456,14 +456,17 @@ describe("Persistent live regions, studio announcements, log, progressbar & tele
   });
 
   it("ProofCanvas keeps fallacy alert StatusRegion mounted before fallacy triggers", () => {
-    const baseProps = fromPartial<React.ComponentProps<typeof ProofCanvas>>({
+    const baseProps: React.ComponentProps<typeof ProofCanvas> = {
       canvasWrapperRef: React.createRef<HTMLDivElement>(),
       svgCanvasRef: React.createRef<SVGSVGElement>(),
       mobileActiveView: "canvas",
-      activeTheorem: {
+      activeTheorem: fromPartial<TheoremDefinition>({
         title: "Modus Ponens",
         nodes: [],
-      },
+      }),
+      edges: [],
+      selectedNodeIds: [],
+      inspectedNodeId: "",
       nodeOffsets: {},
       isSnappingEnabled: false,
       activeGuides: [],
@@ -473,12 +476,21 @@ describe("Persistent live regions, studio announcements, log, progressbar & tele
       toggleSnapping: vi.fn(),
       handleAutoStep: vi.fn(),
       handleResetLayout: vi.fn(),
+      handleNodeClick: vi.fn(),
+      handleNodePointerDown: vi.fn(),
+      handleNodePointerMove: vi.fn(),
+      handleNodePointerUp: vi.fn(),
+      handleHandlePointerDown: vi.fn(),
+      handleCanvasPointerMove: vi.fn(),
+      handleCanvasPointerUp: vi.fn(),
+      handleApplyRule: vi.fn(),
+      handleStartSimulation: vi.fn(),
       activeTacticHint: {
         title: "Modus Ponens",
         hint: "Connect P and P -> Q to derive Q.",
       },
       currentFallacy: null,
-    });
+    };
 
     const { rerender } = render(<ProofCanvas {...baseProps} />);
     const alertNode = screen.getByRole("alert");

@@ -119,12 +119,16 @@ describe("pipeline client in a worker", () => {
     await expect(pending).rejects.toThrow("No such run.");
   });
 
-  it("rejects every pending request when the worker fails, then starts a fresh one", async () => {
+  it("rejects every pending request when the worker fails after responding, then starts a fresh one", async () => {
     useFakeWorker();
     const client = createPipelineClient();
+    const warm = client.request({ type: "run", seed: 0, nSubjects: 4 });
+    const [worker] = FakeWorker.instances;
+    worker.reply({ id: worker.posted[0].id, ok: true, result: "warm" });
+    await expect(warm).resolves.toBe("warm");
+
     const one = client.request({ type: "run", seed: 1, nSubjects: 4 });
     const two = client.request({ type: "run", seed: 2, nSubjects: 4 });
-    const [worker] = FakeWorker.instances;
 
     const event = worker.fail("Out of memory");
 
@@ -138,13 +142,42 @@ describe("pipeline client in a worker", () => {
     expect(FakeWorker.instances).toHaveLength(2);
   });
 
-  it("uses a default message when the worker fails without one", async () => {
+  it("uses a default message when the worker fails without one after responding", async () => {
     useFakeWorker();
     const client = createPipelineClient();
+    const warm = client.request({ type: "run", seed: 0, nSubjects: 4 });
+    const [worker] = FakeWorker.instances;
+    worker.reply({ id: worker.posted[0].id, ok: true, result: "warm" });
+    await expect(warm).resolves.toBe("warm");
+
     const pending = client.request({ type: "run", seed: 1, nSubjects: 4 });
-    FakeWorker.instances[0].fail("");
+    worker.fail("");
     await expect(pending).rejects.toThrow("The pipeline worker failed.");
   });
+
+  it("falls back to the main thread when the worker emits onerror before its first reply", async () => {
+    useFakeWorker();
+    const client = createPipelineClient();
+    const pending = client.request({
+      type: "rows",
+      runId: 999,
+      key: "sdtm/DM",
+      offset: 0,
+      limit: 10,
+    });
+    const [worker] = FakeWorker.instances;
+    const event = worker.fail(
+      "Uncaught TypeError: Failed to execute 'importScripts' on 'WorkerGlobalScope'"
+    );
+
+    // Replayed on the real in-thread session (which rejects for unknown runId 999,
+    // NOT with the raw worker TypeError message).
+    await expect(pending).rejects.not.toThrow(/importScripts|TypeError/);
+    expect(event.preventDefault).toHaveBeenCalled();
+    expect(worker.terminated).toBe(true);
+    expect(client.mode()).toBe("main-thread");
+    client.dispose();
+  }, 60_000);
 
   it("cancels pending requests with PipelineCancelledError", async () => {
     useFakeWorker();

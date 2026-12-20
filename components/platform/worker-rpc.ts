@@ -12,7 +12,8 @@ type SettledResponse<TResult> =
   | { readonly id: number; readonly ok: true; readonly result: TResult }
   | { readonly id: number; readonly ok: false; readonly error: string };
 
-interface Waiter<TResult> {
+interface Waiter<TRequest, TResult> {
+  readonly request: TRequest;
   resolve(value: TResult): void;
   reject(error: Error): void;
 }
@@ -62,9 +63,11 @@ export function createWorkerRpcClient<
   options: WorkerRpcOptions<TRequest, TResult, TResponse>
 ): WorkerRpcClient<TRequest, TResult> {
   let worker: Worker | null = null;
+  let workerUnavailable = false;
+  let workerResponded = false;
   let inThread: Promise<(request: TRequest) => Promise<TResult>> | null = null;
   let nextId = 1;
-  const pending = new Map<number, Waiter<TResult>>();
+  const pending = new Map<number, Waiter<TRequest, TResult>>();
 
   const parseResponse =
     options.parseResponse ??
@@ -77,8 +80,7 @@ export function createWorkerRpcClient<
     for (const waiter of waiters) waiter.reject(error);
   };
 
-  /** Terminates the current worker, if any, and settles its waiters. */
-  const release = (error: Error) => {
+  const detachWorker = () => {
     const released = worker;
     worker = null;
     if (released) {
@@ -86,18 +88,34 @@ export function createWorkerRpcClient<
       released.onerror = null;
       released.terminate();
     }
+  };
+
+  /** Terminates the current worker, if any, and settles its waiters. */
+  const release = (error: Error) => {
+    detachWorker();
     rejectAll(error);
   };
 
+  const getInThreadSession = () => {
+    inThread ??= options.loadSession().catch((error: unknown) => {
+      inThread = null;
+      throw error;
+    });
+    return inThread;
+  };
+
   const ensureWorker = (): Worker | null => {
+    if (workerUnavailable) return null;
     if (worker) return worker;
     const created = tryCreateWorker(options.createWorker);
     if (!created) return null;
     worker = created;
+    workerResponded = false;
     // A released worker may still deliver a message or error; only the
     // current one may settle waiters or tear the client down.
     created.onmessage = (message: MessageEvent<TResponse>) => {
       if (worker !== created) return;
+      workerResponded = true;
       const settled = parseResponse(message.data);
       const waiter = pending.get(settled.id);
       if (!waiter) return;
@@ -108,17 +126,27 @@ export function createWorkerRpcClient<
     created.onerror = (event) => {
       event.preventDefault();
       if (worker !== created) return;
+      if (!workerResponded) {
+        // The worker failed before delivering any message (for example CSP or
+        // script load): fall back to the cached in-thread session and replay.
+        workerUnavailable = true;
+        const waiters = [...pending.values()];
+        pending.clear();
+        detachWorker();
+        for (const waiter of waiters) {
+          getInThreadSession()
+            .then((handle) => handle(waiter.request))
+            .then(waiter.resolve, (error: unknown) =>
+              waiter.reject(
+                error instanceof Error ? error : new Error(String(error))
+              )
+            );
+        }
+        return;
+      }
       release(new Error(event.message || options.workerErrorMessage));
     };
     return created;
-  };
-
-  const getInThreadSession = () => {
-    inThread ??= options.loadSession().catch((error: unknown) => {
-      inThread = null;
-      throw error;
-    });
-    return inThread;
   };
 
   return {
@@ -130,7 +158,7 @@ export function createWorkerRpcClient<
         return getInThreadSession().then((handle) => handle(request));
       }
       return new Promise<TResult>((resolve, reject) => {
-        pending.set(id, { resolve, reject });
+        pending.set(id, { request, resolve, reject });
         try {
           target.postMessage(request);
         } catch (error) {

@@ -180,6 +180,41 @@ export const WASM_POLICY_SOURCES: readonly string[] = [
   "/_next/static/media/:file(duckdb-browser-eh\\.worker\\.[^/]+\\.js)",
 ];
 
+/**
+ * Development-only Turbopack worker chunk paths whose responses omit
+ * `require-trusted-types-for 'script'` so Turbopack's dev worker runtime
+ * (`importScripts`) executes cleanly in `WorkerGlobalScope`. Never emitted in
+ * production or test builds; HTML documents still enforce Trusted Types.
+ */
+export const DEV_TURBOPACK_WORKER_SOURCES: readonly string[] = [
+  "/_next/static/chunks/:path*",
+];
+
+function buildDevTurbopackWorkerContentSecurityPolicy(): string {
+  return (
+    [
+      "default-src 'self'",
+      "script-src 'self' 'unsafe-inline' https://va.vercel-scripts.com",
+      "connect-src 'self' https://vitals.vercel-insights.com",
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data:",
+      "frame-src 'self'",
+      "worker-src 'self' blob:",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+      "frame-ancestors 'none'",
+    ].join("; ") + ";"
+  );
+}
+
+function buildDevTurbopackWorkerHeaders(): Record<string, string> {
+  return {
+    ...SECURITY_HEADERS,
+    "Content-Security-Policy": buildDevTurbopackWorkerContentSecurityPolicy(),
+  };
+}
+
 /** One `next.config.ts` header rule: a route source and the headers it receives. */
 export interface SecurityHeaderRule {
   source: string;
@@ -198,11 +233,23 @@ function toHeaderList(
  * rules come after the catch-all because Next.js lets a later rule override the
  * same header key; the admin rules come last.
  */
-export function securityHeaderRules(): SecurityHeaderRule[] {
+export function securityHeaderRules(options?: {
+  dev?: boolean;
+}): SecurityHeaderRule[] {
+  const isDev = options?.dev ?? getEnv().NODE_ENV === "development";
   const admin = toHeaderList(ADMIN_SECURITY_HEADERS);
   const wasm = toHeaderList(buildSecurityHeaders(false, true));
+  const devTurbopackWorker = isDev
+    ? toHeaderList(buildDevTurbopackWorkerHeaders())
+    : null;
   return [
     { source: "/:path*", headers: toHeaderList(SECURITY_HEADERS) },
+    ...(devTurbopackWorker
+      ? DEV_TURBOPACK_WORKER_SOURCES.map((source) => ({
+          source,
+          headers: devTurbopackWorker,
+        }))
+      : []),
     ...WASM_POLICY_SOURCES.map((source) => ({ source, headers: wasm })),
     { source: "/admin/:path*", headers: admin },
     { source: "/api/admin/:path*", headers: admin },

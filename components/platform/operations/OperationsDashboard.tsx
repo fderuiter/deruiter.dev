@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { WorkbenchErrorBanner } from "@/components/clinical/WorkbenchErrorBanner";
+import { formatWorkbenchError } from "@/components/clinical/workbench-error";
 import type { StudyRepositoryClient } from "@/components/clinical/study-repository-client";
 import { useStudioHashParams } from "@/hooks/useStudioHashParams";
 import type {
@@ -55,6 +57,8 @@ export function OperationsDashboard({
   const scopeKey = JSON.stringify(scope);
   const requestKey = `${scopeKey}|${studyKey}`;
   const [client] = useState(createOperationsClient);
+  const [retryCount, setRetryCount] = useState(0);
+  const attemptKey = `${requestKey}|${retryCount}`;
   const [result, setResult] = useState<{
     key: string;
     dashboard: Dashboard | null;
@@ -67,14 +71,17 @@ export function OperationsDashboard({
     let live = true;
     client.dashboard(JSON.parse(scopeKey) as OperationsScope, studyInput).then(
       (dashboard) => {
-        if (live) setResult({ key: requestKey, dashboard, error: null });
+        if (live) setResult({ key: attemptKey, dashboard, error: null });
       },
       (error: unknown) => {
         if (live) {
           setResult((previous) => ({
-            key: requestKey,
+            key: attemptKey,
             dashboard: previous?.dashboard ?? null,
-            error: error instanceof Error ? error.message : String(error),
+            error: formatWorkbenchError(error, {
+              fallback:
+                "The operations dashboard could not be computed. Select Retry to try again.",
+            }),
           }));
         }
       }
@@ -82,7 +89,11 @@ export function OperationsDashboard({
     return () => {
       live = false;
     };
-  }, [client, requestKey, scopeKey, studyInput]);
+  }, [attemptKey, client, scopeKey, studyInput]);
+
+  const handleRetry = useCallback(() => {
+    setRetryCount((count) => count + 1);
+  }, []);
 
   const onView = useCallback(
     (next: OperationsSectionId) => setParams({ view: next }, { replace: true }),
@@ -94,7 +105,8 @@ export function OperationsDashboard({
   );
 
   const dashboard = result?.dashboard ?? null;
-  const busy = result === null || result.key !== requestKey;
+  const activeError = result?.key === attemptKey ? result.error : null;
+  const busy = result === null || result.key !== attemptKey;
 
   return (
     <div className="min-w-0">
@@ -109,16 +121,15 @@ export function OperationsDashboard({
             ? ""
             : `Showing the ${dashboard.crumbs.at(-1)?.label ?? "portfolio"} dashboard.`}
       </p>
-      {result?.error && (
-        <p
-          role="alert"
-          className="mb-6 border-l-2 border-red-500 pl-3 text-sm text-red-200"
-        >
-          The dashboard could not be computed: {result.error}
-        </p>
+      {activeError && (
+        <WorkbenchErrorBanner
+          prefix="The dashboard could not be computed: "
+          message={activeError}
+          onRetry={handleRetry}
+        />
       )}
       {dashboard === null ? (
-        !result?.error && (
+        !activeError && (
           <div
             aria-hidden="true"
             className="space-y-4"

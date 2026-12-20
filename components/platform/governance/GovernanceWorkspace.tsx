@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { WorkbenchErrorBanner } from "@/components/clinical/WorkbenchErrorBanner";
+import { formatWorkbenchError } from "@/components/clinical/workbench-error";
 import type { StudyRepositoryClient } from "@/components/clinical/study-repository-client";
 import {
   DATA_QUALITY_RULES,
@@ -42,6 +44,7 @@ export function GovernanceWorkspace({
     key: string;
     message: string;
   } | null>(null);
+  const [governanceRetry, setGovernanceRetry] = useState(0);
   const [wantsFullLineage, setWantsFullLineage] = useState(false);
   const [fullLineageResult, setFullLineageResult] = useState<{
     key: string;
@@ -51,6 +54,7 @@ export function GovernanceWorkspace({
     key: string;
     message: string;
   } | null>(null);
+  const [lineageRetry, setLineageRetry] = useState(0);
 
   useEffect(() => () => client.dispose(), [client]);
 
@@ -70,8 +74,10 @@ export function GovernanceWorkspace({
         if (live) {
           setDynamicError({
             key: studyKey,
-            message:
-              failure instanceof Error ? failure.message : String(failure),
+            message: formatWorkbenchError(failure, {
+              fallback:
+                "Governance results could not be computed. Select Retry to try again.",
+            }),
           });
         }
       }
@@ -79,7 +85,7 @@ export function GovernanceWorkspace({
     return () => {
       live = false;
     };
-  }, [client, isDefault, studyInput, studyKey]);
+  }, [client, governanceRetry, isDefault, studyInput, studyKey]);
 
   useEffect(() => {
     if (!wantsFullLineage) {
@@ -97,8 +103,10 @@ export function GovernanceWorkspace({
         if (live) {
           setLineageError({
             key: studyKey,
-            message:
-              failure instanceof Error ? failure.message : String(failure),
+            message: formatWorkbenchError(failure, {
+              fallback:
+                "Full column lineage could not be loaded. Select Retry to try again.",
+            }),
           });
         }
       }
@@ -106,10 +114,20 @@ export function GovernanceWorkspace({
     return () => {
       live = false;
     };
-  }, [client, isDefault, studyInput, studyKey, wantsFullLineage]);
+  }, [client, isDefault, lineageRetry, studyInput, studyKey, wantsFullLineage]);
 
   const handleRequestFullLineage = useCallback(() => {
     setWantsFullLineage(true);
+  }, []);
+
+  const handleRetryGovernance = useCallback(() => {
+    setDynamicError(null);
+    setGovernanceRetry((count) => count + 1);
+  }, []);
+
+  const handleRetryLineage = useCallback(() => {
+    setLineageError(null);
+    setLineageRetry((count) => count + 1);
   }, []);
 
   const error =
@@ -150,12 +168,11 @@ export function GovernanceWorkspace({
           : "Showing governance catalog and data quality results."}
       </p>
       {error !== null && (
-        <p
-          role="alert"
-          className="mb-6 border-l-2 border-red-500 pl-3 text-sm text-red-200"
-        >
-          Governance results could not be computed for the active study: {error}
-        </p>
+        <WorkbenchErrorBanner
+          prefix="Governance results could not be computed for the active study: "
+          message={error}
+          onRetry={handleRetryGovernance}
+        />
       )}
       <div className="space-y-16">
         <section aria-labelledby="catalog" className="min-w-0">
@@ -194,12 +211,12 @@ export function GovernanceWorkspace({
           </p>
           <div className="mt-6">
             {activeLineageError !== null && (
-              <p
-                role="alert"
-                className="mb-4 border-l-2 border-red-500 pl-3 text-sm text-red-200"
-              >
-                Full column lineage could not be loaded: {activeLineageError}
-              </p>
+              <WorkbenchErrorBanner
+                className="mb-4"
+                prefix="Full column lineage could not be loaded: "
+                message={activeLineageError}
+                onRetry={handleRetryLineage}
+              />
             )}
             <LineageView
               graph={activeFullLineage ?? content.lineagePreview.graph}

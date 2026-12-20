@@ -9,6 +9,8 @@ import {
   type StudyRepositoryRecord,
 } from "@/lib/study-workspace";
 import { StudyRepositoryBar } from "@/components/clinical/StudyRepositoryBar";
+import { WorkbenchErrorBanner } from "@/components/clinical/WorkbenchErrorBanner";
+import { formatWorkbenchError } from "@/components/clinical/workbench-error";
 import type { StudyRepositoryClient } from "@/components/clinical/study-repository-client";
 import { useStudyRepository } from "@/components/clinical/useStudyRepository";
 import {
@@ -360,7 +362,12 @@ export function StudyDataWorkbench({
           if (token !== runToken.current) return;
           if (error instanceof PipelineCancelledError) return;
           setStatus("error");
-          setRunError(error instanceof Error ? error.message : String(error));
+          setRunError(
+            formatWorkbenchError(error, {
+              fallback:
+                "The study data pipeline could not finish. Select Retry to run it again.",
+            })
+          );
         });
     },
     [announce, client]
@@ -396,7 +403,12 @@ export function StudyDataWorkbench({
           if (token !== runToken.current) return;
           if (error instanceof PipelineCancelledError) return;
           setStatus("error");
-          setRunError(error instanceof Error ? error.message : String(error));
+          setRunError(
+            formatWorkbenchError(error, {
+              fallback:
+                "The study data pipeline could not finish. Select Retry to run it again.",
+            })
+          );
         });
     },
     [announce, client]
@@ -560,8 +572,11 @@ export function StudyDataWorkbench({
           // this request with PipelineDisposedError, which is expected.
           if (!live || error instanceof PipelineCancelledError) return;
           setStatus("running");
+          const detail = formatWorkbenchError(error, {
+            fallback: "the study handoff could not be processed",
+          });
           fallBack(
-            `The study handed over from CRF Studio could not be checked (${error instanceof Error ? error.message : String(error)}), so the page runs DEMO-301.`
+            `The study handed over from CRF Studio could not be checked (${detail}), so the page runs DEMO-301.`
           );
         });
     }
@@ -650,6 +665,35 @@ export function StudyDataWorkbench({
     setRunError(null);
     announce(
       `Running the pipeline for ${nSubjects.toLocaleString("en-US")} subjects.`
+    );
+    startRun(
+      seed,
+      nSubjects,
+      handoff?.study,
+      false,
+      scenario || undefined,
+      handoff?.selection,
+      allocationRequest
+    );
+  };
+
+  const handleRetryRun = () => {
+    const parsedSeed = parseWhole(seedText);
+    const parsedSubjects = parseWhole(subjectsText);
+    const seed =
+      parsedSeed !== null && parsedSeed <= MAX_SEED
+        ? parsedSeed
+        : defaults.seed;
+    const nSubjects =
+      parsedSubjects !== null &&
+      parsedSubjects >= limits.min &&
+      parsedSubjects <= limits.max
+        ? parsedSubjects
+        : defaults.nSubjects;
+    setStatus("running");
+    setRunError(null);
+    announce(
+      `Retrying the pipeline for ${nSubjects.toLocaleString("en-US")} subjects.`
     );
     startRun(
       seed,
@@ -1077,12 +1121,20 @@ export function StudyDataWorkbench({
             ) : null}
           </div>
         </form>
-        <p
-          role="status"
-          className={`mt-4 min-h-6 font-mono text-xs ${status === "error" ? "text-rose-300" : "text-slate-300"}`}
-        >
-          {statusText}
-        </p>
+        {status === "error" && runError ? (
+          <WorkbenchErrorBanner
+            className="mt-4"
+            message={runError}
+            onRetry={handleRetryRun}
+          />
+        ) : (
+          <p
+            role="status"
+            className="mt-4 min-h-6 font-mono text-xs text-slate-300"
+          >
+            {statusText}
+          </p>
+        )}
         {summary?.allocation && !running ? (
           <p className="mt-1 break-words text-xs text-slate-300">
             Allocated by Study Studio plan &ldquo;{summary.allocation.planName}
@@ -1229,11 +1281,20 @@ export function StudyDataWorkbench({
             <div
               className={`${PANEL} flex min-h-[20rem] items-center justify-center p-6 text-sm text-slate-300`}
             >
-              {status === "error"
-                ? runError
-                : status === "waiting"
-                  ? "Run the pipeline to see the outputs for the handed-over study."
-                  : "Generating synthetic subjects and building the datasets…"}
+              {status === "error" ? (
+                <WorkbenchErrorBanner
+                  className="max-w-xl"
+                  message={
+                    runError ??
+                    "The study data pipeline could not finish. Select Retry to run it again."
+                  }
+                  onRetry={handleRetryRun}
+                />
+              ) : status === "waiting" ? (
+                "Run the pipeline to see the outputs for the handed-over study."
+              ) : (
+                "Generating synthetic subjects and building the datasets…"
+              )}
             </div>
           ) : tab === "datasets" ? (
             <DatasetViewer

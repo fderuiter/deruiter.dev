@@ -59,11 +59,19 @@ function createWorkerAdapter(): EngineAdapter | null {
   let nextId = 1;
   const pending = new Map<
     number,
-    { resolve: (r: EngineResponse) => void; reject: (e: Error) => void }
+    {
+      command: PDCommand;
+      resolve: (r: EngineResponse) => void;
+      reject: (e: Error) => void;
+    }
   >();
   let disposed = false;
+  let responded = false;
+  let fallback: EngineAdapter | null = null;
+
   worker.onmessage = (message: MessageEvent<EngineResponse>) => {
-    if (disposed) return;
+    if (disposed || fallback) return;
+    responded = true;
     const waiter = pending.get(message.data.id);
     if (!waiter) return;
     pending.delete(message.data.id);
@@ -76,25 +84,53 @@ function createWorkerAdapter(): EngineAdapter | null {
     for (const waiter of waiters) waiter.reject(error);
   };
   worker.onerror = (event) => {
-    if (disposed) return;
+    event.preventDefault?.();
+    if (disposed || fallback) return;
+    if (!responded) {
+      // The worker failed before delivering any reply (for example CSP or
+      // script load): switch to the in-thread adapter and replay commands.
+      worker.onmessage = null;
+      worker.onerror = null;
+      worker.terminate();
+      const inThread = createInThreadAdapter();
+      fallback = inThread;
+      const waiters = [...pending.values()];
+      pending.clear();
+      for (const waiter of waiters) {
+        inThread.request(waiter.command).then(waiter.resolve, waiter.reject);
+      }
+      return;
+    }
     rejectAll(new Error(event.message || "Simulation worker failed"));
   };
   return {
-    mode: "worker",
+    get mode(): "worker" | "in-thread" {
+      return fallback ? "in-thread" : "worker";
+    },
     request(command) {
-      const id = nextId++;
       if (disposed) return Promise.reject(new EngineDisposedError());
+      if (fallback) return fallback.request(command);
+      const id = nextId++;
       return new Promise<EngineResponse>((resolve, reject) => {
-        pending.set(id, { resolve, reject });
-        worker.postMessage({ id, command } satisfies EngineRequest);
+        pending.set(id, { command, resolve, reject });
+        try {
+          worker.postMessage({ id, command } satisfies EngineRequest);
+        } catch (error) {
+          pending.delete(id);
+          reject(error instanceof Error ? error : new Error(String(error)));
+        }
       });
     },
     dispose() {
       if (disposed) return;
       disposed = true;
-      worker.onmessage = null;
-      worker.onerror = null;
-      worker.terminate();
+      if (fallback) {
+        fallback.dispose();
+      } else {
+        worker.onmessage = null;
+        worker.onerror = null;
+        worker.terminate();
+      }
       rejectAll(new EngineDisposedError());
     },
   };

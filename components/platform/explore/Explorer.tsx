@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { formatWorkbenchError } from "@/components/clinical/workbench-error";
 import type { StudyRepositoryClient } from "@/components/clinical/study-repository-client";
 import {
   decodeExploration,
@@ -69,6 +76,8 @@ export function Explorer({
   const key = encodeExploration(exploration);
   const requestKey = `${key}|${studyKey}`;
   const [client] = useState(createExploreClient);
+  const [retryCount, setRetryCount] = useState(0);
+  const attemptKey = `${requestKey}|${retryCount}`;
   const [answer, setAnswer] = useState<{
     key: string;
     result: ExplorationResult | null;
@@ -83,14 +92,17 @@ export function Explorer({
     let live = true;
     client.explore(exploration, studyInput).then(
       (result) => {
-        if (live) setAnswer({ key: requestKey, result, error: null });
+        if (live) setAnswer({ key: attemptKey, result, error: null });
       },
       (error: unknown) => {
         if (live) {
           setAnswer((previous) => ({
-            key: requestKey,
+            key: attemptKey,
             result: previous?.result ?? null,
-            error: error instanceof Error ? error.message : String(error),
+            error: formatWorkbenchError(error, {
+              fallback:
+                "The exploration engine could not complete this request. Select Retry to try again.",
+            }),
           }));
         }
       }
@@ -99,7 +111,11 @@ export function Explorer({
       live = false;
     };
     // `exploration` is memoized on the hash, so it changes with `key`.
-  }, [client, exploration, requestKey, studyInput]);
+  }, [attemptKey, client, exploration, studyInput]);
+
+  const handleRetry = useCallback(() => {
+    setRetryCount((count) => count + 1);
+  }, []);
 
   return (
     <div className="min-w-0">
@@ -110,8 +126,9 @@ export function Explorer({
       <ExplorerView
         exploration={exploration}
         result={answer?.result ?? null}
-        busy={answer === null || answer.key !== requestKey}
-        error={answer?.key === requestKey ? answer.error : null}
+        busy={answer === null || answer.key !== attemptKey}
+        error={answer?.key === attemptKey ? answer.error : null}
+        onRetry={handleRetry}
         linkError={decoded !== null && !decoded.ok ? decoded.error : null}
         hash={key}
         onChange={(next, mode) => writeHash(encodeExploration(next), mode)}

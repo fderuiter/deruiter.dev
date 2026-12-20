@@ -10,6 +10,9 @@ import type { TerminalLog } from "@/components/proof/ProofTerminalConsole";
 class FakeWorker {
   static instances: FakeWorker[] = [];
   onmessage: ((event: { data: unknown }) => void) | null = null;
+  onerror:
+    | ((event: { message?: string; preventDefault?: () => void }) => void)
+    | null = null;
   postMessage = vi.fn();
   terminate = vi.fn();
   constructor() {
@@ -17,6 +20,11 @@ class FakeWorker {
   }
   emit(data: unknown) {
     act(() => this.onmessage?.({ data }));
+  }
+  fail(message = "worker error") {
+    const preventDefault = vi.fn();
+    act(() => this.onerror?.({ message, preventDefault }));
+    return { preventDefault };
   }
 }
 
@@ -299,5 +307,48 @@ describe("useProofSimulation attempt boundaries (#3800)", () => {
     act(() => vi.advanceTimersByTime(SIMULATION_FLUSH_MS));
     expect(logs.map((l) => l.text)).toEqual(["[Step 2/7] Line 2"]);
     expect(result.current.simulationProgress?.step).toBe(2);
+  });
+
+  it("falls back to in-thread simulation when the worker emits onerror before its first reply", async () => {
+    // Warm the module cache so the dynamic import resolves deterministically under fake timers.
+    await import("@/app/proof/proof-worker");
+    const { result, logs } = setup();
+    act(() =>
+      result.current.startSimulation({
+        mode: "normal",
+        theoremId: "modus-ponens",
+        sandboxSteps: ["Premise A", "Conclude B"],
+      })
+    );
+    const worker = latestWorker();
+    const { preventDefault } = worker.fail(
+      "Uncaught TypeError: importScripts blocked by Trusted Types"
+    );
+
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(worker.terminate).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+
+    expect(result.current.isSimulating).toBe(false);
+    expect(logs.at(-1)).toMatchObject({
+      type: "success",
+      text: "✔ Background Simulation completed successfully with 2 steps.",
+    });
+  });
+
+  it("reports a simulation error when the worker crashes after already replying", () => {
+    const { result, logs } = setup();
+    const requestId = start(result);
+    step(requestId, 1);
+    latestWorker().fail("mid-run crash");
+
+    expect(result.current.isSimulating).toBe(false);
+    expect(logs.at(-1)).toMatchObject({
+      type: "error",
+      text: "Background Simulation error: The simulation worker stopped unexpectedly.",
+    });
   });
 });

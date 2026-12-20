@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  DEV_TURBOPACK_WORKER_SOURCES,
+  SECURITY_HEADERS,
+  securityHeaderRules,
+} from "@/lib/security-headers";
+import {
   createTrustedHTML,
   createTrustedMermaidSvg,
   createTrustedScriptURL,
@@ -196,22 +201,32 @@ describe("lib/trusted-types", () => {
         );
       }
 
-      for (const allowedUrl of [
+      for (const relativeUrl of [
         "/sw.js",
         "/_next/static/chunks/main-123.js",
         "/_vercel/insights/script.js",
         "/_vercel/speed-insights/script.js",
+      ]) {
+        expect(
+          defaultPolicy?.createScriptURL?.(relativeUrl)?.toString(),
+          relativeUrl
+        ).toBe(relativeUrl);
+      }
+
+      for (const absoluteUrl of [
         "https://va.vercel-scripts.com/v1/script.debug.js",
         "https://va.vercel-scripts.com/v1/speed-insights/script.js",
       ]) {
-        expect(() =>
-          defaultPolicy?.createScriptURL?.(allowedUrl)
-        ).not.toThrow();
+        expect(
+          defaultPolicy?.createScriptURL?.(absoluteUrl)?.toString(),
+          absoluteUrl
+        ).toBe(absoluteUrl);
       }
 
       for (const blockedUrl of [
         "/api/contact",
         "/arbitrary-script.js",
+        "//evil.example/_next/static/chunks/main.js",
         "https://evil.example/_next/static/chunks/main.js",
         "https://va.vercel-scripts.com.evil.example/v1/script.js",
         "https://va.vercel-scripts.com/other/script.js",
@@ -265,6 +280,91 @@ describe("lib/trusted-types", () => {
       expect(() =>
         createTrustedMermaidSvg('<svg><a href="javascript:alert(1)"></a></svg>')
       ).toThrow(TypeError);
+    });
+  });
+
+  describe("in WorkerGlobalScope (globalThis.trustedTypes without window)", () => {
+    it("initializes the default policy and validates script URLs when window is undefined", () => {
+      const { factory } = createMockTrustedTypesFactory();
+      const originalWindow = globalThis.window;
+      const originalLocation = globalThis.location;
+      const originalTrustedTypes = (
+        globalThis as { trustedTypes?: TrustedTypePolicyFactoryLike }
+      ).trustedTypes;
+
+      try {
+        Object.defineProperty(globalThis, "window", {
+          configurable: true,
+          writable: true,
+          value: undefined,
+        });
+        Object.defineProperty(globalThis, "location", {
+          configurable: true,
+          writable: true,
+          value: { origin: "https://deruiter.dev" },
+        });
+        Object.defineProperty(globalThis, "trustedTypes", {
+          configurable: true,
+          writable: true,
+          value: factory,
+        });
+
+        const policy = initTrustedTypes();
+        expect(policy).not.toBeNull();
+        expect(policy?.name).toBe(TRUSTED_TYPES_POLICY_NAMES.DEFAULT);
+        expect(
+          policy
+            ?.createScriptURL?.("/_next/static/chunks/worker-chunk.js")
+            ?.toString()
+        ).toBe("/_next/static/chunks/worker-chunk.js");
+        expect(() =>
+          policy?.createScriptURL?.("https://evil.example/worker.js")
+        ).toThrow(TypeError);
+      } finally {
+        Object.defineProperty(globalThis, "window", {
+          configurable: true,
+          writable: true,
+          value: originalWindow,
+        });
+        Object.defineProperty(globalThis, "location", {
+          configurable: true,
+          writable: true,
+          value: originalLocation,
+        });
+        Object.defineProperty(globalThis, "trustedTypes", {
+          configurable: true,
+          writable: true,
+          value: originalTrustedTypes,
+        });
+      }
+    });
+  });
+
+  describe("dev-only Turbopack worker header scope", () => {
+    it("emits the Turbopack worker chunk override only in development without relaxing production CSP", () => {
+      const prodRules = securityHeaderRules({ dev: false });
+      expect(
+        prodRules.some((rule) =>
+          DEV_TURBOPACK_WORKER_SOURCES.includes(rule.source)
+        )
+      ).toBe(false);
+
+      const devRules = securityHeaderRules({ dev: true });
+      const workerRule = devRules.find((rule) =>
+        DEV_TURBOPACK_WORKER_SOURCES.includes(rule.source)
+      );
+      expect(workerRule).toBeDefined();
+      const workerCsp = workerRule!.headers.find(
+        (h) => h.key === "Content-Security-Policy"
+      )!.value;
+      expect(workerCsp).not.toContain("require-trusted-types-for");
+      expect(workerCsp).toContain("object-src 'none'");
+
+      // Document catch-all still enforces Trusted Types even in development.
+      const catchAllCsp = devRules[0].headers.find(
+        (h) => h.key === "Content-Security-Policy"
+      )!.value;
+      expect(catchAllCsp).toBe(SECURITY_HEADERS["Content-Security-Policy"]);
     });
   });
 });

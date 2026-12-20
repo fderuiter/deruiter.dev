@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { WorkbenchErrorBanner } from "@/components/clinical/WorkbenchErrorBanner";
+import { formatWorkbenchError } from "@/components/clinical/workbench-error";
 import type { StudyRepositoryClient } from "@/components/clinical/study-repository-client";
 import type {
   EnrollmentWhatIf,
@@ -35,6 +37,7 @@ export function PortfolioDashboard({
   const { studyInput, studyKey, fallbackNotice } =
     usePlatformActiveStudy(repository);
   const [client] = useState(createPortfolioClient);
+  const [retryCount, setRetryCount] = useState(0);
   const [loaded, setLoaded] = useState<LoadedPortfolio | null>(null);
   const [error, setError] = useState<PortfolioError | null>(null);
 
@@ -59,8 +62,10 @@ export function PortfolioDashboard({
         if (live) {
           setError({
             studyKey: requestedStudyKey,
-            message:
-              failure instanceof Error ? failure.message : String(failure),
+            message: formatWorkbenchError(failure, {
+              fallback:
+                "The portfolio dashboard could not be computed. Select Retry to try again.",
+            }),
           });
         }
       }
@@ -68,7 +73,12 @@ export function PortfolioDashboard({
     return () => {
       live = false;
     };
-  }, [client, studyInput, studyKey]);
+  }, [client, retryCount, studyInput, studyKey]);
+
+  const handleRetry = useCallback(() => {
+    setError(null);
+    setRetryCount((count) => count + 1);
+  }, []);
 
   const activeLoaded =
     loaded !== null && loaded.studyKey === studyKey ? loaded : null;
@@ -96,12 +106,11 @@ export function PortfolioDashboard({
           : "Showing the portfolio dashboard."}
       </p>
       {activeError !== null && (
-        <p
-          role="alert"
-          className="mb-6 border-l-2 border-red-500 pl-3 text-sm text-red-200"
-        >
-          The dashboard could not be computed: {activeError}
-        </p>
+        <WorkbenchErrorBanner
+          prefix="The dashboard could not be computed: "
+          message={activeError}
+          onRetry={handleRetry}
+        />
       )}
       {activeLoaded === null ? (
         activeError === null && (

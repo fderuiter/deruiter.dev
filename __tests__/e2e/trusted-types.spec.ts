@@ -95,4 +95,108 @@ test.describe("Enforced Trusted Types CSP across interactive routes", () => {
       );
     });
   }
+
+  test("mounts CRFStudioContainer past CRFStudioSkeleton on /crf with zero Trusted Types violations", async ({
+    page,
+  }) => {
+    const trustedTypesErrors: string[] = [];
+    page.on("console", (message) => {
+      if (
+        message.type() === "error" &&
+        /trusted\s*types|trustedhtml|trustedscript/i.test(message.text())
+      ) {
+        trustedTypesErrors.push(message.text());
+      }
+    });
+    page.on("pageerror", (error) => {
+      if (/trusted\s*types|trustedhtml|trustedscript/i.test(error.message)) {
+        trustedTypesErrors.push(error.message);
+      }
+    });
+
+    const response = await page.goto("/crf", {
+      waitUntil: "domcontentloaded",
+    });
+    expect(response).not.toBeNull();
+    expect(response!.status()).toBeLessThan(400);
+    expect(response!.headers()["content-security-policy"] ?? "").toContain(
+      "require-trusted-types-for 'script'"
+    );
+
+    await expect(page.getByTestId("crf-studio-skeleton")).toBeHidden({
+      timeout: 30_000,
+    });
+    await waitForAnimationFrames(page, 6);
+    expect(trustedTypesErrors).toEqual([]);
+  });
+
+  test("opens global CommandPalette dynamically with zero Trusted Types violations", async ({
+    page,
+  }) => {
+    const trustedTypesErrors: string[] = [];
+    page.on("console", (message) => {
+      if (
+        message.type() === "error" &&
+        /trusted\s*types|trustedhtml|trustedscript/i.test(message.text())
+      ) {
+        trustedTypesErrors.push(message.text());
+      }
+    });
+
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await page.waitForLoadState("networkidle");
+    await waitForAnimationFrames(page, 6);
+
+    await page.keyboard.press("Control+k");
+    await expect(
+      page.getByRole("dialog", { name: "Command Palette" })
+    ).toBeVisible({ timeout: 15_000 });
+    expect(trustedTypesErrors).toEqual([]);
+  });
+
+  test("starts SQL engine and enables Run on /platform/sql with zero Trusted Types violations", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const trustedTypesErrors: string[] = [];
+    page.on("console", (message) => {
+      if (
+        message.type() === "error" &&
+        /trusted\s*types|trustedhtml|trustedscript/i.test(message.text())
+      ) {
+        trustedTypesErrors.push(message.text());
+      }
+    });
+
+    await page.goto("/platform/sql", { waitUntil: "domcontentloaded" });
+    await page.waitForLoadState("networkidle");
+
+    const startButton = page.getByRole("button", { name: "Start SQL engine" });
+    await expect(startButton).toBeVisible({ timeout: 15_000 });
+    await startButton.click();
+
+    const runButton = page.getByRole("button", { name: /^Run$/i });
+    await expect(runButton).toBeEnabled({ timeout: 60_000 });
+
+    const bodyText = await page.locator("body").innerText();
+    expect(bodyText).not.toMatch(/Uncaught TypeError|TrustedScriptURL/i);
+    expect(trustedTypesErrors).toEqual([]);
+  });
+
+  test("renders /study-data with zero raw Uncaught TypeError or TrustedScriptURL text", async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await page.goto("/study-data", { waitUntil: "domcontentloaded" });
+    await page.waitForLoadState("networkidle");
+    await waitForAnimationFrames(page, 10);
+
+    // Wait for the initial synthetic run to finish or settle.
+    await expect(page.getByText(/Run \d+:/i)).toBeVisible({
+      timeout: 45_000,
+    });
+
+    const bodyText = await page.locator("body").innerText();
+    expect(bodyText).not.toMatch(/Uncaught TypeError|TrustedScriptURL/i);
+  });
 });

@@ -202,8 +202,11 @@ export default function RootLayout({
                     </main>
                     <Footer />
                     <RetroChaosOverlayWrapper />
-                    <Analytics />
-                    <SpeedInsights />
+                    {/* Keep script URLs within the Trusted Types policy.
+                        Vercel may inject deployment-specific defaults, but
+                        its stable endpoints also serve both SDK scripts. */}
+                    <Analytics scriptSrc="/_vercel/insights/script.js" />
+                    <SpeedInsights scriptSrc="/_vercel/speed-insights/script.js" />
                     <SearchWrapper />
                     <GlobalPhotoGallery />
                     <SerwistRegister />

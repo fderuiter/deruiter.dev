@@ -20,6 +20,34 @@ interface CspViolationRecord {
 }
 
 test.describe("Enforced Trusted Types CSP across interactive routes", () => {
+  test("telemetry uses supported scripts without breaking homepage hydration", async ({
+    page,
+  }) => {
+    const scriptPaths = [
+      "/_vercel/insights/script.js",
+      "/_vercel/speed-insights/script.js",
+    ];
+    for (const path of scriptPaths) {
+      // Local candidate builds do not run Vercel's telemetry handlers.
+      await page.route(`**${path}`, (route) =>
+        route.fulfill({ contentType: "application/javascript", body: "" })
+      );
+    }
+
+    const response = await page.goto("/");
+    expect(response?.status()).toBe(200);
+    expect(response?.headers()["content-security-policy"]).toContain(
+      "require-trusted-types-for 'script'"
+    );
+    for (const path of scriptPaths) {
+      await expect(page.locator(`head script[src="${path}"]`)).toHaveCount(1);
+    }
+    await expect(page.locator("#main-content article").first()).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Something went wrong." })
+    ).toHaveCount(0);
+  });
+
   for (const route of TRUSTED_TYPES_ROUTES) {
     test(`serves enforced Trusted Types with zero violations on ${route}`, async ({
       page,

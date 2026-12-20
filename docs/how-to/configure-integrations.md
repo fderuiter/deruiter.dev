@@ -245,6 +245,13 @@ curl -X POST http://localhost:3000/api/telemetry \
   component is mounted in [`app/layout.tsx`](../../app/layout.tsx); Vercel
   Speed Insights requires no additional environment variable, only that
   Speed Insights is enabled for the project in the Vercel dashboard (free tier).
+- **Telemetry script URLs**: The layout explicitly uses the stable same-origin
+  `/_vercel/insights/script.js` and `/_vercel/speed-insights/script.js` routes.
+  Vercel's deployment-specific script paths are not trusted by the site's
+  default Trusted Types policy. Keep the narrow allowlist unchanged. The SDKs
+  still use Vercel's configured collection endpoints. The release candidate
+  build injects synthetic script defaults so browser tests can catch drift
+  before deployment.
 
 ### Verification
 

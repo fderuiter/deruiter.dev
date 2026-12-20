@@ -293,6 +293,10 @@ jobs:
         env:
           DATABASE_URL: "postgresql://dummy:dummy@127.0.0.1:59999/dummy"
           VERCEL: "1"
+          # Reproduce the SDK config Vercel injects in production. These are
+          # synthetic script paths, not deployment identifiers or secrets.
+          NEXT_PUBLIC_VERCEL_OBSERVABILITY_CLIENT_CONFIG: >-
+            {"analytics":{"scriptSrc":"/release-probe-analytics/script.js"},"speedInsights":{"scriptSrc":"/release-probe-speed/script.js"}}
 
       - name: Verify Bundle Performance Budgets
         run: npm run analyze:bundle -- --strict

@@ -22,6 +22,7 @@ const SCANNED = [
   "lib/study-data",
   "lib/clinical-platform",
   "lib/fallback-blog-posts.ts",
+  "lib/fallback-blog-posts",
   "lib/og-image.tsx",
   "components/RetroChaosOverlay.tsx",
   "CONTEXT.md",

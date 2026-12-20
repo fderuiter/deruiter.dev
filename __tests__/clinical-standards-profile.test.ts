@@ -95,7 +95,10 @@ describe("clinical standards profile", () => {
     // release the pipeline used when it was written, so it stays as history.
     const pin = "lib/clinical-standards/bom.ts";
     const history = [
-      ["lib/fallback-blog-posts.ts", "CORE, pinned to v0.17.1, in a separate"],
+      [
+        "lib/fallback-blog-posts/fallback-blog-11.ts",
+        "CORE, pinned to v0.17.1, in a separate",
+      ],
     ];
     const coreVersion =
       /CORE[^\n]{0,30}v\d+\.\d+\.\d+|v\d+\.\d+\.\d+[^\n]{0,30}CORE/;

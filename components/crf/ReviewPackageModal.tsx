@@ -17,6 +17,8 @@ import type { RawStorage } from "@/lib/safe-storage";
 import type { StudyBaseline, StudyProtocol } from "@/lib/crf/types";
 import {
   listStudyBaselines,
+  listStudyBaselinesAsync,
+  hasIndexedDBSupport,
   computeStudyChecksum,
   buildReviewPackage,
   createReviewPackageSnapshot,
@@ -38,6 +40,10 @@ interface ReviewPackageModalProps {
   isScenarioStale?: ReviewPackageStalenessResolver;
   /** Storage holding saved baselines. Defaults to the browser's localStorage. */
   storage?: RawStorage;
+  /** Optional IndexedDB factory override for baseline persistence. */
+  indexedDB?: IDBFactory;
+  /** Optional IndexedDB database name override. */
+  dbName?: string;
 }
 
 type Phase = "preview" | "building" | "done" | "error";
@@ -106,15 +112,23 @@ export function ReviewPackageModal({
   onClose,
   isScenarioStale,
   storage,
+  indexedDB,
+  dbName,
 }: ReviewPackageModalProps) {
+  const useAsyncIdb = hasIndexedDBSupport(indexedDB);
   const [snapshot, setSnapshot] = useState(() =>
     createReviewPackageSnapshot(study)
   );
-  const [baselines] = useState<StudyBaseline[]>(() =>
-    listStudyBaselines(storage)
+  const [baselines, setBaselines] = useState<StudyBaseline[]>(() =>
+    useAsyncIdb ? [] : listStudyBaselines(storage)
   );
-  const [baselineId, setBaselineId] = useState<string>(
-    () => baselines.find((b) => b.study.id === study.id)?.id ?? ""
+  const [isLoadingBaselines, setIsLoadingBaselines] =
+    useState<boolean>(useAsyncIdb);
+  const [baselineId, setBaselineId] = useState<string>(() =>
+    useAsyncIdb
+      ? ""
+      : (listStudyBaselines(storage).find((b) => b.study.id === study.id)?.id ??
+        "")
   );
   const [excluded, setExcluded] = useState<ReviewPackageOptionalArtifactId[]>(
     []
@@ -214,6 +228,41 @@ export function ReviewPackageModal({
       setPhase("error");
     }
   };
+
+  useEffect(() => {
+    if (!useAsyncIdb) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const loaded = await listStudyBaselinesAsync({
+          indexedDB,
+          dbName,
+          storage,
+        });
+        if (!cancelled) {
+          setBaselines(loaded);
+          setBaselineId(
+            (prev) =>
+              prev || loaded.find((b) => b.study.id === study.id)?.id || ""
+          );
+          setIsLoadingBaselines(false);
+        }
+      } catch {
+        if (!cancelled) {
+          const fallback = listStudyBaselines(storage);
+          setBaselines(fallback);
+          setBaselineId(
+            (prev) =>
+              prev || fallback.find((b) => b.study.id === study.id)?.id || ""
+          );
+          setIsLoadingBaselines(false);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [useAsyncIdb, indexedDB, dbName, storage, study.id]);
 
   useEffect(
     () => () => {
@@ -318,11 +367,14 @@ export function ReviewPackageModal({
               <select
                 id="review-package-baseline"
                 value={baselineId}
+                disabled={isLoadingBaselines}
                 onChange={(e) => setBaselineId(e.target.value)}
-                className="w-full px-3 py-2 studio-surface-subtle border studio-border-default rounded-lg text-xs font-mono studio-fg-primary"
+                className="w-full px-3 py-2 studio-surface-subtle border studio-border-default rounded-lg text-xs font-mono studio-fg-primary disabled:opacity-60"
               >
                 <option value="">
-                  No baseline: leave the change summary out
+                  {isLoadingBaselines
+                    ? "Loading saved baselines..."
+                    : "No baseline: leave the change summary out"}
                 </option>
                 {baselines.map((b) => (
                   <option key={b.id} value={b.id}>

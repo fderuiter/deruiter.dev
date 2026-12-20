@@ -23,7 +23,11 @@ import {
 } from "../lib/dx/crf-workloads";
 import {
   StudyProtocolEngine,
+  STUDY_BASELINES_DB_NAME,
+  STUDY_BASELINES_DB_VERSION,
+  STUDY_BASELINES_MAX_COUNT,
   STUDY_BASELINES_STORAGE_KEY,
+  STUDY_BASELINES_STORE_NAME,
   STUDY_DRAFT_ENVELOPE_VERSION,
   STUDY_DRAFT_STORAGE_KEY,
   compareStudyToBaseline,
@@ -968,28 +972,87 @@ async function runWorkload(
         );
       }
       await page.keyboard.press("Escape");
-      // --- Storage headroom: how many baseline snapshots of this study fit
-      // beside its draft before the browser refuses the write (the studio
-      // keeps up to 50), and whether a refused write leaves the draft intact.
+      // --- Storage headroom: how many baseline snapshots of this study fit in
+      // IndexedDB beside the working draft in localStorage (the studio keeps
+      // up to 50), and whether a write leaves the draft intact.
       try {
         const record = JSON.parse(seeds.baselineRaw)[0];
         const headroom = await page.evaluate(
-          ({ baselineKey, draftKey, recordJson }) => {
+          async ({
+            dbName,
+            dbVersion,
+            storeName,
+            maxCount,
+            draftKey,
+            recordJson,
+          }) => {
             const draftBefore = localStorage.getItem(draftKey);
             let fitted = 0;
             let refusal = "";
-            for (let count = 1; count <= 50; count++) {
-              try {
-                localStorage.setItem(
-                  baselineKey,
-                  `[${Array(count).fill(recordJson).join(",")}]`
-                );
-                fitted = count;
-              } catch (error) {
-                refusal = `${(error as Error).name}`;
-                break;
+            const baseRecord = JSON.parse(recordJson) as Record<
+              string,
+              unknown
+            >;
+
+            const db = await new Promise<IDBDatabase>((resolve, reject) => {
+              const req = indexedDB.open(dbName, dbVersion);
+              req.onupgradeneeded = () => {
+                const upgradeDb = req.result;
+                if (!upgradeDb.objectStoreNames.contains(storeName)) {
+                  upgradeDb.createObjectStore(storeName, { keyPath: "id" });
+                }
+              };
+              req.onsuccess = () => resolve(req.result);
+              req.onerror = () =>
+                reject(req.error ?? new Error("IndexedDB open failed"));
+            });
+
+            try {
+              for (let count = 1; count <= maxCount; count++) {
+                try {
+                  await new Promise<void>((resolve, reject) => {
+                    const tx = db.transaction(storeName, "readwrite");
+                    let reqErr: DOMException | Error | null = null;
+                    const putReq = tx.objectStore(storeName).put({
+                      ...baseRecord,
+                      id: `bench_headroom_${count}`,
+                      versionTag: `v1.0.${count}`,
+                    });
+                    putReq.onerror = () => {
+                      reqErr = putReq.error;
+                    };
+                    tx.oncomplete = () => resolve();
+                    tx.onerror = () =>
+                      reject(
+                        tx.error ?? reqErr ?? new Error("Transaction error")
+                      );
+                    tx.onabort = () =>
+                      reject(
+                        tx.error ?? reqErr ?? new Error("Transaction aborted")
+                      );
+                  });
+                  fitted = count;
+                } catch (error) {
+                  refusal = `${(error as Error).name}`;
+                  break;
+                }
               }
+
+              // Clean up synthetic benchmark records
+              await new Promise<void>((resolve) => {
+                const tx = db.transaction(storeName, "readwrite");
+                const store = tx.objectStore(storeName);
+                for (let count = 1; count <= fitted; count++) {
+                  store.delete(`bench_headroom_${count}`);
+                }
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => resolve();
+                tx.onabort = () => resolve();
+              });
+            } finally {
+              db.close();
             }
+
             return {
               fitted,
               refusal,
@@ -997,7 +1060,10 @@ async function runWorkload(
             };
           },
           {
-            baselineKey: STUDY_BASELINES_STORAGE_KEY,
+            dbName: STUDY_BASELINES_DB_NAME,
+            dbVersion: STUDY_BASELINES_DB_VERSION,
+            storeName: STUDY_BASELINES_STORE_NAME,
+            maxCount: STUDY_BASELINES_MAX_COUNT,
             draftKey: STUDY_DRAFT_STORAGE_KEY,
             recordJson: JSON.stringify(record),
           }
@@ -1005,15 +1071,24 @@ async function runWorkload(
         result.steps.push({
           workflow: "baseline",
           step: "baseline snapshots that fit beside the draft (studio allows 50)",
-          status: headroom.draftIntact ? "passed" : "failed",
+          status:
+            headroom.draftIntact &&
+            headroom.fitted === STUDY_BASELINES_MAX_COUNT
+              ? "passed"
+              : "failed",
           facts: {
             baselinesFitted: headroom.fitted,
             refusedWith: headroom.refusal || "none",
             draftIntactAfterRefusal: headroom.draftIntact,
           },
-          ...(headroom.draftIntact
+          ...(headroom.draftIntact &&
+          headroom.fitted === STUDY_BASELINES_MAX_COUNT
             ? {}
-            : { reason: "draft changed after a refused baseline write" }),
+            : {
+                reason: !headroom.draftIntact
+                  ? "draft changed after a baseline write"
+                  : `only ${headroom.fitted}/${STUDY_BASELINES_MAX_COUNT} baselines fitted (${headroom.refusal || "unknown"})`,
+              }),
         });
       } catch (error) {
         result.steps.push(

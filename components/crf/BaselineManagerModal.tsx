@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   IconBookmark,
   IconPlus,
@@ -13,20 +13,38 @@ import {
   IconShieldLock,
   IconArrowBackUp,
   IconUpload,
+  IconDatabase,
+  IconLoader2,
+  IconFileExport,
 } from "@tabler/icons-react";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { DialogScrim } from "@/components/ui/DialogScrim";
+import type { RawStorage } from "@/lib/safe-storage";
 import { StudyProtocol, StudyBaseline } from "@/lib/crf/types";
 import {
+  STUDY_BASELINES_MAX_COUNT,
   saveStudyBaseline,
+  saveStudyBaselineAsync,
   listStudyBaselines,
+  listStudyBaselinesAsync,
   restoreBaselineAsDraft,
   deleteStudyBaseline,
+  deleteStudyBaselineAsync,
   exportBaselinesBundle,
+  exportBaselinesBundleAsync,
   importBaselinesBundle,
+  importBaselinesBundleAsync,
+  getBaselinesStorageSummary,
+  getBaselinesStorageSummaryAsync,
+  hasIndexedDBSupport,
+  type BaselinesStorageSummary,
+  type ImportBaselinesBundleResult,
+  type SaveStudyBaselineResult,
+  type StudyBaselinesStoreOptions,
 } from "@/lib/crf";
 
 import { TooltipButton } from "@/components/ui/Tooltip";
+
 interface BaselineManagerModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -35,7 +53,99 @@ interface BaselineManagerModalProps {
     restoredStudy: StudyProtocol,
     baseline: StudyBaseline
   ) => void;
-  storage?: Storage;
+  storage?: RawStorage;
+  indexedDB?: IDBFactory;
+  dbName?: string;
+}
+
+interface FeedbackState {
+  type: "success" | "warning" | "error";
+  message: string;
+  quotaRecovery?: boolean;
+}
+
+function formatStorageBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const kib = bytes / 1024;
+  if (kib < 1024) return `${Math.round(kib)} KiB`;
+  const mib = kib / 1024;
+  return `${mib.toFixed(1)} MiB`;
+}
+
+function formatBackendLabel(
+  backend: BaselinesStorageSummary["backend"]
+): string {
+  if (backend === "indexeddb") return "IndexedDB";
+  if (backend === "localstorage") return "localStorage (fallback)";
+  return "Unavailable";
+}
+
+function triggerJsonDownload(content: string, filename: string): void {
+  const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(content);
+  const downloadAnchor = document.createElement("a");
+  downloadAnchor.setAttribute("href", dataStr);
+  downloadAnchor.setAttribute("download", filename);
+  document.body.appendChild(downloadAnchor);
+  downloadAnchor.click();
+  downloadAnchor.remove();
+}
+
+function buildImportFeedback(
+  result: ImportBaselinesBundleResult
+): FeedbackState {
+  switch (result.status) {
+    case "imported":
+      return {
+        type: "success",
+        message: `Import complete: ${result.imported} baseline(s) imported, ${result.skipped} skipped, ${result.failed} failed.`,
+      };
+    case "partial_quota":
+      return {
+        type: "warning",
+        quotaRecovery: true,
+        message: `Partial import (storage quota reached): ${result.imported} imported, ${result.skipped} skipped, ${result.failed} failed.`,
+      };
+    case "quota_exceeded":
+      return {
+        type: "error",
+        quotaRecovery: true,
+        message: `Storage quota exceeded: ${result.imported} imported, ${result.skipped} skipped, ${result.failed} failed.`,
+      };
+    case "invalid_json":
+      return {
+        type: "error",
+        message: `Invalid JSON bundle: ${result.message} (${result.imported} imported, ${result.skipped} skipped, ${result.failed} failed.)`,
+      };
+    case "unavailable":
+    case "error":
+      return {
+        type: "error",
+        message: `${result.message} (${result.imported} imported, ${result.skipped} skipped, ${result.failed} failed.)`,
+      };
+  }
+}
+
+function buildSaveErrorFeedback(
+  result: Exclude<SaveStudyBaselineResult, { status: "saved" }>
+): FeedbackState {
+  if (result.status === "quota_exceeded") {
+    return {
+      type: "error",
+      quotaRecovery: true,
+      message: result.message,
+    };
+  }
+  if (result.status === "unavailable") {
+    return {
+      type: "error",
+      message:
+        result.message || "Local storage is unavailable in this environment.",
+    };
+  }
+  return {
+    type: "error",
+    message: result.message,
+  };
 }
 
 export const BaselineManagerModal: React.FC<BaselineManagerModalProps> = ({
@@ -44,15 +154,35 @@ export const BaselineManagerModal: React.FC<BaselineManagerModalProps> = ({
   study,
   onRestoreBaselineAsDraft,
   storage,
+  indexedDB,
+  dbName,
 }) => {
+  const useAsyncIdb = hasIndexedDBSupport(indexedDB);
+  const storeOptions = useMemo<StudyBaselinesStoreOptions>(
+    () => ({ indexedDB, dbName, storage }),
+    [indexedDB, dbName, storage]
+  );
+
   const [activeTab, setActiveTab] = useState<"list" | "create">("list");
   const [baselines, setBaselines] = useState<StudyBaseline[]>(() =>
-    listStudyBaselines(storage)
+    useAsyncIdb ? [] : listStudyBaselines(storage)
   );
-  const [feedback, setFeedback] = useState<{
-    type: "success" | "error";
-    message: string;
-  } | null>(null);
+  const [storageSummary, setStorageSummary] = useState<BaselinesStorageSummary>(
+    () =>
+      useAsyncIdb
+        ? {
+            backend: "indexeddb",
+            count: 0,
+            maxCount: STUDY_BASELINES_MAX_COUNT,
+            estimatedBytes: 0,
+            quotaBytes: null,
+          }
+        : getBaselinesStorageSummary(storage)
+  );
+  const [isLoading, setIsLoading] = useState<boolean>(
+    () => isOpen && useAsyncIdb
+  );
+  const [feedback, setFeedback] = useState<FeedbackState | null>(null);
 
   // Form State for creating a new baseline
   const [versionTag, setVersionTag] = useState(
@@ -76,11 +206,19 @@ export const BaselineManagerModal: React.FC<BaselineManagerModalProps> = ({
     onEscape: onClose,
   });
 
-  // Refresh baselines list from storage
-  const reloadBaselines = () => {
-    const list = listStudyBaselines(storage);
+  const reloadBaselinesSync = useCallback(() => {
+    setBaselines(listStudyBaselines(storage));
+    setStorageSummary(getBaselinesStorageSummary(storage));
+  }, [storage]);
+
+  const reloadBaselinesAsync = useCallback(async () => {
+    const [list, summary] = await Promise.all([
+      listStudyBaselinesAsync(storeOptions),
+      getBaselinesStorageSummaryAsync(storeOptions),
+    ]);
     setBaselines(list);
-  };
+    setStorageSummary(summary);
+  }, [storeOptions]);
 
   // Adjust state during render without cascading useEffect
   const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
@@ -92,10 +230,43 @@ export const BaselineManagerModal: React.FC<BaselineManagerModalProps> = ({
     const currentVer = study.version || "1.0";
     setVersionTag(`v${currentVer}`);
     setLabel(`Baseline Snapshot: ${study.protocolNumber || "Study"}`);
-    setBaselines(listStudyBaselines(storage));
+    if (useAsyncIdb) {
+      setIsLoading(true);
+    } else {
+      setBaselines(listStudyBaselines(storage));
+      setStorageSummary(getBaselinesStorageSummary(storage));
+      setIsLoading(false);
+    }
   } else if (!isOpen && prevIsOpen) {
     setPrevIsOpen(isOpen);
   }
+
+  useEffect(() => {
+    if (!isOpen || !useAsyncIdb) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [list, summary] = await Promise.all([
+          listStudyBaselinesAsync(storeOptions),
+          getBaselinesStorageSummaryAsync(storeOptions),
+        ]);
+        if (!cancelled) {
+          setBaselines(list);
+          setStorageSummary(summary);
+          setIsLoading(false);
+        }
+      } catch {
+        if (!cancelled) {
+          setBaselines(listStudyBaselines(storage));
+          setStorageSummary(getBaselinesStorageSummary(storage));
+          setIsLoading(false);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, useAsyncIdb, storeOptions, storage]);
 
   // Derived counts for current study
   const studyStats = useMemo(() => {
@@ -118,38 +289,50 @@ export const BaselineManagerModal: React.FC<BaselineManagerModalProps> = ({
     setIsSubmitting(true);
     setFeedback(null);
 
-    const result = saveStudyBaseline(
-      study,
-      {
-        versionTag: versionTag.trim(),
-        label: label.trim(),
-        description: description.trim() || undefined,
-        actor: {
-          name: actorName.trim(),
-          role: actorRole.trim(),
-        },
+    const savePayload = {
+      versionTag: versionTag.trim(),
+      label: label.trim(),
+      description: description.trim() || undefined,
+      actor: {
+        name: actorName.trim(),
+        role: actorRole.trim(),
       },
-      storage
-    );
+    };
 
-    setIsSubmitting(false);
-
-    if (result.status === "saved") {
-      setFeedback({
-        type: "success",
-        message: `Immutable baseline '${result.baseline.versionTag}' created successfully.`,
-      });
-      reloadBaselines();
-      setActiveTab("list");
-    } else {
-      setFeedback({
-        type: "error",
-        message:
-          result.status === "unavailable"
-            ? "Local storage is unavailable in this environment."
-            : result.message,
-      });
+    if (!useAsyncIdb) {
+      const result = saveStudyBaseline(study, savePayload, storage);
+      setIsSubmitting(false);
+      if (result.status === "saved") {
+        setFeedback({
+          type: "success",
+          message: `Immutable baseline '${result.baseline.versionTag}' created successfully.`,
+        });
+        reloadBaselinesSync();
+        setActiveTab("list");
+      } else {
+        setFeedback(buildSaveErrorFeedback(result));
+      }
+      return;
     }
+
+    void (async () => {
+      const result = await saveStudyBaselineAsync(
+        study,
+        savePayload,
+        storeOptions
+      );
+      setIsSubmitting(false);
+      if (result.status === "saved") {
+        setFeedback({
+          type: "success",
+          message: `Immutable baseline '${result.baseline.versionTag}' created successfully.`,
+        });
+        await reloadBaselinesAsync();
+        setActiveTab("list");
+      } else {
+        setFeedback(buildSaveErrorFeedback(result));
+      }
+    })();
   };
 
   const handleConfirmRestore = () => {
@@ -178,70 +361,156 @@ export const BaselineManagerModal: React.FC<BaselineManagerModalProps> = ({
 
   const handleDeleteBaseline = (id: string, tag: string) => {
     if (
-      window.confirm(
+      !window.confirm(
         `Are you sure you want to delete immutable baseline '${tag}'? This cannot be undone.`
       )
     ) {
+      return;
+    }
+
+    if (!useAsyncIdb) {
       deleteStudyBaseline(id, storage);
-      reloadBaselines();
+      reloadBaselinesSync();
       setFeedback({
         type: "success",
-        message: `Baseline '${tag}' removed from local storage.`,
+        message: `Baseline '${tag}' removed from storage.`,
       });
+      return;
     }
+
+    void (async () => {
+      await deleteStudyBaselineAsync(id, storeOptions);
+      await reloadBaselinesAsync();
+      setFeedback({
+        type: "success",
+        message: `Baseline '${tag}' removed from storage.`,
+      });
+    })();
+  };
+
+  const handleRemoveOldestBaseline = () => {
+    if (baselines.length === 0) return;
+    const oldest = baselines[baselines.length - 1];
+    if (!oldest) return;
+
+    if (!useAsyncIdb) {
+      deleteStudyBaseline(oldest.id, storage);
+      reloadBaselinesSync();
+      setFeedback({
+        type: "success",
+        message: `Removed oldest baseline '${oldest.versionTag}' to free storage space.`,
+      });
+      return;
+    }
+
+    void (async () => {
+      await deleteStudyBaselineAsync(oldest.id, storeOptions);
+      await reloadBaselinesAsync();
+      setFeedback({
+        type: "success",
+        message: `Removed oldest baseline '${oldest.versionTag}' to free storage space.`,
+      });
+    })();
   };
 
   const handleDownloadSingle = (baseline: StudyBaseline) => {
-    const dataStr =
-      "data:text/json;charset=utf-8," +
-      encodeURIComponent(JSON.stringify(baseline.study, null, 2));
-    const downloadAnchor = document.createElement("a");
-    downloadAnchor.setAttribute("href", dataStr);
-    downloadAnchor.setAttribute(
-      "download",
+    triggerJsonDownload(
+      JSON.stringify(baseline.study, null, 2),
       `${study.protocolNumber || "study"}_${baseline.versionTag}.crf.json`
     );
-    document.body.appendChild(downloadAnchor);
-    downloadAnchor.click();
-    downloadAnchor.remove();
+  };
+
+  const handleDownloadCurrentStudy = () => {
+    triggerJsonDownload(
+      JSON.stringify(study, null, 2),
+      `${study.protocolNumber || "study"}_current_draft.crf.json`
+    );
   };
 
   const handleExportAll = () => {
-    const bundleStr = exportBaselinesBundle(storage);
-    const dataStr =
-      "data:text/json;charset=utf-8," + encodeURIComponent(bundleStr);
-    const downloadAnchor = document.createElement("a");
-    downloadAnchor.setAttribute("href", dataStr);
-    downloadAnchor.setAttribute(
-      "download",
-      `${study.protocolNumber || "study"}_baselines_bundle.json`
-    );
-    document.body.appendChild(downloadAnchor);
-    downloadAnchor.click();
-    downloadAnchor.remove();
+    const filename = `${study.protocolNumber || "study"}_baselines_bundle.json`;
+    if (!useAsyncIdb) {
+      triggerJsonDownload(exportBaselinesBundle(storage), filename);
+      return;
+    }
+    void (async () => {
+      const bundleStr = await exportBaselinesBundleAsync(storeOptions);
+      triggerJsonDownload(bundleStr, filename);
+    })();
   };
 
   const handleImportBundle = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
+
+    const processContent = (content: string) => {
+      if (!useAsyncIdb) {
+        const result = importBaselinesBundle(content, storage);
+        reloadBaselinesSync();
+        setFeedback(buildImportFeedback(result));
+        return;
+      }
+
+      void (async () => {
+        const result = await importBaselinesBundleAsync(content, storeOptions);
+        await reloadBaselinesAsync();
+        setFeedback(buildImportFeedback(result));
+      })();
+    };
+
+    const handleReadFailure = () => {
+      setFeedback({
+        type: "error",
+        message:
+          "Could not read the selected file (0 imported, 0 skipped, 0 failed).",
+      });
+    };
+
+    if (typeof file.text === "function") {
+      file.text().then(processContent).catch(handleReadFailure);
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = (event) => {
-      const content = event.target?.result as string;
-      if (content) {
-        const { imported, skipped } = importBaselinesBundle(content, storage);
-        reloadBaselines();
-        setFeedback({
-          type: "success",
-          message: `Import complete: ${imported} baseline(s) imported, ${skipped} duplicate(s) skipped.`,
-        });
+      const content = event.target?.result;
+      if (typeof content !== "string") {
+        handleReadFailure();
+        return;
       }
+      processContent(content);
     };
+    reader.onerror = handleReadFailure;
     reader.readAsText(file);
-    e.target.value = "";
   };
 
   if (!isOpen) return null;
+
+  const feedbackBannerClasses =
+    feedback?.type === "success"
+      ? "studio-accent-emerald-strong"
+      : feedback?.type === "warning"
+        ? "studio-accent-amber-strong"
+        : "studio-accent-red-strong";
+
+  const feedbackIcon =
+    feedback?.type === "success" ? (
+      <IconCheck
+        className="w-4 h-4 shrink-0 studio-fg-emerald"
+        aria-hidden="true"
+      />
+    ) : feedback?.type === "warning" ? (
+      <IconAlertTriangle
+        className="w-4 h-4 shrink-0 studio-fg-amber"
+        aria-hidden="true"
+      />
+    ) : (
+      <IconAlertTriangle
+        className="w-4 h-4 shrink-0 studio-fg-red"
+        aria-hidden="true"
+      />
+    );
 
   return (
     <DialogScrim
@@ -258,11 +527,11 @@ export const BaselineManagerModal: React.FC<BaselineManagerModalProps> = ({
       >
         {/* Header */}
         <div className="p-4 sm:p-5 border-b studio-border-default studio-surface-subtle flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <span className="p-1.5 rounded-lg studio-bg-cyan studio-fg-cyan">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="p-1.5 rounded-lg studio-bg-cyan studio-fg-cyan shrink-0">
               <IconShieldLock className="w-5 h-5" />
             </span>
-            <div>
+            <div className="min-w-0">
               <h2
                 id="baseline-modal-title"
                 className="text-sm font-mono font-bold studio-fg-primary uppercase tracking-wider flex items-center gap-2"
@@ -278,10 +547,39 @@ export const BaselineManagerModal: React.FC<BaselineManagerModalProps> = ({
           <button
             onClick={onClose}
             aria-label="Close Baselines Dialog"
-            className="p-1 studio-fg-muted studio-hover-fg-primary rounded-lg studio-hover-surface transition-colors"
+            className="p-1 studio-fg-muted studio-hover-fg-primary rounded-lg studio-hover-surface transition-colors shrink-0"
           >
             <IconX className="w-5 h-5" />
           </button>
+        </div>
+
+        {/* Capacity Summary Bar */}
+        <div
+          data-testid="baseline-capacity-bar"
+          className="px-4 sm:px-5 py-2 border-b studio-border-default studio-surface-card flex items-center justify-between gap-2 flex-wrap text-[11px] font-mono studio-fg-muted"
+        >
+          <div className="flex items-center gap-2 min-w-0 flex-wrap">
+            <IconDatabase
+              className="w-3.5 h-3.5 shrink-0 studio-fg-cyan"
+              aria-hidden="true"
+            />
+            <span className="studio-fg-secondary font-semibold">
+              Storage: {formatBackendLabel(storageSummary.backend)}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              {storageSummary.count} / {storageSummary.maxCount} baselines
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <span>
+              Est. usage: {formatStorageBytes(storageSummary.estimatedBytes)}
+              {storageSummary.backend === "localstorage" &&
+              storageSummary.quotaBytes
+                ? ` / ${formatStorageBytes(storageSummary.quotaBytes)}`
+                : ""}
+            </span>
+          </div>
         </div>
 
         {/* Tab Navigation */}
@@ -325,19 +623,50 @@ export const BaselineManagerModal: React.FC<BaselineManagerModalProps> = ({
         {/* Feedback Alert */}
         {feedback && (
           <div
-            role="status"
-            className={`px-4 py-2 text-xs font-mono flex items-center gap-2 border-b ${
-              feedback.type === "success"
-                ? "studio-accent-emerald-strong"
-                : "studio-accent-red-strong"
-            }`}
+            role={feedback.type === "success" ? "status" : "alert"}
+            data-feedback-type={feedback.type}
+            className={`px-4 py-2.5 text-xs font-mono border-b space-y-2 ${feedbackBannerClasses}`}
           >
-            {feedback.type === "success" ? (
-              <IconCheck className="w-4 h-4 shrink-0 studio-fg-emerald" />
-            ) : (
-              <IconAlertTriangle className="w-4 h-4 shrink-0 studio-fg-red" />
+            <div className="flex items-start gap-2 min-w-0">
+              <span className="mt-0.5">{feedbackIcon}</span>
+              <span className="min-w-0 flex-1 break-words">
+                {feedback.message}
+              </span>
+            </div>
+
+            {feedback.quotaRecovery && (
+              <div
+                data-testid="quota-recovery-actions"
+                className="flex items-center gap-2 flex-wrap pt-1"
+              >
+                <button
+                  type="button"
+                  onClick={handleExportAll}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg studio-surface-card border studio-border-strong studio-fg-primary hover:opacity-90 text-[11px] font-mono font-semibold transition-opacity"
+                >
+                  <IconDownload className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Export All Baselines</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadCurrentStudy}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg studio-surface-card border studio-border-strong studio-fg-primary hover:opacity-90 text-[11px] font-mono font-semibold transition-opacity"
+                >
+                  <IconFileExport className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Download Current Study JSON</span>
+                </button>
+                {baselines.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleRemoveOldestBaseline}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg studio-surface-card border studio-border-strong studio-fg-red hover:opacity-90 text-[11px] font-mono font-semibold transition-opacity"
+                  >
+                    <IconTrash className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Remove Oldest Baseline</span>
+                  </button>
+                )}
+              </div>
             )}
-            <span>{feedback.message}</span>
           </div>
         )}
 
@@ -346,11 +675,13 @@ export const BaselineManagerModal: React.FC<BaselineManagerModalProps> = ({
           {activeTab === "list" ? (
             <div className="space-y-4">
               {/* Summary toolbar */}
-              <div className="flex items-center justify-between text-xs font-mono studio-fg-muted pb-2 border-b studio-border-default">
+              <div className="flex items-center justify-between text-xs font-mono studio-fg-muted pb-2 border-b studio-border-default gap-2 flex-wrap">
                 <span>
-                  {baselines.length === 0
-                    ? "No saved baselines in local storage."
-                    : `${baselines.length} baseline snapshot(s) archived.`}
+                  {isLoading
+                    ? "Loading saved baselines..."
+                    : baselines.length === 0
+                      ? "No saved baselines in browser storage."
+                      : `${baselines.length} baseline snapshot(s) archived.`}
                 </span>
                 <div className="flex items-center gap-2">
                   {baselines.length > 0 && (
@@ -378,7 +709,18 @@ export const BaselineManagerModal: React.FC<BaselineManagerModalProps> = ({
               </div>
 
               {/* Baseline List */}
-              {baselines.length === 0 ? (
+              {isLoading ? (
+                <div className="py-12 text-center flex flex-col items-center gap-2 studio-fg-muted text-xs font-mono">
+                  <IconLoader2
+                    className="w-5 h-5 motion-safe:animate-spin studio-fg-cyan"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    Loading baselines from{" "}
+                    {formatBackendLabel(storageSummary.backend)}...
+                  </span>
+                </div>
+              ) : baselines.length === 0 ? (
                 <div className="py-12 text-center">
                   <div className="inline-flex p-3 rounded-2xl studio-surface-card border studio-border-default studio-fg-muted mb-3">
                     <IconBookmark className="w-8 h-8" />
@@ -407,12 +749,12 @@ export const BaselineManagerModal: React.FC<BaselineManagerModalProps> = ({
                       className="p-3.5 rounded-xl studio-surface-subtle border studio-border-default studio-hover-border-strong transition-all space-y-2.5"
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <div>
+                        <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="px-2 py-0.5 rounded text-xs font-mono font-bold studio-accent-cyan-strong border">
                               {base.versionTag}
                             </span>
-                            <span className="text-xs font-bold studio-fg-primary">
+                            <span className="text-xs font-bold studio-fg-primary break-words">
                               {base.label}
                             </span>
                           </div>
@@ -461,7 +803,7 @@ export const BaselineManagerModal: React.FC<BaselineManagerModalProps> = ({
 
                       {/* Metadata row */}
                       <div className="flex items-center justify-between text-[11px] font-mono studio-fg-muted pt-2 border-t studio-border-default flex-wrap gap-2">
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-3 flex-wrap">
                           <span>
                             Created:{" "}
                             {new Date(base.createdAt).toLocaleString(

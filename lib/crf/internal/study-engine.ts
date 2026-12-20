@@ -50,16 +50,36 @@ import {
   clearStudyBaselines,
   exportBaselinesBundle,
   importBaselinesBundle,
+  listStudyBaselinesAsync,
+  getStudyBaselineAsync,
+  saveStudyBaselineAsync,
+  restoreBaselineAsDraftAsync,
+  deleteStudyBaselineAsync,
+  clearStudyBaselinesAsync,
+  exportBaselinesBundleAsync,
+  importBaselinesBundleAsync,
+  getBaselinesStorageSummary,
+  getBaselinesStorageSummaryAsync,
+  hasIndexedDBSupport,
   incrementStudyVersion,
   computeStudyChecksum,
   STUDY_BASELINES_STORAGE_KEY,
   STUDY_BASELINES_CORRUPT_BACKUP_KEY,
   STUDY_BASELINES_MAX_COUNT,
+  STUDY_BASELINES_DB_NAME,
+  STUDY_BASELINES_DB_VERSION,
+  STUDY_BASELINES_STORE_NAME,
+  StudyBaselinesStoreError,
+  type BaselinePersistenceBackend,
+  type StudyBaselinesStoreErrorCode,
+  type StudyBaselinesStoreOptions,
+  type BaselinesStorageSummary,
   type SaveStudyBaselineOptions,
   type SaveStudyBaselineResult,
   type RestoreStudyBaselineOptions,
   type RestoreStudyBaselineResult,
   type BaselinesExportBundle,
+  type ImportBaselinesBundleResult,
 } from "./study-baselines";
 import {
   validateCdashVariableName,
@@ -3899,6 +3919,57 @@ export class StudyProtocolEngine {
   static deleteBaseline(baselineId: string, storage?: Storage): boolean {
     return deleteStudyBaseline(baselineId, storage);
   }
+
+  /**
+   * Persists an immutable, version-tagged baseline snapshot asynchronously via IndexedDB (with localStorage fallback).
+   */
+  static saveBaselineAsync(
+    study: StudyProtocol,
+    options: SaveStudyBaselineOptions,
+    storeOptions?: StudyBaselinesStoreOptions
+  ): Promise<SaveStudyBaselineResult> {
+    return saveStudyBaselineAsync(study, options, storeOptions);
+  }
+
+  /**
+   * Lists all persisted study baselines asynchronously via IndexedDB (with localStorage fallback).
+   */
+  static listBaselinesAsync(
+    storeOptions?: StudyBaselinesStoreOptions
+  ): Promise<StudyBaseline[]> {
+    return listStudyBaselinesAsync(storeOptions);
+  }
+
+  /**
+   * Retrieves a single persisted study baseline asynchronously by ID or exact version tag.
+   */
+  static getBaselineAsync(
+    baselineIdOrTag: string,
+    storeOptions?: StudyBaselinesStoreOptions
+  ): Promise<StudyBaseline | null> {
+    return getStudyBaselineAsync(baselineIdOrTag, storeOptions);
+  }
+
+  /**
+   * Restores an immutable baseline snapshot asynchronously into a fresh working draft with provenance.
+   */
+  static restoreBaselineAsDraftAsync(
+    baselineOrId: StudyBaseline | string,
+    options?: RestoreStudyBaselineOptions,
+    storeOptions?: StudyBaselinesStoreOptions
+  ): Promise<RestoreStudyBaselineResult> {
+    return restoreBaselineAsDraftAsync(baselineOrId, options, storeOptions);
+  }
+
+  /**
+   * Removes a specific baseline asynchronously by ID.
+   */
+  static deleteBaselineAsync(
+    baselineId: string,
+    storeOptions?: StudyBaselinesStoreOptions
+  ): Promise<boolean> {
+    return deleteStudyBaselineAsync(baselineId, storeOptions);
+  }
 }
 
 export {
@@ -3910,16 +3981,36 @@ export {
   clearStudyBaselines,
   exportBaselinesBundle,
   importBaselinesBundle,
+  listStudyBaselinesAsync,
+  getStudyBaselineAsync,
+  saveStudyBaselineAsync,
+  restoreBaselineAsDraftAsync,
+  deleteStudyBaselineAsync,
+  clearStudyBaselinesAsync,
+  exportBaselinesBundleAsync,
+  importBaselinesBundleAsync,
+  getBaselinesStorageSummary,
+  getBaselinesStorageSummaryAsync,
+  hasIndexedDBSupport,
   incrementStudyVersion,
   computeStudyChecksum,
   STUDY_BASELINES_STORAGE_KEY,
   STUDY_BASELINES_CORRUPT_BACKUP_KEY,
   STUDY_BASELINES_MAX_COUNT,
+  STUDY_BASELINES_DB_NAME,
+  STUDY_BASELINES_DB_VERSION,
+  STUDY_BASELINES_STORE_NAME,
+  StudyBaselinesStoreError,
+  type BaselinePersistenceBackend,
+  type StudyBaselinesStoreErrorCode,
+  type StudyBaselinesStoreOptions,
+  type BaselinesStorageSummary,
   type SaveStudyBaselineOptions,
   type SaveStudyBaselineResult,
   type RestoreStudyBaselineOptions,
   type RestoreStudyBaselineResult,
   type BaselinesExportBundle,
+  type ImportBaselinesBundleResult,
   type StudyBaseline,
   type StudyBaselineActor,
   type StudyProvenance,

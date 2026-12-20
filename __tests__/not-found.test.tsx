@@ -127,7 +127,7 @@ describe("NotFound component & dynamic metadata hoisting", () => {
     expect(actionLink?.textContent).toContain("Back to Home");
   });
 
-  it("renders CaseStudyNotFound with custom badge, title, interactive retro mini-game, and /#case-studies anchor", async () => {
+  it("renders CaseStudyNotFound with ERROR 404 copy, interactive retro mini-game, and /case-studies link", async () => {
     await act(async () => {
       root = createRoot(container);
       root.render(
@@ -139,17 +139,17 @@ describe("NotFound component & dynamic metadata hoisting", () => {
       );
     });
 
-    // Check custom case study badge, title, and description
-    expect(container.textContent).toContain("CASE_NOT_FOUND");
-    expect(container.textContent).toContain("Case Study Unresolved");
+    // Check plain-language case study badge, title, and description
+    expect(container.textContent).toContain("ERROR 404");
+    expect(container.textContent).toContain("Case study not found.");
     expect(container.textContent).toContain(
-      "The requested clinical case study narrative does not exist"
+      "The requested case study does not exist or has not been published yet."
     );
 
     // Check retro mini-game Insert Coin preview is rendered initially
     expect(container.textContent).toContain("INSERT COIN");
     expect(container.textContent).toContain(
-      "HOVER OR CLICK TO LAUNCH MINI-GAME"
+      "CLICK OR PRESS ENTER TO LAUNCH MINI-GAME"
     );
 
     const preview = container.querySelector(
@@ -157,19 +157,19 @@ describe("NotFound component & dynamic metadata hoisting", () => {
     ) as HTMLDivElement;
     expect(preview).not.toBeNull();
 
-    // Trigger hover interaction on the Insert Coin preview card to activate game
+    // Trigger explicit click on the Insert Coin preview card to activate game
     await act(async () => {
-      preview.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+      preview.click();
     });
 
     expect(container.textContent).toContain("SYSTEM_LABYRINTH.EXE");
 
-    // Check secondary action link targets portfolio section anchor
-    const actionLink = container.querySelector('a[href="/#case-studies"]');
+    // Check secondary action link targets /case-studies
+    const actionLink = container.querySelector('a[href="/case-studies"]');
     expect(actionLink).not.toBeNull();
-    expect(actionLink?.textContent).toContain("Return to Core Feed");
+    expect(actionLink?.textContent).toContain("Back to Case Studies");
 
     // Check page title hoisted in head
-    expect(document.title).toBe("CASE_NOT_FOUND - Case Study Unresolved");
+    expect(document.title).toBe("ERROR 404 - Case study not found.");
   });
 });

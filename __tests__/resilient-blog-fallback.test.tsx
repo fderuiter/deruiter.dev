@@ -754,10 +754,10 @@ describe("Resilient Hybrid Blog Post Fallback Suite", () => {
         params: Promise.resolve({ slug: "invalid-random-slug" }),
       });
 
-      expect(meta.title).toBe("Dispatch Not Found");
+      expect(meta.title).toBe("Blog Post Not Found");
     });
 
-    it("generateMetadata safely handles cached post with invalid dates and returns Dispatch Not Found without throwing RangeError", async () => {
+    it("generateMetadata safely handles cached post with invalid dates and returns Blog Post Not Found without throwing RangeError", async () => {
       vi.mocked(isRedisConfigured).mockReturnValue(true);
       const cachedInvalidDate = {
         id: "bad-meta",
@@ -781,7 +781,7 @@ describe("Resilient Hybrid Blog Post Fallback Suite", () => {
         params: Promise.resolve({ slug: "bad-meta-slug" }),
       });
 
-      expect(meta.title).toBe("Dispatch Not Found");
+      expect(meta.title).toBe("Blog Post Not Found");
     });
 
     it("BlogPostPage renders successfully without throwing for a fallback post", async () => {

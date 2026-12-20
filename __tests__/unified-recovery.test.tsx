@@ -117,7 +117,7 @@ describe("UnifiedErrorLayout JSDOM state and interactivity", () => {
     expect(container.textContent).not.toContain("SYSTEM_LABYRINTH.EXE");
   });
 
-  it("renders Insert Coin preview initially when showRetroLabyrinth is true and activates RetroLabyrinth upon interaction", async () => {
+  it("keeps Insert Coin preview mounted on focus and activates RetroLabyrinth on explicit click or keyboard Enter/Space", async () => {
     await act(async () => {
       root = createRoot(container);
       root.render(
@@ -134,23 +134,74 @@ describe("UnifiedErrorLayout JSDOM state and interactivity", () => {
       );
     });
 
-    // Check preview graphic prompt is rendered initially
+    // Check preview graphic prompt and plain arcade labels are rendered initially
     expect(container.textContent).toContain("INSERT COIN");
+    expect(container.textContent).toContain("RETRO LABYRINTH");
+    expect(container.textContent).toContain("READY");
+    expect(container.textContent).not.toContain("SYSTEM_LABYRINTH.EXE");
+    expect(container.textContent).not.toContain("IDLE_STANDBY");
     expect(container.textContent).toContain(
-      "HOVER OR CLICK TO LAUNCH MINI-GAME"
+      "CLICK OR PRESS ENTER TO LAUNCH MINI-GAME"
     );
+
+    // Decorative coordinate readout must be hidden from assistive tech
+    const coords = container.querySelector('[aria-hidden="true"]');
+    expect(coords?.textContent).toContain("LOC_X:");
 
     const preview = container.querySelector(
       '[data-testid="insert-coin-preview"]'
     ) as HTMLDivElement;
     expect(preview).not.toBeNull();
 
-    // Trigger hover interaction to dynamically activate the game
+    // Focusing the preview via keyboard Tab must NOT unmount or activate the game (WCAG 2.2 SC 3.2.1)
     await act(async () => {
-      preview.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+      preview.focus();
+      preview.dispatchEvent(new FocusEvent("focus", { bubbles: true }));
+    });
+    expect(
+      container.querySelector('[data-testid="insert-coin-preview"]')
+    ).not.toBeNull();
+    expect(container.textContent).not.toContain("SYSTEM_LABYRINTH.EXE");
+
+    // Pressing Enter activates the game
+    await act(async () => {
+      preview.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+      );
     });
 
-    // Verify game component is mounted after activation
+    // Verify game component is mounted after explicit activation
+    expect(container.textContent).toContain("SYSTEM_LABYRINTH.EXE");
+  });
+
+  it("activates RetroLabyrinth on Space keydown as well as click", async () => {
+    await act(async () => {
+      root = createRoot(container);
+      root.render(
+        <AudioProvider>
+          <SearchProvider>
+            <UnifiedErrorLayout
+              badge="TEST_BADGE"
+              title="Test Title"
+              description="Test description text"
+              showRetroLabyrinth={true}
+            />
+          </SearchProvider>
+        </AudioProvider>
+      );
+    });
+
+    const preview = container.querySelector(
+      '[data-testid="insert-coin-preview"]'
+    ) as HTMLDivElement;
+    expect(preview).not.toBeNull();
+
+    await act(async () => {
+      preview.dispatchEvent(
+        new KeyboardEvent("keydown", { key: " ", bubbles: true })
+      );
+    });
+
     expect(container.textContent).toContain("SYSTEM_LABYRINTH.EXE");
   });
 

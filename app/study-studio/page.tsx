@@ -82,7 +82,7 @@ export default function StudyStudioPage() {
                   target="_blank"
                   rel="noreferrer"
                 >
-                  Architecture decision (ADR 0074)
+                  Architecture design note
                 </a>
               </p>
             </>

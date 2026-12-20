@@ -5,10 +5,10 @@ import { UnifiedErrorLayout } from "@/components/UnifiedErrorLayout";
 export default function BlogPostNotFound() {
   return (
     <UnifiedErrorLayout
-      badge="DISPATCH_NOT_FOUND"
-      title="Dispatch Unresolved"
+      badge="ERROR 404"
+      title="Blog post not found."
       description="The requested blog post does not exist or has not been published yet."
-      secondaryActionText="Return to Blog"
+      secondaryActionText="Back to Blog"
       secondaryActionHref="/blog"
       showRetroLabyrinth={true}
     />

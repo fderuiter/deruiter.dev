@@ -228,7 +228,7 @@ export default function StudyDataPage() {
                 href={ADR_URL}
                 className="text-amber-300 underline underline-offset-4 hover:text-amber-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
               >
-                ADR 0065
+                the pipeline design note
               </a>
               .
             </p>

@@ -333,7 +333,7 @@ describe("Clinical Study Studio page", () => {
     expect(detailsPanel?.className.split(" ")).toContain("hidden");
     expect(
       within(detailsPanel!).getByRole("link", {
-        name: "Architecture decision (ADR 0074)",
+        name: "Architecture design note",
       })
     ).toBeTruthy();
 

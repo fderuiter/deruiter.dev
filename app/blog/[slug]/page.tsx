@@ -42,7 +42,7 @@ export async function generateMetadata({
 
   if (!post) {
     return {
-      title: "Dispatch Not Found",
+      title: "Blog Post Not Found",
       description: "The requested blog post was not found.",
     };
   }

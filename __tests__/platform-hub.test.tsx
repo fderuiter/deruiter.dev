@@ -32,10 +32,13 @@ describe("Clinical Data Platform hub", () => {
             ),
             evidence.href
           ).toBe(true);
-        } else {
+        } else if (evidence.kind === "artifact") {
           expect(evidence.href).toMatch(
-            /^https:\/\/github\.com\/fderuiter\/deruiter\.dev\//
+            /^https:\/\/github\.com\/fderuiter\/deruiter\.dev\/blob\/main\/adr\//
           );
+        } else {
+          expect(evidence.kind).toBe("planned");
+          expect(evidence.label).toMatch(/^Planned: /);
         }
       }
       expect(capabilityStatus(capability)).toBe(
@@ -54,15 +57,15 @@ describe("Clinical Data Platform hub", () => {
       (capability) => capability.id === "regulations"
     );
     if (!regulations) throw new Error("regulations capability missing");
-    const arcadeLink = regulations.evidence.find((link) =>
-      link.href.startsWith("/arcade/")
+    const arcadeLink = regulations.evidence.find(
+      (link) => link.kind === "route" && link.href.startsWith("/arcade/")
     );
     expect(arcadeLink).toBeDefined();
     expect(arcadeLink?.label).toContain("Arcade game");
     expect(capabilityStatus(regulations)).toBe("In progress");
   });
 
-  it("renders the architecture, dynamic live coverage, split sections, and distinct route vs external links", () => {
+  it("renders the architecture, dynamic live coverage, split sections, and planned status badges", () => {
     const html = renderToStaticMarkup(<PlatformPage />);
     expect(html).toContain("Clinical Data Platform");
     expect(html).toContain("Bronze");
@@ -74,6 +77,7 @@ describe("Clinical Data Platform hub", () => {
     expect(html).toContain(platformLiveCoverageLabel());
     expect(html).not.toContain("ARCHITECTURE IN PROGRESS");
     expect(html).toContain("Clinical Trial Chaos (Arcade game)");
+    expect(html).toContain("Upcoming capabilities in active design");
 
     const liveIdx = html.indexOf("Live capabilities");
     const plannedIdx = html.indexOf("Planned capabilities");
@@ -86,10 +90,12 @@ describe("Clinical Data Platform hub", () => {
     );
     expect(html).not.toMatch(/href="\/platform\/sql"[^>]*target="_blank"/);
 
-    // External GitHub issues use northeast arrow with target="_blank" and rel="noopener noreferrer".
-    expect(html).toMatch(
-      /href="https:\/\/github\.com\/fderuiter\/deruiter\.dev\/issues\/2623"[^>]*target="_blank"[^>]*rel="noopener noreferrer"[^>]*><span>Warehouse plan<\/span><span aria-hidden="true">↗<\/span><\/a>/
+    // Planned capabilities render as non-clickable plain-language status badges with zero GitHub issue links.
+    expect(html).not.toContain(
+      "https://github.com/fderuiter/deruiter.dev/issues/"
     );
+    expect(html).toContain(">Planned: Warehouse</span>");
+    expect(html).toContain(">Planned: Controls matrix</span>");
     expect(ROUTE_METADATA_CONFIGS.platform.path).toBe("/platform");
   });
 });

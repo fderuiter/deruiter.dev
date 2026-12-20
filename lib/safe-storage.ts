@@ -24,6 +24,41 @@ export interface RawWriteOptions {
   retainInMemory?: boolean;
 }
 
+export type RawWriteResult =
+  { ok: true } | { ok: false; quotaExceeded: boolean; error?: unknown };
+
+/**
+ * Classifies whether a thrown storage or IndexedDB error represents a quota exhaustion failure.
+ */
+export function isQuotaExceededError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const candidate = error as {
+    name?: unknown;
+    code?: unknown;
+    message?: unknown;
+  };
+  if (
+    candidate.name === "QuotaExceededError" ||
+    candidate.name === "NS_ERROR_DOM_QUOTA_REACHED" ||
+    candidate.code === 22 ||
+    candidate.code === 1014
+  ) {
+    return true;
+  }
+  return (
+    typeof candidate.message === "string" && /quota/i.test(candidate.message)
+  );
+}
+
+function createQuotaExceededError(message: string): Error {
+  if (typeof DOMException !== "undefined") {
+    return new DOMException(message, "QuotaExceededError");
+  }
+  const err = new Error(message);
+  err.name = "QuotaExceededError";
+  return err;
+}
+
 export interface StorageEnvelope<T = unknown> {
   value: T;
   lastAccessedAt: number;
@@ -266,6 +301,18 @@ export class SafeStorageAdapter {
     raw: string,
     options?: RawWriteOptions
   ): boolean {
+    return this.setRawItemWithResult(key, raw, options).ok;
+  }
+
+  /**
+   * Writes a raw string to storage and returns a structured result preserving
+   * whether a rejected write was caused by storage quota exhaustion.
+   */
+  public setRawItemWithResult(
+    key: string,
+    raw: string,
+    options?: RawWriteOptions
+  ): RawWriteResult {
     if (options?.retainInMemory === false) {
       this.memoryCache.delete(key);
     } else {
@@ -279,11 +326,15 @@ export class SafeStorageAdapter {
     }
 
     let persisted = false;
+    let quotaExceeded = false;
+    let failureError: unknown;
+
     if (this.isAvailable()) {
       try {
         window.localStorage.setItem(key, raw);
         persisted = true;
       } catch (error) {
+        failureError = error;
         const retainInMemory = options?.retainInMemory !== false;
         if (this.isQuotaError(error)) {
           persisted = this.handleWriteQuotaFailure(
@@ -292,6 +343,9 @@ export class SafeStorageAdapter {
             error,
             retainInMemory
           );
+          if (!persisted) {
+            quotaExceeded = true;
+          }
         } else if (retainInMemory) {
           // A caller that opted out of the memory copy expects failed writes
           // and handles them itself, so only retained writes are reported.
@@ -304,7 +358,10 @@ export class SafeStorageAdapter {
     }
 
     this.notifyChange(key);
-    return persisted;
+    if (persisted) {
+      return { ok: true };
+    }
+    return { ok: false, quotaExceeded, error: failureError };
   }
 
   /**
@@ -508,23 +565,7 @@ export class SafeStorageAdapter {
   }
 
   private isQuotaError(error: unknown): boolean {
-    if (!error || typeof error !== "object") return false;
-    const candidate = error as {
-      name?: unknown;
-      code?: unknown;
-      message?: unknown;
-    };
-    if (
-      candidate.name === "QuotaExceededError" ||
-      candidate.name === "NS_ERROR_DOM_QUOTA_REACHED" ||
-      candidate.code === 22 ||
-      candidate.code === 1014
-    ) {
-      return true;
-    }
-    return (
-      typeof candidate.message === "string" && /quota/i.test(candidate.message)
-    );
+    return isQuotaExceededError(error);
   }
 
   private handleWriteQuotaFailure(
@@ -644,8 +685,25 @@ export type RawStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 export const safeRawStorage: RawStorage = {
   getItem: (key) => safeStorage.getRawItem(key),
   setItem: (key, value) => {
-    if (!safeStorage.setRawItem(key, value, { retainInMemory: false })) {
-      throw new Error(`SafeStorage: localStorage rejected key "${key}"`);
+    const result = safeStorage.setRawItemWithResult(key, value, {
+      retainInMemory: false,
+    });
+    if (!result.ok) {
+      if (result.quotaExceeded) {
+        throw createQuotaExceededError(
+          `SafeStorage: localStorage quota exceeded for key "${key}"`
+        );
+      }
+      const err = new Error(`SafeStorage: localStorage rejected key "${key}"`);
+      if (
+        result.error &&
+        typeof result.error === "object" &&
+        "name" in result.error &&
+        typeof (result.error as { name?: unknown }).name === "string"
+      ) {
+        err.name = (result.error as { name: string }).name;
+      }
+      throw err;
     }
   },
   removeItem: (key) => safeStorage.removeItem(key),

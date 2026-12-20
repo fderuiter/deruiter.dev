@@ -11,6 +11,7 @@ import {
   safePruneExpired,
   safeIsAvailable,
   safeRawStorage,
+  isQuotaExceededError,
   STORAGE_CHANGE_EVENT,
 } from "@/lib/safe-storage";
 import { MockStorage, resetMockStorage } from "./helpers/storage-mock";
@@ -344,5 +345,41 @@ describe("safeRawStorage (#1631)", () => {
     expect(ok).toBe(false);
     expect(safeStorage.getRawItem("no_mem_key")).toBeNull();
     expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it("preserves QuotaExceededError classification when safeRawStorage.setItem fails due to quota", () => {
+    vi.spyOn(mockStorage, "setItem").mockImplementation(() => {
+      throw new DOMException(
+        "The quota has been exceeded.",
+        "QuotaExceededError"
+      );
+    });
+
+    let caught: unknown;
+    try {
+      safeRawStorage.setItem("crf_studio_baselines_v1", "large-payload");
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeDefined();
+    expect(isQuotaExceededError(caught)).toBe(true);
+    expect((caught as Error).name).toBe("QuotaExceededError");
+    expect((caught as Error).message).toContain("crf_studio_baselines_v1");
+  });
+
+  it("classifies standard browser quota error shapes via isQuotaExceededError", () => {
+    expect(
+      isQuotaExceededError(
+        new DOMException("Quota exceeded", "QuotaExceededError")
+      )
+    ).toBe(true);
+    expect(isQuotaExceededError({ name: "NS_ERROR_DOM_QUOTA_REACHED" })).toBe(
+      true
+    );
+    expect(isQuotaExceededError({ code: 22 })).toBe(true);
+    expect(isQuotaExceededError({ code: 1014 })).toBe(true);
+    expect(isQuotaExceededError(new Error("SecurityError"))).toBe(false);
+    expect(isQuotaExceededError(null)).toBe(false);
   });
 });

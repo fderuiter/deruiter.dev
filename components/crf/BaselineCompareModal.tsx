@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   IconGitCompare,
   IconX,
@@ -14,13 +14,17 @@ import {
   IconFileText,
   IconCopy,
   IconCheck,
+  IconLoader2,
 } from "@tabler/icons-react";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { DialogScrim } from "@/components/ui/DialogScrim";
+import type { RawStorage } from "@/lib/safe-storage";
 import { StudyProtocol, StudyBaseline } from "@/lib/crf/types";
 import {
   listStudyBaselines,
+  listStudyBaselinesAsync,
+  hasIndexedDBSupport,
   MAX_FILE_SIZE_BYTES,
   detectAndParseStudyFile,
   compareStudyToBaseline,
@@ -51,7 +55,9 @@ interface BaselineCompareModalProps {
   initialBaselineId?: string | null;
   onSelectBaseline: (baselineId: string | null) => void;
   onNavigate: (target: BaselineCompareNavigationTarget) => void;
-  storage?: Storage;
+  storage?: RawStorage;
+  indexedDB?: IDBFactory;
+  dbName?: string;
 }
 
 const CATEGORY_ORDER: BaselineDiffCategory[] = [
@@ -192,9 +198,15 @@ export const BaselineCompareModal: React.FC<BaselineCompareModalProps> = ({
   onSelectBaseline,
   onNavigate,
   storage,
+  indexedDB,
+  dbName,
 }) => {
-  const [baselines] = useState<StudyBaseline[]>(() =>
-    listStudyBaselines(storage)
+  const useAsyncIdb = hasIndexedDBSupport(indexedDB);
+  const [baselines, setBaselines] = useState<StudyBaseline[]>(() =>
+    useAsyncIdb ? [] : listStudyBaselines(storage)
+  );
+  const [isLoadingBaselines, setIsLoadingBaselines] = useState<boolean>(
+    () => isOpen && useAsyncIdb
   );
   const [source, setSource] = useState<"baseline" | "file">("baseline");
   const [fileTarget, setFileTarget] = useState<{
@@ -204,7 +216,9 @@ export const BaselineCompareModal: React.FC<BaselineCompareModalProps> = ({
   } | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [selectedBaselineId, setSelectedBaselineId] = useState<string | null>(
-    initialBaselineId ?? baselines[0]?.id ?? null
+    () =>
+      initialBaselineId ??
+      (useAsyncIdb ? null : (listStudyBaselines(storage)[0]?.id ?? null))
   );
   const [activeCategoryFilter, setActiveCategoryFilter] = useState<
     BaselineDiffCategory | "all"
@@ -213,6 +227,41 @@ export const BaselineCompareModal: React.FC<BaselineCompareModalProps> = ({
   const containerRef = useFocusTrap<HTMLDivElement>(isOpen, {
     onEscape: onClose,
   });
+
+  useEffect(() => {
+    if (!isOpen || !useAsyncIdb) return;
+    let cancelled = false;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setIsLoadingBaselines(true);
+    void (async () => {
+      try {
+        const loaded = await listStudyBaselinesAsync({
+          indexedDB,
+          dbName,
+          storage,
+        });
+        if (!cancelled) {
+          setBaselines(loaded);
+          setSelectedBaselineId(
+            (prev) => prev ?? initialBaselineId ?? loaded[0]?.id ?? null
+          );
+          setIsLoadingBaselines(false);
+        }
+      } catch {
+        if (!cancelled) {
+          const fallback = listStudyBaselines(storage);
+          setBaselines(fallback);
+          setSelectedBaselineId(
+            (prev) => prev ?? initialBaselineId ?? fallback[0]?.id ?? null
+          );
+          setIsLoadingBaselines(false);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, useAsyncIdb, indexedDB, dbName, storage, initialBaselineId]);
 
   const selectedBaseline = useMemo(
     () => baselines.find((b) => b.id === selectedBaselineId) || null,
@@ -414,7 +463,15 @@ export const BaselineCompareModal: React.FC<BaselineCompareModalProps> = ({
                 >
                   Compare current draft against:
                 </label>
-                {baselines.length === 0 ? (
+                {isLoadingBaselines ? (
+                  <span className="inline-flex items-center gap-1.5 text-xs font-mono studio-fg-muted">
+                    <IconLoader2
+                      className="w-3.5 h-3.5 motion-safe:animate-spin studio-fg-cyan"
+                      aria-hidden="true"
+                    />
+                    <span>Loading saved baselines...</span>
+                  </span>
+                ) : baselines.length === 0 ? (
                   <span className="text-xs studio-fg-muted">
                     No saved baselines yet: create one from
                     &quot;Baselines&quot; first.

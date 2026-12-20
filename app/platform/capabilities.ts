@@ -4,12 +4,17 @@ import {
   PIPELINE_SIMULATOR_PATH,
 } from "@/lib/clinical-tools/pipeline-simulator";
 
-/** Evidence that a visitor can open now, or the issue tracking planned work. */
-interface CapabilityLink {
-  label: string;
-  href: string;
-  kind: "route" | "issue" | "artifact";
-}
+/** Evidence that a visitor can open now, or a planned capability status badge. */
+type CapabilityLink =
+  | {
+      label: string;
+      href: string;
+      kind: "route" | "artifact";
+    }
+  | {
+      label: string;
+      kind: "planned";
+    };
 
 interface PlatformCapability {
   id: string;
@@ -18,10 +23,9 @@ interface PlatformCapability {
   evidence: readonly CapabilityLink[];
 }
 
-const issue = (number: number, label: string): CapabilityLink => ({
-  label,
-  href: `https://github.com/fderuiter/deruiter.dev/issues/${number}`,
-  kind: "issue",
+const planned = (label: string): CapabilityLink => ({
+  label: `Planned: ${label}`,
+  kind: "planned",
 });
 
 const route = (href: string, label: string): CapabilityLink => ({
@@ -52,9 +56,9 @@ export const PLATFORM_CAPABILITIES: readonly PlatformCapability[] = [
     summary:
       "Versioned contracts, conformed marts, one metric definition per business question.",
     evidence: [
-      issue(2623, "Warehouse plan"),
-      issue(2624, "Semantic layer plan"),
-      issue(2626, "Data contracts plan"),
+      planned("Warehouse"), // #2623
+      planned("Semantic layer"), // #2624
+      planned("Data contracts"), // #2626
     ],
   },
   {
@@ -88,8 +92,8 @@ export const PLATFORM_CAPABILITIES: readonly PlatformCapability[] = [
     summary:
       "Legacy reconciliation, cutover and standards-based inbound adapters.",
     evidence: [
-      issue(2643, "Migration lab plan"),
-      issue(2644, "Interoperability plan"),
+      planned("Migration lab"), // #2643
+      planned("Interoperability"), // #2644
     ],
   },
   {
@@ -99,9 +103,9 @@ export const PLATFORM_CAPABILITIES: readonly PlatformCapability[] = [
       "Stewardship, quality rules, column lineage and risk-based validation evidence.",
     evidence: [
       route("/platform/governance", "Data rules and catalog (Data Governance)"),
-      issue(2636, "Quality plan"),
-      issue(2637, "Lineage plan"),
-      issue(2639, "Validation evidence plan"),
+      planned("Quality"), // #2636
+      planned("Lineage"), // #2637
+      planned("Validation evidence"), // #2639
     ],
   },
   {
@@ -122,7 +126,7 @@ export const PLATFORM_CAPABILITIES: readonly PlatformCapability[] = [
       "Weighted evaluation, build versus buy, five-year cost and decision memos.",
     evidence: [
       route("/platform/strategy", "Vendor scoring (Platform Strategy)"),
-      issue(2646, "Vendor oversight plan"),
+      planned("Vendor oversight"), // #2646
     ],
   },
   {
@@ -131,8 +135,8 @@ export const PLATFORM_CAPABILITIES: readonly PlatformCapability[] = [
     summary:
       "A migration lab and case study connect design decisions to an operating model.",
     evidence: [
-      issue(2643, "Migration lab plan"),
-      issue(2647, "Modernization case study plan"),
+      planned("Migration lab"), // #2643
+      planned("Modernization case study"), // #2647
     ],
   },
   {
@@ -141,8 +145,8 @@ export const PLATFORM_CAPABILITIES: readonly PlatformCapability[] = [
     summary:
       "Operating model, adoption measures and a modernization case study.",
     evidence: [
-      issue(2647, "Operating model plan"),
-      issue(2643, "Migration lab plan"),
+      planned("Operating model"), // #2647
+      planned("Migration lab"), // #2643
     ],
   },
   {
@@ -151,8 +155,8 @@ export const PLATFORM_CAPABILITIES: readonly PlatformCapability[] = [
     summary:
       "A query workbench, cross-engine SQL checks and a text-based BI model.",
     evidence: [
-      issue(2628, "SQL Server plan"),
-      issue(2629, "Power BI plan"),
+      planned("SQL Server"), // #2628
+      planned("Power BI"), // #2629
       route("/platform/sql", "Query workbench (SQL Workbench)"),
     ],
   },
@@ -166,7 +170,7 @@ export const PLATFORM_CAPABILITIES: readonly PlatformCapability[] = [
         "/arcade/clinical-chaos",
         `Clinical Trial Chaos (${RELATED_GAME_LABEL})`
       ),
-      issue(2640, "Controls matrix plan"),
+      planned("Controls matrix"), // #2640
     ],
   },
   {
@@ -176,7 +180,7 @@ export const PLATFORM_CAPABILITIES: readonly PlatformCapability[] = [
       "One synthetic portfolio spanning pharmaceutical, device and outsourced studies.",
     evidence: [
       route("/platform/operations", "Drug, device and CRO studies"),
-      issue(2646, "CRO oversight plan"),
+      planned("CRO oversight"), // #2646
     ],
   },
 ];

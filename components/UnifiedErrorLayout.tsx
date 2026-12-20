@@ -248,7 +248,10 @@ export function UnifiedErrorLayout({
 
           {/* Dynamic Coordinate readout displaying interactivity in real-time */}
           {showRetroLabyrinth && (
-            <div className="absolute top-4 right-4 font-mono text-[9px] text-neutral-600 space-y-0.5 text-right hidden sm:block">
+            <div
+              aria-hidden="true"
+              className="absolute top-4 right-4 font-mono text-[9px] text-neutral-600 space-y-0.5 text-right hidden sm:block"
+            >
               <div>LOC_X: {Math.round(mousePos.x)}px</div>
               <div>LOC_Y: {Math.round(mousePos.y)}px</div>
               <div>
@@ -287,8 +290,6 @@ export function UnifiedErrorLayout({
                 aria-label="Insert Coin to start Retro Labyrinth mini-game"
                 data-testid="insert-coin-preview"
                 onClick={handleActivateGame}
-                onMouseEnter={handleActivateGame}
-                onFocus={handleActivateGame}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
@@ -304,10 +305,10 @@ export function UnifiedErrorLayout({
 
                 {/* Header Bar */}
                 <div className="absolute top-3 left-4 right-4 flex justify-between items-center text-[10px] font-bold text-neutral-500 uppercase tracking-wider">
-                  <span>SYSTEM_LABYRINTH.EXE</span>
+                  <span>RETRO LABYRINTH</span>
                   <span className="text-accent/70 flex items-center gap-1.5">
                     <span className="w-1.5 h-1.5 rounded-full bg-accent" />
-                    IDLE_STANDBY
+                    READY
                   </span>
                 </div>
 
@@ -326,7 +327,7 @@ export function UnifiedErrorLayout({
                       INSERT COIN
                     </div>
                     <p className="text-[10px] sm:text-[11px] text-neutral-400 font-medium tracking-wide">
-                      [ HOVER OR CLICK TO LAUNCH MINI-GAME ]
+                      [ CLICK OR PRESS ENTER TO LAUNCH MINI-GAME ]
                     </p>
                   </div>
                 </div>

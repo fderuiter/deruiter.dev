@@ -5,11 +5,11 @@ import { UnifiedErrorLayout } from "@/components/UnifiedErrorLayout";
 export default function CaseStudyNotFound() {
   return (
     <UnifiedErrorLayout
-      badge="CASE_NOT_FOUND"
-      title="Case Study Unresolved"
-      description="The requested clinical case study narrative does not exist or has not been published to the active database partition."
-      secondaryActionText="Return to Core Feed"
-      secondaryActionHref="/#case-studies"
+      badge="ERROR 404"
+      title="Case study not found."
+      description="The requested case study does not exist or has not been published yet."
+      secondaryActionText="Back to Case Studies"
+      secondaryActionHref="/case-studies"
       showRetroLabyrinth={true}
     />
   );

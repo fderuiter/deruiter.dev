@@ -9,6 +9,7 @@ interface ForbiddenCopyRule {
   readonly id: string;
   readonly pattern: RegExp;
   readonly message: string;
+  readonly excludeFiles?: readonly string[];
 }
 
 const FORBIDDEN_VISITOR_COPY_RULES: readonly ForbiddenCopyRule[] = [
@@ -65,6 +66,7 @@ const FORBIDDEN_VISITOR_COPY_RULES: readonly ForbiddenCopyRule[] = [
     pattern: /\bEaster Egg\b/i,
     message:
       "Remove 'Easter Egg' banners from non-arcade visitor-facing pages.",
+    excludeFiles: ["components/CommandPalette.tsx"],
   },
   {
     id: "rate-limited",
@@ -96,6 +98,60 @@ const FORBIDDEN_VISITOR_COPY_RULES: readonly ForbiddenCopyRule[] = [
     message:
       "Replace internal taxonomy jargon ('content pillar') with plain editorial copy.",
   },
+  {
+    id: "dispatch-not-found",
+    pattern: /\bDISPATCH_NOT_FOUND\b/,
+    message:
+      "Replace robotic error code ('DISPATCH_NOT_FOUND') with plain 'ERROR 404' copy.",
+  },
+  {
+    id: "case-not-found",
+    pattern: /\bCASE_NOT_FOUND\b/,
+    message:
+      "Replace robotic error code ('CASE_NOT_FOUND') with plain 'ERROR 404' copy.",
+  },
+  {
+    id: "dispatch-unresolved",
+    pattern: /\bDispatch Unresolved\b/i,
+    message:
+      "Replace robotic heading ('Dispatch Unresolved') with plain blog-post recovery copy.",
+  },
+  {
+    id: "case-study-unresolved",
+    pattern: /\bCase Study Unresolved\b/i,
+    message:
+      "Replace robotic heading ('Case Study Unresolved') with plain case-study recovery copy.",
+  },
+  {
+    id: "dispatch-not-found-title",
+    pattern: /\bDispatch Not Found\b/i,
+    message:
+      "Replace internal metadata title ('Dispatch Not Found') with plain 'Blog Post Not Found' copy.",
+  },
+  {
+    id: "database-partition",
+    pattern: /\bdatabase partition\b/i,
+    message:
+      "Replace backend infrastructure jargon ('database partition') with plain-language copy.",
+  },
+  {
+    id: "core-feed",
+    pattern: /\bCore Feed\b/i,
+    message:
+      "Replace robotic navigation label ('Core Feed') with plain-language destination copy.",
+  },
+  {
+    id: "system-labyrinth-exe",
+    pattern: /\bSYSTEM_LABYRINTH\.EXE\b/,
+    message:
+      "Replace terminal filename jargon ('SYSTEM_LABYRINTH.EXE') with plain arcade label copy.",
+  },
+  {
+    id: "idle-standby",
+    pattern: /\bIDLE_STANDBY\b/,
+    message:
+      "Replace robotic status token ('IDLE_STANDBY') with plain arcade status copy.",
+  },
 ];
 
 /**
@@ -121,11 +177,12 @@ function stripCommentsAndImports(source: string): string {
     .join("\n");
 }
 
-function findForbiddenVisitorCopy(source: string): string[] {
+function findForbiddenVisitorCopy(source: string, file?: string): string[] {
   const cleaned = stripCommentsAndImports(source);
   const violations: string[] = [];
 
   for (const rule of FORBIDDEN_VISITOR_COPY_RULES) {
+    if (file && rule.excludeFiles?.includes(file)) continue;
     if (rule.pattern.test(cleaned)) {
       violations.push(`[${rule.id}] ${rule.message}`);
     }
@@ -135,24 +192,32 @@ function findForbiddenVisitorCopy(source: string): string[] {
 }
 
 const SCANNED_PATHS = [
-  "app/clinical",
-  "app/platform/architecture",
-  "app/case-studies",
-  "components/platform",
-  "components/clinical-journey",
-  "components/blog",
-  "components/CaseStudyFeedbackSection.tsx",
-  "components/Footer.tsx",
-  "components/FooterStatusTicker.tsx",
-  "components/study-data/CoreFindingsPanel.tsx",
+  "app",
+  "components",
   "lib/clinical-ai-governance.ts",
   "lib/platform-architecture.ts",
   "lib/clinical-journey.ts",
 ];
 
+const EXCLUDED_PREFIXES = [
+  "app/api/",
+  "app/admin/",
+  "components/admin/",
+  "components/arcade/",
+  "components/retro-labyrinth/",
+  "components/RetroLabyrinthSkeleton.tsx",
+];
+
 const EXTENSIONS = /\.(?:ts|tsx)$/;
 
+function isExcludedPath(relative: string): boolean {
+  return EXCLUDED_PREFIXES.some(
+    (prefix) => relative === prefix || relative.startsWith(prefix)
+  );
+}
+
 function collectFiles(relative: string): string[] {
+  if (isExcludedPath(relative)) return [];
   const absolute = path.join(root, relative);
   let stats;
   try {
@@ -188,6 +253,15 @@ describe("findForbiddenVisitorCopy", () => {
       'const msg = "Your feedback is queued in memory until durable storage recovers.";',
       'const placeholder = "Observations from reading this post-mortem...";',
       "<p>Matched by architecture domain, content pillar, and tags.</p>",
+      'const badge = "DISPATCH_NOT_FOUND";',
+      'const badge = "CASE_NOT_FOUND";',
+      'const title = "Dispatch Unresolved";',
+      'const title = "Case Study Unresolved";',
+      'const meta = { title: "Dispatch Not Found" };',
+      'const desc = "Not published to the active database partition.";',
+      'const cta = "Return to Core Feed";',
+      "<span>SYSTEM_LABYRINTH.EXE</span>",
+      "<span>IDLE_STANDBY</span>",
     ];
 
     for (const fixture of forbiddenFixtures) {
@@ -220,6 +294,6 @@ describe("visitor-facing surfaces contain no internal jargon or same-tab issue l
 
   it.each(scannedFiles)("%s", (file) => {
     const source = readFileSync(path.join(root, file), "utf8");
-    expect(findForbiddenVisitorCopy(source)).toEqual([]);
+    expect(findForbiddenVisitorCopy(source, file)).toEqual([]);
   });
 });

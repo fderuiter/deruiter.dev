@@ -55,6 +55,9 @@ const ARCADE_ROUTE_PILL =
 const EXTERNAL_LINK_PILL =
   "inline-flex max-w-full items-center gap-1.5 break-words border border-dashed border-white/[0.16] bg-[#13151a] px-3 py-2 text-xs text-slate-300 transition-colors hover:border-slate-400 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400";
 
+const PLANNED_STATUS_BADGE =
+  "inline-flex max-w-full items-center break-words border border-white/[0.08] bg-[#13151a] px-3 py-2 font-mono text-xs text-slate-400 select-none cursor-default";
+
 function CapabilityList({
   capabilities,
   startIndex,
@@ -99,7 +102,12 @@ function CapabilityList({
               aria-label={`${capability.name} evidence`}
             >
               {capability.evidence.map((evidence) => (
-                <li key={evidence.href} className="min-w-0">
+                <li
+                  key={
+                    evidence.kind === "planned" ? evidence.label : evidence.href
+                  }
+                  className="min-w-0"
+                >
                   {evidence.kind === "route" ? (
                     <IntentLink
                       className={
@@ -112,6 +120,10 @@ function CapabilityList({
                       <span>{evidence.label}</span>
                       <span aria-hidden="true">→</span>
                     </IntentLink>
+                  ) : evidence.kind === "planned" ? (
+                    <span className={PLANNED_STATUS_BADGE}>
+                      {evidence.label}
+                    </span>
                   ) : (
                     <a
                       className={EXTERNAL_LINK_PILL}
@@ -234,9 +246,9 @@ export default function PlatformPage() {
           Capability map
         </h2>
         <p className="mt-3 max-w-3xl text-sm leading-relaxed text-slate-300">
-          Live links open internal demonstrations on this site (→). Planned
-          links open off-site GitHub issues and architecture decisions in a new
-          tab (↗).
+          Live links open internal demonstrations on this site (→). Reference
+          notes open architecture decisions in a new tab (↗), and upcoming items
+          are labeled as planned.
         </p>
         <div className="mt-8 space-y-10">
           <section aria-labelledby="live-capabilities-title">
@@ -263,7 +275,7 @@ export default function PlatformPage() {
                 Planned capabilities ({PLANNED_CAPABILITIES.length})
               </h3>
               <p className="text-xs text-slate-400">
-                Roadmap items tracked in GitHub issues
+                Upcoming capabilities in active design
               </p>
             </div>
             <CapabilityList

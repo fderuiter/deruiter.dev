@@ -20,6 +20,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type FormEvent,
   type KeyboardEvent,
 } from "react";
@@ -207,6 +208,20 @@ function saveFile(
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function subscribeLocationSearch(onChange: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("popstate", onChange);
+  return () => window.removeEventListener("popstate", onChange);
+}
+
+function getLocationSearchSnapshot(): string {
+  return typeof window === "undefined" ? "" : window.location.search;
+}
+
+function getServerSearchSnapshot(): string {
+  return "";
+}
+
 /**
  * The interactive part of /study-data: run controls, the stage rail, the
  * viewers and the lineage explorer. The pipeline itself runs in a Web
@@ -222,6 +237,17 @@ export function StudyDataWorkbench({
   const { announce } = useAnnouncer();
   const { snapshot: repoSnapshot, repository } =
     useStudyRepository(customRepository);
+  const locationSearch = useSyncExternalStore(
+    subscribeLocationSearch,
+    getLocationSearchSnapshot,
+    getServerSearchSnapshot
+  );
+  const arrivalParams = useMemo(() => {
+    const params = new URLSearchParams(locationSearch);
+    const study = params.get("study")?.trim() || null;
+    const endpoint = params.get("endpoint")?.trim() || null;
+    return { study, endpoint };
+  }, [locationSearch]);
   const clientRef = useRef<PipelineClient | null>(null);
   const runToken = useRef(0);
   const repoPrepToken = useRef(0);
@@ -593,12 +619,27 @@ export function StudyDataWorkbench({
     void repository
       .initialize()
       .then(() => repository.whenIdle())
-      .then(() => {
+      .then(async () => {
         if (!live || explicitHandoffRef.current) return;
-        const ready = repository.getSnapshot();
+        let ready = repository.getSnapshot();
+        const prev = loadedRepoRef.current;
+        if (prev === null && arrivalParams.study) {
+          const targetLower = arrivalParams.study.toLowerCase();
+          const matched = ready.studies.find(
+            (item) =>
+              item.studyId === arrivalParams.study ||
+              item.protocolCode === arrivalParams.study ||
+              item.studyId.toLowerCase() === targetLower ||
+              item.protocolCode.toLowerCase() === targetLower
+          );
+          if (matched && matched.studyId !== ready.activeStudyId) {
+            await repository.selectStudy(matched.studyId);
+            if (!live || explicitHandoffRef.current) return;
+            ready = repository.getSnapshot();
+          }
+        }
         const activeRecord = ready.activeRecord;
         if (!activeRecord) return;
-        const prev = loadedRepoRef.current;
         if (prev === null) {
           const initialBinding = {
             studyId: activeRecord.studyId,
@@ -625,6 +666,7 @@ export function StudyDataWorkbench({
       live = false;
     };
   }, [
+    arrivalParams.study,
     loadRepositoryStudy,
     repository,
     repoSnapshot.activeStudyId,
@@ -989,6 +1031,31 @@ export function StudyDataWorkbench({
           {activeWorkspaceTitle}. Every subject is generated deterministically
           from a seed.
         </p>
+        {arrivalParams.study || arrivalParams.endpoint ? (
+          <p
+            data-testid="study-data-arrival-context"
+            className="mt-3 max-w-3xl break-words border-l-2 border-emerald-500/70 pl-4 text-xs leading-relaxed text-slate-200"
+          >
+            Linked from Clinical Study Studio
+            {arrivalParams.study ? (
+              <>
+                {" · Study "}
+                <span className="font-mono font-semibold text-white">
+                  {arrivalParams.study}
+                </span>
+              </>
+            ) : null}
+            {arrivalParams.endpoint ? (
+              <>
+                {" · Endpoint "}
+                <span className="font-mono font-semibold text-white">
+                  {arrivalParams.endpoint}
+                </span>
+              </>
+            ) : null}
+            .
+          </p>
+        ) : null}
         {handoffMessage ? (
           <p className="mt-4 max-w-3xl break-words border-l-2 border-amber-500 pl-4 text-xs leading-relaxed text-amber-100">
             {handoffMessage}

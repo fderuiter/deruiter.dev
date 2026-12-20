@@ -14,6 +14,7 @@ import {
   fireEvent,
   render,
   screen,
+  within,
 } from "@testing-library/react";
 import { ProofWorkspaceClient } from "@/app/proof/ProofWorkspaceClient";
 
@@ -81,7 +82,10 @@ describe("Proof Studio custom theorems", () => {
       screen.getByRole("button", { name: "Load into Workspace" })
     );
 
-    expect(screen.getByRole("alert").textContent).not.toBe("");
+    const dialog = screen.getByRole("dialog", {
+      name: /Custom Invariant Studio/i,
+    });
+    expect(within(dialog).getByRole("alert").textContent).not.toBe("");
     expect(hashParams().get("theorem")).toBeNull();
     expect(screen.getByRole("button", { name: /^Node A \w+ P / })).toBeTruthy();
   });

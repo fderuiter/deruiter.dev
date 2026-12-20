@@ -69,6 +69,10 @@ export const ProofTerminalConsole: React.FC<ProofTerminalConsoleProps> = ({
         <div className="flex flex-col">
           <div
             ref={terminalLogsContainerRef}
+            role="log"
+            aria-live="polite"
+            aria-relevant="additions text"
+            aria-label="Proof terminal output log"
             className="p-4 font-mono text-xs text-slate-300 h-44 overflow-y-auto space-y-1.5 bg-slate-950/80"
           >
             {consoleLogs.map((log) => (

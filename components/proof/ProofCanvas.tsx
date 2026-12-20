@@ -26,6 +26,7 @@ import type {
   SharedProofSurfaceProps,
 } from "./proofCanvasShared";
 import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
+import { StatusRegion } from "@/components/ui/StatusRegion";
 
 const emptySubscribe = () => () => {};
 
@@ -563,65 +564,70 @@ export const ProofCanvas: React.FC<ProofCanvasProps> = ({
         </p>
 
         {/* Inline Fallacy Diagnostics & Non-Destructive Dismissal Banner */}
-        {currentFallacy && (
-          <div className="px-3 py-2.5 bg-red-950/85 border-b border-red-800/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 text-xs text-red-200">
-            <div className="flex items-start gap-2.5 min-w-0">
-              <IconAlertTriangle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
-              <div className="flex flex-col min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-bold text-red-100 text-xs">
-                    {currentFallacy.fallacyName}
-                  </span>
-                  <span className="px-1.5 py-0.5 text-[9px] font-mono font-bold bg-red-900/80 text-red-200 rounded border border-red-700/80">
-                    {currentFallacy.sourceId || currentFallacy.targetId
-                      ? "FALLACY DETECTED"
-                      : "COUNTERMODEL"}
+        <StatusRegion
+          variant="alert"
+          className="px-3 py-2.5 bg-red-950/85 border-b border-red-800/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 text-xs text-red-200"
+        >
+          {currentFallacy ? (
+            <>
+              <div className="flex items-start gap-2.5 min-w-0">
+                <IconAlertTriangle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
+                <div className="flex flex-col min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-bold text-red-100 text-xs">
+                      {currentFallacy.fallacyName}
+                    </span>
+                    <span className="px-1.5 py-0.5 text-[9px] font-mono font-bold bg-red-900/80 text-red-200 rounded border border-red-700/80">
+                      {currentFallacy.sourceId || currentFallacy.targetId
+                        ? "FALLACY DETECTED"
+                        : "COUNTERMODEL"}
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-red-200/95 font-mono break-words">
+                    {currentFallacy.formalFormula}
                   </span>
                 </div>
-                <span className="text-[11px] text-red-200/95 font-mono break-words">
-                  {currentFallacy.formalFormula}
-                </span>
               </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-              {(currentFallacy.sourceId || currentFallacy.targetId) &&
-              handleRollback ? (
-                <button
-                  type="button"
-                  onClick={handleRollback}
-                  className="shrink-0 min-h-9 pointer-coarse:min-h-11 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white font-mono font-bold text-xs flex items-center gap-1.5 shadow-md shadow-red-950/80 transition cursor-pointer active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-red-300"
-                  aria-label={
-                    hasCommittedFallacyEdge
-                      ? "Revert Edge: Strip invalid edge and clear fallacy diagnosis"
-                      : "Dismiss Fallacy: Clear fallacy diagnosis and keep valid proof edges"
-                  }
-                >
-                  {hasCommittedFallacyEdge ? (
-                    <>
-                      <IconRefresh className="w-3.5 h-3.5" />
-                      <span>Revert Edge</span>
-                    </>
-                  ) : (
-                    <>
-                      <IconX className="w-3.5 h-3.5" />
-                      <span>Dismiss Fallacy</span>
-                    </>
-                  )}
-                </button>
-              ) : onDismissFallacy ? (
-                <button
-                  type="button"
-                  onClick={onDismissFallacy}
-                  className="shrink-0 min-h-9 pointer-coarse:min-h-11 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-mono font-bold text-xs flex items-center gap-1.5 border border-slate-700 transition cursor-pointer active:scale-[0.98]"
-                  aria-label="Dismiss countermodel banner"
-                >
-                  <IconX className="w-3.5 h-3.5" />
-                  <span>Dismiss</span>
-                </button>
-              ) : null}
-            </div>
-          </div>
-        )}
+              <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                {(currentFallacy.sourceId || currentFallacy.targetId) &&
+                handleRollback ? (
+                  <button
+                    type="button"
+                    onClick={handleRollback}
+                    className="shrink-0 min-h-9 pointer-coarse:min-h-11 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white font-mono font-bold text-xs flex items-center gap-1.5 shadow-md shadow-red-950/80 transition cursor-pointer active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-red-300"
+                    aria-label={
+                      hasCommittedFallacyEdge
+                        ? "Revert Edge: Strip invalid edge and clear fallacy diagnosis"
+                        : "Dismiss Fallacy: Clear fallacy diagnosis and keep valid proof edges"
+                    }
+                  >
+                    {hasCommittedFallacyEdge ? (
+                      <>
+                        <IconRefresh className="w-3.5 h-3.5" />
+                        <span>Revert Edge</span>
+                      </>
+                    ) : (
+                      <>
+                        <IconX className="w-3.5 h-3.5" />
+                        <span>Dismiss Fallacy</span>
+                      </>
+                    )}
+                  </button>
+                ) : onDismissFallacy ? (
+                  <button
+                    type="button"
+                    onClick={onDismissFallacy}
+                    className="shrink-0 min-h-9 pointer-coarse:min-h-11 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-mono font-bold text-xs flex items-center gap-1.5 border border-slate-700 transition cursor-pointer active:scale-[0.98]"
+                    aria-label="Dismiss countermodel banner"
+                  >
+                    <IconX className="w-3.5 h-3.5" />
+                    <span>Dismiss</span>
+                  </button>
+                ) : null}
+              </div>
+            </>
+          ) : null}
+        </StatusRegion>
 
         {/* Responsive Proof Workspace Surface: Mobile Topological Stack (< 768px) vs Desktop XYFlow Graph (>= 768px) */}
         <ScrollableRegion

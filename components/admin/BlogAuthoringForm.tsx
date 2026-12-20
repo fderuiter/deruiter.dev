@@ -15,6 +15,8 @@ import {
   IconAlertCircle,
 } from "@tabler/icons-react";
 import { IntentLink } from "@/components/ui/IntentLink";
+import { StatusRegion } from "@/components/ui/StatusRegion";
+import { useFormErrorFocus } from "@/hooks/useFormErrorFocus";
 import { apiClient, type ApiClientResponse } from "@/lib/api-client";
 import {
   BlogDraftCreateSchema,
@@ -106,6 +108,7 @@ export function BlogAuthoringForm({
   isNew = false,
 }: BlogAuthoringFormProps) {
   const router = useRouter();
+  const { requestErrorFocus } = useFormErrorFocus();
 
   const [title, setTitle] = useState(initialData?.title || "");
   const [slug, setSlug] = useState(initialData?.slug || "");
@@ -230,7 +233,7 @@ export function BlogAuthoringForm({
           ? "Please fix the highlighted fields before saving."
           : (parsed.error.issues[0]?.message ?? "Please check the form.")
       );
-      if (firstInvalid) document.getElementById(firstInvalid[1])?.focus();
+      if (firstInvalid) requestErrorFocus(firstInvalid[1]);
       return;
     }
 
@@ -381,12 +384,17 @@ export function BlogAuthoringForm({
         </div>
       )}
 
-      {successMessage && (
-        <div className="p-4 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-mono flex items-center gap-2">
-          <IconCheck className="w-5 h-5 shrink-0" />
-          <span>{successMessage}</span>
-        </div>
-      )}
+      <StatusRegion
+        variant="status"
+        className="p-4 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-mono flex items-center gap-2"
+      >
+        {successMessage ? (
+          <>
+            <IconCheck className="w-5 h-5 shrink-0" aria-hidden="true" />
+            <span>{successMessage}</span>
+          </>
+        ) : null}
+      </StatusRegion>
 
       {activeTab === "edit" ? (
         <form

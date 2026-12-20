@@ -18,6 +18,7 @@ import {
 } from "@tabler/icons-react";
 import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
 import { NextPrevNav } from "@/components/ui/NextPrevNav";
+import { StatusRegion } from "@/components/ui/StatusRegion";
 import { PageLayout } from "@/components/PageLayout";
 import { ContactForm } from "@/components/ContactForm";
 import { ARCADE_GAME_COUNT } from "@/lib/arcade";
@@ -417,7 +418,7 @@ export default function SchedulePage() {
         {/* Agenda Real-time Summary Banner */}
         <div className="w-full mb-10 p-5 rounded-2xl bg-zinc-900/40 border border-zinc-800 flex flex-col gap-3">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div className="space-y-1 min-w-0">
+            <StatusRegion variant="status" className="space-y-1 min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-mono uppercase tracking-wider text-zinc-400">
                   Agenda Summary
@@ -431,7 +432,7 @@ export default function SchedulePage() {
               <p className="text-sm font-mono font-bold text-white break-words">
                 {computedSubject}
               </p>
-            </div>
+            </StatusRegion>
 
             <div className="flex flex-wrap items-center gap-2.5 shrink-0">
               {selectedCount > 0 && (
@@ -450,16 +451,14 @@ export default function SchedulePage() {
             </div>
           </div>
 
-          {selectedCount > RECOMMENDED_MAX_TOPICS && (
-            <p
-              role="status"
-              className="pt-3 border-t border-zinc-800/80 text-xs font-sans text-amber-300/90 leading-relaxed"
-            >
-              A 30-minute call works best with 1 to 3 focus topics. You can trim
-              your list for a tighter chat or share broader notes in the message
-              form below.
-            </p>
-          )}
+          <StatusRegion
+            variant="status"
+            className="pt-3 border-t border-zinc-800/80 text-xs font-sans text-amber-300/90 leading-relaxed"
+          >
+            {selectedCount > RECOMMENDED_MAX_TOPICS
+              ? "A 30-minute call works best with 1 to 3 focus topics. You can trim your list for a tighter chat or share broader notes in the message form below."
+              : null}
+          </StatusRegion>
         </div>
 
         {/* Interactive Booking Action Card */}

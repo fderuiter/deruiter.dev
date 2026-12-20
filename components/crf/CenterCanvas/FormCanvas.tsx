@@ -194,6 +194,10 @@ export const FormCanvas: React.FC<FormCanvasProps> = ({
     const [moved] = newSections.splice(sectionIndex, 1);
     newSections.splice(targetIndex, 0, moved);
     onUpdateFormMeta({ sections: newSections });
+    announce(
+      `Moved section "${moved.title}" to ${targetIndex + 1} of ${newSections.length}`,
+      "polite"
+    );
   };
 
   // Field move up / down (touch & accessible navigation)

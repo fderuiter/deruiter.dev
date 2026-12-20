@@ -206,10 +206,23 @@ describe("SchedulePage Component & Interactive Agenda Customizer", () => {
       });
     }
 
-    // 3 topics selected: no over-selection note yet
+    // 3 topics selected: agenda summary live region is mounted, no over-selection note yet
     expect(container?.textContent).toContain("3 topics selected");
     expect(container?.textContent).toContain("3/3 selected");
-    expect(container?.querySelector('[role="status"]')).toBeNull();
+    const statusRegionsAtThree = Array.from(
+      container?.querySelectorAll('[role="status"]') || []
+    );
+    expect(statusRegionsAtThree.length).toBeGreaterThanOrEqual(1);
+    expect(
+      statusRegionsAtThree.some((el) =>
+        el.textContent?.includes("3 topics selected")
+      )
+    ).toBe(true);
+    expect(
+      statusRegionsAtThree.some((el) =>
+        el.textContent?.includes("1 to 3 focus topics")
+      )
+    ).toBe(false);
 
     // 4th topic selected: show gentle non-blocking note, keep 30-Minute Session fixed
     const fourthBtn = Array.from(
@@ -222,12 +235,14 @@ describe("SchedulePage Component & Interactive Agenda Customizer", () => {
 
     expect(container?.textContent).toContain("4 topics selected");
     expect(container?.textContent).toContain("30-Minute Session");
-    const helperNote = container?.querySelector('[role="status"]');
-    expect(helperNote).not.toBeNull();
+    const helperNote = Array.from(
+      container?.querySelectorAll('[role="status"]') || []
+    ).find((el) => el.textContent?.includes("1 to 3 focus topics"));
+    expect(helperNote).toBeDefined();
     expect(helperNote?.textContent).toContain("1 to 3 focus topics");
     expect(helperNote?.textContent).toContain("message form below");
 
-    // Clear selection resets all selections and hides the note
+    // Clear selection resets all selections and clears the note
     const clearBtn = Array.from(
       container?.querySelectorAll("button") || []
     ).find((b) => b.textContent?.includes("Clear selection"));
@@ -239,7 +254,11 @@ describe("SchedulePage Component & Interactive Agenda Customizer", () => {
 
     expect(container?.textContent).toContain("Default 30-min settings");
     expect(container?.textContent).toContain("30-Min General Chat");
-    expect(container?.querySelector('[role="status"]')).toBeNull();
+    expect(
+      Array.from(container?.querySelectorAll('[role="status"]') || []).some(
+        (el) => el.textContent?.includes("1 to 3 focus topics")
+      )
+    ).toBe(false);
     expect(
       Array.from(container?.querySelectorAll("button") || []).find((b) =>
         b.textContent?.includes("Clear selection")

@@ -4,39 +4,105 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { fromPartial } from "@total-typescript/shoehorn";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { createStudyRepositoryClient } from "@/components/clinical/study-repository-client";
+import { StudyDataWorkbench } from "@/components/study-data/StudyDataWorkbench";
+import {
+  toDefinitionCounts,
+  toScheduleDesign,
+} from "@/components/study-data/schedule-design";
 import {
   EndpointLineage,
   createEndpointLineageContext,
   resolveEndpointLineageChain,
-  resolveStudyPipelineLineage,
   type EndpointLineageContext,
 } from "@/components/study-workspace/EndpointLineage";
+import {
+  STUDY_LINEAGE_PROTOCOL_VERSION,
+  createStudyLineageHost,
+  type StudyLineageCommand,
+  type StudyLineageResponse,
+} from "@/components/study-workspace/lineage-host";
 import { StudyAnalysisPanel } from "@/components/study-workspace/StudyAnalysisPanel";
 import type { StudyApplyFn } from "@/components/study-workspace/StudyDesignGrid";
 import { StudyNarrativePanel } from "@/components/study-workspace/StudyNarrativePanel";
+import { StudyStudioWorkspace } from "@/components/study-workspace/StudyStudioWorkspace";
+import { useStudyPipelineLineage } from "@/components/study-workspace/useStudyPipelineLineage";
 import {
   DEFAULT_SEED,
   DEMO_301_STUDY,
   DEMO_301_USDM,
+  SUBJECT_COUNT_LIMITS,
   buildTlfOutputs,
   createLineageIndex,
   runPipeline,
 } from "@/lib/study-data";
 import {
+  STUDY_ENDPOINT_LEVELS,
   TAVR_SAVR_USDM,
+  addStudyEndpoint,
+  applyStudyEdit,
   createBlankStudyWorkspace,
+  emptyStudyEditHistory,
   importUsdmStudy,
+  projectStudyNarrative,
   type StudyWorkspace,
 } from "@/lib/study-workspace";
 
-afterEach(cleanup);
+class FakeLineageWorker {
+  static instances: FakeLineageWorker[] = [];
+  onmessage: ((event: MessageEvent<StudyLineageResponse>) => void) | null =
+    null;
+  onerror: ((event: ErrorEvent) => void) | null = null;
+  readonly posted: StudyLineageCommand[] = [];
+  terminated = false;
+
+  constructor() {
+    FakeLineageWorker.instances.push(this);
+  }
+
+  postMessage(command: StudyLineageCommand) {
+    this.posted.push(command);
+  }
+
+  terminate() {
+    this.terminated = true;
+  }
+
+  reply(response: StudyLineageResponse) {
+    this.onmessage?.(
+      fromPartial<MessageEvent<StudyLineageResponse>>({ data: response })
+    );
+  }
+
+  fail(message = "Worker script blocked") {
+    const preventDefault = vi.fn();
+    const event = fromPartial<ErrorEvent>({ message, preventDefault });
+    this.onerror?.(event);
+    return { preventDefault };
+  }
+}
+
+function useFakeLineageWorker() {
+  FakeLineageWorker.instances = [];
+  vi.stubGlobal("Worker", FakeLineageWorker);
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  window.history.replaceState(null, "", "/");
+});
 
 const noopApply: StudyApplyFn = () => true;
 
@@ -143,10 +209,11 @@ describe("EndpointLineage with DEMO-301 pipeline lineage graph", () => {
     }
   });
 
-  it("renders complete lineage chains beside every endpoint in StudyNarrativePanel without mutating workspace", () => {
+  it("renders complete lineage chains beside every endpoint in StudyNarrativePanel with min-h-11 encoded links without mutating workspace", () => {
     const snapshotBefore = JSON.stringify(demoWorkspace);
     render(
       <StudyNarrativePanel
+        studyId="DEMO-301"
         workspace={demoWorkspace}
         apply={noopApply}
         pipelineLineage={demoLineage}
@@ -179,7 +246,11 @@ describe("EndpointLineage with DEMO-301 pipeline lineage graph", () => {
       const link = within(region).getByRole("link", {
         name: "Inspect in Study Data Pipeline",
       });
-      expect(link.getAttribute("href")).toBe("/study-data");
+      expect(link.getAttribute("href")).toBe(
+        `/study-data?study=DEMO-301&endpoint=${encodeURIComponent(expected.id)}`
+      );
+      expect(link.className).toContain("min-h-11");
+      expect(link.className).toContain("inline-flex");
     }
 
     expect(JSON.stringify(demoWorkspace)).toBe(snapshotBefore);
@@ -189,6 +260,7 @@ describe("EndpointLineage with DEMO-301 pipeline lineage graph", () => {
     const snapshotBefore = JSON.stringify(demoWorkspace);
     render(
       <StudyAnalysisPanel
+        studyId="DEMO-301"
         workspace={demoWorkspace}
         apply={noopApply}
         pipelineLineage={demoLineage}
@@ -202,6 +274,13 @@ describe("EndpointLineage with DEMO-301 pipeline lineage graph", () => {
       });
       expect(within(region).getByText("Complete 6-stage chain")).toBeTruthy();
       expect(within(region).getByText(new RegExp(expected.ars))).toBeTruthy();
+      const link = within(region).getByRole("link", {
+        name: "Inspect in Study Data Pipeline",
+      });
+      expect(link.getAttribute("href")).toBe(
+        `/study-data?study=DEMO-301&endpoint=${encodeURIComponent(expected.id)}`
+      );
+      expect(link.className).toContain("min-h-11");
     }
 
     expect(JSON.stringify(demoWorkspace)).toBe(snapshotBefore);
@@ -216,6 +295,7 @@ describe("EndpointLineage with DEMO-301 pipeline lineage graph", () => {
           name: first.name,
           levelDecode: "Primary Endpoint",
         }}
+        studyId="DEMO-301"
         lineage={demoLineage}
       />
     );
@@ -245,12 +325,10 @@ describe("EndpointLineage with DEMO-301 pipeline lineage graph", () => {
     expect(document.activeElement).toBe(buttons[0]);
   });
 
-  it("renders a clear fallback state when a study has no pipeline run", () => {
-    expect(resolveStudyPipelineLineage("tavr-savr", tavrWorkspace)).toBeNull();
-    expect(resolveStudyPipelineLineage("blank", blankWorkspace)).toBeNull();
-
+  it("renders a clear fallback state with min-h-11 URL-encoded handoff links when a study has no pipeline run", () => {
     render(
       <StudyNarrativePanel
+        studyId="STUDY 1/A&B"
         workspace={tavrWorkspace}
         apply={noopApply}
         pipelineLineage={null}
@@ -265,7 +343,10 @@ describe("EndpointLineage with DEMO-301 pipeline lineage graph", () => {
     const links = screen.getAllByRole("link", {
       name: "Run in Study Data Pipeline",
     });
-    expect(links[0].getAttribute("href")).toBe("/study-data");
+    expect(links[0].className).toContain("min-h-11");
+    expect(links[0].className).toContain("inline-flex");
+    const href = links[0].getAttribute("href") ?? "";
+    expect(href).toMatch(/^\/study-data\?study=STUDY\+1%2FA%26B&endpoint=/);
   });
 
   it("handles newly added or unlinked endpoints and RangeError from LineageIndex.trace cleanly", () => {
@@ -277,6 +358,7 @@ describe("EndpointLineage with DEMO-301 pipeline lineage graph", () => {
           text: "Change in patient-reported quality of life index at Week 24.",
           levelDecode: "Exploratory Endpoint",
         }}
+        studyId="DEMO-301"
         lineage={demoLineage}
       />
     );
@@ -304,15 +386,380 @@ describe("EndpointLineage with DEMO-301 pipeline lineage graph", () => {
     expect(chain.stages).toHaveLength(6);
   });
 
-  it("uses IntentLink and public @/lib/study-data exports without importing next/link or internals", () => {
-    const sourcePath = path.resolve(
-      process.cwd(),
-      "components/study-workspace/EndpointLineage.tsx"
+  it("renders a reserved-height aria-busy skeleton while lineage derivation is loading", () => {
+    render(
+      <EndpointLineage
+        endpoint={{
+          id: "endpoint_sysbp_cfb_w12",
+          name: "SYSBP change at Week 12",
+        }}
+        studyId="DEMO-301"
+        lineage={null}
+        loading
+      />
     );
-    const source = fs.readFileSync(sourcePath, "utf8");
-    expect(source).toContain("@/components/ui/IntentLink");
-    expect(source).toContain("@/lib/study-data");
-    expect(source).not.toMatch(/from\s+["']next\/link["']/);
-    expect(source).not.toMatch(/lib\/study-data\/internal/);
+
+    const region = screen.getByRole("region", {
+      name: "Pipeline lineage for SYSBP change at Week 12",
+    });
+    expect(region.getAttribute("aria-busy")).toBe("true");
+    expect(within(region).getByText("Deriving lineage…")).toBeTruthy();
   });
+
+  it("uses IntentLink and public @/lib/study-data exports without importing next/link, internals, or worker cycles", () => {
+    const endpointSource = fs.readFileSync(
+      path.resolve(
+        process.cwd(),
+        "components/study-workspace/EndpointLineage.tsx"
+      ),
+      "utf8"
+    );
+    expect(endpointSource).toContain("@/components/ui/IntentLink");
+    expect(endpointSource).toContain("@/lib/study-data");
+    expect(endpointSource).not.toMatch(/from\s+["']next\/link["']/);
+    expect(endpointSource).not.toMatch(/lib\/study-data\/internal/);
+
+    const hostSource = fs.readFileSync(
+      path.resolve(process.cwd(), "components/study-workspace/lineage-host.ts"),
+      "utf8"
+    );
+    expect(hostSource).toContain("@/lib/study-data");
+    expect(hostSource).not.toMatch(/lib\/study-data\/internal/);
+    expect(hostSource).not.toMatch(/from\s+["']\.\/Study/);
+    expect(hostSource).not.toMatch(/from\s+["']\.\/useStudy/);
+    expect(hostSource).not.toMatch(/from\s+["']\.\/EndpointLineage/);
+
+    const workerSource = fs.readFileSync(
+      path.resolve(
+        process.cwd(),
+        "components/study-workspace/lineage.worker.ts"
+      ),
+      "utf8"
+    );
+    expect(workerSource).toContain("./lineage-host");
+    expect(workerSource).not.toMatch(/from\s+["']react["']/);
+    expect(workerSource).not.toMatch(/from\s+["']\.\/Study/);
+    expect(workerSource).not.toMatch(/from\s+["']\.\/useStudy/);
+    expect(workerSource).not.toMatch(/from\s+["']\.\/EndpointLineage/);
+  });
+});
+
+describe("Study lineage worker host and useStudyPipelineLineage", () => {
+  it("resolves live USDM studies and falls back cleanly for unsupported/blank studies without mutating workspace", () => {
+    const tavrSnapshot = JSON.stringify(tavrWorkspace);
+    const blankSnapshot = JSON.stringify(blankWorkspace);
+    const responses: StudyLineageResponse[] = [];
+    const host = createStudyLineageHost((res) => responses.push(res), {
+      nSubjects: 12,
+    });
+
+    const tavrEndpoints = projectStudyNarrative(
+      tavrWorkspace
+    ).objectives.flatMap((obj) =>
+      obj.endpoints.map((ep) => ({
+        id: ep.id,
+        name: ep.name,
+        text: ep.text,
+        levelDecode: ep.level?.decode,
+        purpose: ep.purpose,
+      }))
+    );
+
+    host.receive({
+      protocolVersion: STUDY_LINEAGE_PROTOCOL_VERSION,
+      kind: "resolve",
+      sequenceId: 1,
+      studyId: "tavr-savr",
+      revisionId: tavrWorkspace.revision.id,
+      usdm: tavrWorkspace.usdm,
+      selection: tavrWorkspace.selection,
+      endpoints: tavrEndpoints,
+    });
+
+    host.receive({
+      protocolVersion: STUDY_LINEAGE_PROTOCOL_VERSION,
+      kind: "resolve",
+      sequenceId: 2,
+      studyId: "blank",
+      revisionId: blankWorkspace.revision.id,
+      usdm: blankWorkspace.usdm,
+      selection: blankWorkspace.selection,
+      endpoints: [],
+    });
+
+    expect(responses).toHaveLength(2);
+    expect(responses[0].kind).toBe("result");
+    if (responses[0].kind === "result") {
+      expect(["ready", "no-run"]).toContain(responses[0].lineage.status);
+    }
+    expect(responses[1]).toMatchObject({
+      kind: "result",
+      sequenceId: 2,
+      lineage: {
+        studyId: "blank",
+        revisionId: blankWorkspace.revision.id,
+        status: "no-run",
+        chains: {},
+      },
+    });
+    expect(JSON.stringify(tavrWorkspace)).toBe(tavrSnapshot);
+    expect(JSON.stringify(blankWorkspace)).toBe(blankSnapshot);
+    host.dispose();
+  });
+
+  it("shows aria-busy skeleton on Narrative tab switch without synchronous pipeline execution and updates when worker replies", async () => {
+    useFakeLineageWorker();
+    const repository = createStudyRepositoryClient();
+    await repository.initialize();
+
+    render(<StudyStudioWorkspace repository={repository} />);
+
+    const studySelect = await screen.findByLabelText("Active study");
+    fireEvent.change(studySelect, { target: { value: "DEMO-301" } });
+
+    const narrativeTab = await screen.findByRole("tab", {
+      name: /Narrative/i,
+    });
+    // Design tab is active initially: no lineage worker should be created yet.
+    expect(FakeLineageWorker.instances).toHaveLength(0);
+
+    fireEvent.click(narrativeTab);
+
+    // Immediately renders loading skeleton while worker request is in flight.
+    const busyRegions = await screen.findAllByRole("region", {
+      name: /Pipeline lineage for/i,
+    });
+    expect(busyRegions.length).toBeGreaterThan(0);
+    expect(busyRegions[0].getAttribute("aria-busy")).toBe("true");
+    expect(FakeLineageWorker.instances).toHaveLength(1);
+
+    const [worker] = FakeLineageWorker.instances;
+    const resolveCmd = worker.posted.find((cmd) => cmd.kind === "resolve");
+    expect(resolveCmd).toBeDefined();
+    if (!resolveCmd || resolveCmd.kind !== "resolve") {
+      throw new Error("Expected resolve command");
+    }
+    expect(resolveCmd.studyId).toBe("DEMO-301");
+    const firstEndpoint = resolveCmd.endpoints[0];
+    expect(firstEndpoint).toBeDefined();
+
+    // Respond with a resolved chain map from the worker.
+    const demoChain = resolveEndpointLineageChain(
+      {
+        id: firstEndpoint.id,
+        name: firstEndpoint.name,
+      },
+      demoLineage
+    );
+    act(() => {
+      worker.reply({
+        protocolVersion: STUDY_LINEAGE_PROTOCOL_VERSION,
+        kind: "result",
+        sequenceId: resolveCmd.sequenceId,
+        lineage: {
+          studyId: resolveCmd.studyId,
+          revisionId: resolveCmd.revisionId,
+          status: "ready",
+          chains: {
+            [firstEndpoint.id]: demoChain,
+          },
+        },
+      });
+    });
+
+    await waitFor(() => {
+      const region = screen.getByRole("region", {
+        name: `Pipeline lineage for ${firstEndpoint.name}`,
+      });
+      expect(region.getAttribute("aria-busy")).toBeNull();
+      expect(within(region).getByText("Complete 6-stage chain")).toBeTruthy();
+    });
+
+    repository.dispose();
+  });
+
+  it("recomputes lineage on live workspace edits and drops stale worker responses by sequenceId", () => {
+    useFakeLineageWorker();
+
+    function HookHarness({
+      workspace,
+    }: {
+      readonly workspace: StudyWorkspace;
+    }) {
+      const { lineage, loading } = useStudyPipelineLineage({
+        studyId: "DEMO-301",
+        workspace,
+        enabled: true,
+      });
+      return (
+        <div
+          data-testid="hook-state"
+          data-loading={String(loading)}
+          data-revision={
+            lineage && "revisionId" in lineage ? lineage.revisionId : ""
+          }
+          data-chain-count={
+            lineage && "chains" in lineage
+              ? String(Object.keys(lineage.chains).length)
+              : "0"
+          }
+        />
+      );
+    }
+
+    const { rerender } = render(<HookHarness workspace={demoWorkspace} />);
+    const [worker] = FakeLineageWorker.instances;
+    const firstResolve = worker.posted.find((cmd) => cmd.kind === "resolve");
+    expect(firstResolve?.kind).toBe("resolve");
+    if (!firstResolve || firstResolve.kind !== "resolve") {
+      throw new Error("Expected first resolve command");
+    }
+
+    // Edit workspace to produce a new revision before first worker response arrives.
+    const firstObjectiveId =
+      projectStudyNarrative(demoWorkspace).objectives[0].id;
+    const editedWorkspace = applyStudyEdit(
+      demoWorkspace,
+      emptyStudyEditHistory(),
+      addStudyEndpoint(demoWorkspace, {
+        objectiveId: firstObjectiveId,
+        name: "Custom biomarker at Week 8",
+        levelCode: STUDY_ENDPOINT_LEVELS[0].code,
+        purpose: "Exploratory",
+        text: "Change in custom biomarker at Week 8.",
+      })
+    ).workspace;
+    expect(editedWorkspace.revision.id).not.toBe(demoWorkspace.revision.id);
+
+    rerender(<HookHarness workspace={editedWorkspace} />);
+    const resolveCommands = worker.posted.filter(
+      (cmd) => cmd.kind === "resolve"
+    );
+    expect(resolveCommands).toHaveLength(2);
+    const secondResolve = resolveCommands[1];
+    expect(secondResolve.sequenceId).toBeGreaterThan(firstResolve.sequenceId);
+
+    // Deliver stale response for first sequenceId — must be dropped.
+    act(() => {
+      worker.reply({
+        protocolVersion: STUDY_LINEAGE_PROTOCOL_VERSION,
+        kind: "result",
+        sequenceId: firstResolve.sequenceId,
+        lineage: {
+          studyId: "DEMO-301",
+          revisionId: demoWorkspace.revision.id,
+          status: "ready",
+          chains: {},
+        },
+      });
+    });
+
+    const stateNode = screen.getByTestId("hook-state");
+    expect(stateNode.getAttribute("data-loading")).toBe("true");
+    expect(stateNode.getAttribute("data-revision")).toBe("");
+
+    // Deliver fresh response for second sequenceId — must be accepted.
+    act(() => {
+      worker.reply({
+        protocolVersion: STUDY_LINEAGE_PROTOCOL_VERSION,
+        kind: "result",
+        sequenceId: secondResolve.sequenceId,
+        lineage: {
+          studyId: "DEMO-301",
+          revisionId: editedWorkspace.revision.id,
+          status: "ready",
+          chains: {
+            endpoint_sysbp_cfb_w12: resolveEndpointLineageChain(
+              { id: "endpoint_sysbp_cfb_w12", name: "SYSBP change at Week 12" },
+              demoLineage
+            ),
+          },
+        },
+      });
+    });
+
+    expect(stateNode.getAttribute("data-loading")).toBe("false");
+    expect(stateNode.getAttribute("data-revision")).toBe(
+      editedWorkspace.revision.id
+    );
+    expect(stateNode.getAttribute("data-chain-count")).toBe("1");
+  });
+
+  it("falls back asynchronously to the in-thread host when worker.onerror fires before the first reply", async () => {
+    useFakeLineageWorker();
+
+    function FallbackHarness() {
+      const { lineage, loading } = useStudyPipelineLineage({
+        studyId: "DEMO-301",
+        workspace: demoWorkspace,
+        enabled: true,
+      });
+      return (
+        <div
+          data-testid="fallback-state"
+          data-loading={String(loading)}
+          data-status={lineage && "status" in lineage ? lineage.status : ""}
+          data-has-sysbp={
+            lineage &&
+            "chains" in lineage &&
+            lineage.chains.endpoint_sysbp_cfb_w12?.status === "complete"
+              ? "true"
+              : "false"
+          }
+        />
+      );
+    }
+
+    render(<FallbackHarness />);
+    expect(
+      screen.getByTestId("fallback-state").getAttribute("data-loading")
+    ).toBe("true");
+
+    const [worker] = FakeLineageWorker.instances;
+    let errorEvent: { preventDefault: ReturnType<typeof vi.fn> } | undefined;
+    act(() => {
+      errorEvent = worker.fail("CSP blocked worker");
+    });
+    expect(errorEvent?.preventDefault).toHaveBeenCalled();
+    expect(worker.terminated).toBe(true);
+
+    await waitFor(
+      () => {
+        const node = screen.getByTestId("fallback-state");
+        expect(node.getAttribute("data-loading")).toBe("false");
+        expect(node.getAttribute("data-status")).toBe("ready");
+        expect(node.getAttribute("data-has-sysbp")).toBe("true");
+      },
+      { timeout: 30_000 }
+    );
+  }, 35_000);
+});
+
+describe("StudyDataWorkbench query parameter arrival context", () => {
+  it("reads study and endpoint query parameters on arrival and preserves context", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/study-data?study=DEMO-301&endpoint=endpoint_sysbp_cfb_w12"
+    );
+    const repository = createStudyRepositoryClient();
+
+    render(
+      <StudyDataWorkbench
+        design={toScheduleDesign(DEMO_301_STUDY)}
+        definitionCounts={toDefinitionCounts(DEMO_301_STUDY)}
+        limits={SUBJECT_COUNT_LIMITS}
+        defaults={{ seed: 301, nSubjects: 12 }}
+        repository={repository}
+      />
+    );
+
+    const contextBanner = await screen.findByTestId(
+      "study-data-arrival-context"
+    );
+    expect(contextBanner.textContent).toContain("DEMO-301");
+    expect(contextBanner.textContent).toContain("endpoint_sysbp_cfb_w12");
+
+    repository.dispose();
+  }, 30_000);
 });

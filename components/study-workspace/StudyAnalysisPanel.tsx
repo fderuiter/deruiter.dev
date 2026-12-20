@@ -22,11 +22,9 @@ import {
   type StudyIntercurrentEventView,
   type StudyWorkspace,
 } from "@/lib/study-workspace";
-import {
-  EndpointLineage,
-  type EndpointLineageContext,
-} from "./EndpointLineage";
+import { EndpointLineage } from "./EndpointLineage";
 import type { StudyApplyFn } from "./StudyDesignGrid";
+import type { StudyPipelineLineage } from "./useStudyPipelineLineage";
 
 const BUTTON =
   "min-h-12 rounded border border-white/[0.08] bg-[#0d0e11] px-3 py-1.5 text-sm text-[#f4f4f6] hover:border-slate-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400 disabled:cursor-not-allowed disabled:opacity-50 active:scale-[0.98]";
@@ -41,15 +39,21 @@ const MONO = "font-[family-name:var(--font-geist-mono)] tabular-nums";
  * analysis populations, study interventions, and intercurrent event strategies.
  */
 export function StudyAnalysisPanel({
+  studyId,
   workspace,
   apply,
   pipelineLineage = null,
+  pipelineLineageLoading = false,
 }: {
+  readonly studyId?: string;
   readonly workspace: StudyWorkspace;
   readonly apply: StudyApplyFn;
-  readonly pipelineLineage?: EndpointLineageContext | null;
+  readonly pipelineLineage?: StudyPipelineLineage | null;
+  readonly pipelineLineageLoading?: boolean;
 }) {
   const analysis = projectStudyAnalysisIntent(workspace);
+  const effectiveStudyId =
+    studyId ?? pipelineLineage?.studyId ?? workspace.usdm.study.name;
 
   return (
     <div className="space-y-8">
@@ -114,7 +118,9 @@ export function StudyAnalysisPanel({
                   populations={analysis.analysisPopulations}
                   interventions={analysis.availableInterventions}
                   apply={apply}
+                  studyId={effectiveStudyId}
                   pipelineLineage={pipelineLineage}
+                  pipelineLineageLoading={pipelineLineageLoading}
                 />
               </li>
             ))}
@@ -182,7 +188,9 @@ function EstimandCard({
   populations,
   interventions,
   apply,
+  studyId,
   pipelineLineage,
+  pipelineLineageLoading,
 }: {
   readonly estimand: StudyEstimandView;
   readonly index: number;
@@ -191,7 +199,9 @@ function EstimandCard({
   readonly populations: readonly StudyAnalysisPopulationView[];
   readonly interventions: readonly StudyAnalysisInterventionOption[];
   readonly apply: StudyApplyFn;
-  readonly pipelineLineage: EndpointLineageContext | null;
+  readonly studyId: string;
+  readonly pipelineLineage: StudyPipelineLineage | null;
+  readonly pipelineLineageLoading: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const [addingEvent, setAddingEvent] = useState(false);
@@ -320,7 +330,9 @@ function EstimandCard({
                 estimand.endpointName ??
                 (estimand.variableOfInterestId || "Unlinked endpoint"),
             }}
+            studyId={studyId}
             lineage={pipelineLineage}
+            loading={pipelineLineageLoading}
           />
 
           <div className="text-sm">

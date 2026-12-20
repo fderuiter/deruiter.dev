@@ -1,17 +1,22 @@
 "use client";
 
 import { useRef, useState, type KeyboardEvent } from "react";
+import type { StudyWorkspace } from "@/lib/study-workspace";
 import { useStudioHashParams } from "@/hooks/useStudioHashParams";
 import type { StudyRepositoryClient } from "@/components/clinical/study-repository-client";
 import { RandomizationWorkspace } from "@/components/randomization/RandomizationWorkspace";
-import {
-  resolveStudyPipelineLineage,
-  type EndpointLineageContext,
-} from "./EndpointLineage";
 import { StudyAnalysisPanel } from "./StudyAnalysisPanel";
-import { StudyDesignPanel, StudyStudioShell } from "./StudyDesignGrid";
+import {
+  StudyDesignPanel,
+  StudyStudioShell,
+  type StudyApplyFn,
+} from "./StudyDesignGrid";
 import { StudyNarrativePanel } from "./StudyNarrativePanel";
 import { StudySchedulePanel } from "./StudySchedulePanel";
+import {
+  useStudyPipelineLineage,
+  type StudyPipelineLineage,
+} from "./useStudyPipelineLineage";
 
 /** The five work areas of Clinical Study Studio in protocol build order. */
 const STUDY_STUDIO_TABS = [
@@ -64,7 +69,7 @@ export function StudyStudioWorkspace({
   pipelineLineage,
 }: {
   readonly repository?: StudyRepositoryClient;
-  readonly pipelineLineage?: EndpointLineageContext | null;
+  readonly pipelineLineage?: StudyPipelineLineage | null;
 } = {}) {
   // The open work area lives in the URL hash, so `#view=randomization`
   // links straight to it and Back returns to the previous area (#4016).
@@ -73,164 +78,198 @@ export function StudyStudioWorkspace({
   const activeTab: StudyStudioTabId = isTabId(requested) ? requested : "design";
   const setActiveTab = (id: StudyStudioTabId) =>
     setParam(VIEW_PARAM, id === "design" ? null : id);
-  const [metadataFocusTick, setMetadataFocusTick] = useState(0);
-  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   return (
     <StudyStudioShell repository={repository}>
-      {({ studyId, workspace, apply, resetKey, clearError }) => {
-        const selectTab = (id: StudyStudioTabId, focus = false) => {
-          setActiveTab(id);
-          clearError();
-          if (focus) {
-            tabRefs.current[id]?.focus();
-          }
-        };
-
-        const openMetadataInspector = () => {
-          setActiveTab("design");
-          clearError();
-          setMetadataFocusTick((n) => n + 1);
-          requestAnimationFrame(() => {
-            document.getElementById("study-metadata-protocol-id")?.focus();
-          });
-        };
-
-        const handleTabKeyDown = (
-          event: KeyboardEvent<HTMLButtonElement>,
-          index: number
-        ) => {
-          let nextIndex: number | null = null;
-          if (event.key === "ArrowRight") {
-            nextIndex = (index + 1) % STUDY_STUDIO_TABS.length;
-          } else if (event.key === "ArrowLeft") {
-            nextIndex =
-              (index - 1 + STUDY_STUDIO_TABS.length) % STUDY_STUDIO_TABS.length;
-          } else if (event.key === "Home") {
-            nextIndex = 0;
-          } else if (event.key === "End") {
-            nextIndex = STUDY_STUDIO_TABS.length - 1;
-          }
-          if (nextIndex !== null) {
-            event.preventDefault();
-            selectTab(STUDY_STUDIO_TABS[nextIndex].id, true);
-          }
-        };
-
-        const currentTabMeta =
-          STUDY_STUDIO_TABS.find((t) => t.id === activeTab) ??
-          STUDY_STUDIO_TABS[0];
-
-        const resolvedLineage =
-          pipelineLineage !== undefined
-            ? pipelineLineage
-            : activeTab === "narrative" || activeTab === "analysis"
-              ? resolveStudyPipelineLineage(studyId, workspace)
-              : null;
-
-        return (
-          <div className="space-y-3.5">
-            <div
-              role="tablist"
-              aria-label="Study work areas"
-              className="flex flex-nowrap gap-1.5 overflow-x-auto sm:grid sm:grid-cols-5 sm:gap-2 sm:overflow-visible"
-            >
-              {STUDY_STUDIO_TABS.map((tab, index) => {
-                const selected = tab.id === activeTab;
-                return (
-                  <button
-                    key={tab.id}
-                    ref={(node) => {
-                      tabRefs.current[tab.id] = node;
-                    }}
-                    id={`study-tab-${tab.id}`}
-                    type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    aria-controls={
-                      selected ? `study-panel-${tab.id}` : undefined
-                    }
-                    tabIndex={selected ? 0 : -1}
-                    onClick={() => selectTab(tab.id)}
-                    onKeyDown={(event) => handleTabKeyDown(event, index)}
-                    className={`flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-md border px-3 py-2 text-left transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400 active:scale-[0.99] sm:min-w-0 ${
-                      selected
-                        ? "border-amber-400 bg-[#1a1d23] text-white"
-                        : "border-white/[0.08] bg-[#13151a] text-slate-300 hover:border-slate-500 hover:bg-[#1a1d23]/70"
-                    }`}
-                  >
-                    <span
-                      className={`${MONO} text-xs font-semibold ${
-                        selected ? "text-amber-300" : "text-slate-400"
-                      }`}
-                    >
-                      {String(index + 1).padStart(2, "0")}
-                    </span>
-                    <span className="truncate text-xs font-semibold tracking-[-0.01em] sm:text-sm">
-                      {tab.title}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div
-              id={`study-panel-${currentTabMeta.id}`}
-              role="tabpanel"
-              aria-labelledby={`study-tab-${currentTabMeta.id}`}
-              tabIndex={0}
-              className="min-w-0 space-y-5 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400"
-            >
-              <div className="border-b border-white/[0.08] pb-3">
-                <h2 className="text-lg font-semibold tracking-[-0.025em] sm:text-xl">
-                  {currentTabMeta.title}
-                </h2>
-                <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-slate-300 sm:text-sm">
-                  {currentTabMeta.summary}
-                </p>
-              </div>
-
-              {activeTab === "design" && (
-                <StudyDesignPanel
-                  key={`design:${studyId}:${resetKey}:${metadataFocusTick}`}
-                  workspace={workspace}
-                  apply={apply}
-                />
-              )}
-              {activeTab === "schedule" && (
-                <StudySchedulePanel
-                  key={`schedule:${studyId}:${resetKey}`}
-                  workspace={workspace}
-                  apply={apply}
-                />
-              )}
-              {activeTab === "narrative" && (
-                <StudyNarrativePanel
-                  key={`narrative:${studyId}:${resetKey}`}
-                  workspace={workspace}
-                  apply={apply}
-                  pipelineLineage={resolvedLineage}
-                />
-              )}
-              {activeTab === "analysis" && (
-                <StudyAnalysisPanel
-                  key={`analysis:${studyId}:${resetKey}`}
-                  workspace={workspace}
-                  apply={apply}
-                  pipelineLineage={resolvedLineage}
-                />
-              )}
-              {activeTab === "randomization" && (
-                <RandomizationWorkspace
-                  workspace={workspace}
-                  apply={apply}
-                  onEditMetadata={openMetadataInspector}
-                />
-              )}
-            </div>
-          </div>
-        );
-      }}
+      {({ studyId, workspace, apply, resetKey, clearError }) => (
+        <StudyStudioWorkspaceBody
+          studyId={studyId}
+          workspace={workspace}
+          apply={apply}
+          resetKey={resetKey}
+          clearError={clearError}
+          activeTab={activeTab}
+          setActiveTab={setActiveTab}
+          pipelineLineage={pipelineLineage}
+        />
+      )}
     </StudyStudioShell>
+  );
+}
+
+function StudyStudioWorkspaceBody({
+  studyId,
+  workspace,
+  apply,
+  resetKey,
+  clearError,
+  activeTab,
+  setActiveTab,
+  pipelineLineage,
+}: {
+  readonly studyId: string;
+  readonly workspace: StudyWorkspace;
+  readonly apply: StudyApplyFn;
+  readonly resetKey: number;
+  readonly clearError: () => void;
+  readonly activeTab: StudyStudioTabId;
+  readonly setActiveTab: (id: StudyStudioTabId) => void;
+  readonly pipelineLineage?: StudyPipelineLineage | null;
+}) {
+  const [metadataFocusTick, setMetadataFocusTick] = useState(0);
+  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  const { lineage: resolvedLineage, loading: lineageLoading } =
+    useStudyPipelineLineage({
+      studyId,
+      workspace,
+      enabled: activeTab === "narrative" || activeTab === "analysis",
+      explicitLineage: pipelineLineage,
+    });
+
+  const selectTab = (id: StudyStudioTabId, focus = false) => {
+    setActiveTab(id);
+    clearError();
+    if (focus) {
+      tabRefs.current[id]?.focus();
+    }
+  };
+
+  const openMetadataInspector = () => {
+    setActiveTab("design");
+    clearError();
+    setMetadataFocusTick((n) => n + 1);
+    requestAnimationFrame(() => {
+      document.getElementById("study-metadata-protocol-id")?.focus();
+    });
+  };
+
+  const handleTabKeyDown = (
+    event: KeyboardEvent<HTMLButtonElement>,
+    index: number
+  ) => {
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowRight") {
+      nextIndex = (index + 1) % STUDY_STUDIO_TABS.length;
+    } else if (event.key === "ArrowLeft") {
+      nextIndex =
+        (index - 1 + STUDY_STUDIO_TABS.length) % STUDY_STUDIO_TABS.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = STUDY_STUDIO_TABS.length - 1;
+    }
+    if (nextIndex !== null) {
+      event.preventDefault();
+      selectTab(STUDY_STUDIO_TABS[nextIndex].id, true);
+    }
+  };
+
+  const currentTabMeta =
+    STUDY_STUDIO_TABS.find((t) => t.id === activeTab) ?? STUDY_STUDIO_TABS[0];
+
+  return (
+    <div className="space-y-3.5">
+      <div
+        role="tablist"
+        aria-label="Study work areas"
+        className="flex flex-nowrap gap-1.5 overflow-x-auto sm:grid sm:grid-cols-5 sm:gap-2 sm:overflow-visible"
+      >
+        {STUDY_STUDIO_TABS.map((tab, index) => {
+          const selected = tab.id === activeTab;
+          return (
+            <button
+              key={tab.id}
+              ref={(node) => {
+                tabRefs.current[tab.id] = node;
+              }}
+              id={`study-tab-${tab.id}`}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              aria-controls={selected ? `study-panel-${tab.id}` : undefined}
+              tabIndex={selected ? 0 : -1}
+              onClick={() => selectTab(tab.id)}
+              onKeyDown={(event) => handleTabKeyDown(event, index)}
+              className={`flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-md border px-3 py-2 text-left transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400 active:scale-[0.99] sm:min-w-0 ${
+                selected
+                  ? "border-amber-400 bg-[#1a1d23] text-white"
+                  : "border-white/[0.08] bg-[#13151a] text-slate-300 hover:border-slate-500 hover:bg-[#1a1d23]/70"
+              }`}
+            >
+              <span
+                className={`${MONO} text-xs font-semibold ${
+                  selected ? "text-amber-300" : "text-slate-400"
+                }`}
+              >
+                {String(index + 1).padStart(2, "0")}
+              </span>
+              <span className="truncate text-xs font-semibold tracking-[-0.01em] sm:text-sm">
+                {tab.title}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div
+        id={`study-panel-${currentTabMeta.id}`}
+        role="tabpanel"
+        aria-labelledby={`study-tab-${currentTabMeta.id}`}
+        tabIndex={0}
+        className="min-w-0 space-y-5 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400"
+      >
+        <div className="border-b border-white/[0.08] pb-3">
+          <h2 className="text-lg font-semibold tracking-[-0.025em] sm:text-xl">
+            {currentTabMeta.title}
+          </h2>
+          <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-slate-300 sm:text-sm">
+            {currentTabMeta.summary}
+          </p>
+        </div>
+
+        {activeTab === "design" && (
+          <StudyDesignPanel
+            key={`design:${studyId}:${resetKey}:${metadataFocusTick}`}
+            workspace={workspace}
+            apply={apply}
+          />
+        )}
+        {activeTab === "schedule" && (
+          <StudySchedulePanel
+            key={`schedule:${studyId}:${resetKey}`}
+            workspace={workspace}
+            apply={apply}
+          />
+        )}
+        {activeTab === "narrative" && (
+          <StudyNarrativePanel
+            key={`narrative:${studyId}:${resetKey}`}
+            studyId={studyId}
+            workspace={workspace}
+            apply={apply}
+            pipelineLineage={resolvedLineage}
+            pipelineLineageLoading={lineageLoading}
+          />
+        )}
+        {activeTab === "analysis" && (
+          <StudyAnalysisPanel
+            key={`analysis:${studyId}:${resetKey}`}
+            studyId={studyId}
+            workspace={workspace}
+            apply={apply}
+            pipelineLineage={resolvedLineage}
+            pipelineLineageLoading={lineageLoading}
+          />
+        )}
+        {activeTab === "randomization" && (
+          <RandomizationWorkspace
+            workspace={workspace}
+            apply={apply}
+            onEditMetadata={openMetadataInspector}
+          />
+        )}
+      </div>
+    </div>
   );
 }

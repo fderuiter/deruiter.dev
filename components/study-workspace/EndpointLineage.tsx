@@ -139,7 +139,7 @@ export function EndpointLineage({
           </div>
           <span
             aria-hidden="true"
-            className="inline-flex min-h-11 w-40 rounded bg-white/[0.04] animate-pulse motion-reduce:animate-none"
+            className="inline-flex min-h-11 w-40 rounded bg-white/[0.04] motion-safe:animate-pulse"
           />
         </div>
 
@@ -150,7 +150,7 @@ export function EndpointLineage({
           {SKELETON_STAGES.map((slot) => (
             <div
               key={slot}
-              className="flex min-h-12 flex-col justify-between gap-1.5 rounded border border-white/[0.08] bg-[#0d0e11] px-2.5 py-2 animate-pulse motion-reduce:animate-none"
+              className="flex min-h-12 flex-col justify-between gap-1.5 rounded border border-white/[0.08] bg-[#0d0e11] px-2.5 py-2 motion-safe:animate-pulse"
             >
               <span className="block h-2.5 w-16 rounded bg-white/[0.08]" />
               <span className="block h-3 w-24 rounded bg-white/[0.06]" />

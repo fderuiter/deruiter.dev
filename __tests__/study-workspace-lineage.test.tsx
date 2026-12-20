@@ -12,6 +12,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { fromPartial } from "@total-typescript/shoehorn";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createStudyRepositoryClient } from "@/components/clinical/study-repository-client";
 import { StudyDataWorkbench } from "@/components/study-data/StudyDataWorkbench";
@@ -78,13 +79,16 @@ class FakeLineageWorker {
   }
 
   reply(response: StudyLineageResponse) {
-    this.onmessage?.({ data: response } as MessageEvent<StudyLineageResponse>);
+    this.onmessage?.(
+      fromPartial<MessageEvent<StudyLineageResponse>>({ data: response })
+    );
   }
 
   fail(message = "Worker script blocked") {
-    const event = { message, preventDefault: vi.fn() } as unknown as ErrorEvent;
+    const preventDefault = vi.fn();
+    const event = fromPartial<ErrorEvent>({ message, preventDefault });
     this.onerror?.(event);
-    return event as unknown as { preventDefault: ReturnType<typeof vi.fn> };
+    return { preventDefault };
   }
 }
 

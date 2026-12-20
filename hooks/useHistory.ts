@@ -3,7 +3,7 @@
 import { useCallback, useReducer } from "react";
 
 /** Default idle window (in milliseconds) for coalescing consecutive commits with the same merge key. */
-export const DEFAULT_MERGE_WINDOW_MS = 500;
+const DEFAULT_MERGE_WINDOW_MS = 500;
 
 export interface HistoryState<T> {
   past: T[];

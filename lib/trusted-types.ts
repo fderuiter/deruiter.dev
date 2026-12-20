@@ -94,11 +94,8 @@ let cachedScriptUrlPolicy: TrustedTypePolicyLike | null = null;
 let defaultPolicyInitialized = false;
 
 function getTrustedTypesFactory(): TrustedTypePolicyFactoryLike | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
   const candidate = (
-    window as unknown as { trustedTypes?: TrustedTypePolicyFactoryLike }
+    globalThis as unknown as { trustedTypes?: TrustedTypePolicyFactoryLike }
   ).trustedTypes;
   if (!candidate || typeof candidate.createPolicy !== "function") {
     return null;
@@ -107,13 +104,16 @@ function getTrustedTypesFactory(): TrustedTypePolicyFactoryLike | null {
 }
 
 function getBaseOrigin(): string {
+  const location = (
+    globalThis as unknown as { location?: { origin?: unknown } }
+  ).location;
   if (
-    typeof window !== "undefined" &&
-    window.location &&
-    typeof window.location.origin === "string" &&
-    window.location.origin !== "null"
+    location &&
+    typeof location.origin === "string" &&
+    location.origin !== "null" &&
+    location.origin.length > 0
   ) {
-    return window.location.origin;
+    return location.origin;
   }
   return "https://deruiter.dev";
 }
@@ -176,6 +176,13 @@ function validateDefaultScriptUrl(rawInput: string): string {
         parsed.pathname.startsWith(prefix)
       )
     ) {
+      // Preserve leading-slash relative paths so Next.js / Turbopack chunk
+      // loaders matching `document.currentScript.getAttribute("src")` against
+      // relative chunk keys resolve dynamic imports cleanly.
+      const trimmed = rawInput.trim();
+      if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+        return trimmed;
+      }
       return parsed.href;
     }
     throw new TypeError(

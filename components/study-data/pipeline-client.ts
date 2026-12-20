@@ -79,6 +79,10 @@ interface Waiter {
   reject(error: Error): void;
 }
 
+interface PendingWorkerWaiter extends Waiter {
+  readonly request: StudyDataRequest;
+}
+
 function createWorker(): Worker | null {
   if (typeof Worker === "undefined") return null;
   try {
@@ -91,11 +95,13 @@ function createWorker(): Worker | null {
 /** Creates the pipeline client. Nothing loads until the first request. */
 export function createPipelineClient(): PipelineClient {
   let worker: Worker | null = null;
+  let workerUnavailable = false;
+  let workerResponded = false;
   let inThread: Promise<{
     handle(request: StudyDataRequest): Promise<unknown>;
   }> | null = null;
   let nextId = 1;
-  const pending = new Map<number, Waiter>();
+  const pending = new Map<number, PendingWorkerWaiter>();
 
   const rejectAll = (error: Error) => {
     // Clear first so a waiter that throws cannot leave others behind.
@@ -104,8 +110,7 @@ export function createPipelineClient(): PipelineClient {
     for (const waiter of waiters) waiter.reject(error);
   };
 
-  /** Terminates the current worker, if any, and settles its waiters. */
-  const release = (error: Error) => {
+  const detachWorker = () => {
     const released = worker;
     worker = null;
     if (released) {
@@ -113,18 +118,26 @@ export function createPipelineClient(): PipelineClient {
       released.onerror = null;
       released.terminate();
     }
+  };
+
+  /** Terminates the current worker, if any, and settles its waiters. */
+  const release = (error: Error) => {
+    detachWorker();
     rejectAll(error);
   };
 
   const ensureWorker = (): Worker | null => {
+    if (workerUnavailable) return null;
     if (worker) return worker;
     const created = createWorker();
     if (!created) return null;
     worker = created;
+    workerResponded = false;
     // A released worker may still deliver a message or error; only the
     // current one may settle waiters or tear the client down.
     created.onmessage = (message: MessageEvent<StudyDataResponse>) => {
       if (worker !== created) return;
+      workerResponded = true;
       const waiter = pending.get(message.data.id);
       if (!waiter) return;
       pending.delete(message.data.id);
@@ -134,6 +147,18 @@ export function createPipelineClient(): PipelineClient {
     created.onerror = (event) => {
       event.preventDefault();
       if (worker !== created) return;
+      if (!workerResponded) {
+        // The worker never delivered a message (for example CSP or script load):
+        // fall back to the main-thread session and replay pending requests.
+        workerUnavailable = true;
+        const entries = [...pending.entries()];
+        pending.clear();
+        detachWorker();
+        for (const [id, waiter] of entries) {
+          runInThread(id, waiter.request).then(waiter.resolve, waiter.reject);
+        }
+        return;
+      }
       release(new Error(event.message || "The pipeline worker failed."));
     };
     return created;
@@ -201,6 +226,7 @@ export function createPipelineClient(): PipelineClient {
       }
       return new Promise<StudyDataResults[T]>((resolve, reject) => {
         pending.set(id, {
+          request,
           resolve: (value) => resolve(value as StudyDataResults[T]),
           reject,
         });

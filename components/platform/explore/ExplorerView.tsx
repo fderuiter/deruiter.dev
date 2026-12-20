@@ -19,6 +19,7 @@ import {
   type PromotionStep,
   type ReportVisual,
 } from "@/lib/clinical-platform";
+import { WorkbenchErrorBanner } from "@/components/clinical/WorkbenchErrorBanner";
 import { ReportView } from "../ReportView";
 
 /**
@@ -248,6 +249,7 @@ export function ExplorerView({
   result,
   busy,
   error,
+  onRetry,
   linkError,
   hash,
   onChange,
@@ -256,6 +258,7 @@ export function ExplorerView({
   result: ExplorationResult | null;
   busy: boolean;
   error: string | null;
+  onRetry?: () => void;
   linkError: string | null;
   hash: string;
   onChange: (next: Exploration, mode: HistoryMode) => void;
@@ -599,12 +602,12 @@ export function ExplorerView({
       </section>
 
       {error && (
-        <p
-          role="alert"
-          className="border-l-2 border-red-500 pl-3 text-sm text-red-200"
-        >
-          {`The exploration could not run: ${error}`}
-        </p>
+        <WorkbenchErrorBanner
+          className=""
+          prefix="The exploration could not run: "
+          message={error}
+          onRetry={onRetry}
+        />
       )}
 
       {result === null ? (

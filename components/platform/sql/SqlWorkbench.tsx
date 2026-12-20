@@ -11,6 +11,8 @@ import {
 } from "react";
 import type { StudyRepositoryClient } from "@/components/clinical/study-repository-client";
 import { copyToClipboard, getActiveHostUrl } from "@/lib/clipboard";
+import { WorkbenchErrorBanner } from "@/components/clinical/WorkbenchErrorBanner";
+import { formatWorkbenchError } from "@/components/clinical/workbench-error";
 import { PlatformStudyBar, usePlatformActiveStudy } from "../PlatformStudyBar";
 import {
   MAX_WORKBENCH_STORAGE_BYTES,
@@ -850,7 +852,10 @@ export function SqlWorkbench({
         startingStudyKeyRef.current = null;
         setEngineState({
           status: "failed",
-          message: error instanceof Error ? error.message : String(error),
+          message: formatWorkbenchError(error, {
+            fallback:
+              "The SQL engine could not start in this browser tab. Select Retry to try again.",
+          }),
         });
       }
     }
@@ -1424,12 +1429,11 @@ export function SqlWorkbench({
                   </p>
                 </div>
                 {engineState.status === "failed" && (
-                  <p
-                    role="alert"
-                    className="mt-3 border-l-2 border-red-500 pl-3 text-sm text-red-200"
-                  >
-                    {engineState.message}
-                  </p>
+                  <WorkbenchErrorBanner
+                    className="mt-3"
+                    message={engineState.message}
+                    onRetry={() => void start()}
+                  />
                 )}
               </>
             )}

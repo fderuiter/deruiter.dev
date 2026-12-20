@@ -160,8 +160,14 @@ describe("createWorkerRpcClient", () => {
       "terminate(onmessage=null,onerror=null)",
     ]);
 
-    const second = client.send((id) => ({ id, value: "b" }));
+    const warm = client.send((id) => ({ id, value: "warm" }));
     const worker2 = FakeWorker.instances[1];
+    worker2.onmessage!({
+      data: { id: worker2.posted[0].id, ok: true, result: "warm-ok" },
+    } as MessageEvent<TestResponse>);
+    await expect(warm).resolves.toBe("warm-ok");
+
+    const second = client.send((id) => ({ id, value: "b" }));
     const preventDefault = vi.fn();
     worker2.onerror!(fromPartial<ErrorEvent>({ message: "", preventDefault }));
 
@@ -171,6 +177,43 @@ describe("createWorkerRpcClient", () => {
     expect(worker2.lifecycle).toEqual([
       "terminate(onmessage=null,onerror=null)",
     ]);
+  });
+
+  it("falls back to the in-thread session when the worker errors before its first response", async () => {
+    vi.stubGlobal("Worker", FakeWorker);
+    const inThreadHandler = vi.fn(
+      async (req: TestRequest) => `in-thread:${req.value}`
+    );
+    const loadSession = vi.fn(async () => inThreadHandler);
+    const client = createWorkerRpcClient<TestRequest, string, TestResponse>({
+      createWorker: () => fromAny<Worker, FakeWorker>(new FakeWorker()),
+      loadSession,
+      workerErrorMessage: "worker failed",
+      disposedErrorMessage: "client closed",
+    });
+
+    const first = client.send((id) => ({ id, value: "alpha" }));
+    const second = client.send((id) => ({ id, value: "beta" }));
+    const worker = FakeWorker.instances[0];
+    const preventDefault = vi.fn();
+    worker.onerror!(
+      fromPartial<ErrorEvent>({
+        message: "Uncaught TypeError: importScripts requires TrustedScriptURL",
+        preventDefault,
+      })
+    );
+
+    await expect(first).resolves.toBe("in-thread:alpha");
+    await expect(second).resolves.toBe("in-thread:beta");
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(worker.terminated).toBe(true);
+    expect(loadSession).toHaveBeenCalledTimes(1);
+
+    // Subsequent calls go directly to the cached in-thread session without spawning another worker.
+    const third = await client.send((id) => ({ id, value: "gamma" }));
+    expect(third).toBe("in-thread:gamma");
+    expect(FakeWorker.instances).toHaveLength(1);
+    client.dispose();
   });
 
   it("ignores stale messages and errors delivered from a released worker", async () => {

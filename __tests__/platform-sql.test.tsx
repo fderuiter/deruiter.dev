@@ -259,6 +259,28 @@ describe("starting the engine", () => {
     );
   });
 
+  it("hides raw TrustedScriptURL errors behind plain-language copy with an inline Retry button", async () => {
+    engine.start.mockRejectedValueOnce(
+      new TypeError(
+        "Uncaught TypeError: Failed to execute 'importScripts' on 'WorkerGlobalScope': This document requires 'TrustedScriptURL' assignment."
+      )
+    );
+    renderWorkbench();
+    fireEvent.click(screen.getByRole("button", { name: "Start SQL engine" }));
+    const alert = await screen.findByRole("alert", undefined, {
+      timeout: 10_000,
+    });
+    expect(alert.textContent).not.toMatch(
+      /Uncaught TypeError|TrustedScriptURL|importScripts|WorkerGlobalScope/i
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await screen.findByText(
+      `DuckDB v1.4.3 is running with ${tables.length} gold tables, read-only.`,
+      undefined,
+      { timeout: 10_000 }
+    );
+  });
+
   it("shuts the engine down when the page closes", async () => {
     const { unmount } = renderWorkbench();
     await startEngine();
@@ -498,11 +520,21 @@ describe("createSqlDataClient", () => {
     await expect(pending).rejects.toThrow("The workbench was closed.");
   });
 
-  it("rejects every request when the worker fails, and starts a new one next time", async () => {
+  it("rejects every request when the worker fails after responding, and starts a new one next time", async () => {
     vi.stubGlobal("Worker", FakeWorker);
     const client = createSqlDataClient();
-    const answer = client.load();
+    const warm = client.load();
     const first = FakeWorker.last!;
+    first.onmessage!({
+      data: {
+        id: first.posted[0].id,
+        ok: true,
+        load: { ddl: "", files: [], settings: [] },
+      },
+    } as MessageEvent);
+    await expect(warm).resolves.toBeDefined();
+
+    const answer = client.load();
     first.onerror!({
       message: "",
       preventDefault: () => {},

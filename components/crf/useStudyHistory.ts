@@ -2,13 +2,10 @@
 
 import { useCallback, useState } from "react";
 import type { StudyProtocol } from "@/lib/crf";
-import { useHistory } from "@/hooks/useHistory";
+import { useHistory, type CommitOptions } from "@/hooks/useHistory";
 
-/** Undo keeps this many earlier versions of the study, plus the one being replaced. */
-const HISTORY_LIMIT = 20;
-
-/** Every commit is its own undo step, even when it leaves the study unchanged. */
-const neverEqual = () => false;
+/** Maximum number of earlier study snapshots retained for undo. */
+const HISTORY_LIMIT = 50;
 
 /**
  * The study being authored, its undo and redo stacks, and the baseline it is
@@ -16,17 +13,16 @@ const neverEqual = () => false;
  */
 export function useStudyHistory(initialStudy: () => StudyProtocol) {
   const history = useHistory<StudyProtocol>(initialStudy, {
-    capacity: HISTORY_LIMIT + 1,
-    isEqual: neverEqual,
+    capacity: HISTORY_LIMIT,
   });
-  const { commit: commitStep, reset: resetHistory } = history;
+  const { commit: commitStep, closeTransaction, reset: resetHistory } = history;
   const [baselineStudy, setBaselineStudy] = useState<StudyProtocol>(
     history.state
   );
 
   const commit = useCallback(
-    (newStudy: StudyProtocol) => {
-      commitStep(newStudy);
+    (newStudy: StudyProtocol, options?: CommitOptions) => {
+      commitStep(newStudy, options);
     },
     [commitStep]
   );
@@ -57,6 +53,7 @@ export function useStudyHistory(initialStudy: () => StudyProtocol) {
     canUndo: history.canUndo,
     canRedo: history.canRedo,
     commit,
+    closeTransaction,
     undo: history.undo,
     redo: history.redo,
     replace,

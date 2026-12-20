@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { logger } from "@/lib/logger";
 import { clamp } from "@/lib/game-utils";
 import type { ToastApi } from "@/hooks/useToast";
@@ -79,6 +79,65 @@ interface StudyEditorOptions {
   onStudyReplaced?: (nextStudy: StudyProtocol) => void;
 }
 
+const COALESCED_TEXT_FIELD_KEYS = new Set<keyof CRFField>([
+  "label",
+  "description",
+  "unit",
+  "scaleMinLabel",
+  "scaleMaxLabel",
+]);
+
+function getFieldUpdateMergeKey(
+  fieldId: string,
+  currentField: CRFField | undefined,
+  updates: Partial<CRFField>
+): string | undefined {
+  const keys = Object.keys(updates) as (keyof CRFField)[];
+  if (keys.length !== 1) return undefined;
+
+  const key = keys[0];
+  if (COALESCED_TEXT_FIELD_KEYS.has(key)) {
+    return `field:${fieldId}:${key}`;
+  }
+
+  if (
+    key === "customOptions" &&
+    Array.isArray(updates.customOptions) &&
+    Array.isArray(currentField?.customOptions) &&
+    updates.customOptions.length === currentField.customOptions.length
+  ) {
+    const prevOptions = currentField.customOptions;
+    const nextOptions = updates.customOptions;
+    let changedIndex = -1;
+    let changedProp: "label" | "code" | "nciCode" | null = null;
+
+    for (let i = 0; i < prevOptions.length; i++) {
+      const prev = prevOptions[i];
+      const next = nextOptions[i];
+      if (prev === next) continue;
+      if (prev.order !== next.order) return undefined;
+
+      const labelChanged = prev.label !== next.label;
+      const codeChanged = prev.code !== next.code;
+      const nciChanged = (prev.nciCode ?? "") !== (next.nciCode ?? "");
+      const changedCount =
+        (labelChanged ? 1 : 0) + (codeChanged ? 1 : 0) + (nciChanged ? 1 : 0);
+
+      if (changedCount === 0) continue;
+      if (changedCount > 1 || changedIndex !== -1) return undefined;
+
+      changedIndex = i;
+      changedProp = labelChanged ? "label" : codeChanged ? "code" : "nciCode";
+    }
+
+    if (changedIndex !== -1 && changedProp !== null) {
+      return `field:${fieldId}:customOptions:${changedIndex}:${changedProp}`;
+    }
+  }
+
+  return undefined;
+}
+
 /**
  * Every edit CRF Studio makes to the study: forms, visits, sections, fields,
  * review threads, branding and whole-study replacement. Each edit is one undo
@@ -93,7 +152,15 @@ export function useStudyEditor({
   toast,
   onStudyReplaced,
 }: StudyEditorOptions) {
-  const { study, baselineStudy, commit, setStudy, replace, reset } = history;
+  const {
+    study,
+    baselineStudy,
+    commit,
+    closeTransaction,
+    setStudy,
+    replace,
+    reset,
+  } = history;
   const {
     activeFormId,
     setActiveFormId,
@@ -102,6 +169,14 @@ export function useStudyEditor({
     selectedFieldId,
     setSelectedFieldId,
   } = navigation;
+
+  const prevSelectedFieldIdRef = useRef(selectedFieldId);
+  useEffect(() => {
+    if (prevSelectedFieldIdRef.current !== selectedFieldId) {
+      prevSelectedFieldIdRef.current = selectedFieldId;
+      closeTransaction();
+    }
+  }, [selectedFieldId, closeTransaction]);
 
   const [reviewAuthor, setReviewAuthor] = useState<StudyReviewActor>({
     name: "Study author",
@@ -622,6 +697,9 @@ export function useStudyEditor({
   const updateField = useCallback(
     (fieldId: string, updates: Partial<CRFField>) => {
       if (!activeForm) return;
+      const currentField = activeForm.sections
+        .flatMap((section) => section.fields)
+        .find((field) => field.id === fieldId);
       const res = StudyProtocolEngine.updateField(
         study,
         activeForm.id,
@@ -629,7 +707,8 @@ export function useStudyEditor({
         updates
       );
       if (!res.error && res.study) {
-        commit(res.study);
+        const mergeKey = getFieldUpdateMergeKey(fieldId, currentField, updates);
+        commit(res.study, mergeKey ? { mergeKey } : undefined);
       }
     },
     [activeForm, study, commit]

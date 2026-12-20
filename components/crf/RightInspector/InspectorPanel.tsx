@@ -54,6 +54,7 @@ interface InspectorPanelProps {
     author: StudyReviewActor
   ) => void;
   onCommitReviewTargetChange: (fieldId: string) => void;
+  onFlushHistoryTransaction?: () => void;
 }
 
 type InspectorTab = "properties" | "logic" | "cdash" | "review";
@@ -76,6 +77,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onAddReviewComment,
   onSetReviewThreadStatus,
   onCommitReviewTargetChange,
+  onFlushHistoryTransaction,
 }) => {
   const [activeTab, setActiveTab] = useState<InspectorTab>("properties");
   const { copy: copyCli, copied: hasCopiedCli } = useClipboard({
@@ -257,6 +259,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 onCommitReviewTargetChange={() =>
                   onCommitReviewTargetChange(selectedField.id)
                 }
+                onBlurTextField={onFlushHistoryTransaction}
               />
             )}
 

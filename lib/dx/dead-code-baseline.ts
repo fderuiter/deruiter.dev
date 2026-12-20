@@ -8,7 +8,7 @@
  * it, remove its `"relative/path.ts:symbolName"` entry here and lower
  * {@link DEAD_CODE_INTERNAL_EXPORT_CEILING} to match.
  */
-export const DEAD_CODE_INTERNAL_EXPORT_CEILING = 269;
+export const DEAD_CODE_INTERNAL_EXPORT_CEILING = 267;
 
 export const DEAD_CODE_INTERNAL_EXPORT_BASELINE: readonly string[] = [
   "hooks/useHotkeys.ts:isApplePlatform",
@@ -146,8 +146,6 @@ export const DEAD_CODE_INTERNAL_EXPORT_BASELINE: readonly string[] = [
   "lib/patrol/debrief.ts:extractOetMetrics",
   "lib/proof/internal/proof-utils.ts:PROOF_EXPORT_MIME_TYPES",
   "lib/proof/internal/proof-utils.ts:VALID_NODE_IDS",
-  "lib/proof/internal/proof-utils.ts:computeSandboxProvenMap",
-  "lib/proof/internal/proof-utils.ts:findValidSandboxDerivation",
   "lib/proof/internal/proof-utils.ts:formatAstForLean4",
   "lib/qstash-retry.ts:QSTASH_RETRY_DELAYS_SECONDS",
   "lib/qstash-retry.ts:QSTASH_RETRY_PATH",

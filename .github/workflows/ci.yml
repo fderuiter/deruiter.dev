@@ -240,6 +240,11 @@ jobs:
       - name: Setup Node Workspace
         uses: ./.github/actions/setup-node-workspace
 
+      # Use the same dependency inventory as the release train. A build can
+      # pass even when npm rejects an incompatible peer during SBOM generation.
+      - name: Verify Release SBOM Generation
+        run: npm sbom --sbom-format=cyclonedx > /dev/null
+
       - name: Replay Migrations on Disposable CI Database
         run: npm run migration:replay
         env:

@@ -8,7 +8,7 @@
  * it, remove its `"relative/path.ts:symbolName"` entry here and lower
  * {@link DEAD_CODE_INTERNAL_EXPORT_CEILING} to match.
  */
-export const DEAD_CODE_INTERNAL_EXPORT_CEILING = 271;
+export const DEAD_CODE_INTERNAL_EXPORT_CEILING = 270;
 
 export const DEAD_CODE_INTERNAL_EXPORT_BASELINE: readonly string[] = [
   "hooks/useHotkeys.ts:isApplePlatform",
@@ -16,7 +16,6 @@ export const DEAD_CODE_INTERNAL_EXPORT_BASELINE: readonly string[] = [
   "hooks/useOfflineQueue.ts:dequeueOfflineRequest",
   "hooks/useTelemetry.ts:flushPendingDeferredQueue",
   "hooks/useTelemetry.ts:telemetryOutbox",
-  "lib/arcade/crt-pipeline.ts:CABINET_CRT_PROFILES",
   "lib/arcade/form-factor.ts:FORM_FACTOR_HYSTERESIS",
   "lib/arcade/form-factor.ts:PHONE_MAX_SHORT_SIDE",
   "lib/arcade/form-factor.ts:PHONE_MAX_WIDTH_EXCLUSIVE",

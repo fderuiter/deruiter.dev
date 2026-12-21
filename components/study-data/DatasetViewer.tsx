@@ -275,7 +275,7 @@ export function DatasetViewer({
     setTotalRows(null);
     setFailedPages(new Map());
     setScrollTop(0);
-    setActive({ row: 0, col: 1 });
+    if (active.row >= 0) setActive({ row: 0, col: 1 });
   }
 
   useEffect(() => {

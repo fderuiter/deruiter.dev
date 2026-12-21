@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DatasetViewer } from "@/components/study-data/DatasetViewer";
+import { PipelineCancelledError } from "@/components/study-data/pipeline-client";
 import type {
   DatasetQuery,
   DatasetSummary,
@@ -341,5 +342,195 @@ describe("DatasetViewer", () => {
     expect(
       (screen.getByLabelText("Search rows") as HTMLInputElement).value
     ).toBe("");
+  });
+
+  it("supports keyboard grid navigation, header sort cycling, multi-column chips, Clear filters, and empty state", async () => {
+    const loadRows = createMockLoadRows();
+    const onSelectKey = vi.fn();
+    const onTrace = vi.fn();
+    const onExportCsv = vi.fn(async () => undefined);
+
+    render(
+      <DatasetViewer
+        runId={1}
+        datasets={[DM_SUMMARY, AE_SUMMARY]}
+        selectedKey="sdtm:DM"
+        onSelectKey={onSelectKey}
+        loadRows={loadRows}
+        onExportCsv={onExportCsv}
+        onTrace={onTrace}
+        tracedRow={null}
+        reveal={null}
+      />
+    );
+
+    await waitFor(() => expect(screen.getByText("DEMO-001")).toBeTruthy());
+
+    // Selecting another dataset calls onSelectKey.
+    fireEvent.change(screen.getByLabelText("Dataset"), {
+      target: { value: "sdtm:AE" },
+    });
+    expect(onSelectKey).toHaveBeenCalledWith("sdtm:AE");
+
+    // Mouse over a data cell inspects that variable.
+    fireEvent.mouseOver(screen.getAllByText("PLACEBO")[0]);
+
+    // Keyboard navigation across the ARIA grid and header sort via Enter/Space.
+    const grid = screen.getByRole("grid");
+    const ageHeader = screen.getByRole("columnheader", { name: "AGE" });
+    fireEvent.focus(ageHeader);
+    fireEvent.keyDown(grid, { key: "Enter" });
+    expect(ageHeader.getAttribute("aria-sort")).toBe("ascending");
+    fireEvent.keyDown(grid, { key: " " });
+    expect(ageHeader.getAttribute("aria-sort")).toBe("descending");
+    fireEvent.keyDown(grid, { key: "Enter" });
+    expect(ageHeader.getAttribute("aria-sort")).toBe("none");
+    await waitFor(() => expect(screen.getByText("DEMO-001")).toBeTruthy());
+
+    // Arrow, PageDown/PageUp, Home/End, and Enter on a data row to trace.
+    fireEvent.keyDown(grid, { key: "ArrowDown" });
+    fireEvent.keyDown(grid, { key: "ArrowRight" });
+    fireEvent.keyDown(grid, { key: "ArrowLeft" });
+    fireEvent.keyDown(grid, { key: "PageDown" });
+    fireEvent.keyDown(grid, { key: "PageUp" });
+    fireEvent.keyDown(grid, { key: "Home" });
+    fireEvent.keyDown(grid, { key: "Home", ctrlKey: true });
+    fireEvent.keyDown(grid, { key: "End" });
+    fireEvent.keyDown(grid, { key: "End", ctrlKey: true });
+    fireEvent.keyDown(grid, { key: "ArrowUp" });
+    fireEvent.keyDown(grid, { key: "Tab" });
+    fireEvent.keyDown(grid, { key: "Enter" });
+    expect(onTrace).toHaveBeenCalled();
+
+    // Focus row header and click it to trace.
+    const rowHeader = screen.getByRole("columnheader", { name: "Row" });
+    fireEvent.focus(rowHeader);
+    const firstRowHeader = within(grid).getAllByRole("rowheader")[0];
+    fireEvent.focus(firstRowHeader);
+    fireEvent.click(firstRowHeader);
+
+    // Add two column filters so chip sorting runs, remove one chip, then Clear filters.
+    fireEvent.change(screen.getByLabelText("Filter column"), {
+      target: { value: "USUBJID" },
+    });
+    fireEvent.change(screen.getByLabelText("Column filter value"), {
+      target: { value: "DEMO" },
+    });
+    fireEvent.change(screen.getByLabelText("Filter column"), {
+      target: { value: "ARMCD" },
+    });
+    fireEvent.change(screen.getByLabelText("Column filter value"), {
+      target: { value: "ACTIVE" },
+    });
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Remove ARMCD filter" })
+      ).toBeTruthy()
+    );
+
+    // Export all CSV while filtered.
+    fireEvent.click(screen.getByRole("button", { name: "Export all CSV" }));
+    await waitFor(() =>
+      expect(onExportCsv).toHaveBeenCalledWith("sdtm:DM", "all", undefined)
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove ARMCD filter" })
+    );
+    expect(
+      screen.queryByRole("button", { name: "Remove ARMCD filter" })
+    ).toBeNull();
+
+    // Clear column filter value directly to empty string.
+    fireEvent.change(screen.getByLabelText("Filter column"), {
+      target: { value: "USUBJID" },
+    });
+    fireEvent.change(screen.getByLabelText("Column filter value"), {
+      target: { value: "" },
+    });
+
+    // Non-matching search displays empty state; Clear filters resets it.
+    fireEvent.change(screen.getByLabelText("Search rows"), {
+      target: { value: "zz-no-row-matches-zz" },
+    });
+    await waitFor(() =>
+      expect(
+        screen.getByText("No rows match the current filters.")
+      ).toBeTruthy()
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() =>
+      expect(
+        screen.getByText(/Cleared dataset filters and sort\./)
+      ).toBeTruthy()
+    );
+  });
+
+  it("handles export errors, cancelled requests, and empty datasets gracefully", async () => {
+    const empty = render(
+      <DatasetViewer
+        runId={1}
+        datasets={[]}
+        selectedKey=""
+        onSelectKey={vi.fn()}
+        loadRows={vi.fn()}
+        onTrace={vi.fn()}
+        tracedRow={null}
+        reveal={null}
+      />
+    );
+    expect(empty.container.firstChild).toBeNull();
+    empty.unmount();
+
+    let firstCall = true;
+    const loadRows = vi.fn(async (key: string): Promise<RowWindow> => {
+      if (firstCall) {
+        firstCall = false;
+        throw new PipelineCancelledError();
+      }
+      return {
+        key,
+        offset: 0,
+        rows: DM_ROWS,
+        totalRows: DM_ROWS.length,
+        sourceRows: [0, 1, 2, 3],
+      };
+    });
+
+    let exportMode: "error" | "cancel" = "error";
+    const onExportCsv = vi.fn(async () => {
+      if (exportMode === "error") throw new Error("Dataset CSV export failed.");
+      throw new PipelineCancelledError();
+    });
+
+    render(
+      <DatasetViewer
+        runId={1}
+        datasets={[DM_SUMMARY]}
+        selectedKey="sdtm:DM"
+        onSelectKey={vi.fn()}
+        loadRows={loadRows}
+        onExportCsv={onExportCsv}
+        onTrace={vi.fn()}
+        tracedRow={null}
+        reveal={null}
+      />
+    );
+
+    // Cancelled loadRows does not trigger an error alert banner.
+    await waitFor(() => expect(loadRows).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    // Export error displays plain-language message; PipelineCancelledError clears it.
+    fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+    await waitFor(() =>
+      expect(screen.getByText("Dataset CSV export failed.")).toBeTruthy()
+    );
+    exportMode = "cancel";
+    fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+    await waitFor(() =>
+      expect(screen.queryByText("Dataset CSV export failed.")).toBeNull()
+    );
   });
 });

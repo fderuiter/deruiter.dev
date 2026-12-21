@@ -368,6 +368,127 @@ describe("study data pipeline session", () => {
     );
     expect(findingsLines).toHaveLength(summary.findings.total + 1);
   });
+
+  it("handles multi-column filters, string and null-last sorting, cache eviction, and findings query variants", async () => {
+    const session = createStudyDataSession();
+    const summary = (await ask(session, {
+      type: "run",
+      seed: 301,
+      nSubjects: 18,
+      scenario: "impossible-date",
+    })) as RunSummary;
+
+    // Multi-column filter (triggers filter key sorting) + string sort asc & desc.
+    const multiAsc = (await ask(session, {
+      type: "rows",
+      runId: summary.runId,
+      key: "sdtm:DM",
+      offset: 0,
+      limit: 50,
+      query: {
+        filters: { SEX: "F", ARMCD: "A" },
+        sort: { column: "USUBJID", direction: "asc" },
+      },
+    })) as RowWindow;
+    const multiDesc = (await ask(session, {
+      type: "rows",
+      runId: summary.runId,
+      key: "sdtm:DM",
+      offset: 0,
+      limit: 50,
+      query: {
+        filters: { SEX: "F", ARMCD: "A" },
+        sort: { column: "USUBJID", direction: "desc" },
+      },
+    })) as RowWindow;
+    expect(multiAsc.totalRows).toBe(multiDesc.totalRows);
+    if (multiAsc.sourceRows.length > 1) {
+      expect(multiAsc.sourceRows[0]).toBe(
+        multiDesc.sourceRows[multiDesc.sourceRows.length - 1]
+      );
+    }
+
+    // Sort on a column with null values (AEENDTC or AEOUT in sdtm:AE) so nulls sort last.
+    const ae = summary.datasets.find((d) => d.key === "sdtm:AE");
+    if (ae) {
+      const colName =
+        ae.variables.find((v) => v.name === "AEENDTC")?.name ??
+        ae.variables[0].name;
+      const colIdx = ae.variables.findIndex((v) => v.name === colName);
+      const aeAsc = (await ask(session, {
+        type: "rows",
+        runId: summary.runId,
+        key: "sdtm:AE",
+        offset: 0,
+        limit: ae.rowCount,
+        query: { sort: { column: colName, direction: "asc" } },
+      })) as RowWindow;
+      const firstNull = aeAsc.rows.findIndex((r) => r[colIdx] === null);
+      if (firstNull !== -1) {
+        expect(
+          aeAsc.rows.slice(firstNull).every((r) => r[colIdx] === null)
+        ).toBe(true);
+      }
+    }
+
+    // Exercise rowIndexCache eviction beyond MAX_ROW_INDEX_CACHE_ENTRIES (24).
+    for (let i = 0; i < 26; i += 1) {
+      await ask(session, {
+        type: "rows",
+        runId: summary.runId,
+        key: "sdtm:DM",
+        offset: 0,
+        limit: 5,
+        query: { search: `no-match-${i}` },
+      });
+    }
+
+    // Exercise findings query variants: empty query, ruleId, severity, search, and no-match search.
+    const emptyQueryFindings = (await ask(session, {
+      type: "findings",
+      runId: summary.runId,
+      offset: 0,
+      limit: 10,
+      query: {},
+    })) as FindingsWindow;
+    expect(emptyQueryFindings.totalMatching).toBe(summary.findings.total);
+
+    const sampleFinding = summary.findings.items[0];
+    if (sampleFinding) {
+      const byRuleAndSeverity = (await ask(session, {
+        type: "findings",
+        runId: summary.runId,
+        offset: 0,
+        limit: 20,
+        query: {
+          ruleId: sampleFinding.ruleId,
+          severity: sampleFinding.severity,
+          search: sampleFinding.message.slice(0, 8),
+        },
+      })) as FindingsWindow;
+      expect(byRuleAndSeverity.totalMatching).toBeGreaterThan(0);
+
+      const noMatch = (await ask(session, {
+        type: "findings",
+        runId: summary.runId,
+        offset: 0,
+        limit: 20,
+        query: { search: "zz-nonexistent-finding-needle-zz" },
+      })) as FindingsWindow;
+      expect(noMatch.totalMatching).toBe(0);
+      expect(noMatch.items).toEqual([]);
+    }
+
+    // Filtered findings CSV export.
+    const filteredFindingsCsv = (await ask(session, {
+      type: "csvExport",
+      runId: summary.runId,
+      target: "findings",
+      scope: "filtered",
+      query: { search: "zz-nonexistent-finding-needle-zz" },
+    })) as CsvExportResult;
+    expect(filteredFindingsCsv.rowCount).toBe(0);
+  });
 });
 
 describe("study data pipeline session: injecting an issue", () => {

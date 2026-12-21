@@ -8,6 +8,7 @@ import {
   cleanup,
 } from "@testing-library/react";
 import { ConformancePanel } from "@/components/study-data/ConformancePanel";
+import { PipelineCancelledError } from "@/components/study-data/pipeline-client";
 import { createStudyDataSession } from "@/components/study-data/pipeline-session";
 import type {
   FindingsQuery,
@@ -284,6 +285,234 @@ describe("ConformancePanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(
       screen.queryByRole("button", { name: "Remove dataset DM filter" })
+    ).toBeNull();
+  });
+
+  it("supports local filtering by dataset, rule, severity, and search with removable chips", () => {
+    const sample = messy.findings.items.find(
+      (item) => item.dataset !== undefined
+    )!;
+    const ruleResult =
+      messy.conformance.ruleResults.find(
+        (r) => r.ruleId === sample.ruleId && r.dataset === sample.dataset
+      ) ?? messy.conformance.ruleResults[0];
+
+    renderPanel(messy);
+
+    // Filter by rule from "Rules checked" table.
+    const rulesTable = screen.getByRole("table", { name: "Rules checked" });
+    const ruleButton = within(rulesTable).getByRole("button", {
+      name: `Filter findings by rule ${ruleResult.ruleId} on ${ruleResult.dataset}`,
+    });
+    fireEvent.click(ruleButton);
+    expect(ruleButton.getAttribute("aria-pressed")).toBe("true");
+    expect(
+      screen.getByRole("button", {
+        name: `Remove rule ${ruleResult.ruleId} filter`,
+      })
+    ).toBeTruthy();
+
+    // Remove rule chip individually, then dataset chip individually.
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: `Remove rule ${ruleResult.ruleId} filter`,
+      })
+    );
+    expect(
+      screen.queryByRole("button", {
+        name: `Remove rule ${ruleResult.ruleId} filter`,
+      })
+    ).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: `Remove dataset ${ruleResult.dataset} filter`,
+      })
+    );
+    expect(
+      screen.queryByRole("button", {
+        name: `Remove dataset ${ruleResult.dataset} filter`,
+      })
+    ).toBeNull();
+
+    // Toggle rule twice to exercise toggle-off branch.
+    fireEvent.click(ruleButton);
+    expect(ruleButton.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(ruleButton);
+    expect(ruleButton.getAttribute("aria-pressed")).toBe("false");
+
+    // Filter by severity and remove severity chip.
+    fireEvent.change(screen.getByLabelText("Severity"), {
+      target: { value: sample.severity },
+    });
+    expect(
+      screen.getByRole("button", {
+        name: `Remove severity ${sample.severity} filter`,
+      })
+    ).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: `Remove severity ${sample.severity} filter`,
+      })
+    );
+    expect(
+      screen.queryByRole("button", {
+        name: `Remove severity ${sample.severity} filter`,
+      })
+    ).toBeNull();
+
+    // Filter by search text, verify empty match message, then remove search chip.
+    const searchInput = screen.getByLabelText("Search findings");
+    fireEvent.change(searchInput, {
+      target: { value: sample.message.slice(0, 6) },
+    });
+    expect(
+      screen.getByRole("button", { name: "Remove search filter" })
+    ).toBeTruthy();
+    fireEvent.change(searchInput, {
+      target: { value: "zz-no-matching-finding-zz" },
+    });
+    expect(
+      screen.getByText("No findings match the current filters.")
+    ).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove search filter" })
+    );
+    expect(
+      screen.queryByRole("button", { name: "Remove search filter" })
+    ).toBeNull();
+  });
+
+  it("recovers from loadFindings errors on Retry, handles Previous page, export errors, and runId resets", async () => {
+    const manyFindings: Finding[] = Array.from({ length: 240 }, (_, index) => ({
+      ruleId: "SD0002",
+      severity: "error",
+      layer: "sdtm",
+      dataset: "DM",
+      variable: "USUBJID",
+      row: index,
+      message: `Remote finding #${index + 1}`,
+    }));
+
+    let failMode: "none" | "error" | "cancel" = "error";
+    const loadFindings = vi.fn(
+      async (offset: number, limit: number): Promise<FindingsWindow> => {
+        if (failMode === "error") {
+          throw new Error("Findings page request failed.");
+        }
+        if (failMode === "cancel") {
+          throw new PipelineCancelledError();
+        }
+        return {
+          offset,
+          total: manyFindings.length,
+          totalMatching: manyFindings.length,
+          items: manyFindings.slice(offset, offset + limit),
+        };
+      }
+    );
+
+    let exportMode: "ok" | "error" | "cancel" = "ok";
+    const onExportFindingsCsv = vi.fn(async () => {
+      if (exportMode === "error") throw new Error("Export worker failed.");
+      if (exportMode === "cancel") throw new PipelineCancelledError();
+    });
+
+    const { rerender } = render(
+      <ConformancePanel
+        runId={1}
+        report={messy.conformance}
+        findings={{
+          total: manyFindings.length,
+          items: manyFindings.slice(0, 200),
+        }}
+        loadFindings={loadFindings}
+        onExportFindingsCsv={onExportFindingsCsv}
+        onTrace={vi.fn()}
+        core={CORE_IDLE}
+      />
+    );
+
+    // Unfiltered Export CSV succeeds.
+    fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+    await waitFor(() =>
+      expect(screen.getByText("Exported 240 findings as CSV.")).toBeTruthy()
+    );
+
+    // Export error surfaces plain-language message; PipelineCancelledError clears status.
+    exportMode = "error";
+    fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+    await waitFor(() =>
+      expect(screen.getByText("Export worker failed.")).toBeTruthy()
+    );
+    exportMode = "cancel";
+    fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+    await waitFor(() =>
+      expect(screen.queryByText("Export worker failed.")).toBeNull()
+    );
+
+    // Trigger page 2 load failure -> WorkbenchErrorBanner -> Retry recovers.
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
+
+    failMode = "none";
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() =>
+      expect(screen.getByText("Remote finding #201")).toBeTruthy()
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    // Return to page 1 via Previous page button.
+    fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
+    await waitFor(() => expect(screen.getByText("Page 1 of 2")).toBeTruthy());
+
+    // Apply severity + search filters, exercise Export all CSV, then reset on runId change.
+    exportMode = "ok";
+    fireEvent.change(screen.getByLabelText("Severity"), {
+      target: { value: "error" },
+    });
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Export all CSV" })
+      ).toBeTruthy()
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Export all CSV" }));
+    await waitFor(() =>
+      expect(onExportFindingsCsv).toHaveBeenLastCalledWith("all", undefined)
+    );
+
+    // PipelineCancelledError on search change does not show an alert banner.
+    failMode = "cancel";
+    fireEvent.change(screen.getByLabelText("Search findings"), {
+      target: { value: "cancelled" },
+    });
+    await waitFor(() =>
+      expect(loadFindings).toHaveBeenLastCalledWith(0, 200, {
+        severity: "error",
+        search: "cancelled",
+      })
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    // Switching runId clears filters and resets state cleanly.
+    rerender(
+      <ConformancePanel
+        runId={2}
+        report={messy.conformance}
+        findings={{
+          total: manyFindings.length,
+          items: manyFindings.slice(0, 200),
+        }}
+        loadFindings={loadFindings}
+        onExportFindingsCsv={onExportFindingsCsv}
+        onTrace={vi.fn()}
+        core={CORE_IDLE}
+      />
+    );
+    expect(
+      (screen.getByLabelText("Search findings") as HTMLInputElement).value
+    ).toBe("");
+    expect(
+      screen.queryByRole("button", { name: "Remove severity error filter" })
     ).toBeNull();
   });
 });

@@ -52,8 +52,8 @@ export default function ContactPage() {
         {/* Two-Column Grid: Contact Form & Alternative Channels */}
         <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 items-start mb-16">
           {/* Main Column: Contact Form */}
-          <div className="lg:col-span-7 bg-surface-1 border border-white/10 rounded-2xl p-6 sm:p-8 shadow-2xl">
-            <div className="mb-6 border-b border-white/5 pb-4">
+          <div className="lg:col-span-7">
+            <div className="mb-6">
               <h2 className="text-lg font-mono font-bold text-white mb-1">
                 Send me a message
               </h2>
@@ -67,7 +67,7 @@ export default function ContactPage() {
           {/* Side Column: Schedule Sync & Newsletter */}
           <div className="lg:col-span-5 space-y-6">
             {/* Quick 30-Min Chat Card */}
-            <div className="p-5 sm:p-6 bg-gradient-to-br from-amber-500/10 via-[#13151a] to-[#13151a] border border-amber-500/30 rounded-2xl shadow-xl relative overflow-hidden">
+            <div className="p-5 sm:p-6 bg-gradient-to-br from-amber-500/10 via-surface-1 to-surface-1 border border-amber-500/30 rounded-2xl shadow-xl relative overflow-hidden">
               <div className="flex items-center justify-between mb-3">
                 <span className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400">
                   <IconCalendar className="w-4 h-4" />
@@ -151,18 +151,18 @@ export default function ContactPage() {
                   href="https://www.linkedin.com/in/frederick-de-ruiter-88012467/"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-zinc-900 border border-zinc-800 rounded-lg text-xs font-mono text-zinc-300 hover:text-brand-cyan hover:border-brand-cyan/40 transition-colors"
+                  className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-zinc-900 border border-zinc-800 rounded-lg text-xs font-mono text-zinc-300 hover:text-accent hover:border-accent/40 transition-colors"
                 >
-                  <IconBrandLinkedin className="w-3.5 h-3.5 text-brand-cyan" />
+                  <IconBrandLinkedin className="w-3.5 h-3.5 text-accent" />
                   <span>LinkedIn</span>
                 </a>
                 <a
                   href="https://github.com/fderuiter"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-zinc-900 border border-zinc-800 rounded-lg text-xs font-mono text-zinc-300 hover:text-brand-cyan hover:border-brand-cyan/40 transition-colors"
+                  className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-zinc-900 border border-zinc-800 rounded-lg text-xs font-mono text-zinc-300 hover:text-accent hover:border-accent/40 transition-colors"
                 >
-                  <IconBrandGithub className="w-3.5 h-3.5 text-brand-cyan" />
+                  <IconBrandGithub className="w-3.5 h-3.5 text-accent" />
                   <span>GitHub</span>
                 </a>
               </div>

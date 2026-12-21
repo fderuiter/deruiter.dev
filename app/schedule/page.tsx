@@ -109,14 +109,143 @@ const CONSULTATION_TOPICS: TopicCategory[] = [
   },
 ];
 
-const COMMON_TIMEZONES = [
-  { label: "US Central (America/Chicago)", value: "America/Chicago" },
-  { label: "US Eastern (America/New_York)", value: "America/New_York" },
-  { label: "US Mountain (America/Denver)", value: "America/Denver" },
-  { label: "US Pacific (America/Los_Angeles)", value: "America/Los_Angeles" },
-  { label: "Europe/London (GMT/BST)", value: "Europe/London" },
-  { label: "UTC (Coordinated Universal Time)", value: "UTC" },
+const FALLBACK_TIMEZONES: readonly string[] = [
+  "America/New_York",
+  "America/Chicago",
+  "America/Denver",
+  "America/Los_Angeles",
+  "America/Anchorage",
+  "America/Toronto",
+  "America/Vancouver",
+  "America/Mexico_City",
+  "America/Bogota",
+  "America/Sao_Paulo",
+  "America/Argentina/Buenos_Aires",
+  "Europe/London",
+  "Europe/Dublin",
+  "Europe/Lisbon",
+  "Europe/Paris",
+  "Europe/Berlin",
+  "Europe/Amsterdam",
+  "Europe/Madrid",
+  "Europe/Rome",
+  "Europe/Zurich",
+  "Europe/Stockholm",
+  "Europe/Warsaw",
+  "Europe/Athens",
+  "Europe/Helsinki",
+  "Europe/Istanbul",
+  "Asia/Dubai",
+  "Asia/Kolkata",
+  "Asia/Bangkok",
+  "Asia/Singapore",
+  "Asia/Hong_Kong",
+  "Asia/Shanghai",
+  "Asia/Taipei",
+  "Asia/Seoul",
+  "Asia/Tokyo",
+  "Australia/Perth",
+  "Australia/Adelaide",
+  "Australia/Sydney",
+  "Australia/Melbourne",
+  "Pacific/Auckland",
+  "Pacific/Honolulu",
+  "Africa/Cairo",
+  "Africa/Johannesburg",
+  "Africa/Lagos",
+  "Africa/Nairobi",
+  "Africa/Casablanca",
+  "UTC",
 ];
+
+const REGION_ORDER = [
+  "America",
+  "Europe",
+  "Asia",
+  "Pacific",
+  "Australia",
+  "Africa",
+  "Atlantic",
+  "Indian",
+  "Antarctica",
+  "Arctic",
+  "UTC",
+  "Other",
+] as const;
+
+interface TimeZoneGroup {
+  region: string;
+  zones: string[];
+}
+
+function getSupportedTimeZones(): string[] {
+  try {
+    const intlWithSupportedValues = Intl as typeof Intl & {
+      supportedValuesOf?: (key: string) => string[];
+    };
+    if (typeof intlWithSupportedValues.supportedValuesOf === "function") {
+      const zones = intlWithSupportedValues
+        .supportedValuesOf("timeZone")
+        .filter((tz): tz is string => typeof tz === "string" && tz.length > 0);
+      if (zones.length > 0) {
+        return zones.includes("UTC") ? zones : [...zones, "UTC"];
+      }
+    }
+  } catch {
+    // Fall back to curated global list when Intl.supportedValuesOf is unavailable.
+  }
+  return [...FALLBACK_TIMEZONES];
+}
+
+function getTimeZoneRegion(timeZone: string): string {
+  if (timeZone === "UTC" || timeZone === "Etc/UTC" || timeZone === "Etc/GMT") {
+    return "UTC";
+  }
+  const slashIndex = timeZone.indexOf("/");
+  if (slashIndex === -1) {
+    return "Other";
+  }
+  return timeZone.slice(0, slashIndex);
+}
+
+function formatTimeZoneLabel(timeZone: string): string {
+  return timeZone.replace(/_/g, " ");
+}
+
+function buildTimeZoneGroups(
+  supportedZones: string[],
+  ensuredZones: string[]
+): TimeZoneGroup[] {
+  const uniqueZones = new Set<string>(supportedZones);
+  for (const tz of ensuredZones) {
+    if (tz) {
+      uniqueZones.add(tz);
+    }
+  }
+
+  const grouped = new Map<string, string[]>();
+  for (const tz of uniqueZones) {
+    const region = getTimeZoneRegion(tz);
+    const list = grouped.get(region) ?? [];
+    list.push(tz);
+    grouped.set(region, list);
+  }
+
+  const regionRank = (region: string): number => {
+    const idx = REGION_ORDER.indexOf(region as (typeof REGION_ORDER)[number]);
+    return idx === -1 ? REGION_ORDER.length : idx;
+  };
+
+  return Array.from(grouped.entries())
+    .sort(([a], [b]) => {
+      const rankDiff = regionRank(a) - regionRank(b);
+      return rankDiff !== 0 ? rankDiff : a.localeCompare(b);
+    })
+    .map(([region, zones]) => ({
+      region,
+      zones: zones.sort((a, b) => a.localeCompare(b)),
+    }));
+}
 
 const emptySubscribe = () => () => {};
 
@@ -143,6 +272,20 @@ export default function SchedulePage() {
   );
   const [customTimeZone, setCustomTimeZone] = useState<string | null>(null);
   const selectedTimeZone = customTimeZone ?? detectedTimeZone;
+  const [handoffStatus, setHandoffStatus] = useState<{
+    tone: "success" | "warning";
+    message: string;
+  } | null>(null);
+
+  const timeZoneGroups = useMemo(
+    () =>
+      buildTimeZoneGroups(getSupportedTimeZones(), [
+        DEFAULT_TIMEZONE,
+        detectedTimeZone,
+        selectedTimeZone,
+      ]),
+    [detectedTimeZone, selectedTimeZone]
+  );
 
   const { copy, copied } = useClipboard({
     successMessage: "Agenda summary copied to clipboard.",
@@ -216,6 +359,62 @@ export default function SchedulePage() {
 
     return `30-Minute Chat Agenda (Timezone: ${selectedTimeZone}):\n${itemsSummary}\n\nLooking forward to discussing these focus areas!`;
   }, [selectedSubtopicsList, selectedTimeZone]);
+
+  const handleCopyAndOpenCalendar = async () => {
+    const copiedOk = await copy(computedMessage);
+    let openRequested = false;
+    try {
+      // Per the HTML Living Standard, window.open with "noopener,noreferrer"
+      // always returns null even when the new tab opens cleanly.
+      window.open(GOOGLE_CALENDAR_URL, "_blank", "noopener,noreferrer");
+      openRequested = true;
+    } catch {
+      openRequested = false;
+    }
+
+    if (copiedOk && openRequested) {
+      setHandoffStatus({
+        tone: "success",
+        message:
+          "Agenda copied and Google Calendar opening in a new tab. Paste your agenda into the booking description, or use the direct Google Calendar link below if your browser blocked the new tab.",
+      });
+    } else if (!copiedOk && openRequested) {
+      setHandoffStatus({
+        tone: "warning",
+        message:
+          "Google Calendar opening in a new tab, but clipboard access failed. Copy your agenda from the form below, and use the direct Google Calendar link below if the new tab was blocked.",
+      });
+    } else if (copiedOk && !openRequested) {
+      setHandoffStatus({
+        tone: "warning",
+        message:
+          "Agenda copied, but your browser blocked opening the new tab. Use the direct Google Calendar link below.",
+      });
+    } else {
+      setHandoffStatus({
+        tone: "warning",
+        message:
+          "Clipboard access failed and your browser blocked opening the new tab. Use the direct Google Calendar link below or send your agenda via the form.",
+      });
+    }
+  };
+
+  const handleCopyAgendaOnly = async () => {
+    const copiedOk = await copy(computedMessage);
+    if (copiedOk) {
+      setHandoffStatus({
+        tone: "success",
+        message:
+          "Agenda copied to your clipboard. Paste it into the Google Calendar booking description.",
+      });
+    } else {
+      setHandoffStatus({
+        tone: "warning",
+        message:
+          "Clipboard access failed. You can still copy the pre-filled agenda from the message form below.",
+      });
+    }
+  };
 
   return (
     <PageLayout
@@ -310,25 +509,23 @@ export default function SchedulePage() {
               onChange={(e) => setCustomTimeZone(e.target.value)}
               className="min-w-0 max-w-full truncate bg-transparent text-white font-bold focus:outline-none cursor-pointer text-xs"
             >
-              {COMMON_TIMEZONES.map((tz) => (
-                <option
-                  key={tz.value}
-                  value={tz.value}
-                  className="bg-zinc-900 text-white"
+              {timeZoneGroups.map((group) => (
+                <optgroup
+                  key={group.region}
+                  label={group.region}
+                  className="bg-zinc-900 text-zinc-400"
                 >
-                  {tz.label}
-                </option>
+                  {group.zones.map((tz) => (
+                    <option
+                      key={tz}
+                      value={tz}
+                      className="bg-zinc-900 text-white"
+                    >
+                      {formatTimeZoneLabel(tz)}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
-              {!COMMON_TIMEZONES.some(
-                (tz) => tz.value === selectedTimeZone
-              ) && (
-                <option
-                  value={selectedTimeZone}
-                  className="bg-zinc-900 text-white"
-                >
-                  {selectedTimeZone}
-                </option>
-              )}
             </select>
           </div>
         </div>
@@ -471,32 +668,26 @@ export default function SchedulePage() {
             Find a time that works
           </h2>
           <p className="text-sm text-zinc-400 max-w-xl mb-8 leading-relaxed font-sans">
-            Pick a time on Google Calendar. Because Google Calendar drops query
-            parameters, copy your agenda first and paste it into the booking
-            description.
+            Copy your customized agenda and open Google Calendar in one click,
+            then paste the summary into the booking description.
           </p>
 
-          <div className="w-full max-w-2xl grid grid-cols-1 sm:grid-cols-2 gap-4 text-left">
-            {/* Step 1: Copy the agenda */}
-            <div className="p-5 rounded-2xl bg-zinc-950/60 border border-zinc-800 flex flex-col justify-between gap-4">
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-2">
-                  <span className="w-5 h-5 rounded-full bg-accent/20 text-accent font-mono text-xs font-bold flex items-center justify-center shrink-0">
-                    1
-                  </span>
-                  <span className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-300">
-                    Copy the agenda
-                  </span>
-                </div>
-                <p className="text-xs text-zinc-400 font-sans leading-relaxed">
-                  Copy your customized topics so they are ready on your
-                  clipboard.
-                </p>
-              </div>
+          <div className="w-full max-w-xl flex flex-col items-center gap-4">
+            <div className="w-full flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3">
               <button
                 type="button"
-                onClick={() => copy(computedMessage)}
-                className={`w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl font-mono font-bold text-xs transition-all duration-200 cursor-pointer border ${
+                onClick={handleCopyAndOpenCalendar}
+                className="flex-1 inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-accent text-zinc-950 font-mono font-bold text-xs hover:bg-amber-400 active:scale-[0.98] transition-all duration-200 cursor-pointer shadow-lg"
+              >
+                <IconCalendar className="w-4 h-4 shrink-0" />
+                <span>Copy agenda &amp; open calendar</span>
+                <IconExternalLink className="w-3.5 h-3.5 shrink-0" />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCopyAgendaOnly}
+                className={`inline-flex items-center justify-center gap-2 px-4 py-3.5 rounded-xl font-mono font-bold text-xs transition-all duration-200 cursor-pointer border active:scale-[0.98] ${
                   copied
                     ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-300"
                     : "bg-zinc-900 border-zinc-700 text-zinc-200 hover:text-white hover:border-accent/50 hover:bg-zinc-800"
@@ -504,44 +695,40 @@ export default function SchedulePage() {
               >
                 {copied ? (
                   <>
-                    <IconCheck className="w-4 h-4 text-emerald-400" />
+                    <IconCheck className="w-4 h-4 text-emerald-400 shrink-0" />
                     <span>Agenda copied</span>
                   </>
                 ) : (
                   <>
-                    <IconCopy className="w-4 h-4 text-accent" />
-                    <span>Copy agenda</span>
+                    <IconCopy className="w-4 h-4 text-accent shrink-0" />
+                    <span>Copy agenda only</span>
                   </>
                 )}
               </button>
             </div>
 
-            {/* Step 2: Choose a time */}
-            <div className="p-5 rounded-2xl bg-zinc-950/60 border border-zinc-800 flex flex-col justify-between gap-4">
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-2">
-                  <span className="w-5 h-5 rounded-full bg-accent/20 text-accent font-mono text-xs font-bold flex items-center justify-center shrink-0">
-                    2
-                  </span>
-                  <span className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-300">
-                    Choose a time
-                  </span>
-                </div>
-                <p className="text-xs text-zinc-400 font-sans leading-relaxed">
-                  Opens Google Calendar in a new tab. Paste the agenda into the
-                  description field.
-                </p>
-              </div>
-              <a
-                href={GOOGLE_CALENDAR_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-accent text-zinc-950 font-mono font-bold text-xs hover:bg-white transition-all duration-200 cursor-pointer"
-              >
-                <span>Choose a time</span>
-                <IconExternalLink className="w-4 h-4" />
-              </a>
-            </div>
+            <a
+              href={GOOGLE_CALENDAR_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-xs font-mono text-zinc-300 hover:text-accent underline underline-offset-4 decoration-zinc-700 hover:decoration-accent transition-colors"
+            >
+              <span>Open Google Calendar directly</span>
+              <IconExternalLink className="w-3.5 h-3.5" />
+            </a>
+
+            <StatusRegion
+              variant="status"
+              className={`w-full text-xs font-sans leading-relaxed ${
+                handoffStatus
+                  ? handoffStatus.tone === "success"
+                    ? "px-4 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300"
+                    : "px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300"
+                  : ""
+              }`}
+            >
+              {handoffStatus ? handoffStatus.message : null}
+            </StatusRegion>
           </div>
 
           {/* Booking Specs Pills */}

@@ -83,6 +83,58 @@ describe("Stack Overview Page & Components", () => {
     expect(container?.textContent).toContain("Stack Layers");
     expect(container?.textContent).toContain("Quality Rules");
     expect(container?.textContent).toContain("Run the Checks");
+
+    // Status pill, hero, jump links, and CLI quickstart use --accent tokens and no brand-cyan
+    const pulsingDot = container?.querySelector(".motion-safe\\:animate-pulse");
+    expect(pulsingDot).not.toBeNull();
+    expect(pulsingDot?.className).toContain("bg-accent");
+    expect(pulsingDot?.parentElement?.className).toContain("text-accent");
+    expect(pulsingDot?.parentElement?.className).not.toContain("brand-cyan");
+
+    const heroSection = container?.querySelector("section");
+    expect(heroSection?.innerHTML).not.toContain("brand-cyan");
+
+    const quickstartSection = container?.querySelector("#quickstart");
+    expect(quickstartSection).not.toBeNull();
+    expect(quickstartSection?.innerHTML).not.toContain("brand-cyan");
+    expect(quickstartSection?.innerHTML).toContain("text-accent");
+
+    const jumpHrefs = [
+      "#pretext-lab",
+      "#audio-lab",
+      "#stack-layers",
+      "#invariants",
+      "#quickstart",
+    ];
+    for (const href of jumpHrefs) {
+      const link = container?.querySelector(`a[href="${href}"]`);
+      expect(link).not.toBeNull();
+      expect(link?.className).toContain("hover:border-accent/40");
+      expect(link?.className).toContain("hover:text-accent");
+      expect(link?.className).not.toMatch(
+        /hover:(?:border|text)-(?:purple|emerald|cyan|brand-cyan)/
+      );
+      await act(async () => {
+        (link as HTMLAnchorElement).click();
+      });
+    }
+
+    const githubLink = container?.querySelector(
+      'a[href="https://github.com/fderuiter/deruiter.dev"]'
+    );
+    expect(githubLink).not.toBeNull();
+    await act(async () => {
+      githubLink?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    });
+
+    const cliCopyBtn = quickstartSection?.querySelector(
+      'button[aria-label^="Copy command"]'
+    ) as HTMLButtonElement | null;
+    expect(cliCopyBtn).not.toBeNull();
+    await act(async () => {
+      cliCopyBtn?.click();
+    });
+    expect(navigator.clipboard.writeText).toHaveBeenCalled();
   });
 
   it("renders PretextBenchmarkLab, dataset selector and triggers benchmark run", async () => {

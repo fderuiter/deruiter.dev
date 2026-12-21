@@ -128,4 +128,141 @@ describe("useClinicalChaosSession", () => {
     );
     expect(after).toEqual(before);
   });
+
+  it("preserves ruleViolations and liveBimoReport findings across campaign phase 2 and 3 transitions", () => {
+    const { result } = startShift();
+    const subject = result.current.conveyorSubjects.find((s) =>
+      s.observations.some(
+        (o) =>
+          !o.isResolved &&
+          Array.isArray(o.options) &&
+          o.options.some((opt) => opt !== o.correctedValue)
+      )
+    );
+    expect(subject).toBeDefined();
+    const obs = subject!.observations.find(
+      (o) =>
+        !o.isResolved &&
+        Array.isArray(o.options) &&
+        o.options.some((opt) => opt !== o.correctedValue)
+    );
+    expect(obs).toBeDefined();
+    const wrongChoice = obs!.options!.find(
+      (opt) => opt !== obs!.correctedValue
+    );
+    expect(wrongChoice).toBeDefined();
+
+    act(() => {
+      result.current.setSelectedSubjectId(subject!.id);
+      result.current.setValidatingObs({ subjectId: subject!.id, obs: obs! });
+    });
+    act(() => {
+      result.current.handleSelectChoice(wrongChoice!);
+    });
+
+    expect(result.current.ruleViolations).toHaveLength(1);
+    const [phaseOneViolation] = result.current.ruleViolations;
+    expect(phaseOneViolation.selectedChoice).toBe(wrongChoice);
+    expect(result.current.rejectedChoices).not.toEqual({});
+    expect(
+      result.current.liveBimoReport.findings.some((f) =>
+        f.description.includes(wrongChoice!)
+      )
+    ).toBe(true);
+    expect(result.current.liveBimoReport.verdict).not.toMatch(/^NAI/);
+
+    act(() => result.current.startGame("campaign", 2));
+    expect(result.current.phase).toBe(2);
+    expect(result.current.ruleViolations).toEqual([phaseOneViolation]);
+    expect(result.current.rejectedChoices).toEqual({});
+    expect(
+      result.current.liveBimoReport.findings.some((f) =>
+        f.description.includes(wrongChoice!)
+      )
+    ).toBe(true);
+    expect(result.current.liveBimoReport.verdict).not.toMatch(/^NAI/);
+
+    act(() => result.current.startGame("campaign", 3));
+    expect(result.current.phase).toBe(3);
+    expect(result.current.ruleViolations).toEqual([phaseOneViolation]);
+    expect(result.current.rejectedChoices).toEqual({});
+    expect(
+      result.current.liveBimoReport.findings.some((f) =>
+        f.description.includes(wrongChoice!)
+      )
+    ).toBe(true);
+    expect(result.current.liveBimoReport.verdict).not.toMatch(/^NAI/);
+  });
+
+  it("clears ruleViolations on fresh campaign phase 1 and endless starts", () => {
+    const { result } = startShift();
+
+    const triggerWrongFix = () => {
+      const subject = result.current.conveyorSubjects.find((s) =>
+        s.observations.some(
+          (o) =>
+            !o.isResolved &&
+            Array.isArray(o.options) &&
+            o.options.some((opt) => opt !== o.correctedValue)
+        )
+      );
+      expect(subject).toBeDefined();
+      const obs = subject!.observations.find(
+        (o) =>
+          !o.isResolved &&
+          Array.isArray(o.options) &&
+          o.options.some((opt) => opt !== o.correctedValue)
+      );
+      expect(obs).toBeDefined();
+      const wrongChoice = obs!.options!.find(
+        (opt) => opt !== obs!.correctedValue
+      );
+      expect(wrongChoice).toBeDefined();
+
+      act(() => {
+        result.current.setSelectedSubjectId(subject!.id);
+        result.current.setValidatingObs({ subjectId: subject!.id, obs: obs! });
+      });
+      act(() => {
+        result.current.handleSelectChoice(wrongChoice!);
+      });
+      return wrongChoice!;
+    };
+
+    const firstWrong = triggerWrongFix();
+    expect(result.current.ruleViolations).toHaveLength(1);
+    expect(
+      result.current.liveBimoReport.findings.some((f) =>
+        f.description.includes(firstWrong)
+      )
+    ).toBe(true);
+
+    act(() => result.current.startGame("campaign", 1));
+    expect(result.current.ruleViolations).toEqual([]);
+    expect(
+      result.current.liveBimoReport.findings.some((f) =>
+        f.description.includes(firstWrong)
+      )
+    ).toBe(false);
+
+    if (result.current.calibrationActive) {
+      act(() => result.current.skipCalibration());
+    }
+    const secondWrong = triggerWrongFix();
+    expect(result.current.ruleViolations).toHaveLength(1);
+    expect(
+      result.current.liveBimoReport.findings.some((f) =>
+        f.description.includes(secondWrong)
+      )
+    ).toBe(true);
+
+    act(() => result.current.startGame("endless", 1));
+    expect(result.current.gameMode).toBe("endless");
+    expect(result.current.ruleViolations).toEqual([]);
+    expect(
+      result.current.liveBimoReport.findings.some((f) =>
+        f.description.includes(secondWrong)
+      )
+    ).toBe(false);
+  });
 });

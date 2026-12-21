@@ -956,11 +956,11 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
         sessionRngRef.current = createRng(seed);
         subjectSeqRef.current = INITIAL_SUBJECT_SEQ;
         officeSiteSeqRef.current = 0;
+        setRuleViolations([]);
+        ruleViolationsRef.current = [];
+        setPowerUps(createInitialPowerUpInventory());
       }
-      setRuleViolations([]);
-      ruleViolationsRef.current = [];
       setRejectedChoices({});
-      if (!continuesCampaign) setPowerUps(createInitialPowerUpInventory());
       setSignatureModal({
         isOpen: false,
         subject: null,

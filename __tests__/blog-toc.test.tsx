@@ -68,21 +68,30 @@ describe("TableOfContents Component (Ticket #1058)", () => {
     const { container } = render(<TableOfContents headings={headings} />);
 
     const toggleButton = screen.getByRole("button", {
-      name: /toggle table of contents/i,
+      name: /show table of contents/i,
     });
     const linkGroup = container.querySelector("#blog-toc-links");
 
     expect(toggleButton.className).toContain("min-h-11");
     expect(toggleButton.getAttribute("aria-expanded")).toBe("false");
     expect(toggleButton.getAttribute("aria-controls")).toBe("blog-toc-links");
+    expect(toggleButton.getAttribute("aria-label")).toBe(
+      "Show table of contents"
+    );
     expect(linkGroup?.className).toContain("hidden");
 
     fireEvent.click(toggleButton);
     expect(toggleButton.getAttribute("aria-expanded")).toBe("true");
+    expect(toggleButton.getAttribute("aria-label")).toBe(
+      "Hide table of contents"
+    );
     expect(linkGroup?.className).toContain("block");
 
     fireEvent.click(toggleButton);
     expect(toggleButton.getAttribute("aria-expanded")).toBe("false");
+    expect(toggleButton.getAttribute("aria-label")).toBe(
+      "Show table of contents"
+    );
     expect(linkGroup?.className).toContain("hidden");
   });
 
@@ -196,7 +205,7 @@ describe("TableOfContents Component (Ticket #1058)", () => {
       expect(
         host
           .querySelector<HTMLButtonElement>(
-            'button[aria-label="Toggle table of contents"]'
+            'button[aria-controls="blog-toc-links"]'
           )
           ?.getAttribute("aria-expanded")
       ).toBe("false");

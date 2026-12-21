@@ -18,6 +18,7 @@ export const STUDY_REPOSITORY_DB_VERSION = 1;
 const STUDIES_STORE = "studies";
 const META_STORE = "meta";
 const ACTIVE_STUDY_KEY = "activeStudyId";
+const DEFAULT_ACTIVE_STUDY_ID = "DEMO-301";
 
 /** Stable error thrown when an IndexedDB study repository transaction fails. */
 export class StudyRepositoryStoreError extends Error {
@@ -162,12 +163,48 @@ function createIdbRepositoryStore(db: IDBDatabase): StudyRepositoryStore {
 
     async seedIfMissing(seeds: readonly StudyRepositorySeed[]): Promise<void> {
       if (seeds.length === 0) return;
-      const existing = await this.list();
+      const { existing, currentActive } = await new Promise<{
+        existing: StudyRepositoryRecord[];
+        currentActive: string | null;
+      }>((resolve, reject) => {
+        let tx: IDBTransaction;
+        try {
+          tx = db.transaction([STUDIES_STORE, META_STORE], "readonly");
+        } catch (caught) {
+          reject(mapTransactionError(caught instanceof Error ? caught : null));
+          return;
+        }
+        const studiesReq = tx.objectStore(STUDIES_STORE).getAll();
+        const activeReq = tx.objectStore(META_STORE).get(ACTIVE_STUDY_KEY);
+        let records: StudyRepositoryRecord[] = [];
+        let active: string | null = null;
+        studiesReq.onsuccess = () => {
+          records = (studiesReq.result ?? []) as StudyRepositoryRecord[];
+        };
+        activeReq.onsuccess = () => {
+          active =
+            typeof activeReq.result === "string" && activeReq.result.length > 0
+              ? activeReq.result
+              : null;
+        };
+        tx.oncomplete = () =>
+          resolve({ existing: records, currentActive: active });
+        tx.onerror = () => reject(mapTransactionError(tx.error));
+        tx.onabort = () => reject(mapTransactionError(tx.error));
+      });
       const existingIds = new Set(existing.map((entry) => entry.studyId));
       const missingSeeds = seeds.filter(
         (seed) => !existingIds.has(seed.studyId)
       );
-      if (missingSeeds.length === 0) return;
+      const hasDefaultSeed = seeds.some(
+        (seed) => seed.studyId === DEFAULT_ACTIVE_STUDY_ID
+      );
+      if (
+        missingSeeds.length === 0 &&
+        (currentActive !== null || !hasDefaultSeed)
+      ) {
+        return;
+      }
 
       const built: StudyRepositoryRecord[] = [];
       for (let index = 0; index < missingSeeds.length; index += 1) {
@@ -178,7 +215,7 @@ function createIdbRepositoryStore(db: IDBDatabase): StudyRepositoryStore {
       await new Promise<void>((resolve, reject) => {
         let tx: IDBTransaction;
         try {
-          tx = db.transaction(STUDIES_STORE, "readwrite");
+          tx = db.transaction([STUDIES_STORE, META_STORE], "readwrite");
         } catch (caught) {
           reject(mapTransactionError(caught instanceof Error ? caught : null));
           return;
@@ -189,6 +226,18 @@ function createIdbRepositoryStore(db: IDBDatabase): StudyRepositoryStore {
           check.onsuccess = () => {
             if (!check.result) {
               store.put(item);
+            }
+          };
+        }
+        if (hasDefaultSeed) {
+          const meta = tx.objectStore(META_STORE);
+          const activeReq = meta.get(ACTIVE_STUDY_KEY);
+          activeReq.onsuccess = () => {
+            if (
+              typeof activeReq.result !== "string" ||
+              activeReq.result.length === 0
+            ) {
+              meta.put(DEFAULT_ACTIVE_STUDY_ID, ACTIVE_STUDY_KEY);
             }
           };
         }

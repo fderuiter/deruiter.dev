@@ -441,19 +441,44 @@ export function RandomizationWorkspace({
     const name = exploration.studyName.trim()
       ? `${exploration.studyName.trim()} plan`
       : `Randomization plan ${plans.length + 1}`;
+    const promotedArms = armList.map((arm, index) => ({
+      armId: arm.id,
+      code: CODES[index] ?? `A${index + 1}`,
+      allocationRatio: exploration.draft.arms[index]?.allocationRatio ?? 1,
+    }));
+    const reducedRatios = reduceAllocationRatios(promotedArms);
+    const ratioSum = reducedRatios.ok
+      ? reducedRatios.ratios.reduce((acc, value) => acc + value, 0)
+      : 0;
+    const nextBlockSettings =
+      exploration.draft.method === "BLOCK" &&
+      exploration.draft.blockSettings &&
+      ratioSum > 0
+        ? {
+            ...exploration.draft.blockSettings,
+            defaultRule: {
+              ...exploration.draft.blockSettings.defaultRule,
+              sizes:
+                exploration.draft.blockSettings.defaultRule.sizes.length ===
+                  0 ||
+                exploration.draft.blockSettings.defaultRule.sizes.every(
+                  (size) => size > 0 && size % ratioSum === 0
+                )
+                  ? exploration.draft.blockSettings.defaultRule.sizes
+                  : [ratioSum, ratioSum * 2],
+            },
+          }
+        : exploration.draft.blockSettings;
     const { arms: _arms, ...mechanics } = mechanicsOf({
       ...exploration.draft,
+      ...(nextBlockSettings ? { blockSettings: nextBlockSettings } : {}),
       seed: null,
     });
     const ok = apply((w) =>
       addStudyRandomizationPlan(w, {
         name,
         state: "acknowledged-reference",
-        arms: armList.map((arm, index) => ({
-          armId: arm.id,
-          code: CODES[index] ?? `A${index + 1}`,
-          allocationRatio: exploration.draft.arms[index]?.allocationRatio ?? 1,
-        })),
+        arms: promotedArms,
         mechanics,
       })
     );

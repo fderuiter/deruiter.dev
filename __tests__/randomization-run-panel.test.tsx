@@ -132,6 +132,7 @@ describe("randomization run panel", () => {
       area().getByRole("button", { name: "Promote to a plan for this study" })
     );
     fireEvent.click(stageButton("Mechanics"));
+    commit("Block sizes, separated by commas", "3, 6");
     commit("Seed", "ExportSeed42");
     fireEvent.click(stageButton("Review"));
     fireEvent.click(runArea().getByRole("button", { name: "Run" }));
@@ -180,6 +181,7 @@ describe("randomization run panel", () => {
       area().getByRole("button", { name: "Promote to a plan for this study" })
     );
     fireEvent.click(stageButton("Mechanics"));
+    commit("Block sizes, separated by commas", "3, 6");
     commit("Seed", "CodeSeed77");
     fireEvent.click(stageButton("Review"));
     fireEvent.click(runArea().getByRole("button", { name: "Run" }));
@@ -265,6 +267,7 @@ describe("randomization run panel", () => {
       area().getByRole("button", { name: "Promote to a plan for this study" })
     );
     fireEvent.click(stageButton("Mechanics"));
+    commit("Block sizes, separated by commas", "3, 6");
     commit("Seed", "VerifySeed99");
     fireEvent.click(stageButton("Review"));
     fireEvent.click(runArea().getByRole("button", { name: "Run" }));

@@ -42,6 +42,7 @@ export function ClinicalJourneyNav({
   className = "",
 }: ClinicalJourneyNavProps) {
   const [expanded, setExpanded] = useState(false);
+  const stepsId = useId();
   const detailsId = useId();
   const placement = journeyPlacement(path);
   if (!placement) return null;
@@ -60,11 +61,7 @@ export function ClinicalJourneyNav({
 
   // One set of elements serves every width; classes decide what a folded
   // panel hides, so no link is ever rendered twice.
-  const stepsClass = expanded
-    ? "flex"
-    : compact && extraDetails
-      ? "hidden"
-      : "hidden sm:flex";
+  const stepsClass = expanded ? "flex" : "hidden sm:flex";
   const detailsClass = expanded
     ? "block"
     : compact
@@ -91,7 +88,7 @@ export function ClinicalJourneyNav({
         <button
           type="button"
           aria-expanded={expanded}
-          aria-controls={detailsId}
+          aria-controls={`${stepsId} ${detailsId}`}
           onClick={() => setExpanded((open) => !open)}
           className={`${toggleClass} min-h-11 shrink-0 items-center gap-1 text-slate-300 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 sm:order-last`}
         >
@@ -120,6 +117,7 @@ export function ClinicalJourneyNav({
         )}
       </div>
       <ol
+        id={stepsId}
         className={`${stepsClass} mt-1 min-w-0 flex-wrap gap-x-4 gap-y-2 sm:mt-3`}
       >
         {CLINICAL_JOURNEY.map((item, position) => (

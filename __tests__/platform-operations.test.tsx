@@ -12,7 +12,9 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { IDBFactory } from "fake-indexeddb";
 import axe from "axe-core";
+import { createStudyRepositoryClient } from "@/components/clinical/study-repository-client";
 import { OperationsDashboard } from "@/components/platform/operations/OperationsDashboard";
 import {
   OperationsView,
@@ -447,5 +449,48 @@ describe("OperationsDashboard (#2630)", () => {
     expect(screen.getByRole("tab", { selected: true }).textContent).toBe(
       "Data management"
     );
+  });
+
+  it("clears stale study, country, and site hash params on study switch while preserving view", async () => {
+    const idb = new IDBFactory();
+    const repo = createStudyRepositoryClient({ indexedDB: idb });
+    await repo.initialize();
+
+    window.history.replaceState(
+      null,
+      "",
+      "/platform/operations#study=DEMO-302&country=DE&site=DEMO-302-DE-103&view=quality"
+    );
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+
+    render(<OperationsDashboard repository={repo} />);
+    await screen.findByRole(
+      "tab",
+      { name: "Quality and monitoring" },
+      { timeout: 10_000 }
+    );
+
+    const studySelect = screen.getByRole("combobox", {
+      name: "Active study",
+    }) as HTMLSelectElement;
+    await act(async () => {
+      fireEvent.change(studySelect, { target: { value: "tavr-savr" } });
+      await repo.whenIdle();
+    });
+
+    expect(window.location.hash).toBe("#view=quality");
+    expect(screen.queryByText(/No study DEMO-302 in the portfolio/)).toBeNull();
+    expect(
+      await screen.findByRole(
+        "tab",
+        {
+          name: "Quality and monitoring",
+          selected: true,
+        },
+        { timeout: 10_000 }
+      )
+    ).toBeTruthy();
+
+    repo.dispose();
   });
 });

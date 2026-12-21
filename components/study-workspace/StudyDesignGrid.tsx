@@ -17,7 +17,6 @@ import {
   STUDY_INTENT_TYPES,
   STUDY_PHASE_TYPES,
   StudyDesignError,
-  TAVR_SAVR_USDM,
   addStudyArm,
   addStudyElement,
   addStudyEpoch,
@@ -45,7 +44,9 @@ import {
   type StudyRepositoryRecord,
   type StudyWorkspace,
 } from "@/lib/study-workspace";
+import { DEMO_STUDY_ID } from "@/lib/clinical-study-context";
 import { downloadFile } from "@/lib/download";
+import { DEMO_301_USDM } from "@/lib/study-data/presets";
 import {
   StudyConflictModal,
   StudyRepositoryBar,
@@ -68,7 +69,7 @@ import { RandomizationWorkspace } from "@/components/randomization/Randomization
 
 async function openBuiltinFallback(): Promise<StudyWorkspace> {
   const result = await importUsdmStudy({
-    document: TAVR_SAVR_USDM,
+    document: DEMO_301_USDM,
   });
   if (result.status !== "ok") {
     throw new Error(`The reference study did not open: ${result.status}.`);
@@ -132,7 +133,7 @@ export function StudyStudioShell({
   readonly children: (ctx: StudyStudioShellContext) => ReactNode;
 }) {
   const { snapshot, repository } = useStudyRepository(customRepository);
-  const [source, setSource] = useState<string>("tavr-savr");
+  const [source, setSource] = useState<string>(DEMO_STUDY_ID);
   const [session, setSession] = useState<Session | null>(null);
   const [resetKey, setResetKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -232,9 +233,9 @@ export function StudyStudioShell({
       if (localDraft?.status === "recovered") {
         const cleanRef = await openBuiltinFallback();
         if (!live) return;
-        setSource("tavr-savr");
+        setSource(DEMO_STUDY_ID);
         setSession({
-          studyId: "tavr-savr",
+          studyId: DEMO_STUDY_ID,
           baseRevisionId: cleanRef.revision.id,
           workspace: cleanRef,
           history: emptyStudyEditHistory(),
@@ -244,8 +245,12 @@ export function StudyStudioShell({
         return;
       }
 
-      const targetId = readySnap.activeStudyId ?? "tavr-savr";
-      const record = await repository.getRecord(targetId);
+      const targetId = readySnap.activeStudyId ?? DEMO_STUDY_ID;
+      const record =
+        readySnap.activeStudyId === null
+          ? ((await repository.selectStudy(targetId)) ??
+            (await repository.getRecord(targetId)))
+          : await repository.getRecord(targetId);
       if (!live) return;
       if (record) {
         loadRecordIntoSession(record);
@@ -253,9 +258,9 @@ export function StudyStudioShell({
       }
       const fallback = await openBuiltinFallback();
       if (!live) return;
-      setSource("tavr-savr");
+      setSource(DEMO_STUDY_ID);
       setSession({
-        studyId: "tavr-savr",
+        studyId: DEMO_STUDY_ID,
         baseRevisionId: fallback.revision.id,
         workspace: fallback,
         history: emptyStudyEditHistory(),
@@ -317,7 +322,7 @@ export function StudyStudioShell({
 
   const restore = (record: StudyWorkspaceDraftRecord) => {
     const restoredSource =
-      typeof record.ui.source === "string" ? record.ui.source : "tavr-savr";
+      typeof record.ui.source === "string" ? record.ui.source : DEMO_STUDY_ID;
     const targetStudyId =
       restoredSource === "blank" ? "blank-study" : restoredSource;
     setSession({

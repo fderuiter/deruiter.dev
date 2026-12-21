@@ -53,6 +53,13 @@ test.describe("CRF Studio touch targets (#3469)", () => {
       await page.evaluate(() => matchMedia("(pointer: coarse)").matches)
     ).toBe(true);
 
+    const picker = page
+      .getByLabel("Select Clinical Protocol Preset", { exact: true })
+      .filter({ visible: true });
+    await expect(picker).toBeVisible();
+    await expect(picker).toHaveValue("demo_301", { timeout: 15_000 });
+    await picker.selectOption("oncology_recist");
+
     const targets = [
       page.getByRole("button", { name: "Find, F: search the study" }),
       page.getByRole("button", { name: "More Studio Actions" }),

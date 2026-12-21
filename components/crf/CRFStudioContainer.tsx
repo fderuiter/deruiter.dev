@@ -445,6 +445,8 @@ export const CRFStudioContainer: React.FC<CRFStudioContainerProps> = ({
           repoHydratedOnceRef.current = true;
           if (
             activeRecord &&
+            ready.persistence === "indexeddb" &&
+            recoveredDraftSavedAt === null &&
             latestStudyRef.current === lastSyncedStudyRef.current
           ) {
             openRepositoryRecord(activeRecord);
@@ -468,6 +470,7 @@ export const CRFStudioContainer: React.FC<CRFStudioContainerProps> = ({
     };
   }, [
     openRepositoryRecord,
+    recoveredDraftSavedAt,
     repository,
     repoSnapshot.activeStudyId,
     repoSnapshot.isHydrated,

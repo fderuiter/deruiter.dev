@@ -33,12 +33,14 @@ const card = (name: string) =>
 describe("interventions panel", () => {
   it("shows each intervention's coded role, type and the elements that give it", async () => {
     await opened();
-    const tavr = card("Vascular Dynamics TAVR System");
+    const demoxacin = card("Demoxacin");
     expect(
-      within(tavr).getByText("Experimental Intervention (C41161)")
+      within(demoxacin).getByText("Experimental Intervention (C41161)")
     ).toBeTruthy();
-    expect(within(tavr).getByText("Medical Device (C16830)")).toBeTruthy();
-    expect(within(tavr).getAllByRole("listitem")).toHaveLength(1);
+    expect(
+      within(demoxacin).getByText("Pharmacologic Substance (C1909)")
+    ).toBeTruthy();
+    expect(within(demoxacin).getAllByRole("listitem")).toHaveLength(2);
   });
 
   it("offers only CT terms for role and type", async () => {
@@ -88,26 +90,24 @@ describe("interventions panel", () => {
 
   it("edits an intervention's role", async () => {
     await opened();
-    const savr = card("Surgical aortic valve replacement");
-    fireEvent.click(within(savr).getByRole("button", { name: "Edit" }));
-    const form = within(savr).getByRole("group", {
-      name: "Edit Surgical aortic valve replacement",
+    const placebo = card("Placebo");
+    fireEvent.click(within(placebo).getByRole("button", { name: "Edit" }));
+    const form = within(placebo).getByRole("group", {
+      name: "Edit Placebo",
     });
     fireEvent.change(within(form).getByRole("combobox", { name: "Role" }), {
-      target: { value: "C753" },
+      target: { value: "C41161" },
     });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     expect(
-      within(card("Surgical aortic valve replacement")).getByText(
-        "Placebo (C753)"
-      )
+      within(card("Placebo")).getByText("Experimental Intervention (C41161)")
     ).toBeTruthy();
   });
 
   it("says why an intervention other parts of the study name cannot be deleted", async () => {
     await opened();
     fireEvent.click(
-      within(card("Vascular Dynamics TAVR System")).getByRole("button", {
+      within(card("Demoxacin")).getByRole("button", {
         name: "Delete intervention",
       })
     );

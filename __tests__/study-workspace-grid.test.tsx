@@ -10,7 +10,9 @@ import {
   within,
 } from "@testing-library/react";
 import axe from "axe-core";
+import { IDBFactory } from "fake-indexeddb";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createStudyRepositoryClient } from "@/components/clinical/study-repository-client";
 import { TAVR_SAVR_USDM } from "@/lib/study-workspace";
 
 const downloads = vi.hoisted(() => [] as { content: string; name: string }[]);
@@ -67,15 +69,15 @@ describe("study design grid", () => {
         .getAllByRole("columnheader")
         .map((header) => header.textContent)
     ).toEqual([
-      "Screening EpochScreening",
-      "Index Procedure EpochTreatment",
-      "Follow-Up EpochFollow-Up",
+      "SCREENINGScreening",
+      "TREATMENTTreatment",
+      "FOLLOW-UPFollow-Up",
     ]);
-    expect(within(table()).getAllByRole("rowheader")).toHaveLength(2);
-    expect(cellButtons()).toHaveLength(6);
+    expect(within(table()).getAllByRole("rowheader")).toHaveLength(3);
+    expect(cellButtons()).toHaveLength(9);
     expect(
       screen.getByRole("button", {
-        name: "TAVR System, Index Procedure Epoch: TAVR System - Index Procedure Epoch",
+        name: "Placebo, TREATMENT: Placebo",
       })
     ).toBeTruthy();
     expect(
@@ -117,18 +119,18 @@ describe("study design grid", () => {
     fireEvent.click(
       within(within(table()).getAllByRole("rowheader")[0]).getByRole("button")
     );
-    const panel = screen.getByRole("region", { name: "Edit arm TAVR System" });
+    const panel = screen.getByRole("region", { name: "Edit arm Placebo" });
     fireEvent.change(within(panel).getByRole("textbox", { name: "Arm name" }), {
-      target: { value: "TAVR" },
+      target: { value: "Matched Placebo" },
     });
     fireEvent.click(within(panel).getByRole("button", { name: "Rename" }));
     expect(within(table()).getAllByRole("rowheader")[0].textContent).toContain(
-      "TAVR"
+      "Matched Placebo"
     );
     expect(screen.getByText("Revision R2")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(within(table()).getAllByRole("rowheader")[0].textContent).toContain(
-      "TAVR System"
+      "Placebo"
     );
     expect(screen.getByText("Revision R3")).toBeTruthy();
   });
@@ -137,16 +139,16 @@ describe("study design grid", () => {
     await opened();
     fireEvent.click(
       screen.getByRole("button", {
-        name: "TAVR System, Screening Epoch: TAVR System - Screening Epoch",
+        name: "Placebo, SCREENING: Screening",
       })
     );
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Edit element TAVR System - Screening Epoch",
+        name: "Edit element Screening",
       })
     );
     const panel = screen.getByRole("region", {
-      name: "Edit element TAVR System - Screening Epoch",
+      name: "Edit element Screening",
     });
     fireEvent.change(
       within(panel).getByRole("combobox", { name: "Move to cell" }),
@@ -155,12 +157,12 @@ describe("study design grid", () => {
     fireEvent.click(within(panel).getByRole("button", { name: "Move" }));
     expect(
       screen.getByRole("button", {
-        name: "TAVR System, Screening Epoch: no elements",
+        name: "Placebo, SCREENING: no elements",
       })
     ).toBeTruthy();
     expect(
       screen.getByRole("button", {
-        name: /^TAVR System, Index Procedure Epoch: TAVR System - Index Procedure Epoch, TAVR System - Screening Epoch$/,
+        name: /^Placebo, TREATMENT: Placebo, Screening$/,
       })
     ).toBeTruthy();
   });
@@ -193,7 +195,7 @@ describe("study design grid", () => {
       screen.getByRole("region", { name: "Study metadata" });
     fireEvent.change(
       within(inspector()).getByRole("combobox", { name: "Masking" }),
-      { target: { value: "C15228" } }
+      { target: { value: "C49659" } }
     );
     const intents = within(inspector()).getByRole("group", {
       name: "Trial intent",
@@ -214,7 +216,7 @@ describe("study design grid", () => {
           name: "Masking",
         }) as HTMLSelectElement
       ).value
-    ).toBe("C15228");
+    ).toBe("C49659");
     expect(
       (
         within(inspector()).getByRole("checkbox", {
@@ -235,7 +237,7 @@ describe("study design grid", () => {
           name: "Masking",
         }) as HTMLSelectElement
       ).value
-    ).toBe("");
+    ).toBe("C15228");
   });
 
   it("saves an edit as a draft and offers it back after a reload", async () => {
@@ -341,7 +343,7 @@ describe("study design grid", () => {
           name: "Protocol ID",
         }) as HTMLInputElement
       ).value
-    ).toBe("DEV-2026-VALVE-RCT");
+    ).toBe("DEMO-301");
 
     // Redo metadata edit and export CSV to confirm header propagation.
     fireEvent.click(screen.getByRole("button", { name: "Redo" }));
@@ -368,6 +370,11 @@ describe("study design grid", () => {
         .getAllByRole("button")
         .find((b) => b.textContent?.endsWith("Mechanics"))!
     );
+    const blockSizeInput = randArea.getByLabelText(
+      "Block sizes, separated by commas"
+    );
+    fireEvent.change(blockSizeInput, { target: { value: "3, 6" } });
+    fireEvent.blur(blockSizeInput);
     const seedInput = randArea.getByLabelText("Seed");
     fireEvent.change(seedInput, { target: { value: "MetaCsvSeed1" } });
     fireEvent.blur(seedInput);
@@ -430,7 +437,7 @@ describe("study design grid", () => {
             name: "Active study",
           }) as HTMLSelectElement
         ).value
-      ).not.toBe("tavr-savr")
+      ).not.toBe("DEMO-301")
     );
 
     // 3. Multi-version & multi-design USDM with extensionAttributes opens ModalContainer and preserves unselected items on Export USDM.
@@ -585,5 +592,29 @@ describe("study design grid", () => {
     });
     expect(diagHeading).toBeTruthy();
     expect(downloads).toHaveLength(0);
+  });
+
+  it("persists DEMO-301 via repository.selectStudy when initialize returns activeStudyId null", async () => {
+    const idb = new IDBFactory();
+    const repo = createStudyRepositoryClient({ indexedDB: idb });
+    const baseInit = repo.initialize.bind(repo);
+    vi.spyOn(repo, "initialize").mockImplementation(async () => {
+      const snap = await baseInit();
+      return { ...snap, activeStudyId: null, activeRecord: null };
+    });
+    const selectSpy = vi.spyOn(repo, "selectStudy");
+
+    render(<StudyDesignGrid repository={repo} />);
+    await screen.findByRole("table");
+
+    expect(selectSpy).toHaveBeenCalledWith("DEMO-301");
+    expect(
+      (
+        screen.getByRole("combobox", {
+          name: "Active study",
+        }) as HTMLSelectElement
+      ).value
+    ).toBe("DEMO-301");
+    repo.dispose();
   });
 });

@@ -260,6 +260,7 @@ export function createStudyRepositoryClient(
   let sync: StudyRepositorySyncHandle | null = null;
   let unsubscribeSync: (() => void) | null = null;
   let initPromise: Promise<StudyRepositorySnapshot> | null = null;
+  let disposed = false;
   let snapshot: StudyRepositorySnapshot = INITIAL_STUDY_REPOSITORY_SNAPSHOT;
 
   const trackMutation = <T>(
@@ -291,7 +292,12 @@ export function createStudyRepositoryClient(
   ): Promise<StudyRepositorySnapshot> => {
     const records = await currentStore.list();
     let activeStudyId = await currentStore.getActiveStudyId();
-    if (
+    if (activeStudyId === null && records.length > 0) {
+      activeStudyId = records.some((entry) => entry.studyId === DEMO_STUDY_ID)
+        ? DEMO_STUDY_ID
+        : records[0].studyId;
+      await currentStore.setActiveStudyId(activeStudyId);
+    } else if (
       activeStudyId !== null &&
       !records.some((entry) => entry.studyId === activeStudyId)
     ) {
@@ -434,29 +440,43 @@ export function createStudyRepositoryClient(
       indexedDB: options.indexedDB,
       name: options.dbName,
     });
-    store = opened.ok ? opened.store : createMemoryStudyRepositoryStore();
+    const candidate = opened.ok
+      ? opened.store
+      : createMemoryStudyRepositoryStore();
+    if (disposed) {
+      candidate.close();
+      return candidate;
+    }
+    store = candidate;
     sync = openStudyRepositorySync({
       channelName: options.channelName,
       tabId: options.tabId,
       createChannel: options.createChannel,
     });
     unsubscribeSync = sync.subscribe((event) => {
-      if (!store) return;
-      void refreshFromStore(store, event);
+      if (!store || disposed) return;
+      void refreshFromStore(store, event).catch(() => undefined);
     });
     await store.seedIfMissing(REFERENCE_STUDY_SEEDS);
+    if (disposed) return candidate;
     const quarantined = await migrateLegacyDrafts(store);
-    if (quarantined) {
+    if (!disposed && quarantined) {
       snapshot = { ...snapshot, quarantinedWorkspaceDraft: quarantined };
     }
-    return store;
+    return store ?? candidate;
   };
 
   const initialize = (): Promise<StudyRepositorySnapshot> => {
+    if (disposed) return Promise.resolve(snapshot);
     if (!initPromise) {
-      initPromise = ensureStore().then((readyStore) =>
-        refreshFromStore(readyStore)
-      );
+      initPromise = ensureStore()
+        .then((readyStore) =>
+          disposed ? snapshot : refreshFromStore(readyStore)
+        )
+        .catch((error) => {
+          if (disposed) return snapshot;
+          throw error;
+        });
     }
     return initPromise;
   };
@@ -962,6 +982,7 @@ export function createStudyRepositoryClient(
     },
 
     dispose(): void {
+      disposed = true;
       unsubscribeSync?.();
       unsubscribeSync = null;
       sync?.close();

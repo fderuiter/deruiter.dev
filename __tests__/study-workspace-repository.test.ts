@@ -313,7 +313,8 @@ describe("shared browser USDM study repository", () => {
     const initialSnap = await firstClient.initialize();
 
     expect(initialSnap.persistence).toBe("indexeddb");
-    expect(initialSnap.activeStudyId).toBeNull();
+    expect(initialSnap.activeStudyId).toBe("DEMO-301");
+    expect(initialSnap.activeRecord?.studyId).toBe("DEMO-301");
     expect(initialSnap.studies.map((item) => item.studyId)).toEqual(
       expect.arrayContaining(["DEMO-301", "tavr-savr", "tavr-device"])
     );
@@ -1068,5 +1069,59 @@ describe("shared browser USDM study repository", () => {
         Object.defineProperty(globalThis, "indexedDB", prevIdb);
       }
     }
+  });
+
+  it("persists DEMO-301 as activeStudyId in IndexedDB during seedIfMissing without overwriting an existing selection", async () => {
+    const idb = new IDBFactory();
+    const opened = await openStudyRepositoryStore({ indexedDB: idb });
+    expect(opened.ok).toBe(true);
+    if (!opened.ok) return;
+
+    await opened.store.seedIfMissing([
+      {
+        studyId: "DEMO-301",
+        protocolCode: "DEMO-301",
+        usdm: DEMO_301_USDM,
+      },
+      {
+        studyId: "tavr-savr",
+        protocolCode: "TAVR-SAVR-001",
+        usdm: TAVR_SAVR_USDM,
+      },
+    ]);
+    expect(await opened.store.getActiveStudyId()).toBe("DEMO-301");
+
+    await opened.store.setActiveStudyId("tavr-savr");
+    await opened.store.seedIfMissing([
+      {
+        studyId: "DEMO-301",
+        protocolCode: "DEMO-301",
+        usdm: DEMO_301_USDM,
+      },
+    ]);
+    expect(await opened.store.getActiveStudyId()).toBe("tavr-savr");
+
+    // Clearing activeStudyId and re-seeding restores DEMO-301 even when studies already exist.
+    await opened.store.setActiveStudyId(null);
+    await opened.store.seedIfMissing([
+      {
+        studyId: "DEMO-301",
+        protocolCode: "DEMO-301",
+        usdm: DEMO_301_USDM,
+      },
+    ]);
+    expect(await opened.store.getActiveStudyId()).toBe("DEMO-301");
+    opened.store.close();
+  });
+
+  it("settles cleanly when dispose() is called while initialize() is still seeding IndexedDB", async () => {
+    const idb = new IDBFactory();
+    const client = createStudyRepositoryClient({ indexedDB: idb });
+    const pending = client.initialize();
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    client.dispose();
+    await expect(pending).resolves.toMatchObject({
+      isHydrated: false,
+    });
   });
 });

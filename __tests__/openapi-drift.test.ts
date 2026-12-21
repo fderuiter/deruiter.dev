@@ -21,16 +21,17 @@ import { validateOpenApiDocumentIntegrity as doctorValidateOpenApiDocumentIntegr
 describe("OpenAPI Specification & Route Parity Test Suite", () => {
   const workspaceRoot = path.resolve(__dirname, "..");
 
-  it("discovers all 24 app HTTP routes and 18 app/api routes dynamically", () => {
+  it("discovers all 25 app HTTP routes and 19 app/api routes dynamically", () => {
     const apiRoutes = getExpectedApiRoutes(workspaceRoot);
-    expect(apiRoutes).toHaveLength(18);
+    expect(apiRoutes).toHaveLength(19);
     expect(apiRoutes).toContain("/api/telemetry");
     expect(apiRoutes).toContain("/api/telemetry/sync");
     expect(apiRoutes).toContain("/api/cron/maintenance");
     expect(apiRoutes).toContain("/api/case-studies");
+    expect(apiRoutes).toContain("/api/blog");
 
     const allRoutes = getExpectedRoutes(workspaceRoot);
-    expect(allRoutes).toHaveLength(24);
+    expect(allRoutes).toHaveLength(25);
     expect(allRoutes).toContain("/blog/rss.xml");
     expect(allRoutes).toContain("/schemas/crf/v1/universal-crf.schema.json");
     expect(allRoutes).toContain("/schemas/license-policy.schema.json");
@@ -70,7 +71,7 @@ describe("OpenAPI Specification & Route Parity Test Suite", () => {
     expect(spec.info).toBeDefined();
     expect(spec.info.title).toBe("Portfolio Service API");
     expect(spec.paths).toBeDefined();
-    expect(Object.keys(spec.paths)).toHaveLength(24);
+    expect(Object.keys(spec.paths)).toHaveLength(25);
     expect(validateOpenApi31Spec(spec)).toEqual([]);
 
     for (const [routePath, methods] of Object.entries(spec.paths)) {
@@ -94,6 +95,7 @@ describe("OpenAPI Specification & Route Parity Test Suite", () => {
 
     expect(spec.components?.schemas).toBeDefined();
     expect(spec.components.schemas.CaseStudySummary).toBeDefined();
+    expect(spec.components.schemas.BlogPostSummary).toBeDefined();
     expect(spec.components.schemas.TelemetryEvent).toBeDefined();
     expect(spec.components.schemas.BlogPostReactionGetResponse).toBeDefined();
     expect(spec.components.schemas.BlogPostReactionSubmission).toBeDefined();
@@ -176,6 +178,7 @@ describe("OpenAPI Specification & Route Parity Test Suite", () => {
     ]);
 
     // Verify public endpoints do not require security
+    expect(spec.paths["/api/blog"].get.security).toBeUndefined();
     expect(spec.paths["/api/case-studies"].get.security).toBeUndefined();
     expect(spec.paths["/api/telemetry"].get.security).toBeUndefined();
     expect(spec.paths["/blog/rss.xml"].get.security).toBeUndefined();

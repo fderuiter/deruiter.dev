@@ -120,16 +120,16 @@ export interface CalculateRelatedOptions {
 export function calculateRelatedReading(
   current: {
     slug: string;
-    pillar: ContentPillar;
+    pillar?: ContentPillar;
     tags: string[];
   },
   options: CalculateRelatedOptions
 ): RelatedItem[] {
   const limit = options.limit ?? 3;
   const normalizedCurrentTags = current.tags.map(normalizeTag).filter(Boolean);
-  const currentPillarKeywords = (PILLAR_KEYWORDS[current.pillar] || []).map(
-    normalizeTag
-  );
+  const currentPillarKeywords = current.pillar
+    ? (PILLAR_KEYWORDS[current.pillar] || []).map(normalizeTag)
+    : [];
 
   const results: RelatedItem[] = [];
 
@@ -142,7 +142,7 @@ export function calculateRelatedReading(
     let score = 0;
     const matchedTags: string[] = [];
 
-    if (post.pillar === current.pillar) {
+    if (current.pillar && post.pillar === current.pillar) {
       score += 10;
     }
 
@@ -183,7 +183,7 @@ export function calculateRelatedReading(
   // 2. Score candidate case studies
   if (options.caseStudies && options.caseStudies.length > 0) {
     for (const cs of options.caseStudies) {
-      if (cs.published === false) {
+      if (cs.published === false || cs.slug === current.slug) {
         continue;
       }
 
@@ -215,25 +215,27 @@ export function calculateRelatedReading(
       // Match pillar keywords against whole title words, not substrings,
       // so short keywords like "ast" or "rust" don't hit "starting" or "trust"
       // (adjacent pairs and triples cover keywords like "clean-architecture")
-      const titleWords = cs.title
-        .split(/[^a-z0-9]+/i)
-        .map((word) => normalizeTag(word))
-        .filter(Boolean);
-      const titleTokens = new Set<string>();
-      titleWords.forEach((_, i) => {
-        for (let n = 1; n <= 3 && i + n <= titleWords.length; n++) {
-          titleTokens.add(titleWords.slice(i, i + n).join(""));
+      if (currentPillarKeywords.length > 0) {
+        const titleWords = cs.title
+          .split(/[^a-z0-9]+/i)
+          .map((word) => normalizeTag(word))
+          .filter(Boolean);
+        const titleTokens = new Set<string>();
+        titleWords.forEach((_, i) => {
+          for (let n = 1; n <= 3 && i + n <= titleWords.length; n++) {
+            titleTokens.add(titleWords.slice(i, i + n).join(""));
+          }
+        });
+
+        // Check domain keyword match with post's content pillar
+        const matchesPillar =
+          csNormalizedTags.some((t) =>
+            currentPillarKeywords.includes(t.normalized)
+          ) || currentPillarKeywords.some((kw) => titleTokens.has(kw));
+
+        if (matchesPillar) {
+          score += 6;
         }
-      });
-
-      // Check domain keyword match with post's content pillar
-      const matchesPillar =
-        csNormalizedTags.some((t) =>
-          currentPillarKeywords.includes(t.normalized)
-        ) || currentPillarKeywords.some((kw) => titleTokens.has(kw));
-
-      if (matchesPillar) {
-        score += 6;
       }
 
       if (score > 0) {

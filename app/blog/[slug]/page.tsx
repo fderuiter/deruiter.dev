@@ -14,6 +14,7 @@ import { TableOfContents } from "@/components/blog/TableOfContents";
 import { ReadingProgressBar } from "@/components/blog/ReadingProgressBar";
 import { RelatedReading } from "@/components/blog/RelatedReading";
 import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
+import { IntentLink } from "@/components/ui/IntentLink";
 import { NextPrevNav } from "@/components/ui/NextPrevNav";
 import { PageLayout } from "@/components/PageLayout";
 import { resolveBaseUrl } from "@/lib/domain";
@@ -251,12 +252,13 @@ export default async function BlogPostPage({ params }: PageProps) {
             >
               <span className="sr-only">Topics:</span>
               {post.tags.map((tag) => (
-                <span
+                <IntentLink
                   key={tag}
-                  className="rounded border border-zinc-800/80 bg-zinc-900/60 px-2.5 py-1 font-mono text-xs font-medium text-muted-strong"
+                  href={`/blog#tag=${encodeURIComponent(tag)}`}
+                  className="inline-flex items-center min-h-11 sm:min-h-0 rounded border border-zinc-800/80 bg-zinc-900/60 px-2.5 py-1.5 font-mono text-xs font-medium text-muted-strong transition-colors hover:border-accent/40 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
                 >
                   #{tag}
-                </span>
+                </IntentLink>
               ))}
             </footer>
           </article>

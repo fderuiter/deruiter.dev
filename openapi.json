@@ -622,6 +622,37 @@
         }
       }
     },
+    "/api/blog": {
+      "get": {
+        "summary": "Retrieve published blog post summaries",
+        "description": "Fetches a cached list of published blog post summaries including title, slug, dek, content pillar, tags, and reading time without full HTML bodies.",
+        "responses": {
+          "200": {
+            "description": "Successful retrieval of published blog post summaries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BlogPostSummary"
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/blog/reactions": {
       "get": {
         "summary": "Retrieve reaction counts for a blog post",
@@ -2717,6 +2748,74 @@
         "required": [
           "blogPostSlug",
           "reactionType"
+        ]
+      },
+      "BlogPostSummary": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "dek": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pillar": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pillarLabel": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "publishedAt": {
+            "type": "string",
+            "minLength": 1
+          },
+          "updatedAt": {
+            "type": "string",
+            "minLength": 1
+          },
+          "readingTimeMinutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "heroImageUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "slug",
+          "title",
+          "dek",
+          "pillar",
+          "pillarLabel",
+          "tags",
+          "publishedAt",
+          "updatedAt",
+          "readingTimeMinutes",
+          "heroImageUrl"
         ]
       },
       "CaseStudyPostResponse": {

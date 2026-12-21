@@ -157,8 +157,14 @@ describe("the case study detail page renders each field with the right renderer"
   it("still renders architectural_narrative as HTML", () => {
     expect(
       source,
+      "architectural_narrative must be extracted into processedNarrativeHtml before rendering"
+    ).toMatch(
+      /const\s+\{\s*html:\s*processedNarrativeHtml[\s\S]{0,120}extractAndInjectHeadings\(\s*study\.architectural_narrative\s*\)/
+    );
+    expect(
+      source,
       "architectural_narrative is sanitized HTML and must keep its HTML renderer"
-    ).toMatch(/<RichNarrative[\s\S]{0,120}architectural_narrative/);
+    ).toMatch(/<RichNarrative[\s\S]{0,120}processedNarrativeHtml/);
   });
 });
 

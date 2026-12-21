@@ -875,6 +875,8 @@ describe("cross-studio IndexedDB USDM study synchronization", () => {
     expect(document.getElementById(menuId)).toBeNull();
     expect(document.activeElement).toBe(trigger);
 
+    await repo.initialize();
+    await repo.whenIdle();
     repo.dispose();
   });
 });

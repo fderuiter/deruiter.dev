@@ -1113,4 +1113,15 @@ describe("shared browser USDM study repository", () => {
     expect(await opened.store.getActiveStudyId()).toBe("DEMO-301");
     opened.store.close();
   });
+
+  it("settles cleanly when dispose() is called while initialize() is still seeding IndexedDB", async () => {
+    const idb = new IDBFactory();
+    const client = createStudyRepositoryClient({ indexedDB: idb });
+    const pending = client.initialize();
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    client.dispose();
+    await expect(pending).resolves.toMatchObject({
+      isHydrated: false,
+    });
+  });
 });

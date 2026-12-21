@@ -6,6 +6,12 @@ test("Study Omnibar finds a field in another form and restores focus", async ({
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/crf");
 
+  await expect(
+    page
+      .getByLabel("Select Clinical Protocol Preset", { exact: true })
+      .filter({ visible: true })
+  ).toHaveValue("demo_301", { timeout: 15_000 });
+
   const trigger = page.getByRole("button", {
     name: "Find, F: search the study",
   });
@@ -21,7 +27,7 @@ test("Study Omnibar finds a field in another form and restores focus", async ({
 
   await input.fill("weight");
   await expect(dialog.getByRole("option").first()).toContainText(
-    "Vital Signs & Physical Metrics (VS)"
+    "Vital signs (VS)"
   );
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
@@ -32,6 +38,6 @@ test("Study Omnibar finds a field in another form and restores focus", async ({
   await input.fill("weight");
   await page.keyboard.press("Enter");
   await expect(dialog).toBeHidden();
-  await expect(page).toHaveURL(/field=f_weight/);
-  await expect(page).toHaveURL(/form=form_vs_onc/);
+  await expect(page).toHaveURL(/field=act_vs__bc_weight/);
+  await expect(page).toHaveURL(/form=act_vs/);
 });

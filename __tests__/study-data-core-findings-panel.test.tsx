@@ -120,4 +120,64 @@ describe("CDISC CORE findings panel", () => {
     fireEvent.click(retry);
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
+
+  it("handles empty findings, matching terminology, zero-added scenario, and unexplained rows", async () => {
+    const base = coreViewReport(await loadRecordedCoreFindings(), "default");
+    const emptyScenario = {
+      ...base,
+      view: "impossible-date" as const,
+      outcomes: { custom_status: 2 },
+      terminology: {
+        checked: base.terminology.cited,
+        cited: base.terminology.cited,
+      },
+      findings: [],
+    };
+    const { rerender } = render(
+      <CoreFindingsPanel
+        report={emptyScenario}
+        loading={false}
+        failed={false}
+        defaults={defaults}
+      />
+    );
+    expect(screen.getByText("CORE reported no issues.")).toBeTruthy();
+    expect(
+      screen.getByText(/CORE raises nothing new for the injected issue/)
+    ).toBeTruthy();
+    expect(screen.getByText(/2 custom_status/)).toBeTruthy();
+
+    const first = base.findings[0];
+    const customFindingsReport = {
+      ...base,
+      view: "impossible-date" as const,
+      findings: [
+        {
+          ...first,
+          coreId: "CORE-CUSTOM-1",
+          addedByScenario: 2,
+          rule: { ...first.rule, cdisc: "", fda: "" },
+          examples: [],
+          explanation: undefined,
+        },
+        {
+          ...first,
+          coreId: "CORE-CUSTOM-2",
+          addedByScenario: 0,
+          examples: [],
+          explanation: undefined,
+        },
+      ],
+    };
+    rerender(
+      <CoreFindingsPanel
+        report={customFindingsReport}
+        loading={false}
+        failed={false}
+        defaults={defaults}
+      />
+    );
+    expect(screen.getByText(/The injected issue adds 2 findings/)).toBeTruthy();
+    expect(screen.getByText("Not yet explained")).toBeTruthy();
+  });
 });

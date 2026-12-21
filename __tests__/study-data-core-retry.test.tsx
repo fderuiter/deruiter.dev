@@ -124,4 +124,74 @@ describe("StudyDataWorkbench CDISC CORE inline retry", () => {
     );
     expect(coreLoaderState.calls).toBe(2);
   });
+
+  it("queries and exports datasets and conformance findings via the worker session", async () => {
+    const createObjectUrl = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:study-data-test");
+    const revokeObjectUrl = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => undefined);
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => undefined);
+
+    try {
+      render(
+        <StudyDataWorkbench
+          design={scheduleDesign}
+          definitionCounts={{
+            arms: design.arms.length,
+            visits: design.visits.length,
+            activities: design.activities.length,
+            scheduled: design.schedule.length,
+          }}
+          limits={SUBJECT_COUNT_LIMITS}
+          defaults={{ seed: 301, nSubjects: 30 }}
+        />
+      );
+
+      await waitFor(
+        () => expect(screen.getByText(/^Run 1: 30 subjects/)).toBeTruthy(),
+        { timeout: 30_000 }
+      );
+
+      fireEvent.click(screen.getByRole("tab", { name: "Datasets" }));
+      const searchInput = await screen.findByLabelText("Search rows");
+      fireEvent.change(searchInput, { target: { value: "DEMO-301" } });
+
+      const exportFilteredDataset = await screen.findByRole("button", {
+        name: "Export filtered CSV",
+      });
+      fireEvent.click(exportFilteredDataset);
+      await waitFor(() => expect(createObjectUrl).toHaveBeenCalledTimes(1));
+
+      const exportAllDataset = screen.getByRole("button", {
+        name: "Export all CSV",
+      });
+      fireEvent.click(exportAllDataset);
+      await waitFor(() => expect(createObjectUrl).toHaveBeenCalledTimes(2));
+
+      fireEvent.click(screen.getByRole("tab", { name: "Conformance" }));
+      const findingsSearch = await screen.findByLabelText("Search findings");
+      fireEvent.change(findingsSearch, { target: { value: "SD" } });
+
+      const exportFilteredFindings = await screen.findByRole("button", {
+        name: "Export filtered CSV",
+      });
+      fireEvent.click(exportFilteredFindings);
+      await waitFor(() => expect(createObjectUrl).toHaveBeenCalledTimes(3));
+
+      const exportAllFindings = screen.getByRole("button", {
+        name: "Export all CSV",
+      });
+      fireEvent.click(exportAllFindings);
+      await waitFor(() => expect(createObjectUrl).toHaveBeenCalledTimes(4));
+      expect(clickSpy).toHaveBeenCalledTimes(4);
+    } finally {
+      createObjectUrl.mockRestore();
+      revokeObjectUrl.mockRestore();
+      clickSpy.mockRestore();
+    }
+  });
 });

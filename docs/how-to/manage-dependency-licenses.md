@@ -80,7 +80,7 @@ Dependabot's npm also records the bundled dependencies of
 They are dev-only and travel inside their parent, so the credits skip them.
 Verified build-only bundler dependencies pulled by runtime SDKs (such as
 `@sentry/bundler-plugins`, `@rollup/plugin-commonjs`, and `rollup` under
-`@sentry/nextjs` / `@sentry/node`) are excluded in
+`@sentry/nextjs`, `@sentry/node`, and `@sentry/cloudflare`) are excluded in
 `BUILD_ONLY_DEPENDENCY_EDGES` in `lib/oss-credits/internal/facts.ts` so they do
 not enter visitor notices. A bundled entry on a shipped package is not skipped:
 it stops `oss:credits`, and needs a person to decide how it is credited.

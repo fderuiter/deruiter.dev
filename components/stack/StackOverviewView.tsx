@@ -56,8 +56,8 @@ export const StackOverviewView: React.FC = () => {
         {/* Navigation Breadcrumbs & Live Status */}
         <div className="w-full flex items-center justify-between mb-8 gap-4 flex-wrap">
           <Breadcrumbs path="/stack" />
-          <div className="flex items-center gap-2 text-xs font-mono text-brand-cyan bg-brand-cyan/10 border border-brand-cyan/20 px-3 py-1 rounded-full">
-            <span className="w-1.5 h-1.5 rounded-full bg-brand-cyan motion-safe:animate-pulse" />
+          <div className="flex items-center gap-2 text-xs font-mono text-accent bg-accent/10 border border-accent/20 px-3 py-1 rounded-full">
+            <span className="w-1.5 h-1.5 rounded-full bg-accent motion-safe:animate-pulse" />
             <span>Architecture v0.4.0 • Turbopack Active</span>
           </div>
         </div>
@@ -67,12 +67,12 @@ export const StackOverviewView: React.FC = () => {
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
             <div className="max-w-3xl space-y-4">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-[11px] font-mono text-zinc-300">
-                <IconCpu className="w-3.5 h-3.5 text-brand-cyan" />
+                <IconCpu className="w-3.5 h-3.5 text-accent" />
                 <span>HOW THIS SITE WORKS</span>
               </div>
               <h1 className="type-display font-mono text-white">
                 Under the Hood: <br className="hidden sm:block" />
-                <span className="text-transparent bg-clip-text bg-gradient-to-r from-brand-cyan via-teal-300 to-emerald-400">
+                <span className="text-transparent bg-clip-text bg-gradient-to-r from-accent via-amber-300 to-amber-200">
                   The Portfolio Tech Stack
                 </span>
               </h1>
@@ -94,7 +94,7 @@ export const StackOverviewView: React.FC = () => {
               >
                 <IconBrandGithub className="w-4 h-4 text-zinc-400 group-hover:text-white transition-colors" />
                 <span>View Source on GitHub</span>
-                <IconArrowUpRight className="w-3 h-3 text-muted group-hover:text-brand-cyan transition-colors" />
+                <IconArrowUpRight className="w-3 h-3 text-muted group-hover:text-accent transition-colors" />
               </a>
             </div>
           </div>
@@ -107,35 +107,35 @@ export const StackOverviewView: React.FC = () => {
             <a
               href="#pretext-lab"
               onClick={(e) => handleAnchorClick(e, "pretext-lab")}
-              className="px-3 py-1 rounded-lg bg-zinc-900/60 border border-zinc-800/80 hover:border-brand-cyan/40 text-xs font-mono text-zinc-400 hover:text-brand-cyan transition-all"
+              className="px-3 py-1 rounded-lg bg-zinc-900/60 border border-zinc-800/80 hover:border-accent/40 text-xs font-mono text-zinc-400 hover:text-accent transition-all"
             >
               Layout Physics Lab
             </a>
             <a
               href="#audio-lab"
               onClick={(e) => handleAnchorClick(e, "audio-lab")}
-              className="px-3 py-1 rounded-lg bg-zinc-900/60 border border-zinc-800/80 hover:border-purple-400/40 text-xs font-mono text-zinc-400 hover:text-purple-300 transition-all"
+              className="px-3 py-1 rounded-lg bg-zinc-900/60 border border-zinc-800/80 hover:border-accent/40 text-xs font-mono text-zinc-400 hover:text-accent transition-all"
             >
               Web Audio Synthesizer
             </a>
             <a
               href="#stack-layers"
               onClick={(e) => handleAnchorClick(e, "stack-layers")}
-              className="px-3 py-1 rounded-lg bg-zinc-900/60 border border-zinc-800/80 hover:border-emerald-400/40 text-xs font-mono text-zinc-400 hover:text-emerald-300 transition-all"
+              className="px-3 py-1 rounded-lg bg-zinc-900/60 border border-zinc-800/80 hover:border-accent/40 text-xs font-mono text-zinc-400 hover:text-accent transition-all"
             >
               Stack Layers
             </a>
             <a
               href="#invariants"
               onClick={(e) => handleAnchorClick(e, "invariants")}
-              className="px-3 py-1 rounded-lg bg-zinc-900/60 border border-zinc-800/80 hover:border-amber-400/40 text-xs font-mono text-zinc-400 hover:text-amber-300 transition-all"
+              className="px-3 py-1 rounded-lg bg-zinc-900/60 border border-zinc-800/80 hover:border-accent/40 text-xs font-mono text-zinc-400 hover:text-accent transition-all"
             >
               Quality Rules
             </a>
             <a
               href="#quickstart"
               onClick={(e) => handleAnchorClick(e, "quickstart")}
-              className="px-3 py-1 rounded-lg bg-zinc-900/60 border border-zinc-800/80 hover:border-cyan-400/40 text-xs font-mono text-zinc-400 hover:text-cyan-300 transition-all"
+              className="px-3 py-1 rounded-lg bg-zinc-900/60 border border-zinc-800/80 hover:border-accent/40 text-xs font-mono text-zinc-400 hover:text-accent transition-all"
             >
               CLI Quickstart
             </a>
@@ -148,7 +148,7 @@ export const StackOverviewView: React.FC = () => {
             <div>
               <h2 className="text-xl font-mono font-bold text-white flex items-center gap-2">
                 <span>Try the Moving Parts</span>
-                <IconBolt className="w-4 h-4 text-brand-cyan" />
+                <IconBolt className="w-4 h-4 text-accent" />
               </h2>
               <p className="text-xs text-zinc-400 font-sans mt-0.5">
                 Small demos of how the browser lays out text and makes sound.
@@ -181,7 +181,7 @@ export const StackOverviewView: React.FC = () => {
         <section id="quickstart" className="w-full mb-16">
           <div className="w-full rounded-2xl bg-surface-1 border border-zinc-800/80 p-6">
             <div className="flex items-center gap-3 pb-5 border-b border-zinc-800/80 mb-5">
-              <div className="p-2.5 rounded-xl bg-brand-cyan/10 border border-brand-cyan/30 text-brand-cyan">
+              <div className="p-2.5 rounded-xl bg-accent/10 border border-accent/30 text-accent">
                 <IconTerminal className="w-5 h-5" />
               </div>
               <div>
@@ -211,7 +211,7 @@ export const StackOverviewView: React.FC = () => {
                   </div>
 
                   <div className="flex items-center justify-between bg-zinc-900/90 border border-zinc-800 rounded-lg px-3 py-2 gap-2">
-                    <code className="text-xs font-mono text-brand-cyan truncate">
+                    <code className="text-xs font-mono text-accent truncate">
                       {snippet.cmd}
                     </code>
                     <CopyButton

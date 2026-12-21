@@ -225,6 +225,15 @@ describe("ContactForm Component", () => {
       expect(screen.getByText(/Message sent!/i)).toBeDefined();
     });
 
+    // Preserves the submitted sender's name in the confirmation view even after draft removal
+    const successCard = screen.getByTestId("contact-form-success");
+    expect(successCard.textContent).toContain(
+      "Thanks for reaching out, Ada Lovelace."
+    );
+    expect(successCard.textContent).not.toContain("friend");
+    expect(successCard.className).toContain("bg-surface-1");
+    expect(successCard.className).not.toContain("bg-[#13151a]");
+
     expect(handleSuccess).toHaveBeenCalled();
     expect(global.fetch).toHaveBeenCalledWith(
       "/api/contact",
@@ -240,6 +249,52 @@ describe("ContactForm Component", () => {
     fireEvent.click(resetBtn);
 
     expect(screen.getByLabelText(/Your Name/i)).toBeDefined();
+  });
+
+  it("preserves trimmed sender name on confirmation and uses semantic surface tokens", async () => {
+    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ success: true }),
+    });
+
+    const { container } = render(<ContactForm />);
+
+    const form = container.querySelector("form");
+    expect(form?.className).toContain("bg-surface-1");
+    expect(form?.className).not.toContain("bg-[#13151a]");
+    expect(container.innerHTML).not.toContain("bg-[#0d0e11]");
+    expect(
+      (screen.getByLabelText(/Your Name/i) as HTMLInputElement).className
+    ).toContain("bg-background");
+
+    fireEvent.change(screen.getByLabelText(/Your Name/i), {
+      target: { value: "  Grace Hopper  " },
+    });
+    fireEvent.change(screen.getByLabelText(/Email Address/i), {
+      target: { value: "grace@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText(/Subject/i), {
+      target: { value: "Compiler Architecture" },
+    });
+    fireEvent.change(screen.getByLabelText(/Message/i), {
+      target: { value: "Let us talk about readable systems and tooling." },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Send Message/i }));
+
+    const successCard = await screen.findByTestId("contact-form-success");
+    expect(safeStorage.getItem(CONTACT_FORM_DRAFT_KEY)).toBeNull();
+    expect(successCard.textContent).toContain(
+      "Thanks for reaching out, Grace Hopper."
+    );
+
+    // After resetting and submitting again with another name, no stale name leaks
+    fireEvent.click(
+      screen.getByRole("button", { name: /Send Another Message/i })
+    );
+    expect(
+      (screen.getByLabelText(/Your Name/i) as HTMLInputElement).value
+    ).toBe("");
   });
 
   it("should display transmission error banner when backend returns error", async () => {

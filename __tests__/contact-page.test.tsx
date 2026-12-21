@@ -76,4 +76,58 @@ describe("ContactPage Component", () => {
     expect(mailtoLinks?.length).toBe(0);
     expect(container?.textContent).not.toContain("fpderuiter@gmail.com");
   });
+
+  it("renders a single card frame around ContactForm and aligns surface and --accent tokens", async () => {
+    await act(async () => {
+      root?.render(<ContactPage />);
+    });
+
+    const mainCol = container?.querySelector(".lg\\:col-span-7");
+    expect(mainCol).not.toBeNull();
+    expect(mainCol?.className).not.toContain("bg-surface-1");
+    expect(mainCol?.className).not.toContain("shadow-2xl");
+    expect(mainCol?.className).not.toContain("rounded-2xl");
+
+    const form = mainCol?.querySelector("form");
+    expect(form).not.toBeNull();
+    expect(form?.className).toContain("bg-surface-1");
+    expect(form?.innerHTML).not.toContain("#13151a");
+    expect(form?.innerHTML).not.toContain("#0d0e11");
+
+    // Schedule card uses via-surface-1 to-surface-1 and page uses no brand-cyan
+    const scheduleCard = container
+      ?.querySelector('a[href="/schedule"]')
+      ?.closest("div");
+    expect(scheduleCard?.className).toContain("via-surface-1 to-surface-1");
+    expect(scheduleCard?.className).not.toContain("#13151a");
+    expect(container?.innerHTML).not.toContain("brand-cyan");
+
+    const linkedinLink = container?.querySelector(
+      'a[href="https://www.linkedin.com/in/frederick-de-ruiter-88012467/"]'
+    );
+    const githubLink = container?.querySelector(
+      'a[href="https://github.com/fderuiter"]'
+    );
+    for (const link of [linkedinLink, githubLink]) {
+      expect(link).not.toBeNull();
+      expect(link?.className).toContain("hover:text-accent");
+      expect(link?.className).toContain("hover:border-accent/40");
+      expect(link?.querySelector("svg")?.getAttribute("class")).toContain(
+        "text-accent"
+      );
+    }
+
+    const flipBtn = Array.from(
+      container?.querySelectorAll("button") || []
+    ).find((btn) => btn.textContent?.includes("Based in Minnesota"));
+    expect(flipBtn).toBeDefined();
+    await act(async () => {
+      flipBtn?.click();
+    });
+    expect(container?.textContent).toContain("Tactical Flame Mode");
+    await act(async () => {
+      flipBtn?.click();
+    });
+    expect(container?.textContent).toContain("Based in Minnesota");
+  });
 });

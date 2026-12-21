@@ -71,7 +71,10 @@ describe("SchedulePage Component & Interactive Agenda Customizer", () => {
     expect(container?.textContent).not.toContain("Est.");
   });
 
-  it("renders a clean Google Calendar booking link without query parameters and preserves the 2-step clipboard workflow", async () => {
+  it("renders a streamlined Copy agenda & open calendar handoff with Copy agenda only and a clean direct fallback link", async () => {
+    const mockPopup = {} as Window;
+    const openSpy = vi.spyOn(window, "open").mockReturnValue(mockPopup);
+
     await act(async () => {
       root?.render(<SchedulePage />);
     });
@@ -90,27 +93,201 @@ describe("SchedulePage Component & Interactive Agenda Customizer", () => {
       fireEvent.change(timezoneSelect, { target: { value: "Europe/London" } });
     });
 
-    const bookingBtn = container?.querySelector(
+    const directLink = container?.querySelector(
       `a[href^="${GOOGLE_CALENDAR_URL}"]`
     ) as HTMLAnchorElement | null;
-    expect(bookingBtn).not.toBeNull();
-    expect(bookingBtn?.textContent).toContain("Choose a time");
-    expect(bookingBtn?.getAttribute("href")).toBe(GOOGLE_CALENDAR_URL);
-    expect(bookingBtn?.getAttribute("href")).not.toContain("?");
+    expect(directLink).not.toBeNull();
+    expect(directLink?.textContent).toContain("Open Google Calendar directly");
+    expect(directLink?.getAttribute("href")).toBe(GOOGLE_CALENDAR_URL);
+    expect(directLink?.getAttribute("href")).not.toContain("?");
     expect(container?.textContent).toContain("Find a time that works");
-    expect(container?.textContent).toContain("Copy the agenda");
+    expect(container?.textContent).toContain("Copy agenda & open calendar");
+    expect(container?.textContent).toContain("Copy agenda only");
     expect(container?.textContent).toContain("Google Meet");
 
     // No modal dialog rendered
     expect(container?.querySelector('[role="dialog"]')).toBeNull();
 
-    // Trigger booking action directly - should not overwrite visitor's clipboard without asking
+    // Clicking the direct fallback link does not touch the clipboard
     await act(async () => {
-      bookingBtn?.click();
+      directLink?.click();
+    });
+    expect(navigator.clipboard.writeText).not.toHaveBeenCalled();
+
+    // Clicking the primary combined button copies the agenda and opens Google Calendar
+    const primaryBtn = Array.from(
+      container?.querySelectorAll("button") || []
+    ).find((btn) => btn.textContent?.includes("Copy agenda & open calendar"));
+    expect(primaryBtn).toBeDefined();
+
+    await act(async () => {
+      primaryBtn?.click();
     });
 
-    expect(navigator.clipboard.writeText).not.toHaveBeenCalled();
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
+      expect.stringContaining("• Next.js & React 19 Architecture")
+    );
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
+      expect.stringContaining("Timezone: Europe/London")
+    );
+    expect(openSpy).toHaveBeenCalledWith(
+      GOOGLE_CALENDAR_URL,
+      "_blank",
+      "noopener,noreferrer"
+    );
+    expect(container?.textContent).toContain(
+      "Agenda copied and Google Calendar opened in a new tab."
+    );
     expect(container?.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("handles blocked popups and clipboard failures gracefully during booking handoff", async () => {
+    const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
+
+    await act(async () => {
+      root?.render(<SchedulePage />);
+    });
+
+    const primaryBtn = Array.from(
+      container?.querySelectorAll("button") || []
+    ).find((btn) => btn.textContent?.includes("Copy agenda & open calendar"));
+    expect(primaryBtn).toBeDefined();
+
+    // Case 1: clipboard succeeds, popup blocked
+    await act(async () => {
+      primaryBtn?.click();
+    });
+    expect(container?.textContent).toContain(
+      "Agenda copied, but your browser blocked the new tab."
+    );
+
+    // Case 2: clipboard fails, popup opens
+    (
+      navigator.clipboard.writeText as ReturnType<typeof vi.fn>
+    ).mockRejectedValueOnce(new Error("Clipboard denied"));
+    openSpy.mockReturnValueOnce({} as Window);
+    await act(async () => {
+      primaryBtn?.click();
+    });
+    expect(container?.textContent).toContain(
+      "Google Calendar opened, but clipboard access failed."
+    );
+
+    // Case 3: both clipboard and popup fail
+    (
+      navigator.clipboard.writeText as ReturnType<typeof vi.fn>
+    ).mockRejectedValueOnce(new Error("Clipboard denied"));
+    openSpy.mockImplementationOnce(() => {
+      throw new Error("Popup blocked");
+    });
+    await act(async () => {
+      primaryBtn?.click();
+    });
+    expect(container?.textContent).toContain(
+      "Clipboard access and pop-ups were blocked by your browser."
+    );
+
+    // Case 4: Copy agenda only fails
+    const copyOnlyBtn = Array.from(
+      container?.querySelectorAll("button") || []
+    ).find((btn) => btn.textContent?.includes("Copy agenda only"));
+    expect(copyOnlyBtn).toBeDefined();
+    (
+      navigator.clipboard.writeText as ReturnType<typeof vi.fn>
+    ).mockRejectedValueOnce(new Error("Clipboard denied"));
+    await act(async () => {
+      copyOnlyBtn?.click();
+    });
+    expect(container?.textContent).toContain("Clipboard access failed.");
+
+    // Direct Google Calendar fallback link remains present and clean
+    const directLink = container?.querySelector(
+      `a[href="${GOOGLE_CALENDAR_URL}"]`
+    );
+    expect(directLink).not.toBeNull();
+  });
+
+  it("populates global region-grouped timezones from Intl.supportedValuesOf and falls back cleanly when unavailable", async () => {
+    await act(async () => {
+      root?.render(<SchedulePage />);
+    });
+
+    const select = container?.querySelector(
+      'select[aria-label="Select Timezone"]'
+    ) as HTMLSelectElement;
+    const optgroups = Array.from(select.querySelectorAll("optgroup"));
+    const groupLabels = optgroups.map((g) => g.getAttribute("label"));
+    expect(groupLabels).toContain("America");
+    expect(groupLabels).toContain("Europe");
+    expect(groupLabels).toContain("Asia");
+    expect(groupLabels).toContain("UTC");
+
+    const options = Array.from(select.querySelectorAll("option")).map(
+      (o) => o.value
+    );
+    expect(options).toContain("Asia/Tokyo");
+    expect(options).toContain("Australia/Sydney");
+    expect(options).toContain("America/Chicago");
+    expect(options).toContain("UTC");
+
+    // Now simulate Intl.supportedValuesOf being unavailable and a custom detectedTimeZone
+    await act(async () => {
+      root?.unmount();
+    });
+    root = createRoot(container!);
+
+    const originalDescriptor = Object.getOwnPropertyDescriptor(
+      Intl,
+      "supportedValuesOf"
+    );
+    const originalDateTimeFormat = Intl.DateTimeFormat;
+    try {
+      Object.defineProperty(Intl, "supportedValuesOf", {
+        value: undefined,
+        configurable: true,
+        writable: true,
+      });
+      vi.spyOn(Intl, "DateTimeFormat").mockImplementation(function (
+        this: unknown,
+        ...args: ConstructorParameters<typeof Intl.DateTimeFormat>
+      ) {
+        const instance = new originalDateTimeFormat(...args);
+        const originalResolved = instance.resolvedOptions.bind(instance);
+        vi.spyOn(instance, "resolvedOptions").mockReturnValue({
+          ...originalResolved(),
+          timeZone: "Custom/Mars_Base",
+        });
+        return instance;
+      } as unknown as typeof Intl.DateTimeFormat);
+
+      await act(async () => {
+        root?.render(<SchedulePage />);
+      });
+
+      const fallbackSelect = container?.querySelector(
+        'select[aria-label="Select Timezone"]'
+      ) as HTMLSelectElement;
+      const fallbackGroups = Array.from(
+        fallbackSelect.querySelectorAll("optgroup")
+      ).map((g) => g.getAttribute("label"));
+      expect(fallbackGroups).toContain("America");
+      expect(fallbackGroups).toContain("Europe");
+      expect(fallbackGroups).toContain("Asia");
+      expect(fallbackGroups).toContain("Africa");
+      expect(fallbackGroups).toContain("Custom");
+
+      const fallbackOptions = Array.from(
+        fallbackSelect.querySelectorAll("option")
+      ).map((o) => o.value);
+      expect(fallbackOptions).toContain("Asia/Tokyo");
+      expect(fallbackOptions).toContain("Africa/Johannesburg");
+      expect(fallbackOptions).toContain("Custom/Mars_Base");
+      expect(fallbackSelect.value).toBe("Custom/Mars_Base");
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(Intl, "supportedValuesOf", originalDescriptor);
+      }
+    }
   });
 
   it("omits the redundant /contact link above ContactForm while keeping the LinkedIn shortcut", async () => {
@@ -421,8 +598,8 @@ describe("SchedulePage Component & Interactive Agenda Customizer", () => {
     // Server renders in UTC
     mockTimeZone("UTC");
     const serverHtml = renderToString(<SchedulePage />);
-    expect(serverHtml).toContain("America/Chicago");
-    expect(serverHtml).not.toContain("Europe/Berlin");
+    expect(serverHtml).toContain("Timezone: America/Chicago");
+    expect(serverHtml).not.toContain("Timezone: Europe/Berlin");
 
     // Client hydrates in Europe/Berlin
     vi.restoreAllMocks();
@@ -462,14 +639,14 @@ describe("SchedulePage Component & Interactive Agenda Customizer", () => {
     }
   });
 
-  it("copies agenda context on Copy agenda button click without a modal", async () => {
+  it("copies agenda context on Copy agenda only button click without a modal", async () => {
     await act(async () => {
       root?.render(<SchedulePage />);
     });
 
     const copyBtn = Array.from(
       container?.querySelectorAll("button") || []
-    ).find((btn) => btn.textContent?.includes("Copy agenda"));
+    ).find((btn) => btn.textContent?.includes("Copy agenda only"));
     expect(copyBtn).toBeDefined();
 
     await act(async () => {
@@ -483,7 +660,7 @@ describe("SchedulePage Component & Interactive Agenda Customizer", () => {
     expect(container?.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  it("copies customized agenda without minute totals when copy button is clicked with selected topics and leaves booking link clean", async () => {
+  it("copies customized agenda without minute totals when Copy agenda only is clicked with selected topics and leaves direct booking link clean", async () => {
     await act(async () => {
       root?.render(<SchedulePage />);
     });
@@ -501,7 +678,7 @@ describe("SchedulePage Component & Interactive Agenda Customizer", () => {
 
     const copyBtn = Array.from(
       container?.querySelectorAll("button") || []
-    ).find((btn) => btn.textContent?.includes("Copy agenda"));
+    ).find((btn) => btn.textContent?.includes("Copy agenda only"));
     expect(copyBtn).toBeDefined();
 
     await act(async () => {

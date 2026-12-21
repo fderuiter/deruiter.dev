@@ -291,7 +291,12 @@ export function createStudyRepositoryClient(
   ): Promise<StudyRepositorySnapshot> => {
     const records = await currentStore.list();
     let activeStudyId = await currentStore.getActiveStudyId();
-    if (
+    if (activeStudyId === null && records.length > 0) {
+      activeStudyId = records.some((entry) => entry.studyId === DEMO_STUDY_ID)
+        ? DEMO_STUDY_ID
+        : records[0].studyId;
+      await currentStore.setActiveStudyId(activeStudyId);
+    } else if (
       activeStudyId !== null &&
       !records.some((entry) => entry.studyId === activeStudyId)
     ) {

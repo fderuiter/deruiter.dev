@@ -148,12 +148,19 @@ describe("clinical journey navigation", () => {
     const toggle = screen.getByRole("button", { name: /All steps/ });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(toggle.className).toContain("sm:hidden");
-    const details = document.getElementById(
-      toggle.getAttribute("aria-controls") ?? ""
+    const controlledIds = (toggle.getAttribute("aria-controls") ?? "")
+      .trim()
+      .split(/\s+/);
+    expect(controlledIds).toHaveLength(2);
+    const [steps, details] = controlledIds.map((id) =>
+      document.getElementById(id)
     );
+    expect(steps?.tagName).toBe("OL");
+    expect(steps?.className).toContain("hidden sm:flex");
     expect(details?.className).toContain("hidden sm:block");
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(steps?.className).not.toContain("hidden");
     expect(details?.className).not.toContain("hidden");
   });
 
@@ -161,9 +168,15 @@ describe("clinical journey navigation", () => {
     render(<ClinicalJourneyNav path="/crf" variant="compact" />);
     const toggle = screen.getByRole("button", { name: /About this step/ });
     expect(toggle.className).not.toContain("sm:hidden");
-    const details = document.getElementById(
-      toggle.getAttribute("aria-controls") ?? ""
+    const controlledIds = (toggle.getAttribute("aria-controls") ?? "")
+      .trim()
+      .split(/\s+/);
+    expect(controlledIds).toHaveLength(2);
+    const [steps, details] = controlledIds.map((id) =>
+      document.getElementById(id)
     );
+    expect(steps?.tagName).toBe("OL");
+    expect(steps?.className).toContain("hidden sm:flex");
     expect(details?.className.split(" ")).toContain("hidden");
     expect(details?.className).not.toContain("sm:block");
     // The step names stay whole for assistive technology.
@@ -176,6 +189,35 @@ describe("clinical journey navigation", () => {
         name: "Next step: Trial Data Pipeline Simulator →",
       })
     ).toBeTruthy();
+  });
+
+  it("keeps the step list visible from sm up when compact and extraDetails are both set", () => {
+    render(
+      <ClinicalJourneyNav
+        path="/study-studio"
+        variant="compact"
+        extraDetails={<p>Workbench overview details.</p>}
+      />
+    );
+    const toggle = screen.getByRole("button", { name: /About this step/ });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    const controlledIds = (toggle.getAttribute("aria-controls") ?? "")
+      .trim()
+      .split(/\s+/);
+    expect(controlledIds).toHaveLength(2);
+    const [steps, details] = controlledIds.map((id) =>
+      document.getElementById(id)
+    );
+    expect(steps?.tagName).toBe("OL");
+    expect(steps?.className).toContain("hidden sm:flex");
+    expect(details?.className.split(" ")).toContain("hidden");
+    expect(details?.className).not.toContain("sm:block");
+    expect(details?.textContent).toContain("Workbench overview details.");
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(steps?.className.split(" ")).toContain("flex");
+    expect(details?.className.split(" ")).toContain("block");
   });
 
   it("lists no planned item whose issue is closed (#2615)", () => {

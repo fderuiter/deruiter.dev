@@ -646,6 +646,7 @@ describe("results panel", () => {
       area().getByRole("button", { name: "Promote to a plan for this study" })
     );
     fireEvent.click(stageButton("Mechanics"));
+    commit("Block sizes, separated by commas", "3, 6");
     commit("Seed", "FilteredExport1");
     fireEvent.click(stageButton("Review"));
     fireEvent.click(runArea().getByRole("button", { name: "Run" }));

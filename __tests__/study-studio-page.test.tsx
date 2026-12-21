@@ -31,6 +31,16 @@ async function renderStudio() {
   return view;
 }
 
+async function selectStudy(studyId: string) {
+  const select = screen.getByRole("combobox", {
+    name: "Active study",
+  }) as HTMLSelectElement;
+  fireEvent.change(select, { target: { value: studyId } });
+  await screen.findAllByDisplayValue(
+    studyId === "tavr-savr" ? "DEV-2026-VALVE-RCT" : studyId
+  );
+}
+
 function selectStudioTab(name: RegExp) {
   fireEvent.click(screen.getByRole("tab", { name }));
 }
@@ -126,6 +136,14 @@ describe("Clinical Study Studio page", () => {
 
   it("displays DEV-2026-VALVE-RCT counts across Schedule, Narrative, and Analysis intent", async () => {
     await renderStudio();
+    expect(
+      (
+        screen.getByRole("combobox", {
+          name: "Active study",
+        }) as HTMLSelectElement
+      ).value
+    ).toBe("DEMO-301");
+    await selectStudy("tavr-savr");
 
     selectStudioTab(/02.*Schedule/i);
     expect(screen.getByText("7 encounters")).toBeTruthy();
@@ -162,6 +180,7 @@ describe("Clinical Study Studio page", () => {
 
   it("preserves revision history, undo, and redo when editing across Schedule, Narrative, Analysis intent, and Randomization", async () => {
     await renderStudio();
+    await selectStudy("tavr-savr");
 
     // 1. Toggle a scheduled cell on Schedule -> R2
     selectStudioTab(/02.*Schedule/i);
@@ -240,6 +259,7 @@ describe("Clinical Study Studio page", () => {
 
   it("alerts immediately with both visit names and overlapping day count when visit windows collide", async () => {
     await renderStudio();
+    await selectStudy("tavr-savr");
     selectStudioTab(/02.*Schedule/i);
 
     fireEvent.click(
@@ -327,9 +347,15 @@ describe("Clinical Study Studio page", () => {
     // Overview copy and ADR 0074 link are folded inside the ClinicalJourneyNav disclosure.
     const aboutToggle = screen.getByRole("button", { name: /About this step/ });
     expect(aboutToggle.getAttribute("aria-expanded")).toBe("false");
-    const detailsPanel = document.getElementById(
-      aboutToggle.getAttribute("aria-controls") ?? ""
+    const controlledIds = (aboutToggle.getAttribute("aria-controls") ?? "")
+      .trim()
+      .split(/\s+/);
+    expect(controlledIds).toHaveLength(2);
+    const [stepsList, detailsPanel] = controlledIds.map((id) =>
+      document.getElementById(id)
     );
+    expect(stepsList?.tagName).toBe("OL");
+    expect(stepsList?.className).toContain("hidden sm:flex");
     expect(detailsPanel?.className.split(" ")).toContain("hidden");
     expect(
       within(detailsPanel!).getByRole("link", {

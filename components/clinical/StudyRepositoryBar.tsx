@@ -71,6 +71,7 @@ const STUDIO_LINKS: readonly {
   { href: PIPELINE_SIMULATOR_PATH, label: "Pipeline Simulator" },
   { href: "/study-data", label: "Study Data" },
   { href: "/clinical/ai-governance", label: "AI Governance" },
+  { href: "/platform", label: "Clinical Data Platform" },
 ];
 
 interface StudyConflictModalProps {
@@ -450,7 +451,7 @@ interface StudyRepositoryBarProps {
   readonly allowCreateBlank?: boolean;
   /** Compact density for studio toolbars such as CRF Studio. */
   readonly compact?: boolean;
-  /** Whether to render the 5-link Workspace studios navigation row. Defaults to true. */
+  /** Whether to render the Workspace studios navigation row. Defaults to true. */
   readonly showStudioLinks?: boolean;
   /** Optional trailing controls (e.g. Undo/Redo) placed at the right end of the bar. */
   readonly trailingActions?: ReactNode;
@@ -480,6 +481,7 @@ export function StudyRepositoryBar({
   const actionsMenuId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const actionsMenuRef = useRef<HTMLDivElement>(null);
+  const actionsTriggerRef = useRef<HTMLButtonElement>(null);
 
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isActionsMenuOpen, setIsActionsMenuOpen] = useState(false);
@@ -523,6 +525,7 @@ export function StudyRepositoryBar({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setIsActionsMenuOpen(false);
+        actionsTriggerRef.current?.focus();
       }
     };
     document.addEventListener("mousedown", handlePointerDown);
@@ -755,6 +758,7 @@ export function StudyRepositoryBar({
           {useCompactActionsMenu ? (
             <div ref={actionsMenuRef} className="relative">
               <button
+                ref={actionsTriggerRef}
                 type="button"
                 aria-expanded={isActionsMenuOpen}
                 aria-controls={actionsMenuId}
@@ -773,7 +777,7 @@ export function StudyRepositoryBar({
               {isActionsMenuOpen ? (
                 <div
                   id={actionsMenuId}
-                  className="absolute left-0 top-full z-30 mt-1.5 flex min-w-[15rem] flex-col gap-1 rounded-md border border-[var(--studio-border-default,rgba(255,255,255,0.12))] bg-[var(--studio-surface-elevated,#13151a)] p-1.5 shadow-xl"
+                  className="absolute left-0 top-full z-30 mt-1.5 flex w-[min(15rem,calc(100vw-2rem))] flex-col gap-1 rounded-md border border-[var(--studio-border-default,rgba(255,255,255,0.12))] bg-[var(--studio-surface-elevated,#13151a)] p-1.5 shadow-xl"
                 >
                   <button
                     type="button"
@@ -890,7 +894,7 @@ export function StudyRepositoryBar({
               <IntentLink
                 key={link.href}
                 href={link.href}
-                className="inline-flex min-h-9 items-center text-[var(--studio-fg-secondary,#cbd5e1)] underline decoration-zinc-600 underline-offset-4 hover:text-[var(--studio-fg-primary,#f4f4f6)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus-ring,#fbbf24)]"
+                className="inline-flex min-h-11 items-center text-[var(--studio-fg-secondary,#cbd5e1)] underline decoration-zinc-600 underline-offset-4 hover:text-[var(--studio-fg-primary,#f4f4f6)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus-ring,#fbbf24)]"
               >
                 {link.label}
               </IntentLink>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WorkbenchErrorBanner } from "@/components/clinical/WorkbenchErrorBanner";
 import { formatWorkbenchError } from "@/components/clinical/workbench-error";
 import type { StudyRepositoryClient } from "@/components/clinical/study-repository-client";
@@ -52,6 +52,13 @@ export function OperationsDashboard({
   const { studyInput, studyKey, fallbackNotice } =
     usePlatformActiveStudy(repository);
   const { params, setParams } = useStudioHashParams();
+  const previousStudyKeyRef = useRef(studyKey);
+
+  useEffect(() => {
+    if (previousStudyKeyRef.current === studyKey) return;
+    previousStudyKeyRef.current = studyKey;
+    setParams({ study: null, country: null, site: null }, { replace: true });
+  }, [setParams, studyKey]);
   const scope = useMemo(() => scopeOf(params), [params]);
   const view = viewOf(params);
   const scopeKey = JSON.stringify(scope);

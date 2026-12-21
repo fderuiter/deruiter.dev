@@ -566,7 +566,7 @@ describe("cross-studio IndexedDB USDM study synchronization", () => {
     expect(conflictHeading).toBeTruthy();
 
     // Verify IndexedDB still holds Tab A's R2 untouched.
-    const storedBeforeResolve = await clientA.getRecord("tavr-savr");
+    const storedBeforeResolve = await clientA.getRecord("DEMO-301");
     expect(storedBeforeResolve?.workspace.revision.id).toBe("R2");
     expect(
       storedBeforeResolve?.workspace.usdm.study.versions?.[0]?.studyDesigns?.[0]
@@ -676,6 +676,12 @@ describe("cross-studio IndexedDB USDM study synchronization", () => {
       },
       { timeout: 10_000 }
     );
+
+    expect(
+      screen
+        .getByRole("link", { name: "Clinical Data Platform" })
+        .getAttribute("href")
+    ).toBe("/platform");
 
     // Create a blank study via toolbar button.
     await act(async () => {
@@ -836,4 +842,39 @@ describe("cross-studio IndexedDB USDM study synchronization", () => {
 
     repo.dispose();
   }, 30_000);
+
+  it("restores focus to the Study actions trigger on Escape and clamps compact dropdown width to the viewport", async () => {
+    const idb = new IDBFactory();
+    const repo = createStudyRepositoryClient({ indexedDB: idb });
+
+    render(
+      <StudyRepositoryBar repository={repo} compact showStudioLinks={false} />
+    );
+
+    const trigger = await screen.findByRole("button", {
+      name: /Study actions/,
+    });
+    fireEvent.click(trigger);
+
+    const menuId = trigger.getAttribute("aria-controls") ?? "";
+    const menu = document.getElementById(menuId);
+    expect(menu).not.toBeNull();
+    expect(menu?.className).toContain("left-0");
+    expect(menu?.className).toContain("w-[min(15rem,calc(100vw-2rem))]");
+    expect(menu?.className).not.toContain("min-w-[15rem]");
+
+    const firstAction = within(menu!).getByRole("button", {
+      name: "Import (.usdm / .study.json)",
+    });
+    firstAction.focus();
+    expect(document.activeElement).toBe(firstAction);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(document.getElementById(menuId)).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+
+    repo.dispose();
+  });
 });

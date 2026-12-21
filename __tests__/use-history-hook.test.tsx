@@ -1,6 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { useHistory } from "@/hooks/useHistory";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("useHistory", () => {
   it("initializes with provided value and empty stacks", () => {
@@ -126,5 +130,89 @@ describe("useHistory", () => {
     act(() => result.current.set((prev) => prev));
     expect(result.current.past).toEqual([]);
     expect(result.current.canUndo).toBe(false);
+  });
+
+  it("coalesces 30 sequential commits with the same mergeKey within the idle window into one undo step", () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useHistory(""));
+
+    let text = "";
+    for (let i = 0; i < 30; i++) {
+      text += "a";
+      const next = text;
+      act(() => {
+        vi.advanceTimersByTime(50);
+        result.current.commit(next, { mergeKey: "field:1:label" });
+      });
+    }
+
+    expect(result.current.state).toBe("a".repeat(30));
+    expect(result.current.past).toEqual([""]);
+
+    act(() => result.current.undo());
+    expect(result.current.state).toBe("");
+    expect(result.current.canUndo).toBe(false);
+  });
+
+  it("starts a new undo step after idle window expires, key changes, closeTransaction, non-coalesced commit, or undo/redo", () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useHistory("init"));
+
+    // Coalesced burst 1
+    act(() => result.current.commit("a", { mergeKey: "k1" }));
+    act(() => {
+      vi.advanceTimersByTime(100);
+      result.current.commit("ab", { mergeKey: "k1" });
+    });
+    expect(result.current.past).toEqual(["init"]);
+
+    // Idle window expires (> 500ms) -> new step
+    act(() => {
+      vi.advanceTimersByTime(600);
+      result.current.commit("abc", { mergeKey: "k1" });
+    });
+    expect(result.current.past).toEqual(["init", "ab"]);
+
+    // Explicit closeTransaction (e.g. input blur) -> new step
+    act(() => result.current.closeTransaction());
+    act(() => {
+      vi.advanceTimersByTime(50);
+      result.current.commit("abcd", { mergeKey: "k1" });
+    });
+    expect(result.current.past).toEqual(["init", "ab", "abc"]);
+
+    // Different merge key -> new step
+    act(() => {
+      vi.advanceTimersByTime(50);
+      result.current.commit("desc1", { mergeKey: "k2" });
+    });
+    expect(result.current.past).toEqual(["init", "ab", "abc", "abcd"]);
+
+    // Non-coalesced commit closes the active window
+    act(() => {
+      vi.advanceTimersByTime(50);
+      result.current.commit("structural");
+    });
+    act(() => {
+      vi.advanceTimersByTime(50);
+      result.current.commit("desc2", { mergeKey: "k2" });
+    });
+    expect(result.current.past).toEqual([
+      "init",
+      "ab",
+      "abc",
+      "abcd",
+      "desc1",
+      "structural",
+    ]);
+
+    // Undo closes the active window so typing with the same key starts fresh
+    act(() => result.current.undo());
+    expect(result.current.state).toBe("structural");
+    act(() => {
+      vi.advanceTimersByTime(50);
+      result.current.commit("desc3", { mergeKey: "k2" });
+    });
+    expect(result.current.past.at(-1)).toBe("structural");
   });
 });

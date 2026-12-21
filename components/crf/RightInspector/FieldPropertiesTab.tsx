@@ -37,6 +37,7 @@ interface FieldPropertiesTabProps {
   onSaveToStudyCodelist?: (codelist: CodelistDefinition) => void;
   onRenameEverywhere?: (newVar: string) => void;
   onCommitReviewTargetChange?: () => void;
+  onBlurTextField?: () => void;
 }
 
 const DATA_TYPES: { type: ClinicalDataType; label: string }[] = [
@@ -221,6 +222,7 @@ export const FieldPropertiesTab: React.FC<FieldPropertiesTabProps> = ({
   onSaveToStudyCodelist,
   onRenameEverywhere,
   onCommitReviewTargetChange,
+  onBlurTextField,
 }) => {
   const isCodelistField =
     field.dataType === "single_select" ||
@@ -489,7 +491,10 @@ export const FieldPropertiesTab: React.FC<FieldPropertiesTabProps> = ({
           type="text"
           value={field.label}
           onChange={(e) => onUpdateField({ label: e.target.value })}
-          onBlur={onCommitReviewTargetChange}
+          onBlur={() => {
+            onBlurTextField?.();
+            onCommitReviewTargetChange?.();
+          }}
           className="w-full px-2.5 py-1.5 studio-surface-subtle border studio-border-default rounded-lg studio-fg-primary font-sans studio-focus-input focus:outline-none"
           placeholder="e.g. Primary Device Deficiency Classification"
         />
@@ -507,6 +512,7 @@ export const FieldPropertiesTab: React.FC<FieldPropertiesTabProps> = ({
           rows={2}
           value={field.description || ""}
           onChange={(e) => onUpdateField({ description: e.target.value })}
+          onBlur={onBlurTextField}
           className="w-full px-2.5 py-1.5 studio-surface-subtle border studio-border-default rounded-lg studio-fg-secondary font-sans studio-focus-input focus:outline-none resize-none"
           placeholder="e.g. Select the primary reason observed during procedure."
         />
@@ -798,6 +804,7 @@ export const FieldPropertiesTab: React.FC<FieldPropertiesTabProps> = ({
                 type="text"
                 value={field.unit || ""}
                 onChange={(e) => onUpdateField({ unit: e.target.value })}
+                onBlur={onBlurTextField}
                 className="w-full px-2 py-1 studio-surface-subtle border studio-border-default rounded text-xs studio-fg-primary font-mono"
                 placeholder="mmHg, kg, °C"
               />
@@ -1041,6 +1048,7 @@ export const FieldPropertiesTab: React.FC<FieldPropertiesTabProps> = ({
                         onChange={(e) =>
                           handleUpdateOptionItem(idx, { label: e.target.value })
                         }
+                        onBlur={onBlurTextField}
                         className="col-span-5 px-1.5 py-1 text-[11px] studio-surface-subtle border studio-border-default rounded studio-fg-primary font-sans studio-focus-input focus:outline-none"
                         placeholder="Choice Label"
                       />
@@ -1052,6 +1060,7 @@ export const FieldPropertiesTab: React.FC<FieldPropertiesTabProps> = ({
                             code: e.target.value.toUpperCase(),
                           })
                         }
+                        onBlur={onBlurTextField}
                         className="col-span-3 px-1.5 py-1 text-[10px] studio-surface-subtle border studio-border-default rounded studio-fg-cyan font-mono uppercase studio-focus-input focus:outline-none"
                         placeholder="CODE"
                       />
@@ -1063,6 +1072,7 @@ export const FieldPropertiesTab: React.FC<FieldPropertiesTabProps> = ({
                             nciCode: e.target.value.toUpperCase(),
                           })
                         }
+                        onBlur={onBlurTextField}
                         className="col-span-2 px-1 py-1 text-[9px] studio-surface-subtle border studio-border-default rounded studio-fg-muted font-mono uppercase studio-focus-input focus:outline-none"
                         placeholder="C-Code"
                       />
@@ -1165,6 +1175,7 @@ export const FieldPropertiesTab: React.FC<FieldPropertiesTabProps> = ({
               type="text"
               value={field.scaleMinLabel || ""}
               onChange={(e) => onUpdateField({ scaleMinLabel: e.target.value })}
+              onBlur={onBlurTextField}
               className="w-full px-2 py-1 studio-surface-subtle border studio-border-default rounded text-xs studio-fg-primary"
               placeholder="e.g. No Pain"
             />
@@ -1181,6 +1192,7 @@ export const FieldPropertiesTab: React.FC<FieldPropertiesTabProps> = ({
               type="text"
               value={field.scaleMaxLabel || ""}
               onChange={(e) => onUpdateField({ scaleMaxLabel: e.target.value })}
+              onBlur={onBlurTextField}
               className="w-full px-2 py-1 studio-surface-subtle border studio-border-default rounded text-xs studio-fg-primary"
               placeholder="e.g. Worst Pain"
             />

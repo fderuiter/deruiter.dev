@@ -351,9 +351,17 @@ describe("useStudyEditor: sections", () => {
     vi.spyOn(StudyProtocolEngine, "previewSectionRemoval").mockReturnValue(
       fromPartial({ canSafelyDelete: false, totalReferencesCount: 2 })
     );
+    const removeSpy = vi.spyOn(StudyProtocolEngine, "removeSectionWithCascade");
     act(() => current().editor.deleteSection("sec_missing"));
     expect(current().editor.impactPendingDeletion).toBeNull();
-    expect(current().history.canUndo).toBe(true);
+    expect(removeSpy).toHaveBeenCalledWith(
+      expect.anything(),
+      "form_recist_onc",
+      "sec_missing",
+      undefined,
+      expect.anything()
+    );
+    expect(current().history.canUndo).toBe(false);
   });
 });
 
@@ -924,5 +932,140 @@ describe("useStudyEditor: a study with no forms", () => {
       editor.renameFieldEverywhere("f", "Y");
     });
     expect(current().history.study).toBe(empty);
+  });
+});
+
+describe("useStudyEditor: coalesced text typing transactions", () => {
+  it("coalesces 30-character label typing into one undo step while preserving prior edits", () => {
+    vi.useFakeTimers();
+    const { current } = setup(undefined, {
+      formId: "form_vs_onc",
+      fieldId: "f_pulse",
+    });
+
+    // Prior structural edit
+    act(() => current().editor.addSection());
+    const afterSection = current().history.study;
+
+    const getPulse = () =>
+      formOf(current().history.study, "form_vs_onc").sections[0].fields.find(
+        (f) => f.id === "f_pulse"
+      )!;
+    const originalLabel = getPulse().label;
+
+    // Type 30 characters into label
+    let typed = originalLabel;
+    for (let i = 0; i < 30; i++) {
+      typed += "x";
+      const nextLabel = typed;
+      act(() => {
+        vi.advanceTimersByTime(40);
+        current().editor.updateField("f_pulse", { label: nextLabel });
+      });
+    }
+
+    expect(getPulse().label).toBe(`${originalLabel}${"x".repeat(30)}`);
+
+    // Single undo reverts the full 30-char typing burst
+    act(() => current().history.undo());
+    expect(current().history.study).toBe(afterSection);
+    expect(getPulse().label).toBe(originalLabel);
+
+    // Second undo reverts the prior structural edit
+    act(() => current().history.undo());
+    expect(
+      formOf(current().history.study, "form_vs_onc").sections
+    ).toHaveLength(1);
+    vi.useRealTimers();
+  });
+
+  it("coalesces description, unit, scale labels, and custom option text edits separately and splits on non-text edits", () => {
+    vi.useFakeTimers();
+    const { current } = setup(undefined, {
+      formId: "form_vs_onc",
+      fieldId: "f_pulse",
+    });
+
+    const getPulse = () =>
+      formOf(current().history.study, "form_vs_onc").sections[0].fields.find(
+        (f) => f.id === "f_pulse"
+      )!;
+
+    // Unit typing burst
+    act(() => current().editor.updateField("f_pulse", { unit: "b" }));
+    act(() => {
+      vi.advanceTimersByTime(30);
+      current().editor.updateField("f_pulse", { unit: "bp" });
+    });
+    act(() => {
+      vi.advanceTimersByTime(30);
+      current().editor.updateField("f_pulse", { unit: "bpm" });
+    });
+
+    // Non-text mutation closes the unit transaction
+    act(() => current().editor.updateField("f_pulse", { required: true }));
+
+    // Description typing burst
+    act(() => current().editor.updateField("f_pulse", { description: "A" }));
+    act(() => {
+      vi.advanceTimersByTime(30);
+      current().editor.updateField("f_pulse", { description: "AB" });
+    });
+
+    // Undo description burst in 1 step
+    act(() => current().history.undo());
+    expect(getPulse().description).not.toBe("AB");
+    expect(getPulse().required).toBe(true);
+
+    // Undo required toggle in 1 step
+    act(() => current().history.undo());
+    expect(getPulse().unit).toBe("bpm");
+
+    // Undo unit burst in 1 step
+    act(() => current().history.undo());
+    expect(getPulse().unit).not.toBe("bpm");
+    vi.useRealTimers();
+  });
+
+  it("coalesces custom option text edits while keeping structural option changes separate", () => {
+    vi.useFakeTimers();
+    const { current } = setup(undefined, {
+      formId: "form_vs_onc",
+      fieldId: "f_pulse",
+    });
+
+    // Seed custom options (structural edit, non-coalesced)
+    act(() =>
+      current().editor.updateField("f_pulse", {
+        customOptions: [
+          { code: "OPT_1", label: "Opt", order: 1 },
+          { code: "OPT_2", label: "Second", order: 2 },
+        ],
+      })
+    );
+
+    const getOptions = () =>
+      formOf(current().history.study, "form_vs_onc").sections[0].fields.find(
+        (f) => f.id === "f_pulse"
+      )?.customOptions ?? [];
+
+    // Type into option 0 label -> coalesced into 1 step
+    for (const label of ["Opti", "Optio", "Option", "Option A"]) {
+      act(() => {
+        vi.advanceTimersByTime(40);
+        current().editor.updateField("f_pulse", {
+          customOptions: [
+            { code: "OPT_1", label, order: 1 },
+            { code: "OPT_2", label: "Second", order: 2 },
+          ],
+        });
+      });
+    }
+    expect(getOptions()[0]?.label).toBe("Option A");
+
+    // Undo reverts the entire option label typing burst in 1 step
+    act(() => current().history.undo());
+    expect(getOptions()[0]?.label).toBe("Opt");
+    vi.useRealTimers();
   });
 });

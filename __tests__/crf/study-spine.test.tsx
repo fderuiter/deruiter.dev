@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { buildFormCatalog } from "@/lib/crf";
+import * as crfLib from "@/lib/crf";
 import { fireEvent, within } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
@@ -369,5 +370,171 @@ describe("StudySpine Component (Left Sidebar & Global Library)", () => {
     });
 
     expect(onSelectForm).not.toHaveBeenCalled();
+  });
+
+  it("expands only the active visit on initial render and collapses inactive visits", async () => {
+    await act(async () => {
+      root = createRoot(container);
+      root.render(<StudySpine {...defaultProps} activeTab="spine" />);
+    });
+
+    const activeVisit = normalizedStudy.visits[0];
+    const inactiveVisit = normalizedStudy.visits[1];
+    expect(inactiveVisit).toBeDefined();
+
+    const activeToggle = container.querySelector<HTMLButtonElement>(
+      `button[aria-label="Collapse ${activeVisit.name}"]`
+    );
+    const inactiveToggle = container.querySelector<HTMLButtonElement>(
+      `button[aria-label="Expand ${inactiveVisit.name}"]`
+    );
+
+    expect(activeToggle).not.toBeNull();
+    expect(activeToggle?.getAttribute("aria-expanded")).toBe("true");
+    expect(inactiveToggle).not.toBeNull();
+    expect(inactiveToggle?.getAttribute("aria-expanded")).toBe("false");
+
+    // Inactive visit's assigned forms are not mounted until expanded.
+    const inactiveFormButtons = container.querySelectorAll(
+      `button[aria-label$=" from ${inactiveVisit.name}"]`
+    );
+    expect(inactiveFormButtons.length).toBe(0);
+
+    // Expanding the inactive visit mounts its assigned forms.
+    await act(async () => {
+      inactiveToggle?.click();
+    });
+    const expandedToggle = container.querySelector<HTMLButtonElement>(
+      `button[aria-label="Collapse ${inactiveVisit.name}"]`
+    );
+    expect(expandedToggle?.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("mounts only the active tab panel content while keeping tabpanel containers for ARIA", async () => {
+    await act(async () => {
+      root = createRoot(container);
+      root.render(<StudySpine {...defaultProps} activeTab="spine" />);
+    });
+
+    const spinePanel = container.querySelector("#study-spine-panel-spine");
+    const formsPanel = container.querySelector("#study-spine-panel-forms");
+    const palettePanel = container.querySelector("#study-spine-panel-palette");
+
+    expect(spinePanel).not.toBeNull();
+    expect(formsPanel).not.toBeNull();
+    expect(palettePanel).not.toBeNull();
+
+    expect(spinePanel?.childElementCount).toBeGreaterThan(0);
+    expect(formsPanel?.childElementCount).toBe(0);
+    expect(palettePanel?.childElementCount).toBe(0);
+  });
+
+  it("keeps drag-and-drop form assignment working on a collapsed visit", async () => {
+    const onAssignFormToVisit = vi.fn();
+    const onSelectVisit = vi.fn();
+    const onSelectForm = vi.fn();
+
+    await act(async () => {
+      root = createRoot(container);
+      root.render(
+        <StudySpine
+          {...defaultProps}
+          activeTab="spine"
+          onAssignFormToVisit={onAssignFormToVisit}
+          onSelectVisit={onSelectVisit}
+          onSelectForm={onSelectForm}
+        />
+      );
+    });
+
+    const inactiveVisit = normalizedStudy.visits[1];
+    const visitRegion = container.querySelector(
+      `[role="group"][aria-label="${inactiveVisit.name}"]`
+    );
+    const visitCard = visitRegion?.parentElement;
+    expect(visitCard).not.toBeNull();
+
+    const targetFormId = normalizedStudy.forms[0].id;
+    await act(async () => {
+      fireEvent.drop(visitCard!, {
+        dataTransfer: {
+          getData: () => JSON.stringify({ type: "form", formId: targetFormId }),
+        },
+      });
+    });
+
+    expect(onAssignFormToVisit).toHaveBeenCalledWith(
+      inactiveVisit.id,
+      targetFormId
+    );
+    expect(onSelectVisit).toHaveBeenCalledWith(inactiveVisit.id);
+    expect(onSelectForm).toHaveBeenCalledWith(targetFormId);
+  });
+
+  it("does not re-render StudySpine when only a field label changes", async () => {
+    const formatSpy = vi.spyOn(crfLib, "formatVisitWindow");
+    const targetForm = normalizedStudy.forms[0];
+    const targetField = targetForm.sections[0].fields[0];
+
+    await act(async () => {
+      root = createRoot(container);
+      root.render(<StudySpine {...defaultProps} activeTab="spine" />);
+    });
+
+    expect(formatSpy).toHaveBeenCalled();
+    formatSpy.mockClear();
+
+    const updatedStudy: StudyProtocol = {
+      ...normalizedStudy,
+      forms: normalizedStudy.forms.map((form) =>
+        form.id !== targetForm.id
+          ? form
+          : {
+              ...form,
+              sections: form.sections.map((section, sIdx) =>
+                sIdx !== 0
+                  ? section
+                  : {
+                      ...section,
+                      fields: section.fields.map((field) =>
+                        field.id !== targetField.id
+                          ? field
+                          : { ...field, label: `${field.label} edited` }
+                      ),
+                    }
+              ),
+            }
+      ),
+    };
+
+    await act(async () => {
+      root.render(
+        <StudySpine {...defaultProps} study={updatedStudy} activeTab="spine" />
+      );
+    });
+
+    expect(formatSpy).not.toHaveBeenCalled();
+
+    const renamedFormStudy: StudyProtocol = {
+      ...updatedStudy,
+      forms: updatedStudy.forms.map((form) =>
+        form.id !== targetForm.id
+          ? form
+          : { ...form, name: `${form.name} Renamed` }
+      ),
+    };
+
+    await act(async () => {
+      root.render(
+        <StudySpine
+          {...defaultProps}
+          study={renamedFormStudy}
+          activeTab="spine"
+        />
+      );
+    });
+
+    expect(formatSpy).toHaveBeenCalled();
+    expect(container.textContent).toContain(`${targetForm.name} Renamed`);
   });
 });

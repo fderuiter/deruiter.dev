@@ -22,6 +22,7 @@ import {
   exportStudyToUsdmObject,
   importStudyFromUsdm,
   DEFAULT_TEST_SCOPE,
+  type CRFField,
   type ConditionalFieldValues,
   type OmnibarAction,
   type StudyProtocol,
@@ -239,6 +240,7 @@ export const CRFStudioContainer: React.FC<CRFStudioContainerProps> = ({
     undo,
     redo,
     commit,
+    closeTransaction,
     reset: resetStudy,
   } = studyHistory;
 
@@ -868,6 +870,7 @@ export const CRFStudioContainer: React.FC<CRFStudioContainerProps> = ({
 
   // Select Field on Mobile automatically slides in Inspector or updates tab
   const handleSelectField = (fieldId: string | null) => {
+    closeTransaction();
     setSelectedFieldId(fieldId);
     if (
       fieldId &&
@@ -907,17 +910,142 @@ export const CRFStudioContainer: React.FC<CRFStudioContainerProps> = ({
     () => buildFormCatalog(savedTemplates),
     [savedTemplates]
   );
-  const handleAddCatalogEntry = (entryId: string, targetVisitId?: string) => {
-    const command = catalogBlockCommand(entryId);
-    if (command) {
-      editor.insertSlashCommand(command);
-      return;
-    }
-    const added = instantiateCatalogForm(entryId, study, savedTemplates);
-    if (added) {
-      editor.injectCdashForm(added.form, targetVisitId, added.codelists);
-    }
-  };
+
+  // Keep StudySpine callback props referentially stable across keystrokes so
+  // React.memo on StudySpine prevents sidebar re-renders during field typing.
+  const spineHandlersRef = useRef({
+    study,
+    savedTemplates,
+    addFieldTargetSectionId,
+    editor,
+  });
+  useLayoutEffect(() => {
+    spineHandlersRef.current = {
+      study,
+      savedTemplates,
+      addFieldTargetSectionId,
+      editor,
+    };
+  }, [study, savedTemplates, addFieldTargetSectionId, editor]);
+
+  const handleAddCatalogEntry = useCallback(
+    (entryId: string, targetVisitId?: string) => {
+      const {
+        study: currentStudy,
+        savedTemplates: currentTemplates,
+        editor: currentEditor,
+      } = spineHandlersRef.current;
+      const command = catalogBlockCommand(entryId);
+      if (command) {
+        currentEditor.insertSlashCommand(command);
+        return;
+      }
+      const added = instantiateCatalogForm(
+        entryId,
+        currentStudy,
+        currentTemplates
+      );
+      if (added) {
+        currentEditor.injectCdashForm(
+          added.form,
+          targetVisitId,
+          added.codelists
+        );
+      }
+    },
+    []
+  );
+
+  const handleSpineSelectVisit = useCallback(
+    (id: string) => {
+      setActiveVisitId(id);
+    },
+    [setActiveVisitId]
+  );
+
+  const handleSpineSelectFormDesktop = useCallback(
+    (id: string) => {
+      setActiveFormId(id);
+      setSelectedFieldId(null);
+    },
+    [setActiveFormId, setSelectedFieldId]
+  );
+
+  const handleSpineSelectFormMobile = useCallback(
+    (id: string) => {
+      setActiveFormId(id);
+      setSelectedFieldId(null);
+      setMobileActiveView("canvas");
+    },
+    [setActiveFormId, setSelectedFieldId]
+  );
+
+  const handleSpineOpenFormCatalog = useCallback(() => {
+    setIsFormCatalogOpen(true);
+  }, []);
+
+  const handleSpineAddVisit = useCallback(() => {
+    spineHandlersRef.current.editor.addVisit();
+  }, []);
+
+  const handleSpineDeleteVisit = useCallback((visitId: string) => {
+    spineHandlersRef.current.editor.deleteVisit(visitId);
+  }, []);
+
+  const handleSpineAddForm = useCallback(() => {
+    spineHandlersRef.current.editor.addForm();
+  }, []);
+
+  const handleSpineDuplicateForm = useCallback((formId: string) => {
+    spineHandlersRef.current.editor.duplicateForm(formId);
+  }, []);
+
+  const handleSpineDeleteForm = useCallback((formId: string) => {
+    spineHandlersRef.current.editor.deleteForm(formId);
+  }, []);
+
+  const handleSpineAddFieldDesktop = useCallback((field: CRFField) => {
+    const { editor: currentEditor, addFieldTargetSectionId: targetSection } =
+      spineHandlersRef.current;
+    currentEditor.addField(field, {
+      sectionId: targetSection ?? undefined,
+    });
+    setAddFieldTargetSectionId(null);
+  }, []);
+
+  const handleSpineAddFieldMobile = useCallback((field: CRFField) => {
+    const { editor: currentEditor, addFieldTargetSectionId: targetSection } =
+      spineHandlersRef.current;
+    currentEditor.addField(field, {
+      sectionId: targetSection ?? undefined,
+    });
+    setAddFieldTargetSectionId(null);
+    setMobileActiveView("canvas");
+  }, []);
+
+  const handleSpineAssignFormToVisit = useCallback(
+    (visitId: string, formId: string) => {
+      spineHandlersRef.current.editor.assignFormToVisit(visitId, formId);
+    },
+    []
+  );
+
+  const handleSpineUnassignFormFromVisit = useCallback(
+    (visitId: string, formId: string) => {
+      spineHandlersRef.current.editor.unassignFormFromVisit(visitId, formId);
+    },
+    []
+  );
+
+  const handleSpineCommitFormVariant = useCallback(
+    (nextStudy: StudyProtocol, variantFormId: string) => {
+      spineHandlersRef.current.editor.commitFormVariant(
+        nextStudy,
+        variantFormId
+      );
+    },
+    []
+  );
   const activeVisitName =
     study.visits.find((visit) => visit.id === activeVisitId)?.name ??
     "the study";
@@ -1150,28 +1278,20 @@ export const CRFStudioContainer: React.FC<CRFStudioContainerProps> = ({
                   activeFormId={activeForm.id}
                   activeTab={leftTab}
                   onChangeTab={setLeftTab}
-                  onSelectVisit={(id) => setActiveVisitId(id)}
-                  onSelectForm={(id) => {
-                    setActiveFormId(id);
-                    setSelectedFieldId(null);
-                  }}
-                  onAddVisit={editor.addVisit}
-                  onDeleteVisit={editor.deleteVisit}
-                  onAddForm={editor.addForm}
-                  onDuplicateForm={editor.duplicateForm}
-                  onDeleteForm={editor.deleteForm}
-                  onOpenFormCatalog={() => setIsFormCatalogOpen(true)}
-                  onAddField={(field) => {
-                    editor.addField(field, {
-                      sectionId: addFieldTargetSectionId ?? undefined,
-                    });
-                    setAddFieldTargetSectionId(null);
-                  }}
-                  onAssignFormToVisit={editor.assignFormToVisit}
-                  onUnassignFormFromVisit={editor.unassignFormFromVisit}
+                  onSelectVisit={handleSpineSelectVisit}
+                  onSelectForm={handleSpineSelectFormDesktop}
+                  onAddVisit={handleSpineAddVisit}
+                  onDeleteVisit={handleSpineDeleteVisit}
+                  onAddForm={handleSpineAddForm}
+                  onDuplicateForm={handleSpineDuplicateForm}
+                  onDeleteForm={handleSpineDeleteForm}
+                  onOpenFormCatalog={handleSpineOpenFormCatalog}
+                  onAddField={handleSpineAddFieldDesktop}
+                  onAssignFormToVisit={handleSpineAssignFormToVisit}
+                  onUnassignFormFromVisit={handleSpineUnassignFormFromVisit}
                   catalogEntries={catalogEntries}
                   onAddCatalogEntry={handleAddCatalogEntry}
-                  onCommitFormVariant={editor.commitFormVariant}
+                  onCommitFormVariant={handleSpineCommitFormVariant}
                 />
               </aside>
             )}
@@ -1187,30 +1307,20 @@ export const CRFStudioContainer: React.FC<CRFStudioContainerProps> = ({
                       activeFormId={activeForm.id}
                       activeTab={leftTab}
                       onChangeTab={setLeftTab}
-                      onSelectVisit={(id) => setActiveVisitId(id)}
-                      onSelectForm={(id) => {
-                        setActiveFormId(id);
-                        setSelectedFieldId(null);
-                        setMobileActiveView("canvas");
-                      }}
-                      onAddVisit={editor.addVisit}
-                      onDeleteVisit={editor.deleteVisit}
-                      onAddForm={editor.addForm}
-                      onDuplicateForm={editor.duplicateForm}
-                      onDeleteForm={editor.deleteForm}
-                      onOpenFormCatalog={() => setIsFormCatalogOpen(true)}
-                      onAddField={(field) => {
-                        editor.addField(field, {
-                          sectionId: addFieldTargetSectionId ?? undefined,
-                        });
-                        setAddFieldTargetSectionId(null);
-                        setMobileActiveView("canvas");
-                      }}
-                      onAssignFormToVisit={editor.assignFormToVisit}
-                      onUnassignFormFromVisit={editor.unassignFormFromVisit}
+                      onSelectVisit={handleSpineSelectVisit}
+                      onSelectForm={handleSpineSelectFormMobile}
+                      onAddVisit={handleSpineAddVisit}
+                      onDeleteVisit={handleSpineDeleteVisit}
+                      onAddForm={handleSpineAddForm}
+                      onDuplicateForm={handleSpineDuplicateForm}
+                      onDeleteForm={handleSpineDeleteForm}
+                      onOpenFormCatalog={handleSpineOpenFormCatalog}
+                      onAddField={handleSpineAddFieldMobile}
+                      onAssignFormToVisit={handleSpineAssignFormToVisit}
+                      onUnassignFormFromVisit={handleSpineUnassignFormFromVisit}
                       catalogEntries={catalogEntries}
                       onAddCatalogEntry={handleAddCatalogEntry}
-                      onCommitFormVariant={editor.commitFormVariant}
+                      onCommitFormVariant={handleSpineCommitFormVariant}
                     />
                   </div>
                 )}
@@ -1274,6 +1384,7 @@ export const CRFStudioContainer: React.FC<CRFStudioContainerProps> = ({
                               )
                           : undefined
                       }
+                      onFlushHistoryTransaction={closeTransaction}
                     />
                   </div>
                 )}
@@ -1340,6 +1451,7 @@ export const CRFStudioContainer: React.FC<CRFStudioContainerProps> = ({
                           editor.renameFieldEverywhere(selectedField.id, newVar)
                       : undefined
                   }
+                  onFlushHistoryTransaction={closeTransaction}
                 />
               </aside>
             )}
@@ -1390,6 +1502,7 @@ export const CRFStudioContainer: React.FC<CRFStudioContainerProps> = ({
                           editor.renameFieldEverywhere(selectedField.id, newVar)
                       : undefined
                   }
+                  onFlushHistoryTransaction={closeTransaction}
                 />
               </aside>
             )}

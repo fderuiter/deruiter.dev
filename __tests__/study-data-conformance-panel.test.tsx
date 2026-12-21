@@ -2,13 +2,19 @@ import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
 import {
   render,
   screen,
+  waitFor,
   within,
   fireEvent,
   cleanup,
 } from "@testing-library/react";
 import { ConformancePanel } from "@/components/study-data/ConformancePanel";
 import { createStudyDataSession } from "@/components/study-data/pipeline-session";
-import type { RunSummary } from "@/components/study-data/protocol";
+import type {
+  FindingsQuery,
+  FindingsWindow,
+  RunSummary,
+} from "@/components/study-data/protocol";
+import type { Finding } from "@/lib/study-data";
 
 /**
  * The conformance panel rendered from runs the real pipeline session made
@@ -185,5 +191,99 @@ describe("ConformancePanel", () => {
     expect(
       screen.getAllByText("CDISC CORE flags a consequence: CORE-000002.").length
     ).toBeGreaterThan(0);
+  });
+
+  it("filters findings from summary tables, shows filter chips, paginates past 200 rows, and exports CSV", async () => {
+    const manyFindings: Finding[] = Array.from({ length: 245 }, (_, index) => ({
+      ruleId: index % 2 === 0 ? "SD0002" : "SD0010",
+      severity: index % 3 === 0 ? "error" : "warning",
+      layer: "sdtm",
+      dataset: index % 2 === 0 ? "DM" : "AE",
+      variable: "USUBJID",
+      row: index,
+      message: `Synthetic finding #${index + 1}`,
+    }));
+
+    const loadFindings = vi.fn(
+      async (
+        offset: number,
+        limit: number,
+        query?: FindingsQuery
+      ): Promise<FindingsWindow> => {
+        const filtered = manyFindings.filter((item) => {
+          if (query?.dataset && item.dataset !== query.dataset) return false;
+          if (query?.ruleId && item.ruleId !== query.ruleId) return false;
+          if (query?.severity && item.severity !== query.severity) return false;
+          if (
+            query?.search &&
+            !`${item.ruleId} ${item.message}`
+              .toLowerCase()
+              .includes(query.search.toLowerCase())
+          ) {
+            return false;
+          }
+          return true;
+        });
+        return {
+          offset,
+          total: manyFindings.length,
+          totalMatching: filtered.length,
+          items: filtered.slice(offset, offset + limit),
+        };
+      }
+    );
+    const onExportFindingsCsv = vi.fn(async () => undefined);
+
+    renderPanel(messy, {
+      runId: messy.runId,
+      findings: {
+        total: manyFindings.length,
+        items: manyFindings.slice(0, 200),
+      },
+      loadFindings,
+      onExportFindingsCsv,
+    });
+
+    // Paginate past row 200 to page 2 (rows 201 to 245).
+    expect(screen.getByText("Page 1 of 2")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    await waitFor(() =>
+      expect(loadFindings).toHaveBeenCalledWith(200, 200, undefined)
+    );
+    await waitFor(() =>
+      expect(screen.getByText("Synthetic finding #201")).toBeTruthy()
+    );
+    expect(screen.getByText("Page 2 of 2")).toBeTruthy();
+
+    // Click dataset "DM" in "Rule outcomes by dataset" to filter findings.
+    const domainsTable = screen.getByRole("table", {
+      name: "Rule outcomes by dataset",
+    });
+    const dmButton = within(domainsTable).getByRole("button", { name: "DM" });
+    fireEvent.click(dmButton);
+
+    await waitFor(() =>
+      expect(loadFindings).toHaveBeenCalledWith(0, 200, { dataset: "DM" })
+    );
+    expect(dmButton.getAttribute("aria-pressed")).toBe("true");
+    expect(
+      screen.getByRole("button", { name: "Remove dataset DM filter" })
+    ).toBeTruthy();
+
+    // Export filtered findings CSV.
+    fireEvent.click(
+      screen.getByRole("button", { name: "Export filtered CSV" })
+    );
+    await waitFor(() =>
+      expect(onExportFindingsCsv).toHaveBeenCalledWith("filtered", {
+        dataset: "DM",
+      })
+    );
+
+    // Clear filters removes active chips and restores full count.
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(
+      screen.queryByRole("button", { name: "Remove dataset DM filter" })
+    ).toBeNull();
   });
 });

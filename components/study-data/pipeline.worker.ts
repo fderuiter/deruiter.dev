@@ -20,7 +20,7 @@ scope.onmessage = (message) => {
   session.handle(request).then(
     (result) => {
       const transfer =
-        request.type === "package" &&
+        (request.type === "package" || request.type === "csvExport") &&
         result !== null &&
         typeof result === "object" &&
         "bytes" in result &&

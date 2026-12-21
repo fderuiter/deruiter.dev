@@ -2,8 +2,14 @@
  * The Study Data page's CDISC CORE section (#2992): CORE's recorded findings
  * for a run that matches a recorded view, and a plain note for any other.
  */
-import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_SEED,
   DEFAULT_SUBJECT_COUNT,
@@ -96,5 +102,22 @@ describe("CDISC CORE findings panel", () => {
     expect(screen.getByRole("status").textContent).toMatch(
       /could not be loaded/
     );
+    expect(screen.queryByText(/Reload the page/)).toBeNull();
+  });
+
+  it("renders an inline Retry button when failed and invokes onRetry", () => {
+    const onRetry = vi.fn();
+    render(
+      <CoreFindingsPanel
+        report={null}
+        loading={false}
+        failed
+        onRetry={onRetry}
+        defaults={defaults}
+      />
+    );
+    const retry = screen.getByRole("button", { name: "Retry" });
+    fireEvent.click(retry);
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });

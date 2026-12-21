@@ -16,6 +16,7 @@ import type {
   DataLayer,
   DefineDocument,
   Finding,
+  FindingSeverity,
   HandoffReport,
   LineageOrigin,
   LineageTrace,
@@ -171,11 +172,51 @@ export type PreparedStudy =
       readonly total: number;
     };
 
+/** Sort specification for a dataset query. */
+export interface DatasetSort {
+  readonly column: string;
+  readonly direction: "asc" | "desc";
+}
+
+/** Optional search, column filters and sort applied inside the worker. */
+export interface DatasetQuery {
+  readonly search?: string;
+  readonly filters?: Readonly<Record<string, string>>;
+  readonly sort?: DatasetSort;
+}
+
 /** A window of a dataset's rows, one array of cells per row. */
 export interface RowWindow {
   readonly key: string;
   readonly offset: number;
   readonly rows: readonly (readonly CellValue[])[];
+  /** Total rows matching the active query (equals dataset rowCount when unfiltered). */
+  readonly totalRows: number;
+  /** Original 0-based row indices in the dataset for each row in `rows`. */
+  readonly sourceRows: readonly number[];
+}
+
+/** Filters applied to conformance findings inside the worker. */
+export interface FindingsQuery {
+  readonly dataset?: string;
+  readonly ruleId?: string;
+  readonly severity?: FindingSeverity;
+  readonly search?: string;
+}
+
+/** One paginated slice of conformance findings. */
+export interface FindingsWindow {
+  readonly offset: number;
+  readonly total: number;
+  readonly totalMatching: number;
+  readonly items: readonly Finding[];
+}
+
+/** A single-dataset or findings CSV export built inside the worker. */
+export interface CsvExportResult {
+  readonly fileName: string;
+  readonly bytes: Uint8Array;
+  readonly rowCount: number;
 }
 
 /** Which download to build. */
@@ -232,6 +273,32 @@ export type StudyDataRequest =
       readonly key: string;
       readonly offset: number;
       readonly limit: number;
+      readonly query?: DatasetQuery;
+    }
+  | {
+      readonly id: number;
+      readonly type: "findings";
+      readonly runId: number;
+      readonly offset: number;
+      readonly limit: number;
+      readonly query?: FindingsQuery;
+    }
+  | {
+      readonly id: number;
+      readonly type: "csvExport";
+      readonly runId: number;
+      readonly target: "dataset";
+      readonly key: string;
+      readonly scope: "all" | "filtered";
+      readonly query?: DatasetQuery;
+    }
+  | {
+      readonly id: number;
+      readonly type: "csvExport";
+      readonly runId: number;
+      readonly target: "findings";
+      readonly scope: "all" | "filtered";
+      readonly query?: FindingsQuery;
     }
   | {
       readonly id: number;
@@ -259,6 +326,8 @@ export interface StudyDataResults {
   readonly run: RunSummary;
   readonly rerun: RerunResult;
   readonly rows: RowWindow;
+  readonly findings: FindingsWindow;
+  readonly csvExport: CsvExportResult;
   readonly trace: LineageTrace;
   readonly package: PackageFileResult;
 }

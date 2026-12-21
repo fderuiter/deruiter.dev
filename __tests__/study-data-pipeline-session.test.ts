@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { createStudyDataSession } from "@/components/study-data/pipeline-session";
 import { CNS_NEURO_PRESET, exportStudyToUsdmObject } from "@/lib/crf";
 import type {
+  CsvExportResult,
+  FindingsWindow,
   PackageFileResult,
   PreparedStudy,
   RowWindow,
@@ -181,6 +183,190 @@ describe("study data pipeline session", () => {
     expect(result.fileCount).toBeGreaterThan(0);
     const zip = await JSZip.loadAsync(result.bytes);
     expect(Object.keys(zip.files).length).toBeGreaterThan(0);
+  });
+
+  it("filters, sorts, caches row indices, and preserves original sourceRows", async () => {
+    const session = createStudyDataSession();
+    const summary = await startRun(session, 7, 24);
+    const dm = summary.datasets.find((dataset) => dataset.key === "sdtm:DM")!;
+    const usubjidIdx = dm.variables.findIndex((v) => v.name === "USUBJID");
+    const ageIdx = dm.variables.findIndex((v) => v.name === "AGE");
+    const sexIdx = dm.variables.findIndex((v) => v.name === "SEX");
+
+    const allWindow = (await ask(session, {
+      type: "rows",
+      runId: summary.runId,
+      key: "sdtm:DM",
+      offset: 0,
+      limit: dm.rowCount,
+    })) as RowWindow;
+    expect(allWindow.totalRows).toBe(dm.rowCount);
+    expect(allWindow.sourceRows).toEqual(
+      Array.from({ length: dm.rowCount }, (_, i) => i)
+    );
+
+    const targetSex = String(allWindow.rows[0][sexIdx]);
+    const sortedFiltered = (await ask(session, {
+      type: "rows",
+      runId: summary.runId,
+      key: "sdtm:DM",
+      offset: 0,
+      limit: dm.rowCount,
+      query: {
+        filters: { SEX: targetSex },
+        sort: { column: "AGE", direction: "desc" },
+      },
+    })) as RowWindow;
+
+    expect(sortedFiltered.totalRows).toBeGreaterThan(0);
+    expect(sortedFiltered.totalRows).toBeLessThan(dm.rowCount);
+    expect(sortedFiltered.rows).toHaveLength(sortedFiltered.totalRows);
+    expect(sortedFiltered.sourceRows).toHaveLength(sortedFiltered.totalRows);
+
+    // Every filtered row matches the SEX filter and maps back to its exact original row.
+    for (let i = 0; i < sortedFiltered.rows.length; i += 1) {
+      expect(sortedFiltered.rows[i][sexIdx]).toBe(targetSex);
+      const sourceRow = sortedFiltered.sourceRows[i];
+      expect(sortedFiltered.rows[i][usubjidIdx]).toBe(
+        allWindow.rows[sourceRow][usubjidIdx]
+      );
+      if (i > 0) {
+        const prevAge = sortedFiltered.rows[i - 1][ageIdx];
+        const currAge = sortedFiltered.rows[i][ageIdx];
+        if (typeof prevAge === "number" && typeof currAge === "number") {
+          expect(prevAge).toBeGreaterThanOrEqual(currAge);
+        }
+      }
+    }
+
+    // Second page from the same cached query returns the exact continuation.
+    const page2 = (await ask(session, {
+      type: "rows",
+      runId: summary.runId,
+      key: "sdtm:DM",
+      offset: 2,
+      limit: 3,
+      query: {
+        filters: { SEX: targetSex },
+        sort: { column: "AGE", direction: "desc" },
+      },
+    })) as RowWindow;
+    expect(page2.totalRows).toBe(sortedFiltered.totalRows);
+    expect(page2.sourceRows).toEqual(sortedFiltered.sourceRows.slice(2, 5));
+    expect(page2.rows).toEqual(sortedFiltered.rows.slice(2, 5));
+
+    // Global search narrows to a specific subject.
+    const targetSubject = String(allWindow.rows[3][usubjidIdx]);
+    const searched = (await ask(session, {
+      type: "rows",
+      runId: summary.runId,
+      key: "sdtm:DM",
+      offset: 0,
+      limit: 10,
+      query: { search: targetSubject.toLowerCase() },
+    })) as RowWindow;
+    expect(searched.totalRows).toBe(1);
+    expect(searched.sourceRows).toEqual([3]);
+  });
+
+  it("filters and paginates conformance findings in the worker", async () => {
+    const session = createStudyDataSession();
+    const summary = (await ask(session, {
+      type: "run",
+      seed: 7,
+      nSubjects: 24,
+      scenario: "impossible-date",
+    })) as RunSummary;
+    expect(summary.findings.total).toBeGreaterThan(0);
+
+    const firstFinding = summary.findings.items[0]!;
+    const filtered = (await ask(session, {
+      type: "findings",
+      runId: summary.runId,
+      offset: 0,
+      limit: 50,
+      query: {
+        ruleId: firstFinding.ruleId,
+        severity: firstFinding.severity,
+        ...(firstFinding.dataset ? { dataset: firstFinding.dataset } : {}),
+      },
+    })) as FindingsWindow;
+    expect(filtered.total).toBe(summary.findings.total);
+    expect(filtered.totalMatching).toBeGreaterThan(0);
+    for (const item of filtered.items) {
+      expect(item.ruleId).toBe(firstFinding.ruleId);
+      expect(item.severity).toBe(firstFinding.severity);
+      if (firstFinding.dataset) {
+        expect(item.dataset).toBe(firstFinding.dataset);
+      }
+    }
+
+    const pageSlice = (await ask(session, {
+      type: "findings",
+      runId: summary.runId,
+      offset: 1,
+      limit: 2,
+    })) as FindingsWindow;
+    expect(pageSlice.offset).toBe(1);
+    expect(pageSlice.items).toEqual(summary.findings.items.slice(1, 3));
+  });
+
+  it("exports single datasets and findings as RFC 4180 CSV with CRLF and no comment preamble", async () => {
+    const session = createStudyDataSession();
+    const summary = (await ask(session, {
+      type: "run",
+      seed: 7,
+      nSubjects: 24,
+      scenario: "impossible-date",
+    })) as RunSummary;
+    const dm = summary.datasets.find((dataset) => dataset.key === "sdtm:DM")!;
+
+    const fullCsv = (await ask(session, {
+      type: "csvExport",
+      runId: summary.runId,
+      target: "dataset",
+      key: "sdtm:DM",
+      scope: "all",
+    })) as CsvExportResult;
+    expect(fullCsv.fileName).toBe("demo-301-sdtm-dm.csv");
+    expect(fullCsv.rowCount).toBe(dm.rowCount);
+    const fullText = new TextDecoder().decode(fullCsv.bytes);
+    expect(fullText.endsWith("\r\n")).toBe(true);
+    const fullLines = fullText.slice(0, -2).split("\r\n");
+    expect(fullLines[0]).toBe(dm.variables.map((v) => v.name).join(","));
+    expect(fullLines).toHaveLength(dm.rowCount + 1);
+
+    const filteredCsv = (await ask(session, {
+      type: "csvExport",
+      runId: summary.runId,
+      target: "dataset",
+      key: "sdtm:DM",
+      scope: "filtered",
+      query: { filters: { SEX: "F" } },
+    })) as CsvExportResult;
+    expect(filteredCsv.fileName).toBe("demo-301-sdtm-dm-filtered.csv");
+    expect(filteredCsv.rowCount).toBeGreaterThan(0);
+    expect(filteredCsv.rowCount).toBeLessThan(dm.rowCount);
+    const filteredText = new TextDecoder().decode(filteredCsv.bytes);
+    expect(filteredText.slice(0, -2).split("\r\n")).toHaveLength(
+      filteredCsv.rowCount + 1
+    );
+
+    const findingsCsv = (await ask(session, {
+      type: "csvExport",
+      runId: summary.runId,
+      target: "findings",
+      scope: "all",
+    })) as CsvExportResult;
+    expect(findingsCsv.fileName).toBe("demo-301-conformance-findings.csv");
+    expect(findingsCsv.rowCount).toBe(summary.findings.total);
+    const findingsText = new TextDecoder().decode(findingsCsv.bytes);
+    expect(findingsText.endsWith("\r\n")).toBe(true);
+    const findingsLines = findingsText.slice(0, -2).split("\r\n");
+    expect(findingsLines[0]).toBe(
+      "RULEID,SEVERITY,LAYER,DATASET,VARIABLE,ROW,MESSAGE,CITATION"
+    );
+    expect(findingsLines).toHaveLength(summary.findings.total + 1);
   });
 });
 

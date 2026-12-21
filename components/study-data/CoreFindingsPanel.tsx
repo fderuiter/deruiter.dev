@@ -1,7 +1,7 @@
 "use client";
 
 import type { CoreViewReport } from "@/lib/study-data";
-import { CELL, TABLE_SCROLL } from "./ui";
+import { BUTTON_SECONDARY, CELL, TABLE_SCROLL } from "./ui";
 
 interface CoreFindingsPanelProps {
   /** CORE's findings for this run, null when CORE never saw its output. */
@@ -10,6 +10,8 @@ interface CoreFindingsPanelProps {
   readonly loading: boolean;
   /** True when the recorded findings could not be loaded. */
   readonly failed: boolean;
+  /** Inline recovery handler that retries loading recorded CORE findings. */
+  readonly onRetry?: () => void;
   /** The default study run CORE results exist for. */
   readonly defaults: { readonly seed: number; readonly nSubjects: number };
 }
@@ -36,6 +38,7 @@ export function CoreFindingsPanel({
   report,
   loading,
   failed,
+  onRetry,
   defaults,
 }: CoreFindingsPanelProps) {
   const subjects = defaults.nSubjects.toLocaleString("en-US");
@@ -51,10 +54,20 @@ export function CoreFindingsPanel({
         CDISC CORE on this run
       </h3>
       {failed ? (
-        <p className="text-sm text-slate-300" role="status">
-          The recorded CDISC CORE results could not be loaded. Reload the page
-          to try again.
-        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-sm text-slate-300" role="status">
+            The recorded CDISC CORE results could not be loaded.
+          </p>
+          {onRetry ? (
+            <button
+              type="button"
+              onClick={onRetry}
+              className={BUTTON_SECONDARY}
+            >
+              Retry
+            </button>
+          ) : null}
+        </div>
       ) : loading ? (
         <p className="text-sm text-slate-300" role="status">
           Loading the recorded CDISC CORE results…

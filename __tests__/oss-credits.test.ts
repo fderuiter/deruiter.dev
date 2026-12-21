@@ -309,6 +309,48 @@ describe("buildCreditsDataset", () => {
     expect(countByLicense(dataset)[0]).toEqual({ license: "MIT", count: 2 });
   });
 
+  it("isolates build-only @sentry/bundler-plugins edges across @sentry/nextjs, @sentry/node, and @sentry/cloudflare", () => {
+    const sentryLock: LockfileShape = {
+      packages: {
+        "": { dependencies: { "@sentry/nextjs": "^11.27.0" } },
+        "node_modules/@sentry/nextjs": {
+          version: "11.27.0",
+          license: "MIT",
+          dependencies: {
+            "@sentry/node": "11.27.0",
+            "@sentry/cloudflare": "11.27.0",
+            "@sentry/bundler-plugins": "11.27.0",
+          },
+        },
+        "node_modules/@sentry/node": {
+          version: "11.27.0",
+          license: "MIT",
+          dependencies: { "@sentry/bundler-plugins": "11.27.0" },
+        },
+        "node_modules/@sentry/cloudflare": {
+          version: "11.27.0",
+          license: "MIT",
+          dependencies: { "@sentry/bundler-plugins": "11.27.0" },
+        },
+        "node_modules/@sentry/bundler-plugins": {
+          version: "11.27.0",
+          license: "MIT",
+          dependencies: { sentry: "^0.50.0" },
+        },
+        "node_modules/sentry": {
+          version: "0.50.0",
+          license: "FSL-1.1-Apache-2.0",
+        },
+      },
+    };
+    const shipped = computeShippedLockPaths(sentryLock);
+    expect(shipped.has("node_modules/@sentry/nextjs")).toBe(true);
+    expect(shipped.has("node_modules/@sentry/node")).toBe(true);
+    expect(shipped.has("node_modules/@sentry/cloudflare")).toBe(true);
+    expect(shipped.has("node_modules/@sentry/bundler-plugins")).toBe(false);
+    expect(shipped.has("node_modules/sentry")).toBe(false);
+  });
+
   it("excludes devDependencies from direct runtime groups even when transitively shipped", () => {
     const sharedLock: LockfileShape = {
       packages: {

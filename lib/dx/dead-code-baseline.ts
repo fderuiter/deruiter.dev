@@ -16,7 +16,6 @@ export const DEAD_CODE_INTERNAL_EXPORT_BASELINE: readonly string[] = [
   "hooks/useOfflineQueue.ts:dequeueOfflineRequest",
   "hooks/useTelemetry.ts:flushPendingDeferredQueue",
   "hooks/useTelemetry.ts:telemetryOutbox",
-  "lib/arcade/form-factor.ts:FORM_FACTOR_HYSTERESIS",
   "lib/arcade/form-factor.ts:PHONE_MAX_SHORT_SIDE",
   "lib/arcade/form-factor.ts:PHONE_MAX_WIDTH_EXCLUSIVE",
   "lib/arcade/run-tags.ts:INPUT_MODALITIES",

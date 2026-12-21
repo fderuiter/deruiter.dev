@@ -69,7 +69,6 @@ export const DEAD_CODE_INTERNAL_EXPORT_BASELINE: readonly string[] = [
   "lib/crf/internal/rule-wires.ts:getRuleWireReadOnlyReason",
   "lib/crf/internal/rule-wires.ts:projectRuleToWires",
   "lib/crf/internal/rule-wires.ts:ruleFromWireView",
-  "lib/crf/internal/study-baselines.ts:isStudyBaselineShape",
   "lib/crf/internal/universal-schema.ts:BaseCRFFieldSchema",
   "lib/crf/internal/universal-schema.ts:ScenarioExpectationSchema",
   "lib/crf/internal/universal-schema.ts:UniversalClinicalDataTypeSchema",

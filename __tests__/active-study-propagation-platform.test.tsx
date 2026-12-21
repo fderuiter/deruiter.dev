@@ -439,7 +439,7 @@ describe("Clinical Data Platform active study propagation", () => {
     ).toBe(false);
     expect(
       screen.getByRole("button", { name: /^Run$/i }).hasAttribute("disabled")
-    ).toBe(true);
+    ).toBe(false);
     expect(mockEngineA.run).not.toHaveBeenCalled();
 
     // Case 2: Study switches B -> A while data.load is pending and then rejects.
@@ -479,7 +479,7 @@ describe("Clinical Data Platform active study propagation", () => {
     ).toBe(false);
     expect(
       screen.getByRole("button", { name: /^Run$/i }).hasAttribute("disabled")
-    ).toBe(true);
+    ).toBe(false);
 
     repository.dispose();
   }, 60_000);

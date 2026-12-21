@@ -537,6 +537,8 @@ export function SqlWorkbench({
   const [datasetError, setDatasetError] = useState<string | null>(null);
 
   const engine = useRef<SqlEngine | null>(null);
+  const startPromiseRef = useRef<Promise<SqlEngine | null> | null>(null);
+  const executingRef = useRef(false);
   const editor = useRef<HTMLTextAreaElement>(null);
   const bundleInput = useRef<HTMLInputElement>(null);
   const datasetInput = useRef<HTMLInputElement>(null);
@@ -617,6 +619,7 @@ export function SqlWorkbench({
       mounted.current = false;
       startGenerationRef.current += 1;
       startingStudyKeyRef.current = null;
+      startPromiseRef.current = null;
       engine.current?.dispose();
       engine.current = null;
       data.dispose();
@@ -640,6 +643,7 @@ export function SqlWorkbench({
         engine.current = null;
         loadedStudyKeyRef.current = null;
         startingStudyKeyRef.current = null;
+        startPromiseRef.current = null;
         setEngineState({ status: "idle" });
         setWorkspaceNotice({
           kind: "info",
@@ -778,7 +782,11 @@ export function SqlWorkbench({
     };
   }, [activeTab.id, executionLog, hydrated, namedQueries, storage, tabs]);
 
-  const start = async () => {
+  const start = (): Promise<SqlEngine | null> => {
+    if (startPromiseRef.current !== null) {
+      return startPromiseRef.current;
+    }
+
     const generation = startGenerationRef.current + 1;
     startGenerationRef.current = generation;
     const requestedStudyKey = studyKey;
@@ -794,71 +802,82 @@ export function SqlWorkbench({
     }
 
     setEngineState({ status: "starting", step: "data" });
-    try {
-      const [load, module] = await Promise.all([
-        data.load(requestedStudyInput),
-        import("./sql-engine"),
-      ]);
-      if (!isCurrentStart()) {
-        return;
-      }
-      const currentDatasets = datasetsRef.current;
-      const datasetLoads = currentDatasets.map(workbenchDatasetLoad);
-      const started = await module.startSqlEngine(
-        load,
-        (step) => {
-          if (isCurrentStart()) {
-            setEngineState({ status: "starting", step });
-          }
-        },
-        datasetLoads
-      );
-      if (!isCurrentStart()) {
-        started.dispose();
-        return;
-      }
-      if (Array.isArray(started.datasets) && started.datasets.length > 0) {
-        const merged = mergeWorkbenchHydratedDatasets(
-          currentDatasets,
-          started.datasets
+    const pending = (async (): Promise<SqlEngine | null> => {
+      try {
+        const [load, module] = await Promise.all([
+          data.load(requestedStudyInput),
+          import("./sql-engine"),
+        ]);
+        if (!isCurrentStart()) {
+          return null;
+        }
+        const currentDatasets = datasetsRef.current;
+        const datasetLoads = currentDatasets.map(workbenchDatasetLoad);
+        const started = await module.startSqlEngine(
+          load,
+          (step) => {
+            if (isCurrentStart()) {
+              setEngineState({ status: "starting", step });
+            }
+          },
+          datasetLoads
         );
-        datasetsRef.current = merged;
-        setDatasets(merged);
-        for (const ds of merged) {
-          const saved = await storage.putDataset(ds);
-          if (!isCurrentStart()) {
-            started.dispose();
-            return;
-          }
-          if (saved.ok) {
-            setStorageInfo({
-              backend: saved.backend,
-              bytesUsed: saved.bytesUsed,
-              maxBytes: saved.maxBytes,
-            });
+        if (!isCurrentStart()) {
+          started.dispose();
+          return null;
+        }
+        if (Array.isArray(started.datasets) && started.datasets.length > 0) {
+          const merged = mergeWorkbenchHydratedDatasets(
+            currentDatasets,
+            started.datasets
+          );
+          datasetsRef.current = merged;
+          setDatasets(merged);
+          for (const ds of merged) {
+            const saved = await storage.putDataset(ds);
+            if (!isCurrentStart()) {
+              started.dispose();
+              return null;
+            }
+            if (saved.ok) {
+              setStorageInfo({
+                backend: saved.backend,
+                bytesUsed: saved.bytesUsed,
+                maxBytes: saved.maxBytes,
+              });
+            }
           }
         }
-      }
-      if (!isCurrentStart()) {
-        started.dispose();
-        return;
-      }
-      engine.current = started;
-      loadedStudyKeyRef.current = requestedStudyKey;
-      startingStudyKeyRef.current = null;
-      setEngineState({ status: "ready", version: started.version });
-    } catch (error) {
-      if (isCurrentStart()) {
+        if (!isCurrentStart()) {
+          started.dispose();
+          return null;
+        }
+        engine.current = started;
+        loadedStudyKeyRef.current = requestedStudyKey;
         startingStudyKeyRef.current = null;
-        setEngineState({
-          status: "failed",
-          message: formatWorkbenchError(error, {
-            fallback:
-              "The SQL engine could not start in this browser tab. Select Retry to try again.",
-          }),
-        });
+        setEngineState({ status: "ready", version: started.version });
+        return started;
+      } catch (error) {
+        if (isCurrentStart()) {
+          startingStudyKeyRef.current = null;
+          setEngineState({
+            status: "failed",
+            message: formatWorkbenchError(error, {
+              fallback:
+                "The SQL engine could not start in this browser tab. Select Retry to try again.",
+            }),
+          });
+        }
+        return null;
+      } finally {
+        if (startGenerationRef.current === generation) {
+          startPromiseRef.current = null;
+        }
       }
-    }
+    })();
+
+    startPromiseRef.current = pending;
+    return pending;
   };
 
   const appendLog = (
@@ -873,13 +892,23 @@ export function SqlWorkbench({
   };
 
   const execute = async (mode: "run" | "explain") => {
-    const current = engine.current;
-    if (!current || running) return;
+    if (running || executingRef.current || startPromiseRef.current !== null) {
+      return;
+    }
+    executingRef.current = true;
     const tabSnapshot = activeTab;
     const text = tabSnapshot.sql.trim().replace(/;\s*$/, "");
-    const startedAt = performance.now();
-    setRunning(true);
+    let startedAt = performance.now();
     try {
+      let current = engine.current;
+      if (!current) {
+        current = await start();
+      }
+      if (!current || !mounted.current || engine.current !== current) {
+        return;
+      }
+      startedAt = performance.now();
+      setRunning(true);
       if (mode === "explain") {
         // Checked as typed, so a refusal names the visitor's SQL rather
         // than the EXPLAIN around it.
@@ -962,10 +991,12 @@ export function SqlWorkbench({
         });
         if (failed.failure === "stopped") {
           engine.current = null;
+          loadedStudyKeyRef.current = null;
           setEngineState({ status: "idle" });
         }
       }
     } finally {
+      executingRef.current = false;
       if (mounted.current) setRunning(false);
     }
   };
@@ -1366,6 +1397,7 @@ export function SqlWorkbench({
   };
 
   const ready = engineState.status === "ready";
+  const starting = engineState.status === "starting";
   const hashLinkError =
     decodedHash !== null && !decodedHash.ok ? decodedHash.error : null;
 
@@ -1656,14 +1688,14 @@ export function SqlWorkbench({
             <p id={`${ids}-sql-hint`} className="mt-1 text-xs text-slate-400">
               {ready
                 ? "One read-only query at a time. Ctrl+Enter (⌘+Enter on a Mac) runs it. A query stops after 30 seconds."
-                : "Start the engine to run queries. You can read and edit the SQL now."}
+                : "Run or press Ctrl+Enter (⌘+Enter on a Mac) to start the SQL engine automatically and run this query. A query stops after 30 seconds."}
             </p>
 
             <div className="mt-4 flex min-w-0 flex-wrap gap-3">
               <button
                 type="button"
                 className={`${button} min-h-12`}
-                disabled={!ready || running}
+                disabled={starting || running}
                 onClick={() => void execute("run")}
               >
                 Run
@@ -1671,12 +1703,12 @@ export function SqlWorkbench({
               <button
                 type="button"
                 className={`${button} min-h-12`}
-                disabled={!ready || running}
+                disabled={starting || running}
                 onClick={() => void execute("explain")}
               >
                 Show the plan (EXPLAIN)
               </button>
-              {running && (
+              {running && ready && (
                 <button
                   type="button"
                   className={`${button} min-h-12 border-red-400/60 text-red-200`}
@@ -1769,7 +1801,7 @@ export function SqlWorkbench({
 
           <section
             aria-labelledby="sql-result"
-            aria-busy={running}
+            aria-busy={starting || running}
             className={section}
           >
             <h2
@@ -1779,13 +1811,15 @@ export function SqlWorkbench({
               Result
             </h2>
             <p role="status" className="mt-2 text-sm text-slate-300">
-              {running
-                ? "Running…"
-                : activeOutcome?.kind === "rows"
-                  ? resultSummary(activeOutcome.result)
-                  : activeOutcome?.kind === "plan"
-                    ? "The plan DuckDB would run, without running it."
-                    : ""}
+              {starting
+                ? "Starting the SQL engine…"
+                : running
+                  ? "Running…"
+                  : activeOutcome?.kind === "rows"
+                    ? resultSummary(activeOutcome.result)
+                    : activeOutcome?.kind === "plan"
+                      ? "The plan DuckDB would run, without running it."
+                      : ""}
             </p>
             {activeOutcome?.kind === "failed" && (
               <p
@@ -1810,11 +1844,11 @@ export function SqlWorkbench({
                 {activeOutcome.plan}
               </ScrollableRegion>
             )}
-            {!activeOutcome && !running && (
+            {!activeOutcome && !starting && !running && (
               <p className="mt-2 text-sm text-slate-400">
                 {ready
                   ? "Run a query to see its rows here."
-                  : "Rows appear here once the engine is running."}
+                  : "Run a query to start the SQL engine and see its rows here."}
               </p>
             )}
           </section>

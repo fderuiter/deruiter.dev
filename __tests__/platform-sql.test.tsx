@@ -164,12 +164,25 @@ describe("before the engine starts", () => {
     expect(
       (screen.getByRole("button", { name: "Run" }) as HTMLButtonElement)
         .disabled
-    ).toBe(true);
+    ).toBe(false);
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Show the plan (EXPLAIN)",
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(false);
     expect(
       screen.getByText(
-        "Start the engine to run queries. You can read and edit the SQL now."
+        "Run or press Ctrl+Enter (⌘+Enter on a Mac) to start the SQL engine automatically and run this query. A query stops after 30 seconds."
       )
     ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Run a query to start the SQL engine and see its rows here."
+      )
+    ).toBeTruthy();
+    expect(engine.start).not.toHaveBeenCalled();
     expect(await violations(container)).toEqual([]);
   });
 
@@ -286,6 +299,149 @@ describe("starting the engine", () => {
     await startEngine();
     unmount();
     expect(engine.dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it("auto-starts the engine when clicking Run while idle and hides Stop during startup", async () => {
+    let finish: () => void = () => {};
+    engine.start.mockImplementationOnce(
+      () => new Promise<void>((resolve) => (finish = resolve))
+    );
+    renderWorkbench();
+    const runButton = screen.getByRole("button", {
+      name: "Run",
+    }) as HTMLButtonElement;
+    const explainButton = screen.getByRole("button", {
+      name: "Show the plan (EXPLAIN)",
+    }) as HTMLButtonElement;
+
+    fireEvent.click(runButton);
+
+    expect(runButton.disabled).toBe(true);
+    expect(explainButton.disabled).toBe(true);
+    expect(screen.getByText("Starting the SQL engine…")).toBeTruthy();
+    expect(
+      screen.getByRole("region", { name: "Result" }).getAttribute("aria-busy")
+    ).toBe("true");
+    expect(screen.queryByRole("button", { name: "Stop the query" })).toBeNull();
+
+    await waitFor(() => expect(engine.start).toHaveBeenCalledTimes(1), {
+      timeout: 10_000,
+    });
+    await act(async () => finish());
+
+    await screen.findByText("2 rows in 12 ms.", undefined, { timeout: 10_000 });
+    expect(engine.run).toHaveBeenCalledTimes(1);
+    expect(engine.run).toHaveBeenCalledWith(
+      queries[0].sql.trim().replace(/;\s*$/, "")
+    );
+    expect(runButton.disabled).toBe(false);
+  });
+
+  it("auto-starts the engine when clicking Show the plan (EXPLAIN) while idle", async () => {
+    engine.run.mockResolvedValueOnce({
+      columns: [
+        { name: "explain_key", type: "Text", numeric: false },
+        { name: "explain_value", type: "Text", numeric: false },
+      ],
+      rows: [["physical_plan", "┌───┐\n│ SCAN │"]],
+      rowCount: 1,
+      truncated: false,
+      elapsedMs: 1,
+    });
+    renderWorkbench();
+    fireEvent.change(editor(), { target: { value: "SELECT 1;" } });
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Show the plan (EXPLAIN)" })
+      );
+    });
+    await screen.findByRole(
+      "region",
+      { name: "Query plan" },
+      {
+        timeout: 10_000,
+      }
+    );
+    expect(engine.start).toHaveBeenCalledTimes(1);
+    expect(engine.run).toHaveBeenCalledWith("EXPLAIN SELECT 1");
+  });
+
+  it("auto-starts and runs on Ctrl+Enter and ⌘+Enter while idle", async () => {
+    renderWorkbench();
+    await act(async () => {
+      fireEvent.keyDown(editor(), { key: "Enter", ctrlKey: true });
+    });
+    await screen.findByText("2 rows in 12 ms.", undefined, { timeout: 10_000 });
+    expect(engine.start).toHaveBeenCalledTimes(1);
+    expect(engine.run).toHaveBeenCalledTimes(1);
+
+    cleanup();
+    engine.start.mockClear();
+    engine.run.mockClear();
+
+    renderWorkbench();
+    await act(async () => {
+      fireEvent.keyDown(editor(), { key: "Enter", metaKey: true });
+    });
+    await screen.findByText("2 rows in 12 ms.", undefined, { timeout: 10_000 });
+    expect(engine.start).toHaveBeenCalledTimes(1);
+    expect(engine.run).toHaveBeenCalledTimes(1);
+  });
+
+  it("deduplicates concurrent startup clicks across Run, Show the plan, and Start SQL engine", async () => {
+    let finish: () => void = () => {};
+    engine.start.mockImplementation(
+      () => new Promise<void>((resolve) => (finish = resolve))
+    );
+    renderWorkbench();
+
+    const runButton = screen.getByRole("button", { name: "Run" });
+    const explainButton = screen.getByRole("button", {
+      name: "Show the plan (EXPLAIN)",
+    });
+    const startButton = screen.getByRole("button", {
+      name: "Start SQL engine",
+    });
+
+    fireEvent.click(runButton);
+    fireEvent.click(explainButton);
+    fireEvent.click(startButton);
+
+    await waitFor(() => expect(engine.start).toHaveBeenCalledTimes(1), {
+      timeout: 10_000,
+    });
+    await act(async () => finish());
+
+    await screen.findByText("2 rows in 12 ms.", undefined, { timeout: 10_000 });
+    expect(engine.start).toHaveBeenCalledTimes(1);
+    expect(engine.loads).toHaveLength(1);
+    expect(engine.run).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the error alert on auto-start failure and leaves Run enabled for retry", async () => {
+    engine.start.mockRejectedValueOnce(
+      new Error("The engine did not start: out of memory")
+    );
+    renderWorkbench();
+
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    expect(
+      (await screen.findByRole("alert", undefined, { timeout: 10_000 }))
+        .textContent
+    ).toBe("The engine did not start: out of memory");
+    expect(engine.run).not.toHaveBeenCalled();
+
+    const runButton = screen.getByRole("button", {
+      name: "Run",
+    }) as HTMLButtonElement;
+    expect(runButton.disabled).toBe(false);
+
+    await act(async () => {
+      fireEvent.click(runButton);
+    });
+    await screen.findByText("2 rows in 12 ms.", undefined, { timeout: 10_000 });
+    expect(engine.start).toHaveBeenCalledTimes(2);
+    expect(engine.run).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -469,6 +625,18 @@ describe("running queries", () => {
       screen.getByRole("button", { name: "Start SQL engine" })
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Stop the query" })).toBeNull();
+
+    // Clicking Run restarts the engine automatically and executes the query.
+    const runButton = screen.getByRole("button", {
+      name: "Run",
+    }) as HTMLButtonElement;
+    expect(runButton.disabled).toBe(false);
+    await act(async () => {
+      fireEvent.click(runButton);
+    });
+    await screen.findByText("2 rows in 12 ms.", undefined, { timeout: 10_000 });
+    expect(engine.start).toHaveBeenCalledTimes(2);
+    expect(engine.run).toHaveBeenCalledTimes(2);
   });
 });
 

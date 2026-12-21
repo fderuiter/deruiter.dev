@@ -245,6 +245,27 @@ export const CaseStudySummarySchema = z.object({
 export const CaseStudyListResponseSchema = z.array(CaseStudySummarySchema);
 
 /**
+ * Schema for published Blog Post summary item returned by public search endpoints
+ */
+export const BlogPostSummarySchema = z.object({
+  slug: z.string().min(1),
+  title: z.string().min(1),
+  dek: z.string().min(1),
+  pillar: z.string().min(1),
+  pillarLabel: z.string().min(1),
+  tags: z.array(z.string()),
+  publishedAt: z.string().min(1),
+  updatedAt: z.string().min(1),
+  readingTimeMinutes: z.number().int().nonnegative().nullable(),
+  heroImageUrl: z.string().nullable(),
+});
+
+/**
+ * Schema for published Blog Post summary list response
+ */
+export const BlogPostListResponseSchema = z.array(BlogPostSummarySchema);
+
+/**
  * Schema for Case Study submission POST payload validation
  */
 export const CaseStudySubmissionSchema = z

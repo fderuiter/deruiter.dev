@@ -149,6 +149,44 @@ describe("calculateRelatedReading", () => {
     );
   });
 
+  it("supports optional pillar and excludes the current case study slug", () => {
+    const related = calculateRelatedReading(
+      {
+        slug: "clinical-data-mapper",
+        tags: ["TypeScript", "CDISC", "ODM"],
+      },
+      {
+        posts: sampleBlogPosts,
+        caseStudies: [
+          ...sampleCaseStudies,
+          {
+            id: "cs-3",
+            slug: "cadence-clinical",
+            title: "Cadence Clinical",
+            primary_language: "TypeScript",
+            github_url: "https://github.com/test/cadence",
+            published: true,
+            simulated_telemetry: false,
+            tags: "TypeScript, CDISC",
+            editorial_content: "Clinical schedule validator.",
+            architectural_narrative: "Details.",
+            created_at: new Date("2025-11-01"),
+            updated_at: new Date("2025-11-01"),
+          },
+        ],
+        limit: 3,
+      }
+    );
+
+    expect(related.some((item) => item.slug === "clinical-data-mapper")).toBe(
+      false
+    );
+    expect(related.some((item) => item.slug === "cadence-clinical")).toBe(true);
+    expect(related.some((item) => item.slug === "current-clinical-post")).toBe(
+      true
+    );
+  });
+
   it("respects the limit argument", () => {
     const related = calculateRelatedReading(currentPost, {
       posts: sampleBlogPosts,

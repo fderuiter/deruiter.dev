@@ -150,7 +150,7 @@ describe("Target Dispatch Regression: Pipelines That Survive an Audit (Issue #11
 
     // Mobile/tablet accordion toggle button
     const toggleButton = screen.getByRole("button", {
-      name: /toggle table of contents/i,
+      name: /show table of contents/i,
     });
     expect(toggleButton.className).toContain("lg:hidden");
 

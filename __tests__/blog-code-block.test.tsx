@@ -70,6 +70,7 @@ describe("CodeBlock Component (Ticket #1059)", () => {
       name: /copy code to clipboard/i,
     });
     expect(copyButton).toBeDefined();
+    expect(copyButton.className).toContain("min-h-11");
 
     fireEvent.click(copyButton);
 

@@ -74,6 +74,7 @@ import {
   type StaticNavEntry,
   type StaticNavIconName,
 } from "@/lib/command-palette";
+import { getContentPillarLabel } from "@/lib/blog/presets";
 
 /** True under React's act() test environment, where timing gates collapse to 0ms. */
 function isActEnvironment(): boolean {
@@ -91,11 +92,44 @@ interface SearchCaseStudy {
   tags: string;
 }
 
+interface SearchBlogPost {
+  slug: string;
+  title: string;
+  dek: string;
+  pillar: string;
+  pillarLabel?: string;
+  tags?: string[];
+  publishedAt?: string;
+  readingTimeMinutes?: number | null;
+}
+
+function isSearchCaseStudy(value: unknown): value is SearchCaseStudy {
+  if (!value || typeof value !== "object") return false;
+  const record = value as Record<string, unknown>;
+  return (
+    typeof record.id === "string" &&
+    typeof record.slug === "string" &&
+    typeof record.title === "string" &&
+    typeof record.primary_language === "string"
+  );
+}
+
+function isSearchBlogPost(value: unknown): value is SearchBlogPost {
+  if (!value || typeof value !== "object") return false;
+  const record = value as Record<string, unknown>;
+  return (
+    typeof record.slug === "string" &&
+    typeof record.title === "string" &&
+    typeof record.dek === "string" &&
+    typeof record.pillar === "string"
+  );
+}
+
 interface PaletteItem {
   id: string;
   title: string;
   subtitle: string;
-  category: "case-study" | "navigation";
+  category: "case-study" | "blog-post" | "navigation";
   url: string;
   icon: React.ReactNode;
   techStack?: string[];
@@ -236,11 +270,13 @@ function toPaletteItem(
 interface CommandPaletteModalProps {
   onClose: () => void;
   studies: SearchCaseStudy[];
+  blogPosts: SearchBlogPost[];
 }
 
 const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   onClose,
   studies,
+  blogPosts,
 }) => {
   const [query, setQuery] = useState("");
   // Clearing the field resets results at once; typing waits 150ms (0ms under
@@ -499,12 +535,49 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       };
     });
 
+    const safeBlogPosts = Array.isArray(blogPosts) ? blogPosts : [];
+    const blogItems: PaletteItem[] = safeBlogPosts.map((post) => {
+      const parsedTags = Array.isArray(post.tags)
+        ? post.tags
+            .filter((t): t is string => typeof t === "string")
+            .map((t) => t.trim())
+            .filter(Boolean)
+        : [];
+      const pillarLabel =
+        (typeof post.pillarLabel === "string" && post.pillarLabel.trim()) ||
+        getContentPillarLabel(post.pillar);
+      const subtitleParts = [pillarLabel, ...parsedTags].filter(Boolean);
+      const highlights = [
+        pillarLabel,
+        ...(typeof post.readingTimeMinutes === "number" &&
+        post.readingTimeMinutes > 0
+          ? [`${post.readingTimeMinutes} min read`]
+          : []),
+      ];
+
+      return {
+        id: `blog-${post.slug}`,
+        title: post.title,
+        subtitle: subtitleParts.join(" · "),
+        category: "blog-post",
+        url: `/blog/${post.slug}`,
+        icon: <IconArticle className="w-4 h-4 text-accent" />,
+        badge: "Dispatch",
+        status: pillarLabel,
+        description: post.dek,
+        tags: parsedTags,
+        techStack: parsedTags,
+        highlights,
+      };
+    });
+
     const combined = [
       ...staticNavs,
       ...workspaceActionItems,
       ...macroControlItems,
       ...savedMacroItems,
       ...studyItems,
+      ...blogItems,
     ];
     const seenUrls = new Set<string>();
     return combined.filter((item) => {
@@ -522,6 +595,7 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     recordedStepsCount,
     savedMacros,
     studies,
+    blogPosts,
     isDyslexic,
   ]);
 
@@ -1140,7 +1214,9 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                                 {item.badge ||
                                   (item.category === "case-study"
                                     ? "Case Study"
-                                    : "Site Channel")}
+                                    : item.category === "blog-post"
+                                      ? "Dispatch"
+                                      : "Site Channel")}
                               </span>
                               {isRecent && (
                                 <span
@@ -1259,7 +1335,9 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                           {activeItem.badge ||
                             (activeItem.category === "case-study"
                               ? "Case Study"
-                              : "Navigation")}
+                              : activeItem.category === "blog-post"
+                                ? "Dispatch"
+                                : "Navigation")}
                         </span>
                         {activeItem.status && (
                           <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-md flex items-center gap-1.5">
@@ -1408,6 +1486,8 @@ export const CommandPalette: React.FC = () => {
   const [isMounted, setIsMounted] = useState(false);
   const { isOpen, setIsOpen, closeSearch } = useSearch();
   const [studies, setStudies] = useState<SearchCaseStudy[]>([]);
+  const [blogPosts, setBlogPosts] = useState<SearchBlogPost[]>([]);
+  const hasLoadedDynamicRef = useRef(false);
   const originalFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -1444,28 +1524,49 @@ export const CommandPalette: React.FC = () => {
     }
   }, [isOpen, isMounted]);
 
-  // 2. Fetch search case studies on-demand when palette opens or during idle time
+  // 2. Fetch search case studies and blog posts on-demand when palette opens or during idle time
   useEffect(() => {
     if (!isMounted) return;
-    if (studies.length > 0) return;
+    if (hasLoadedDynamicRef.current) return;
 
     let isSubscribed = true;
 
-    const loadStudies = async () => {
-      try {
-        const res = await apiClient.get<SearchCaseStudy[]>("/api/case-studies");
-        if (res.ok && isSubscribed && res.data) {
-          if (Array.isArray(res.data)) {
-            setStudies(res.data);
-          }
+    const loadDynamicItems = async () => {
+      hasLoadedDynamicRef.current = true;
+      const [studiesResult, blogResult] = await Promise.allSettled([
+        apiClient.get<SearchCaseStudy[]>("/api/case-studies"),
+        apiClient.get<SearchBlogPost[]>("/api/blog"),
+      ]);
+
+      if (!isSubscribed) return;
+
+      if (studiesResult.status === "fulfilled") {
+        const res = studiesResult.value;
+        if (res.ok && Array.isArray(res.data)) {
+          setStudies(res.data.filter(isSearchCaseStudy));
         }
-      } catch (err) {
-        logger.error("Failed to load search dynamic case studies:", err);
+      } else {
+        logger.error(
+          "Failed to load search dynamic case studies:",
+          studiesResult.reason
+        );
+      }
+
+      if (blogResult.status === "fulfilled") {
+        const res = blogResult.value;
+        if (res.ok && Array.isArray(res.data)) {
+          setBlogPosts(res.data.filter(isSearchBlogPost));
+        }
+      } else {
+        logger.error(
+          "Failed to load search dynamic blog posts:",
+          blogResult.reason
+        );
       }
     };
 
     if (isOpen) {
-      loadStudies();
+      void loadDynamicItems();
     } else if (
       typeof window !== "undefined" &&
       "requestIdleCallback" in window
@@ -1480,7 +1581,7 @@ export const CommandPalette: React.FC = () => {
       if (typeof idleWindow.requestIdleCallback === "function") {
         const idleId = idleWindow.requestIdleCallback(
           () => {
-            loadStudies();
+            void loadDynamicItems();
           },
           { timeout: 4000 }
         );
@@ -1496,7 +1597,7 @@ export const CommandPalette: React.FC = () => {
     return () => {
       isSubscribed = false;
     };
-  }, [isMounted, isOpen, studies.length]);
+  }, [isMounted, isOpen]);
 
   const handleClose = () => {
     closeSearch();
@@ -1512,6 +1613,7 @@ export const CommandPalette: React.FC = () => {
           key="command-palette-modal"
           onClose={handleClose}
           studies={studies}
+          blogPosts={blogPosts}
         />
       )}
     </AnimatePresence>,

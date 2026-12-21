@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo } from "react";
-import { IconClock, IconTag, IconX } from "@tabler/icons-react";
+import { IconClock, IconSearch, IconTag, IconX } from "@tabler/icons-react";
 import { IntentLink } from "@/components/ui/IntentLink";
 import { useStudioHashParams } from "@/hooks/useStudioHashParams";
 import { CONTENT_PILLARS, type ContentPillar } from "@/lib/blog/types";
@@ -25,6 +25,7 @@ interface BlogDispatchIndexProps {
 
 const PILLAR_PARAM = "pillar";
 const TAG_PARAM = "tag";
+const QUERY_PARAM = "q";
 
 function formatUtcDate(isoDate: string): string {
   const date = new Date(isoDate);
@@ -72,6 +73,9 @@ export function BlogDispatchIndex({ posts }: BlogDispatchIndexProps) {
   const selectedTag = getParam(TAG_PARAM, "").trim();
   const normalizedSelectedTag = selectedTag.toLowerCase();
 
+  const searchQuery = getParam(QUERY_PARAM, "");
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
   const handlePillarSelect = (pillarId: string) => {
     setParam(PILLAR_PARAM, pillarId === "all" ? null : pillarId, {
       replace: true,
@@ -87,8 +91,19 @@ export function BlogDispatchIndex({ posts }: BlogDispatchIndexProps) {
     setParam(TAG_PARAM, null, { replace: true });
   };
 
+  const handleQueryChange = (value: string) => {
+    setParam(QUERY_PARAM, value.length > 0 ? value : null, { replace: true });
+  };
+
+  const handleClearQuery = () => {
+    setParam(QUERY_PARAM, null, { replace: true });
+  };
+
   const handleResetFilters = () => {
-    setParams({ [PILLAR_PARAM]: null, [TAG_PARAM]: null }, { replace: true });
+    setParams(
+      { [PILLAR_PARAM]: null, [TAG_PARAM]: null, [QUERY_PARAM]: null },
+      { replace: true }
+    );
   };
 
   const filteredPosts = useMemo(() => {
@@ -102,16 +117,53 @@ export function BlogDispatchIndex({ posts }: BlogDispatchIndexProps) {
       ) {
         return false;
       }
+      if (normalizedQuery) {
+        const haystack = [post.title, post.dek, ...post.tags]
+          .join(" ")
+          .toLowerCase();
+        if (!haystack.includes(normalizedQuery)) {
+          return false;
+        }
+      }
       return true;
     });
-  }, [posts, selectedPillar, normalizedSelectedTag]);
+  }, [posts, selectedPillar, normalizedSelectedTag, normalizedQuery]);
 
-  const hasActiveFilters = selectedPillar !== "all" || Boolean(selectedTag);
+  const hasActiveFilters =
+    selectedPillar !== "all" ||
+    Boolean(selectedTag) ||
+    Boolean(normalizedQuery);
 
   return (
     <div className="w-full flex flex-col items-center">
       {/* Filter Controls */}
       <div className="w-full mb-8 flex flex-col gap-3">
+        {/* Keyword Search Input */}
+        <div className="relative w-full">
+          <IconSearch
+            className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400"
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => handleQueryChange(e.target.value)}
+            aria-label="Search dispatches by keyword"
+            placeholder="Search dispatches by title, summary, or tag..."
+            className="w-full min-h-11 rounded-2xl bg-zinc-900/40 border border-zinc-800/80 pl-10 pr-11 py-2.5 text-sm font-mono text-zinc-100 placeholder:text-zinc-500 transition-colors focus:border-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 [&::-webkit-search-cancel-button]:hidden"
+          />
+          {searchQuery.length > 0 && (
+            <button
+              type="button"
+              onClick={handleClearQuery}
+              aria-label="Clear search query"
+              className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex items-center justify-center min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/60 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <IconX className="w-4 h-4" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+
         <div
           role="group"
           aria-label="Filter dispatches by topic pillar"

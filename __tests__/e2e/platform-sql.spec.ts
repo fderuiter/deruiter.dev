@@ -159,6 +159,46 @@ test("starts the engine and runs a saved query", async ({ page }) => {
   expect(refused).toEqual([]);
 });
 
+test("auto-starts the engine when clicking Run while idle with zero eager WASM requests", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const refused: string[] = [];
+  page.on("console", (message) => {
+    if (/Content Security Policy/i.test(message.text()))
+      refused.push(message.text());
+  });
+  const workers: string[] = [];
+  page.on("worker", (worker) => workers.push(worker.url()));
+
+  const engineFiles: string[] = [];
+  page.on("request", (request) => {
+    if (/\/_next\/static\/media\/duckdb-/.test(request.url()))
+      engineFiles.push(request.url());
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/platform/sql", { waitUntil: "load" });
+  expect(engineFiles).toEqual([]);
+  expect(workers).toEqual([]);
+
+  const runButton = page.getByRole("button", { name: "Run", exact: true });
+  await expect(runButton).toBeEnabled();
+  await expect(async () => {
+    await runButton.click({ timeout: 2_000 });
+    await expect(runButton).toBeDisabled({ timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
+
+  await expect(
+    page.getByText(/is running with \d+ gold tables, read-only\./)
+  ).toBeVisible({ timeout: 120_000 });
+  const grid = page.getByRole("region", { name: "Query result" });
+  await expect(grid.getByRole("row").nth(1)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/\d+ rows? in [\d,]+ ms\./)).toBeVisible();
+  expect(engineFiles.some((url) => url.endsWith(".wasm"))).toBe(true);
+  expect(refused).toEqual([]);
+});
+
 test("persists multi-tab notebook, execution log and uploads.* datasets across browser reload", async ({
   page,
 }) => {

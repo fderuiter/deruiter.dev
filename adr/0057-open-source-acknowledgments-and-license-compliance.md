@@ -59,7 +59,7 @@ shipped when it is reachable from `packages[""]` across `dependencies`,
 `peerDependenciesMeta` edges and verified build-only bundler edges declared in
 `BUILD_ONLY_DEPENDENCY_EDGES` in `lib/oss-credits/internal/facts.ts`, such as
 `@sentry/bundler-plugins`, `@rollup/plugin-commonjs`, and `rollup` under
-`@sentry/nextjs` / `@sentry/node`) via Node module resolution. Unreachable
+`@sentry/nextjs`, `@sentry/node`, and `@sentry/cloudflare`) via Node module resolution. Unreachable
 entries, including `dev: true` and `devOptional: true` packages that sit only on
 optional peer paths or verified build-only bundler edges from runtime packages,
 are tooling and are verified absent from `.next` production traces. The audit

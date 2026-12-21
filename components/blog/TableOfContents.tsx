@@ -88,7 +88,7 @@ export function TableOfContents({ headings }: TableOfContentsProps) {
           aria-expanded={isOpen}
           aria-controls="blog-toc-links"
           aria-label="Toggle table of contents"
-          className="lg:hidden text-xs font-mono text-zinc-400 hover:text-zinc-200 px-2 py-1 rounded bg-zinc-800/60"
+          className="lg:hidden inline-flex items-center justify-center min-h-11 text-xs font-mono text-zinc-400 hover:text-zinc-200 px-3 py-2 rounded bg-zinc-800/60"
         >
           {isOpen ? "Hide" : "Show"}
         </button>

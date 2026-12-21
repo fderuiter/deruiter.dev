@@ -225,6 +225,45 @@ describe("BlogDispatchIndex client filtering and metadata", () => {
     expect(screen.getByText("Verified Rust Solvers")).toBeDefined();
     expect(screen.getByText("Short Field Note")).toBeDefined();
   });
+
+  it("filters by #q= keyword across title, dek, and tags and clears #q= on Reset filters", () => {
+    render(<BlogDispatchIndex posts={SAMPLE_POSTS} />);
+
+    const searchInput = screen.getByRole("searchbox", {
+      name: "Search dispatches by keyword",
+    });
+
+    // Match by dek keyword
+    fireEvent.change(searchInput, { target: { value: "equations" } });
+    expect(window.location.hash).toBe("#q=equations");
+    expect(screen.getByText("Verified Rust Solvers")).toBeDefined();
+    expect(screen.queryByText("Clinical Trial Data Pipelines")).toBeNull();
+
+    // Match by tag keyword (even fourth tag beyond visible chip limit)
+    fireEvent.change(searchInput, { target: { value: "extra-fourth-tag" } });
+    expect(window.location.hash).toBe("#q=extra-fourth-tag");
+    expect(screen.getByText("Clinical Trial Data Pipelines")).toBeDefined();
+    expect(screen.queryByText("Verified Rust Solvers")).toBeNull();
+
+    // Combine with non-matching pillar -> empty state -> Reset filters clears #q=
+    const pillarGroup = screen.getByRole("group", {
+      name: "Filter dispatches by topic pillar",
+    });
+    const formalButton = within(pillarGroup).getByRole("button", {
+      name: "Formal Verification & AST/Compiler Theory",
+    });
+    fireEvent.click(formalButton);
+    expect(
+      screen.getByText("No dispatches match the active filters.")
+    ).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset filters" }));
+    expect(window.location.hash).toBe("");
+    expect((searchInput as HTMLInputElement).value).toBe("");
+    expect(screen.getByText("Clinical Trial Data Pipelines")).toBeDefined();
+    expect(screen.getByText("Verified Rust Solvers")).toBeDefined();
+    expect(screen.getByText("Short Field Note")).toBeDefined();
+  });
 });
 
 describe("Editorial label leaks and RSS visibility", () => {
@@ -383,5 +422,143 @@ describe("Editorial label leaks and RSS visibility", () => {
     expect(screen.getAllByText("Rust").length).toBeGreaterThanOrEqual(1);
     expect(container.textContent).not.toContain("Node ID");
     expect(container.textContent).not.toContain("cm000internaldbid123");
+  });
+
+  it("BlogPostPage renders clickable footer topic tag links to /blog#tag=...", async () => {
+    const post = {
+      slug: "tag-link-post",
+      title: "Clickable Tag Links",
+      dek: "Footer tags route directly to the filtered blog index.",
+      pillar: "clinical-data-engineering" as const,
+      tags: ["cdisc odm", "sdtm"],
+      publishedAt: new Date("2026-03-01T00:00:00.000Z"),
+      updatedAt: new Date("2026-03-01T00:00:00.000Z"),
+      readingTimeMinutes: 5,
+      heroImageUrl: null,
+    };
+
+    vi.mocked(getAllPublishedBlogPosts).mockResolvedValue([post]);
+    vi.mocked(getBlogPostBySlug).mockResolvedValue({
+      ...post,
+      body: "<p>Body content</p>",
+    });
+
+    const pageElement = await BlogPostPage({
+      params: Promise.resolve({ slug: "tag-link-post" }),
+    });
+    render(pageElement);
+
+    const footer = screen.getByLabelText("Article topics");
+    const cdiscLink = within(footer).getByRole("link", { name: "#cdisc odm" });
+    const sdtmLink = within(footer).getByRole("link", { name: "#sdtm" });
+
+    expect(cdiscLink.getAttribute("href")).toBe("/blog#tag=cdisc%20odm");
+    expect(sdtmLink.getAttribute("href")).toBe("/blog#tag=sdtm");
+  });
+
+  it("CaseStudyPage renders ReadingProgressBar, sticky TOC rail with section headings, and RelatedReading", async () => {
+    const mockStudy = {
+      id: "cs-mapper",
+      slug: "clinical-data-mapper",
+      title: "Clinical Data Mapper: From ODM to SDTM",
+      primary_language: "TypeScript",
+      editorial_content: "Maps CDISC ODM into SDTM domains.",
+      architectural_narrative:
+        "<h2>Streaming Parser</h2><p>Details on streaming XML.</p>",
+      tags: "TypeScript, CDISC, ODM, SDTM",
+      published: true,
+      simulated_telemetry: true,
+      github_url: null,
+      external_platform_url: null,
+      external_platform_type: null,
+      interactive_url: null,
+      interactive_label: null,
+      hero_image_url: null,
+      commands_json: JSON.stringify([{ command: "help", output: "Usage" }]),
+      playback_json: null,
+      sections: {
+        "business-context": { body: "Context body." },
+        stakeholders: { body: "Stakeholders body." },
+        "architecture-views": { body: "Architecture body." },
+        standards: { body: "Standards body." },
+        compliance: { body: "Compliance body." },
+        "quality-metrics": { body: "Metrics body." },
+        outcome: { body: "Outcome body." },
+      },
+      created_at: new Date("2026-01-01T00:00:00.000Z"),
+      updated_at: new Date("2026-01-01T00:00:00.000Z"),
+    };
+
+    const relatedPost = {
+      slug: "cdisc-validation-notes",
+      title: "CDISC Validation Notes",
+      dek: "Keeping ODM to SDTM mappings deterministic.",
+      pillar: "clinical-data-engineering" as const,
+      tags: ["cdisc", "odm", "sdtm"],
+      publishedAt: new Date("2026-03-01T00:00:00.000Z"),
+      updatedAt: new Date("2026-03-01T00:00:00.000Z"),
+      readingTimeMinutes: 8,
+      heroImageUrl: null,
+    };
+
+    vi.mocked(getAllPublishedBlogPosts).mockResolvedValue([relatedPost]);
+
+    vi.mocked(ListCaseStudyListItemsHandler).mockImplementation(function (
+      this: Record<string, unknown>
+    ) {
+      this.execute = vi
+        .fn()
+        .mockResolvedValue({ success: true, data: [mockStudy] });
+    } as never);
+
+    vi.mocked(GetCaseStudyBySlugHandler).mockImplementation(function (
+      this: Record<string, unknown>
+    ) {
+      this.execute = vi
+        .fn()
+        .mockResolvedValue({ success: true, data: mockStudy });
+    } as never);
+
+    const pageElement = await CaseStudyPage({
+      params: Promise.resolve({ slug: "clinical-data-mapper" }),
+    });
+    const { container } = render(pageElement);
+
+    // Outer layout uses overflow-x-clip instead of overflow-hidden
+    const layoutRoot = container.firstElementChild;
+    expect(layoutRoot?.className).toContain("overflow-x-clip");
+    expect(layoutRoot?.className).not.toContain("overflow-hidden");
+
+    // ReadingProgressBar present
+    const progressBar = container.querySelector(
+      'div[aria-hidden="true"] > .bg-amber-500.origin-left'
+    );
+    expect(progressBar).not.toBeNull();
+
+    // Sticky TOC rail with sample commands, template sections, How It Works, and narrative headings
+    const tocRail = container.querySelector(".blog-reader-toc-rail");
+    expect(tocRail).not.toBeNull();
+    const tocNav = screen.getByRole("navigation", {
+      name: /table of contents/i,
+    });
+    expect(
+      within(tocNav).getByRole("link", { name: "Try the Sample Commands" })
+    ).toBeDefined();
+    expect(
+      within(tocNav).getByRole("link", { name: "Business Context" })
+    ).toBeDefined();
+    expect(
+      within(tocNav).getByRole("link", { name: "How It Works" })
+    ).toBeDefined();
+    expect(
+      within(tocNav).getByRole("link", { name: "Streaming Parser" })
+    ).toBeDefined();
+
+    // Anchor on How It Works heading
+    expect(container.querySelector("#how-it-works")).not.toBeNull();
+
+    // RelatedReading renders related dispatch and excludes self
+    expect(screen.getByText("Related Dispatches & Case Studies")).toBeDefined();
+    expect(screen.getByText("CDISC Validation Notes")).toBeDefined();
   });
 });

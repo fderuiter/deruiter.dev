@@ -72,6 +72,7 @@ describe("TableOfContents Component (Ticket #1058)", () => {
     });
     const linkGroup = container.querySelector("#blog-toc-links");
 
+    expect(toggleButton.className).toContain("min-h-11");
     expect(toggleButton.getAttribute("aria-expanded")).toBe("false");
     expect(toggleButton.getAttribute("aria-controls")).toBe("blog-toc-links");
     expect(linkGroup?.className).toContain("hidden");

@@ -34,10 +34,13 @@ import {
   renderReviewerGuideHtml,
   runPipeline,
   sha256Hex,
+  writeCsv,
   writeTlfFiles,
   zipStudyDataPackage,
+  type CellValue,
   type Dataset,
   type DefineDocument,
+  type Finding,
   type LineageIndex,
   type PipelineRun,
   type ScenarioId,
@@ -50,7 +53,11 @@ import {
   ROW_PAGE_SIZE,
   SCHEMA_ISSUE_SAMPLE_SIZE,
   type AllocationRequest,
+  type CsvExportResult,
+  type DatasetQuery,
   type DatasetSummary,
+  type FindingsQuery,
+  type FindingsWindow,
   type InjectedIssue,
   type PackageFileResult,
   type PreparedStudy,
@@ -78,10 +85,227 @@ interface ActiveRun {
   readonly outputs: TlfOutputs;
   readonly lineage: LineageIndex;
   readonly byKey: ReadonlyMap<string, Dataset>;
+  /** Cached filtered/sorted row indices keyed by `${key}|${queryKey}`. */
+  readonly rowIndexCache: Map<string, Int32Array>;
 }
 
 /** The largest row window one request may ask for. */
 const MAX_ROW_WINDOW = ROW_PAGE_SIZE * 5;
+
+/** Maximum cached filtered/sorted index arrays kept per run. */
+const MAX_ROW_INDEX_CACHE_ENTRIES = 32;
+
+const FINDINGS_CSV_VARIABLES = [
+  { name: "RULEID", label: "Rule ID", type: "text", origin: "Derived" },
+  { name: "SEVERITY", label: "Severity", type: "text", origin: "Derived" },
+  { name: "LAYER", label: "Data Layer", type: "text", origin: "Derived" },
+  { name: "DATASET", label: "Dataset", type: "text", origin: "Derived" },
+  { name: "VARIABLE", label: "Variable", type: "text", origin: "Derived" },
+  { name: "ROW", label: "Row Number", type: "integer", origin: "Derived" },
+  { name: "MESSAGE", label: "Message", type: "text", origin: "Derived" },
+  { name: "CITATION", label: "Citation", type: "text", origin: "Derived" },
+] as const;
+
+interface NormalizedDatasetQuery {
+  readonly search: string;
+  readonly filters: readonly (readonly [string, string])[];
+  readonly sort: {
+    readonly column: string;
+    readonly direction: "asc" | "desc";
+  } | null;
+  readonly cacheKey: string | null;
+}
+
+function normalizeDatasetQuery(
+  key: string,
+  dataset: Dataset,
+  query?: DatasetQuery
+): NormalizedDatasetQuery {
+  const search = query?.search?.trim().toLowerCase() ?? "";
+  const filters: [string, string][] = [];
+  if (query?.filters) {
+    for (const [column, rawValue] of Object.entries(query.filters)) {
+      const value = rawValue.trim().toLowerCase();
+      if (value.length > 0 && column in dataset.columns) {
+        filters.push([column, value]);
+      }
+    }
+    filters.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  }
+  const sort =
+    query?.sort && query.sort.column in dataset.columns
+      ? { column: query.sort.column, direction: query.sort.direction }
+      : null;
+  if (search.length === 0 && filters.length === 0 && sort === null) {
+    return { search, filters, sort, cacheKey: null };
+  }
+  return {
+    search,
+    filters,
+    sort,
+    cacheKey: JSON.stringify({ key, search, filters, sort }),
+  };
+}
+
+function cellMatchesSubstring(
+  value: CellValue | undefined,
+  needle: string
+): boolean {
+  if (value === null || value === undefined) return false;
+  return String(value).toLowerCase().includes(needle);
+}
+
+function compareCells(
+  a: CellValue | undefined,
+  b: CellValue | undefined,
+  direction: "asc" | "desc"
+): number {
+  const aMissing = a === null || a === undefined;
+  const bMissing = b === null || b === undefined;
+  if (aMissing && bMissing) return 0;
+  if (aMissing) return 1;
+  if (bMissing) return -1;
+  let cmp: number;
+  if (typeof a === "number" && typeof b === "number") {
+    cmp = a - b;
+  } else {
+    const sa = String(a).toLowerCase();
+    const sb = String(b).toLowerCase();
+    cmp = sa < sb ? -1 : sa > sb ? 1 : 0;
+  }
+  return direction === "asc" ? cmp : -cmp;
+}
+
+function resolveRowIndices(
+  activeRun: ActiveRun,
+  key: string,
+  dataset: Dataset,
+  query?: DatasetQuery
+): Int32Array | null {
+  const normalized = normalizeDatasetQuery(key, dataset, query);
+  if (normalized.cacheKey === null) return null;
+  const cached = activeRun.rowIndexCache.get(normalized.cacheKey);
+  if (cached) return cached;
+
+  const allColumns = dataset.variables.map(
+    (variable) => dataset.columns[variable.name] ?? []
+  );
+  const filterColumns = normalized.filters.map(([col, needle]) => ({
+    values: dataset.columns[col] ?? [],
+    needle,
+  }));
+  const matched: number[] = [];
+
+  for (let row = 0; row < dataset.rowCount; row += 1) {
+    let keep = true;
+    for (let i = 0; i < filterColumns.length; i += 1) {
+      const filter = filterColumns[i];
+      if (!cellMatchesSubstring(filter.values[row], filter.needle)) {
+        keep = false;
+        break;
+      }
+    }
+    if (!keep) continue;
+    if (normalized.search.length > 0) {
+      let found = false;
+      for (let c = 0; c < allColumns.length; c += 1) {
+        if (cellMatchesSubstring(allColumns[c][row], normalized.search)) {
+          found = true;
+          break;
+        }
+      }
+      if (!found) continue;
+    }
+    matched.push(row);
+  }
+
+  if (normalized.sort) {
+    const sortValues = dataset.columns[normalized.sort.column] ?? [];
+    const direction = normalized.sort.direction;
+    matched.sort((rowA, rowB) => {
+      const cmp = compareCells(sortValues[rowA], sortValues[rowB], direction);
+      return cmp !== 0 ? cmp : rowA - rowB;
+    });
+  }
+
+  const result = Int32Array.from(matched);
+  if (activeRun.rowIndexCache.size >= MAX_ROW_INDEX_CACHE_ENTRIES) {
+    const oldest = activeRun.rowIndexCache.keys().next().value;
+    if (oldest !== undefined) activeRun.rowIndexCache.delete(oldest);
+  }
+  activeRun.rowIndexCache.set(normalized.cacheKey, result);
+  return result;
+}
+
+function filterFindings(
+  all: readonly Finding[],
+  query?: FindingsQuery
+): readonly Finding[] {
+  if (!query) return all;
+  const dataset = query.dataset?.trim() || undefined;
+  const ruleId = query.ruleId?.trim() || undefined;
+  const severity = query.severity;
+  const search = query.search?.trim().toLowerCase() ?? "";
+  if (!dataset && !ruleId && !severity && search.length === 0) return all;
+  return all.filter((finding) => {
+    if (dataset !== undefined && finding.dataset !== dataset) return false;
+    if (ruleId !== undefined && finding.ruleId !== ruleId) return false;
+    if (severity !== undefined && finding.severity !== severity) return false;
+    if (search.length > 0) {
+      const haystack = [
+        finding.ruleId,
+        finding.severity,
+        finding.dataset ?? "",
+        finding.variable ?? "",
+        finding.row === undefined ? "" : String(finding.row + 1),
+        finding.message,
+      ]
+        .join(" ")
+        .toLowerCase();
+      if (!haystack.includes(search)) return false;
+    }
+    return true;
+  });
+}
+
+function projectDataset(dataset: Dataset, indices: Int32Array): Dataset {
+  const columns: Record<string, CellValue[]> = {};
+  for (const variable of dataset.variables) {
+    const source = dataset.columns[variable.name] ?? [];
+    const projected: CellValue[] = new Array<CellValue>(indices.length);
+    for (let i = 0; i < indices.length; i += 1) {
+      projected[i] = source[indices[i]] ?? null;
+    }
+    columns[variable.name] = projected;
+  }
+  return {
+    ...dataset,
+    columns,
+    rowCount: indices.length,
+  };
+}
+
+function findingsToDataset(items: readonly Finding[]): Dataset {
+  return {
+    name: "FINDINGS",
+    label: "Conformance Findings",
+    layer: "sdtm",
+    class: "Findings",
+    keys: ["RULEID"],
+    variables: FINDINGS_CSV_VARIABLES,
+    columns: {
+      RULEID: items.map((item) => item.ruleId),
+      SEVERITY: items.map((item) => item.severity),
+      LAYER: items.map((item) => item.layer),
+      DATASET: items.map((item) => item.dataset ?? null),
+      VARIABLE: items.map((item) => item.variable ?? null),
+      ROW: items.map((item) => (item.row === undefined ? null : item.row + 1)),
+      MESSAGE: items.map((item) => item.message),
+      CITATION: items.map((item) => item.citation ?? null),
+    },
+    rowCount: items.length,
+  };
+}
 
 function datasetKey(dataset: Dataset): string {
   return `${dataset.layer}:${dataset.name}`;
@@ -357,6 +581,7 @@ export function createStudyDataSession() {
       byKey: new Map(
         result.datasets.map((dataset) => [datasetKey(dataset), dataset])
       ),
+      rowIndexCache: new Map(),
     };
     return {
       runId: lastRunId,
@@ -406,23 +631,96 @@ export function createStudyDataSession() {
     runId: number,
     key: string,
     offset: number,
-    limit: number
+    limit: number,
+    query?: DatasetQuery
   ): RowWindow => {
-    const dataset = current(runId).byKey.get(key);
+    const activeRun = current(runId);
+    const dataset = activeRun.byKey.get(key);
     if (!dataset) throw new RangeError(`The run has no dataset ${key}.`);
+    const indices = resolveRowIndices(activeRun, key, dataset, query);
+    const totalRows = indices ? indices.length : dataset.rowCount;
     const start = Math.max(0, Math.floor(offset));
     const end = Math.min(
-      dataset.rowCount,
+      totalRows,
       start + clamp(Math.floor(limit), 0, MAX_ROW_WINDOW)
     );
     const columns = dataset.variables.map(
       (variable) => dataset.columns[variable.name] ?? []
     );
-    const window = [];
-    for (let row = start; row < end; row += 1) {
-      window.push(columns.map((column) => column[row] ?? null));
+    const window: CellValue[][] = [];
+    const sourceRows: number[] = [];
+    for (let position = start; position < end; position += 1) {
+      const sourceRow = indices ? indices[position] : position;
+      sourceRows.push(sourceRow);
+      window.push(columns.map((column) => column[sourceRow] ?? null));
     }
-    return { key, offset: start, rows: window };
+    return { key, offset: start, rows: window, totalRows, sourceRows };
+  };
+
+  const findings = (
+    runId: number,
+    offset: number,
+    limit: number,
+    query?: FindingsQuery
+  ): FindingsWindow => {
+    const all = current(runId).run.findings;
+    const matched = filterFindings(all, query);
+    const start = Math.max(0, Math.floor(offset));
+    const end = Math.min(
+      matched.length,
+      start + clamp(Math.floor(limit), 0, MAX_ROW_WINDOW)
+    );
+    return {
+      offset: start,
+      total: all.length,
+      totalMatching: matched.length,
+      items: matched.slice(start, end),
+    };
+  };
+
+  const csvExport = (
+    request: Extract<StudyDataRequest, { type: "csvExport" }>
+  ): CsvExportResult => {
+    const activeRun = current(request.runId);
+    const studyId = activeRun.run.manifest.studyId.toLowerCase();
+    const encoder = new TextEncoder();
+    if (request.target === "dataset") {
+      const dataset = activeRun.byKey.get(request.key);
+      if (!dataset) {
+        throw new RangeError(`The run has no dataset ${request.key}.`);
+      }
+      const indices =
+        request.scope === "filtered"
+          ? resolveRowIndices(activeRun, request.key, dataset, request.query)
+          : null;
+      const targetDataset = indices
+        ? projectDataset(dataset, indices)
+        : dataset;
+      const csv = writeCsv(targetDataset);
+      const suffix = indices ? "-filtered" : "";
+      return {
+        fileName: `${studyId}-${dataset.layer}-${dataset.name.toLowerCase()}${suffix}.csv`,
+        bytes: encoder.encode(csv),
+        rowCount: targetDataset.rowCount,
+      };
+    }
+    const all = activeRun.run.findings;
+    const items =
+      request.scope === "filtered" ? filterFindings(all, request.query) : all;
+    const isFiltered =
+      request.scope === "filtered" &&
+      Boolean(
+        request.query?.dataset?.trim() ||
+        request.query?.ruleId?.trim() ||
+        request.query?.severity ||
+        request.query?.search?.trim()
+      );
+    const csv = writeCsv(findingsToDataset(items));
+    return {
+      fileName: `${studyId}-conformance-findings${isFiltered ? "-filtered" : ""}.csv`,
+      bytes: encoder.encode(csv),
+      rowCount: items.length,
+    };
   };
 
   const packageFile = async (
@@ -520,7 +818,22 @@ export function createStudyDataSession() {
       case "rerun":
         return rerun(request.design);
       case "rows":
-        return rows(request.runId, request.key, request.offset, request.limit);
+        return rows(
+          request.runId,
+          request.key,
+          request.offset,
+          request.limit,
+          request.query
+        );
+      case "findings":
+        return findings(
+          request.runId,
+          request.offset,
+          request.limit,
+          request.query
+        );
+      case "csvExport":
+        return csvExport(request);
       case "trace":
         return current(request.runId).lineage.trace(request.origin, {
           limit: request.limit,

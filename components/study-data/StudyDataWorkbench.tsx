@@ -69,6 +69,8 @@ import {
   ROW_PAGE_SIZE,
   TRACE_LIMIT,
   type AllocationRequest,
+  type DatasetQuery,
+  type FindingsQuery,
   type InjectedIssue,
   type PackageKind,
   type PreparedStudy,
@@ -326,6 +328,10 @@ export function StudyDataWorkbench({
       live = false;
     };
   }, [tab, hasCoreView, recorded.findings, recorded.failed]);
+
+  const retryCoreFindings = useCallback(() => {
+    setRecorded({ findings: null, failed: false });
+  }, []);
 
   const coreView = summary?.coreView ?? null;
   const coreReport = useMemo(
@@ -838,7 +844,7 @@ export function StudyDataWorkbench({
   );
 
   const loadRows = useCallback(
-    (key: string, offset: number, limit: number) => {
+    (key: string, offset: number, limit: number, query?: DatasetQuery) => {
       if (!summary) return Promise.reject(new Error("No run yet."));
       return client().request<"rows">({
         type: "rows",
@@ -846,9 +852,61 @@ export function StudyDataWorkbench({
         key,
         offset,
         limit: Math.min(limit, ROW_PAGE_SIZE),
+        ...(query ? { query } : {}),
       });
     },
     [client, summary]
+  );
+
+  const loadFindings = useCallback(
+    (offset: number, limit: number, query?: FindingsQuery) => {
+      if (!summary) return Promise.reject(new Error("No run yet."));
+      return client().request<"findings">({
+        type: "findings",
+        runId: summary.runId,
+        offset,
+        limit,
+        ...(query ? { query } : {}),
+      });
+    },
+    [client, summary]
+  );
+
+  const exportDatasetCsv = useCallback(
+    async (key: string, scope: "all" | "filtered", query?: DatasetQuery) => {
+      if (!summary) throw new Error("No run yet.");
+      const file = await client().request<"csvExport">({
+        type: "csvExport",
+        runId: summary.runId,
+        target: "dataset",
+        key,
+        scope,
+        ...(query ? { query } : {}),
+      });
+      saveFile(file.bytes, file.fileName, "text/csv;charset=utf-8");
+      announce(
+        `Saved ${file.fileName} (${file.rowCount.toLocaleString("en-US")} rows).`
+      );
+    },
+    [announce, client, summary]
+  );
+
+  const exportFindingsCsv = useCallback(
+    async (scope: "all" | "filtered", query?: FindingsQuery) => {
+      if (!summary) throw new Error("No run yet.");
+      const file = await client().request<"csvExport">({
+        type: "csvExport",
+        runId: summary.runId,
+        target: "findings",
+        scope,
+        ...(query ? { query } : {}),
+      });
+      saveFile(file.bytes, file.fileName, "text/csv;charset=utf-8");
+      announce(
+        `Saved ${file.fileName} (${file.rowCount.toLocaleString("en-US")} findings).`
+      );
+    },
+    [announce, client, summary]
   );
 
   const onDownload = (kind: PackageKind) => {
@@ -1370,6 +1428,7 @@ export function StudyDataWorkbench({
               selectedKey={datasetKey}
               onSelectKey={setDatasetKey}
               loadRows={loadRows}
+              onExportCsv={exportDatasetCsv}
               onTrace={(layer: DataLayer, dataset: string, row: number) =>
                 traceFrom({ kind: "record", layer, dataset, row })
               }
@@ -1378,8 +1437,11 @@ export function StudyDataWorkbench({
             />
           ) : tab === "conformance" ? (
             <ConformancePanel
+              runId={summary.runId}
               report={summary.conformance}
               findings={summary.findings}
+              loadFindings={loadFindings}
+              onExportFindingsCsv={exportFindingsCsv}
               onTrace={(layer, dataset, row) =>
                 traceFrom({ kind: "record", layer, dataset, row })
               }
@@ -1387,6 +1449,7 @@ export function StudyDataWorkbench({
                 report: coreReport,
                 loading: recorded.findings === null && !recorded.failed,
                 failed: recorded.failed,
+                onRetry: retryCoreFindings,
                 defaults,
                 twins: recorded.findings?.twins ?? {},
               }}

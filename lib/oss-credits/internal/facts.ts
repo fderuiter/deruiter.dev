@@ -49,6 +49,7 @@ export const BUILD_ONLY_DEPENDENCY_EDGES: Readonly<
     "rollup",
   ]),
   "@sentry/node": new Set(["@sentry/bundler-plugins"]),
+  "@sentry/cloudflare": new Set(["@sentry/bundler-plugins"]),
 };
 
 /**

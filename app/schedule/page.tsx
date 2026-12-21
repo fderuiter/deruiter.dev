@@ -362,40 +362,39 @@ export default function SchedulePage() {
 
   const handleCopyAndOpenCalendar = async () => {
     const copiedOk = await copy(computedMessage);
-    let openedWindow: Window | null = null;
+    let openRequested = false;
     try {
-      openedWindow = window.open(
-        GOOGLE_CALENDAR_URL,
-        "_blank",
-        "noopener,noreferrer"
-      );
+      // Per the HTML Living Standard, window.open with "noopener,noreferrer"
+      // always returns null even when the new tab opens cleanly.
+      window.open(GOOGLE_CALENDAR_URL, "_blank", "noopener,noreferrer");
+      openRequested = true;
     } catch {
-      openedWindow = null;
+      openRequested = false;
     }
 
-    if (copiedOk && openedWindow) {
+    if (copiedOk && openRequested) {
       setHandoffStatus({
         tone: "success",
         message:
-          "Agenda copied and Google Calendar opened in a new tab. Paste your agenda into the booking description.",
+          "Agenda copied and Google Calendar opening in a new tab. Paste your agenda into the booking description, or use the direct Google Calendar link below if your browser blocked the new tab.",
       });
-    } else if (!copiedOk && openedWindow) {
+    } else if (!copiedOk && openRequested) {
       setHandoffStatus({
         tone: "warning",
         message:
-          "Google Calendar opened, but clipboard access failed. You can still copy your agenda from the form below.",
+          "Google Calendar opening in a new tab, but clipboard access failed. Copy your agenda from the form below, and use the direct Google Calendar link below if the new tab was blocked.",
       });
-    } else if (copiedOk && !openedWindow) {
+    } else if (copiedOk && !openRequested) {
       setHandoffStatus({
         tone: "warning",
         message:
-          "Agenda copied, but your browser blocked the new tab. Use the direct Google Calendar link below.",
+          "Agenda copied, but your browser blocked opening the new tab. Use the direct Google Calendar link below.",
       });
     } else {
       setHandoffStatus({
         tone: "warning",
         message:
-          "Clipboard access and pop-ups were blocked by your browser. Use the direct Google Calendar link below or send your agenda via the form.",
+          "Clipboard access failed and your browser blocked opening the new tab. Use the direct Google Calendar link below or send your agenda via the form.",
       });
     }
   };

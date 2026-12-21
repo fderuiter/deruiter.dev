@@ -72,8 +72,8 @@ describe("SchedulePage Component & Interactive Agenda Customizer", () => {
   });
 
   it("renders a streamlined Copy agenda & open calendar handoff with Copy agenda only and a clean direct fallback link", async () => {
-    const mockPopup = {} as Window;
-    const openSpy = vi.spyOn(window, "open").mockReturnValue(mockPopup);
+    // Per the HTML Living Standard, window.open with "noopener,noreferrer" returns null even on success
+    const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
 
     await act(async () => {
       root?.render(<SchedulePage />);
@@ -136,12 +136,23 @@ describe("SchedulePage Component & Interactive Agenda Customizer", () => {
       "noopener,noreferrer"
     );
     expect(container?.textContent).toContain(
-      "Agenda copied and Google Calendar opened in a new tab."
+      "Agenda copied and Google Calendar opening in a new tab."
     );
+    expect(container?.textContent).toContain(
+      "direct Google Calendar link below if your browser blocked the new tab"
+    );
+    const handoffRegion = Array.from(
+      container?.querySelectorAll('[role="status"]') || []
+    ).find((el) =>
+      el.textContent?.includes(
+        "Agenda copied and Google Calendar opening in a new tab."
+      )
+    );
+    expect(handoffRegion?.className).toContain("bg-emerald-500/10");
     expect(container?.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  it("handles blocked popups and clipboard failures gracefully during booking handoff", async () => {
+  it("handles window.open errors and clipboard failures gracefully during booking handoff", async () => {
     const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
 
     await act(async () => {
@@ -153,27 +164,38 @@ describe("SchedulePage Component & Interactive Agenda Customizer", () => {
     ).find((btn) => btn.textContent?.includes("Copy agenda & open calendar"));
     expect(primaryBtn).toBeDefined();
 
-    // Case 1: clipboard succeeds, popup blocked
+    // Case 1: clipboard succeeds, window.open returns null (HTML spec for noopener,noreferrer) -> success
     await act(async () => {
       primaryBtn?.click();
     });
     expect(container?.textContent).toContain(
-      "Agenda copied, but your browser blocked the new tab."
+      "Agenda copied and Google Calendar opening in a new tab."
     );
 
-    // Case 2: clipboard fails, popup opens
+    // Case 2: clipboard succeeds, window.open throws -> warning
+    openSpy.mockImplementationOnce(() => {
+      throw new Error("Popup blocked");
+    });
+    await act(async () => {
+      primaryBtn?.click();
+    });
+    expect(container?.textContent).toContain(
+      "Agenda copied, but your browser blocked opening the new tab."
+    );
+
+    // Case 3: clipboard fails, window.open does not throw (returns null) -> warning
     (
       navigator.clipboard.writeText as ReturnType<typeof vi.fn>
     ).mockRejectedValueOnce(new Error("Clipboard denied"));
-    openSpy.mockReturnValueOnce({} as Window);
+    openSpy.mockReturnValueOnce(null);
     await act(async () => {
       primaryBtn?.click();
     });
     expect(container?.textContent).toContain(
-      "Google Calendar opened, but clipboard access failed."
+      "Google Calendar opening in a new tab, but clipboard access failed."
     );
 
-    // Case 3: both clipboard and popup fail
+    // Case 4: both clipboard fails and window.open throws -> warning
     (
       navigator.clipboard.writeText as ReturnType<typeof vi.fn>
     ).mockRejectedValueOnce(new Error("Clipboard denied"));
@@ -184,10 +206,10 @@ describe("SchedulePage Component & Interactive Agenda Customizer", () => {
       primaryBtn?.click();
     });
     expect(container?.textContent).toContain(
-      "Clipboard access and pop-ups were blocked by your browser."
+      "Clipboard access failed and your browser blocked opening the new tab."
     );
 
-    // Case 4: Copy agenda only fails
+    // Case 5: Copy agenda only fails
     const copyOnlyBtn = Array.from(
       container?.querySelectorAll("button") || []
     ).find((btn) => btn.textContent?.includes("Copy agenda only"));

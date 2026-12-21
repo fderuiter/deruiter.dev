@@ -171,6 +171,30 @@ describe("[UI/UX 01] Homepage First Impression & Architectural Hierarchy Suite",
         expect(navigationButton.className).toContain("focus-visible:ring-2");
       }
     });
+
+    it("renders BioSpotlight at heading levels 3 and 4 while preserving the landmark title id", () => {
+      const { rerender } = render(<BioSpotlight headingLevel={3} />);
+
+      const h3 = screen.getByRole("heading", {
+        level: 3,
+        name: /Meet Duck: From 8-Week Fluff to 80-lb Marshmallow/i,
+      });
+      expect(h3.getAttribute("id")).toBe("duck-bio-spotlight-title");
+      expect(
+        screen.getByTestId("bio-spotlight").getAttribute("aria-labelledby")
+      ).toBe("duck-bio-spotlight-title");
+
+      rerender(<BioSpotlight headingLevel={4} />);
+
+      const h4 = screen.getByRole("heading", {
+        level: 4,
+        name: /Meet Duck: From 8-Week Fluff to 80-lb Marshmallow/i,
+      });
+      expect(h4.getAttribute("id")).toBe("duck-bio-spotlight-title");
+      expect(
+        screen.getByTestId("bio-spotlight").getAttribute("aria-labelledby")
+      ).toBe("duck-bio-spotlight-title");
+    });
   });
 
   describe("3. Philosophy TextReveal & Reduced Motion Governance", () => {

@@ -15,7 +15,15 @@ import { getPhotosByCategory } from "@/lib/media-registry";
 const CAROUSEL_NAV_BUTTON_BASE =
   "absolute z-10 top-1/2 -translate-y-1/2 min-w-11 min-h-11 rounded-full bg-zinc-950 border border-white/25 flex items-center justify-center text-white hover:bg-amber-400 hover:text-black active:scale-[0.98] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-black";
 
-export const BioSpotlight: React.FC = () => {
+interface BioSpotlightProps {
+  /** The heading level that fits the surrounding page outline. */
+  readonly headingLevel?: 2 | 3 | 4;
+}
+
+export const BioSpotlight: React.FC<BioSpotlightProps> = ({
+  headingLevel = 2,
+}) => {
+  const Heading = `h${headingLevel}` as const;
   const shouldReduceMotion = useReducedMotion();
   const duckPhotos = getPhotosByCategory("duck");
   const bioPhotos = getPhotosByCategory("bio");
@@ -144,12 +152,12 @@ export const BioSpotlight: React.FC = () => {
               </span>
             </div>
 
-            <h2
+            <Heading
               id="duck-bio-spotlight-title"
               className="type-heading min-w-0 break-words text-white mb-2"
             >
               Meet Duck: From 8-Week Fluff to 80-lb Marshmallow
-            </h2>
+            </Heading>
 
             <p className="min-w-0 text-xs sm:text-sm text-zinc-300 leading-relaxed mb-4">
               Behind the code, clinical derivations, and side projects is Duck,

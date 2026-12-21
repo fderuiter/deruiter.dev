@@ -32,7 +32,6 @@ const DynamicTimeline = dynamic(
   { ssr: true }
 );
 import { InteractiveHighlights } from "@/components/InteractiveHighlights";
-import { ClinicalJourneyHighlight } from "@/components/clinical-journey/ClinicalJourneyHighlight";
 import { PageLayout } from "@/components/PageLayout";
 import {
   IconMessageCode,
@@ -187,7 +186,6 @@ export default async function PortfolioHomePage() {
           </p>
 
           {/* Interactive Systems Highlights Section */}
-          <ClinicalJourneyHighlight headingLevel={3} />
           <InteractiveHighlights />
 
           {/* Streamlined Lightweight Project Teaser */}
@@ -264,7 +262,7 @@ export default async function PortfolioHomePage() {
 
           {/* Relocated Canine Co-Pilot Spotlight */}
           <div className="w-full mt-12 sm:mt-16">
-            <BioSpotlight />
+            <BioSpotlight headingLevel={3} />
           </div>
         </div>
       </section>

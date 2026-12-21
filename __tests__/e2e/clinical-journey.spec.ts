@@ -60,9 +60,9 @@ for (const width of [320, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/");
 
-    const start = page.getByRole("link", {
-      name: "Start the journey at Clinical Study Studio",
-    });
+    const start = page
+      .getByTestId("hero-clinical-showcase")
+      .getByRole("link", { name: "Launch Study Studio" });
     await expect(async () => {
       await start.click();
       await expect(page).toHaveURL(/\/study-studio$/, { timeout: 5_000 });

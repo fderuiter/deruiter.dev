@@ -464,6 +464,33 @@ describe("offscreen static venue caching", () => {
     expect(drawn.filter((d) => d.name === "drawImage")).toHaveLength(0);
     expect(texts(drawn, "ARRANGE")).toHaveLength(1);
   });
+
+  it("falls back to HTMLCanvasElement when OffscreenCanvas is absent and document is available", () => {
+    vi.stubGlobal("OffscreenCanvas", undefined);
+    const createdCanvases: { width: number; height: number }[] = [];
+    vi.stubGlobal("document", {
+      createElement(tag: string) {
+        if (tag !== "canvas") return null;
+        const rec = recorder();
+        const canvas = {
+          width: 0,
+          height: 0,
+          getContext(kind: string) {
+            return kind === "2d" ? rec.ctx : null;
+          },
+        };
+        createdCanvases.push(canvas);
+        return canvas;
+      },
+    });
+    const cache = createVenueStaticCache();
+    const state = createLevel(DEFAULT_SETUP);
+    const { ctx, drawn } = recorder();
+
+    drawVenue(ctx, state, null, [], { scale: 1, cache });
+    expect(createdCanvases).toHaveLength(2);
+    expect(drawn.filter((d) => d.name === "drawImage")).toHaveLength(2);
+  });
 });
 
 describe("deterministic visual polish under normal and calm motion", () => {

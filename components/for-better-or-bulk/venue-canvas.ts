@@ -33,6 +33,7 @@ import {
   type Target,
   type Tile,
 } from "@/lib/for-better-or-bulk";
+import { OffscreenSurfaceCache } from "@/lib/arcade/polish";
 import { clamp, GAME_FONT_FALLBACK_STACK } from "@/lib/game-utils";
 
 /** Logical pixels per tile. */
@@ -133,10 +134,7 @@ const ITEM_COLORS: Readonly<Record<ItemKind, string>> = {
   chairs: "#b9bec6",
 };
 
-type Canvas2DContext =
-  CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
-
-type CachedSurface = OffscreenCanvas | HTMLCanvasElement;
+type VenueSurfaceKey = readonly ["base" | "labels", boolean];
 
 interface PlayerMotionSample {
   x: number;
@@ -151,20 +149,17 @@ interface PlayerMotionSample {
  * changes; falls back to direct drawing when offscreen contexts are absent.
  */
 export interface VenueStaticCache {
-  scale: number;
-  hasCar: boolean | null;
-  base: CachedSurface | null;
-  labels: CachedSurface | null;
+  readonly surfaces: OffscreenSurfaceCache<VenueSurfaceKey>;
   lastPlayers: Partial<Record<PlayerId, PlayerMotionSample>>;
 }
 
 /** Creates an empty static venue cache for a mounted game or test. */
 export function createVenueStaticCache(): VenueStaticCache {
   return {
-    scale: 0,
-    hasCar: null,
-    base: null,
-    labels: null,
+    surfaces: new OffscreenSurfaceCache<VenueSurfaceKey>({
+      maxEntries: 2,
+      preferOffscreenCanvas: true,
+    }),
     lastPlayers: {},
   };
 }
@@ -177,34 +172,6 @@ interface DrawVenueOptions {
   readonly calmMotion?: boolean;
   /** Per-instance offscreen cache. Draws directly onto `ctx` when omitted. */
   readonly cache?: VenueStaticCache;
-}
-
-function createOffscreenSurface(
-  width: number,
-  height: number
-): { surface: CachedSurface; ctx: Canvas2DContext } | null {
-  const w = Math.max(1, Math.round(width));
-  const h = Math.max(1, Math.round(height));
-  if (typeof OffscreenCanvas === "function") {
-    try {
-      const surface = new OffscreenCanvas(w, h);
-      const ctx = surface.getContext("2d");
-      if (ctx) return { surface, ctx };
-    } catch {
-      // Fall through to HTMLCanvasElement.
-    }
-  }
-  if (
-    typeof document !== "undefined" &&
-    typeof document.createElement === "function"
-  ) {
-    const surface = document.createElement("canvas");
-    surface.width = w;
-    surface.height = h;
-    const ctx = surface.getContext("2d");
-    if (ctx) return { surface, ctx };
-  }
-  return null;
 }
 
 function font(size: number): string {
@@ -271,7 +238,7 @@ function drawRainOverlay(
   });
 }
 
-function drawGround(ctx: Canvas2DContext): void {
+function drawGround(ctx: CanvasRenderingContext2D): void {
   VENUE_MAP.forEach((row, y) => {
     [...row].forEach((char, x) => {
       const px = x * TILE;
@@ -389,7 +356,7 @@ function drawProgress(
  * it keeps at least 4.5:1 contrast on any ground, including lawn and patio.
  */
 function drawLabel(
-  ctx: Canvas2DContext,
+  ctx: CanvasRenderingContext2D,
   text: string,
   cx: number,
   y: number,
@@ -412,7 +379,7 @@ function drawLabel(
 
 /** Draws a station's word once for its run, or nothing if a neighbour draws it. */
 function drawRunLabel(
-  ctx: Canvas2DContext,
+  ctx: CanvasRenderingContext2D,
   text: string,
   station: Station,
   stations: readonly Station[],
@@ -447,7 +414,7 @@ function stationLabel(
  * so a table, bucket, grill or bowl never covers the word that names it.
  */
 function drawStationLabel(
-  ctx: Canvas2DContext,
+  ctx: CanvasRenderingContext2D,
   station: Station,
   stations: readonly Station[]
 ): void {
@@ -470,7 +437,7 @@ function drawStationLabel(
 }
 
 /** Draws the static crate frame and crate name label into the base layer. */
-function drawStaticCrate(ctx: Canvas2DContext, supply: Supply): void {
+function drawStaticCrate(ctx: CanvasRenderingContext2D, supply: Supply): void {
   const px = supply.x * TILE;
   const py = supply.y * TILE;
   ctx.fillStyle = COLORS.crate;
@@ -482,7 +449,10 @@ function drawStaticCrate(ctx: Canvas2DContext, supply: Supply): void {
 }
 
 /** Draws the static station geometry (table, bucket, cold grill, bin). */
-function drawStationBase(ctx: Canvas2DContext, station: Station): void {
+function drawStationBase(
+  ctx: CanvasRenderingContext2D,
+  station: Station
+): void {
   const px = station.x * TILE;
   const py = station.y * TILE;
   const cx = px + TILE / 2;
@@ -980,7 +950,7 @@ const CAR_ROSES = [
 ] as const;
 
 /** The car's outline: a rounded body from the roof line down to the wheels. */
-function carOutline(ctx: Canvas2DContext): void {
+function carOutline(ctx: CanvasRenderingContext2D): void {
   ctx.beginPath();
   ctx.roundRect(
     CAR.x * TILE,
@@ -992,7 +962,7 @@ function carOutline(ctx: Canvas2DContext): void {
 }
 
 /** Draws the car on the patio row: a graphite body with steel windows. */
-function drawCar(ctx: Canvas2DContext): void {
+function drawCar(ctx: CanvasRenderingContext2D): void {
   const px = CAR.x * TILE;
   const py = CAR.y * TILE;
   const w = CAR.width * TILE;
@@ -1018,7 +988,7 @@ function drawCar(ctx: Canvas2DContext): void {
 }
 
 /** Draws the suit on a hanger in the coat-room corner, on the hedge tile. */
-function drawCoatHanger(ctx: Canvas2DContext): void {
+function drawCoatHanger(ctx: CanvasRenderingContext2D): void {
   const cx = COAT_TILE.x * TILE + TILE / 2;
   ctx.save();
   ctx.strokeStyle = COLORS.hanger;
@@ -1178,7 +1148,10 @@ function drawBubble(
   ctx.restore();
 }
 
-function paintStaticBase(ctx: Canvas2DContext, state: GameState): void {
+function paintStaticBase(
+  ctx: CanvasRenderingContext2D,
+  state: GameState
+): void {
   drawGround(ctx);
   drawCoatHanger(ctx);
   if (state.setup.cart.roses === "yes") drawCar(ctx);
@@ -1187,52 +1160,12 @@ function paintStaticBase(ctx: Canvas2DContext, state: GameState): void {
 }
 
 function paintStaticStationLabels(
-  ctx: Canvas2DContext,
+  ctx: CanvasRenderingContext2D,
   stations: readonly Station[]
 ): void {
   for (const station of stations) {
     drawStationLabel(ctx, station, stations);
   }
-}
-
-function ensureStaticCache(
-  cache: VenueStaticCache,
-  state: GameState,
-  scale: number
-): boolean {
-  const safeScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
-  const hasCar = state.setup.cart.roses === "yes";
-  if (
-    cache.base !== null &&
-    cache.labels !== null &&
-    cache.scale === safeScale &&
-    cache.hasCar === hasCar
-  ) {
-    return true;
-  }
-  const baseSurface = createOffscreenSurface(
-    VENUE_WIDTH * safeScale,
-    VENUE_HEIGHT * safeScale
-  );
-  const labelSurface = baseSurface
-    ? createOffscreenSurface(VENUE_WIDTH * safeScale, VENUE_HEIGHT * safeScale)
-    : null;
-  if (!baseSurface || !labelSurface) {
-    cache.base = null;
-    cache.labels = null;
-    cache.scale = 0;
-    cache.hasCar = null;
-    return false;
-  }
-  baseSurface.ctx.setTransform(safeScale, 0, 0, safeScale, 0, 0);
-  paintStaticBase(baseSurface.ctx, state);
-  labelSurface.ctx.setTransform(safeScale, 0, 0, safeScale, 0, 0);
-  paintStaticStationLabels(labelSurface.ctx, state.stations);
-  cache.base = baseSurface.surface;
-  cache.labels = labelSurface.surface;
-  cache.scale = safeScale;
-  cache.hasCar = hasCar;
-  return true;
 }
 
 /**
@@ -1251,11 +1184,20 @@ export function drawVenue(
   const scale = options.scale ?? 1;
   const calmMotion = options.calmMotion ?? false;
   const cache = options.cache;
+  const hasCar = state.setup.cart.roses === "yes";
 
   ctx.clearRect(0, 0, VENUE_WIDTH, VENUE_HEIGHT);
-  const hasCache = cache ? ensureStaticCache(cache, state, scale) : false;
-  if (hasCache && cache?.base) {
-    ctx.drawImage(cache.base, 0, 0, VENUE_WIDTH, VENUE_HEIGHT);
+  const baseSurface = cache
+    ? cache.surfaces.getOrCreate(
+        ["base", hasCar],
+        VENUE_WIDTH,
+        VENUE_HEIGHT,
+        (layerCtx) => paintStaticBase(layerCtx, state),
+        scale
+      )
+    : null;
+  if (baseSurface) {
+    ctx.drawImage(baseSurface, 0, 0, VENUE_WIDTH, VENUE_HEIGHT);
   } else {
     paintStaticBase(ctx, state);
   }
@@ -1304,8 +1246,17 @@ export function drawVenue(
   const people = active ? [active] : (["fred", "abbi"] as const);
   for (const id of people) drawPersonOutlines(ctx, state, id, active === null);
   for (const target of state.targets) drawTargetCount(ctx, target);
-  if (hasCache && cache?.labels) {
-    ctx.drawImage(cache.labels, 0, 0, VENUE_WIDTH, VENUE_HEIGHT);
+  const labelsSurface = cache
+    ? cache.surfaces.getOrCreate(
+        ["labels", hasCar],
+        VENUE_WIDTH,
+        VENUE_HEIGHT,
+        (layerCtx) => paintStaticStationLabels(layerCtx, state.stations),
+        scale
+      )
+    : null;
+  if (labelsSurface) {
+    ctx.drawImage(labelsSurface, 0, 0, VENUE_WIDTH, VENUE_HEIGHT);
   } else {
     paintStaticStationLabels(ctx, state.stations);
   }

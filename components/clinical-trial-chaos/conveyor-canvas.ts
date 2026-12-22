@@ -1,4 +1,10 @@
-import { createRng, ObjectPool, type SessionRng } from "@/lib/arcade";
+import { createRng, type SessionRng } from "@/lib/arcade";
+import {
+  OffscreenSurfaceCache,
+  ParticleEmitter,
+  type OffscreenSurface,
+  type ParticleRenderFn,
+} from "@/lib/arcade/polish";
 import { buildGameFont, clamp, resolveGameFontFamily } from "@/lib/game-utils";
 import {
   drawOutfitAvatar,
@@ -43,48 +49,21 @@ const MANILA_EDGE = "#a8894f";
 const MANILA_BACK = "#c7ad74";
 const INK = "#2b2418";
 
-/** One pooled canvas particle rendered on the Clinical Trial Chaos floor. */
-interface FloorParticle {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  radius: number;
-  color: string;
-  alpha: number;
-  decay: number;
-  shape: "spark" | "stamp" | "puff";
-}
-
-function createFloorParticlePool(): ObjectPool<FloorParticle> {
-  return new ObjectPool<FloorParticle>({
-    initialCapacity: 48,
-    maxCapacity: 140,
-    overflowPolicy: "fifo",
-    factory: () => ({
-      x: 0,
-      y: 0,
-      vx: 0,
-      vy: 0,
-      radius: 2,
-      color: AMBER,
-      alpha: 1,
-      decay: 2.2,
-      shape: "spark",
-    }),
-    reset: (p) => {
-      p.x = 0;
-      p.y = 0;
-      p.vx = 0;
-      p.vy = 0;
-      p.radius = 2;
-      p.color = AMBER;
-      p.alpha = 1;
-      p.decay = 2.2;
-      p.shape = "spark";
-    },
-  });
-}
+const renderFloorParticle: ParticleRenderFn = (ctx, p) => {
+  if (p.alpha <= 0.02) return;
+  const radius = p.size * 0.5;
+  ctx.save();
+  ctx.globalAlpha = clamp(p.alpha, 0, 1);
+  ctx.fillStyle = p.color;
+  if (p.shape === "stamp") {
+    ctx.fillRect(p.x - radius, p.y - radius, p.size, p.size);
+  } else {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+};
 
 /** Mutable, per-canvas animation state the component keeps in a ref. */
 export interface FloorAnimState {
@@ -99,16 +78,16 @@ export interface FloorAnimState {
   typingUntil: number;
   /** Deterministic seeded RNG for floor particle bursts. */
   rng: SessionRng;
-  /** Pre-allocated object pool for stamp and chute particles. */
-  particlePool: ObjectPool<FloorParticle>;
-  /** Currently active pooled particles updated in-place each frame. */
-  particles: FloorParticle[];
+  /** Pre-allocated pooled particle emitter for stamp and chute bursts. */
+  particles: ParticleEmitter;
   /**
    * Pre-rendered static art (wall, catwalk, floor, chutes, the player), one
    * bitmap per layer, rebuilt only when what it shows changes. Redrawing it
    * every frame cost far more than the moving parts.
    */
-  layers: Map<string, { key: string; canvas: HTMLCanvasElement }>;
+  layers: OffscreenSurfaceCache<string>;
+  /** Last semantic cache key per layer name to invalidate changed static layers. */
+  layerKeys: Map<string, string>;
 }
 
 export function createFloorAnimState(): FloorAnimState {
@@ -120,9 +99,14 @@ export function createFloorAnimState(): FloorAnimState {
     stampUntil: 0,
     typingUntil: 0,
     rng: createRng("clinical-trial-chaos-floor"),
-    particlePool: createFloorParticlePool(),
-    particles: [],
-    layers: new Map(),
+    particles: new ParticleEmitter({
+      capacity: 48,
+      maxCapacity: 140,
+      overflowPolicy: "fifo",
+      seed: "clinical-trial-chaos-floor",
+    }),
+    layers: new OffscreenSurfaceCache<string>({ maxEntries: 8 }),
+    layerKeys: new Map(),
   };
 }
 
@@ -141,38 +125,36 @@ export function spawnFloorParticles(
   if (calm) return;
   const count = kind === "chute" ? 12 : kind === "stamp" ? 10 : 8;
   for (let i = 0; i < count; i++) {
-    const p = anim.particlePool.acquire();
-    if (!p) continue;
     const angle =
       kind === "chute"
         ? -Math.PI * 0.85 + anim.rng.next() * Math.PI * 0.7
         : anim.rng.next() * Math.PI * 2;
     const speed =
       kind === "chute" ? 38 + anim.rng.next() * 58 : 28 + anim.rng.next() * 52;
-    p.x = x + (anim.rng.next() - 0.5) * 8;
-    p.y = y + (anim.rng.next() - 0.5) * 6;
-    p.vx = Math.cos(angle) * speed;
-    p.vy = Math.sin(angle) * speed - (kind === "chute" ? 20 : 8);
-    p.radius =
-      kind === "chute" && i % 3 === 0
-        ? 3.2 + anim.rng.next() * 2.2
-        : 1.8 + anim.rng.next() * 1.8;
-    p.color =
-      kind === "chute" && i % 3 === 0 ? "rgba(226, 232, 240, 0.85)" : color;
-    p.alpha = 1;
-    p.decay =
+    const isPuff = kind === "chute" && i % 3 === 0;
+    const radius = isPuff
+      ? 3.2 + anim.rng.next() * 2.2
+      : 1.8 + anim.rng.next() * 1.8;
+    const decay =
       kind === "chute"
         ? 1.8 + anim.rng.next() * 1.1
         : 2.3 + anim.rng.next() * 1.2;
-    p.shape =
-      kind === "chute" && i % 3 === 0
-        ? "puff"
-        : kind === "stamp"
-          ? "stamp"
-          : "spark";
-    if (!anim.particles.includes(p)) {
-      anim.particles.push(p);
-    }
+    const life = 1 / decay;
+    const shape = isPuff ? "puff" : kind === "stamp" ? "stamp" : "spark";
+    anim.particles.spawn({
+      x: x + (anim.rng.next() - 0.5) * 8,
+      y: y + (anim.rng.next() - 0.5) * 6,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - (kind === "chute" ? 20 : 8),
+      ax: 0,
+      ay: shape === "puff" ? -18 : 95,
+      size: radius * 2,
+      alpha: 1,
+      color: isPuff ? "rgba(226, 232, 240, 0.85)" : color,
+      life,
+      maxLife: life,
+      shape,
+    });
   }
 }
 
@@ -183,43 +165,14 @@ function updateAndDrawFloorParticles(
   calm: boolean
 ): void {
   if (calm) {
-    if (anim.particles.length > 0) {
-      anim.particlePool.clear();
-      anim.particles.length = 0;
+    if (anim.particles.activeCount > 0) {
+      anim.particles.clear();
     }
     return;
   }
   const step = clamp(dt, 0, 0.1);
-  let write = 0;
-  for (let i = 0; i < anim.particles.length; i++) {
-    const p = anim.particles[i];
-    p.x += p.vx * step;
-    p.y += p.vy * step;
-    p.vy += (p.shape === "puff" ? -18 : 95) * step;
-    p.alpha -= p.decay * step;
-    if (p.alpha > 0.02) {
-      anim.particles[write++] = p;
-      ctx.save();
-      ctx.globalAlpha = clamp(p.alpha, 0, 1);
-      ctx.fillStyle = p.color;
-      if (p.shape === "stamp") {
-        ctx.fillRect(
-          p.x - p.radius,
-          p.y - p.radius,
-          p.radius * 2,
-          p.radius * 2
-        );
-      } else {
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-    } else {
-      anim.particlePool.release(p);
-    }
-  }
-  anim.particles.length = write;
+  anim.particles.update(step);
+  anim.particles.render(ctx, renderFloorParticle);
 }
 
 /** What the floor frame shows beyond the simulation state. */
@@ -265,11 +218,11 @@ function monoFont(size: number, weight = 700): string {
 }
 
 /**
- * Draws a static layer from its cached bitmap, painting it first when its
- * key (everything the layer depends on) has changed. Falls back to painting
- * straight onto the frame where no offscreen canvas can be made.
+ * Returns a cached offscreen surface for a named static layer, invalidating
+ * and repainting it when its semantic key, dimensions, or DPR scale change.
+ * Falls back to `null` where no offscreen surface or 2D clip context exists.
  */
-function cachedLayer(
+function getLayerSurface(
   anim: FloorAnimState,
   name: string,
   key: string,
@@ -277,19 +230,22 @@ function cachedLayer(
   height: number,
   pixelRatio: number,
   paint: (layer: CanvasRenderingContext2D) => void
-): HTMLCanvasElement | null {
-  const entry = anim.layers.get(name);
-  if (entry && entry.key === key) return entry.canvas;
-  const canvas =
-    typeof document !== "undefined" ? document.createElement("canvas") : null;
-  const layer = canvas?.getContext("2d") ?? null;
-  if (!canvas || !layer) return null;
-  canvas.width = Math.max(1, Math.round(width * pixelRatio));
-  canvas.height = Math.max(1, Math.round(height * pixelRatio));
-  layer.scale(pixelRatio, pixelRatio);
-  paint(layer);
-  anim.layers.set(name, { key, canvas });
-  return canvas;
+): OffscreenSurface | null {
+  const prevKey = anim.layerKeys.get(name);
+  if (prevKey !== undefined && prevKey !== key) {
+    anim.layers.invalidate(name);
+  }
+  const surface = anim.layers.getOrCreate(
+    name,
+    width,
+    height,
+    paint,
+    pixelRatio
+  );
+  if (surface) {
+    anim.layerKeys.set(name, key);
+  }
+  return surface;
 }
 
 function drawLayer(
@@ -302,8 +258,16 @@ function drawLayer(
   pixelRatio: number,
   paint: (layer: CanvasRenderingContext2D) => void
 ): void {
-  const canvas = cachedLayer(anim, name, key, width, height, pixelRatio, paint);
-  if (canvas) ctx.drawImage(canvas, 0, 0, width, height);
+  const surface = getLayerSurface(
+    anim,
+    name,
+    key,
+    width,
+    height,
+    pixelRatio,
+    paint
+  );
+  if (surface) ctx.drawImage(surface, 0, 0, width, height);
   else paint(ctx);
 }
 
@@ -682,7 +646,7 @@ function drawBeltMotion(
     }
   };
   const shift = ((beltOffset % TREAD_PITCH) + TREAD_PITCH) % TREAD_PITCH;
-  const strip = cachedLayer(
+  const strip = getLayerSurface(
     anim,
     "treads",
     `${span}@${pixelRatio}`,

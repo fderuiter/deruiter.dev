@@ -263,10 +263,11 @@ describe("For Better or Bulk useArcadeFx integration", () => {
     );
   });
 
-  it("freezes live gameplay ticks during hitStop on a burnt event", () => {
+  it("freezes live gameplay ticks deterministically via HitStopClock on a burnt event", () => {
     stubLoud(true);
-    let now = 1000;
-    const nowSpy = vi.spyOn(performance, "now").mockImplementation(() => now);
+    // Pin performance.now() to a constant so this test proves hitStop advances
+    // via fixed/clamped frame deltaMs on HitStopClock rather than wall-clock time.
+    const nowSpy = vi.spyOn(performance, "now").mockReturnValue(1000);
     try {
       render(<ForBetterOrBulkGame />);
       fireEvent.click(screen.getByRole("button", { name: "Start setup" }));
@@ -283,15 +284,13 @@ describe("For Better or Bulk useArcadeFx integration", () => {
       });
       const clockAfterBurn = screen.getByTestId("fbb-clock").textContent;
 
-      // 20ms later (still inside 55ms hitStop), advancing frames does not advance the clock.
-      now += 20;
+      // Advancing 3 frames (~50ms < 55ms) keeps gameplay frozen while HitStopClock ticks down.
       act(() => {
-        for (let i = 0; i < 60; i++) rafControl.callback?.(TICK_MS);
+        for (let i = 0; i < 3; i++) rafControl.callback?.(TICK_MS);
       });
       expect(screen.getByTestId("fbb-clock").textContent).toBe(clockAfterBurn);
 
-      // After hitStop expires, simulation resumes cleanly.
-      now += 60;
+      // Advancing further frames expires the 55ms HitStopClock and resumes simulation.
       act(() => {
         for (let i = 0; i < 60; i++) rafControl.callback?.(TICK_MS);
       });

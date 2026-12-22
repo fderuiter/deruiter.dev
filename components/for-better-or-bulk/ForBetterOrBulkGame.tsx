@@ -7,7 +7,13 @@
  * and the canvas only draws.
  */
 
-import React, { useCallback, useEffect, useMemo, useRef } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import {
   DEFAULT_SETUP,
@@ -32,6 +38,8 @@ import { useArcadeFx } from "@/hooks/useArcadeFx";
 import { useCanvasResolution } from "@/hooks/useCanvasResolution";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useDeviceSettings } from "@/lib/arcade";
+import { HitStopClock } from "@/lib/arcade/polish";
+import { clamp } from "@/lib/game-utils";
 import { useCabinetSetup } from "@/components/arcade/CabinetSetupContext";
 import { useCabinetTouch } from "@/components/arcade/mobile";
 import { useCabinetTutorial } from "@/components/arcade/tutorial";
@@ -115,8 +123,11 @@ export function ForBetterOrBulkGame({
   const cabinetSetup = useCabinetSetup();
   const mediaAllowsLoud = useMediaQuery(FBB_LOUD_QUERY);
   const fxEnabled = !deviceSettings.reducedEffects;
-  const { stageRef, flashRef, shake, flash, hitStop, isHitStopped, crtFilter } =
-    useArcadeFx({ enabled: fxEnabled });
+  const [hitStopClock] = useState(() => new HitStopClock());
+  const { stageRef, flashRef, shake, flash, hitStop, crtFilter } = useArcadeFx({
+    enabled: fxEnabled,
+    hitStopClock,
+  });
   const fx = useMemo(
     () => ({ shake, flash, hitStop }),
     [shake, flash, hitStop]
@@ -217,9 +228,16 @@ export function ForBetterOrBulkGame({
     onResize: draw,
   });
 
+  useEffect(() => {
+    if (phase !== "playing" || !fxEnabled) {
+      hitStopClock.reset();
+    }
+  }, [phase, fxEnabled, hitStopClock]);
+
   useAnimationFrame(
     (deltaMs) => {
-      if (phase === "playing" && isHitStopped()) {
+      const clampedMs = Number.isFinite(deltaMs) ? clamp(deltaMs, 0, 100) : 0;
+      if (phase === "playing" && hitStopClock.step(clampedMs / 1000)) {
         draw(scaleRef.current);
         return;
       }

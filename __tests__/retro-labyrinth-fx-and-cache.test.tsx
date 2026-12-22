@@ -12,10 +12,12 @@ import {
   useOptionalLabyrinthSession,
 } from "@/components/retro-labyrinth/RetroLabyrinthSession";
 import { LabyrinthLayout } from "@/components/retro-labyrinth/parts/LabyrinthLayout";
+import { MazeCanvas } from "@/components/retro-labyrinth/parts/MazeCanvas";
 import {
   createFogCache,
   paintMaze,
 } from "@/components/retro-labyrinth/parts/paint-maze";
+import { HitStopClock } from "@/lib/arcade/polish";
 import * as labyrinthArt from "@/components/retro-labyrinth/labyrinth-art";
 import * as labyrinthAtlas from "@/components/retro-labyrinth/labyrinth-atlas";
 import {
@@ -432,5 +434,120 @@ describe("Retro Labyrinth tactile FX, boss ref loop, and maze paint cache", () =
     paintMaze(canvas, newTourFrame, cache);
     expect(drawTileSpy).toHaveBeenCalledTimes(afterThemeDrawTiles);
     expect(routeDotsSpy).toHaveBeenCalledTimes(2);
+
+    // Resizing canvas dimensions invalidates the OffscreenSurfaceCache tile layer
+    canvas.width = 720;
+    canvas.height = 432;
+    paintMaze(canvas, newTourFrame, cache);
+    expect(drawTileSpy.mock.calls.length).toBeGreaterThan(afterThemeDrawTiles);
+  });
+
+  it("falls back to direct tile drawing when offscreen ctx.clip is unavailable and caches sprites via OffscreenSurfaceCache", () => {
+    const drawImage = vi.fn();
+    const fillRect = vi.fn();
+    // Partial mock intentionally omitting `clip`
+    const partialCtx = fromAny<CanvasRenderingContext2D, unknown>({
+      drawImage,
+      fillRect,
+      fillText: vi.fn(),
+      strokeText: vi.fn(),
+      strokeRect: vi.fn(),
+      measureText: () => ({ width: 8 }),
+      save: vi.fn(),
+      restore: vi.fn(),
+      scale: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      stroke: vi.fn(),
+      setLineDash: vi.fn(),
+      createRadialGradient: () => ({ addColorStop: () => {} }),
+      createLinearGradient: () => ({ addColorStop: () => {} }),
+    });
+
+    // Headless environment: document undefined degrades safely without throwing
+    const origDocument = globalThis.document;
+    vi.stubGlobal("document", undefined);
+    try {
+      expect(() =>
+        labyrinthAtlas.drawSprite(partialCtx, "player", "#10b981", 16, 16)
+      ).not.toThrow();
+    } finally {
+      vi.stubGlobal("document", origDocument);
+    }
+
+    // With full mock context, drawSprite caches offscreen surface and stamps via drawImage
+    const { ctx: fullCtx, drawImage: fullDrawImage } = makeCanvasMock();
+    HTMLCanvasElement.prototype.getContext = fromAny(vi.fn(() => fullCtx));
+    labyrinthAtlas.drawSprite(fullCtx, "coin", "#f59e0b", 24, 24);
+    labyrinthAtlas.drawSprite(fullCtx, "coin", "#f59e0b", 32, 32);
+    expect(fullDrawImage).toHaveBeenCalledTimes(2);
+
+    // When tileCache cannot build an offscreen surface (missing clip), paintMaze falls back to direct tile drawing
+    const drawTileSpy = vi.spyOn(labyrinthAtlas, "drawTile");
+    const canvas = document.createElement("canvas");
+    canvas.width = 480;
+    canvas.height = 288;
+    const cache = createFogCache();
+    const frame = makeSampleFrame();
+    HTMLCanvasElement.prototype.getContext = fromAny(vi.fn(() => partialCtx));
+    paintMaze(canvas, frame, cache);
+    const firstCalls = drawTileSpy.mock.calls.length;
+    expect(firstCalls).toBeGreaterThan(0);
+    // Second paint also draws directly when offscreen surface is unavailable
+    paintMaze(canvas, frame, cache);
+    expect(drawTileSpy.mock.calls.length).toBeGreaterThan(firstCalls);
+  });
+
+  it("steps HitStopClock deterministically in MazeCanvas and holds frames until freeze elapses", () => {
+    const { ctx, fillRect } = makeCanvasMock();
+    HTMLCanvasElement.prototype.getContext = fromAny(vi.fn(() => ctx));
+
+    const hitStopClock = new HitStopClock();
+    let emitFrame: ((frame: LabyrinthFrame) => void) | null = null;
+    const onFrame = vi.fn((paint: (frame: LabyrinthFrame) => void) => {
+      emitFrame = paint;
+      return () => {
+        emitFrame = null;
+      };
+    });
+
+    render(
+      <MazeCanvas
+        onFrame={onFrame}
+        hitStopClock={hitStopClock}
+        scale="integer"
+        grid={{ cols: 15, rows: 9 }}
+        onPointAt={vi.fn()}
+        frameClassName=""
+        unfittedClassName=""
+        canvasClassName=""
+        ariaLabel="Test Maze"
+      />
+    );
+
+    expect(emitFrame).not.toBeNull();
+    const baseFrame = makeSampleFrame();
+
+    // Unfrozen frame paints normally
+    fillRect.mockClear();
+    emitFrame!({ ...baseFrame, timestamp: 1000, deltaMs: 16 });
+    expect(fillRect).toHaveBeenCalled();
+
+    // Trigger 60ms hit-stop; first 30ms frame is held (skipped)
+    hitStopClock.trigger(60);
+    fillRect.mockClear();
+    emitFrame!({ ...baseFrame, timestamp: 1030, deltaMs: 30 });
+    expect(fillRect).not.toHaveBeenCalled();
+    expect(hitStopClock.isFrozen()).toBe(true);
+
+    // Second 30ms frame completes the 60ms freeze (still held for this step)
+    emitFrame!({ ...baseFrame, timestamp: 1060, deltaMs: 30 });
+    expect(fillRect).not.toHaveBeenCalled();
+    expect(hitStopClock.isFrozen()).toBe(false);
+
+    // Next frame paints again deterministically
+    emitFrame!({ ...baseFrame, timestamp: 1076, deltaMs: 16 });
+    expect(fillRect).toHaveBeenCalled();
   });
 });

@@ -10,6 +10,10 @@
  */
 
 import {
+  OffscreenSurfaceCache,
+  type OffscreenSurface,
+} from "@/lib/arcade/polish";
+import {
   EDGE_E,
   EDGE_N,
   EDGE_S,
@@ -285,40 +289,41 @@ function createCanvas(width: number, height: number): HTMLCanvasElement | null {
   return canvas;
 }
 
-const spriteCache = new Map<string, HTMLCanvasElement | null>();
+const spriteCache = new OffscreenSurfaceCache<string>({
+  maxEntries: 128,
+  requireClip: false,
+});
 
 /**
- * The offscreen canvas for a sprite in one colour, built on first use and
- * cached. The canvas is the bitmap plus a one-pixel outline on each side.
+ * The offscreen surface for a sprite in one colour, built on first use and
+ * cached. The surface is the bitmap plus a one-pixel outline on each side.
  */
 function getSpriteCanvas(
   name: LabyrinthSpriteName,
   color: string
-): HTMLCanvasElement | null {
+): OffscreenSurface | null {
   const key = `${name}:${color}`;
-  if (spriteCache.has(key)) return spriteCache.get(key) ?? null;
   const bitmap = parseSprite(SPRITES[name]);
-  const outline = spriteOutline(bitmap);
-  const canvas = createCanvas(bitmap.width + 2, bitmap.height + 2);
-  const ctx = canvas?.getContext("2d");
-  if (!canvas || !ctx) {
-    spriteCache.set(key, null);
-    return null;
-  }
-  ctx.fillStyle = LABYRINTH_INK.stage;
-  outline.forEach((row, y) =>
-    row.forEach((on, x) => {
-      if (on) ctx.fillRect(x, y, 1, 1);
-    })
+  return spriteCache.getOrCreate(
+    key,
+    bitmap.width + 2,
+    bitmap.height + 2,
+    (ctx) => {
+      const outline = spriteOutline(bitmap);
+      ctx.fillStyle = LABYRINTH_INK.stage;
+      outline.forEach((row, y) =>
+        row.forEach((on, x) => {
+          if (on) ctx.fillRect(x, y, 1, 1);
+        })
+      );
+      ctx.fillStyle = color;
+      bitmap.ink.forEach((row, y) =>
+        row.forEach((on, x) => {
+          if (on) ctx.fillRect(x + 1, y + 1, 1, 1);
+        })
+      );
+    }
   );
-  ctx.fillStyle = color;
-  bitmap.ink.forEach((row, y) =>
-    row.forEach((on, x) => {
-      if (on) ctx.fillRect(x + 1, y + 1, 1, 1);
-    })
-  );
-  spriteCache.set(key, canvas);
-  return canvas;
 }
 
 /** Draws a sprite centred on (cx, cy), in art pixels, snapped to the grid. */
@@ -453,40 +458,36 @@ function paintExit(ctx: Ctx, ox: number, p: TilePalette, locked: boolean) {
   }
 }
 
-const atlasCache = new Map<string, HTMLCanvasElement | null>();
+const atlasCache = new OffscreenSurfaceCache<string>({
+  maxEntries: 8,
+  requireClip: false,
+});
 
 /**
  * The tile atlas for a palette: one 16px row, built once per theme and
  * cached. Slots are listed in {@link ATLAS}.
  */
-export function getTileAtlas(palette: TilePalette): HTMLCanvasElement | null {
+export function getTileAtlas(palette: TilePalette): OffscreenSurface | null {
   const key = JSON.stringify(palette);
-  if (atlasCache.has(key)) return atlasCache.get(key) ?? null;
-  const canvas = createCanvas(ATLAS.COUNT * TILE, TILE);
-  const ctx = canvas?.getContext("2d");
-  if (!canvas || !ctx) {
-    atlasCache.set(key, null);
-    return null;
-  }
-  for (let v = 0; v < FLOOR_VARIANTS; v++) {
-    paintFloor(ctx, (ATLAS.FLOOR + v) * TILE, palette, v);
-  }
-  for (let mask = 0; mask < 16; mask++) {
-    paintWall(ctx, (ATLAS.WALL + mask) * TILE, palette, mask);
-  }
-  paintAirgap(ctx, ATLAS.AIRGAP * TILE, palette);
-  paintTerminal(ctx, ATLAS.TERMINAL * TILE, palette);
-  paintChest(ctx, ATLAS.CHEST * TILE, palette);
-  paintExit(ctx, ATLAS.EXIT_OPEN * TILE, palette, false);
-  paintExit(ctx, ATLAS.EXIT_LOCKED * TILE, palette, true);
-  atlasCache.set(key, canvas);
-  return canvas;
+  return atlasCache.getOrCreate(key, ATLAS.COUNT * TILE, TILE, (ctx) => {
+    for (let v = 0; v < FLOOR_VARIANTS; v++) {
+      paintFloor(ctx, (ATLAS.FLOOR + v) * TILE, palette, v);
+    }
+    for (let mask = 0; mask < 16; mask++) {
+      paintWall(ctx, (ATLAS.WALL + mask) * TILE, palette, mask);
+    }
+    paintAirgap(ctx, ATLAS.AIRGAP * TILE, palette);
+    paintTerminal(ctx, ATLAS.TERMINAL * TILE, palette);
+    paintChest(ctx, ATLAS.CHEST * TILE, palette);
+    paintExit(ctx, ATLAS.EXIT_OPEN * TILE, palette, false);
+    paintExit(ctx, ATLAS.EXIT_LOCKED * TILE, palette, true);
+  });
 }
 
 /** Stamps atlas slot `slot` at tile (tx, ty). */
 export function drawTile(
   ctx: Ctx,
-  atlas: HTMLCanvasElement,
+  atlas: OffscreenSurface,
   slot: number,
   tx: number,
   ty: number

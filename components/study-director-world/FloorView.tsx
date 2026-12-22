@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef } from "react";
 import { ArcadeGameLoop, computeCanvasResolution } from "@/lib/arcade";
+import type { HitStopClock } from "@/lib/arcade/polish";
 import { viewSize } from "./camera";
 import { FloorRenderer, TILE, type FloorScene } from "./floor-renderer";
 
@@ -17,6 +18,8 @@ export const FloorView: React.FC<{
   scene: FloorScene;
   description: string;
   reducedMotion: boolean;
+  /** Optional fixed-timestep hit-stop clock stepped by the floor loop. */
+  hitStopClock?: HitStopClock;
   /** Drawn over the canvas, such as names and the interaction prompt. */
   overlay?: React.ReactNode;
   /**
@@ -24,13 +27,14 @@ export const FloorView: React.FC<{
    * (0 to 1). Only the touch cabinet passes it (#2076), to walk by tapping.
    */
   onTap?: (fx: number, fy: number) => void;
-}> = ({ scene, description, reducedMotion, overlay, onTap }) => {
+}> = ({ scene, description, reducedMotion, hitStopClock, overlay, onTap }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<FloorRenderer | null>(null);
   const loopRef = useRef<ArcadeGameLoop | null>(null);
   const sceneRef = useRef(scene);
   const reducedRef = useRef(reducedMotion);
+  const hitStopClockRef = useRef<HitStopClock | null>(hitStopClock ?? null);
   // The canvas shows a window onto the map that follows the player.
   const view = viewSize(scene.map);
   const width = view.w * TILE;
@@ -42,6 +46,7 @@ export const FloorView: React.FC<{
     if (!canvas) return;
     const engine = new FloorRenderer(sceneRef.current);
     engine.setReducedMotion(reducedRef.current);
+    engine.setHitStopClock(hitStopClockRef.current);
     const getContext = () => canvas.getContext("2d");
     const loop = new ArcadeGameLoop(engine, getContext);
     // When the glide lands, the loop has drawn its last frame: stop it,
@@ -105,6 +110,18 @@ export const FloorView: React.FC<{
       if (ctx) engine.render(ctx);
     }
   }, [reducedMotion]);
+
+  useEffect(() => {
+    const clock = hitStopClock ?? null;
+    hitStopClockRef.current = clock;
+    const engine = engineRef.current;
+    const loop = loopRef.current;
+    if (!engine || !loop) return;
+    engine.setHitStopClock(clock);
+    if (engine.isAnimating() && !loop.isRunning()) {
+      loop.start();
+    }
+  }, [hitStopClock]);
 
   useEffect(() => {
     const engine = engineRef.current;

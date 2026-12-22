@@ -11,6 +11,7 @@ import React, {
 } from "react";
 import { clamp } from "@/lib/game-utils";
 import type { StageFit } from "@/lib/arcade";
+import type { HitStopClock } from "@/lib/arcade/polish";
 import { useStageFit } from "@/components/arcade/stage";
 import { useContextLossPause } from "@/components/arcade/pause";
 import { InteractiveCanvas } from "@/components/ui/InteractiveCanvas";
@@ -65,6 +66,8 @@ interface MazeCanvasProps {
   readonly ariaLabel: string;
   /** Optional stage ref for shared arcade FX (shake) attached to the frame. */
   readonly stageRef?: RefObject<HTMLDivElement | null>;
+  /** Fixed-timestep hit-stop clock stepped on each frame to hold the previous frame while frozen. */
+  readonly hitStopClock?: HitStopClock;
   /** Returns true while a hit-stop freeze should hold the previous frame. */
   readonly isHitStopped?: () => boolean;
   /** What sits over the maze, given the board's fitted box. */
@@ -92,6 +95,7 @@ export function MazeCanvas({
   canvasClassName,
   ariaLabel,
   stageRef,
+  hitStopClock,
   isHitStopped,
   children,
 }: MazeCanvasProps) {
@@ -114,11 +118,26 @@ export function MazeCanvas({
   useEffect(() => {
     if (!canvas) return;
     const fog = createFogCache();
+    let lastTimestamp: number | null = null;
     return onFrame((frame) => {
-      if (isHitStopped?.()) return;
+      const rawDeltaMs =
+        typeof frame.deltaMs === "number"
+          ? frame.deltaMs
+          : lastTimestamp === null
+            ? 0
+            : frame.timestamp - lastTimestamp;
+      lastTimestamp = frame.timestamp;
+      const clampedMs = Number.isFinite(rawDeltaMs)
+        ? clamp(rawDeltaMs, 0, 100)
+        : 0;
+      if (hitStopClock) {
+        if (hitStopClock.step(clampedMs / 1000)) return;
+      } else if (isHitStopped?.()) {
+        return;
+      }
       paintMaze(canvas, frame, fog);
     });
-  }, [canvas, onFrame, isHitStopped]);
+  }, [canvas, onFrame, hitStopClock, isHitStopped]);
 
   const handleMouseMove = (event: React.MouseEvent<HTMLCanvasElement>) => {
     const point = toGame(

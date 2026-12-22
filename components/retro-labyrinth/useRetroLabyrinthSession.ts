@@ -268,6 +268,8 @@ interface LabyrinthLoopState {
 export interface LabyrinthFrame {
   /** The engine's monotonic simulation clock, in milliseconds of active play. */
   readonly timestamp: number;
+  /** Clamped frame delta time in milliseconds for deterministic polish clocks. */
+  readonly deltaMs?: number;
   /** Frames since the session started, for the CRT shimmer. */
   readonly crtFrame: number;
   readonly state: LabyrinthLoopState;
@@ -2611,6 +2613,7 @@ export function useRetroLabyrinthSession(
       // 5. Paint: every view's painter draws this frame (ADR 0062).
       const frame: LabyrinthFrame = {
         timestamp,
+        deltaMs,
         crtFrame: crtFrameRef.current,
         state: {
           ...loopStateRef.current,

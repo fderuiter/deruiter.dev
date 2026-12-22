@@ -469,7 +469,7 @@ jobs:
 
       - name: Install Pinned R for Randomization Code Parity
         if: github.event_name == 'pull_request'
-        timeout-minutes: 5
+        timeout-minutes: 8
         run: |
           set -euo pipefail
           ubuntu_codename="$(awk -F= '$1 == "VERSION_CODENAME" { gsub(/"/, "", $2); print $2; exit }' /etc/os-release)"
@@ -487,26 +487,35 @@ jobs:
           esac
           source_opts=()
           apt_opts=(
-            -o Acquire::Retries=5
-            -o Acquire::http::Timeout=30
+            -o Acquire::Retries=2
+            -o Acquire::http::Timeout=15
+            -o Acquire::https::Timeout=15
+            -o Acquire::ForceIPv4=true
+            -o Acquire::Languages=none
             -o Dpkg::Use-Pty=0
           )
+          tmp_sources=""
           if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then
             tmp_sources="$(mktemp -d)"
-            trap 'rm -rf "$tmp_sources"' EXIT
+            trap 'if [ -n "${tmp_sources:-}" ]; then rm -rf "$tmp_sources"; fi' EXIT
             cp /etc/apt/sources.list.d/ubuntu.sources "$tmp_sources/"
             source_opts+=(-o Dir::Etc::sourcelist=/dev/null -o "Dir::Etc::sourceparts=$tmp_sources")
             apt_opts+=("${source_opts[@]}")
           fi
           for attempt in 1 2 3; do
-            if sudo DEBIAN_FRONTEND=noninteractive apt-get update "${apt_opts[@]}"; then
+            if [ "$attempt" -ge 2 ] && [ -n "$tmp_sources" ] && [ -f "$tmp_sources/ubuntu.sources" ] && grep -q 'azure\.archive\.ubuntu\.com' "$tmp_sources/ubuntu.sources"; then
+              echo "Switching temporary APT mirror from azure.archive.ubuntu.com to archive.ubuntu.com (attempt ${attempt}/3)..."
+              sed -i 's|azure\.archive\.ubuntu\.com|archive.ubuntu.com|g' "$tmp_sources/ubuntu.sources"
+            fi
+            if sudo DEBIAN_FRONTEND=noninteractive timeout 60 apt-get update "${apt_opts[@]}"; then
               pinned_pkg_version="$(apt-cache "${source_opts[@]}" madison r-base-core | awk -v prefix="${pinned_r_version}-" 'index($3, prefix) == 1 { print $3; exit }')"
               if [ -z "$pinned_pkg_version" ]; then
                 apt-cache "${source_opts[@]}" madison r-base-core || true
                 echo "::error::No signed Ubuntu archive candidate for r-base-core matching pinned R ${pinned_r_version} (Ubuntu ${ubuntu_codename})."
                 exit 1
               fi
-              if sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --fix-missing "${apt_opts[@]}" "r-base-core=${pinned_pkg_version}"; then
+              if sudo DEBIAN_FRONTEND=noninteractive timeout 120 apt-get install -y --no-install-recommends --download-only --fix-missing "${apt_opts[@]}" "r-base-core=${pinned_pkg_version}" \
+                && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --no-download "${apt_opts[@]}" "r-base-core=${pinned_pkg_version}"; then
                 break
               fi
             fi
@@ -514,7 +523,7 @@ jobs:
               echo "::error::Failed to install pinned r-base-core (${pinned_r_version}) after 3 attempts."
               exit 1
             fi
-            echo "apt-get install r-base-core (${pinned_r_version}) failed (attempt ${attempt}/3); refreshing indexes and retrying..."
+            echo "apt-get install r-base-core (${pinned_r_version}) failed or timed out (attempt ${attempt}/3); refreshing indexes and retrying..."
             sleep 5
           done
           Rscript --version

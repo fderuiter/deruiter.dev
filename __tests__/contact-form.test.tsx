@@ -398,7 +398,9 @@ describe("ContactForm Component", () => {
 
       const emailInput = screen.getByLabelText(/Email Address/i);
       expect(emailInput.getAttribute("aria-invalid")).toBe("true");
-      expect(document.activeElement).toBe(emailInput);
+      await waitFor(() => {
+        expect(document.activeElement).toBe(emailInput);
+      });
 
       expect(safeStorage.getItem(CONTACT_FORM_DRAFT_KEY)).toMatchObject({
         name: "  Ada Lovelace ",

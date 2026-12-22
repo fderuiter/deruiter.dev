@@ -204,7 +204,7 @@ export const ArcadeDataPanel: React.FC = () => {
       setRestorePreview(preview);
       setConflictChoices(defaults);
       setAnnouncement(
-        `Backup validated. ${preview.scoreGains.length} score improvements and ${preview.newTrophies.length} new trophies ready to review.`
+        `Backup validated. ${preview.scoreGains.length} score improvements, ${preview.newTrophies.length} new trophies, and ${preview.profileSliceChanges.length} game profile updates ready to review.`
       );
     } catch {
       const msg = "Could not read the selected file.";
@@ -228,7 +228,7 @@ export const ArcadeDataPanel: React.FC = () => {
         adapter: PROTOCOL_DRIFT_ADAPTER,
         conflictResolutions: conflictChoices,
       });
-      const summary = `Restored ${result.appliedScoreGains} score upgrade${result.appliedScoreGains === 1 ? "" : "s"}, ${result.appliedTrophies} troph${result.appliedTrophies === 1 ? "y" : "ies"}, and ${result.appliedSaves} save slot${result.appliedSaves === 1 ? "" : "s"}.`;
+      const summary = `Restored ${result.appliedScoreGains} score upgrade${result.appliedScoreGains === 1 ? "" : "s"}, ${result.appliedTrophies} troph${result.appliedTrophies === 1 ? "y" : "ies"}, ${result.appliedProfileSlices} game profile${result.appliedProfileSlices === 1 ? "" : "s"}, and ${result.appliedSaves} save slot${result.appliedSaves === 1 ? "" : "s"}.`;
       setStatusMessage(summary);
       setAnnouncement(summary);
       setPendingBackup(null);
@@ -533,7 +533,7 @@ export const ArcadeDataPanel: React.FC = () => {
             </div>
 
             {/* Summary counts */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs font-mono">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
               <div className="rounded-xl border border-zinc-800 bg-[#13151a] p-3 min-w-0">
                 <div className="text-zinc-400">Score gains</div>
                 <div className="mt-1 text-lg font-bold text-emerald-300">
@@ -546,10 +546,16 @@ export const ArcadeDataPanel: React.FC = () => {
                   {restorePreview.newTrophies.length}
                 </div>
               </div>
-              <div className="rounded-xl border border-zinc-800 bg-[#13151a] p-3 min-w-0 col-span-2 sm:col-span-1">
+              <div className="rounded-xl border border-zinc-800 bg-[#13151a] p-3 min-w-0">
                 <div className="text-zinc-400">Daily days</div>
                 <div className="mt-1 text-lg font-bold text-slate-200">
                   +{restorePreview.dailyGains.newDaysCount}
+                </div>
+              </div>
+              <div className="rounded-xl border border-zinc-800 bg-[#13151a] p-3 min-w-0">
+                <div className="text-zinc-400">Game profiles</div>
+                <div className="mt-1 text-lg font-bold text-sky-300">
+                  {restorePreview.profileSliceChanges.length}
                 </div>
               </div>
             </div>
@@ -600,6 +606,40 @@ export const ArcadeDataPanel: React.FC = () => {
                       className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-amber-200"
                     >
                       {formatTrophyTitle(trophy.trophyId)}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {/* Per-game profile progress updates */}
+            {restorePreview.profileSliceChanges.length > 0 && (
+              <div className="min-w-0">
+                <h4 className="text-xs font-mono uppercase tracking-wider text-zinc-400 mb-2">
+                  Game profile progress updates
+                </h4>
+                <ul className="space-y-1.5 text-xs">
+                  {Array.from(
+                    restorePreview.profileSliceChanges.reduce(
+                      (grouped, change) => {
+                        const existing = grouped.get(change.gameSlug) ?? [];
+                        existing.push(change.label);
+                        grouped.set(change.gameSlug, existing);
+                        return grouped;
+                      },
+                      new Map<string, string[]>()
+                    )
+                  ).map(([gameSlug, labels]) => (
+                    <li
+                      key={gameSlug}
+                      className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 rounded-lg border border-zinc-800 bg-[#13151a] px-3 py-2 text-zinc-300"
+                    >
+                      <span className="font-semibold text-zinc-100">
+                        {formatGameName(gameSlug)}
+                      </span>
+                      <span className="font-mono text-sky-300 sm:text-right">
+                        {labels.join(", ")}
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -710,8 +750,8 @@ export const ArcadeDataPanel: React.FC = () => {
 
             {!restorePreview.hasChanges && (
               <p className="text-xs text-zinc-400 rounded-xl border border-zinc-800 bg-[#13151a] p-3">
-                This browser already has all scores, trophies, and saves from
-                this backup.
+                This browser already has all scores, trophies, profile progress,
+                and saves from this backup.
               </p>
             )}
 

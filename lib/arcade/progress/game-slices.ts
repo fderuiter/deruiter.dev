@@ -41,6 +41,19 @@ function parseStringList(value: unknown): string[] | null {
   return [...value];
 }
 
+function parseIntList(value: unknown): number[] | null {
+  if (!Array.isArray(value)) return null;
+  if (
+    !value.every(
+      (entry): entry is number =>
+        typeof entry === "number" && Number.isInteger(entry)
+    )
+  ) {
+    return null;
+  }
+  return [...value];
+}
+
 function mergeMaxNumberMap(
   a: Record<string, number>,
   b: Record<string, number>
@@ -67,6 +80,10 @@ function mergeStringSet(a: readonly string[], b: readonly string[]): string[] {
   return [...new Set([...a, ...b])].sort();
 }
 
+function mergeNumberSet(a: readonly number[], b: readonly number[]): number[] {
+  return [...new Set([...a, ...b])].sort((x, y) => x - y);
+}
+
 function mergePlainRecords(a: JsonRecord, b: JsonRecord): JsonRecord {
   return { ...a, ...b };
 }
@@ -78,7 +95,46 @@ function keepLeft<T>(a: T): T {
 const EMPTY_RECORD: JsonRecord = Object.freeze({});
 const EMPTY_NUMBER_MAP: Record<string, number> = Object.freeze({});
 const EMPTY_STRING_LIST: readonly string[] = Object.freeze([]);
+const EMPTY_NUMBER_LIST: readonly number[] = Object.freeze([]);
 const EMPTY_UNKNOWN_LIST: readonly unknown[] = Object.freeze([]);
+
+interface WorkingWithDuckAccessoriesRecord {
+  readonly unlocked: readonly string[];
+  readonly equipped: string;
+}
+
+const EMPTY_DUCK_ACCESSORIES: WorkingWithDuckAccessoriesRecord = Object.freeze({
+  unlocked: EMPTY_STRING_LIST,
+  equipped: "none",
+});
+
+interface LaserLoonActBestRecord {
+  readonly stars: 1 | 2 | 3;
+  readonly bestSeconds: number;
+}
+
+const EMPTY_LASER_LOON_STARS: Record<string, LaserLoonActBestRecord> =
+  Object.freeze({});
+
+function parseLaserLoonStars(
+  value: unknown
+): Record<string, LaserLoonActBestRecord> | null {
+  if (!isPlainRecord(value)) return null;
+  const out: Record<string, LaserLoonActBestRecord> = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (k === "__proto__") continue;
+    if (!isPlainRecord(v)) return null;
+    const { stars, bestSeconds } = v;
+    if (
+      (stars !== 1 && stars !== 2 && stars !== 3) ||
+      !isFiniteNonNegative(bestSeconds)
+    ) {
+      return null;
+    }
+    out[k] = { stars, bestSeconds };
+  }
+  return out;
+}
 
 // ---------------------------------------------------------------------------
 // 1. Working With Duck
@@ -119,7 +175,7 @@ export const workingWithDuckEndlessBestSlice = defineSlice<number>({
 });
 
 /** Working With Duck unlocked facts (`working_with_duck_unlocked_facts`). */
-export const workingWithDuckUnlockedFactsSlice = defineSlice<readonly string[]>(
+export const workingWithDuckUnlockedFactsSlice = defineSlice<readonly number[]>(
   {
     id: "working-with-duck.unlocked-facts",
     key: "working_with_duck_unlocked_facts",
@@ -127,30 +183,51 @@ export const workingWithDuckUnlockedFactsSlice = defineSlice<readonly string[]>(
     version: 0,
     schema: {
       safeParse: (value) => {
-        const parsed = parseStringList(value);
+        const parsed = parseIntList(value);
         return parsed ? { success: true, data: parsed } : { success: false };
       },
     },
-    merge: mergeStringSet,
-    empty: () => EMPTY_STRING_LIST,
+    merge: mergeNumberSet,
+    empty: () => EMPTY_NUMBER_LIST,
   }
 );
 
-/** Working With Duck unlocked accessories (`working_with_duck_accessories`). */
-export const workingWithDuckAccessoriesSlice = defineSlice<readonly string[]>({
-  id: "working-with-duck.accessories",
-  key: "working_with_duck_accessories",
-  class: "profile",
-  version: 0,
-  schema: {
-    safeParse: (value) => {
-      const parsed = parseStringList(value);
-      return parsed ? { success: true, data: parsed } : { success: false };
+/** Working With Duck unlocked and equipped accessories (`working_with_duck_accessories`). */
+export const workingWithDuckAccessoriesSlice =
+  defineSlice<WorkingWithDuckAccessoriesRecord>({
+    id: "working-with-duck.accessories",
+    key: "working_with_duck_accessories",
+    class: "profile",
+    version: 0,
+    schema: {
+      safeParse: (value) => {
+        if (!isPlainRecord(value)) return { success: false };
+        const unlocked = parseStringList(value.unlocked);
+        if (!unlocked || typeof value.equipped !== "string") {
+          return { success: false };
+        }
+        return {
+          success: true,
+          data: { unlocked, equipped: value.equipped },
+        };
+      },
     },
-  },
-  merge: mergeStringSet,
-  empty: () => EMPTY_STRING_LIST,
-});
+    merge: (a, b) => {
+      const unlocked = mergeStringSet(a.unlocked, b.unlocked);
+      let equipped = "none";
+      if (a.equipped !== "none" && unlocked.includes(a.equipped)) {
+        equipped = a.equipped;
+      } else if (b.equipped !== "none" && unlocked.includes(b.equipped)) {
+        equipped = b.equipped;
+      } else if (a.equipped.length > 0 && a.equipped !== "none") {
+        equipped = a.equipped;
+      } else if (b.equipped.length > 0 && b.equipped !== "none") {
+        equipped = b.equipped;
+      }
+      return { unlocked, equipped };
+    },
+    empty: () => EMPTY_DUCK_ACCESSORIES,
+  });
 
 /** Working With Duck best star ratings (`working_with_duck_best_stars`). */
 export const workingWithDuckBestStarsSlice = defineSlice<
@@ -174,28 +251,34 @@ export const workingWithDuckBestStarsSlice = defineSlice<
 // 2. Laser Loon
 // ---------------------------------------------------------------------------
 
-/** Laser Loon campaign act stars (`laser_loon_act_stars_v1`). */
-export const laserLoonStarsSlice = defineSlice<JsonRecord>({
+/** Laser Loon campaign act stars and fastest clears (`laser_loon_act_stars_v1`). */
+export const laserLoonStarsSlice = defineSlice<
+  Record<string, LaserLoonActBestRecord>
+>({
   id: "laser-loon.act-stars",
   key: "laser_loon_act_stars_v1",
   class: "profile",
   version: 1,
   schema: {
-    safeParse: (value) =>
-      isPlainRecord(value)
-        ? { success: true, data: value }
-        : { success: false },
+    safeParse: (value) => {
+      const parsed = parseLaserLoonStars(value);
+      return parsed ? { success: true, data: parsed } : { success: false };
+    },
   },
   merge: (a, b) => {
-    const out: JsonRecord = { ...a };
+    const out: Record<string, LaserLoonActBestRecord> = { ...a };
     for (const [k, v] of Object.entries(b)) {
       const cur = out[k];
-      out[k] =
-        typeof cur === "number" && typeof v === "number" ? Math.max(cur, v) : v;
+      out[k] = cur
+        ? {
+            stars: Math.max(cur.stars, v.stars) as 1 | 2 | 3,
+            bestSeconds: Math.min(cur.bestSeconds, v.bestSeconds),
+          }
+        : v;
     }
     return out;
   },
-  empty: () => EMPTY_RECORD,
+  empty: () => EMPTY_LASER_LOON_STARS,
 });
 
 // ---------------------------------------------------------------------------
@@ -760,7 +843,7 @@ export const protocolDriftEfficiencyBestsSlice = defineSlice<
       return parsed ? { success: true, data: parsed } : { success: false };
     },
   },
-  merge: mergeMaxNumberMap,
+  merge: mergeMinNumberMap,
   empty: () => EMPTY_NUMBER_MAP,
   retainInMemory: false,
 });

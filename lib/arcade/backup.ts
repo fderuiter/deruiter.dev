@@ -33,6 +33,7 @@ export type {
   ArcadeRestoreGarminGhostsSummary,
   ArcadeRestoreNewSave,
   ArcadeRestorePreview,
+  ArcadeRestoreProfileSliceChange,
   ArcadeRestoreResult,
   ArcadeRestoreScoreGain,
   ArcadeRestoreTrophyGain,

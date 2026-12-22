@@ -33,7 +33,7 @@ import {
   type ArcadeProgress,
 } from "./core";
 import { arcadeDailySlice, mergeArcadeDailyProgress } from "./daily-slice";
-import { read, write } from "./slice";
+import { read, write, type ArcadeSlice } from "./slice";
 import { ARCADE_CORRUPT_SUFFIX, ARCADE_PROGRESS_CHANGED_EVENT } from "./store";
 
 /** Identifier written into every exported arcade backup file. */
@@ -165,6 +165,16 @@ export interface ArcadeRestoreGarminGhostsSummary {
   readonly newOrFasterCount: number;
 }
 
+/** One catalog profile slice that will be created or updated during restore. */
+export interface ArcadeRestoreProfileSliceChange {
+  /** Stable slice identifier (e.g. `"laser-loon.act-stars"`). */
+  readonly sliceId: string;
+  /** Game registry slug that owns this slice. */
+  readonly gameSlug: string;
+  /** Human-readable label for the profile slice. */
+  readonly label: string;
+}
+
 /** Side-effect-free merge preview produced by {@link previewArcadeBackupRestore}. */
 export interface ArcadeRestorePreview {
   readonly exportedAt: string;
@@ -172,6 +182,8 @@ export interface ArcadeRestorePreview {
   readonly localHigherScoresCount: number;
   readonly newTrophies: readonly ArcadeRestoreTrophyGain[];
   readonly dailyGains: ArcadeRestoreDailyGains;
+  /** Per-game catalog profile slices that will be added or merged. */
+  readonly profileSliceChanges: readonly ArcadeRestoreProfileSliceChange[];
   readonly newSaves: readonly ArcadeRestoreNewSave[];
   readonly saveConflicts: readonly ArcadeSaveConflict[];
   readonly garminGhosts: ArcadeRestoreGarminGhostsSummary;
@@ -193,6 +205,8 @@ export interface ArcadeRestoreResult {
   readonly appliedScoreGains: number;
   readonly appliedTrophies: number;
   readonly appliedDailyDays: number;
+  /** Number of per-game catalog profile slices created or updated. */
+  readonly appliedProfileSlices: number;
   readonly appliedSaves: number;
   readonly keptLocalConflicts: number;
   readonly appliedGhosts: number;
@@ -369,6 +383,82 @@ interface SaveSlotDescriptor {
   readonly label: string;
 }
 
+const PROFILE_SLICE_LABELS: Readonly<Record<string, string>> = {
+  "working-with-duck.sprint-bests": "Sprint bests",
+  "working-with-duck.endless-best": "Endless best",
+  "working-with-duck.unlocked-facts": "Unlocked facts",
+  "working-with-duck.accessories": "Wardrobe accessories",
+  "working-with-duck.best-stars": "Best star ratings",
+  "laser-loon.act-stars": "Campaign act stars",
+  "quasi-puzzler.sandbox": "Sandbox progress",
+  "quasi-puzzler.custom-theorems": "Custom theorems",
+  "garmin-watch.badges": "Earned badges",
+  "garmin-watch.best-splits": "Best lap splits",
+  "garmin-watch.race-boards": "Race boards",
+  "clinical-chaos.endless-best": "Endless best",
+  "trial-and-error.codex": "Codex & run history",
+  "study-director.career": "Career history",
+  "patty-drive-thru.week-best": "Best week total",
+  "for-better-or-bulk.best-times": "Best completion times",
+  "retro-labyrinth.profile": "Retro Labyrinth cyberdeck profile",
+  "retro-labyrinth.quick-run-best": "Quick Run best",
+  "meme-vault.unlocked": "Vault unlock",
+  "meme-vault.echo-best": "Echo best streak",
+  "protocol-drift.efficiency-bests": "Efficiency bests",
+};
+
+function formatProfileSliceLabel(sliceId: string): string {
+  return PROFILE_SLICE_LABELS[sliceId] ?? sliceId;
+}
+
+function spendableProfileSlotId(sliceId: string): string {
+  return `profile:${sliceId}`;
+}
+
+function summarizeSpendableProfile(sliceId: string, value: unknown): string {
+  if (
+    sliceId === "retro-labyrinth.profile" &&
+    value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value)
+  ) {
+    const record = value as Record<string, unknown>;
+    const parts: string[] = [];
+    if (typeof record.crypto === "number" && Number.isFinite(record.crypto)) {
+      parts.push(`${record.crypto.toLocaleString()} Crypto`);
+    }
+    if (Array.isArray(record.unlockedClasses)) {
+      const count = record.unlockedClasses.length;
+      parts.push(`${count} class${count === 1 ? "" : "es"}`);
+    }
+    if (parts.length > 0) {
+      return parts.join(", ");
+    }
+  }
+  return `${JSON.stringify(value).length} bytes`;
+}
+
+function resolveBackupProfileSliceCandidate(
+  backup: ArcadeBackupFile,
+  slice: ArcadeSlice<unknown>
+): unknown {
+  const fromCatalog = backup.payload.profile.catalogSlices?.[slice.id];
+  if (fromCatalog !== undefined) return fromCatalog;
+
+  // Legacy v1 fallback: older backups stored Study Director career in saves.slots.
+  if (slice.id === "study-director.career") {
+    const legacyRaw = backup.payload.saves.slots[STUDY_DIRECTOR_CAREER_KEY];
+    if (typeof legacyRaw === "string") {
+      try {
+        return JSON.parse(legacyRaw);
+      } catch {
+        return undefined;
+      }
+    }
+  }
+  return undefined;
+}
+
 function listLocalSaveSlots(): SaveSlotDescriptor[] {
   const slots: SaveSlotDescriptor[] = [];
   for (const entry of ARCADE_PROGRESS_CATALOG) {
@@ -383,14 +473,6 @@ function listLocalSaveSlots(): SaveSlotDescriptor[] {
             : entry.slug === "meme-vault"
               ? "Meme Vault unlocked list"
               : `${entry.slug} save`,
-      });
-    }
-    if (entry.slug === "study-director") {
-      slots.push({
-        slotId: `save:${STUDY_DIRECTOR_CAREER_KEY}`,
-        storageKey: STUDY_DIRECTOR_CAREER_KEY,
-        gameSlug: entry.slug,
-        label: "Study Director career file",
       });
     }
     for (const slice of entry.slices) {
@@ -855,8 +937,49 @@ export async function previewArcadeBackupRestore(
     mergedLongest: mergedDaily.longest,
   };
 
+  const profileSliceChanges: ArcadeRestoreProfileSliceChange[] = [];
   const newSaves: ArcadeRestoreNewSave[] = [];
   const saveConflicts: ArcadeSaveConflict[] = [];
+
+  for (const entry of ARCADE_PROGRESS_CATALOG) {
+    for (const slice of entry.slices) {
+      if (slice.class !== "profile") continue;
+      const candidate = resolveBackupProfileSliceCandidate(backup, slice);
+      if (candidate === undefined) continue;
+      const validBackup = slice.validate(candidate);
+      if (validBackup === null) continue;
+
+      const label = formatProfileSliceLabel(slice.id);
+      const localValue = slice.store.get();
+
+      if (slice.spendable) {
+        if (localValue === null) {
+          profileSliceChanges.push({
+            sliceId: slice.id,
+            gameSlug: entry.slug,
+            label,
+          });
+        } else if (canonicalJson(localValue) !== canonicalJson(validBackup)) {
+          saveConflicts.push({
+            slotId: spendableProfileSlotId(slice.id),
+            gameSlug: entry.slug,
+            label,
+            localSummary: summarizeSpendableProfile(slice.id, localValue),
+            backupSummary: summarizeSpendableProfile(slice.id, validBackup),
+          });
+        }
+      } else {
+        const mergedValue = slice.merge(localValue, validBackup);
+        if (canonicalJson(localValue) !== canonicalJson(mergedValue)) {
+          profileSliceChanges.push({
+            sliceId: slice.id,
+            gameSlug: entry.slug,
+            label,
+          });
+        }
+      }
+    }
+  }
 
   for (const descriptor of listLocalSaveSlots()) {
     const backupRaw = backup.payload.saves.slots[descriptor.storageKey];
@@ -926,6 +1049,7 @@ export async function previewArcadeBackupRestore(
     dailyGains.newDaysCount > 0 ||
     dailyGains.improvedResultsCount > 0 ||
     dailyGains.mergedLongest > dailyGains.localLongest ||
+    profileSliceChanges.length > 0 ||
     newSaves.length > 0 ||
     saveConflicts.length > 0 ||
     garminGhosts.newOrFasterCount > 0;
@@ -936,6 +1060,7 @@ export async function previewArcadeBackupRestore(
     localHigherScoresCount,
     newTrophies,
     dailyGains,
+    profileSliceChanges,
     newSaves,
     saveConflicts,
     garminGhosts,
@@ -978,8 +1103,43 @@ export async function applyArcadeBackupRestore(
   );
   write(arcadeDailySlice, mergedDaily);
 
+  let appliedProfileSlices = 0;
   let appliedSaves = 0;
   let keptLocalConflicts = 0;
+
+  for (const entry of ARCADE_PROGRESS_CATALOG) {
+    for (const slice of entry.slices) {
+      if (slice.class !== "profile") continue;
+      const candidate = resolveBackupProfileSliceCandidate(backup, slice);
+      if (candidate === undefined) continue;
+      const validBackup = slice.validate(candidate);
+      if (validBackup === null) continue;
+
+      const localValue = read(slice);
+      if (slice.spendable) {
+        if (localValue === null) {
+          write(slice, validBackup);
+          appliedProfileSlices += 1;
+        } else if (canonicalJson(localValue) !== canonicalJson(validBackup)) {
+          const decision =
+            conflictResolutions[spendableProfileSlotId(slice.id)] ??
+            "keep-local";
+          if (decision === "use-backup") {
+            write(slice, validBackup);
+            appliedProfileSlices += 1;
+          } else {
+            keptLocalConflicts += 1;
+          }
+        }
+      } else {
+        const mergedValue = slice.merge(localValue, validBackup);
+        if (canonicalJson(localValue) !== canonicalJson(mergedValue)) {
+          write(slice, mergedValue);
+          appliedProfileSlices += 1;
+        }
+      }
+    }
+  }
 
   for (const descriptor of listLocalSaveSlots()) {
     const backupRaw = backup.payload.saves.slots[descriptor.storageKey];
@@ -987,11 +1147,17 @@ export async function applyArcadeBackupRestore(
     const localRaw = safeGetRawItem(descriptor.storageKey);
     if (localRaw === null) {
       safeSetRawItem(descriptor.storageKey, backupRaw);
+      emitAppEvent(ARCADE_PROGRESS_CHANGED_EVENT, {
+        key: descriptor.storageKey,
+      });
       appliedSaves += 1;
     } else if (localRaw !== backupRaw) {
       const decision = conflictResolutions[descriptor.slotId] ?? "keep-local";
       if (decision === "use-backup") {
         safeSetRawItem(descriptor.storageKey, backupRaw);
+        emitAppEvent(ARCADE_PROGRESS_CHANGED_EVENT, {
+          key: descriptor.storageKey,
+        });
         appliedSaves += 1;
       } else {
         keptLocalConflicts += 1;
@@ -1053,6 +1219,7 @@ export async function applyArcadeBackupRestore(
     appliedScoreGains: preview.scoreGains.length,
     appliedTrophies: preview.newTrophies.length,
     appliedDailyDays: preview.dailyGains.newDaysCount,
+    appliedProfileSlices,
     appliedSaves,
     keptLocalConflicts,
     appliedGhosts,

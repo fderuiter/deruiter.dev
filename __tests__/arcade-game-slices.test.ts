@@ -68,43 +68,109 @@ describe("per-game arcade progress slices (ADR 0064)", () => {
       expect(workingWithDuckEndlessBestSlice.empty()).toBe(0);
     });
 
-    it("validates and merges unlocked facts and accessories as sorted sets", () => {
-      expect(workingWithDuckUnlockedFactsSlice.validate(["f2", "f1"])).toEqual([
-        "f2",
-        "f1",
+    it("validates and merges unlocked facts as sorted integer sets and accessories as wardrobe records", () => {
+      expect(workingWithDuckUnlockedFactsSlice.validate([10, 2, 1])).toEqual([
+        10, 2, 1,
       ]);
       expect(
         workingWithDuckUnlockedFactsSlice.validate("not-array")
       ).toBeNull();
+      expect(workingWithDuckUnlockedFactsSlice.validate(["f1", 2])).toBeNull();
+      expect(workingWithDuckUnlockedFactsSlice.validate([1, 2.5])).toBeNull();
       expect(
-        workingWithDuckUnlockedFactsSlice.validate(["ok", 123])
-      ).toBeNull();
-      expect(
-        workingWithDuckUnlockedFactsSlice.merge(["b", "a"], ["c", "a"])
-      ).toEqual(["a", "b", "c"]);
+        workingWithDuckUnlockedFactsSlice.merge([10, 2], [3, 2, 1])
+      ).toEqual([1, 2, 3, 10]);
       expect(workingWithDuckUnlockedFactsSlice.empty()).toEqual([]);
 
-      expect(workingWithDuckAccessoriesSlice.validate(["hat"])).toEqual([
-        "hat",
-      ]);
-      expect(workingWithDuckAccessoriesSlice.validate([null])).toBeNull();
       expect(
-        workingWithDuckAccessoriesSlice.merge(["hat"], ["scarf", "hat"])
-      ).toEqual(["hat", "scarf"]);
-      expect(workingWithDuckAccessoriesSlice.empty()).toEqual([]);
+        workingWithDuckAccessoriesSlice.validate({
+          unlocked: ["none", "bucket-hat"],
+          equipped: "bucket-hat",
+        })
+      ).toEqual({
+        unlocked: ["none", "bucket-hat"],
+        equipped: "bucket-hat",
+      });
+      expect(workingWithDuckAccessoriesSlice.validate(["hat"])).toBeNull();
+      expect(
+        workingWithDuckAccessoriesSlice.validate({
+          unlocked: [null],
+          equipped: "none",
+        })
+      ).toBeNull();
+      expect(
+        workingWithDuckAccessoriesSlice.validate({
+          unlocked: ["none"],
+          equipped: 42,
+        })
+      ).toBeNull();
+      expect(
+        workingWithDuckAccessoriesSlice.merge(
+          { unlocked: ["none", "bowtie"], equipped: "bowtie" },
+          { unlocked: ["none", "bucket-hat"], equipped: "bucket-hat" }
+        )
+      ).toEqual({
+        unlocked: ["bowtie", "bucket-hat", "none"],
+        equipped: "bowtie",
+      });
+      expect(
+        workingWithDuckAccessoriesSlice.merge(
+          { unlocked: [], equipped: "none" },
+          { unlocked: ["none", "bucket-hat"], equipped: "bucket-hat" }
+        )
+      ).toEqual({
+        unlocked: ["bucket-hat", "none"],
+        equipped: "bucket-hat",
+      });
+      expect(
+        workingWithDuckAccessoriesSlice.merge(
+          { unlocked: ["none"], equipped: "witch-hat" },
+          { unlocked: ["none"], equipped: "none" }
+        )
+      ).toEqual({
+        unlocked: ["none"],
+        equipped: "witch-hat",
+      });
+      expect(workingWithDuckAccessoriesSlice.empty()).toEqual({
+        unlocked: [],
+        equipped: "none",
+      });
     });
   });
 
   describe("Laser Loon and Quasi-Perfect Puzzler slices", () => {
-    it("merges Laser Loon act stars with max for numeric entries and overwrite otherwise", () => {
-      expect(laserLoonStarsSlice.validate({ act1: 2 })).toEqual({ act1: 2 });
+    it("validates and merges Laser Loon act stars with max stars and min bestSeconds", () => {
+      const actPayload = JSON.parse(
+        '{"1":{"stars":2,"bestSeconds":45},"__proto__":{"stars":3,"bestSeconds":1}}'
+      );
+      expect(laserLoonStarsSlice.validate(actPayload)).toEqual({
+        "1": { stars: 2, bestSeconds: 45 },
+      });
       expect(laserLoonStarsSlice.validate([1, 2])).toBeNull();
+      expect(laserLoonStarsSlice.validate({ "1": 2 })).toBeNull();
+      expect(
+        laserLoonStarsSlice.validate({ "1": { stars: 4, bestSeconds: 30 } })
+      ).toBeNull();
+      expect(
+        laserLoonStarsSlice.validate({ "1": { stars: 2, bestSeconds: -5 } })
+      ).toBeNull();
       expect(
         laserLoonStarsSlice.merge(
-          { act1: 3, act2: 1, meta: "old" },
-          { act1: 2, act2: 3, meta: "new" }
+          {
+            "1": { stars: 3, bestSeconds: 60 },
+            "2": { stars: 1, bestSeconds: 40 },
+          },
+          {
+            "1": { stars: 2, bestSeconds: 42 },
+            "2": { stars: 3, bestSeconds: 55 },
+            "3": { stars: 2, bestSeconds: 38 },
+          }
         )
-      ).toEqual({ act1: 3, act2: 3, meta: "new" });
+      ).toEqual({
+        "1": { stars: 3, bestSeconds: 42 },
+        "2": { stars: 3, bestSeconds: 40 },
+        "3": { stars: 2, bestSeconds: 38 },
+      });
       expect(laserLoonStarsSlice.empty()).toEqual({});
     });
 
@@ -386,7 +452,10 @@ describe("per-game arcade progress slices (ADR 0064)", () => {
       expect(protocolDriftEfficiencyBestsSlice.validate(null)).toBeNull();
       expect(
         protocolDriftEfficiencyBestsSlice.merge({ s1: 80 }, { s1: 95, s2: 70 })
-      ).toEqual({ s1: 95, s2: 70 });
+      ).toEqual({ s1: 80, s2: 70 });
+      expect(
+        protocolDriftEfficiencyBestsSlice.merge({ s1: 80 }, { s1: 65, s2: 70 })
+      ).toEqual({ s1: 65, s2: 70 });
       expect(protocolDriftEfficiencyBestsSlice.empty()).toEqual({});
     });
   });

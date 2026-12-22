@@ -2,6 +2,7 @@
 import fs from "fs";
 import path from "path";
 import { describe, expect, it } from "vitest";
+import yaml from "yaml";
 
 // #3036: the weekly Neon backup is encrypted before it leaves the runner,
 // because artifacts of a public repository are downloadable by any signed-in
@@ -41,6 +42,47 @@ describe("Neon backup workflow", () => {
     const secrets = [...workflow.matchAll(/secrets\.(\w+)/g)].map((m) => m[1]);
     expect(new Set(secrets)).toEqual(new Set(["NEON_BACKUP_DATABASE_URL"]));
     expect(workflow).toContain("permissions: {}");
+  });
+
+  it("scopes NEON_BACKUP_DATABASE_URL to step-level env on configuration and dump steps only", () => {
+    const doc = yaml
+      .parseDocument(workflow, { strict: true, uniqueKeys: true })
+      .toJS() as {
+      env?: Record<string, unknown>;
+      jobs?: {
+        backup?: {
+          env?: Record<string, unknown>;
+          steps?: Array<{
+            name?: string;
+            env?: Record<string, unknown>;
+          }>;
+        };
+      };
+    };
+
+    expect(doc.env).toBeUndefined();
+    const backupJob = doc.jobs?.backup;
+    expect(backupJob).toBeDefined();
+    expect(backupJob?.env).toBeUndefined();
+
+    const steps = backupJob?.steps ?? [];
+    const stepsWithSecret = steps
+      .filter((step) =>
+        Object.values(step.env ?? {}).some((value) =>
+          String(value).includes("secrets.NEON_BACKUP_DATABASE_URL")
+        )
+      )
+      .map((step) => step.name);
+    expect(stepsWithSecret).toEqual([
+      "Check configuration",
+      "Dump, verify and encrypt",
+    ]);
+
+    for (const excludedStep of ["Install age", "Upload encrypted backup"]) {
+      const step = steps.find((candidate) => candidate.name === excludedStep);
+      expect(step, excludedStep).toBeDefined();
+      expect(step?.env, excludedStep).toBeUndefined();
+    }
   });
   // #3612: the schedule is not evidence of a backup. GitHub can delay or drop
   // a scheduled run and the train never checks for one, so the runbook must

@@ -19,10 +19,12 @@ interface ContainerConfig {
 
 interface WorkflowJob {
   uses?: string;
+  if?: string;
   container?: string | ContainerConfig;
   services?: Record<string, string | ContainerConfig>;
   needs?: string | string[];
   permissions?: Record<string, string>;
+  env?: Record<string, unknown>;
   "timeout-minutes"?: number;
   strategy?: {
     matrix?: {
@@ -170,6 +172,7 @@ const findUnpinnedImages = (images: string[]): string[] =>
 interface WorkflowDocument {
   on?: Record<string, unknown>;
   permissions?: Record<string, string>;
+  env?: Record<string, unknown>;
   concurrency?: Record<string, unknown>;
   jobs?: Record<string, WorkflowJob>;
 }
@@ -304,6 +307,127 @@ describe("GitHub Actions SHA Pinning & Dependabot Verification", () => {
       expect(unsafeExpressions).toEqual([]);
     }
   );
+
+  it.each(workflowFiles)(
+    "%s never combines setup-node-workspace with repository write grants or BOT_PR_APP_PRIVATE_KEY in the same job",
+    (file) => {
+      const doc = parseWorkflow(file);
+      const violations: string[] = [];
+
+      for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
+        const steps = job.steps ?? [];
+        const usesSetupNodeWorkspace = steps.some(
+          (step) => step.uses === "./.github/actions/setup-node-workspace"
+        );
+        if (!usesSetupNodeWorkspace) continue;
+
+        const effectivePermissions = job.permissions ?? doc.permissions ?? {};
+        if (effectivePermissions.contents === "write") {
+          violations.push(`${jobId}: contents: write`);
+        }
+        if (effectivePermissions["pull-requests"] === "write") {
+          violations.push(`${jobId}: pull-requests: write`);
+        }
+        const usesBotPrKey = steps.some((step) =>
+          JSON.stringify(step).includes("BOT_PR_APP_PRIVATE_KEY")
+        );
+        if (usesBotPrKey) {
+          violations.push(`${jobId}: BOT_PR_APP_PRIVATE_KEY`);
+        }
+      }
+
+      expect(violations).toEqual([]);
+    }
+  );
+
+  it.each(workflowFiles)(
+    "%s never binds secrets.* expressions in workflow-level or job-level env:",
+    (file) => {
+      const doc = parseWorkflow(file);
+      const secretEnvPattern = /\$\{\{[\s\S]*\bsecrets\./;
+      const violations: string[] = [];
+
+      for (const [key, value] of Object.entries(doc.env ?? {})) {
+        if (secretEnvPattern.test(String(value))) {
+          violations.push(`workflow.env.${key}`);
+        }
+      }
+
+      for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
+        for (const [key, value] of Object.entries(job.env ?? {})) {
+          if (secretEnvPattern.test(String(value))) {
+            violations.push(`job:${jobId}.env.${key}`);
+          }
+        }
+      }
+
+      expect(violations).toEqual([]);
+    }
+  );
+
+  it("isolates read-only setup jobs from write-privileged PR jobs in standards-watch.yml and cdisc-library-sync.yml", () => {
+    const standardsWatch = parseWorkflow("standards-watch.yml");
+    expect(standardsWatch.jobs?.watch?.permissions).toEqual({
+      contents: "read",
+    });
+    expect(standardsWatch.jobs?.watch?.steps).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          uses: "./.github/actions/setup-node-workspace",
+        }),
+      ])
+    );
+    expect(standardsWatch.jobs?.["watch-pr"]?.needs).toBe("watch");
+    expect(standardsWatch.jobs?.["watch-pr"]?.permissions).toEqual({
+      contents: "write",
+      "pull-requests": "write",
+      issues: "write",
+    });
+    expect(
+      (standardsWatch.jobs?.["watch-pr"]?.steps ?? []).some(
+        (step) => step.uses === "./.github/actions/setup-node-workspace"
+      )
+    ).toBe(false);
+
+    const cdiscSync = parseWorkflow("cdisc-library-sync.yml");
+    expect(cdiscSync.jobs?.sync?.permissions).toEqual({ contents: "read" });
+    expect(cdiscSync.jobs?.sync?.steps).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          uses: "./.github/actions/setup-node-workspace",
+        }),
+      ])
+    );
+    expect(cdiscSync.jobs?.["sync-pr"]?.needs).toBe("sync");
+    expect(cdiscSync.jobs?.["sync-pr"]?.permissions).toEqual({
+      contents: "write",
+      "pull-requests": "write",
+      issues: "write",
+    });
+    expect(
+      (cdiscSync.jobs?.["sync-pr"]?.steps ?? []).some(
+        (step) => step.uses === "./.github/actions/setup-node-workspace"
+      )
+    ).toBe(false);
+  });
+
+  it("scopes WAREHOUSE_DATABASE_URL to database steps only in dsql-load.yml", () => {
+    const dsqlLoad = parseWorkflow("dsql-load.yml");
+    expect(dsqlLoad.permissions).toEqual({ contents: "read" });
+    const loadJob = dsqlLoad.jobs?.load;
+    expect(loadJob?.env).toBeUndefined();
+    const stepsWithSecret = (loadJob?.steps ?? [])
+      .filter((step) =>
+        Object.values(step.env ?? {}).some((value) =>
+          String(value).includes("secrets.WAREHOUSE_DATABASE_URL")
+        )
+      )
+      .map((step) => step.name);
+    expect(stepsWithSecret).toEqual([
+      "Check configuration",
+      "Load, check parity and write the manifest",
+    ]);
+  });
 
   it("scopes every weekly-train.yml job to explicit least-privilege permissions with empty top-level permissions", () => {
     const doc = parseWorkflow("weekly-train.yml");

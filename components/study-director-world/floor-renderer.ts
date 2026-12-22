@@ -1,4 +1,6 @@
 import { ArcadeEngine, applyCanvasScale } from "@/lib/arcade";
+import { OffscreenSurfaceCache, type HitStopClock } from "@/lib/arcade/polish";
+import { clamp } from "@/lib/game-utils";
 import {
   countMarks,
   stepFrom,
@@ -99,8 +101,10 @@ export class FloorRenderer extends ArcadeEngine<FloorScene, null> {
   private flame = 0;
   /** Tiles walked so far, to alternate the walk frames. */
   private steps = 0;
-  private layer: HTMLCanvasElement | null = null;
-  private layerKey = "";
+  private readonly layerCache = new OffscreenSurfaceCache<string>({
+    maxEntries: 1,
+  });
+  private hitStopClock: HitStopClock | null = null;
   /** How many times the unchanging layer was painted, for tests. */
   public layerPaints = 0;
 
@@ -108,6 +112,16 @@ export class FloorRenderer extends ArcadeEngine<FloorScene, null> {
 
   public createSnapshot(): null {
     return null;
+  }
+
+  public override destroy(): void {
+    this.layerCache.clear();
+    super.destroy();
+  }
+
+  /** Attaches a fixed-timestep HitStopClock stepped during `update(dt)`. */
+  public setHitStopClock(clock: HitStopClock | null): void {
+    this.hitStopClock = clock;
   }
 
   /** Backing-store pixels per logical unit, from `computeCanvasResolution`. */
@@ -162,11 +176,20 @@ export class FloorRenderer extends ArcadeEngine<FloorScene, null> {
    */
   public isAnimating(): boolean {
     return (
-      this.glide !== null || (!this.reducedMotion && sceneHasFire(this.state))
+      this.glide !== null ||
+      (!this.reducedMotion && sceneHasFire(this.state)) ||
+      Boolean(this.hitStopClock?.isFrozen())
     );
   }
 
   public update(dt: number): void {
+    const clampedHitStopDt = Number.isFinite(dt) ? clamp(dt, 0, 0.1) : 0;
+    if (this.hitStopClock?.step(clampedHitStopDt)) {
+      if (!this.isAnimating()) {
+        this.emit("settled", null);
+      }
+      return;
+    }
     if (!this.reducedMotion && sceneHasFire(this.state))
       this.flame = (this.flame + dt / FLAME_SECONDS) % 1;
     if (!this.glide) return;
@@ -204,34 +227,30 @@ export class FloorRenderer extends ArcadeEngine<FloorScene, null> {
       applyCanvasScale(ctx, this.scale);
       ctx.translate(-offX / this.scale, -offY / this.scale);
     };
-    if (typeof document === "undefined") {
+    const key = `${map.id}|${signatureOf(conditions)}`;
+    const layer = this.layerCache.getOrCreate(
+      key,
+      map.width * TILE,
+      map.height * TILE,
+      (layerCtx) => {
+        if ("imageSmoothingEnabled" in layerCtx) {
+          layerCtx.imageSmoothingEnabled = false;
+        }
+        this.paintBase(layerCtx);
+      },
+      this.scale
+    );
+    if (!layer) {
       shift();
       this.paintBase(ctx);
       return;
-    }
-    const key = `${map.id}|${this.scale}|${signatureOf(conditions)}`;
-    if (!this.layer || this.layerKey !== key) {
-      const layer = this.layer ?? document.createElement("canvas");
-      layer.width = Math.max(1, Math.round(map.width * TILE * this.scale));
-      layer.height = Math.max(1, Math.round(map.height * TILE * this.scale));
-      const layerCtx = layer.getContext("2d");
-      if (!layerCtx) {
-        this.layer = null;
-        shift();
-        this.paintBase(ctx);
-        return;
-      }
-      applyCanvasScale(layerCtx, this.scale);
-      this.paintBase(layerCtx);
-      this.layer = layer;
-      this.layerKey = key;
     }
     if (typeof ctx.setTransform === "function")
       ctx.setTransform(1, 0, 0, 1, 0, 0);
     const size = viewSize(map);
     const w = Math.round(size.w * TILE * this.scale);
     const h = Math.round(size.h * TILE * this.scale);
-    ctx.drawImage(this.layer, offX, offY, w, h, 0, 0, w, h);
+    ctx.drawImage(layer, offX, offY, w, h, 0, 0, w, h);
     shift();
   }
 

@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { fromAny } from "@total-typescript/shoehorn";
+import { HitStopClock } from "@/lib/arcade/polish";
 import {
   CRO_FLOOR,
   ROOM_IDS,
@@ -331,5 +333,94 @@ describe("study director world art: the renderer", () => {
       player: { ...start.player, x: start.player.x + 1 },
     });
     expect(engine.isMoving()).toBe(false);
+  });
+
+  it("falls back to direct drawing when document is undefined or offscreen ctx.clip is missing", () => {
+    const drawCtx = document
+      .createElement("canvas")
+      .getContext("2d") as CanvasRenderingContext2D;
+
+    // Headless environment: document undefined
+    const origDocument = globalThis.document;
+    vi.stubGlobal("document", undefined);
+    try {
+      const headlessEngine = new FloorRenderer(sceneFor(CRO_FLOOR));
+      headlessEngine.setScale(2);
+      headlessEngine.render(drawCtx);
+      headlessEngine.render(drawCtx);
+      expect(headlessEngine.layerPaints).toBe(2);
+    } finally {
+      vi.stubGlobal("document", origDocument);
+    }
+
+    // Partial Canvas 2D mock missing ctx.clip
+    const origGetContext = HTMLCanvasElement.prototype.getContext;
+    const partialCtx = fromAny<CanvasRenderingContext2D, unknown>({
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      fillRect: vi.fn(),
+      strokeRect: vi.fn(),
+      fillText: vi.fn(),
+      translate: vi.fn(),
+      scale: vi.fn(),
+      setTransform: vi.fn(),
+      setLineDash: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+      drawImage: vi.fn(),
+    });
+    HTMLCanvasElement.prototype.getContext = fromAny(vi.fn(() => partialCtx));
+    try {
+      const partialEngine = new FloorRenderer(sceneFor(CRO_FLOOR));
+      partialEngine.setScale(2);
+      partialEngine.render(partialCtx);
+      partialEngine.render(partialCtx);
+      expect(partialEngine.layerPaints).toBe(2);
+    } finally {
+      HTMLCanvasElement.prototype.getContext = origGetContext;
+    }
+  });
+
+  it("steps HitStopClock deterministically with clamped delta time and holds glide while frozen", () => {
+    const clock = new HitStopClock();
+    const engine = new FloorRenderer(sceneFor(CRO_FLOOR));
+    engine.setHitStopClock(clock);
+    const settled = vi.fn();
+    engine.on("settled", settled);
+
+    const start = sceneFor(CRO_FLOOR);
+    engine.setScene({
+      ...start,
+      player: { ...start.player, x: start.player.x + 1, facing: "right" },
+    });
+    expect(engine.isMoving()).toBe(true);
+
+    // Trigger a 150ms hit-stop; a huge 1.0s frame delta is clamped to 100ms
+    clock.trigger(150);
+    expect(engine.isAnimating()).toBe(true);
+    engine.update(1.0);
+    // Clamped to 100ms, so 50ms of hit-stop remain and glide has not settled
+    expect(clock.isFrozen()).toBe(true);
+    expect(engine.isMoving()).toBe(true);
+    expect(settled).not.toHaveBeenCalled();
+
+    // Advance another 60ms to clear the hit-stop freeze (this step is still frozen)
+    engine.update(0.06);
+    expect(clock.isFrozen()).toBe(false);
+    expect(engine.isMoving()).toBe(true);
+
+    // Next update advances the glide and settles it
+    engine.update(0.2);
+    expect(engine.isMoving()).toBe(false);
+    expect(settled).toHaveBeenCalledTimes(1);
+
+    // A hit-stop with no active glide/fire still animates until cleared, then settles
+    clock.trigger(50);
+    expect(engine.isAnimating()).toBe(true);
+    engine.update(0.06);
+    expect(clock.isFrozen()).toBe(false);
+    expect(engine.isAnimating()).toBe(false);
+    expect(settled).toHaveBeenCalledTimes(2);
   });
 });

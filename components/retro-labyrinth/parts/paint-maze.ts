@@ -1,10 +1,13 @@
 import { clamp } from "@/lib/game-utils";
 import { renderCRTEffects } from "@/lib/arcade/crt-pipeline";
 import {
+  OffscreenSurfaceCache,
+  type OffscreenSurface,
+} from "@/lib/arcade/polish";
+import {
   formatCampaignRoomBadge,
   getExitLockState,
   renderWireframeMesh,
-  type CRTThemeConfig,
 } from "@/lib/dungeon";
 import {
   GRID_COLS,
@@ -42,23 +45,28 @@ import {
   type LabyrinthFrame,
 } from "@/components/retro-labyrinth/useRetroLabyrinthSession";
 
+const objectIds = new WeakMap<object, number>();
+let nextObjectId = 1;
+
+function objectId(obj: object): number {
+  let id = objectIds.get(obj);
+  if (id === undefined) {
+    id = nextObjectId++;
+    objectIds.set(obj, id);
+  }
+  return id;
+}
+
 /**
  * Per-canvas paint caches: the fog texture, the static tile-layer offscreen
- * canvas, and memoized TSP route dots. Rebuilt only when their inputs change.
+ * canvas cache, and memoized TSP route dots. Rebuilt only when their inputs change.
  */
 interface FogCache {
   canvas: HTMLCanvasElement | null;
   visible: boolean[][] | null;
   explored: boolean[][] | null;
   hasFog: boolean;
-  tileCanvas: HTMLCanvasElement | null;
-  tileMaze: string[][] | null;
-  tileTheme: CRTThemeConfig | null;
-  tileExitLocked: boolean;
-  tileCols: number;
-  tileRows: number;
-  tileWidth: number;
-  tileHeight: number;
+  tileCache: OffscreenSurfaceCache<string>;
   dotsMaze: string[][] | null;
   dotsTour: LabyrinthFrame["state"]["tspTour"] | null;
   dots: ReturnType<typeof routeDots>;
@@ -71,14 +79,7 @@ export function createFogCache(): FogCache {
     visible: null,
     explored: null,
     hasFog: false,
-    tileCanvas: null,
-    tileMaze: null,
-    tileTheme: null,
-    tileExitLocked: false,
-    tileCols: 0,
-    tileRows: 0,
-    tileWidth: 0,
-    tileHeight: 0,
+    tileCache: new OffscreenSurfaceCache<string>({ maxEntries: 1 }),
     dotsMaze: null,
     dotsTour: null,
     dots: [],
@@ -87,7 +88,7 @@ export function createFogCache(): FogCache {
 
 function paintStaticTiles(
   ctx: CanvasRenderingContext2D,
-  atlas: HTMLCanvasElement,
+  atlas: OffscreenSurface,
   currentMaze: string[][],
   cols: number,
   rows: number,
@@ -171,44 +172,26 @@ export function paintMaze(
   ctx.fillRect(0, 0, width, height);
   ctx.scale(scale, scale);
 
-  // Static tile layer: cached on an offscreen canvas at art-pixel size and
+  // Static tile layer: cached on an offscreen surface at art-pixel size and
   // rebuilt only when the maze, theme, exit lock, or dimensions change.
   if (atlas) {
-    const tilesDirty =
-      fog.tileMaze !== currentMaze ||
-      fog.tileTheme !== currentTheme ||
-      fog.tileExitLocked !== exitLocked ||
-      fog.tileCols !== cols ||
-      fog.tileRows !== rows ||
-      fog.tileWidth !== width ||
-      fog.tileHeight !== height ||
-      !fog.tileCanvas;
-
-    if (tilesDirty && typeof document !== "undefined") {
-      const tileCanvas = fog.tileCanvas ?? document.createElement("canvas");
-      tileCanvas.width = cols * TILE;
-      tileCanvas.height = rows * TILE;
-      const tileCtx = tileCanvas.getContext("2d");
-      if (tileCtx) {
+    const tileLayerWidth = cols * TILE;
+    const tileLayerHeight = rows * TILE;
+    const tileKey = `${objectId(currentMaze)}:${objectId(currentTheme)}:${exitLocked ? 1 : 0}:${cols}x${rows}:${width}x${height}`;
+    const tileSurface = fog.tileCache.getOrCreate(
+      tileKey,
+      tileLayerWidth,
+      tileLayerHeight,
+      (tileCtx) => {
         tileCtx.imageSmoothingEnabled = false;
         tileCtx.fillStyle = LABYRINTH_INK.stage;
-        tileCtx.fillRect(0, 0, tileCanvas.width, tileCanvas.height);
+        tileCtx.fillRect(0, 0, tileLayerWidth, tileLayerHeight);
         paintStaticTiles(tileCtx, atlas, currentMaze, cols, rows, exitLocked);
-        fog.tileCanvas = tileCanvas;
-        fog.tileMaze = currentMaze;
-        fog.tileTheme = currentTheme;
-        fog.tileExitLocked = exitLocked;
-        fog.tileCols = cols;
-        fog.tileRows = rows;
-        fog.tileWidth = width;
-        fog.tileHeight = height;
-      } else {
-        fog.tileCanvas = null;
       }
-    }
+    );
 
-    if (fog.tileCanvas) {
-      ctx.drawImage(fog.tileCanvas, 0, 0);
+    if (tileSurface) {
+      ctx.drawImage(tileSurface, 0, 0);
     } else {
       paintStaticTiles(ctx, atlas, currentMaze, cols, rows, exitLocked);
     }

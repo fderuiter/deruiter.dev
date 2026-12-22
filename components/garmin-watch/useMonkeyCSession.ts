@@ -17,7 +17,6 @@ import { useArcadeFx } from "@/hooks/useArcadeFx";
 import {
   renderWatchFace,
   stepsFor,
-  type ImpactParticle,
   type RunnerSquash,
 } from "@/components/garmin-watch/watch-face-art";
 import {
@@ -76,7 +75,8 @@ import { useTelemetry } from "@/hooks/useTelemetry";
 import { useResponsiveCanvas } from "@/hooks/useResponsiveCanvas";
 import { useCanvasResolution } from "@/hooks/useCanvasResolution";
 import { useAnimationFrame } from "@/hooks/useAnimationFrame";
-import { applyCanvasScale, createRng, useActionInput } from "@/lib/arcade";
+import { applyCanvasScale, useActionInput } from "@/lib/arcade";
+import { HitStopClock, ParticleEmitter } from "@/lib/arcade/polish";
 import {
   MONKEY_C_ACTIONS,
   type MonkeyCInputContext,
@@ -590,6 +590,15 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
   const cabinetSetup = useCabinetSetup();
   const arcadeCalmMotion = useArcadeCalmMotion();
   const calmMotion = prefersReducedMotion || arcadeCalmMotion;
+  const [hitStopClock] = useState(() => new HitStopClock());
+  const [impactEmitter] = useState(
+    () =>
+      new ParticleEmitter({
+        capacity: 36,
+        overflowPolicy: "fifo",
+        seed: "monkey-c-impact-fx",
+      })
+  );
   // The frame loop reads this ref, so the loop never restarts on a change.
   const reducedMotionRef = useRef(calmMotion);
   useEffect(() => {
@@ -842,6 +851,8 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
       };
       raceCarryRef.current = 0;
       raceRunIdRef.current += 1;
+      hitStopClock.reset();
+      impactEmitter.clear();
       ghostTrackRef.current = race ? loadGhost(race) : null;
       ghostRecorderRef.current = race ? createGhostRecorder() : null;
       setRaceReport(null);
@@ -871,6 +882,8 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
       raceCourse,
       raceCategory,
       announce,
+      hitStopClock,
+      impactEmitter,
     ]
   );
 
@@ -2046,25 +2059,12 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
     shake: fxShake,
     flash: fxFlash,
     hitStop: fxHitStop,
-    isHitStopped: fxIsHitStopped,
   } = useArcadeFx({
     enabled: !calmMotion,
+    hitStopClock,
   });
 
-  // Deterministic cosmetic impact state (particles and landing squash-and-stretch).
-  const fxRngRef = useRef(createRng("monkey-c-impact-fx"));
-  const impactParticlesRef = useRef<
-    Array<{
-      x: number;
-      y: number;
-      vx: number;
-      vy: number;
-      radius: number;
-      color: string;
-      ttlMs: number;
-      maxTtlMs: number;
-    }>
-  >([]);
+  // Transient landing squash-and-stretch state (paired with pooled impactEmitter).
   const squashRef = useRef<{
     scaleX: number;
     scaleY: number;
@@ -2081,28 +2081,23 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
       speedRange: readonly [number, number]
     ) => {
       if (reducedMotionRef.current) return;
-      const rng = fxRngRef.current;
-      const list = impactParticlesRef.current;
-      for (let i = 0; i < count; i++) {
-        const angle = rng.range(-Math.PI, 0);
-        const speed = rng.range(speedRange[0], speedRange[1]);
-        const ttlMs = rng.range(160, 300);
-        list.push({
-          x: originX + rng.range(-4, 4),
-          y: originY + rng.range(-2, 2),
-          vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed - 0.03,
-          radius: rng.range(1.2, 2.6),
-          color: rng.pick(colors),
-          ttlMs,
-          maxTtlMs: ttlMs,
-        });
-      }
-      if (list.length > 36) {
-        list.splice(0, list.length - 36);
-      }
+      impactEmitter.emit({
+        x: originX,
+        y: originY,
+        count,
+        color: colors,
+        angleMin: -Math.PI,
+        angleMax: 0,
+        speedMin: speedRange[0] * 1000,
+        speedMax: speedRange[1] * 1000,
+        lifeMin: 0.16,
+        lifeMax: 0.3,
+        sizeMin: 2.4,
+        sizeMax: 5.2,
+        gravity: 350,
+      });
     },
-    []
+    [impactEmitter]
   );
 
   const triggerSquash = useCallback(
@@ -2157,24 +2152,15 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
       const allowImpactFx = !reducedMotionRef.current;
 
       // Advance or clear transient cosmetic particles and squash-and-stretch.
+      const dtSec = deltaMs / 1000;
       if (reducedMotionRef.current) {
-        if (impactParticlesRef.current.length > 0) {
-          impactParticlesRef.current = [];
+        if (impactEmitter.activeCount > 0) {
+          impactEmitter.clear();
         }
+        hitStopClock.reset();
         squashRef.current = null;
       } else {
-        const particles = impactParticlesRef.current;
-        for (let i = particles.length - 1; i >= 0; i--) {
-          const p = particles[i];
-          p.ttlMs -= deltaMs;
-          if (p.ttlMs <= 0) {
-            particles.splice(i, 1);
-            continue;
-          }
-          p.x += p.vx * deltaMs;
-          p.y += p.vy * deltaMs;
-          p.vy += 0.00035 * deltaMs;
-        }
+        impactEmitter.update(dtSec);
         if (squashRef.current) {
           squashRef.current.ttlMs -= deltaMs;
           if (squashRef.current.ttlMs <= 0) {
@@ -2186,7 +2172,7 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
       // Update simulation in mutable ref if active (paused briefly during hitStop)
       if (
         stateRef.current.gameState === "playing" &&
-        !(allowImpactFx && fxIsHitStopped())
+        !(allowImpactFx && hitStopClock.step(dtSec))
       ) {
         const prevState = stateRef.current;
         const prevStatus = prevState.gameState;
@@ -2447,20 +2433,12 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
                         (activeSquash.ttlMs / activeSquash.maxTtlMs),
                   }
                 : null;
-            const impactParticles: ImpactParticle[] | undefined =
-              !reducedMotionRef.current && impactParticlesRef.current.length > 0
-                ? impactParticlesRef.current.map((p) => ({
-                    x: p.x,
-                    y: p.y,
-                    radius: p.radius,
-                    color: p.color,
-                    alpha: p.ttlMs / p.maxTtlMs,
-                  }))
-                : undefined;
             renderWatchFace(ctx, stateRef.current, groundStripRef.current, {
               reducedMotion: reducedMotionRef.current,
               ...(runnerSquash ? { runnerSquash } : {}),
-              ...(impactParticles ? { impactParticles } : {}),
+              ...(!reducedMotionRef.current && impactEmitter.activeCount > 0
+                ? { particleEmitter: impactEmitter }
+                : {}),
               ...ghostOptions(
                 stateRef.current,
                 ghostOnRef.current ? ghostTrackRef.current : null,

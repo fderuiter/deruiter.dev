@@ -26,6 +26,7 @@ import {
 import {
   OffscreenSurfaceCache,
   resolveReducedEffectsPolicy,
+  type OffscreenSurface,
 } from "@/lib/arcade/polish";
 import {
   computeBathRig,
@@ -197,7 +198,7 @@ function paintRoom(ctx: Ctx) {
 
 const bathRoomSurfaceCache = new OffscreenSurfaceCache<number>();
 
-function getBathRoom(scale: number): HTMLCanvasElement | null {
+function getBathRoom(scale: number): OffscreenSurface | null {
   return bathRoomSurfaceCache.getOrCreate(
     scale,
     CANVAS_WIDTH,

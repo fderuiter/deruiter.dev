@@ -17,6 +17,11 @@
  * one full-screen face, with no DOM text on top of it.
  */
 import { clamp, gameFont } from "@/lib/game-utils";
+import {
+  OffscreenSurfaceCache,
+  type ParticleEmitter,
+  type PooledParticle,
+} from "@/lib/arcade/polish";
 import { formatClock, formatPace, paceSecondsPerKm } from "@/lib/garmin/splits";
 import {
   DEFAULT_GROUND_STRIP,
@@ -604,32 +609,33 @@ const GYM_STRIP_PERIOD = 90;
 const OBSTACLE_SPRITE_PAD = 4;
 const MAX_OBSTACLE_SPRITE_CACHE = 64;
 
-const skyBackdropCache = new Map<string, HTMLCanvasElement>();
-let skylineTileCache: HTMLCanvasElement | null = null;
-let pinesTileCache: HTMLCanvasElement | null = null;
-let bonusBackdropCache: HTMLCanvasElement | null = null;
-let bezelRingTrackCache: HTMLCanvasElement | null = null;
-const obstacleSpriteCache = new Map<string, HTMLCanvasElement>();
+const skyBackdropCache = new OffscreenSurfaceCache<string>({
+  maxEntries: 8,
+  requireClip: false,
+});
+const skylineTileCache = new OffscreenSurfaceCache<string>({
+  maxEntries: 1,
+  requireClip: false,
+});
+const pinesTileCache = new OffscreenSurfaceCache<string>({
+  maxEntries: 1,
+  requireClip: false,
+});
+const bonusBackdropCache = new OffscreenSurfaceCache<string>({
+  maxEntries: 1,
+  requireClip: false,
+});
+const bezelRingTrackCache = new OffscreenSurfaceCache<string>({
+  maxEntries: 1,
+  requireClip: false,
+});
+const obstacleSpriteCache = new OffscreenSurfaceCache<string>({
+  maxEntries: MAX_OBSTACLE_SPRITE_CACHE,
+  requireClip: false,
+});
 
 function canBlit(ctx: Ctx): boolean {
   return typeof document !== "undefined" && typeof ctx.drawImage === "function";
-}
-
-function createOffscreenLayer(
-  width: number,
-  height: number
-): { canvas: HTMLCanvasElement; ctx: Ctx } | null {
-  if (typeof document === "undefined") return null;
-  try {
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const layerCtx = canvas.getContext("2d");
-    if (!layerCtx) return null;
-    return { canvas, ctx: layerCtx };
-  } catch {
-    return null;
-  }
 }
 
 function paintStaticSky(ctx: Ctx, lit: boolean, theme: StageTheme) {
@@ -683,15 +689,12 @@ function drawSky(ctx: Ctx, lit: boolean, theme: StageTheme, distance: number) {
   let blitted = false;
   if (canBlit(ctx)) {
     const key = `${theme}:${lit ? 1 : 0}`;
-    let cached = skyBackdropCache.get(key);
-    if (!cached) {
-      const layer = createOffscreenLayer(CANVAS_SIZE, GROUND_Y);
-      if (layer) {
-        paintStaticSky(layer.ctx, lit, theme);
-        skyBackdropCache.set(key, layer.canvas);
-        cached = layer.canvas;
-      }
-    }
+    const cached = skyBackdropCache.getOrCreate(
+      key,
+      CANVAS_SIZE,
+      GROUND_Y,
+      (layerCtx) => paintStaticSky(layerCtx, lit, theme)
+    );
     if (cached) {
       ctx.drawImage(cached, 0, 0);
       blitted = true;
@@ -775,16 +778,15 @@ function drawSkyline(ctx: Ctx, distance: number, theme: StageTheme) {
   if (theme !== "track") return;
   const offset = parallaxOffset(distance, 0.15, SKYLINE_TILE);
   if (canBlit(ctx)) {
-    if (!skylineTileCache) {
-      const layer = createOffscreenLayer(SKYLINE_TILE, GROUND_Y);
-      if (layer) {
-        paintSkylineTile(layer.ctx);
-        skylineTileCache = layer.canvas;
-      }
-    }
-    if (skylineTileCache) {
+    const tileSurface = skylineTileCache.getOrCreate(
+      "skyline",
+      SKYLINE_TILE,
+      GROUND_Y,
+      paintSkylineTile
+    );
+    if (tileSurface) {
       for (let tile = -offset; tile < CANVAS_SIZE; tile += SKYLINE_TILE) {
-        ctx.drawImage(skylineTileCache, tile, 0);
+        ctx.drawImage(tileSurface, tile, 0);
       }
       return;
     }
@@ -829,16 +831,15 @@ function drawPines(ctx: Ctx, distance: number, theme: StageTheme) {
   if (theme !== "track") return;
   const offset = parallaxOffset(distance, 0.45, PINE_TILE);
   if (canBlit(ctx)) {
-    if (!pinesTileCache) {
-      const layer = createOffscreenLayer(PINE_TILE, GROUND_Y);
-      if (layer) {
-        paintPinesTile(layer.ctx);
-        pinesTileCache = layer.canvas;
-      }
-    }
-    if (pinesTileCache) {
+    const tileSurface = pinesTileCache.getOrCreate(
+      "pines",
+      PINE_TILE,
+      GROUND_Y,
+      paintPinesTile
+    );
+    if (tileSurface) {
       for (let tile = -offset; tile < CANVAS_SIZE; tile += PINE_TILE) {
-        ctx.drawImage(pinesTileCache, tile, 0);
+        ctx.drawImage(tileSurface, tile, 0);
       }
       return;
     }
@@ -1576,15 +1577,14 @@ function paintBonusRoomBackdrop(ctx: Ctx) {
 
 function drawBonusRoomBackdrop(ctx: Ctx) {
   if (canBlit(ctx)) {
-    if (!bonusBackdropCache) {
-      const layer = createOffscreenLayer(CANVAS_SIZE, GROUND_Y);
-      if (layer) {
-        paintBonusRoomBackdrop(layer.ctx);
-        bonusBackdropCache = layer.canvas;
-      }
-    }
-    if (bonusBackdropCache) {
-      ctx.drawImage(bonusBackdropCache, 0, 0);
+    const surface = bonusBackdropCache.getOrCreate(
+      "bonus",
+      CANVAS_SIZE,
+      GROUND_Y,
+      paintBonusRoomBackdrop
+    );
+    if (surface) {
+      ctx.drawImage(surface, 0, 0);
       return;
     }
   }
@@ -2562,24 +2562,17 @@ function paintObstacleArt(ctx: Ctx, obs: Obstacle, fitness: boolean) {
 function drawObstacle(ctx: Ctx, obs: Obstacle, fitness = false) {
   if (canBlit(ctx)) {
     const key = `${fitness ? "fit" : "dev"}:${obs.type}:${Math.round(obs.width)}x${Math.round(obs.height)}:${obs.variablePayload ?? ""}`;
-    let sprite = obstacleSpriteCache.get(key);
-    if (!sprite) {
-      const layer = createOffscreenLayer(
-        Math.ceil(obs.width) + OBSTACLE_SPRITE_PAD * 2,
-        Math.ceil(obs.height) + OBSTACLE_SPRITE_PAD * 2
-      );
-      if (layer) {
-        layer.ctx.save();
-        layer.ctx.translate(OBSTACLE_SPRITE_PAD, OBSTACLE_SPRITE_PAD);
-        paintObstacleArt(layer.ctx, obs, fitness);
-        layer.ctx.restore();
-        if (obstacleSpriteCache.size >= MAX_OBSTACLE_SPRITE_CACHE) {
-          obstacleSpriteCache.clear();
-        }
-        obstacleSpriteCache.set(key, layer.canvas);
-        sprite = layer.canvas;
+    const sprite = obstacleSpriteCache.getOrCreate(
+      key,
+      Math.ceil(obs.width) + OBSTACLE_SPRITE_PAD * 2,
+      Math.ceil(obs.height) + OBSTACLE_SPRITE_PAD * 2,
+      (layerCtx) => {
+        layerCtx.save();
+        layerCtx.translate(OBSTACLE_SPRITE_PAD, OBSTACLE_SPRITE_PAD);
+        paintObstacleArt(layerCtx, obs, fitness);
+        layerCtx.restore();
       }
-    }
+    );
     if (sprite) {
       ctx.drawImage(
         sprite,
@@ -3111,16 +3104,17 @@ function paintRingTrack(ctx: Ctx, side: "ram" | "flash") {
 
 function drawBezelRingTracks(ctx: Ctx): boolean {
   if (!canBlit(ctx)) return false;
-  if (!bezelRingTrackCache) {
-    const layer = createOffscreenLayer(CANVAS_SIZE, CANVAS_SIZE);
-    if (layer) {
-      paintRingTrack(layer.ctx, "ram");
-      paintRingTrack(layer.ctx, "flash");
-      bezelRingTrackCache = layer.canvas;
+  const surface = bezelRingTrackCache.getOrCreate(
+    "bezel-tracks",
+    CANVAS_SIZE,
+    CANVAS_SIZE,
+    (layerCtx) => {
+      paintRingTrack(layerCtx, "ram");
+      paintRingTrack(layerCtx, "flash");
     }
-  }
-  if (!bezelRingTrackCache) return false;
-  ctx.drawImage(bezelRingTrackCache, 0, 0);
+  );
+  if (!surface) return false;
+  ctx.drawImage(surface, 0, 0);
   return true;
 }
 
@@ -3582,7 +3576,7 @@ interface GhostFrame {
 }
 
 /** A transient impact spark drawn on stomps, slams, or collisions. */
-export interface ImpactParticle {
+interface ImpactParticle {
   x: number;
   y: number;
   radius: number;
@@ -3609,8 +3603,28 @@ interface WatchFaceOptions {
   ghostGapMs?: number | null;
   /** Transient impact particles for stomps, slams, and hits. */
   impactParticles?: readonly ImpactParticle[];
+  /** Pooled impact particle emitter rendered without per-frame array copies. */
+  particleEmitter?: ParticleEmitter | null;
   /** Transient landing or stomp squash-and-stretch scale. */
   runnerSquash?: RunnerSquash | null;
+}
+
+function drawPooledImpactParticle(
+  ctx: Ctx,
+  particle: Readonly<PooledParticle>
+) {
+  if (particle.alpha <= 0) return;
+  ctx.globalAlpha = clamp(particle.alpha, 0, 1);
+  ctx.fillStyle = particle.color;
+  ctx.beginPath();
+  ctx.arc(
+    particle.x,
+    particle.y,
+    Math.max(0.5, particle.size * 0.5),
+    0,
+    Math.PI * 2
+  );
+  ctx.fill();
 }
 
 function drawImpactParticles(ctx: Ctx, particles: readonly ImpactParticle[]) {
@@ -3788,12 +3802,14 @@ export function renderWatchFace(
     isUnderwater(state),
     options.reducedMotion ? null : (options.runnerSquash ?? null)
   );
-  if (
-    !options.reducedMotion &&
-    options.impactParticles &&
-    options.impactParticles.length > 0
-  ) {
-    drawImpactParticles(ctx, options.impactParticles);
+  if (!options.reducedMotion) {
+    if (options.particleEmitter && options.particleEmitter.activeCount > 0) {
+      ctx.save();
+      options.particleEmitter.render(ctx, drawPooledImpactParticle);
+      ctx.restore();
+    } else if (options.impactParticles && options.impactParticles.length > 0) {
+      drawImpactParticles(ctx, options.impactParticles);
+    }
   }
   drawSpin(ctx, state);
   drawBolts(ctx, state.bolts ?? [], camera);

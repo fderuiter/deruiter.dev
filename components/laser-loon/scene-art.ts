@@ -8,6 +8,7 @@
  * at a parallax offset. With motion reduced, the offsets stay at zero.
  */
 import type { CampaignAct, CivicEnemyType, Target } from "@/lib/laser-loon";
+import { OffscreenSurfaceCache } from "@/lib/arcade/polish";
 import { clamp } from "@/lib/game-utils";
 import { mulberry32Stream } from "@/lib/utils/prng";
 
@@ -285,72 +286,12 @@ const THEMES: Record<BackdropTheme, ThemeSpec> = {
   },
 };
 
-interface BackdropCache {
-  key: string;
-  sky: HTMLCanvasElement;
-  layers: HTMLCanvasElement[];
-}
+type BackdropLayerKey = readonly [BackdropTheme, "sky" | 0 | 1 | 2];
 
-let cache: BackdropCache | null = null;
-
-function makeLayer(
-  w: number,
-  h: number,
-  scale: number,
-  paint: (g: Ctx) => void
-): HTMLCanvasElement | null {
-  if (typeof document === "undefined") return null;
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(w * scale));
-  canvas.height = Math.max(1, Math.round(h * scale));
-  const g = canvas.getContext("2d");
-  if (!g) return null;
-  g.scale(scale, scale);
-  paint(g);
-  return canvas;
-}
-
-function getBackdrop(
-  theme: BackdropTheme,
-  w: number,
-  h: number,
-  scale: number
-): BackdropCache | null {
-  const key = `${theme}:${w}x${h}@${scale}`;
-  if (cache?.key === key) return cache;
-  const spec = THEMES[theme];
-  const sky = makeLayer(w, h, scale, (g) => {
-    const grad = g.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, spec.sky[0]);
-    grad.addColorStop(0.55, spec.sky[1]);
-    grad.addColorStop(1, spec.sky[2]);
-    g.fillStyle = grad;
-    g.fillRect(0, 0, w, h);
-    const glow = g.createRadialGradient(
-      w * 0.5,
-      h * 0.62,
-      10,
-      w * 0.5,
-      h * 0.62,
-      w * 0.6
-    );
-    glow.addColorStop(0, spec.glow);
-    glow.addColorStop(1, "rgba(0, 0, 0, 0)");
-    g.fillStyle = glow;
-    g.fillRect(0, 0, w, h);
-  });
-  if (!sky) return null;
-  const painters = [spec.far, spec.mid, spec.near];
-  const layers: HTMLCanvasElement[] = [];
-  for (let i = 0; i < painters.length; i++) {
-    const rnd = mulberry32Stream(1597 + i * 101 + theme.length * 7);
-    const layer = makeLayer(w, h, scale, (g) => painters[i](g, w, h, rnd));
-    if (!layer) return null;
-    layers.push(layer);
-  }
-  cache = { key, sky, layers };
-  return cache;
-}
+const backdropSurfaceCache = new OffscreenSurfaceCache<BackdropLayerKey>({
+  maxEntries: 4,
+  requireClip: false,
+});
 
 /**
  * Paints the act's sky and three parallax layers. `timeMs` drives the
@@ -365,14 +306,80 @@ export function drawActBackdrop(
   options: { scale?: number; animate?: boolean } = {}
 ): void {
   const scale = options.scale ?? 1;
-  const backdrop = getBackdrop(theme, width, height, scale);
-  if (!backdrop) {
-    ctx.fillStyle = THEMES[theme].sky[1];
+  const spec = THEMES[theme];
+  const sky = backdropSurfaceCache.getOrCreate(
+    [theme, "sky"],
+    width,
+    height,
+    (g) => {
+      const grad = g.createLinearGradient(0, 0, 0, height);
+      grad.addColorStop(0, spec.sky[0]);
+      grad.addColorStop(0.55, spec.sky[1]);
+      grad.addColorStop(1, spec.sky[2]);
+      g.fillStyle = grad;
+      g.fillRect(0, 0, width, height);
+      const glow = g.createRadialGradient(
+        width * 0.5,
+        height * 0.62,
+        10,
+        width * 0.5,
+        height * 0.62,
+        width * 0.6
+      );
+      glow.addColorStop(0, spec.glow);
+      glow.addColorStop(1, "rgba(0, 0, 0, 0)");
+      g.fillStyle = glow;
+      g.fillRect(0, 0, width, height);
+    },
+    scale
+  );
+  if (!sky) {
+    ctx.fillStyle = spec.sky[1];
     ctx.fillRect(0, 0, width, height);
     return;
   }
-  ctx.drawImage(backdrop.sky, 0, 0, width, height);
-  backdrop.layers.forEach((layer, i) => {
+
+  const painters = [spec.far, spec.mid, spec.near] as const;
+  const layer0 = backdropSurfaceCache.getOrCreate(
+    [theme, 0],
+    width,
+    height,
+    (g) => {
+      const rnd = mulberry32Stream(1597 + theme.length * 7);
+      painters[0](g, width, height, rnd);
+    },
+    scale
+  );
+  const layer1 = backdropSurfaceCache.getOrCreate(
+    [theme, 1],
+    width,
+    height,
+    (g) => {
+      const rnd = mulberry32Stream(1597 + 101 + theme.length * 7);
+      painters[1](g, width, height, rnd);
+    },
+    scale
+  );
+  const layer2 = backdropSurfaceCache.getOrCreate(
+    [theme, 2],
+    width,
+    height,
+    (g) => {
+      const rnd = mulberry32Stream(1597 + 202 + theme.length * 7);
+      painters[2](g, width, height, rnd);
+    },
+    scale
+  );
+
+  if (!layer0 || !layer1 || !layer2) {
+    ctx.fillStyle = spec.sky[1];
+    ctx.fillRect(0, 0, width, height);
+    return;
+  }
+
+  const layers = [layer0, layer1, layer2] as const;
+  ctx.drawImage(sky, 0, 0, width, height);
+  layers.forEach((layer, i) => {
     const offset = options.animate
       ? -(((timeMs / 1000) * LAYER_SPEEDS[i]) % width)
       : 0;

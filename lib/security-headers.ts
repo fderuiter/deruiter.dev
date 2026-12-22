@@ -24,20 +24,35 @@ const authOrigin = clerkOrigin();
 // Public visitor journeys never load the Clerk browser SDK, so Clerk's script/connect/frame
 // allowances are scoped to the admin surface only rather than widening every route's CSP.
 const ADMIN_SURFACE_PATTERN = /^\/(?:admin|api\/admin)(?:\/|$)/;
+const VALID_NONCE_PATTERN = /^[A-Za-z0-9+/=_-]+$/;
 
 function isAdminSurface(pathname: string): boolean {
   return ADMIN_SURFACE_PATTERN.test(pathname);
 }
 
 /**
+ * Generates a cryptographically random 128-bit base64 nonce for per-request
+ * Content-Security-Policy headers on dynamic admin pages.
+ */
+export function generateCspNonce(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  let binary = "";
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary);
+}
+
+/**
  * Builds the Content-Security-Policy for the public or admin surface.
  *
- * The policy is identical for every request, so `next.config.ts` serves it in
- * front of static and ISR pages. A per-request nonce made the root layout read
- * request headers, which rendered every page on demand and spent Vercel
- * function CPU on each view (#1900). Without a nonce, the inline bootstrap
- * scripts Next.js emits need `'unsafe-inline'`; script sources stay limited to
- * this origin and the named hosts.
+ * Public routes use a static policy so `next.config.ts` serves it in front of
+ * static and ISR pages without reading request headers in `RootLayout` (#1900).
+ * Dynamic `/admin/*` pages already run through `proxy.ts`, so passing a
+ * per-request `nonce` replaces `'unsafe-inline'` in `script-src` with
+ * `'nonce-<value>'` while preserving Clerk, Cloudflare, Vercel, and Trusted
+ * Types directives.
  *
  * @param admin - Whether the policy is for the admin surface, which also
  *   allows the configured Clerk origin.
@@ -45,14 +60,22 @@ function isAdminSurface(pathname: string): boolean {
  *   (`'wasm-unsafe-eval'`), which `WASM_POLICY_SOURCES` lists the paths for.
  *   It lets the page compile WebAssembly and never lets it evaluate
  *   JavaScript.
+ * @param nonce - Optional per-request cryptographic nonce for the admin
+ *   surface. Ignored for public routes so public CSP remains static.
  */
 export function buildContentSecurityPolicy(
   admin: boolean,
-  wasm = false
+  wasm = false,
+  nonce?: string
 ): string {
+  const adminNonce = admin && nonce ? nonce.trim() : undefined;
+  if (adminNonce !== undefined && !VALID_NONCE_PATTERN.test(adminNonce)) {
+    throw new Error("Invalid CSP nonce token.");
+  }
+
   const scriptSrc = [
     "'self'",
-    "'unsafe-inline'",
+    adminNonce ? `'nonce-${adminNonce}'` : "'unsafe-inline'",
     ...(wasm ? ["'wasm-unsafe-eval'"] : []),
     "https://va.vercel-scripts.com",
   ];
@@ -140,10 +163,13 @@ export function buildSentrySecurityEndpoint(
  *
  * @param admin - Whether the headers are for the admin surface.
  * @param wasm - Whether the policy also allows WebAssembly compilation.
+ * @param nonce - Optional per-request cryptographic nonce for the admin
+ *   surface. Ignored for public routes so public headers stay static.
  */
 export function buildSecurityHeaders(
   admin: boolean,
-  wasm = false
+  wasm = false,
+  nonce?: string
 ): Record<string, string> {
   return {
     "X-Content-Type-Options": "nosniff",
@@ -156,7 +182,7 @@ export function buildSecurityHeaders(
     "Cross-Origin-Opener-Policy": admin
       ? "same-origin-allow-popups"
       : "same-origin",
-    "Content-Security-Policy": buildContentSecurityPolicy(admin, wasm),
+    "Content-Security-Policy": buildContentSecurityPolicy(admin, wasm, nonce),
   };
 }
 
@@ -228,22 +254,36 @@ function toHeaderList(
 }
 
 /**
- * Header rules for `next.config.ts`, so every route, including static and ISR
- * pages the proxy never runs on, receives the security headers. The narrower
- * rules come after the catch-all because Next.js lets a later rule override the
- * same header key; the admin rules come last.
+ * Catch-all route pattern for static `SECURITY_HEADERS` in `next.config.ts`.
+ * Excludes `/admin` and `/admin/*` so static `'unsafe-inline'` CSP rules never
+ * overwrite or conflict with per-request nonce CSP headers issued by `proxy.ts`.
+ */
+export const PUBLIC_SECURITY_HEADER_SOURCE = "/((?!admin(?:/|$)).*)";
+
+/**
+ * Header rules for `next.config.ts`, so every static and ISR route the proxy
+ * never runs on receives the security headers. The narrower rules come after
+ * the catch-all because Next.js lets a later rule override the same header key;
+ * `/admin/:path*` carries only the static non-CSP admin headers so `proxy.ts`
+ * remains the sole source of the per-request nonce `Content-Security-Policy`.
  */
 export function securityHeaderRules(options?: {
   dev?: boolean;
 }): SecurityHeaderRule[] {
   const isDev = options?.dev ?? getEnv().NODE_ENV === "development";
-  const admin = toHeaderList(ADMIN_SECURITY_HEADERS);
+  const adminApi = toHeaderList(ADMIN_SECURITY_HEADERS);
+  const adminPageStatic = toHeaderList(ADMIN_SECURITY_HEADERS).filter(
+    ({ key }) => key !== "Content-Security-Policy"
+  );
   const wasm = toHeaderList(buildSecurityHeaders(false, true));
   const devTurbopackWorker = isDev
     ? toHeaderList(buildDevTurbopackWorkerHeaders())
     : null;
   return [
-    { source: "/:path*", headers: toHeaderList(SECURITY_HEADERS) },
+    {
+      source: PUBLIC_SECURITY_HEADER_SOURCE,
+      headers: toHeaderList(SECURITY_HEADERS),
+    },
     ...(devTurbopackWorker
       ? DEV_TURBOPACK_WORKER_SOURCES.map((source) => ({
           source,
@@ -251,23 +291,30 @@ export function securityHeaderRules(options?: {
         }))
       : []),
     ...WASM_POLICY_SOURCES.map((source) => ({ source, headers: wasm })),
-    { source: "/admin/:path*", headers: admin },
-    { source: "/api/admin/:path*", headers: admin },
+    { source: "/admin/:path*", headers: adminPageStatic },
+    { source: "/api/admin/:path*", headers: adminApi },
   ];
 }
 
 /**
  * Applies standard HTTP security headers to a NextResponse. When `req` resolves to the admin
  * surface (`/admin`, `/api/admin`), the Content-Security-Policy additionally allows the
- * configured Clerk origin and its supporting resources; every other route — and any call
- * without a request context — receives the narrower public-surface policy.
+ * configured Clerk origin and its supporting resources; when `options.nonce` is provided on
+ * the admin surface, `script-src` uses `'nonce-<value>'` instead of `'unsafe-inline'`.
+ * Every other route — and any call without a request context — receives the narrower
+ * static public-surface policy.
  */
 export function applySecurityHeaders(
   res: NextResponse,
-  req?: NextRequest
+  req?: NextRequest,
+  options?: { nonce?: string }
 ): NextResponse {
   const admin = isAdminSurface(req?.nextUrl.pathname ?? "");
-  const headers = admin ? ADMIN_SECURITY_HEADERS : SECURITY_HEADERS;
+  const headers = admin
+    ? options?.nonce
+      ? buildSecurityHeaders(true, false, options.nonce)
+      : ADMIN_SECURITY_HEADERS
+    : SECURITY_HEADERS;
   Object.entries(headers).forEach(([key, value]) => {
     res.headers.set(key, value);
   });

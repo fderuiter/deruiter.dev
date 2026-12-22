@@ -323,25 +323,24 @@ describe("Wave 2: Cognitive Accessibility & Dyslexia Typography (#738, #739, #74
     });
   });
 
-  describe("Blocking inline <head> script StorageEnvelope unwrapping", () => {
-    function extractInlineFontScript(): string {
+  describe("Blocking external <head> script StorageEnvelope unwrapping", () => {
+    function loadExternalFontScript(): string {
       const layoutSource = fs.readFileSync(
         path.join(process.cwd(), "app/layout.tsx"),
         "utf8"
       );
-      const match = layoutSource.match(
-        /dangerouslySetInnerHTML=\{\{\s*__html:\s*`([\s\S]*?portfolio-font-mode[\s\S]*?)`,\s*\}\}/
+      expect(layoutSource).toContain('src="/scripts/theme-bootstrap.js"');
+      expect(layoutSource).not.toMatch(
+        /dangerouslySetInnerHTML=\{\{\s*__html:\s*`[\s\S]*?portfolio-font-mode/
       );
-      if (!match?.[1]) {
-        throw new Error(
-          "Could not locate inline portfolio-font-mode script in app/layout.tsx"
-        );
-      }
-      return match[1];
+      return fs.readFileSync(
+        path.join(process.cwd(), "public/scripts/theme-bootstrap.js"),
+        "utf8"
+      );
     }
 
     function runInlineHeadScript(): void {
-      const script = extractInlineFontScript();
+      const script = loadExternalFontScript();
       const executor = new Function(script);
       executor();
     }

@@ -1,8 +1,8 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { useArcadeCalmMotion } from "@/hooks/useArcadeCalmMotion";
 import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
-import { usePrefersReducedMotion } from "@/hooks/useMediaQuery";
 import { safeGetRawItem, safeSetRawItem } from "@/lib/safe-storage";
 
 /** Playback speeds for the scoring spectacle (ADR 0046 amendment). */
@@ -62,7 +62,7 @@ function setSpeed(speed: TeGameSpeed): void {
  * hydration-safe (`useSyncExternalStore`), per AGENTS.md §4.
  */
 export function useTeMotion(): TeMotion {
-  const reducedMotion = usePrefersReducedMotion();
+  const reducedMotion = useArcadeCalmMotion();
   const speed = useSyncExternalStore(subscribeSpeed, readSpeed, getServerSpeed);
   const isCompactViewport = useIsMobileViewport();
   return {

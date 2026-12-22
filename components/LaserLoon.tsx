@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { usePrefersReducedMotion } from "@/hooks/useMediaQuery";
+import { useArcadeCalmMotion } from "@/hooks/useArcadeCalmMotion";
 import { ActionSinkProvider, touchActionInput } from "@/lib/arcade";
 import {
   LASER_LOON_ACTIONS,
@@ -130,7 +130,7 @@ export const LaserLoon: React.FC = () => {
   // Device facts are read here and handed to the session (ADR 0062).
   const cabinetTouch = useCabinetTouch();
   const touchHint = useTouchHint();
-  const prefersReducedMotion = usePrefersReducedMotion();
+  const prefersReducedMotion = useArcadeCalmMotion();
   const {
     isMounted,
     actBests,

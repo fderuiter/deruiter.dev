@@ -12,6 +12,7 @@ import {
   recordArcadeMilestone,
   recordArcadeScore,
 } from "@/lib/arcade-achievements";
+import { useArcadeCalmMotion } from "@/hooks/useArcadeCalmMotion";
 import { useArcadeFx } from "@/hooks/useArcadeFx";
 import {
   renderWatchFace,
@@ -587,11 +588,13 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
 
   // Pre-Game Setup Wizard choices from the hosting cabinet (null standalone).
   const cabinetSetup = useCabinetSetup();
+  const arcadeCalmMotion = useArcadeCalmMotion();
+  const calmMotion = prefersReducedMotion || arcadeCalmMotion;
   // The frame loop reads this ref, so the loop never restarts on a change.
-  const reducedMotionRef = useRef(prefersReducedMotion);
+  const reducedMotionRef = useRef(calmMotion);
   useEffect(() => {
-    reducedMotionRef.current = prefersReducedMotion;
-  }, [prefersReducedMotion]);
+    reducedMotionRef.current = calmMotion;
+  }, [calmMotion]);
   const setupDifficulty = cabinetSetup?.config.difficulty;
   const setupLoadout = cabinetSetup?.config.loadout;
   const setupShake = cabinetSetup?.config.screenShake ?? "none";
@@ -2045,7 +2048,7 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
     hitStop: fxHitStop,
     isHitStopped: fxIsHitStopped,
   } = useArcadeFx({
-    enabled: setupShake !== "none" && !prefersReducedMotion,
+    enabled: !calmMotion,
   });
 
   // Deterministic cosmetic impact state (particles and landing squash-and-stretch).

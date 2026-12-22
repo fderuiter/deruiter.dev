@@ -9,6 +9,7 @@
  */
 
 import React, { useEffect, useRef } from "react";
+import { useArcadeCalmMotion } from "@/hooks/useArcadeCalmMotion";
 
 /** The speeds a replay can run at. */
 const REPLAY_SPEEDS = [1, 2, 4] as const;
@@ -45,6 +46,8 @@ export function ReplayControls({
 }: ReplayControlsProps) {
   const playRef = useRef<HTMLButtonElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
+  const calmMotion = useArcadeCalmMotion();
+  const calmMotionRef = useRef(calmMotion);
 
   // When a replay opens, bring its controls into view below the sticky navbar
   // (the section's scroll-mt-nav-28 is the margin), then focus play without a
@@ -52,12 +55,9 @@ export function ReplayControls({
   useEffect(() => {
     const section = sectionRef.current;
     if (section && typeof section.scrollIntoView === "function") {
-      const reduce = window.matchMedia?.(
-        "(prefers-reduced-motion: reduce)"
-      )?.matches;
       section.scrollIntoView({
         block: "nearest",
-        behavior: reduce ? "auto" : "smooth",
+        behavior: calmMotionRef.current ? "auto" : "smooth",
       });
     }
     playRef.current?.focus({ preventScroll: true });

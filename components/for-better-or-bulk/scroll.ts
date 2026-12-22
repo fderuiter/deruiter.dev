@@ -5,11 +5,11 @@
  * scroll the window by hand instead.
  */
 
+import { resolveReducedEffectsPolicy } from "@/lib/arcade/polish";
+
 /** Whether the viewer asked for less motion; a scroll then jumps instead of gliding. */
 export function prefersReducedMotion(): boolean {
-  return (
-    window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false
-  );
+  return resolveReducedEffectsPolicy().reduced;
 }
 
 /**

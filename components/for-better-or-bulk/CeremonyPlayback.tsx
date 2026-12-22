@@ -15,10 +15,8 @@ import React, {
   useState,
 } from "react";
 import { bankText, type GameState } from "@/lib/for-better-or-bulk";
-import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { useArcadeCalmMotion } from "@/hooks/useArcadeCalmMotion";
 import { ceremonyScenes, sceneMillis } from "./playback";
-
-const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 
 interface CeremonyPlaybackProps {
   /** The final state of the level; the scenes are read from it alone. */
@@ -34,7 +32,7 @@ export function CeremonyPlayback({
   speed = 1,
   onDone,
 }: CeremonyPlaybackProps) {
-  const reduced = useMediaQuery(REDUCED_MOTION_QUERY);
+  const reduced = useArcadeCalmMotion();
   const scenes = useMemo(() => ceremonyScenes(state), [state]);
   const [index, setIndex] = useState(0);
   const actionRef = useRef<HTMLButtonElement>(null);

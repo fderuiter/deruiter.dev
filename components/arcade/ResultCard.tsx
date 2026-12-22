@@ -8,6 +8,7 @@ import React, {
   type ReactNode,
 } from "react";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
+import { resolveReducedEffectsPolicy } from "@/lib/arcade/polish";
 import { copyToClipboard } from "@/lib/clipboard";
 import { clamp } from "@/lib/game-utils";
 
@@ -84,11 +85,7 @@ const STAMP_TONE: Record<Verdict, string> = {
 };
 
 function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
+  return resolveReducedEffectsPolicy().reduced;
 }
 
 /** A number that counts up from zero once, writing to the DOM directly. */

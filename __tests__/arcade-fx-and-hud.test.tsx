@@ -3,6 +3,7 @@ import React from "react";
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, cleanup, fireEvent, renderHook } from "@testing-library/react";
 import { useArcadeFx, ARCADE_FX_MAX_SHAKE_PX } from "@/hooks/useArcadeFx";
+import { DEFAULT_DEVICE_SETTINGS, setDeviceSettings } from "@/lib/arcade";
 import { HitStopClock } from "@/lib/arcade/polish";
 import { ArcadeHud } from "@/components/arcade/ArcadeHud";
 import { CabinetSetupContext } from "@/components/arcade/CabinetSetupContext";
@@ -21,7 +22,8 @@ const config = (
 
 function withSetup(
   screenShake: GameSetupConfig["screenShake"],
-  crtFilter: GameSetupConfig["crtFilter"] = "off"
+  crtFilter: GameSetupConfig["crtFilter"] = "off",
+  calmMotion?: boolean
 ) {
   return function SetupWrapper({ children }: { children: React.ReactNode }) {
     return (
@@ -31,6 +33,7 @@ function withSetup(
           runRevision: 0,
           isSetupOpen: false,
           skipTitleScreen: true,
+          ...(calmMotion !== undefined ? { calmMotion } : {}),
         }}
       >
         {children}
@@ -77,8 +80,16 @@ function attach(fx: ReturnType<typeof useArcadeFx>) {
 }
 
 describe("useArcadeFx (#1598)", () => {
-  beforeEach(() => setMotion(false));
-  afterEach(cleanup);
+  beforeEach(() => {
+    localStorage.clear();
+    setDeviceSettings({ ...DEFAULT_DEVICE_SETTINGS, reducedEffects: false });
+    setMotion(false);
+  });
+  afterEach(() => {
+    cleanup();
+    localStorage.clear();
+    setDeviceSettings({ ...DEFAULT_DEVICE_SETTINGS, reducedEffects: false });
+  });
 
   it("reads the wizard's crtFilter and maps it onto the CRT pipeline", () => {
     const { result } = renderHook(() => useArcadeFx(), {
@@ -203,6 +214,62 @@ describe("useArcadeFx (#1598)", () => {
 
     clock.step(0.03);
     expect(result.current.isHitStopped()).toBe(false);
+  });
+
+  it("suppresses wall-clock hitStop when calmMotion is true or enabled is false", () => {
+    // OS prefers-reduced-motion
+    setMotion(true);
+    const osReduced = renderHook(() => useArcadeFx(), {
+      wrapper: withSetup("high"),
+    });
+    osReduced.result.current.hitStop(100);
+    expect(osReduced.result.current.isHitStopped()).toBe(false);
+
+    // CabinetSetupContext calmMotion override (OS reduced motion off)
+    setMotion(false);
+    const cabinetCalm = renderHook(() => useArcadeFx(), {
+      wrapper: withSetup("high", "off", true),
+    });
+    cabinetCalm.result.current.hitStop(100);
+    expect(cabinetCalm.result.current.isHitStopped()).toBe(false);
+
+    // Persisted deviceSettings.reducedEffects (OS reduced motion off)
+    setDeviceSettings({ ...DEFAULT_DEVICE_SETTINGS, reducedEffects: true });
+    const deviceReduced = renderHook(() => useArcadeFx());
+    deviceReduced.result.current.hitStop(100);
+    expect(deviceReduced.result.current.isHitStopped()).toBe(false);
+
+    // Explicitly disabled via options.enabled = false
+    setDeviceSettings({ ...DEFAULT_DEVICE_SETTINGS, reducedEffects: false });
+    const disabled = renderHook(() => useArcadeFx({ enabled: false }), {
+      wrapper: withSetup("high"),
+    });
+    disabled.result.current.hitStop(100);
+    expect(disabled.result.current.isHitStopped()).toBe(false);
+  });
+
+  it("suppresses HitStopClock.trigger when calmMotion is true or enabled is false", () => {
+    const clock = new HitStopClock();
+    const triggerSpy = vi.spyOn(clock, "trigger");
+
+    const calm = renderHook(() => useArcadeFx({ hitStopClock: clock }), {
+      wrapper: withSetup("high", "off", true),
+    });
+    calm.result.current.hitStop(50);
+    expect(triggerSpy).not.toHaveBeenCalled();
+    expect(clock.isFrozen()).toBe(false);
+    expect(calm.result.current.isHitStopped()).toBe(false);
+
+    const disabled = renderHook(
+      () => useArcadeFx({ enabled: false, hitStopClock: clock }),
+      {
+        wrapper: withSetup("high"),
+      }
+    );
+    disabled.result.current.hitStop(50);
+    expect(triggerSpy).not.toHaveBeenCalled();
+    expect(clock.isFrozen()).toBe(false);
+    expect(disabled.result.current.isHitStopped()).toBe(false);
   });
 });
 

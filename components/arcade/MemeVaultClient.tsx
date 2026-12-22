@@ -32,6 +32,7 @@ import {
   IconSchool,
 } from "@tabler/icons-react";
 import { useActionInput } from "@/lib/arcade";
+import { resolveReducedEffectsPolicy } from "@/lib/arcade/polish";
 import {
   MEME_VAULT_ACTIONS,
   MEME_VAULT_CONTROLS,
@@ -127,9 +128,7 @@ export const MemeVaultClient: React.FC = () => {
         delta = Math.min(rect.bottom - window.innerHeight + 12, rect.top - top);
       }
       if (delta === 0) return;
-      const reduce = window.matchMedia?.(
-        "(prefers-reduced-motion: reduce)"
-      ).matches;
+      const reduce = resolveReducedEffectsPolicy().reduced;
       window.scrollBy({ top: delta, behavior: reduce ? "auto" : "smooth" });
     };
     // Once placed, and again after the card's next re-measure, which can
@@ -176,9 +175,7 @@ export const MemeVaultClient: React.FC = () => {
     // Not laid out (a hidden tab or a test DOM): nothing to scroll to.
     if (rect.height === 0) return;
     if (rect.top >= top && rect.bottom <= window.innerHeight) return;
-    const reduce = window.matchMedia?.(
-      "(prefers-reduced-motion: reduce)"
-    ).matches;
+    const reduce = resolveReducedEffectsPolicy().reduced;
     // Too tall to fit: align the bottom of the pads, keeping as much of the
     // Echo strip as the viewport allows; otherwise align its top.
     const room = window.innerHeight - top;

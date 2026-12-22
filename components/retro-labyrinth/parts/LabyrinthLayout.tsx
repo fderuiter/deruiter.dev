@@ -17,6 +17,7 @@ import {
 } from "@/components/arcade/mobile";
 import { DynamicCRTCalibrationModal as CRTCalibrationModal } from "@/components/arcade/DynamicCRTCalibrationModal";
 import { useActionInput, type ActionInput } from "@/lib/arcade";
+import { HitStopClock } from "@/lib/arcade/polish";
 import { triggerHaptic } from "@/lib/haptics";
 import type { ThreatLevel } from "@/components/retro-labyrinth/threat";
 import { DarknetMarket } from "@/components/retro-labyrinth/parts/DarknetMarket";
@@ -346,7 +347,13 @@ export function LabyrinthLayout({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const { isFullscreen, toggleFullscreen } = useFullscreen(containerRef);
-  const fx = useArcadeFx();
+  const [hitStopClock] = useState(() => new HitStopClock());
+  const fx = useArcadeFx({ hitStopClock });
+  useEffect(() => {
+    if (!isMounted || gameStatus !== "playing" || fx.calmMotion) {
+      hitStopClock.reset();
+    }
+  }, [isMounted, gameStatus, fx.calmMotion, hitStopClock]);
   // Focus the board so its keys work at once. Focus no longer changes the
   // board's size (#1693).
   const refocus = useCallback(() => {
@@ -877,6 +884,7 @@ export function LabyrinthLayout({
       <MazeCanvas
         onFrame={session.onFrame}
         stageRef={fx.stageRef}
+        hitStopClock={hitStopClock}
         isHitStopped={fx.isHitStopped}
         scale={touchCabinet ? "fractional" : "integer"}
         maxDpr={touchStage?.maxDpr}

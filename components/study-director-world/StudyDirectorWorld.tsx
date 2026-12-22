@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   PRIORITIES,
   SITE_CHECKS,
@@ -12,6 +12,7 @@ import { safeIsAvailable, safeRawStorage } from "@/lib/safe-storage";
 import { useCabinetTouch } from "@/components/arcade/mobile/CabinetTouchContext";
 import { useCabinetTutorial } from "@/components/arcade/tutorial";
 import { useArcadeFx } from "@/hooks/useArcadeFx";
+import { HitStopClock } from "@/lib/arcade/polish";
 import "@/components/study-director/study-director-touch.css";
 import {
   DigestCard,
@@ -77,7 +78,8 @@ export const StudyDirectorWorld: React.FC<{
   const touch = useCabinetTouch();
   // The cabinet's guided tutorial plays a practice morning (#3457).
   const tutorial = useCabinetTutorial();
-  const fx = useArcadeFx();
+  const [hitStopClock] = useState(() => new HitStopClock());
+  const fx = useArcadeFx({ hitStopClock });
   const reducedMotion = fx.calmMotion;
   const {
     stageRef: fxStageRef,
@@ -161,6 +163,13 @@ export const StudyDirectorWorld: React.FC<{
     touch,
     tutorial,
   });
+
+  // Reset hit-stop freeze when leaving active floor play or when calm motion is active.
+  useEffect(() => {
+    if (away || showIntro || Boolean(report) || reducedMotion) {
+      hitStopClock.reset();
+    }
+  }, [away, showIntro, report, reducedMotion, hitStopClock]);
 
   // Trigger arcade FX (shake, flash, hitStop) on critical escalations,
   // protocol deviations, day rollovers, site audits, and closeout stamps.
@@ -414,6 +423,7 @@ export const StudyDirectorWorld: React.FC<{
         scene={scene}
         description={description}
         reducedMotion={reducedMotion}
+        hitStopClock={hitStopClock}
         onTap={touch && !away && !team.blocking ? tapFloor : undefined}
         overlay={
           <>

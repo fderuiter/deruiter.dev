@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { safeIsAvailable, safeRawStorage } from "@/lib/safe-storage";
 import { useCabinetTouch } from "@/components/arcade/mobile/CabinetTouchContext";
 import { useCabinetTutorial } from "@/components/arcade/tutorial";
 import { useArcadeFx } from "@/hooks/useArcadeFx";
 import { playArcadeFoley } from "@/lib/arcade";
+import { HitStopClock } from "@/lib/arcade/polish";
 import "./study-director-touch.css";
 import { AUDIT_ATTENTION, type StudyState } from "@/lib/study-director";
 import { DashboardPanel, MetersPanel, SitesPanel, TeamPanel } from "./Panels";
@@ -119,13 +120,15 @@ export const StudyDirectorGame: React.FC<{ officeFirst?: boolean }> = ({
   // its stage; desktop markup is untouched.
   const touch = useCabinetTouch();
   const tutorialActive = useCabinetTutorial().active;
-  const fx = useArcadeFx();
+  const [hitStopClock] = useState(() => new HitStopClock());
+  const fx = useArcadeFx({ hitStopClock });
   const {
     stageRef: fxStageRef,
     flashRef: fxFlashRef,
     shake,
     flash,
     hitStop,
+    calmMotion,
   } = fx;
   const {
     alert,
@@ -185,6 +188,18 @@ export const StudyDirectorGame: React.FC<{ officeFirst?: boolean }> = ({
     },
     [rootRef, fxStageRef]
   );
+
+  useEffect(() => {
+    if (
+      worldMode ||
+      tutorialActive ||
+      !state ||
+      state.status !== "running" ||
+      calmMotion
+    ) {
+      hitStopClock.reset();
+    }
+  }, [worldMode, tutorialActive, state, calmMotion, hitStopClock]);
 
   const prevStateRef = useRef<StudyState | null>(state);
   const prevOutcomeSeqRef = useRef<number>(outcome?.seq ?? 0);

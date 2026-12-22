@@ -301,6 +301,19 @@ describe("CI Execution Policy", () => {
       expect(runs).toBe(1);
     });
 
+    it("bounds per-attempt APT timeouts and falls back to archive.ubuntu.com when installing pinned R", () => {
+      const block = jobBlock("mutation-gate");
+      expect(block).toContain("Acquire::ForceIPv4=true");
+      expect(block).toContain("Acquire::http::Timeout=15");
+      expect(block).toContain("Acquire::https::Timeout=15");
+      expect(block).toContain("Acquire::Languages=none");
+      expect(block).toContain("timeout 60 apt-get update");
+      expect(block).toContain("timeout 120 apt-get install");
+      expect(block).toContain("--download-only");
+      expect(block).toContain("--no-download");
+      expect(block).toContain("archive.ubuntu.com");
+    });
+
     it("runs property fuzzing inside the unit suite rather than as a second step", () => {
       expect(ci).not.toContain("npm run test:fuzz");
       const config = fs.readFileSync(

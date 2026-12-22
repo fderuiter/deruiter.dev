@@ -182,7 +182,6 @@ export const DEAD_CODE_INTERNAL_EXPORT_BASELINE: readonly string[] = [
   "lib/services/duck/dispatch-command/spec.ts:DuckTrickSchema",
   "lib/services/duck/interact-hazard/spec.ts:InteractHazardErrorCode",
   "lib/services/email/shared.ts:EmailRetryErrorCode",
-  "lib/services/email/shared.ts:MAX_RETRY_DELAY_MS",
   "lib/services/email/shared.ts:getEmailQuotaCap",
   "lib/services/garmin/allocate-memory/spec.ts:AllocateGarminMemoryErrorCode",
   "lib/services/garmin/allocate-memory/spec.ts:VariableTypeSchema",

@@ -10,6 +10,7 @@ import {
   type RngSeed,
   type SessionRng,
 } from "@/lib/arcade";
+import { ParticleEmitter } from "@/lib/arcade/polish";
 import { clamp } from "@/lib/game-utils";
 
 /** Random source accepted by Laser Loon engine helpers. */
@@ -29,7 +30,6 @@ import {
   IceBlock,
   Particle,
   Shockwave,
-  FloatingText,
   CivicEnemyType,
   PowerUp,
   PowerUpType,
@@ -984,19 +984,6 @@ export function updateShockwaves(
     .filter((s) => s.alpha > 0.02 && s.radius < s.maxRadius);
 }
 
-export function updateFloatingTexts(
-  texts: FloatingText[],
-  dt: number
-): FloatingText[] {
-  return texts
-    .map((f) => ({
-      ...f,
-      y: f.y + f.vy * dt,
-      alpha: f.alpha - 0.02 * dt,
-    }))
-    .filter((f) => f.alpha > 0);
-}
-
 export interface LaserLoonSnapshot {
   mode: LaserMode;
   laserType: LaserType | string;
@@ -1028,9 +1015,8 @@ export class LaserLoonEngine extends ArcadeEngine<
   LaserLoonState,
   LaserLoonSnapshot
 > {
-  private readonly particlePool: ObjectPool<Particle>;
+  private readonly particleEmitter: ParticleEmitter;
   private readonly rng: SessionRng;
-  private activeParticles: Particle[] = [];
 
   constructor(config: LaserLoonEngineConfig = {}) {
     const mode = config.mode ?? "campaign";
@@ -1041,7 +1027,12 @@ export class LaserLoonEngine extends ArcadeEngine<
     super(initialState);
 
     this.rng = createRng(config.seed ?? "laser-loon-engine");
-    this.particlePool = createLaserLoonParticlePool(100, 300);
+    this.particleEmitter = new ParticleEmitter({
+      capacity: 100,
+      maxCapacity: 300,
+      overflowPolicy: "fifo",
+      rng: this.rng,
+    });
   }
 
   public override init(): void {
@@ -1056,8 +1047,7 @@ export class LaserLoonEngine extends ArcadeEngine<
     this.state.targets = [];
     this.state.iceBlocks = [];
     this.state.powerUps = [];
-    this.particlePool.clear();
-    this.activeParticles.length = 0;
+    this.particleEmitter.clear();
 
     // Initial target spawn
     const { newTarget, nextId } = spawnTarget(
@@ -1097,17 +1087,21 @@ export class LaserLoonEngine extends ArcadeEngine<
     isIce = false,
     isStar = false
   ): void {
-    spawnPooledExplosionParticles(
-      this.particlePool,
-      this.activeParticles,
+    this.particleEmitter.emit({
       x,
       y,
-      color,
       count,
-      isIce,
-      isStar,
-      this.rng
-    );
+      speedMin: 90,
+      speedMax: isIce ? 420 : 360,
+      lifeMin: isIce ? 0.37 : 0.33,
+      lifeMax: isIce ? 1.11 : 0.83,
+      sizeMin: isIce || isStar ? 4 : 3,
+      sizeMax: isIce ? 14 : isStar ? 12 : 10,
+      color: isIce
+        ? ["#38bdf8", "#38bdf8", "#38bdf8", "#ffffff", "#ffffff"]
+        : color,
+      shape: isIce ? "crystal" : isStar ? "star" : "circle",
+    });
     this.notifySubscribers();
   }
 
@@ -1155,8 +1149,8 @@ export class LaserLoonEngine extends ArcadeEngine<
       }))
       .filter((b) => b.x < DEFAULT_CANVAS_WIDTH + 100);
 
-    // Update particles via pool (in-place compaction, zero per-frame allocations)
-    updatePooledParticles(this.particlePool, this.activeParticles, dt * 60);
+    // Update particles via shared ParticleEmitter (zero per-frame allocations)
+    this.particleEmitter.update(dt);
     this.invalidateSnapshot();
   }
 
@@ -1182,13 +1176,13 @@ export class LaserLoonEngine extends ArcadeEngine<
     }
 
     // Render Particles
-    for (const p of this.activeParticles) {
-      ctx.fillStyle = p.color;
-      ctx.globalAlpha = Math.max(0, p.alpha);
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    this.particleEmitter.render(ctx, (renderCtx, p) => {
+      renderCtx.fillStyle = p.color;
+      renderCtx.globalAlpha = Math.max(0, p.alpha);
+      renderCtx.beginPath();
+      renderCtx.arc(p.x, p.y, p.size * 0.5, 0, Math.PI * 2);
+      renderCtx.fill();
+    });
     ctx.globalAlpha = 1.0;
   }
 
@@ -1210,7 +1204,7 @@ export class LaserLoonEngine extends ArcadeEngine<
       targets: [...this.state.targets],
       iceBlocks: [...this.state.iceBlocks],
       powerUps: [...this.state.powerUps],
-      activeParticleCount: this.activeParticles.length,
+      activeParticleCount: this.particleEmitter.activeCount,
       activeShockwaveCount: this.state.shockwaves.length,
     };
   }

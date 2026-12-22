@@ -58,6 +58,7 @@ import { mulberry32Stream } from "@/lib/utils/prng";
 import {
   OffscreenSurfaceCache,
   resolveReducedEffectsPolicy,
+  type OffscreenSurface,
 } from "@/lib/arcade/polish";
 import { drawParticles } from "./particles-art";
 
@@ -677,7 +678,7 @@ function paintPlant(g: Ctx) {
 
 const roomSurfaceCache = new OffscreenSurfaceCache<number>();
 
-function getRoom(scale: number): HTMLCanvasElement | null {
+function getRoom(scale: number): OffscreenSurface | null {
   return roomSurfaceCache.getOrCreate(
     scale,
     CANVAS_WIDTH,

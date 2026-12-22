@@ -38,10 +38,14 @@ import {
   stepChance,
   useActionInput,
   type ActionInput,
-  type ObjectPool,
   type SessionRng,
   type StepClock,
 } from "@/lib/arcade";
+import {
+  FloatingTextPool,
+  HitStopClock,
+  ParticleEmitter,
+} from "@/lib/arcade/polish";
 import {
   arcadeDailyTag,
   parseArcadeDailyTag,
@@ -72,9 +76,7 @@ import {
   LaserType,
   Target,
   IceBlock,
-  Particle,
   Shockwave,
-  FloatingText,
   PowerUp,
   PowerUpType,
   spawnTarget as engineSpawnTarget,
@@ -88,11 +90,7 @@ import {
   triggerUltimateTremolo,
   calculateNextComboAndMultiplier,
   classifyCampaignKill,
-  createLaserLoonParticlePool,
-  spawnPooledExplosionParticles,
-  updatePooledParticles,
   updateShockwaves,
-  updateFloatingTexts,
   WEAPONS,
   CAMPAIGN_ACTS,
   POWER_UP_CONFIGS,
@@ -294,7 +292,8 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
   const [isFocused, setIsFocused] = useState(false);
   const [screenShakePreference, setScreenShakeEnabled] =
     useState<boolean>(true);
-  const fx = useArcadeFx({ enabled: screenShakePreference });
+  const [hitStopClock] = useState(() => new HitStopClock());
+  const fx = useArcadeFx({ enabled: screenShakePreference, hitStopClock });
   const calmMotion = fx.calmMotion || prefersReducedMotion;
   const calmMotionRef = useRef(calmMotion);
   useEffect(() => {
@@ -382,8 +381,6 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
   const targetsRef = useRef<Target[]>([]);
   const iceBlocksRef = useRef<IceBlock[]>([]);
   const powerUpsRef = useRef<PowerUp[]>([]);
-  const particlePoolRef = useRef<ObjectPool<Particle> | null>(null);
-  const activeParticlesRef = useRef<Particle[]>([]);
   const [initialStreams] = useState(() => {
     const gameplay = createRng(seed);
     if (isRngState(initialRngState)) {
@@ -393,11 +390,25 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
     const clock = createStepClock({
       step: isStepCount(initialStep) ? initialStep : 0,
     });
-    return { gameplay, cosmetic, clock };
+    const particles = new ParticleEmitter({
+      capacity: 120,
+      maxCapacity: 360,
+      overflowPolicy: "fifo",
+      rng: cosmetic,
+    });
+    const floatingTexts = new FloatingTextPool({
+      capacity: 32,
+      overflowPolicy: "fifo",
+    });
+    return { gameplay, cosmetic, clock, particles, floatingTexts };
   });
   const sessionRngRef = useRef<SessionRng>(initialStreams.gameplay);
   const cosmeticRngRef = useRef<SessionRng>(initialStreams.cosmetic);
   const stepClockRef = useRef<StepClock>(initialStreams.clock);
+  const particleEmitterRef = useRef<ParticleEmitter>(initialStreams.particles);
+  const floatingTextPoolRef = useRef<FloatingTextPool>(
+    initialStreams.floatingTexts
+  );
   const getRngState = useCallback(() => sessionRngRef.current.getState(), []);
   const restoreRngState = useCallback((state: number | undefined) => {
     if (isRngState(state)) {
@@ -410,18 +421,10 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
       stepClockRef.current.setStep(step);
     }
   }, []);
-  const getParticlePool = useCallback((): ObjectPool<Particle> => {
-    if (!particlePoolRef.current) {
-      particlePoolRef.current = createLaserLoonParticlePool();
-    }
-    return particlePoolRef.current;
-  }, []);
   const clearParticles = useCallback(() => {
-    particlePoolRef.current?.clear();
-    activeParticlesRef.current.length = 0;
+    particleEmitterRef.current.clear();
   }, []);
   const shockwavesRef = useRef<Shockwave[]>([]);
-  const floatingTextsRef = useRef<FloatingText[]>([]);
   const loonPosRef = useRef({ x: 120, y: 180, targetX: 120, targetY: 180 });
   const aimPosRef = useRef({ x: 420, y: 180 });
   const isFiringRef = useRef(false);
@@ -430,7 +433,6 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
   const nextIceIdRef = useRef(1);
   const nextPowerUpIdRef = useRef(1);
   const nextShockwaveIdRef = useRef(1);
-  const nextTextIdRef = useRef(1);
   const lastFireTimeRef = useRef(0);
   const lastComboTimeRef = useRef(-COMBO_TIMEOUT_MS);
   const comboRef = useRef(0);
@@ -740,17 +742,17 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
     } catch {}
   }, [soundEnabled, playNote]);
 
-  // Floating text helper
+  // Floating text helper (pooled, zero per-frame allocations)
   const addFloatingText = useCallback(
     (x: number, y: number, text: string, color: string) => {
-      floatingTextsRef.current.push({
-        id: nextTextIdRef.current++,
+      floatingTextPoolRef.current.spawn({
+        text,
         x,
         y,
-        text,
         color,
-        alpha: 1,
-        vy: -1.4,
+        vy: -84,
+        life: 50 / 60,
+        fontSize: 12,
       });
     },
     []
@@ -769,19 +771,23 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
       const effectiveCount = calmMotionRef.current
         ? clamp(Math.floor(count * 0.25), 1, 4)
         : count;
-      spawnPooledExplosionParticles(
-        getParticlePool(),
-        activeParticlesRef.current,
+      particleEmitterRef.current.emit({
         x,
         y,
-        color,
-        effectiveCount,
-        isIce,
-        isStar,
-        cosmeticRngRef.current
-      );
+        count: effectiveCount,
+        speedMin: 90,
+        speedMax: isIce ? 420 : 360,
+        lifeMin: isIce ? 0.37 : 0.33,
+        lifeMax: isIce ? 1.11 : 0.83,
+        sizeMin: isIce || isStar ? 4 : 3,
+        sizeMax: isIce ? 14 : isStar ? 12 : 10,
+        color: isIce
+          ? ["#38bdf8", "#38bdf8", "#38bdf8", "#ffffff", "#ffffff"]
+          : color,
+        shape: isIce ? "crystal" : isStar ? "star" : "circle",
+      });
     },
-    [getParticlePool]
+    []
   );
 
   // Weapon counter feedback (#2052): every countered hit sparks, a steel
@@ -1120,10 +1126,11 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
       powerUpsRef.current = [];
       clearParticles();
       shockwavesRef.current = [];
-      floatingTextsRef.current = [];
+      floatingTextPoolRef.current.clear();
+      hitStopClock.reset();
       loonPosRef.current = { x: 120, y: 180, targetX: 120, targetY: 180 };
     },
-    [clearParticles]
+    [clearParticles, hitStopClock]
   );
 
   // A retry starts from the score the act began with, so points scored in a
@@ -1149,7 +1156,14 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
   const startGame = useCallback(() => {
     sessionRngRef.current = createRng(seed);
     cosmeticRngRef.current = createRng(`${seed}:cosmetic`);
+    particleEmitterRef.current = new ParticleEmitter({
+      capacity: 120,
+      maxCapacity: 360,
+      overflowPolicy: "fifo",
+      rng: cosmeticRngRef.current,
+    });
     stepClockRef.current.setStep(0);
+    hitStopClock.reset();
     setRunStartBest(Math.max(bestScoreRef.current[mode] ?? 0, loadedHighScore));
     scoreRef.current = 0;
     setScore(0);
@@ -1186,12 +1200,12 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
       powerUpsRef.current = [];
       clearParticles();
       shockwavesRef.current = [];
-      floatingTextsRef.current = [];
+      floatingTextPoolRef.current.clear();
       loonPosRef.current = { x: 120, y: 180, targetX: 120, targetY: 180 };
     }
 
     recordEvent("laser_loon_start", "project_click").catch(() => {});
-  }, [mode, recordEvent, loadedHighScore, clearParticles, seed]);
+  }, [mode, recordEvent, loadedHighScore, clearParticles, hitStopClock, seed]);
 
   // One title screen per game (#1516): inside a cabinet, the attract screen
   // was the title, so Launch opens the campaign straight on the Act 1
@@ -1210,7 +1224,14 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
   const resetGame = useCallback(() => {
     sessionRngRef.current = createRng(seed);
     cosmeticRngRef.current = createRng(`${seed}:cosmetic`);
+    particleEmitterRef.current = new ParticleEmitter({
+      capacity: 120,
+      maxCapacity: 360,
+      overflowPolicy: "fifo",
+      rng: cosmeticRngRef.current,
+    });
     stepClockRef.current.setStep(0);
+    hitStopClock.reset();
     setGameState("idle");
     setIsPaused(false);
     scoreRef.current = 0;
@@ -1234,8 +1255,8 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
     powerUpsRef.current = [];
     clearParticles();
     shockwavesRef.current = [];
-    floatingTextsRef.current = [];
-  }, [clearParticles, seed]);
+    floatingTextPoolRef.current.clear();
+  }, [clearParticles, hitStopClock, seed]);
 
   // Screen reader announcements for major game transitions
   const lastGameStateRef = useRef<string | null>(null);
@@ -1410,7 +1431,7 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
       const ctx = canvasRef.current?.getContext("2d");
       if (!ctx) return;
       // Hit stop holds the last frame for a beat after a boss falls.
-      if (fx.isHitStopped()) return;
+      if (hitStopClock.step(deltaMs / 1000)) return;
       // Advance simulation clock for combat timers so pausing, overlays, and
       // tab switches freeze power-ups, invulnerability, and combos cleanly.
       simClockMsRef.current += deltaMs;
@@ -2060,46 +2081,45 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
       ctx.restore();
 
       // 10. Update & Draw Pooled Particles (zero per-frame array allocations)
-      updatePooledParticles(getParticlePool(), activeParticlesRef.current, dt);
-      activeParticlesRef.current.forEach((p) => {
-        ctx.save();
-        ctx.globalAlpha = Math.max(0, p.alpha);
-        ctx.fillStyle = p.color;
-        ctx.shadowColor = p.color;
-        ctx.shadowBlur = p.shape === "crystal" ? 8 : 4;
+      const dtSec = deltaMs / 1000;
+      particleEmitterRef.current.update(dtSec);
+      particleEmitterRef.current.render(ctx, (renderCtx, p) => {
+        const radius = p.size * 0.5;
+        renderCtx.save();
+        renderCtx.globalAlpha = Math.max(0, p.alpha);
+        renderCtx.fillStyle = p.color;
+        renderCtx.shadowColor = p.color;
+        renderCtx.shadowBlur = p.shape === "crystal" ? 8 : 4;
 
         if (p.shape === "crystal") {
-          ctx.translate(p.x, p.y);
-          if (p.rotation !== undefined) ctx.rotate(p.rotation);
-          ctx.fillRect(-p.radius, -p.radius, p.radius * 2, p.radius * 2);
+          renderCtx.translate(p.x, p.y);
+          renderCtx.rotate(p.rotation);
+          renderCtx.fillRect(-radius, -radius, radius * 2, radius * 2);
         } else if (p.shape === "star") {
-          ctx.translate(p.x, p.y);
-          if (p.rotation !== undefined) ctx.rotate(p.rotation);
-          drawStarPath(ctx, p.radius, 5, 0.45);
-          ctx.fill();
+          renderCtx.translate(p.x, p.y);
+          renderCtx.rotate(p.rotation);
+          drawStarPath(renderCtx, radius, 5, 0.45);
+          renderCtx.fill();
         } else {
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
-          ctx.fill();
+          renderCtx.beginPath();
+          renderCtx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+          renderCtx.fill();
         }
-        ctx.restore();
+        renderCtx.restore();
       });
 
-      // 11. Update & Draw Floating Texts
-      floatingTextsRef.current = updateFloatingTexts(
-        floatingTextsRef.current,
-        dt
-      );
-      floatingTextsRef.current.forEach((f) => {
-        ctx.save();
-        ctx.globalAlpha = Math.max(0, f.alpha);
-        ctx.fillStyle = f.color;
-        ctx.font = gameFont(12, "bold");
-        ctx.textAlign = "center";
-        ctx.shadowColor = f.color;
-        ctx.shadowBlur = 8;
-        ctx.fillText(f.text, f.x, f.y);
-        ctx.restore();
+      // 11. Update & Draw Pooled Floating Texts (zero per-frame array allocations)
+      floatingTextPoolRef.current.update(dtSec);
+      floatingTextPoolRef.current.render(ctx, (renderCtx, f) => {
+        renderCtx.save();
+        renderCtx.globalAlpha = Math.max(0, f.alpha);
+        renderCtx.fillStyle = f.color;
+        renderCtx.font = gameFont(f.fontSize, "bold");
+        renderCtx.textAlign = "center";
+        renderCtx.shadowColor = f.color;
+        renderCtx.shadowBlur = 8;
+        renderCtx.fillText(f.text, f.x, f.y);
+        renderCtx.restore();
       });
 
       ctx.restore();

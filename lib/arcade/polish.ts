@@ -12,6 +12,7 @@
 
 export {
   OffscreenSurfaceCache,
+  type OffscreenSurface,
   type OffscreenSurfaceCacheOptions,
 } from "./polish/surface-cache";
 

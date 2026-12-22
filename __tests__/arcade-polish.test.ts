@@ -147,6 +147,111 @@ describe("OffscreenSurfaceCache", () => {
       vi.stubGlobal("document", originalDoc);
     }
   });
+
+  it("uses OffscreenCanvas when preferOffscreenCanvas is true and available", () => {
+    const offscreenCtx = createMockCtx({ withClip: true });
+    class MockOffscreenCanvas {
+      public width: number;
+      public height: number;
+      constructor(width: number, height: number) {
+        this.width = width;
+        this.height = height;
+      }
+      public getContext(type: string) {
+        return type === "2d" ? offscreenCtx : null;
+      }
+    }
+
+    const createElementSpy = vi.spyOn(document, "createElement");
+    vi.stubGlobal("OffscreenCanvas", MockOffscreenCanvas);
+    try {
+      const cache = new OffscreenSurfaceCache<string>({
+        preferOffscreenCanvas: true,
+      });
+      const paint = vi.fn();
+
+      const surface = cache.getOrCreate("bg", 320, 180, paint, 2);
+      expect(surface).toBeInstanceOf(MockOffscreenCanvas);
+      expect(surface?.width).toBe(640);
+      expect(surface?.height).toBe(360);
+      expect(offscreenCtx.scale).toHaveBeenCalledWith(2, 2);
+      expect(paint).toHaveBeenCalledTimes(1);
+      expect(createElementSpy).not.toHaveBeenCalledWith("canvas");
+
+      // Reuses cached OffscreenCanvas on hit
+      const hit = cache.getOrCreate("bg", 320, 180, paint, 2);
+      expect(hit).toBe(surface);
+      expect(paint).toHaveBeenCalledTimes(1);
+
+      // Still works when document is undefined (worker/headless environment)
+      const originalDoc = globalThis.document;
+      vi.stubGlobal("document", undefined);
+      try {
+        const workerSurface = cache.getOrCreate("worker", 100, 100, paint, 1);
+        expect(workerSurface).toBeInstanceOf(MockOffscreenCanvas);
+      } finally {
+        vi.stubGlobal("document", originalDoc);
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("falls back to HTMLCanvasElement when preferOffscreenCanvas is true but OffscreenCanvas is unavailable or unusable", () => {
+    const htmlCtx = createMockCtx({ withClip: true });
+    const createElementSpy = vi
+      .spyOn(document, "createElement")
+      .mockImplementation((tag: string) => {
+        if (tag === "canvas") {
+          return fromAny({
+            width: 0,
+            height: 0,
+            getContext: () => htmlCtx,
+          });
+        }
+        return document.createElementNS("http://www.w3.org/1999/xhtml", tag);
+      });
+
+    // Case 1: OffscreenCanvas is undefined
+    vi.stubGlobal("OffscreenCanvas", undefined);
+    try {
+      const cache = new OffscreenSurfaceCache<string>({
+        preferOffscreenCanvas: true,
+      });
+      const paint = vi.fn();
+      const surface = cache.getOrCreate("fallback-undef", 200, 100, paint, 1);
+      expect(surface).not.toBeNull();
+      expect(createElementSpy).toHaveBeenCalledWith("canvas");
+      expect(paint).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    // Case 2: OffscreenCanvas returns null 2D context
+    class NullCtxOffscreenCanvas {
+      public width: number;
+      public height: number;
+      constructor(width: number, height: number) {
+        this.width = width;
+        this.height = height;
+      }
+      public getContext() {
+        return null;
+      }
+    }
+    vi.stubGlobal("OffscreenCanvas", NullCtxOffscreenCanvas);
+    try {
+      const cache = new OffscreenSurfaceCache<string>({
+        preferOffscreenCanvas: true,
+      });
+      const paint = vi.fn();
+      const surface = cache.getOrCreate("fallback-null", 200, 100, paint, 1);
+      expect(surface).not.toBeNull();
+      expect(paint).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe("ParticleEmitter", () => {

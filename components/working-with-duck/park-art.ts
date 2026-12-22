@@ -17,6 +17,7 @@ import {
 import {
   OffscreenSurfaceCache,
   resolveReducedEffectsPolicy,
+  type OffscreenSurface,
 } from "@/lib/arcade/polish";
 import { drawHalloweenPark } from "./halloween-art";
 import type { DuckSceneRig } from "./duck-rig";
@@ -112,7 +113,7 @@ function paintParkGround(g: Ctx): void {
 
 const parkGroundSurfaceCache = new OffscreenSurfaceCache<number>();
 
-function getParkGround(scale: number): HTMLCanvasElement | null {
+function getParkGround(scale: number): OffscreenSurface | null {
   return parkGroundSurfaceCache.getOrCreate(
     scale,
     CANVAS_WIDTH,

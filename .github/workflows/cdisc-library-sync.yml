@@ -34,9 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: write
-      pull-requests: write
-      issues: write
+      contents: read
 
     steps:
       - name: Checkout Code
@@ -58,6 +56,46 @@ jobs:
           npx --no-install tsx scripts/cdisc-library-adam.ts sync \
             | tee "$RUNNER_TEMP/sync.txt"
 
+      - name: Stage ADaM Metadata Artifact
+        run: |
+          mkdir -p "$RUNNER_TEMP/cdisc-library-sync-artifact"
+          cp lib/study-data/internal/conformance/adam-library-metadata.json \
+            "$RUNNER_TEMP/cdisc-library-sync-artifact/adam-library-metadata.json"
+          cp "$RUNNER_TEMP/sync.txt" \
+            "$RUNNER_TEMP/cdisc-library-sync-artifact/sync.txt"
+
+      - name: Upload ADaM Metadata Artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cdisc-library-sync-output
+          path: ${{ runner.temp }}/cdisc-library-sync-artifact/
+          if-no-files-found: error
+          retention-days: 1
+
+  sync-pr:
+    name: Open CDISC Library Sync Pull Request
+    needs: sync
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Download ADaM Metadata Artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cdisc-library-sync-output
+          path: ${{ runner.temp }}/cdisc-library-sync-artifact
+
       - name: Mint GitHub App Token
         id: app-token
         if: vars.BOT_PR_APP_CLIENT_ID != ''
@@ -74,12 +112,14 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           BOT_PR_USING_APP_TOKEN: ${{ steps.app-token.outputs.token != '' }}
         run: |
+          cp "$RUNNER_TEMP/cdisc-library-sync-artifact/adam-library-metadata.json" \
+            lib/study-data/internal/conformance/adam-library-metadata.json
           body="$RUNNER_TEMP/pr-body.md"
           {
             echo "ADaM variable metadata read from the CDISC Library for the pinned ADaMIG and ADaM OCCDS versions. Names, core designations, data types and codelist codes only."
             echo
             echo '```text'
-            cat "$RUNNER_TEMP/sync.txt"
+            cat "$RUNNER_TEMP/cdisc-library-sync-artifact/sync.txt"
             echo '```'
           } > "$body"
           cat "$body" >> "$GITHUB_STEP_SUMMARY"

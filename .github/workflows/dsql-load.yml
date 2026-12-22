@@ -29,11 +29,11 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      WAREHOUSE_DATABASE_URL: ${{ secrets.WAREHOUSE_DATABASE_URL }}
 
     steps:
       - name: Check configuration
+        env:
+          WAREHOUSE_DATABASE_URL: ${{ secrets.WAREHOUSE_DATABASE_URL }}
         run: |
           if [ -z "$WAREHOUSE_DATABASE_URL" ]; then
             echo "::error::Set the repository secret WAREHOUSE_DATABASE_URL to the warehouse Neon project's connection string (not the site's DATABASE_URL)."
@@ -49,6 +49,8 @@ jobs:
         uses: ./.github/actions/setup-node-workspace
 
       - name: Load, check parity and write the manifest
+        env:
+          WAREHOUSE_DATABASE_URL: ${{ secrets.WAREHOUSE_DATABASE_URL }}
         run: |
           npx --no-install tsx scripts/dsql-load.ts \
             --target postgres \

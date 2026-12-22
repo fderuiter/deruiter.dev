@@ -9,9 +9,12 @@ name: Standards Watch
 # its own pull request.
 #
 # Every source is public, so no CDISC Library key is used.
-# Before running scripts/open-bot-pr.sh, the job mints a short-lived GitHub App
-# installation token (when configured) so gh pr create triggers native
-# pull_request checks for ci.yml and study-data-core.yml. In forks without the
+# The read-only watch job installs dependencies, reads external sources, and
+# uploads the updated JSON and summary as a short-lived artifact. The separate
+# watch-pr job downloads that artifact without running package installation,
+# mints a short-lived GitHub App installation token (when configured) so
+# gh pr create triggers native pull_request checks for ci.yml and
+# study-data-core.yml, and runs scripts/open-bot-pr.sh. In forks without the
 # App credentials it falls back to github.token, and opens an issue instead
 # when pull request creation is blocked.
 
@@ -36,9 +39,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: write
-      pull-requests: write
-      issues: write
+      contents: read
 
     steps:
       - name: Checkout Code
@@ -64,9 +65,69 @@ jobs:
             cat "$RUNNER_TEMP/standards-watch.md" >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      - name: Stage Standards Watch Artifact
+        id: stage-artifact
+        if: "!cancelled()"
+        run: |
+          if [ -f "$RUNNER_TEMP/standards-watch.md" ] && [ -f "lib/clinical-standards/standards-latest.json" ]; then
+            mkdir -p "$RUNNER_TEMP/standards-watch-artifact"
+            cp lib/clinical-standards/standards-latest.json "$RUNNER_TEMP/standards-watch-artifact/standards-latest.json"
+            cp "$RUNNER_TEMP/standards-watch.md" "$RUNNER_TEMP/standards-watch-artifact/standards-watch.md"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload Standards Watch Artifact
+        if: "!cancelled() && steps.stage-artifact.outputs.ready == 'true'"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: standards-watch-output
+          path: ${{ runner.temp }}/standards-watch-artifact/
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Fail When a Source Could Not Be Read
+        if: steps.refresh.outcome == 'failure'
+        run: |
+          echo "::error::A standards source could not be read; see the job summary. Its committed value was kept."
+          exit 1
+
+  watch-pr:
+    name: Open Standards Watch Pull Request
+    needs: watch
+    if: "!cancelled() && github.ref == 'refs/heads/main' && (needs.watch.result == 'success' || needs.watch.result == 'failure')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Download Standards Watch Artifact
+        id: download
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: standards-watch-output
+          path: ${{ runner.temp }}/standards-watch-artifact
+
+      - name: Fail If Expected Artifact Is Missing
+        if: needs.watch.result == 'success' && steps.download.outcome != 'success'
+        run: |
+          echo "::error::Expected standards-watch-output artifact was not downloaded."
+          exit 1
+
       - name: Mint GitHub App Token
         id: app-token
-        if: vars.BOT_PR_APP_CLIENT_ID != ''
+        if: steps.download.outcome == 'success' && vars.BOT_PR_APP_CLIENT_ID != ''
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.BOT_PR_APP_CLIENT_ID }}
@@ -76,20 +137,16 @@ jobs:
           permission-issues: write
 
       - name: Open a Pull Request When a Version Moved
+        if: steps.download.outcome == 'success'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           BOT_PR_USING_APP_TOKEN: ${{ steps.app-token.outputs.token != '' }}
         run: |
+          cp "$RUNNER_TEMP/standards-watch-artifact/standards-latest.json" lib/clinical-standards/standards-latest.json
           body="$RUNNER_TEMP/pr-body.md"
-          cp "$RUNNER_TEMP/standards-watch.md" "$body"
+          cp "$RUNNER_TEMP/standards-watch-artifact/standards-watch.md" "$body"
           gh auth setup-git --hostname github.com --force
           scripts/open-bot-pr.sh chore/standards-watch- \
             "chore(standards): record newly published CDISC versions" \
             "$body" "Standards watch: newer CDISC versions published" \
             lib/clinical-standards/standards-latest.json
-
-      - name: Fail When a Source Could Not Be Read
-        if: steps.refresh.outcome == 'failure'
-        run: |
-          echo "::error::A standards source could not be read; see the job summary. Its committed value was kept."
-          exit 1

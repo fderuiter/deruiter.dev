@@ -45,7 +45,7 @@ import { useCabinetTouch } from "@/components/arcade/mobile";
 import { useCabinetTutorial } from "@/components/arcade/tutorial";
 import { GarminTouchDock } from "@/components/garmin-watch/GarminTouchDock";
 import "@/components/garmin-watch/garmin-touch.css";
-import { usePrefersReducedMotion } from "@/hooks/useMediaQuery";
+import { useArcadeCalmMotion } from "@/hooks/useArcadeCalmMotion";
 import { CANVAS_SIZE, GameEngineState, paceMeters } from "@/lib/garmin/engine";
 import {
   courseReadout,
@@ -276,7 +276,7 @@ function RunSplitsSummary({
 export const GarminWatchSimulator: React.FC<GarminWatchSimulatorProps> = ({
   initialState,
 }) => {
-  const prefersReducedMotion = usePrefersReducedMotion();
+  const prefersReducedMotion = useArcadeCalmMotion();
   // The immersive touch cabinet (ADR 0061, #2122): the watch, a touch dock
   // and the companion panel share the viewport. Desktop never sets it.
   const touchCabinet = useCabinetTouch();

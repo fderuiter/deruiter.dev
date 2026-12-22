@@ -11,6 +11,7 @@ import {
   type PriorityId,
   type SiteVisitReport,
 } from "@/lib/study-director-world";
+import { resolveReducedEffectsPolicy } from "@/lib/arcade/polish";
 import { OverlayButton } from "./TeamPieces";
 import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 
@@ -126,9 +127,7 @@ export function revealInView(el: HTMLElement | null): void {
   const { top, bottom, height } = el.getBoundingClientRect();
   const viewport = window.innerHeight || document.documentElement.clientHeight;
   if (top >= TOP_CLEARANCE && bottom <= viewport) return;
-  const reduced =
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reduced = resolveReducedEffectsPolicy().reduced;
   el.scrollIntoView({
     block:
       top < TOP_CLEARANCE || height > viewport - TOP_CLEARANCE

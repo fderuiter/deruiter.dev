@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, type ReactNode } from "react";
-import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { useArcadeCalmMotion } from "@/hooks/useArcadeCalmMotion";
 import { useFormFactor } from "@/components/arcade/mobile";
 import { useCabinetTutorial } from "@/components/arcade/tutorial";
 import {
@@ -81,7 +81,7 @@ function SessionHost({
   readonly cabinetPause: boolean;
   readonly children: ReactNode;
 }) {
-  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const reducedMotion = useArcadeCalmMotion();
   const formFactor = useFormFactor();
   const tutorial = useCabinetTutorial();
   const session = useRetroLabyrinthSession({

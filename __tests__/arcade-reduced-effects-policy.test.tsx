@@ -18,19 +18,38 @@ import {
   useCabinetSetup,
 } from "@/components/arcade/CabinetSetupContext";
 import { PlayCabinet } from "@/components/arcade/PlayCabinet";
+import { useArcadeCalmMotion } from "@/hooks/useArcadeCalmMotion";
 import { useArcadeFx } from "@/hooks/useArcadeFx";
 import { DEFAULT_DEVICE_SETTINGS, setDeviceSettings } from "@/lib/arcade";
+import { resolveReducedEffectsPolicy } from "@/lib/arcade/polish";
 import { LaserLoon } from "@/components/LaserLoon";
 import { TacticCard } from "@/components/QuasiPerfectPuzzler/TacticCard";
 import {
   BOOTH_CAMERA,
   BoothWorld,
 } from "@/components/patty-drive-thru/BoothWorld";
+import { PattyDriveThruGame } from "@/components/patty-drive-thru/PattyDriveThruGame";
 import { createBoothStore } from "@/components/patty-drive-thru/store";
 import {
   useRetroLabyrinthSession,
   type LabyrinthFrame,
 } from "@/components/retro-labyrinth/useRetroLabyrinthSession";
+import { useTeMotion } from "@/components/trial-and-error/useTeMotion";
+import { revealInView } from "@/components/study-director-world/DayCards";
+import { CeremonyPlayback } from "@/components/for-better-or-bulk/CeremonyPlayback";
+import { ReplayControls } from "@/components/for-better-or-bulk/ReplayControls";
+import {
+  prefersReducedMotion as fbbPrefersReducedMotion,
+  scrollBelowNavbar,
+} from "@/components/for-better-or-bulk/scroll";
+import {
+  DEFAULT_SETUP as FBB_DEFAULT_SETUP,
+  IDLE_FRAME as FBB_IDLE_FRAME,
+  createLevel as createFbbLevel,
+  stepGame as stepFbbGame,
+  type Frame as FbbFrame,
+  type GameState as FbbGameState,
+} from "@/lib/for-better-or-bulk";
 import type { TacticDef } from "@/lib/quasi-perfect/types";
 
 const capturedMotionProps: Array<Record<string, unknown>> = [];
@@ -442,5 +461,182 @@ describe("Unified reduced-effects policy across cabinet and arcade games", () =>
     expect(frames.at(-1)).toBeGreaterThan(0);
 
     unregister();
+  });
+
+  it("useArcadeCalmMotion combines CabinetSetupContext, deviceSettings.reducedEffects, and OS prefers-reduced-motion", () => {
+    const media = installMatchMedia(false, 1280);
+    const { result } = renderHook(() => useArcadeCalmMotion());
+    expect(result.current).toBe(false);
+
+    act(() => {
+      setDeviceSettings({ reducedEffects: true });
+    });
+    expect(result.current).toBe(true);
+
+    act(() => {
+      setDeviceSettings({ reducedEffects: false });
+    });
+    expect(result.current).toBe(false);
+
+    act(() => {
+      media.setReducedMotion(true);
+    });
+    expect(result.current).toBe(true);
+  });
+
+  it("disables Trial & Error loudEffectsEnabled when cabinet reducedEffects is active without OS reduced motion", () => {
+    const { result } = renderHook(() => useTeMotion());
+    expect(result.current.reducedMotion).toBe(false);
+    expect(result.current.loudEffectsEnabled).toBe(true);
+
+    act(() => {
+      setDeviceSettings({ reducedEffects: true });
+    });
+    expect(result.current.reducedMotion).toBe(true);
+    expect(result.current.loudEffectsEnabled).toBe(false);
+  });
+
+  it("uses instant auto scroll in Study Director World DayCards.revealInView when cabinet reducedEffects is active", () => {
+    const el = document.createElement("div");
+    const scrollIntoView = vi.fn();
+    el.scrollIntoView = scrollIntoView;
+    el.getBoundingClientRect = () =>
+      ({
+        top: -120,
+        bottom: -40,
+        height: 80,
+        left: 0,
+        right: 300,
+        width: 300,
+        x: 0,
+        y: -120,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    revealInView(el);
+    expect(scrollIntoView).toHaveBeenLastCalledWith({
+      block: "start",
+      behavior: "smooth",
+    });
+
+    setDeviceSettings({ reducedEffects: true });
+    revealInView(el);
+    expect(scrollIntoView).toHaveBeenLastCalledWith({
+      block: "start",
+      behavior: "auto",
+    });
+  });
+
+  it("auto-switches Patty Drive-Thru to flat view when cabinet reducedEffects is active even with WebGL", () => {
+    const fakeGl = {
+      getExtension: () => ({ loseContext: vi.fn() }),
+    };
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
+      (contextId: string) =>
+        contextId === "webgl2" || contextId === "webgl"
+          ? fromAny<RenderingContext, unknown>(fakeGl)
+          : null
+    );
+
+    // Baseline: reducedEffects off -> autoView picks 3D (toggle button offers "Flat view")
+    const first = render(<PattyDriveThruGame />);
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: /Clock in/i }));
+    });
+    expect(screen.getByRole("button", { name: /Flat view/i })).toBeDefined();
+    first.unmount();
+
+    // Cabinet reducedEffects on (OS prefers-reduced-motion still false) -> autoView picks flat (toggle offers "3D booth")
+    act(() => {
+      setDeviceSettings({ reducedEffects: true });
+    });
+    render(<PattyDriveThruGame />);
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: /Clock in/i }));
+    });
+    expect(screen.getByRole("button", { name: /3D booth/i })).toBeDefined();
+  });
+
+  it("suppresses Clinical Trial Chaos imperative reduced-effects policy checks when cabinet reducedEffects is active", () => {
+    expect(resolveReducedEffectsPolicy().reduced).toBe(false);
+    expect(resolveReducedEffectsPolicy().allowHitStop).toBe(true);
+
+    setDeviceSettings({ reducedEffects: true });
+    expect(resolveReducedEffectsPolicy().reduced).toBe(true);
+    expect(resolveReducedEffectsPolicy().allowHitStop).toBe(false);
+  });
+
+  it("switches For Better or Bulk CeremonyPlayback, ReplayControls, and scroll helpers to calm mode under cabinet reducedEffects", () => {
+    let state: FbbGameState = createFbbLevel(FBB_DEFAULT_SETUP);
+    for (let i = 0; i < 20000 && state.phase !== "done"; i++) {
+      const frame: FbbFrame =
+        state.phase === "brothers"
+          ? {
+              ...FBB_IDLE_FRAME,
+              decision: { choice: "stay", commitment: null },
+            }
+          : FBB_IDLE_FRAME;
+      state = stepFbbGame(state, frame).state;
+    }
+
+    // CeremonyPlayback: motion when reducedEffects is false, static when true
+    const motionPlayback = render(
+      <CeremonyPlayback state={state} onDone={vi.fn()} />
+    );
+    expect(screen.getByTestId("fbb-playback").getAttribute("data-mode")).toBe(
+      "motion"
+    );
+    motionPlayback.unmount();
+
+    act(() => {
+      setDeviceSettings({ reducedEffects: true });
+    });
+    const calmPlayback = render(
+      <CeremonyPlayback state={state} onDone={vi.fn()} />
+    );
+    expect(screen.getByTestId("fbb-playback").getAttribute("data-mode")).toBe(
+      "static"
+    );
+    calmPlayback.unmount();
+
+    // ReplayControls: auto scroll when reducedEffects is true
+    const scrollIntoView = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scrollIntoView;
+    render(
+      <ReplayControls
+        clock="9:40"
+        playing={false}
+        finished={false}
+        speed={1}
+        announcement=""
+        onTogglePlay={vi.fn()}
+        onRestart={vi.fn()}
+        onSpeedChange={vi.fn()}
+        onExit={vi.fn()}
+      />
+    );
+    expect(scrollIntoView).toHaveBeenCalledWith({
+      block: "nearest",
+      behavior: "auto",
+    });
+
+    // scroll.ts helpers
+    const scrollTo = vi.fn();
+    window.scrollTo = scrollTo;
+    const target = document.createElement("div");
+    expect(fbbPrefersReducedMotion()).toBe(true);
+    scrollBelowNavbar(target);
+    expect(scrollTo).toHaveBeenLastCalledWith(
+      expect.objectContaining({ behavior: "auto" })
+    );
+
+    act(() => {
+      setDeviceSettings({ reducedEffects: false });
+    });
+    expect(fbbPrefersReducedMotion()).toBe(false);
+    scrollBelowNavbar(target);
+    expect(scrollTo).toHaveBeenLastCalledWith(
+      expect.objectContaining({ behavior: "smooth" })
+    );
   });
 });

@@ -104,6 +104,62 @@ const envExemptFiles = [
   "app/generated/**",
 ];
 
+const dxRestrictedImportPaths = [
+  {
+    name: "@/lib/dx",
+    message:
+      "@/lib/dx is for Node scripts and CLIs only and must never be imported from app/, components/, or hooks/.",
+  },
+];
+
+const dxRestrictedImportPatterns = [
+  {
+    group: ["@/lib/dx/*", "**/lib/dx", "**/lib/dx/**"],
+    message:
+      "lib/dx is for Node scripts and CLIs only and must never be imported from app/, components/, or hooks/.",
+  },
+];
+
+const arcadeGameFiles = [
+  "app/arcade/**/*.{ts,tsx,js,jsx}",
+  "components/arcade/**/*.{ts,tsx,js,jsx}",
+  "components/clinical-trial-chaos/**/*.{ts,tsx,js,jsx}",
+  "components/ClinicalTrialChaos.tsx",
+  "components/for-better-or-bulk/**/*.{ts,tsx,js,jsx}",
+  "components/garmin-watch/**/*.{ts,tsx,js,jsx}",
+  "components/GarminWatchSimulator.tsx",
+  "components/laser-loon/**/*.{ts,tsx,js,jsx}",
+  "components/LaserLoon.tsx",
+  "components/patty-drive-thru/**/*.{ts,tsx,js,jsx}",
+  "components/protocol-drift/**/*.{ts,tsx,js,jsx}",
+  "components/QuasiPerfectPuzzler/**/*.{ts,tsx,js,jsx}",
+  "components/retro-labyrinth/**/*.{ts,tsx,js,jsx}",
+  "components/study-director/**/*.{ts,tsx,js,jsx}",
+  "components/study-director-world/**/*.{ts,tsx,js,jsx}",
+  "components/trial-and-error/**/*.{ts,tsx,js,jsx}",
+  "components/working-with-duck/**/*.{ts,tsx,js,jsx}",
+];
+
+const arcadeReducedMotionExemptFiles = [
+  "components/arcade/PlayCabinet.tsx",
+  "hooks/useArcadeFx.ts",
+  "hooks/useArcadeCalmMotion.ts",
+  "lib/arcade/polish/policy.ts",
+];
+
+const arcadeReducedMotionSyntaxRestrictions = [
+  {
+    selector: "Literal[value=/prefers-reduced-motion:\\s*reduce/i]",
+    message:
+      "Do not query prefers-reduced-motion directly in arcade game files. Use useArcadeCalmMotion() from @/hooks/useArcadeCalmMotion (or fx.calmMotion) in React components, or resolveReducedEffectsPolicy().reduced from @/lib/arcade/polish in imperative helpers.",
+  },
+  {
+    selector: "TemplateElement[value.raw=/prefers-reduced-motion:\\s*reduce/i]",
+    message:
+      "Do not query prefers-reduced-motion directly in arcade game files. Use useArcadeCalmMotion() from @/hooks/useArcadeCalmMotion (or fx.calmMotion) in React components, or resolveReducedEffectsPolicy().reduced from @/lib/arcade/polish in imperative helpers.",
+  },
+];
+
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
@@ -262,20 +318,42 @@ const eslintConfig = defineConfig([
       "no-restricted-imports": [
         "error",
         {
+          paths: dxRestrictedImportPaths,
+          patterns: dxRestrictedImportPatterns,
+        },
+      ],
+    },
+  },
+  // Arcade game components and helpers must read calm motion through the shared
+  // policy (useArcadeCalmMotion / fx.calmMotion / resolveReducedEffectsPolicy)
+  // rather than raw OS prefers-reduced-motion checks, so cabinet reducedEffects
+  // cannot be bypassed. Because flat config replaces rule options instead of
+  // merging them, existing no-restricted-syntax and no-restricted-imports
+  // restrictions for these files are restated here.
+  {
+    files: arcadeGameFiles,
+    ignores: arcadeReducedMotionExemptFiles,
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        nestedMathRestriction,
+        clipboardRestriction,
+        processEnvRestriction,
+        ...arcadeReducedMotionSyntaxRestrictions,
+      ],
+      "no-restricted-imports": [
+        "error",
+        {
           paths: [
+            ...dxRestrictedImportPaths,
             {
-              name: "@/lib/dx",
+              name: "@/hooks/useMediaQuery",
+              importNames: ["usePrefersReducedMotion"],
               message:
-                "@/lib/dx is for Node scripts and CLIs only and must never be imported from app/, components/, or hooks/.",
+                "Do not import usePrefersReducedMotion directly in arcade game files. Use useArcadeCalmMotion() from @/hooks/useArcadeCalmMotion (or fx.calmMotion from useArcadeFx) so cabinet reducedEffects is honored.",
             },
           ],
-          patterns: [
-            {
-              group: ["@/lib/dx/*", "**/lib/dx", "**/lib/dx/**"],
-              message:
-                "lib/dx is for Node scripts and CLIs only and must never be imported from app/, components/, or hooks/.",
-            },
-          ],
+          patterns: dxRestrictedImportPatterns,
         },
       ],
     },

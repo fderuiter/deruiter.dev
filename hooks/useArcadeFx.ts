@@ -2,10 +2,9 @@
 
 import { useCallback, useMemo, useRef, type RefObject } from "react";
 import { useCabinetSetup } from "@/components/arcade/CabinetSetupContext";
-import { usePrefersReducedMotion } from "@/hooks/useMediaQuery";
+import { useArcadeCalmMotion } from "@/hooks/useArcadeCalmMotion";
 import {
   crtCalibrationForFilter,
-  useDeviceSettings,
   type CabinetCrtFilter,
   type CRTCalibrationConfig,
 } from "@/lib/arcade";
@@ -108,10 +107,7 @@ function isNarrowViewport(): boolean {
 export function useArcadeFx(options: ArcadeFxOptions = {}): ArcadeFx {
   const { enabled = true, seed = "arcade-fx", hitStopClock } = options;
   const setup = useCabinetSetup();
-  const { reducedEffects } = useDeviceSettings();
-  const prefersReducedMotion = usePrefersReducedMotion();
-  const calmMotion =
-    setup?.calmMotion ?? (reducedEffects || prefersReducedMotion);
+  const calmMotion = useArcadeCalmMotion();
   const shakeScale = SHAKE_SCALE[setup?.config.screenShake ?? "subtle"];
   const crtFilter: CabinetCrtFilter = setup?.config.crtFilter ?? "off";
   const crtCalibration = useMemo(() => {
@@ -177,6 +173,7 @@ export function useArcadeFx(options: ArcadeFxOptions = {}): ArcadeFx {
 
   const hitStop = useCallback(
     (ms: number) => {
+      if (!enabled || calmMotion) return;
       if (hitStopClock) {
         hitStopClock.trigger(ms);
         return;
@@ -186,7 +183,7 @@ export function useArcadeFx(options: ArcadeFxOptions = {}): ArcadeFx {
         performance.now() + ms
       );
     },
-    [hitStopClock]
+    [enabled, calmMotion, hitStopClock]
   );
 
   const isHitStopped = useCallback(() => {

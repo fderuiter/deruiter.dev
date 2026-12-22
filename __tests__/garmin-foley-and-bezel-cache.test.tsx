@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act, cleanup } from "@testing-library/react";
 import { fromAny } from "@total-typescript/shoehorn";
 import { getSoundEngine } from "@/lib/audio";
+import { DEFAULT_DEVICE_SETTINGS, setDeviceSettings } from "@/lib/arcade";
 import {
   createInitialState,
   startGame,
@@ -274,6 +275,36 @@ describe("useMonkeyCSession foley and hitStop triggers", () => {
     expect(vi.mocked(updateGameSimulation).mock.calls.length).toBe(
       callsAfterStomp + 1
     );
+  });
+
+  it("skips hitStop when cabinet reducedEffects is true even if prefersReducedMotion is false", () => {
+    const engine = getSoundEngine();
+    vi.spyOn(engine, "isSoundAllowed").mockReturnValue(true);
+    vi.spyOn(engine, "playTone").mockImplementation(() => {});
+    vi.spyOn(engine, "playNoise").mockImplementation(() => {});
+
+    setDeviceSettings({ ...DEFAULT_DEVICE_SETTINGS, reducedEffects: true });
+    try {
+      const { result } = renderHook(() =>
+        useMonkeyCSession({ prefersReducedMotion: false })
+      );
+      act(() => result.current.handleStartStop());
+
+      vi.mocked(updateGameSimulation).mockImplementationOnce((s) => ({
+        ...s,
+        stompChain: (s.stompChain ?? 0) + 1,
+        playerVy: -5,
+      }));
+
+      act(() => frame.cb?.(16.67));
+      const callsAfterStomp = vi.mocked(updateGameSimulation).mock.calls.length;
+      act(() => frame.cb?.(16.67));
+      expect(vi.mocked(updateGameSimulation).mock.calls.length).toBe(
+        callsAfterStomp + 1
+      );
+    } finally {
+      setDeviceSettings({ ...DEFAULT_DEVICE_SETTINGS, reducedEffects: false });
+    }
   });
 
   it("emits foley on kudos pickup, ground slam, lap split, and collision", () => {

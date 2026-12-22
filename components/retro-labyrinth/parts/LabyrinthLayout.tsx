@@ -4,7 +4,6 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { DynamicTabletOrientationHint as TabletOrientationHint } from "@/components/arcade/DynamicTabletOrientationHint";
 import { useArcadeFx } from "@/hooks/useArcadeFx";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
-import { usePrefersReducedMotion } from "@/hooks/useMediaQuery";
 import { clamp } from "@/lib/game-utils";
 import { IconDeviceTv } from "@tabler/icons-react";
 import { DpadActionDock } from "@/components/arcade/ControlDocks";
@@ -347,7 +346,6 @@ export function LabyrinthLayout({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const { isFullscreen, toggleFullscreen } = useFullscreen(containerRef);
-  const reducedMotion = usePrefersReducedMotion();
   const fx = useArcadeFx();
   // Focus the board so its keys work at once. Focus no longer changes the
   // board's size (#1693).
@@ -364,7 +362,7 @@ export function LabyrinthLayout({
           const intensity = clamp(Math.round(event.damage / 5), 3, 6);
           fx.shake(intensity);
           fx.flash("#ef4444");
-          if (!reducedMotion) fx.hitStop(60);
+          fx.hitStop(60);
           return;
         }
         if (!touchCabinet) return;
@@ -378,7 +376,7 @@ export function LabyrinthLayout({
           showPhoneToast("Exit open: reach the EXIT");
         }
       }),
-    [session, touchCabinet, showPhoneToast, fx, reducedMotion]
+    [session, touchCabinet, showPhoneToast, fx]
   );
 
   const openOverlay = useCallback(

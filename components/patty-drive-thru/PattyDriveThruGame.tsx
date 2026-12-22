@@ -28,7 +28,6 @@ import {
 import { codeForKeyEvent } from "@/lib/arcade";
 import { getSoundEngine } from "@/lib/audio/sound-engine";
 import { useArcadeFx } from "@/hooks/useArcadeFx";
-import { usePrefersReducedMotion } from "@/hooks/useMediaQuery";
 import { useAnimationFrame } from "@/hooks/useAnimationFrame";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { useCabinetTouch } from "@/components/arcade/mobile";
@@ -105,7 +104,9 @@ export function PattyDriveThruGame({
   initialView = "auto",
 }: PattyDriveThruGameProps) {
   const webgl = useWebglSupport();
-  const reducedMotion = usePrefersReducedMotion();
+  const fx = useArcadeFx();
+  const { stageRef: fxStageRef, flashRef: fxFlashRef } = fx;
+  const reducedMotion = fx.calmMotion;
   const [viewChoice, setViewChoice] = useState<ViewChoice>(initialView);
   const [contextLost, setContextLost] = useState(false);
   const autoView = webgl && !reducedMotion ? "3d" : "flat";
@@ -116,8 +117,6 @@ export function PattyDriveThruGame({
   // and the attract screen read false, and none of the touch layout, dock or
   // dialog behaviour below applies to them (#2116).
   const touchCabinet = useCabinetTouch();
-  const fx = useArcadeFx();
-  const { stageRef: fxStageRef, flashRef: fxFlashRef } = fx;
   const boundaryRef = useRef<HTMLDivElement>(null);
   const registerRef = useRef<HTMLDivElement>(null);
   const drag = useRef({ yaw: 0, pitch: 0 });

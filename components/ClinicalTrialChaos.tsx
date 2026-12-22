@@ -1,13 +1,14 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import { IntentLink } from "@/components/ui/IntentLink";
 import { DialogScrim } from "@/components/ui/DialogScrim";
 import { InteractiveCanvas } from "@/components/ui/InteractiveCanvas";
 import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 import { clamp } from "@/lib/game-utils";
-import { getMatchMediaMatches } from "@/hooks/useMediaQuery";
+import { useArcadeCalmMotion } from "@/hooks/useArcadeCalmMotion";
+import { resolveReducedEffectsPolicy } from "@/lib/arcade/polish";
 import {
   IconAlertTriangle,
   IconCheck,
@@ -102,13 +103,10 @@ const AUDITOR_BEHAVIOR_LABELS: Record<AuditorState["behavior"], string> = {
   coffee_break: "☕ Coffee break",
 };
 
-/** Reduced motion or a phone: folder events snap instead of flying. */
+/** Reduced motion, cabinet reducedEffects, or a phone: folder events snap instead of flying. */
 function prefersCalmMotion(): boolean {
   if (typeof window === "undefined") return true;
-  return (
-    window.innerWidth < 768 ||
-    getMatchMediaMatches("(prefers-reduced-motion: reduce)")
-  );
+  return window.innerWidth < 768 || resolveReducedEffectsPolicy().reduced;
 }
 
 function timerBarColor(ratio: number): string {
@@ -135,12 +133,25 @@ const OutfitPreview: React.FC<{ outfit: OutfitConfig }> = ({ outfit }) => {
 
 /** The reduced-motion preference, read when the session asks. */
 function readReducedMotion(): boolean {
-  return getMatchMediaMatches("(prefers-reduced-motion: reduce)");
+  return resolveReducedEffectsPolicy().reduced;
 }
 
 export const ClinicalTrialChaos: React.FC = () => {
   const touchCabinet = useCabinetTouch();
   const tutorial = useCabinetTutorial();
+  const calmMotion = useArcadeCalmMotion();
+  const calmMotionRef = useRef(calmMotion);
+  useEffect(() => {
+    calmMotionRef.current = calmMotion;
+  }, [calmMotion]);
+  const readSessionReducedMotion = useCallback(
+    () => calmMotionRef.current || readReducedMotion(),
+    []
+  );
+  const readSessionCalmMotion = useCallback(
+    () => calmMotionRef.current || prefersCalmMotion(),
+    []
+  );
   const {
     activeAmendment,
     activeProtocol,
@@ -254,8 +265,8 @@ export const ClinicalTrialChaos: React.FC = () => {
     watchedStationId,
   } = useClinicalChaosSession({
     touch: touchCabinet,
-    readReducedMotion,
-    readCalmMotion: prefersCalmMotion,
+    readReducedMotion: readSessionReducedMotion,
+    readCalmMotion: readSessionCalmMotion,
     tutorial,
   });
 

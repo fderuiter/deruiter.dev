@@ -12,7 +12,13 @@ import {
 import axe from "axe-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ArcadeDataPanel } from "@/components/arcade/ArcadeDataPanel";
-import { arcadeCoreSlice, read, write } from "@/lib/arcade";
+import {
+  arcadeCoreSlice,
+  laserLoonStarsSlice,
+  read,
+  workingWithDuckUnlockedFactsSlice,
+  write,
+} from "@/lib/arcade";
 import { exportArcadeBackup, serializeArcadeBackup } from "@/lib/arcade/backup";
 import { safeStorage } from "@/lib/safe-storage";
 
@@ -158,6 +164,57 @@ describe("ArcadeDataPanel (#2549)", () => {
         localStorage.getItem("quasi_perfect_puzzler_progress_v1") ?? "{}"
       )
     ).toEqual({ completedLevels: { l1: true, l2: true } });
+  });
+
+  it("displays per-game profile progress updates in the restore preview modal and confirmation summary with zero axe violations", async () => {
+    write(workingWithDuckUnlockedFactsSlice, [1, 4, 8]);
+    write(laserLoonStarsSlice, {
+      "1": { stars: 3, bestSeconds: 39 },
+    });
+    const backupJson = serializeArcadeBackup(await exportArcadeBackup());
+
+    safeStorage.clear();
+    localStorage.clear();
+
+    const { container } = render(<ArcadeDataPanel />);
+
+    const fileInput = screen.getByTestId("arcade-backup-file-input");
+    fireEvent.change(fileInput, {
+      target: { files: [createJsonFile(backupJson)] },
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { name: /review backup restore/i })
+      ).toBeTruthy();
+    });
+
+    expect(screen.getByText(/game profile progress updates/i)).toBeTruthy();
+    expect(screen.getByText(/unlocked facts/i)).toBeTruthy();
+    expect(screen.getByText(/campaign act stars/i)).toBeTruthy();
+
+    const axeResults = await axe.run(container, {
+      runOnly: {
+        type: "tag",
+        values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"],
+      },
+      rules: {
+        "color-contrast": { enabled: false },
+      },
+    });
+    expect(axeResults.violations).toEqual([]);
+
+    fireEvent.click(screen.getByRole("button", { name: /apply restore/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("status").textContent).toMatch(
+        /2 game profiles/i
+      );
+    });
+    expect(read(workingWithDuckUnlockedFactsSlice)).toEqual([1, 4, 8]);
+    expect(read(laserLoonStarsSlice)).toEqual({
+      "1": { stars: 3, bestSeconds: 39 },
+    });
   });
 
   it("gates reset behind the typed confirmation phrase", async () => {

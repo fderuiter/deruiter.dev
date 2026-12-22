@@ -8,7 +8,7 @@
  * before `arcade.core`, which the core slice folds in once.
  */
 
-import type { ArcadeSliceInfo } from "./slice";
+import type { ArcadeSlice } from "./slice";
 import {
   clinicalChaosEndlessBestSlice,
   forBetterOrBulkBestTimesSlice,
@@ -42,12 +42,45 @@ import {
   workingWithDuckUnlockedFactsSlice,
 } from "./game-slices";
 
+function asCatalogSlice<T>(slice: ArcadeSlice<T>): ArcadeSlice<unknown> {
+  return {
+    id: slice.id,
+    key: slice.key,
+    class: slice.class,
+    version: slice.version,
+    spendable: slice.spendable,
+    empty: () => slice.empty(),
+    validate: (value) => slice.validate(value),
+    merge: (a, b) => {
+      const validA = slice.validate(a);
+      const validB = slice.validate(b);
+      return slice.merge(
+        validA !== null ? validA : slice.empty(),
+        validB !== null ? validB : slice.empty()
+      );
+    },
+    store: {
+      key: slice.store.key,
+      fallback: slice.store.fallback,
+      get: () => slice.store.get(),
+      set: (value) => {
+        const valid = slice.validate(value);
+        if (valid === null) return false;
+        return slice.store.set(valid);
+      },
+      subscribe: (onChange) => slice.store.subscribe(onChange),
+      settle: () => slice.store.settle(),
+      useValue: () => slice.store.useValue(),
+    },
+  };
+}
+
 /** One game's progress. */
 export interface ArcadeCatalogEntry {
   /** The game's registry slug. */
   readonly slug: string;
-  /** The game's own slices. */
-  readonly slices: readonly ArcadeSliceInfo[];
+  /** The game's own runtime progress slices. */
+  readonly slices: readonly ArcadeSlice<unknown>[];
   /**
    * The key the game's best score was kept under before `arcade.core`.
    * Read once by the core slice's upgrade and left in place.
@@ -67,23 +100,26 @@ export const ARCADE_PROGRESS_CATALOG: readonly ArcadeCatalogEntry[] = [
   {
     slug: "working-with-duck",
     slices: [
-      workingWithDuckSprintBestsSlice,
-      workingWithDuckEndlessBestSlice,
-      workingWithDuckUnlockedFactsSlice,
-      workingWithDuckAccessoriesSlice,
-      workingWithDuckBestStarsSlice,
+      asCatalogSlice(workingWithDuckSprintBestsSlice),
+      asCatalogSlice(workingWithDuckEndlessBestSlice),
+      asCatalogSlice(workingWithDuckUnlockedFactsSlice),
+      asCatalogSlice(workingWithDuckAccessoriesSlice),
+      asCatalogSlice(workingWithDuckBestStarsSlice),
     ],
     scoreKey: "working_with_duck_high_score",
     legacyScoreKeys: ["working_duck_high_score"],
   },
   {
     slug: "laser-loon",
-    slices: [laserLoonStarsSlice],
+    slices: [asCatalogSlice(laserLoonStarsSlice)],
     scoreKey: "laser_loon_high_score",
   },
   {
     slug: "quasi-puzzler",
-    slices: [quasiPuzzlerSandboxSlice, quasiPuzzlerCustomTheoremsSlice],
+    slices: [
+      asCatalogSlice(quasiPuzzlerSandboxSlice),
+      asCatalogSlice(quasiPuzzlerCustomTheoremsSlice),
+    ],
     scoreKey: "quasi_perfect_puzzler_progress_v1",
     legacyScoreKeys: ["quasi_puzzle_high_score"],
     scoreKeyIsSave: true,
@@ -91,69 +127,75 @@ export const ARCADE_PROGRESS_CATALOG: readonly ArcadeCatalogEntry[] = [
   {
     slug: "garmin-watch",
     slices: [
-      garminTrainingPlanSlice,
-      garminBadgesSlice,
-      garminBestSplitsSlice,
-      garminRaceBoardsSlice,
+      asCatalogSlice(garminTrainingPlanSlice),
+      asCatalogSlice(garminBadgesSlice),
+      asCatalogSlice(garminBestSplitsSlice),
+      asCatalogSlice(garminRaceBoardsSlice),
     ],
     scoreKey: "garmin_simulator_high_score",
     legacyScoreKeys: ["garmin_runner_high_score"],
   },
   {
     slug: "clinical-chaos",
-    slices: [clinicalChaosEndlessBestSlice],
+    slices: [asCatalogSlice(clinicalChaosEndlessBestSlice)],
     scoreKey: "clinical_chaos_highscore",
     legacyScoreKeys: ["clinical_chaos_high_score"],
   },
   {
     slug: "trial-and-error",
     slices: [
-      trialAndErrorCodexSlice,
-      trialAndErrorAct1SaveSlice,
-      trialAndErrorAct2SaveSlice,
-      trialAndErrorAct3SaveSlice,
-      trialAndErrorCampaignSaveSlice,
+      asCatalogSlice(trialAndErrorCodexSlice),
+      asCatalogSlice(trialAndErrorAct1SaveSlice),
+      asCatalogSlice(trialAndErrorAct2SaveSlice),
+      asCatalogSlice(trialAndErrorAct3SaveSlice),
+      asCatalogSlice(trialAndErrorCampaignSaveSlice),
     ],
     scoreKey: "trial_and_error_high_score",
   },
   {
     slug: "study-director",
     slices: [
-      studyDirectorSaveSlice,
-      studyDirectorCareerSlice,
-      studyDirectorWorldSaveSlice,
+      asCatalogSlice(studyDirectorSaveSlice),
+      asCatalogSlice(studyDirectorCareerSlice),
+      asCatalogSlice(studyDirectorWorldSaveSlice),
     ],
     scoreKey: "study_director_high_score",
   },
   {
     slug: "patty-drive-thru",
-    slices: [pattyDriveThruWeekSaveSlice, pattyDriveThruWeekBestSlice],
+    slices: [
+      asCatalogSlice(pattyDriveThruWeekSaveSlice),
+      asCatalogSlice(pattyDriveThruWeekBestSlice),
+    ],
     scoreKey: "patty_drive_thru_high_score",
   },
   {
     slug: "for-better-or-bulk",
-    slices: [forBetterOrBulkBestTimesSlice],
+    slices: [asCatalogSlice(forBetterOrBulkBestTimesSlice)],
     scoreKey: "for_better_or_bulk_high_score",
   },
   {
     slug: "retro-labyrinth",
     slices: [
-      retroLabyrinthProfileSlice,
-      retroLabyrinthQuickRunBestSlice,
-      retroLabyrinthRunSaveSlice,
+      asCatalogSlice(retroLabyrinthProfileSlice),
+      asCatalogSlice(retroLabyrinthQuickRunBestSlice),
+      asCatalogSlice(retroLabyrinthRunSaveSlice),
     ],
     scoreKey: "retro_labyrinth_highscore",
   },
   {
     // The vault's score counts its trophies, so the trophy list is read.
     slug: "meme-vault",
-    slices: [memeVaultUnlockedSlice, memeVaultEchoBestSlice],
+    slices: [
+      asCatalogSlice(memeVaultUnlockedSlice),
+      asCatalogSlice(memeVaultEchoBestSlice),
+    ],
     scoreKey: "meme_achievements_unlocked",
     scoreKeyIsSave: true,
   },
   {
     slug: "protocol-drift",
-    slices: [protocolDriftEfficiencyBestsSlice],
+    slices: [asCatalogSlice(protocolDriftEfficiencyBestsSlice)],
     scoreKey: "protocol_drift_high_score",
   },
 ];

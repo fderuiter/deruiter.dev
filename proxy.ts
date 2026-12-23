@@ -1,6 +1,12 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 import { NextFetchEvent, NextRequest, NextResponse } from "next/server";
-import { applySecurityHeaders } from "@/lib/security-headers";
+import {
+  applySecurityHeaders,
+  buildContentSecurityPolicy,
+  generateCspNonce,
+} from "@/lib/security-headers";
+
+const ADMIN_PAGE_PATTERN = /^\/admin(?:\/|$)/;
 
 /** Matchers for routes that require Clerk middleware protection or hydration. */
 const isAdminRoute = createRouteMatcher(["/admin(.*)", "/api/admin(.*)"]);
@@ -35,11 +41,29 @@ export function isClerkRoute(req: NextRequest): boolean {
 }
 
 /**
- * Passes the request on with the standard HTTP security headers. The admin
- * surface gets the policy that allows Clerk. `next.config.ts` serves the same
- * headers to every route the proxy does not match.
+ * Passes the request on with the standard HTTP security headers. HTML admin
+ * routes (`/admin` and `/admin/*`) receive a fresh cryptographic nonce in
+ * forwarded request headers (`x-nonce` and `Content-Security-Policy`) and on
+ * the response `Content-Security-Policy`, removing `'unsafe-inline'` from
+ * `script-src`. `next.config.ts` serves static security headers to every route
+ * the proxy does not match.
  */
 function decorateRequest(req: NextRequest): NextResponse {
+  if (ADMIN_PAGE_PATTERN.test(req.nextUrl.pathname)) {
+    const nonce = generateCspNonce();
+    const csp = buildContentSecurityPolicy(true, false, nonce);
+    const requestHeaders = new Headers(req.headers);
+    requestHeaders.set("x-nonce", nonce);
+    requestHeaders.set("Content-Security-Policy", csp);
+
+    const response = NextResponse.next({
+      request: {
+        headers: requestHeaders,
+      },
+    });
+    return applySecurityHeaders(response, req, { nonce });
+  }
+
   return applySecurityHeaders(NextResponse.next(), req);
 }
 

@@ -45,6 +45,53 @@ describe("Clerk browser resource policy", () => {
     }
   );
 
+  it("replaces unsafe-inline with per-request nonces on /admin while preserving Clerk and Cloudflare directives", async () => {
+    vi.stubEnv(
+      "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY",
+      `pk_test_${btoa("clerk.example.com$")}`
+    );
+    vi.resetModules();
+    const { applySecurityHeaders, generateCspNonce } =
+      await import("@/lib/security-headers");
+
+    const firstNonce = generateCspNonce();
+    const secondNonce = generateCspNonce();
+    expect(firstNonce).not.toBe(secondNonce);
+
+    const firstRes = applySecurityHeaders(
+      NextResponse.next(),
+      new NextRequest("http://localhost/admin"),
+      { nonce: firstNonce }
+    );
+    const secondRes = applySecurityHeaders(
+      NextResponse.next(),
+      new NextRequest("http://localhost/admin/login"),
+      { nonce: secondNonce }
+    );
+
+    const firstDirectives = parseDirectives(
+      firstRes.headers.get("Content-Security-Policy")!
+    );
+    const secondDirectives = parseDirectives(
+      secondRes.headers.get("Content-Security-Policy")!
+    );
+
+    expect(firstDirectives["script-src"]).toContain(`'nonce-${firstNonce}'`);
+    expect(secondDirectives["script-src"]).toContain(`'nonce-${secondNonce}'`);
+    expect(firstDirectives["script-src"]).not.toContain("'unsafe-inline'");
+    expect(secondDirectives["script-src"]).not.toContain("'unsafe-inline'");
+    expect(firstDirectives["script-src"]).toContain(
+      "https://clerk.example.com"
+    );
+    expect(firstDirectives["script-src"]).toContain(
+      "https://challenges.cloudflare.com"
+    );
+    expect(firstDirectives["script-src"]).toContain(
+      "https://*.protect.clerk.com"
+    );
+    expect(firstDirectives["require-trusted-types-for"]).toEqual(["'script'"]);
+  });
+
   it("also permits the configured Clerk host on protected admin API routes", async () => {
     vi.stubEnv(
       "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY",

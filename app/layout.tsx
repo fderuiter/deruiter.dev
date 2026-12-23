@@ -154,35 +154,9 @@ export default function RootLayout({
           title="Systems Engineering Dispatches"
           href="/blog/rss.xml"
         />
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `
-                (function() {
-                  try {
-                    document.documentElement.setAttribute('data-theme', 'dark');
-                    var storedFont = localStorage.getItem('portfolio-font-mode');
-                    var fontMode = null;
-                    if (storedFont === 'opendyslexic') {
-                      fontMode = 'opendyslexic';
-                    } else if (storedFont) {
-                      var parsed = JSON.parse(storedFont);
-                      if (typeof parsed === 'string') {
-                        fontMode = parsed;
-                      } else if (parsed && typeof parsed === 'object') {
-                        var expired = typeof parsed.expiresAt === 'number' && parsed.expiresAt <= Date.now();
-                        if (!expired && typeof parsed.value === 'string') {
-                          fontMode = parsed.value;
-                        }
-                      }
-                    }
-                    if (fontMode === 'opendyslexic') {
-                      document.documentElement.setAttribute('data-font-mode', 'opendyslexic');
-                    }
-                  } catch(e) {}
-                })();
-              `,
-          }}
-        />
+        {/* Synchronous same-origin bootstrap applies saved dark/OpenDyslexic attributes before first paint without an inline script. */}
+        {/* eslint-disable-next-line @next/next/no-sync-scripts */}
+        <script src="/scripts/theme-bootstrap.js" />
       </head>
       <body className="min-h-full flex flex-col bg-zinc-950 text-foreground antialiased pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
         <SkipToContent />

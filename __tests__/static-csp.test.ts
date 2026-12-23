@@ -9,12 +9,30 @@ vi.mock("next/font/google", () => ({
   Geist_Mono: () => ({ variable: "--font-geist-mono" }),
 }));
 
-const headersSpy = vi.fn();
+const { headersSpy, clerkProviderSpy } = vi.hoisted(() => ({
+  headersSpy: vi.fn(),
+  clerkProviderSpy: vi.fn(
+    ({ children }: { children: React.ReactNode; nonce?: string }) => children
+  ),
+}));
 vi.mock("next/headers", () => ({ headers: headersSpy }));
+vi.mock("@clerk/nextjs", () => ({
+  ClerkProvider: clerkProviderSpy,
+}));
+vi.mock("@clerk/themes", () => ({
+  dark: {},
+}));
 
 vi.mock("@clerk/nextjs/server", () => ({
-  clerkMiddleware: () => (_req: NextRequest) =>
-    new Response(null, { status: 200 }),
+  clerkMiddleware:
+    (
+      handler: (
+        auth: { protect: () => Promise<void> },
+        req: NextRequest
+      ) => Promise<Response> | Response
+    ) =>
+    (req: NextRequest) =>
+      handler({ protect: async () => {} }, req),
   createRouteMatcher:
     (patterns: string[]) => (req: { nextUrl: { pathname: string } }) =>
       patterns.some((pattern) =>
@@ -29,12 +47,16 @@ import nextConfig from "@/next.config";
 import {
   applySecurityHeaders,
   buildContentSecurityPolicy,
+  buildSecurityHeaders,
+  generateCspNonce,
+  PUBLIC_SECURITY_HEADER_SOURCE,
   securityHeaderRules,
   SECURITY_HEADERS,
   WASM_POLICY_SOURCES,
 } from "@/lib/security-headers";
 import { SITE_BASE_URL } from "@/lib/seo";
 import RootLayout from "@/app/layout";
+import AdminLayout from "@/app/admin/layout";
 
 const OBSOLETE_VERCEL_TELEMETRY_HOST = "va.vercel-scripts.com";
 
@@ -114,9 +136,9 @@ describe("Static CSP keeps public pages cacheable (#1900)", () => {
     );
   });
 
-  it("serves headers for every route from next.config, with admin rules last", () => {
+  it("serves headers for public routes from next.config without emitting static CSP on /admin/*", () => {
     const rules = securityHeaderRules();
-    expect(rules[0].source).toBe("/:path*");
+    expect(rules[0].source).toBe(PUBLIC_SECURITY_HEADER_SOURCE);
     expect(rules.slice(1).map((r) => r.source)).toEqual([
       ...WASM_POLICY_SOURCES,
       "/admin/:path*",
@@ -132,6 +154,12 @@ describe("Static CSP keeps public pages cacheable (#1900)", () => {
         "Referrer-Policy",
       ])
     );
+
+    const adminPageRule = rules.find((r) => r.source === "/admin/:path*")!;
+    const adminPageKeys = adminPageRule.headers.map((h) => h.key);
+    expect(adminPageKeys).not.toContain("Content-Security-Policy");
+    expect(adminPageKeys).toContain("Cross-Origin-Opener-Policy");
+    expect(adminPageKeys).toContain("X-Frame-Options");
   });
 
   it("allows WebAssembly only on the SQL workbench and its engine worker (#2633)", () => {
@@ -140,9 +168,9 @@ describe("Static CSP keeps public pages cacheable (#1900)", () => {
         .find((rule) => rule.source === source)!
         .headers.find((h) => h.key === "Content-Security-Policy")!.value;
 
-    expect(parseDirectives(csp("/:path*"))["script-src"]).not.toContain(
-      "'wasm-unsafe-eval'"
-    );
+    expect(
+      parseDirectives(csp(PUBLIC_SECURITY_HEADER_SOURCE))["script-src"]
+    ).not.toContain("'wasm-unsafe-eval'");
     expect(WASM_POLICY_SOURCES).toEqual([
       "/platform/sql",
       expect.stringMatching(
@@ -207,7 +235,9 @@ describe("Static CSP keeps public pages cacheable (#1900)", () => {
       config.matcher.some((source) => matchesSource(source, "/api/telemetry"))
     ).toBe(false);
     const rules = await nextConfig.headers!();
-    const forAll = rules.find((rule) => rule.source === "/:path*")!;
+    const forAll = rules.find(
+      (rule) => rule.source === PUBLIC_SECURITY_HEADER_SOURCE
+    )!;
     const value = (key: string) =>
       forAll.headers.find((h) => h.key === key)?.value;
     expect(value("Content-Security-Policy")).toBe(
@@ -228,7 +258,66 @@ describe("Static CSP keeps public pages cacheable (#1900)", () => {
     expect(res!.headers.get("x-nonce")).toBeNull();
   });
 
-  it("renders the root layout without reading request headers or hand-written telemetry tags", async () => {
+  it("issues unique per-request nonces and omits unsafe-inline in script-src on /admin/*", async () => {
+    const first = await proxy(
+      new NextRequest("http://localhost:3000/admin"),
+      dummyEvent
+    );
+    const second = await proxy(
+      new NextRequest("http://localhost:3000/admin"),
+      dummyEvent
+    );
+    const login = await proxy(
+      new NextRequest("http://localhost:3000/admin/login"),
+      dummyEvent
+    );
+
+    for (const res of [first, second, login]) {
+      expect(res).toBeDefined();
+      const responseCsp = res!.headers.get("Content-Security-Policy")!;
+      const forwardedNonce = res!.headers.get("x-middleware-request-x-nonce");
+      const forwardedCsp = res!.headers.get(
+        "x-middleware-request-content-security-policy"
+      );
+      expect(forwardedNonce).toBeTruthy();
+      expect(forwardedCsp).toBe(responseCsp);
+      expect(res!.headers.get("x-nonce")).toBeNull();
+
+      const directives = parseDirectives(responseCsp);
+      expect(directives["script-src"]).toContain(`'nonce-${forwardedNonce}'`);
+      expect(directives["script-src"]).not.toContain("'unsafe-inline'");
+      expect(directives["style-src"]).toContain("'unsafe-inline'");
+      expect(directives["require-trusted-types-for"]).toEqual(["'script'"]);
+    }
+
+    const firstNonce = first!.headers.get("x-middleware-request-x-nonce");
+    const secondNonce = second!.headers.get("x-middleware-request-x-nonce");
+    expect(firstNonce).not.toBe(secondNonce);
+  });
+
+  it("ignores nonces for public policies and rejects malformed admin nonce tokens", () => {
+    const nonce = generateCspNonce();
+    expect(buildContentSecurityPolicy(false, false, nonce)).toBe(
+      buildContentSecurityPolicy(false)
+    );
+    expect(buildSecurityHeaders(false, false, nonce)).toEqual(SECURITY_HEADERS);
+    expect(() =>
+      buildContentSecurityPolicy(true, false, "bad'; script-src *")
+    ).toThrow("Invalid CSP nonce token.");
+  });
+
+  it("propagates x-nonce from request headers to ClerkProvider in AdminLayout", async () => {
+    const nonce = generateCspNonce();
+    headersSpy.mockResolvedValueOnce(new Headers({ "x-nonce": nonce }));
+    clerkProviderSpy.mockClear();
+
+    const result = await AdminLayout({ children: "Admin Child" });
+    expect(headersSpy).toHaveBeenCalledTimes(1);
+    expect(result.props.nonce).toBe(nonce);
+  });
+
+  it("renders the root layout without reading request headers, inline executable scripts, or hand-written telemetry tags", async () => {
+    headersSpy.mockClear();
     const layoutJsx = await RootLayout({ children: "Test Child" });
     expect(headersSpy).not.toHaveBeenCalled();
     expect(layoutJsx.type).toBe("html");
@@ -237,6 +326,31 @@ describe("Static CSP keeps public pages cacheable (#1900)", () => {
       (child: { type: string }) => child?.type === "head"
     );
     const headChildren = head.props.children.flat(Infinity);
+
+    // Every executable script in <head> must load externally via 'self' so
+    // /admin/* nonce CSP never blocks RootLayout scripts. Only non-executable
+    // JSON-LD data blocks stay inline.
+    const scriptTags = headChildren.filter(
+      (c: { type?: string }) => c?.type === "script"
+    );
+    const inlineExecutableScripts = scriptTags.filter(
+      (c: { props?: { type?: string; dangerouslySetInnerHTML?: unknown } }) =>
+        c?.props?.dangerouslySetInnerHTML !== undefined &&
+        c?.props?.type !== "application/ld+json"
+    );
+    expect(inlineExecutableScripts).toEqual([]);
+    expect(
+      scriptTags.some(
+        (c: { props?: { src?: string } }) =>
+          c?.props?.src === "/scripts/theme-bootstrap.js"
+      )
+    ).toBe(true);
+    expect(
+      scriptTags.some(
+        (c: { props?: { type?: string } }) =>
+          c?.props?.type === "application/ld+json"
+      )
+    ).toBe(true);
 
     // Analytics and Speed Insights load through <Analytics /> and
     // <SpeedInsights />, which serve their scripts from /_vercel on the site's

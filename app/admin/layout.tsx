@@ -1,13 +1,17 @@
+import { headers } from "next/headers";
 import { ClerkProvider } from "@clerk/nextjs";
 import { dark } from "@clerk/themes";
 
-export default function AdminLayout({
+export default async function AdminLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
+
   return (
     <ClerkProvider
+      nonce={nonce}
       appearance={{
         theme: dark,
         elements: {

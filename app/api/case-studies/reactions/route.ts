@@ -56,6 +56,7 @@ export const GET = createApiHandler(reactionRoute.handleGet, {
 
 export const POST = createApiHandler(reactionRoute.handlePost, {
   auth: "public",
+  rateLimit: reactionRoute.postRateLimit,
   schema: ReactionSubmissionSchema,
   type: "body",
   customJsonError: reactionRoute.customJsonError,

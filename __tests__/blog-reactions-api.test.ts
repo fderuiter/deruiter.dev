@@ -503,4 +503,46 @@ describe("Blog Post Reactions API (/api/blog/reactions)", () => {
       spy.mockRestore();
     }
   });
+
+  it("returns 429 before req.json() when a rate-limited caller sends malformed JSON", async () => {
+    mockRedisConfigured.value = true;
+    mockRatelimitLimit.mockResolvedValueOnce({
+      success: false,
+      limit: 10,
+      remaining: 0,
+      reset: Date.now() + 60_000,
+    });
+
+    const req = new NextRequest("http://localhost/api/blog/reactions", {
+      method: "POST",
+      headers: { "x-forwarded-for": "10.0.0.91" },
+      body: "{not-valid-json",
+    });
+    const jsonSpy = vi.spyOn(req, "json");
+
+    const res = await blogReactionPOST(req);
+    expect(res.status).toBe(429);
+    expect(res.headers.get("X-RateLimit-Limit")).toBe("10");
+    expect(res.headers.get("X-RateLimit-Remaining")).toBe("0");
+    expect(res.headers.get("Retry-After")).not.toBeNull();
+    expect(jsonSpy).not.toHaveBeenCalled();
+  });
+
+  it("returns fail-closed 503 before req.json() on production Redis outage with malformed JSON", async () => {
+    mockRedisConfigured.value = true;
+    vi.stubEnv("VERCEL_ENV", "production");
+    mockRatelimitLimit.mockRejectedValueOnce(new Error("Upstash outage"));
+
+    const req = new NextRequest("http://localhost/api/blog/reactions", {
+      method: "POST",
+      headers: { "x-forwarded-for": "10.0.0.92" },
+      body: "{not-valid-json",
+    });
+    const jsonSpy = vi.spyOn(req, "json");
+
+    const res = await blogReactionPOST(req);
+    expect(res.status).toBe(503);
+    expect(res.headers.get("Retry-After")).toBe("60");
+    expect(jsonSpy).not.toHaveBeenCalled();
+  });
 });

@@ -4,6 +4,8 @@ import { applySecurityHeaders } from "@/lib/security-headers";
 import { logger } from "@/lib/logger";
 import { isCurrentUserAdmin } from "@/lib/auth/admin";
 import { validateSyncRequest } from "@/lib/security";
+import { getConnectionHashFromRequest } from "@/lib/privacy";
+import { checkDistributedRateLimit } from "@/lib/rate-limit";
 import type { ServiceFailure } from "@/lib/services/service-result";
 
 export type ApiAuthRequirement = "clerk_admin" | "cron_secret" | "public";
@@ -224,7 +226,57 @@ export interface OpenApiOperationContract {
   responses: Readonly<Record<number | string, OpenApiResponseContract>>;
 }
 
-export interface ApiWrapperOptions<TSchema extends z.ZodType = z.ZodType> {
+/** Declarative pre-parse distributed rate-limit configuration for `createApiHandler`. */
+export interface ApiRateLimitOptions {
+  /** Endpoint-specific key namespace passed to `checkDistributedRateLimit`. */
+  namespace: string;
+  /** Maximum number of allowed requests inside the sliding window. */
+  maxAttempts: number;
+  /** Sliding window duration in milliseconds. */
+  windowMs: number;
+  /** Optional Upstash request timeout in milliseconds. */
+  timeoutMs?: number;
+  /** Error message returned with HTTP 429 when rate limited. */
+  rateLimitedMessage?: string;
+  /** Error message returned with HTTP 503 when Redis is unavailable in production. */
+  unavailableMessage?: string;
+  /** Whether to attach rate-limit headers to allowed responses as well. */
+  attachHeadersOnSuccess?: boolean;
+}
+
+/** Context passed to a custom `preParse` hook before body or query parsing. */
+export interface ApiPreParseContext {
+  params: Record<string, string | string[] | undefined>;
+  /** Anonymous connection hash populated when declarative `rateLimit` ran. */
+  connectionHash?: string;
+}
+
+/** Result returned by a custom `preParse` hook to short-circuit or forward metadata. */
+export interface ApiPreParseResult<TPreParse = unknown> {
+  /** Early response returned immediately before JSON parsing or schema validation. */
+  response?: NextResponse;
+  /** Optional connection hash computed by the hook for reuse inside `handler`. */
+  connectionHash?: string;
+  /** Optional response headers merged onto the final `NextResponse`. */
+  headers?: Readonly<Record<string, string>>;
+  /** Optional custom payload forwarded to `handler` via `context.preParse`. */
+  data?: TPreParse;
+}
+
+/** Hook executed after auth checks and before `req.json()` or schema validation. */
+export type ApiPreParseHook<TPreParse = unknown> = (
+  req: NextRequest,
+  context: ApiPreParseContext
+) =>
+  | Promise<NextResponse | ApiPreParseResult<TPreParse> | void>
+  | NextResponse
+  | ApiPreParseResult<TPreParse>
+  | void;
+
+export interface ApiWrapperOptions<
+  TSchema extends z.ZodType = z.ZodType,
+  TPreParse = unknown,
+> {
   schema?: TSchema;
   type?: "body" | "query";
   customValidationError?: (
@@ -235,6 +287,16 @@ export interface ApiWrapperOptions<TSchema extends z.ZodType = z.ZodType> {
   defaultStatus?: number;
   /** Who may call the route. Defaults to `"public"`; name it anyway (#3472). */
   auth?: ApiAuthRequirement;
+  /**
+   * Declarative distributed rate limit evaluated after auth checks and before
+   * request body or query parsing.
+   */
+  rateLimit?: ApiRateLimitOptions;
+  /**
+   * Custom pre-parse guard executed after auth and declarative `rateLimit`
+   * checks, and before `req.json()` or `options.schema.safeParse()`.
+   */
+  preParse?: ApiPreParseHook<TPreParse>;
   /**
    * Replaces the Content-Security-Policy after the standard security headers
    * are applied, for responses such as raw media that must not run anything.
@@ -268,8 +330,31 @@ export function zodIssueDetails(
   }));
 }
 
+function finalizeResponse(
+  response: NextResponse,
+  req: NextRequest,
+  options?: { contentSecurityPolicy?: string },
+  extraHeaders?: Readonly<Record<string, string>>
+): NextResponse {
+  if (extraHeaders) {
+    for (const [key, value] of Object.entries(extraHeaders)) {
+      if (!response.headers.has(key)) {
+        response.headers.set(key, value);
+      }
+    }
+  }
+  applySecurityHeaders(response, req);
+  if (options?.contentSecurityPolicy) {
+    response.headers.set(
+      "Content-Security-Policy",
+      options.contentSecurityPolicy
+    );
+  }
+  return response;
+}
+
 function validationError(
-  options: ApiWrapperOptions,
+  options: ApiWrapperOptions<z.ZodType, unknown>,
   error: unknown,
   req: NextRequest,
   fallbackPath: string
@@ -280,18 +365,28 @@ function validationError(
         error: "Validation failed",
         details: zodIssueDetails(error, fallbackPath),
       };
-  return applySecurityHeaders(
+  return finalizeResponse(
     NextResponse.json(formatted, { status: 400 }),
-    req
+    req,
+    options
   );
 }
 
-export type ApiHandler<TData = unknown> = (
+/** Context passed to an API handler wrapped by `createApiHandler`. */
+export interface ApiHandlerContext<TData = unknown, TPreParse = unknown> {
+  data: TData;
+  params: Record<string, string | string[] | undefined>;
+  /** Anonymous connection hash populated during the pre-parse stage. */
+  connectionHash?: string;
+  /** Custom data returned by `options.preParse`, if any. */
+  preParse?: TPreParse;
+  /** Response headers collected during the pre-parse stage. */
+  preParseHeaders?: Readonly<Record<string, string>>;
+}
+
+export type ApiHandler<TData = unknown, TPreParse = unknown> = (
   req: NextRequest,
-  context: {
-    data: TData;
-    params: Record<string, string | string[] | undefined>;
-  }
+  context: ApiHandlerContext<TData, TPreParse>
 ) => Promise<NextResponse>;
 
 export type ApiRouteHandler = {
@@ -347,20 +442,26 @@ export function withOpenApiContract<
  * Provides automated Zod request schema validation, uniform error transformation,
  * Sentry exception logging, error sanitization, and security header enforcement.
  */
-export function createApiHandler<TSchema extends z.ZodType>(
-  handler: ApiHandler<z.infer<TSchema>>,
-  options: ApiWrapperOptions<TSchema> & { schema: TSchema }
+export function createApiHandler<
+  TSchema extends z.ZodType,
+  TPreParse = undefined,
+>(
+  handler: ApiHandler<z.infer<TSchema>, NoInfer<TPreParse>>,
+  options: ApiWrapperOptions<TSchema, TPreParse> & { schema: TSchema }
 ): ApiRouteHandler;
 
-export function createApiHandler(
-  handler: ApiHandler<undefined>,
-  options?: ApiWrapperOptions
+export function createApiHandler<TPreParse = undefined>(
+  handler: ApiHandler<undefined, NoInfer<TPreParse>>,
+  options?: ApiWrapperOptions<z.ZodType, TPreParse>
 ): ApiRouteHandler;
 
-export function createApiHandler<TSchema extends z.ZodType>(
+export function createApiHandler<
+  TSchema extends z.ZodType,
+  TPreParse = unknown,
+>(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  handler: ApiHandler<any>,
-  options?: ApiWrapperOptions<TSchema>
+  handler: ApiHandler<any, any>,
+  options?: ApiWrapperOptions<TSchema, TPreParse>
 ) {
   const wrapped: ApiRouteHandler = async (
     rawReq?: NextRequest,
@@ -378,7 +479,7 @@ export function createApiHandler<TSchema extends z.ZodType>(
             { error: "Administrator access required" },
             { status: 403 }
           );
-          return applySecurityHeaders(response, req);
+          return finalizeResponse(response, req, options);
         }
       } else if (options?.auth === "cron_secret") {
         const authResult = validateSyncRequest(req);
@@ -386,13 +487,99 @@ export function createApiHandler<TSchema extends z.ZodType>(
           const response =
             authResult.errorResponse ??
             NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-          return applySecurityHeaders(response, req);
+          return finalizeResponse(response, req, options);
         }
       }
 
       const resolvedParams = routeParams?.params
         ? await Promise.resolve(routeParams.params)
         : {};
+
+      let connectionHash: string | undefined;
+      let preParseData: TPreParse | undefined;
+      let preParseHeaders: Record<string, string> | undefined;
+
+      if (options?.rateLimit) {
+        connectionHash = await getConnectionHashFromRequest(req);
+        const rateLimitCheck = await checkDistributedRateLimit({
+          namespace: options.rateLimit.namespace,
+          identifier: connectionHash,
+          maxAttempts: options.rateLimit.maxAttempts,
+          windowMs: options.rateLimit.windowMs,
+          timeoutMs: options.rateLimit.timeoutMs,
+        });
+
+        if (rateLimitCheck.status === "unavailable") {
+          const response = NextResponse.json(
+            {
+              error:
+                options.rateLimit.unavailableMessage ??
+                "Rate limiting service is temporarily unavailable. Please try again later.",
+            },
+            {
+              status: 503,
+              headers: rateLimitCheck.headers,
+            }
+          );
+          return finalizeResponse(response, req, options);
+        }
+
+        if (rateLimitCheck.status === "rate_limited") {
+          const response = NextResponse.json(
+            {
+              error:
+                options.rateLimit.rateLimitedMessage ??
+                "Too many submission attempts. Please try again later.",
+            },
+            {
+              status: 429,
+              headers: rateLimitCheck.headers,
+            }
+          );
+          return finalizeResponse(response, req, options);
+        }
+
+        if (options.rateLimit.attachHeadersOnSuccess) {
+          preParseHeaders = { ...rateLimitCheck.headers };
+        }
+      }
+
+      if (options?.preParse) {
+        const preParseResult = await options.preParse(req, {
+          params: resolvedParams,
+          connectionHash,
+        });
+        if (preParseResult instanceof NextResponse) {
+          return finalizeResponse(
+            preParseResult,
+            req,
+            options,
+            preParseHeaders
+          );
+        }
+        if (preParseResult) {
+          if (preParseResult.connectionHash !== undefined) {
+            connectionHash = preParseResult.connectionHash;
+          }
+          if (preParseResult.headers) {
+            preParseHeaders = {
+              ...(preParseHeaders ?? {}),
+              ...preParseResult.headers,
+            };
+          }
+          if (preParseResult.data !== undefined) {
+            preParseData = preParseResult.data;
+          }
+          if (preParseResult.response) {
+            return finalizeResponse(
+              preParseResult.response,
+              req,
+              options,
+              preParseHeaders
+            );
+          }
+        }
+      }
 
       let validatedData: unknown = undefined;
 
@@ -424,7 +611,7 @@ export function createApiHandler<TSchema extends z.ZodType>(
               },
               { status: 400 }
             );
-            return applySecurityHeaders(response, req);
+            return finalizeResponse(response, req, options);
           }
 
           const result = options.schema.safeParse(body);
@@ -438,16 +625,12 @@ export function createApiHandler<TSchema extends z.ZodType>(
       const response = await handler(req, {
         data: validatedData,
         params: resolvedParams,
+        connectionHash,
+        preParse: preParseData,
+        preParseHeaders,
       });
 
-      applySecurityHeaders(response, req);
-      if (options?.contentSecurityPolicy) {
-        response.headers.set(
-          "Content-Security-Policy",
-          options.contentSecurityPolicy
-        );
-      }
-      return response;
+      return finalizeResponse(response, req, options, preParseHeaders);
     } catch (err: unknown) {
       // Check for unique constraint failure (e.g. Prisma P2002)
       const errorObj = err as { code?: string; message?: string };
@@ -458,17 +641,11 @@ export function createApiHandler<TSchema extends z.ZodType>(
       ) {
         const response = NextResponse.json(
           {
-            error: "A case study with this slug already exists",
-            details: [
-              {
-                path: "slug",
-                message: "A case study with this slug already exists",
-              },
-            ],
+            error: "A conflicting resource already exists",
           },
-          { status: 400 }
+          { status: 409 }
         );
-        return applySecurityHeaders(response, req);
+        return finalizeResponse(response, req, options);
       }
 
       logger.error("Unhandled API route exception:", err);
@@ -476,7 +653,7 @@ export function createApiHandler<TSchema extends z.ZodType>(
         { error: "Internal server error" },
         { status: 500 }
       );
-      return applySecurityHeaders(response, req);
+      return finalizeResponse(response, req, options);
     }
   };
   wrapped.auth = options?.auth ?? "public";

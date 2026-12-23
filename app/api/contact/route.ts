@@ -16,49 +16,17 @@ import {
   openApiRef,
   zodIssueDetails,
 } from "@/lib/route-wrapper";
-import { checkDistributedRateLimit } from "@/lib/rate-limit";
 import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
 
 export const POST = createApiHandler(
-  async (req: NextRequest, { data }) => {
+  async (req: NextRequest, { data, connectionHash }) => {
     try {
-      const connectionHash = await getConnectionHashFromRequest(req);
+      const resolvedConnectionHash =
+        connectionHash ?? (await getConnectionHashFromRequest(req));
 
-      // 1. Distributed Connection-Hash Rate Limiting (5 attempts per 10 minutes)
-      const rateLimitCheck = await checkDistributedRateLimit({
-        namespace: "ratelimit:contact",
-        identifier: connectionHash,
-        maxAttempts: 5,
-        windowMs: 600_000,
-      });
-      if (rateLimitCheck.status === "unavailable") {
-        return NextResponse.json(
-          {
-            error:
-              "Rate limiting service is temporarily unavailable. Please try again later.",
-          },
-          {
-            status: 503,
-            headers: rateLimitCheck.headers,
-          }
-        );
-      }
-      if (rateLimitCheck.status === "rate_limited") {
-        return NextResponse.json(
-          {
-            error:
-              "Too many contact submission attempts. Please try again later.",
-          },
-          {
-            status: 429,
-            headers: rateLimitCheck.headers,
-          }
-        );
-      }
-
-      // 2. Invisible Honeypot Trap Check
+      // 1. Invisible Honeypot Trap Check
       // Reject explicitly with HTTP 422 instead of silently dropping behind a fake 201
       if (data._gotcha && data._gotcha.trim().length > 0) {
         return NextResponse.json(
@@ -71,10 +39,10 @@ export const POST = createApiHandler(
         );
       }
 
-      // 3. Dispatch Inbound Inquiry and Confirmation
+      // 2. Dispatch Inbound Inquiry and Confirmation
       const result = await new SendContactInquiryHandler().execute({
         submission: data,
-        connectionHash,
+        connectionHash: resolvedConnectionHash,
       });
 
       if (!result.success) {
@@ -132,6 +100,13 @@ export const POST = createApiHandler(
   },
   {
     auth: "public",
+    rateLimit: {
+      namespace: "ratelimit:contact",
+      maxAttempts: 5,
+      windowMs: 600_000,
+      rateLimitedMessage:
+        "Too many contact submission attempts. Please try again later.",
+    },
     schema: ContactSubmissionSchema,
     type: "body",
     customJsonError: "Invalid JSON body payload",

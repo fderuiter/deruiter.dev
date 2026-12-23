@@ -85,24 +85,8 @@ export const GET = createApiHandler(
 );
 
 export const POST = createApiHandler(
-  async (req, { data }) => {
+  async (_req, { data }) => {
     try {
-      const rateLimitResult =
-        await new CheckTelemetryRateLimitHandler().execute({ request: req });
-      const rateLimitRes = rateLimitResult.success
-        ? rateLimitResult.data
-        : { limited: false, headers: undefined };
-
-      if (rateLimitRes.limited) {
-        return NextResponse.json(
-          { error: "Too many requests. Please slow down rate pacing." },
-          {
-            status: 429,
-            headers: rateLimitRes.headers,
-          }
-        );
-      }
-
       const recordResult = await new RecordTelemetryEventHandler().execute(
         data
       );
@@ -119,16 +103,10 @@ export const POST = createApiHandler(
       // accepted-but-not-durable (202) rather than created (201). The client
       // must not retry a dropped analytics event, but it must not be told the
       // event was stored either.
-      const response = NextResponse.json(
+      return NextResponse.json(
         { success: true, durable: buffered, event },
         { status: buffered ? 201 : 202 }
       );
-      if (rateLimitRes.headers) {
-        Object.entries(rateLimitRes.headers).forEach(([key, val]) => {
-          response.headers.set(key, val);
-        });
-      }
-      return response;
     } catch (err) {
       logger.error("Failed to commit telemetry event log:", err);
       return NextResponse.json(
@@ -139,6 +117,25 @@ export const POST = createApiHandler(
   },
   {
     auth: "public",
+    preParse: async (req) => {
+      const rateLimitResult =
+        await new CheckTelemetryRateLimitHandler().execute({ request: req });
+      const rateLimitRes = rateLimitResult.success
+        ? rateLimitResult.data
+        : { limited: false, headers: undefined };
+
+      if (rateLimitRes.limited) {
+        return NextResponse.json(
+          { error: "Too many requests. Please slow down rate pacing." },
+          {
+            status: 429,
+            headers: rateLimitRes.headers,
+          }
+        );
+      }
+
+      return { headers: rateLimitRes.headers };
+    },
     schema: TelemetryEventSchema,
     type: "body",
     customJsonError: "Invalid JSON body payload",

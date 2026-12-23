@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { POST } from "@/app/api/newsletter/route";
 import { NextRequest } from "next/server";
 import { resetSubmissionAttemptRateLimit } from "@/lib/moderation";
+import * as rateLimitModule from "@/lib/rate-limit";
 import { SubscribeNewsletterHandler, createSuccess } from "@/lib/services";
 
 describe("API: /api/newsletter Route Handler", () => {
@@ -164,5 +165,66 @@ describe("API: /api/newsletter Route Handler", () => {
     expect(spy).toHaveBeenCalledWith({
       email: "systems.architect@example.com",
     });
+  });
+
+  it("returns 429 before req.json() when a rate-limited caller sends malformed JSON", async () => {
+    vi.spyOn(
+      rateLimitModule,
+      "checkDistributedRateLimit"
+    ).mockResolvedValueOnce({
+      status: "rate_limited",
+      limit: 5,
+      remaining: 0,
+      resetMs: Date.now() + 60_000,
+      retryAfterSeconds: 60,
+      headers: {
+        "Retry-After": "60",
+        "X-RateLimit-Limit": "5",
+        "X-RateLimit-Remaining": "0",
+      },
+      source: "redis",
+    });
+
+    const req = new NextRequest("http://localhost:3000/api/newsletter", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-forwarded-for": "203.0.113.92",
+      },
+      body: "{not-valid-json",
+    });
+    const jsonSpy = vi.spyOn(req, "json");
+
+    const res = await POST(req);
+    expect(res.status).toBe(429);
+    expect(res.headers.get("Retry-After")).toBe("60");
+    expect(jsonSpy).not.toHaveBeenCalled();
+  });
+
+  it("returns fail-closed 503 before req.json() on Redis outage with malformed JSON", async () => {
+    vi.spyOn(
+      rateLimitModule,
+      "checkDistributedRateLimit"
+    ).mockResolvedValueOnce({
+      status: "unavailable",
+      limit: 5,
+      remaining: 0,
+      resetMs: Date.now() + 60_000,
+      retryAfterSeconds: 60,
+      headers: { "Retry-After": "60" },
+      source: "redis_error",
+    });
+
+    const req = new NextRequest("http://localhost:3000/api/newsletter", {
+      method: "POST",
+      headers: { "x-forwarded-for": "203.0.113.93" },
+      body: "{not-valid-json",
+    });
+    const jsonSpy = vi.spyOn(req, "json");
+
+    const res = await POST(req);
+    expect(res.status).toBe(503);
+    expect(res.headers.get("Retry-After")).toBe("60");
+    expect(jsonSpy).not.toHaveBeenCalled();
   });
 });

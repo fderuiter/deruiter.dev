@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import {
   ErrorResponseSchema,
   NewsletterResponseSchema,
@@ -7,7 +7,6 @@ import {
 } from "@/lib/schemas";
 import {
   SubscribeNewsletterHandler,
-  getConnectionHashFromRequest,
   getSecondsUntilNextUtcDay,
 } from "@/lib/services";
 import {
@@ -15,46 +14,14 @@ import {
   openApiRef,
   serviceFailureResponse,
 } from "@/lib/route-wrapper";
-import { checkDistributedRateLimit } from "@/lib/rate-limit";
 import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
 
 export const POST = createApiHandler(
-  async (req: NextRequest, { data }) => {
+  async (_req, { data }) => {
     try {
-      const connectionHash = await getConnectionHashFromRequest(req);
-
-      // 1. Distributed Connection-Hash Rate Limiting (5 attempts per 10 minutes)
-      const rateLimitCheck = await checkDistributedRateLimit({
-        namespace: "ratelimit:newsletter",
-        identifier: connectionHash,
-        maxAttempts: 5,
-        windowMs: 600_000,
-      });
-      if (rateLimitCheck.status === "unavailable") {
-        return NextResponse.json(
-          {
-            error:
-              "Rate limiting service is temporarily unavailable. Please try again later.",
-          },
-          {
-            status: 503,
-            headers: rateLimitCheck.headers,
-          }
-        );
-      }
-      if (rateLimitCheck.status === "rate_limited") {
-        return NextResponse.json(
-          { error: "Too many subscription attempts. Please try again later." },
-          {
-            status: 429,
-            headers: rateLimitCheck.headers,
-          }
-        );
-      }
-
-      // 2. Invisible Honeypot Trap Check
+      // 1. Invisible Honeypot Trap Check
       if (data._gotcha && data._gotcha.trim().length > 0) {
         return NextResponse.json(
           {
@@ -66,7 +33,7 @@ export const POST = createApiHandler(
         );
       }
 
-      // 3. Record the signup as PENDING and send the double opt-in link.
+      // 2. Record the signup as PENDING and send the double opt-in link.
       // The response is identical whether or not the address was already
       // subscribed, so the form cannot be used to probe the list.
       const result = await new SubscribeNewsletterHandler().execute({
@@ -126,6 +93,13 @@ export const POST = createApiHandler(
   },
   {
     auth: "public",
+    rateLimit: {
+      namespace: "ratelimit:newsletter",
+      maxAttempts: 5,
+      windowMs: 600_000,
+      rateLimitedMessage:
+        "Too many subscription attempts. Please try again later.",
+    },
     schema: NewsletterSubscriptionSchema,
     type: "body",
     customJsonError: "Invalid JSON body payload",

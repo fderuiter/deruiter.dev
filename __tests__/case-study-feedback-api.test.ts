@@ -10,7 +10,9 @@ import {
 } from "@/app/api/case-studies/reactions/route";
 import { resetSubmissionAttemptRateLimit } from "@/lib/moderation";
 import * as rateLimitModule from "@/lib/rate-limit";
+import * as privacyModule from "@/lib/privacy";
 import * as moderationModule from "@/lib/moderation";
+import { FeedbackSubmissionSchema } from "@/lib/schemas";
 import {
   createMemoryOfflineQueueStore,
   createOfflineDispatcher,
@@ -679,6 +681,20 @@ describe("Case Study Feedback & Reaction API Routes", () => {
       const res = await post("10.2.0.1", "any-study", "has spaces in it");
       expect(res.status).toBe(400);
       expect((await res.json()).error).toBe("Invalid Idempotency-Key header");
+    });
+
+    it("exposes FeedbackSubmissionSchema on POST.inputSchema and hashes client IP only once", async () => {
+      expect(feedbackRoute.POST.inputSchema).toBe(FeedbackSubmissionSchema);
+      expect(feedbackRoute.POST.inputType).toBe("body");
+
+      const hashSpy = vi.spyOn(privacyModule, "getConnectionHashFromRequest");
+      const res = await post(
+        "10.2.0.99",
+        "imednet-python-sdk",
+        "single-hash-key:0"
+      );
+      expect(res.status).toBe(201);
+      expect(hashSpy).toHaveBeenCalledTimes(1);
     });
   });
 

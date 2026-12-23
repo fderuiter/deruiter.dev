@@ -17,7 +17,6 @@ import {
   serviceFailureResponse,
   zodIssueDetails,
 } from "@/lib/route-wrapper";
-import { checkDistributedRateLimit } from "@/lib/rate-limit";
 import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
@@ -32,88 +31,17 @@ const FEEDBACK_RATE_LIMIT_MAX_ATTEMPTS = 10;
 const FEEDBACK_RATE_LIMIT_WINDOW_MS = 60_000;
 
 export const POST = createApiHandler(
-  async (req: NextRequest) => {
+  async (req: NextRequest, { data, connectionHash, preParse }) => {
     try {
-      const connectionHash = await getConnectionHashFromRequest(req);
-
-      const rateLimitCheck = await checkDistributedRateLimit({
-        namespace: "ratelimit:case-study-feedback",
-        identifier: connectionHash,
-        maxAttempts: FEEDBACK_RATE_LIMIT_MAX_ATTEMPTS,
-        windowMs: FEEDBACK_RATE_LIMIT_WINDOW_MS,
-      });
-      if (rateLimitCheck.status === "unavailable") {
-        return NextResponse.json(
-          {
-            error:
-              "Rate limiting service is temporarily unavailable. Please try again later.",
-          },
-          {
-            status: 503,
-            headers: rateLimitCheck.headers,
-          }
-        );
-      }
-      if (rateLimitCheck.status === "rate_limited") {
-        return NextResponse.json(
-          { error: "Too many submission attempts. Please try again later." },
-          {
-            status: 429,
-            headers: rateLimitCheck.headers,
-          }
-        );
-      }
-
-      const rawKey = req.headers.get("idempotency-key");
-      if (rawKey !== null && !IDEMPOTENCY_KEY.test(rawKey)) {
-        return NextResponse.json(
-          { error: "Invalid Idempotency-Key header" },
-          { status: 400 }
-        );
-      }
-      const operationKey = rawKey ?? undefined;
-
-      let body: unknown;
-      try {
-        body = await req.json();
-      } catch {
-        return NextResponse.json(
-          {
-            error: "Invalid JSON body payload",
-            details: [
-              { path: "body", message: "Request body must be valid JSON" },
-            ],
-          },
-          { status: 400 }
-        );
-      }
-
-      const parsed = FeedbackSubmissionSchema.safeParse(body);
-      if (!parsed.success) {
-        const isToneViolation = parsed.error.issues.some(
-          (issue) =>
-            issue.message.toLowerCase().includes("tone") ||
-            issue.message.toLowerCase().includes("constructive") ||
-            issue.message.toLowerCase().includes("profanity")
-        );
-        return NextResponse.json(
-          {
-            error: isToneViolation
-              ? "Submission rejected: Content violates community tone standards."
-              : "Validation failed",
-            details: zodIssueDetails(parsed.error),
-          },
-          { status: 400 }
-        );
-      }
-
-      const data = parsed.data;
+      const resolvedConnectionHash =
+        connectionHash ?? (await getConnectionHashFromRequest(req));
+      const operationKey = preParse?.operationKey;
 
       const result = await new SubmitCaseStudyFeedbackHandler().execute({
         caseStudySlug: data.caseStudySlug,
         takeaways: data.takeaways,
         comments: data.comments,
-        connectionHash,
+        connectionHash: resolvedConnectionHash,
         operationKey,
       });
 
@@ -144,7 +72,7 @@ export const POST = createApiHandler(
             caseStudySlug: data.caseStudySlug,
             takeaways: data.takeaways,
             comments: data.comments,
-            connectionHash,
+            connectionHash: resolvedConnectionHash,
             submittedAt: new Date(),
           })
           .catch((err) => {
@@ -170,6 +98,43 @@ export const POST = createApiHandler(
   },
   {
     auth: "public",
+    rateLimit: {
+      namespace: "ratelimit:case-study-feedback",
+      maxAttempts: FEEDBACK_RATE_LIMIT_MAX_ATTEMPTS,
+      windowMs: FEEDBACK_RATE_LIMIT_WINDOW_MS,
+    },
+    preParse: (req: NextRequest) => {
+      const rawKey = req.headers.get("idempotency-key");
+      if (rawKey !== null && !IDEMPOTENCY_KEY.test(rawKey)) {
+        return NextResponse.json(
+          { error: "Invalid Idempotency-Key header" },
+          { status: 400 }
+        );
+      }
+      return { data: { operationKey: rawKey ?? undefined } };
+    },
+    schema: FeedbackSubmissionSchema,
+    type: "body",
+    customJsonError: "Invalid JSON body payload",
+    customValidationError: (err) => {
+      const issues = (
+        err as {
+          issues: Array<{ path: Array<string | number>; message: string }>;
+        }
+      ).issues;
+      const isToneViolation = issues.some(
+        (issue) =>
+          issue.message.toLowerCase().includes("tone") ||
+          issue.message.toLowerCase().includes("constructive") ||
+          issue.message.toLowerCase().includes("profanity")
+      );
+      return {
+        error: isToneViolation
+          ? "Submission rejected: Content violates community tone standards."
+          : "Validation failed",
+        details: zodIssueDetails(err),
+      };
+    },
     openApi: {
       summary: "Submit learning feedback for a case study",
       description:
@@ -183,7 +148,7 @@ export const POST = createApiHandler(
         },
       },
       requestBody: {
-        schema: openApiRef("FeedbackSubmission", FeedbackSubmissionSchema),
+        schemaRef: "FeedbackSubmission",
       },
       responses: {
         201: {

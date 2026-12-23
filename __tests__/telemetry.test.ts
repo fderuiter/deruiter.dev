@@ -428,4 +428,68 @@ describe("Telemetry API Route - Route Error Telemetry", () => {
     // Verify rate limit check was called with hashed x-real-ip
     expect(mockRatelimitLimit).toHaveBeenCalledWith(hashedIp);
   });
+
+  it("rejects rate-limited callers sending malformed JSON with 429 before req.json()", async () => {
+    mockRatelimitLimit.mockResolvedValueOnce({
+      success: false,
+      limit: 100,
+      remaining: 0,
+      reset: Date.now() + 60000,
+      pending: Promise.resolve(),
+    });
+
+    const req = new NextRequest("http://localhost:3000/api/telemetry", {
+      method: "POST",
+      headers: { "x-forwarded-for": "198.51.100.200" },
+      body: "{malformed-json",
+    });
+    const jsonSpy = vi.spyOn(req, "json");
+
+    const res = await POST(req);
+    expect(res.status).toBe(429);
+    expect(res.headers.get("X-RateLimit-Limit")).toBe("100");
+    expect(res.headers.get("X-RateLimit-Remaining")).toBe("0");
+    expect(res.headers.get("X-RateLimit-Reset")).not.toBeNull();
+    expect(jsonSpy).not.toHaveBeenCalled();
+  });
+
+  it("attaches X-RateLimit-* headers on both 201 buffered and 202 non-durable responses", async () => {
+    const resetTs = Date.now() + 60000;
+    mockRatelimitLimit.mockResolvedValue({
+      success: true,
+      limit: 100,
+      remaining: 98,
+      reset: resetTs,
+      pending: Promise.resolve(),
+    });
+
+    const req201 = new NextRequest("http://localhost:3000/api/telemetry", {
+      method: "POST",
+      headers: { "x-forwarded-for": "198.51.100.201" },
+      body: JSON.stringify({
+        projectSlug: "/dashboard",
+        eventType: "page_view",
+      }),
+    });
+    const res201 = await POST(req201);
+    expect(res201.status).toBe(201);
+    expect(res201.headers.get("X-RateLimit-Limit")).toBe("100");
+    expect(res201.headers.get("X-RateLimit-Remaining")).toBe("98");
+    expect(res201.headers.get("X-RateLimit-Reset")).not.toBeNull();
+
+    mockExec.mockRejectedValueOnce(new Error("Redis buffer unreachable"));
+    const req202 = new NextRequest("http://localhost:3000/api/telemetry", {
+      method: "POST",
+      headers: { "x-forwarded-for": "198.51.100.202" },
+      body: JSON.stringify({
+        projectSlug: "/dashboard",
+        eventType: "page_view",
+      }),
+    });
+    const res202 = await POST(req202);
+    expect(res202.status).toBe(202);
+    expect(res202.headers.get("X-RateLimit-Limit")).toBe("100");
+    expect(res202.headers.get("X-RateLimit-Remaining")).toBe("98");
+    expect(res202.headers.get("X-RateLimit-Reset")).not.toBeNull();
+  });
 });

@@ -14,10 +14,10 @@ import {
   openApiRef,
   serviceFailureResponse,
   zodIssueDetails,
+  type ApiRateLimitOptions,
   type ApiValidationDetail,
   type OpenApiOperationContract,
 } from "@/lib/route-wrapper";
-import { checkDistributedRateLimit } from "@/lib/rate-limit";
 import { logger } from "@/lib/logger";
 
 /** Default maximum reaction POST attempts per rate-limit window. */
@@ -110,8 +110,10 @@ export interface ReactionRouteHandlers<TBodySchema extends z.ZodType> {
   /** Core POST handler for `createApiHandler`. */
   handlePost: (
     req: NextRequest,
-    context: { data: z.infer<TBodySchema> }
+    context: { data: z.infer<TBodySchema>; connectionHash?: string }
   ) => Promise<NextResponse>;
+  /** Declarative pre-parse distributed rate-limit configuration for POST requests. */
+  postRateLimit: ApiRateLimitOptions;
   /** OpenAPI metadata for the GET route. */
   getOpenApi: OpenApiOperationContract;
   /** OpenAPI metadata for the POST route. */
@@ -169,46 +171,26 @@ export function createReactionRouteHandlers<
     });
   };
 
+  const postRateLimit: ApiRateLimitOptions = {
+    namespace: config.rateLimitNamespace,
+    maxAttempts: REACTION_RATE_LIMIT_MAX_ATTEMPTS,
+    windowMs: REACTION_RATE_LIMIT_WINDOW_MS,
+  };
+
   const handlePost = async (
     req: NextRequest,
-    { data }: { data: z.infer<TBodySchema> }
+    {
+      data,
+      connectionHash,
+    }: { data: z.infer<TBodySchema>; connectionHash?: string }
   ): Promise<NextResponse> => {
     try {
-      const connectionHash = await getConnectionHashFromRequest(req);
-
-      const rateLimitCheck = await checkDistributedRateLimit({
-        namespace: config.rateLimitNamespace,
-        identifier: connectionHash,
-        maxAttempts: REACTION_RATE_LIMIT_MAX_ATTEMPTS,
-        windowMs: REACTION_RATE_LIMIT_WINDOW_MS,
-      });
-      if (rateLimitCheck.status === "unavailable") {
-        return NextResponse.json(
-          {
-            error:
-              "Rate limiting service is temporarily unavailable. Please try again later.",
-          },
-          {
-            status: 503,
-            headers: rateLimitCheck.headers,
-          }
-        );
-      }
-      if (rateLimitCheck.status === "rate_limited") {
-        return NextResponse.json(
-          {
-            error: "Too many submission attempts. Please try again later.",
-          },
-          {
-            status: 429,
-            headers: rateLimitCheck.headers,
-          }
-        );
-      }
+      const resolvedConnectionHash =
+        connectionHash ?? (await getConnectionHashFromRequest(req));
 
       const result = await config.submitReaction({
         data,
-        connectionHash,
+        connectionHash: resolvedConnectionHash,
       });
 
       if (!result.success) {
@@ -342,6 +324,7 @@ export function createReactionRouteHandlers<
   return {
     handleGet,
     handlePost,
+    postRateLimit,
     getOpenApi,
     postOpenApi,
     customJsonError: "Invalid JSON body payload",

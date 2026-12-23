@@ -3,6 +3,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { POST } from "@/app/api/contact/route";
 import { NextRequest } from "next/server";
 import { resetSubmissionAttemptRateLimit } from "@/lib/moderation";
+import * as rateLimitModule from "@/lib/rate-limit";
+import * as privacyModule from "@/lib/privacy";
 import { SendContactInquiryHandler, createSuccess } from "@/lib/services";
 import { prisma } from "@/lib/db";
 
@@ -227,5 +229,94 @@ describe("API: /api/contact Route Handler", () => {
     expect(data.success).toBe(true);
     expect(data.messageId).toBe("msg_contact_success");
     expect(spy).toHaveBeenCalled();
+  });
+
+  it("returns 429 before req.json() when a rate-limited caller sends malformed JSON", async () => {
+    vi.spyOn(
+      rateLimitModule,
+      "checkDistributedRateLimit"
+    ).mockResolvedValueOnce({
+      status: "rate_limited",
+      limit: 5,
+      remaining: 0,
+      resetMs: Date.now() + 60_000,
+      retryAfterSeconds: 60,
+      headers: {
+        "Retry-After": "60",
+        "X-RateLimit-Limit": "5",
+        "X-RateLimit-Remaining": "0",
+      },
+      source: "redis",
+    });
+
+    const req = new NextRequest("http://localhost:3000/api/contact", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-forwarded-for": "203.0.113.90",
+      },
+      body: "{not-valid-json",
+    });
+    const jsonSpy = vi.spyOn(req, "json");
+
+    const res = await POST(req);
+    expect(res.status).toBe(429);
+    expect(res.headers.get("Retry-After")).toBe("60");
+    expect(res.headers.get("X-RateLimit-Limit")).toBe("5");
+    expect(jsonSpy).not.toHaveBeenCalled();
+  });
+
+  it("returns fail-closed 503 before req.json() on Redis outage with malformed JSON", async () => {
+    vi.spyOn(
+      rateLimitModule,
+      "checkDistributedRateLimit"
+    ).mockResolvedValueOnce({
+      status: "unavailable",
+      limit: 5,
+      remaining: 0,
+      resetMs: Date.now() + 60_000,
+      retryAfterSeconds: 60,
+      headers: { "Retry-After": "60" },
+      source: "redis_error",
+    });
+
+    const req = new NextRequest("http://localhost:3000/api/contact", {
+      method: "POST",
+      headers: { "x-forwarded-for": "203.0.113.91" },
+      body: "{not-valid-json",
+    });
+    const jsonSpy = vi.spyOn(req, "json");
+
+    const res = await POST(req);
+    expect(res.status).toBe(503);
+    expect(res.headers.get("Retry-After")).toBe("60");
+    expect(jsonSpy).not.toHaveBeenCalled();
+  });
+
+  it("hashes the client IP only once per request", async () => {
+    const hashSpy = vi.spyOn(privacyModule, "getConnectionHashFromRequest");
+    vi.spyOn(
+      SendContactInquiryHandler.prototype,
+      "execute"
+    ).mockResolvedValueOnce(
+      createSuccess({
+        adminDelivery: { id: "msg_single_hash", simulated: true },
+        confirmationResult: createSuccess({ id: "msg_confirm_single" }),
+      })
+    );
+
+    const res = await POST(
+      createRequest({
+        name: "Alan Turing",
+        email: "alan@bletchley.example",
+        intent: "collaboration",
+        subject: "Single Hash Verification",
+        message: "Verifying that the connection hash is computed only once.",
+        _elapsedMs: 5000,
+      })
+    );
+
+    expect(res.status).toBe(201);
+    expect(hashSpy).toHaveBeenCalledTimes(1);
   });
 });

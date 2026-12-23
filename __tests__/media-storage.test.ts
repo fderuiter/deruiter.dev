@@ -4,6 +4,7 @@ import path from "node:path";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   LocalStorageProvider,
+  VERCEL_BLOB_TIMEOUT_MS,
   VercelBlobStorageProvider,
   getMediaStorageProvider,
   setMediaStorageProvider,
@@ -298,6 +299,7 @@ describe("Media Storage Provider Test Suite", () => {
             "x-add-random-suffix": "false",
           },
           body: expect.any(Uint8Array),
+          signal: expect.any(AbortSignal),
         }
       );
 
@@ -405,8 +407,68 @@ describe("Media Storage Provider Test Suite", () => {
           body: JSON.stringify({
             urls: ["https://abc.public.blob.vercel-storage.com/cloud-hero.png"],
           }),
+          signal: expect.any(AbortSignal),
         }
       );
+    });
+
+    it("returns UPLOAD_FAILED when Vercel Blob upload aborts on timeout and enforces minimum floor", async () => {
+      const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
+      const timeoutError = new DOMException(
+        "The operation was aborted due to timeout",
+        "TimeoutError"
+      );
+      vi.spyOn(globalThis, "fetch").mockImplementation(
+        (_input, init) =>
+          new Promise((_resolve, reject) => {
+            const signal = init?.signal;
+            if (signal?.aborted) {
+              reject(signal.reason ?? timeoutError);
+              return;
+            }
+            signal?.addEventListener("abort", () => {
+              reject(signal.reason ?? timeoutError);
+            });
+          })
+      );
+
+      const provider = new VercelBlobStorageProvider(testToken, 10);
+      const result = await provider.upload(
+        Buffer.from("stalled upload"),
+        "slow.png",
+        "image/png"
+      );
+
+      expect(timeoutSpy).toHaveBeenCalledWith(100);
+      expect(result).toMatchObject({
+        success: false,
+        error: {
+          code: "UPLOAD_FAILED",
+          message: "Vercel Blob upload failed",
+        },
+      });
+    });
+
+    it("returns DELETE_FAILED when Vercel Blob delete aborts on timeout and defaults to VERCEL_BLOB_TIMEOUT_MS", async () => {
+      const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
+      const timeoutError = new DOMException(
+        "The operation was aborted due to timeout",
+        "TimeoutError"
+      );
+      vi.spyOn(globalThis, "fetch").mockRejectedValue(timeoutError);
+
+      const defaultProvider = new VercelBlobStorageProvider(testToken);
+      const result = await defaultProvider.delete("slow.png");
+
+      expect(timeoutSpy).toHaveBeenCalledWith(VERCEL_BLOB_TIMEOUT_MS);
+      expect(result).toMatchObject({
+        success: false,
+        error: {
+          code: "DELETE_FAILED",
+          message: "Vercel Blob delete failed",
+          details: timeoutError,
+        },
+      });
     });
 
     it("returns key as-is from getUrl if it is already an absolute HTTP/HTTPS URL", () => {

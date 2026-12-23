@@ -420,6 +420,66 @@ describe("unified maintenance pipeline (#714)", () => {
       expect(health).not.toHaveBeenCalled();
       expect(result.phases.retention.status).toBe("failed");
     });
+
+    it("caps emailRetry timeoutMs below the remaining maintenance deadline so retention still runs", async () => {
+      let currentTime = 10_000;
+      stubOtherPhases();
+      vi.spyOn(
+        SyncBufferedEventsHandler.prototype,
+        "execute"
+      ).mockImplementation(async () => {
+        currentTime += 1_200;
+        return empty;
+      });
+      vi.spyOn(
+        FlushCaseStudyReactionsHandler.prototype,
+        "execute"
+      ).mockResolvedValue(empty);
+      vi.spyOn(
+        FlushBlogReactionsHandler.prototype,
+        "execute"
+      ).mockResolvedValue(empty);
+      vi.spyOn(
+        DispatchNewsletterAnnouncementsHandler.prototype,
+        "execute"
+      ).mockImplementation(async () => {
+        currentTime += 800;
+        return createSuccess({
+          openDispatches: 0,
+          queued: 0,
+          skippedSuppressed: 0,
+          completedDispatches: 0,
+          capacity: 10,
+        });
+      });
+
+      const emailRetryExecute = vi
+        .spyOn(ProcessRetryQueueHandler.prototype, "execute")
+        .mockResolvedValue(
+          createSuccess({ processed: 0, succeeded: 0, failed: 0, deferred: 0 })
+        );
+
+      const deadlineMs = 7_000;
+      const result = await runPipeline({
+        deadlineMs,
+        clock: () => currentTime,
+      });
+
+      // After telemetry (1200ms) and newsletter (800ms), 5000ms remain before deadline
+      // and 4750ms remain after the 250ms response reserve.
+      const remainingBeforeEmailRetry = deadlineMs - 2_000 - 250;
+      expect(emailRetryExecute).toHaveBeenCalledWith(
+        expect.objectContaining({
+          timeoutMs: expect.any(Number),
+        })
+      );
+      const passedTimeoutMs =
+        emailRetryExecute.mock.calls[0]?.[0]?.timeoutMs ?? Infinity;
+      expect(passedTimeoutMs).toBeGreaterThanOrEqual(100);
+      expect(passedTimeoutMs).toBeLessThan(remainingBeforeEmailRetry);
+      expect(result.phases.emailRetry.status).toBe("completed");
+      expect(result.phases.retention.status).toBe("completed");
+    });
   });
 
   it("rejects an unauthorized cron request before invoking the runner", async () => {

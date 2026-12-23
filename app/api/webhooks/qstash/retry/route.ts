@@ -18,6 +18,8 @@ import { createApiHandler, openApiRef } from "@/lib/route-wrapper";
 export const dynamic = "force-dynamic";
 export const maxDuration = 10;
 
+const QSTASH_EMAIL_PROVIDER_TIMEOUT_MS = 6_000;
+
 /**
  * QStash email-retry webhook (#715).
  *
@@ -78,6 +80,7 @@ export const POST = createApiHandler(
       const retry = await new ProcessRetryQueueHandler().execute({
         queueId,
         maxBatchSize: 1,
+        timeoutMs: QSTASH_EMAIL_PROVIDER_TIMEOUT_MS,
       });
       if (!retry.success) {
         if (retry.error.code === "QUEUE_STATE_READ_FAILED") {

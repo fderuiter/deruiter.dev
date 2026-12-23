@@ -16,15 +16,16 @@ import type { EnqueueEmailSpec } from "../enqueue-email/spec";
 import {
   DEFAULT_FROM_EMAIL,
   ELIGIBILITY_DEFERRED_REASON,
-  EMAIL_PROVIDER_TIMEOUT_MS,
   EMAIL_QUOTA_DEFERRED_REASON,
   EMAIL_QUOTA_TIMEOUT_MS,
   EMAIL_QUOTA_UNAVAILABLE_REASON,
   getEffectiveResendApiKey,
   getResendClient,
   isRetryableEmailError,
+  normalizeEmailProviderTimeoutMs,
   reserveDailyEmailQuota,
   shouldSimulateEmailDelivery,
+  withProviderTimeout,
   type EmailQuotaRedisPort,
   type ResendTransportPort,
 } from "../shared";
@@ -48,30 +49,6 @@ export interface SendRawEmailDeps {
   now?: () => Date;
 }
 
-async function withProviderTimeout<T>(
-  promise: Promise<T>,
-  timeoutMs: number
-): Promise<T> {
-  // Suppress late unhandled rejections if the provider settles after timeout.
-  promise.catch(() => {});
-
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => {
-          reject(new Error(`Resend API request timeout after ${timeoutMs}ms`));
-        }, timeoutMs);
-      }),
-    ]);
-  } finally {
-    if (timer !== undefined) {
-      clearTimeout(timer);
-    }
-  }
-}
-
 export class SendRawEmailHandler implements SendRawEmailSpec {
   private readonly eligibilityHandler: CheckRecipientEligibilitySpec;
   private readonly enqueueHandler: EnqueueEmailSpec;
@@ -91,7 +68,7 @@ export class SendRawEmailHandler implements SendRawEmailSpec {
       deps?.enqueueHandler ?? new EnqueueEmailHandler({ prisma: deps?.prisma });
     this.resolveClient = deps?.getClient ?? getResendClient;
     this.resolveApiKey = deps?.getApiKey ?? getEffectiveResendApiKey;
-    this.timeoutMs = deps?.timeoutMs ?? EMAIL_PROVIDER_TIMEOUT_MS;
+    this.timeoutMs = normalizeEmailProviderTimeoutMs(deps?.timeoutMs);
     this.redisClient =
       deps?.redisClient ?? (redis as unknown as EmailQuotaRedisPort);
     this.isRedisConfiguredFn = deps?.isRedisConfigured ?? isRedisConfigured;

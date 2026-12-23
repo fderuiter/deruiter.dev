@@ -78,6 +78,50 @@ export const MAX_RETRY_BATCH_SIZE = 20;
 export const EMAIL_RETRY_BATCH_SIZE = 15;
 export const EMAIL_RETRY_CONCURRENCY = 5;
 export const EMAIL_PROVIDER_TIMEOUT_MS = 8_000;
+export const MIN_EMAIL_PROVIDER_TIMEOUT_MS = 100;
+
+/**
+ * Normalizes a caller-supplied email provider timeout to a safe minimum floor.
+ */
+export function normalizeEmailProviderTimeoutMs(timeoutMs?: number): number {
+  if (timeoutMs === undefined || !Number.isFinite(timeoutMs)) {
+    return EMAIL_PROVIDER_TIMEOUT_MS;
+  }
+  return Math.max(MIN_EMAIL_PROVIDER_TIMEOUT_MS, Math.floor(timeoutMs));
+}
+
+/**
+ * Bounds a Resend provider promise with a timeout, suppressing late rejections
+ * and clearing the timeout handle when the promise settles first.
+ */
+export async function withProviderTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number
+): Promise<T> {
+  const effectiveTimeoutMs = normalizeEmailProviderTimeoutMs(timeoutMs);
+  // Suppress late unhandled rejections if the provider settles after timeout.
+  promise.catch(() => {});
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          reject(
+            new Error(
+              `Resend API request timeout after ${effectiveTimeoutMs}ms`
+            )
+          );
+        }, effectiveTimeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+}
 export const EMAIL_QUOTA_STANDARD_SOFT_CAP = 80;
 export const EMAIL_QUOTA_CRITICAL_HARD_CAP = 95;
 export const EMAIL_QUOTA_TTL_SECONDS = 26 * 60 * 60;

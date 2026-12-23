@@ -15,7 +15,7 @@ vi.mock("@upstash/qstash", async (importOriginal) => {
 
 import { ProcessRetryQueueHandler } from "@/lib/services";
 import { createFailure, createSuccess } from "@/lib/services/service-result";
-import { POST } from "@/app/api/webhooks/qstash/retry/route";
+import { maxDuration, POST } from "@/app/api/webhooks/qstash/retry/route";
 import {
   getQStashRetryDelaySeconds,
   getQStashRetryUrl,
@@ -193,8 +193,18 @@ describe("QStash email retry", () => {
       const res = await POST(request(BODY, sign(BODY, CURRENT)));
       expect(res.status).toBe(200);
       expect(processRetryQueue).toHaveBeenCalledWith(
-        expect.objectContaining({ queueId: "q_123", maxBatchSize: 1 })
+        expect.objectContaining({
+          queueId: "q_123",
+          maxBatchSize: 1,
+          timeoutMs: expect.any(Number),
+        })
       );
+      const passedTimeoutMs = (
+        processRetryQueue.mock.calls[0]?.[0] as
+          { timeoutMs?: number } | undefined
+      )?.timeoutMs;
+      expect(passedTimeoutMs).toBeGreaterThan(0);
+      expect(passedTimeoutMs).toBeLessThan(maxDuration * 1000);
       expect(publishJSON).not.toHaveBeenCalled();
       expect(await res.json()).toMatchObject({
         received: true,

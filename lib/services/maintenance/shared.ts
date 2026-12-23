@@ -33,6 +33,9 @@ export type MaintenancePhaseResult = ServiceResult<MaintenancePhaseCounts>;
 export interface MaintenanceAdapters {
   syncTelemetry(batchSize: number): Promise<MaintenancePhaseResult>;
   dispatchNewsletter(now: Date): Promise<MaintenancePhaseResult>;
-  processEmailRetry(now: Date): Promise<MaintenancePhaseResult>;
+  processEmailRetry(
+    now: Date,
+    remainingMs?: number
+  ): Promise<MaintenancePhaseResult>;
   runRetention(now: Date): Promise<MaintenancePhaseResult>;
 }

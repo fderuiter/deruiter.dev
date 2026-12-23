@@ -1,9 +1,11 @@
 // @vitest-environment node
 import crypto from "crypto";
 import { fromPartial } from "@total-typescript/shoehorn";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  EMAIL_PROVIDER_TIMEOUT_MS,
   MAX_RETRY_ATTEMPTS,
+  MIN_EMAIL_PROVIDER_TIMEOUT_MS,
   ProcessRetryQueueHandler,
   createFailure,
   createSuccess,
@@ -41,6 +43,9 @@ function makeRow(overrides: Partial<LeasedQueueRow> = {}): LeasedQueueRow {
 }
 
 describe("ProcessRetryQueueHandler & Email Shared Helpers (Logic Test)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
   it("delivers leased queue rows in simulated mode and tracks targeted entryState", async () => {
     const row = makeRow();
     const db = fromPartial<ProcessRetryQueuePrismaPort>({
@@ -310,5 +315,153 @@ describe("ProcessRetryQueueHandler & Email Shared Helpers (Logic Test)", () => {
         secret: rawSecret,
       })
     ).toBe(false);
+  });
+
+  it("times out a hanging Resend retry send, updates attempts, releases the lease, and preserves idempotency key", async () => {
+    vi.useFakeTimers();
+
+    const now = new Date("2026-03-01T00:00:00Z");
+    const row = makeRow({ id: "q-hang-1", attempts: 1 });
+    let rejectLateSend: ((reason?: unknown) => void) | undefined;
+    const hangingSend = vi.fn(
+      () =>
+        new Promise<never>((_resolve, reject) => {
+          rejectLateSend = reject;
+        })
+    );
+    const update = vi.fn().mockResolvedValue({});
+    const db = fromPartial<ProcessRetryQueuePrismaPort>({
+      $queryRaw: vi.fn().mockResolvedValue([row]),
+      outboundEmailQueue: { update, findUnique: vi.fn() },
+    });
+    const client = fromPartial<ResendTransportPort>({
+      emails: { send: hangingSend },
+    });
+
+    const handler = new ProcessRetryQueueHandler({
+      prisma: db,
+      eligibilityHandler: {
+        execute: vi
+          .fn()
+          .mockResolvedValue(createSuccess({ status: "eligible" })),
+      },
+      getApiKey: () => "re_test_live_123",
+      getClient: () => client,
+      isRedisConfigured: () => false,
+    });
+
+    const pending = handler.execute({ queueId: "q-hang-1", now });
+
+    await vi.advanceTimersByTimeAsync(EMAIL_PROVIDER_TIMEOUT_MS);
+    const result = await pending;
+
+    // Late rejection after timeout must be suppressed without unhandled rejection.
+    rejectLateSend?.(new Error("late socket reset"));
+    await Promise.resolve();
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.processed).toBe(1);
+      expect(result.data.succeeded).toBe(0);
+      expect(result.data.failed).toBe(1);
+      expect(result.data.entryState).toEqual({
+        status: "RETRYING",
+        attempts: 2,
+      });
+    }
+    expect(hangingSend).toHaveBeenCalledWith(expect.any(Object), {
+      idempotencyKey: "portfolio-email-q-hang-1",
+    });
+    expect(update).toHaveBeenCalledWith({
+      where: { id: "q-hang-1" },
+      data: expect.objectContaining({
+        status: "RETRYING",
+        attempts: 2,
+        nextRetryAt: expect.any(Date),
+        lastError: expect.stringMatching(/timeout/i),
+      }),
+    });
+    const nextRetryAt = update.mock.calls[0]?.[0]?.data?.nextRetryAt as Date;
+    expect(nextRetryAt.getTime()).toBeGreaterThan(now.getTime());
+    expect(nextRetryAt.getTime()).toBeLessThan(now.getTime() + 5 * 60 * 1000);
+  });
+
+  it("honors timeoutMs overrides and clamps sub-floor timeouts to the minimum floor", async () => {
+    vi.useFakeTimers();
+
+    const now = new Date("2026-03-01T00:00:00Z");
+    const row = makeRow({ id: "q-override-1", attempts: 2 });
+    const hangingSend = vi.fn(() => new Promise<never>(() => {}));
+    const update = vi.fn().mockResolvedValue({});
+    const db = fromPartial<ProcessRetryQueuePrismaPort>({
+      $queryRaw: vi.fn().mockResolvedValue([row]),
+      outboundEmailQueue: { update, findUnique: vi.fn() },
+    });
+    const client = fromPartial<ResendTransportPort>({
+      emails: { send: hangingSend },
+    });
+
+    const handler = new ProcessRetryQueueHandler({
+      prisma: db,
+      eligibilityHandler: {
+        execute: vi
+          .fn()
+          .mockResolvedValue(createSuccess({ status: "eligible" })),
+      },
+      getApiKey: () => "re_test_live_123",
+      getClient: () => client,
+      isRedisConfigured: () => false,
+      timeoutMs: 2_500,
+    });
+
+    // Per-call timeoutMs overrides constructor deps.timeoutMs.
+    let settled = false;
+    const overridePending = handler
+      .execute({ queueId: "q-override-1", now, timeoutMs: 1_200 })
+      .then((res) => {
+        settled = true;
+        return res;
+      });
+
+    await vi.advanceTimersByTimeAsync(1_199);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    const overrideResult = await overridePending;
+
+    expect(overrideResult.success).toBe(true);
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          attempts: 3,
+          lastError: expect.stringContaining("1200ms"),
+        }),
+      })
+    );
+
+    // Sub-floor timeoutMs (e.g. 0 or negative) is clamped to MIN_EMAIL_PROVIDER_TIMEOUT_MS.
+    update.mockClear();
+    let clampedSettled = false;
+    const clampedPending = handler
+      .execute({ queueId: "q-override-1", now, timeoutMs: -50 })
+      .then((res) => {
+        clampedSettled = true;
+        return res;
+      });
+
+    await vi.advanceTimersByTimeAsync(MIN_EMAIL_PROVIDER_TIMEOUT_MS - 1);
+    expect(clampedSettled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    const clampedResult = await clampedPending;
+
+    expect(clampedResult.success).toBe(true);
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          lastError: expect.stringContaining(
+            `${MIN_EMAIL_PROVIDER_TIMEOUT_MS}ms`
+          ),
+        }),
+      })
+    );
   });
 });

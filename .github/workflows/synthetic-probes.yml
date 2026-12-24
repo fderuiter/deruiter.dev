@@ -38,7 +38,7 @@ jobs:
   synthetic-probe-run:
     name: Headless Synthetic Probe Matrix
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: read
     # #1771: the same digest-pinned Playwright image as ci.yml's browser
@@ -89,38 +89,28 @@ jobs:
         # local webServer whenever PLAYWRIGHT_TEST_BASE_URL is set, so no
         # production build is needed here -- previously this step started
         # `next start` with nothing built and failed before any probe ran.
-        run: npx --no-install playwright test __tests__/e2e/synthetic-probes.spec.ts --project=chromium
+        # Bound retries to 1 so trace: "on-first-retry" still captures failure
+        # traces while keeping worst-case failing runtime inside timeout-minutes.
+        run: |
+          mkdir -p playwright-report
+          npx --no-install playwright test __tests__/e2e/synthetic-probes.spec.ts --project=chromium --retries=1 --reporter=github,blob,json
         env:
           PLAYWRIGHT_TEST_BASE_URL: ${{ steps.target.outputs.url }}
+          PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-report/synthetic-probes.json
+
+      - name: Upload Playwright Blob Report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: synthetic-probes-blob-report
+          path: blob-report/
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Publish Synthetic Health Summary
         if: always()
         env:
           PROBE_TARGET: ${{ steps.target.outputs.url }}
           PROBES_OUTCOME: ${{ steps.probes.outcome }}
-        run: |
-          PROBE_RESULT="❌ Probe run did not pass — see the job log for the failing spec"
-          if [ "${PROBES_OUTCOME}" = "success" ]; then
-            PROBE_RESULT="✅ All probed journeys healthy"
-          fi
-          {
-            echo "# 🛰️ Synthetic Journey Monitoring Report"
-            echo ""
-            echo "- **Target:** ${PROBE_TARGET}"
-            echo "- **Checked:** $(date -u)"
-            echo "- **Result:** ${PROBE_RESULT}"
-            echo ""
-            echo "Journeys covered by this suite:"
-            echo ""
-            echo "| Synthetic Journey | Description |"
-            echo "| --- | --- |"
-            echo "| Landing & Pretext Layout | Card heights, text layout & filtering |"
-            echo "| Command Palette | Keyboard shortcuts & instant route discovery |"
-            echo "| Proof Studio Engine | AST graph deductions & multi-format export |"
-            echo "| Arcade Canvas 2D | Game canvas lifecycle & controls |"
-            echo "| API Telemetry & Schemas | Ingest endpoint, rate-limiting & response schema |"
-            echo "| Warm Service Worker Navigation | Arcade route remains available after service-worker activation |"
-            echo ""
-            echo "*Per-journey status is not derived here; the suite reports one outcome."
-            echo "Read the job log to see which spec failed.*"
-          } >> "$GITHUB_STEP_SUMMARY"
+          PROBE_REPORT_PATH: playwright-report/synthetic-probes.json
+        run: node scripts/summarize-synthetic-probes.mjs

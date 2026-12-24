@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import {
   ErrorResponseSchema,
@@ -65,19 +65,29 @@ export const POST = createApiHandler(
         });
       }
 
-      // Non-blocking notification dispatch, once per stored row
+      // Post-response notification dispatch via Next.js after(), once per stored row
       if (!result.data.replayed) {
-        new SendFeedbackNotificationHandler()
-          .execute({
-            caseStudySlug: data.caseStudySlug,
-            takeaways: data.takeaways,
-            comments: data.comments,
-            connectionHash: resolvedConnectionHash,
-            submittedAt: new Date(),
-          })
-          .catch((err) => {
+        const submittedAt = new Date();
+        after(async () => {
+          try {
+            const notificationResult =
+              await new SendFeedbackNotificationHandler().execute({
+                caseStudySlug: data.caseStudySlug,
+                takeaways: data.takeaways,
+                comments: data.comments,
+                connectionHash: resolvedConnectionHash,
+                submittedAt,
+              });
+            if (!notificationResult.success) {
+              logger.error(
+                "Feedback notification email dispatch failed:",
+                notificationResult.error
+              );
+            }
+          } catch (err) {
             logger.error("Non-blocking feedback email dispatch error:", err);
-          });
+          }
+        });
       }
 
       return NextResponse.json(

@@ -3,7 +3,12 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
 import * as feedbackRoute from "@/app/api/case-studies/feedback/route";
-import { SendFeedbackNotificationHandler, createSuccess } from "@/lib/services";
+import {
+  SendFeedbackNotificationHandler,
+  createFailure,
+  createSuccess,
+} from "@/lib/services";
+import { logger } from "@/lib/logger";
 import {
   POST as reactionPOST,
   GET as reactionGET,
@@ -38,6 +43,23 @@ interface MockReactionRow {
 
 const storedFeedback: MockFeedbackRow[] = [];
 const storedReactions: MockReactionRow[] = [];
+const pendingAfterCallbacks: Promise<unknown>[] = [];
+
+const { mockAfter } = vi.hoisted(() => ({
+  mockAfter: vi.fn(),
+}));
+
+vi.mock("next/server", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("next/server")>();
+  return {
+    ...actual,
+    after: mockAfter,
+  };
+});
+
+async function flushAfterCallbacks(): Promise<void> {
+  await Promise.all(pendingAfterCallbacks.splice(0));
+}
 
 vi.mock("@/lib/db", () => ({
   prisma: {
@@ -67,6 +89,13 @@ describe("Case Study Feedback & Reaction API Routes", () => {
     rateLimitModule.resetDistributedRateLimiters();
     storedFeedback.length = 0;
     storedReactions.length = 0;
+    pendingAfterCallbacks.length = 0;
+
+    mockAfter.mockReset();
+    mockAfter.mockImplementation((task: (() => unknown) | Promise<unknown>) => {
+      const result = typeof task === "function" ? task() : task;
+      pendingAfterCallbacks.push(Promise.resolve(result));
+    });
 
     vi.mocked(prisma.$executeRaw).mockResolvedValue(1);
     vi.mocked(prisma.$transaction).mockImplementation((async (
@@ -675,6 +704,132 @@ describe("Case Study Feedback & Reaction API Routes", () => {
       expect(other.status).toBe(429);
       // One stored row, one notification.
       expect(email).toHaveBeenCalledTimes(1);
+    });
+
+    it("schedules notification dispatch via after() with submittedAt captured before HTTP 201", async () => {
+      let capturedCallback: (() => Promise<void> | void) | undefined;
+      mockAfter.mockImplementationOnce((cb: () => Promise<void> | void) => {
+        capturedCallback = cb;
+      });
+      const emailSpy = vi
+        .spyOn(SendFeedbackNotificationHandler.prototype, "execute")
+        .mockResolvedValue(
+          createSuccess({ id: "sim_after_1", simulated: true })
+        );
+
+      const submissionTime = new Date("2026-06-15T12:00:00.000Z");
+      const laterTime = new Date("2026-06-15T12:05:00.000Z");
+
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        vi.setSystemTime(submissionTime);
+
+        const res = await post(
+          "10.2.0.50",
+          "imednet-python-sdk",
+          "after-schedule-key:0",
+          "Detailed feedback verifying post-response scheduling."
+        );
+
+        expect(res.status).toBe(201);
+        expect(mockAfter).toHaveBeenCalledTimes(1);
+        expect(capturedCallback).toBeTypeOf("function");
+        expect(emailSpy).not.toHaveBeenCalled();
+
+        vi.setSystemTime(laterTime);
+        await capturedCallback?.();
+
+        expect(emailSpy).toHaveBeenCalledTimes(1);
+        expect(emailSpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            caseStudySlug: "imednet-python-sdk",
+            takeaways: ["Testing Protocols & QA"],
+            comments: "Detailed feedback verifying post-response scheduling.",
+            submittedAt: submissionTime,
+          })
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("does not call after() on idempotent replays", async () => {
+      const ip = "10.2.0.51";
+      const slug = "replay-study-after-skip";
+
+      const first = await post(ip, slug, "after-replay-key:0");
+      expect(first.status).toBe(201);
+      expect(mockAfter).toHaveBeenCalledTimes(1);
+
+      mockAfter.mockClear();
+
+      const replay = await post(ip, slug, "after-replay-key:0");
+      expect(replay.status).toBe(201);
+      expect(mockAfter).not.toHaveBeenCalled();
+    });
+
+    it("logs returned service failure results inside after() without failing HTTP 201", async () => {
+      const failure = createFailure(
+        "STORAGE_UNAVAILABLE",
+        "Failed to send feedback notification email",
+        { recoverable: true }
+      );
+      vi.spyOn(
+        SendFeedbackNotificationHandler.prototype,
+        "execute"
+      ).mockResolvedValueOnce(failure);
+      const loggerErrorSpy = vi
+        .spyOn(logger, "error")
+        .mockImplementation(() => ({
+          level: "error",
+          message: "",
+          timestamp: "",
+        }));
+
+      const res = await post(
+        "10.2.0.52",
+        "imednet-python-sdk",
+        "after-failure-result:0"
+      );
+      expect(res.status).toBe(201);
+      expect(mockAfter).toHaveBeenCalledTimes(1);
+
+      await flushAfterCallbacks();
+
+      expect(loggerErrorSpy).toHaveBeenCalledWith(
+        "Feedback notification email dispatch failed:",
+        failure.error
+      );
+    });
+
+    it("logs thrown exceptions inside after() without failing HTTP 201", async () => {
+      const boom = new Error("Unexpected Resend transport error");
+      vi.spyOn(
+        SendFeedbackNotificationHandler.prototype,
+        "execute"
+      ).mockRejectedValueOnce(boom);
+      const loggerErrorSpy = vi
+        .spyOn(logger, "error")
+        .mockImplementation(() => ({
+          level: "error",
+          message: "",
+          timestamp: "",
+        }));
+
+      const res = await post(
+        "10.2.0.53",
+        "imednet-python-sdk",
+        "after-thrown-error:0"
+      );
+      expect(res.status).toBe(201);
+      expect(mockAfter).toHaveBeenCalledTimes(1);
+
+      await flushAfterCallbacks();
+
+      expect(loggerErrorSpy).toHaveBeenCalledWith(
+        "Non-blocking feedback email dispatch error:",
+        boom
+      );
     });
 
     it("rejects a malformed Idempotency-Key with 400", async () => {

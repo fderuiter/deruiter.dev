@@ -163,6 +163,11 @@ export class LocalStorageProvider implements MediaStorageProvider {
   }
 }
 
+/** Default timeout in milliseconds for Vercel Blob upload and delete requests. */
+export const VERCEL_BLOB_TIMEOUT_MS = 10_000;
+
+const MIN_VERCEL_BLOB_TIMEOUT_MS = 100;
+
 /**
  * Cloud storage provider directing media uploads to Vercel Blob.
  * Active in preview and production environments with BLOB_READ_WRITE_TOKEN.
@@ -172,9 +177,14 @@ export class LocalStorageProvider implements MediaStorageProvider {
  */
 export class VercelBlobStorageProvider implements MediaStorageProvider {
   private token: string;
+  private readonly timeoutMs: number;
 
-  constructor(token?: string) {
+  constructor(token?: string, timeoutMs?: number) {
     this.token = token || getEnv().BLOB_READ_WRITE_TOKEN || "";
+    this.timeoutMs =
+      timeoutMs !== undefined && Number.isFinite(timeoutMs)
+        ? Math.max(MIN_VERCEL_BLOB_TIMEOUT_MS, Math.floor(timeoutMs))
+        : VERCEL_BLOB_TIMEOUT_MS;
   }
 
   /** Whether a Blob read-write token is available to this provider. */
@@ -202,6 +212,7 @@ export class VercelBlobStorageProvider implements MediaStorageProvider {
           "x-add-random-suffix": "false",
         },
         body: new Uint8Array(file),
+        signal: AbortSignal.timeout(this.timeoutMs),
       });
 
       if (!res.ok) {
@@ -239,6 +250,7 @@ export class VercelBlobStorageProvider implements MediaStorageProvider {
           "content-type": "application/json",
         },
         body: JSON.stringify({ urls: [key] }),
+        signal: AbortSignal.timeout(this.timeoutMs),
       });
 
       if (!res.ok) {

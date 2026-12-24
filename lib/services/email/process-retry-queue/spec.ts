@@ -6,6 +6,7 @@ export const ProcessRetryQueueInputSchema = z
     maxBatchSize: z.number().int().positive().optional(),
     now: z.date().optional(),
     queueId: z.string().trim().min(1).optional(),
+    timeoutMs: z.number().positive().optional(),
   })
   .optional();
 

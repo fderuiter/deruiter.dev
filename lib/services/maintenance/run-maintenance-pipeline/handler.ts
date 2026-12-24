@@ -6,7 +6,11 @@ import { FlushBlogReactionsHandler } from "../../blog/flush-blog-reactions/handl
 import { FlushCaseStudyReactionsHandler } from "../../case-study/flush-case-study-reactions/handler";
 import { GetRetryQueueHealthHandler } from "../../email/get-retry-queue-health/handler";
 import { ProcessRetryQueueHandler } from "../../email/process-retry-queue/handler";
-import { EMAIL_RETRY_BATCH_SIZE } from "../../email/shared";
+import {
+  EMAIL_PROVIDER_TIMEOUT_MS,
+  EMAIL_RETRY_BATCH_SIZE,
+  MIN_EMAIL_PROVIDER_TIMEOUT_MS,
+} from "../../email/shared";
 import { DispatchNewsletterAnnouncementsHandler } from "../../newsletter/dispatch-due/handler";
 import { RefreshTelemetryAggregateStatsHandler } from "../../telemetry/refresh-aggregate-stats/handler";
 import { RollupAndPruneTelemetryHandler } from "../../telemetry/rollup-and-prune-events/handler";
@@ -27,6 +31,8 @@ import {
   type RunMaintenancePipelineSpec,
 } from "./spec";
 
+const EMAIL_RETRY_PHASE_RESERVE_MS = 1_500;
+
 function formatResponseErrorMessage(error: unknown): string {
   const sanitized = sanitizeError(error);
   return sanitized instanceof Error
@@ -36,7 +42,7 @@ function formatResponseErrorMessage(error: unknown): string {
 
 async function runBoundedPhase(
   name: MaintenancePhaseName,
-  task: () => Promise<MaintenancePhaseResult>,
+  task: (remainingMs: number) => Promise<MaintenancePhaseResult>,
   deadlineAt: number,
   clock: () => number
 ): Promise<MaintenancePhaseSummary> {
@@ -50,7 +56,7 @@ async function runBoundedPhase(
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const result = await Promise.race([
-      task(),
+      task(remainingMs),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(deadlineError), remainingMs);
         timer.unref?.();
@@ -156,11 +162,20 @@ function createDefaultProductionAdapters(
         );
       }
     },
-    async processEmailRetry(now) {
+    async processEmailRetry(now, remainingMs) {
       try {
+        const timeoutMs =
+          remainingMs !== undefined
+            ? clamp(
+                Math.floor(remainingMs - EMAIL_RETRY_PHASE_RESERVE_MS),
+                MIN_EMAIL_PROVIDER_TIMEOUT_MS,
+                EMAIL_PROVIDER_TIMEOUT_MS
+              )
+            : EMAIL_PROVIDER_TIMEOUT_MS;
         const retry = await processEmailRetry.execute({
           maxBatchSize: EMAIL_RETRY_BATCH_SIZE,
           now,
+          timeoutMs,
         });
         if (!retry.success) return retry;
 
@@ -258,7 +273,7 @@ export class RunMaintenancePipelineHandler implements RunMaintenancePipelineSpec
       );
       phases.emailRetry = await runBoundedPhase(
         "emailRetry",
-        () => adapters.processEmailRetry(now),
+        (remainingMs) => adapters.processEmailRetry(now, remainingMs),
         deadlineAt,
         clock
       );

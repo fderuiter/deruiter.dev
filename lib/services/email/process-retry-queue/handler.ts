@@ -21,12 +21,14 @@ import {
   getRetryDelayMs,
   MAX_RETRY_ATTEMPTS,
   MAX_RETRY_BATCH_SIZE,
+  normalizeEmailProviderTimeoutMs,
   parseQueuedHeaders,
   parseQueuedTags,
   reserveDailyEmailQuota,
   RETRY_LEASE_MS,
   shouldSimulateEmailDelivery,
   stripInternalEmailHeaders,
+  withProviderTimeout,
   type EmailPriority,
   type EmailQueueEntryState,
   type EmailQuotaRedisPort,
@@ -91,6 +93,7 @@ export interface ProcessRetryQueueDeps {
   redisClient?: EmailQuotaRedisPort;
   isRedisConfigured?: () => boolean;
   quotaTimeoutMs?: number;
+  timeoutMs?: number;
 }
 
 interface PreparedQueueItem {
@@ -111,6 +114,7 @@ export class ProcessRetryQueueHandler implements ProcessRetryQueueSpec {
   private readonly redisClient: EmailQuotaRedisPort;
   private readonly isRedisConfiguredFn: () => boolean;
   private readonly quotaTimeoutMs: number;
+  private readonly timeoutMs: number;
 
   constructor(deps?: ProcessRetryQueueDeps) {
     this.db =
@@ -132,6 +136,7 @@ export class ProcessRetryQueueHandler implements ProcessRetryQueueSpec {
       deps?.redisClient ?? (redis as unknown as EmailQuotaRedisPort);
     this.isRedisConfiguredFn = deps?.isRedisConfigured ?? isRedisConfigured;
     this.quotaTimeoutMs = deps?.quotaTimeoutMs ?? EMAIL_QUOTA_TIMEOUT_MS;
+    this.timeoutMs = normalizeEmailProviderTimeoutMs(deps?.timeoutMs);
   }
 
   async execute(
@@ -145,6 +150,10 @@ export class ProcessRetryQueueHandler implements ProcessRetryQueueSpec {
     const now = options?.now || new Date();
     const leaseUntil = new Date(now.getTime() + RETRY_LEASE_MS);
     const targetedQueueId = options?.queueId || null;
+    const providerTimeoutMs =
+      options?.timeoutMs !== undefined
+        ? normalizeEmailProviderTimeoutMs(options.timeoutMs)
+        : this.timeoutMs;
 
     let items: LeasedQueueRow[];
     try {
@@ -423,18 +432,21 @@ export class ProcessRetryQueueHandler implements ProcessRetryQueueSpec {
 
           let sendError: string | null = null;
           try {
-            const { error } = await client!.emails.send(
-              {
-                from: item.from,
-                to: rawOptions.to,
-                replyTo: item.replyTo || undefined,
-                subject: item.subject,
-                html: item.html,
-                text: item.text || undefined,
-                tags: rawOptions.tags,
-                headers: rawOptions.headers,
-              },
-              { idempotencyKey: `portfolio-email-${item.id}` }
+            const { error } = await withProviderTimeout(
+              client!.emails.send(
+                {
+                  from: item.from,
+                  to: rawOptions.to,
+                  replyTo: item.replyTo || undefined,
+                  subject: item.subject,
+                  html: item.html,
+                  text: item.text || undefined,
+                  tags: rawOptions.tags,
+                  headers: rawOptions.headers,
+                },
+                { idempotencyKey: `portfolio-email-${item.id}` }
+              ),
+              providerTimeoutMs
             );
             if (error) {
               sendError = error.message;

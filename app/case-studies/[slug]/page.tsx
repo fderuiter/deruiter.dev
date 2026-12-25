@@ -4,6 +4,7 @@ import {
 } from "@/lib/services";
 import { logger } from "@/lib/logger";
 import { plainTextSummary } from "@/lib/html-text";
+import { buildArticleTitle } from "@/lib/seo-metadata";
 import { notFound } from "next/navigation";
 import Image from "next/image";
 import { SandboxTerminal } from "@/components/SandboxTerminal";
@@ -80,15 +81,16 @@ export async function generateMetadata({
   const cleanDescription = plainTextSummary(study.editorial_content || "");
 
   const ogImageUrl = `${resolveBaseUrl()}/case-studies/${slug}/opengraph-image`;
+  const title = buildArticleTitle(study.title, "Case Study");
 
   return {
-    title: `${study.title} | Case Study`,
+    title,
     description: cleanDescription,
     alternates: {
       canonical: `/case-studies/${slug}`,
     },
     openGraph: {
-      title: `${study.title} | Case Study`,
+      title,
       description: cleanDescription,
       type: "article",
       url: `${resolveBaseUrl()}/case-studies/${slug}`,
@@ -103,13 +105,13 @@ export async function generateMetadata({
           url: ogImageUrl,
           width: 1200,
           height: 630,
-          alt: `${study.title} | Case Study`,
+          alt: title,
         },
       ],
     },
     twitter: {
       card: "summary_large_image",
-      title: `${study.title} | Case Study`,
+      title,
       description: cleanDescription,
       creator: "@laser_loon",
       images: [ogImageUrl],

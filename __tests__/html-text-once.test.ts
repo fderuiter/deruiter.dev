@@ -4,6 +4,7 @@ import fc from "fast-check";
 import {
   decodeHtmlEntities,
   htmlToText,
+  clipText,
   plainTextSummary,
 } from "@/lib/html-text";
 import {
@@ -65,7 +66,34 @@ describe("plainTextSummary", () => {
   });
 
   it("caps the summary at 160 characters", () => {
-    expect(plainTextSummary("word ".repeat(80))).toHaveLength(160);
+    const summary = plainTextSummary("word ".repeat(80));
+    expect(summary.length).toBeLessThanOrEqual(160);
+    expect(summary.length).toBeGreaterThan(150);
+  });
+});
+
+describe("clipText", () => {
+  it("returns text that already fits unchanged", () => {
+    expect(clipText("  Short enough.  ")).toBe("Short enough.");
+  });
+
+  it("ends on the last full sentence when that keeps half the limit", () => {
+    const first = `${"a".repeat(99)}.`;
+    expect(clipText(`${first} ${"b".repeat(99)}.`)).toBe(first);
+  });
+
+  it("keeps a sentence that ends exactly at the limit", () => {
+    const exact = `${"a".repeat(159)}.`;
+    expect(clipText(`${exact} More text follows here.`)).toBe(exact);
+  });
+
+  it("otherwise ends on a whole word with an ellipsis", () => {
+    const clipped = clipText("alpha, beta, gamma, delta", 14);
+    expect(clipped).toBe("alpha, beta…");
+  });
+
+  it("still respects the limit when there is no space to cut at", () => {
+    expect(clipText("x".repeat(200))).toHaveLength(160);
   });
 });
 

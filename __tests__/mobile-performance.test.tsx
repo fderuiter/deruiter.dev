@@ -116,6 +116,8 @@ describe("Mobile Performance & Asset Optimization Suite", () => {
         expect(staticHeader?.source).toContain("eot");
         expect(staticHeader?.source).toContain("otf");
         expect(staticHeader?.headers[0]?.value).toContain("immutable");
+        // robots.txt and the license notices change at a fixed URL.
+        expect(staticHeader?.source).not.toMatch(/[(|]txt[|)]/);
 
         const modelsHeader = headers.find(
           (h: { source: string }) => h.source === "/models/:path*"

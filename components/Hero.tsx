@@ -323,10 +323,13 @@ export const Hero: React.FC<HeroProps> = ({ className }) => {
         <div className="lg:col-span-7 min-w-0 flex flex-col items-start text-left">
           {/* Micro Brand Identifier. Every entrance below keeps the same
               `initial` on the server and the client and only drops its
-              duration to 0 under reduced motion, so hydration matches (#2893). */}
+              duration to 0 under reduced motion, so hydration matches (#2893).
+              They move without fading, like the headline: `opacity: 0` in the
+              server HTML hides the page's main links until its JavaScript has
+              loaded, and for good if it never does. */}
           <motion.div
-            initial={{ opacity: 0, y: -8 }}
-            animate={{ opacity: 1, y: 0 }}
+            initial={{ y: -8 }}
+            animate={{ y: 0 }}
             transition={
               shouldReduceMotion
                 ? { duration: 0 }
@@ -346,8 +349,8 @@ export const Hero: React.FC<HeroProps> = ({ className }) => {
 
           {/* CTA Action Group */}
           <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
+            initial={{ y: 16 }}
+            animate={{ y: 0 }}
             transition={
               shouldReduceMotion
                 ? { duration: 0 }
@@ -415,8 +418,8 @@ export const Hero: React.FC<HeroProps> = ({ className }) => {
 
         {/* Right Column: Compact Clinical Journey Showcase */}
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
+          initial={{ y: 20 }}
+          animate={{ y: 0 }}
           transition={
             shouldReduceMotion
               ? { duration: 0 }

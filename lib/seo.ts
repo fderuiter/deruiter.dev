@@ -21,8 +21,7 @@ export function getPersonNode(options?: {
     "@id": PERSON_NODE_ID,
     name: "Frederick de Ruiter",
     url: SITE_BASE_URL,
-    image: `${SITE_BASE_URL}/favicon.ico`,
-    jobTitle: "Principal Systems Engineer & Designer",
+    image: `${SITE_BASE_URL}/icon-512.png`,
     inLanguage: options?.inLanguage || "en-US",
     isAccessibleForFree: options?.isAccessibleForFree ?? true,
     sameAs: [

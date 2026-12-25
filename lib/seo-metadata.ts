@@ -924,6 +924,28 @@ export const ROUTE_METADATA_CONFIGS: Record<string, RouteMetaConfig> = {
   ),
 };
 
+/** Longest title, site name included, that search results show uncut. */
+const SEARCH_TITLE_MAX_LENGTH = 60;
+
+/** What the root layout's title template appends to every page title. */
+const TITLE_BRAND_SUFFIX = " | Frederick de Ruiter";
+
+/**
+ * The page title for a blog post or case study. The section label is added
+ * only when the whole title, site name included, still fits in a search
+ * result; otherwise it would push the headline's own words out of view.
+ *
+ * @param headline - The post or study title.
+ * @param section - The section label, such as "Blog".
+ * @returns The title to pass to `metadata.title`, without the site name.
+ */
+export function buildArticleTitle(headline: string, section: string): string {
+  const labelled = `${headline} | ${section}`;
+  return labelled.length + TITLE_BRAND_SUFFIX.length <= SEARCH_TITLE_MAX_LENGTH
+    ? labelled
+    : headline;
+}
+
 const TRAILING_BRAND_PATTERN =
   /\s*[|\-\u2013\u2014]\s*(?:Fred|Frederick)\s+de\s+Ruiter\s*$/i;
 

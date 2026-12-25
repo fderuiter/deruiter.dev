@@ -98,6 +98,41 @@ export function htmlToText(html: string): string {
   return decodeHtmlEntities(text);
 }
 
+/** The longest description search engines reliably show in full. */
+const META_DESCRIPTION_MAX_LENGTH = 160;
+
+/**
+ * Shortens text without cutting a word in half. Text that already fits is
+ * returned unchanged. Longer text ends at the last full sentence when that
+ * keeps at least half of the limit, and otherwise at the last whole word,
+ * followed by an ellipsis.
+ *
+ * @param text - Plain text.
+ * @param maxLength - The longest string to return, ellipsis included.
+ * @returns The text, at most `maxLength` characters.
+ */
+export function clipText(
+  text: string,
+  maxLength = META_DESCRIPTION_MAX_LENGTH
+): string {
+  const trimmed = text.trim();
+  if (trimmed.length <= maxLength) return trimmed;
+
+  const window = trimmed.slice(0, maxLength + 1);
+  const sentenceEnd = Math.max(
+    window.lastIndexOf(". "),
+    window.lastIndexOf("? "),
+    window.lastIndexOf("! ")
+  );
+  if (sentenceEnd + 1 >= maxLength / 2) {
+    return window.slice(0, sentenceEnd + 1);
+  }
+
+  const wordEnd = trimmed.slice(0, maxLength).lastIndexOf(" ");
+  const cut = wordEnd > 0 ? wordEnd : maxLength - 1;
+  return `${trimmed.slice(0, cut).replace(/[\s,;:.]+$/, "")}…`;
+}
+
 /**
  * A plain-text summary of an editorial field written in light Markdown with
  * inline HTML: inline code keeps its literal text (so `Array<T>` survives),
@@ -106,9 +141,12 @@ export function htmlToText(html: string): string {
  *
  * @param markdown - The editorial field.
  * @param maxLength - The longest summary to return.
- * @returns The trimmed summary, at most `maxLength` characters.
+ * @returns The summary from {@link clipText}, at most `maxLength` characters.
  */
-export function plainTextSummary(markdown: string, maxLength = 160): string {
+export function plainTextSummary(
+  markdown: string,
+  maxLength = META_DESCRIPTION_MAX_LENGTH
+): string {
   const parts = markdown.split(/(`[^`\n]+`)/);
   const text = parts
     .map((part, index) =>
@@ -117,5 +155,5 @@ export function plainTextSummary(markdown: string, maxLength = 160): string {
         : htmlToText(part).replace(/\*/g, "").replace(/`/g, "")
     )
     .join("");
-  return text.trim().slice(0, maxLength);
+  return clipText(text, maxLength);
 }

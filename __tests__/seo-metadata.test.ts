@@ -12,7 +12,11 @@ import {
   SITE_BASE_URL,
 } from "@/lib/seo";
 import { resolveBaseUrl } from "@/lib/domain";
-import { ROUTE_METADATA_CONFIGS, buildRouteMetadata } from "@/lib/seo-metadata";
+import {
+  ROUTE_METADATA_CONFIGS,
+  buildArticleTitle,
+  buildRouteMetadata,
+} from "@/lib/seo-metadata";
 import { ARCADE_GAMES_METADATA } from "@/lib/arcade-data";
 import robots from "@/app/robots";
 import sitemap, { revalidate } from "@/app/sitemap";
@@ -34,7 +38,9 @@ describe("SEO Architecture & JSON-LD Schemas", () => {
     expect(parsed["@context"]).toBe("https://schema.org");
     expect(parsed["@type"]).toBe("Person");
     expect(parsed.name).toBe("Frederick de Ruiter");
-    expect(parsed.jobTitle).toContain("Principal Systems Engineer");
+    // Structured data may only state what a visitor can read on the page, and
+    // no page gives a job title in these words.
+    expect(parsed.jobTitle).toBeUndefined();
     expect(parsed.sameAs).toHaveLength(2);
   });
 
@@ -1167,5 +1173,20 @@ describe("SEO Architecture & JSON-LD Schemas", () => {
       expect(raw).not.toContain("<script");
       expect(raw).toContain("\\u003cscript");
     });
+  });
+});
+
+describe("buildArticleTitle", () => {
+  const brand = " | Frederick de Ruiter";
+
+  it("adds the section label while the whole title fits a search result", () => {
+    const title = buildArticleTitle("Notes From My First Job", "Blog");
+    expect(title).toBe("Notes From My First Job | Blog");
+    expect((title + brand).length).toBeLessThanOrEqual(60);
+  });
+
+  it("drops the label rather than push the headline out of view", () => {
+    const headline = "Clinical Data Mapper: From ODM to SDTM";
+    expect(buildArticleTitle(headline, "Case Study")).toBe(headline);
   });
 });

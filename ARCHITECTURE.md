@@ -1,6 +1,6 @@
 # Architecture
 
-This document tracks the core, bleeding-edge technical decisions established during Phase 1 of the Portfolio Hub project.
+This document describes how the Portfolio Hub project is organized and the technical decisions behind it.
 
 ## System Architecture & Directory Topology
 
@@ -9,7 +9,6 @@ The application structure maps App Router routes, React UI components, developer
 ```text
 __tests__/                                 # Vitest unit/integration tests, Playwright E2E, & fuzzing
 adr/                                       # Architectural Decision Records (ADRs)
-plans/                                     # Dated planning records (roadmaps, audits, lane plans); not runtime code
 app/                                       # Next.js 16 App Router routes, layouts & API endpoints
 ├── page.tsx                               # Portfolio Hub landing page & bento showcase
 ├── layout.tsx                             # Global layout shell, Providers & Cmd+K palette portal
@@ -17,8 +16,11 @@ app/                                       # Next.js 16 App Router routes, layou
 │                                          #   Trial & Error, Retro Labyrinth, Working With Duck,
 │                                          #   Meme Vault, Clinical Trial Chaos, Garmin Watch,
 │                                          #   Patty's Drive-Thru, For Better or Bulk
-├── protocol-drift/                        # Protocol Drift data-pipeline simulation (Simulators menu)
-├── simulator/ patrol/ crf/ proof/ neuro/  # Simulators and studios (Architecture, Patrol Shift, CRF,
+├── clinical/                              # Clinical overview, pipeline-simulator/ (the former Protocol Drift
+│                                          #   route), standards/ and ai-governance/
+├── study-studio/ crf/ study-data/         # Clinical journey tools: Study Studio, CRF Studio, Study Data Pipeline
+├── platform/                              # Clinical Data Platform: architecture, governance, operations, SQL and more
+├── labs/ simulator/ patrol/ proof/ neuro/ # Labs overview and its studios (Incident Simulator, Patrol Shift,
 │                                          #   Proof Workspace, NeuroRecon); m/ holds mobile entry routes
 ├── work/                                  # Professional work routes (Laser Loon technical breakdown)
 ├── case-studies/ blog/                    # Editorial case studies and the Systems Dispatch blog
@@ -40,8 +42,11 @@ components/                                # React UI Component Ecosystem
 │   trial-and-error/ working-with-duck/
 │   clinical-trial-chaos/ garmin-watch/
 │   patty-drive-thru/ for-better-or-bulk/
-├── crf/ neuro/ patrol/ proof/ stack/      # Studio and simulator workspaces
-│   simulator/ protocol-drift/
+├── crf/ neuro/ patrol/ proof/ stack/      # Studio and simulator workspaces (protocol-drift/ is the Trial Data
+│   simulator/ protocol-drift/             #   Pipeline Simulator)
+├── clinical/ clinical-journey/ platform/  # Clinical tools and the Clinical Data Platform
+│   randomization/ study-data/
+│   study-workspace/
 ├── blog/ merch/ acknowledgments/ admin/   # Feature slices for their routes
 │   wedding/
 ├── providers/                             # React context providers (A11y, Audio, Persona, Search,
@@ -65,11 +70,13 @@ types/                                     # Shared TypeScript interfaces & ambi
 
 Each arcade game is one headless session and three views, `DesktopView`, `TabletView` and `PhoneView` ([ADR 0062](adr/0062-three-views-per-arcade-game.md)). The session owns the engine state, loop, saves, scoring and action map, and never reads the device. `PlayCabinet` picks the view by form factor, mounts the session once above it, and swaps views live without losing the run. Views share presentation through `components/<game>/parts/`, lay out on `TabletStage` and `PhoneStage`, and build touch controls from the dock presets in `components/arcade/mobile/docks/`. `npm run lint:boundaries` and DX Doctor's `arcade-three-view-guardrails` check enforce the split. Start a new game with `npm run scaffold game <name>`; [Build an arcade game for three views](docs/how-to/build-an-arcade-game-for-three-views.md) is the guide, with Retro Labyrinth as the worked example.
 
-## Next.js 16 & Turbopack
+## Next.js 16 & Bundlers
 
 This application is built on **Next.js 16** using the **App Router** paradigm to leverage React Server Components for maximum performance and efficient data fetching.
 
-We explicitly utilize **Turbopack** as the default bundler (`next dev --turbo`). Turbopack is now stable in Next.js 16, and provides significantly faster production builds and 5-10x faster Fast Refresh times during development compared to legacy Webpack configurations.
+**Turbopack** runs the dev server (`next dev --turbo`). Production builds use **webpack** (`next build --webpack`, called by `scripts/build.js`), because the Serwist service worker and the chunk-cycle guard in `next.config.ts` are webpack plugins.
+
+Public pages are prerendered and have no `loading.tsx`. A loading file puts its segment behind a Suspense boundary, and React then ships the skeleton in `<main>` and the finished page in a hidden element that a script swaps in. Only the admin area, which renders per request, has one.
 
 ## Tailwind CSS v4 Configuration
 
@@ -79,7 +86,7 @@ Tailwind CSS v4 introduces a radical, **CSS-first configuration model**. As such
 
 - There is **no** `tailwind.config.js` or `tailwind.config.ts` file in this repository.
 - All Tailwind utilities are loaded via the `@import "tailwindcss";` directive located at the top of `app/globals.css`.
-- Any custom design tokens, colors, and typography (such as the Inter font) are managed natively via the new `@theme` and `@theme inline` CSS rules directly in `app/globals.css`.
+- Any custom design tokens, colors, and typography (such as the Lexend, Atkinson Hyperlegible and Geist Mono fonts) are managed natively via the new `@theme` and `@theme inline` CSS rules directly in `app/globals.css`.
 
 ## Asset Build Scripts & Design Token Compiler Pipeline
 

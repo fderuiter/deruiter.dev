@@ -775,5 +775,52 @@ describe("CI Workflow Dual Caching and Isolation Suite", () => {
         }
       }
     });
+
+    it("disables setup-node auto-caching on every non-caching step and preserves the cold-miss npm cache fallback", () => {
+      const compositeDoc = parseCompositeAction();
+      const compositeSteps = compositeDoc.runs?.steps ?? [];
+
+      const fallbackStep = compositeSteps.find(
+        (step) => step.name === "Setup Node.js (npm Cache Fallback)"
+      );
+      expect(fallbackStep).toBeDefined();
+      expect(fallbackStep?.uses?.startsWith("actions/setup-node@")).toBe(true);
+      expect(fallbackStep?.with?.cache).toBe("npm");
+      expect(fallbackStep?.with?.["cache-dependency-path"]).toBe(
+        "package-lock.json"
+      );
+      expect(fallbackStep?.if).toContain(
+        "steps.node-modules-cache.outputs.cache-hit != 'true'"
+      );
+
+      let nonCachingSetupNodeSteps = 0;
+
+      for (const step of compositeSteps) {
+        if (!step.uses?.startsWith("actions/setup-node@")) continue;
+        if (step.with?.cache === "npm") continue;
+        nonCachingSetupNodeSteps += 1;
+        expect(
+          step.with?.["package-manager-cache"],
+          `setup-node-workspace/action.yml (${step.name ?? "unnamed step"}) must set package-manager-cache: false`
+        ).toBe(false);
+      }
+
+      for (const file of workflowFiles) {
+        const doc = parseWorkflow(file);
+        for (const [jobName, job] of Object.entries(doc.jobs ?? {})) {
+          for (const step of job.steps ?? []) {
+            if (!step.uses?.startsWith("actions/setup-node@")) continue;
+            if (step.with?.cache === "npm") continue;
+            nonCachingSetupNodeSteps += 1;
+            expect(
+              step.with?.["package-manager-cache"],
+              `${file}:${jobName} (${step.name ?? "unnamed step"}) must set package-manager-cache: false`
+            ).toBe(false);
+          }
+        }
+      }
+
+      expect(nonCachingSetupNodeSteps).toBeGreaterThanOrEqual(4);
+    });
   });
 });

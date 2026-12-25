@@ -10,6 +10,7 @@ interface WorkflowStep {
   uses?: string;
   with?: Record<string, unknown>;
   env?: Record<string, string>;
+  shell?: string;
   run?: string;
 }
 
@@ -838,10 +839,15 @@ describe("CI & Release Supply-Chain Controls", () => {
     const zizmorStep = steps.find(
       (s) => s.run?.includes("zizmor") && s.run?.includes("--no-online-audits")
     );
+    const shellcheckStep = steps.find((s) =>
+      s.run?.includes("npm run lint:shell")
+    );
     expect(actionlintStep).toBeDefined();
     expect(actionlintStep?.run).not.toMatch(/-shellcheck=/);
     expect(actionlintStep?.run).toContain("command -v shellcheck");
     expect(zizmorStep).toBeDefined();
+    expect(shellcheckStep).toBeDefined();
+    expect(shellcheckStep?.shell).toBe("bash");
   });
 
   it("wires workflow-security-lint into static-gate in ci.yml", () => {

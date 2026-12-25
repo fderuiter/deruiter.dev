@@ -60,7 +60,7 @@ One line per rule. The reasons, examples and incident history behind each sectio
 - For non-code PRs (docs, ADRs), run `npm run format:check` and `npm run verify -- --skip-benchmark-evidence` locally alongside `npm run check-docs-drift`, `npm run lint:docs` and `npm run lint:readme` to match `docs-gate`.
 - Create new games, APIs, ADRs, case studies and components with `npm run scaffold <type> <name>`.
 - Run `npm run check-docs-drift` when a public signature changes (section 9).
-- When editing `.github/workflows/` or `.github/actions/`, run `actionlint -pyflakes= -ignore 'constant expression "false" in condition'` (with `shellcheck` on `PATH`) and `zizmor --no-online-audits .github/workflows .github/actions`; `npm run test:staged` also runs the workflow contract suites when `.github/workflows/`, `.github/actions/`, or `config/ci-inputs.generated.json` is staged.
+- When editing `.github/workflows/`, `.github/actions/`, `scripts/**/*.sh`, `.claude/hooks/`, or `.husky/`, run `npm run lint:shell` alongside `actionlint -pyflakes= -ignore 'constant expression "false" in condition'` (with `shellcheck` on `PATH`) and `zizmor --no-online-audits .github/workflows .github/actions`; `npm run test:staged` also runs the workflow contract suites when `.github/workflows/`, `.github/actions/`, or `config/ci-inputs.generated.json` is staged.
 
 ### 7. Headless Canvas 2D & DOM Observer Testing Lifecycle
 

@@ -77,3 +77,9 @@ runs:
       run: |
         set -euo pipefail
         "${HOME}/.cache/workflow-security-lint/zizmor" --no-online-audits .github/workflows .github/actions
+
+    - name: Lint Repository Shell Scripts, Hooks, and Composite Actions (shellcheck)
+      shell: bash
+      run: |
+        set -euo pipefail
+        npm run lint:shell

@@ -20,7 +20,7 @@ npm run lint:boundaries
 
 # Read pushed refs from stdin
 # Format: <local ref> <local sha1> <remote ref> <remote sha1>
-while read -r local_ref local_sha remote_ref remote_sha; do
+while read -r _local_ref local_sha remote_ref remote_sha; do
   # Check if pushing directly to main
   if [ "$remote_ref" = "refs/heads/main" ]; then
     echo "BLOCKED: Direct push to 'main' branch is prohibited." >&2

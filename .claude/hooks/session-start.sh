@@ -43,7 +43,7 @@ link_playwright_browsers() {
   while read -r name revision; do
     dir="${name//-/_}-$revision"
     [ -e "$scratch/$dir" ] && continue
-    have=$(ls -d "$src/${name//-/_}"-[0-9]* 2>/dev/null | sort -t- -k2 -n | tail -1 || true)
+    have=$(find "$src" -maxdepth 1 -mindepth 1 -name "${name//-/_}-[0-9]*" 2>/dev/null | sort -t- -k2 -n | tail -1 || true)
     if [ -z "$have" ]; then
       echo "session-start: no preinstalled $name build for Playwright revision $revision" >&2
       continue

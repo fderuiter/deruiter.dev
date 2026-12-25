@@ -60,11 +60,14 @@ git add -- "$@"
 git commit -m "$title"
 git push origin "$branch"
 
-for old in $(gh pr list --state open --json number,headRefName \
-  --jq ".[] | select(.headRefName | startswith(\"$prefix\")) | .number"); do
+while IFS= read -r old; do
+  [ -n "$old" ] || continue
   gh pr close "$old" --delete-branch \
     --comment "Superseded by $branch."
-done
+done < <(
+  gh pr list --state open --json number,headRefName |
+    jq -r --arg prefix "$prefix" '.[] | select(.headRefName | startswith($prefix)) | .number'
+)
 
 if ! gh pr create --base main --head "$branch" --title "$title" --body-file "$body"; then
   echo "::warning::Could not open a pull request; recording the change on an issue instead."

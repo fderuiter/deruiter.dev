@@ -19,6 +19,8 @@ import { NextPrevNav } from "@/components/ui/NextPrevNav";
 import { PageLayout } from "@/components/PageLayout";
 import { resolveBaseUrl } from "@/lib/domain";
 import { getBreadcrumbSchema, getBlogPostingSchema } from "@/lib/seo";
+import { buildArticleTitle } from "@/lib/seo-metadata";
+import { clipText } from "@/lib/html-text";
 import { getBreadcrumbTrailSchema } from "@/lib/navigation";
 
 // Daily: each regeneration bills Vercel active CPU, and content writes
@@ -49,16 +51,18 @@ export async function generateMetadata({
   }
 
   const ogImageUrl = `${resolveBaseUrl()}/blog/${slug}/opengraph-image`;
+  const title = buildArticleTitle(post.title, "Blog");
+  const description = clipText(post.dek);
 
   return {
-    title: `${post.title} | Blog`,
-    description: post.dek,
+    title,
+    description,
     alternates: {
       canonical: `/blog/${slug}`,
     },
     openGraph: {
-      title: `${post.title} | Blog`,
-      description: post.dek,
+      title,
+      description,
       type: "article",
       url: `${resolveBaseUrl()}/blog/${slug}`,
       publishedTime: post.publishedAt.toISOString(),
@@ -69,14 +73,14 @@ export async function generateMetadata({
           url: ogImageUrl,
           width: 1200,
           height: 630,
-          alt: `${post.title} | Blog`,
+          alt: title,
         },
       ],
     },
     twitter: {
       card: "summary_large_image",
-      title: `${post.title} | Blog`,
-      description: post.dek,
+      title,
+      description,
       images: [ogImageUrl],
     },
   };

@@ -2,10 +2,10 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Frederick de Ruiter | Principal Systems Engineer & Designer",
+    name: "Frederick de Ruiter | Clinical Data, Software & Side Projects",
     short_name: "F. de Ruiter",
     description:
-      "A high-performance design engineering showcase combining DOM-free canvas layout physics, serverless Neon Postgres data streams, and robust clinical CDISC data engines.",
+      "Clinical data tools, software projects, and browser games by Frederick de Ruiter.",
     id: "/",
     start_url: "/",
     display: "standalone",

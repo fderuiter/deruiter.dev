@@ -25,7 +25,7 @@ import {
   generateMetadata,
   generateStaticParams,
 } from "@/app/case-studies/[slug]/page";
-import { ROUTE_METADATA_CONFIGS } from "@/lib/seo-metadata";
+import { buildArticleTitle, ROUTE_METADATA_CONFIGS } from "@/lib/seo-metadata";
 import { CANONICAL_ROUTES } from "@/lib/dx/page-bench";
 import { CANONICAL_GLOSSARY } from "@/lib/term-glossary";
 import { scanText } from "@/lib/security-scan";
@@ -673,7 +673,10 @@ describe("Opaque-Box E2E Case Studies Suite (Tiers 1-4)", () => {
         });
 
         expect(meta.title).toBeDefined();
-        expect(String(meta.title)).toMatch(/\| Case Study$/);
+        const study = await CaseStudyService.getCaseStudyBySlug(slug);
+        expect(meta.title).toBe(
+          buildArticleTitle(study?.title ?? "", "Case Study")
+        );
 
         expect(meta.description).toBeDefined();
         const desc = String(meta.description || "");

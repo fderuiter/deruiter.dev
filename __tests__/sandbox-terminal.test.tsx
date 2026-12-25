@@ -70,13 +70,13 @@ describe("SandboxTerminal Accessibility Implementations", () => {
       'announce("Help menu loaded displaying available SDK commands.", "polite");'
     );
     expect(content).toContain(
-      'announce("Command execution completed. Returned active clinical trials: BRIGHT-01, ONCO-2026, and CARDIO-REF.", "polite");'
+      'announce("Command execution completed. Returned active clinical trials: LEUK-01, ONCO-2026, and CARDIO-REF.", "polite");'
     );
     expect(content).toContain(
       'announce("Command execution completed. Returned clinical records and HIPAA-anonymized demographics for subject 123.", "polite");'
     );
     expect(content).toContain(
-      'announce("Command execution completed. Returned 3 vital sign records matching study BRIGHT-01.", "polite");'
+      'announce("Command execution completed. Returned 3 vital sign records matching study LEUK-01.", "polite");'
     );
     expect(content).toContain(
       'announce("Command execution completed. Standard JSON payload results rendered.", "polite");'

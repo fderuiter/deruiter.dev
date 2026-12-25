@@ -314,14 +314,14 @@ describe("Reading Mode Polish (#634) Visitor Journey Suite", () => {
 
     // A card-level flip describes which role changed and to what.
     const cardToggle = container.querySelector(
-      'button[aria-label^="Behind the Scenes view of Clinical Data Specialist"]'
+      'button[aria-label^="Behind the Scenes view of Clinical Data Work"]'
     ) as HTMLButtonElement;
     expect(cardToggle).toBeTruthy();
     await act(async () => {
       cardToggle.click();
     });
     expect(announcer.announce).toHaveBeenLastCalledWith(
-      "Clinical Data Specialist now shows Professional Summary.",
+      "Clinical Data Work now shows Professional Summary.",
       "polite"
     );
   });

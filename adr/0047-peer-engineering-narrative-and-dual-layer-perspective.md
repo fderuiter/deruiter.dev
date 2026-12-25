@@ -17,12 +17,11 @@ toggle was called Recruiter / Technical, the career timeline offered a
 might fit", and the homepage contact section listed "a job" among the reasons
 to get in touch. The contact form offered a `recruiting` intent.
 
-None of that is true any more. Fred is a Clinical Data Specialist at BRIGHT
-Research Partners and is happy there. The site is a peer engineering
-showcase: clinical data systems, side projects, open-source tooling and a
-fair number of games. Copy that reads like a job search tells visitors the
-wrong thing about why the site exists, and it ages the BRIGHT entry into a
-résumé line when it is current work.
+None of that is true any more. Fred is happily employed. The site is a peer
+engineering showcase: clinical data systems, side projects, open-source
+tooling and a fair number of games. Copy that reads like a job search tells
+visitors the wrong thing about why the site exists, and it ages the current
+entry into a résumé line when it is current work.
 
 The two-layer reading experience is worth keeping. Some visitors want the
 short account of what a system does and why; others want the story of how it
@@ -74,11 +73,12 @@ this ADR.)
 ### The career timeline
 
 The timeline's header switcher offers "Professional Summary" and "Behind the
-Scenes Reality", and each card's toggle flips between the two. The BRIGHT
-Research Partners entry describes active, ongoing clinical database
-architecture and GxP validation work in the Professional Summary, and keeps
-the candid "footnotes tend to earn their keep" version behind the scenes.
-`TimelineItem.recruiterDescription` becomes `professionalDescription`.
+Scenes Reality", and each card's toggle flips between the two. The current
+entry, which names no employer or job title, describes active, ongoing
+clinical database architecture and GxP validation work in the Professional
+Summary, and keeps the candid "footnotes tend to earn their keep" version
+behind the scenes. `TimelineItem.recruiterDescription` becomes
+`professionalDescription`.
 
 ### Copy invites peers, not offers
 

@@ -157,7 +157,7 @@ describe("Timeline Inline-Marked RichNarrative Integration", () => {
     expect(triggerTexts).toContain("Source Document Verification (SDV)");
   });
 
-  it("presents the current BRIGHT role as ongoing work in Professional mode and keeps the candid story behind the scenes", async () => {
+  it("presents the current entry as ongoing work in Professional mode and keeps the candid story behind the scenes", async () => {
     await act(async () => {
       root.render(<Timeline />);
     });
@@ -173,7 +173,7 @@ describe("Timeline Inline-Marked RichNarrative Integration", () => {
 
     // The card-level toggle flips only that card to the candid version.
     const cardToggle = container.querySelector(
-      'button[aria-label^="Professional view of Clinical Data Specialist"]'
+      'button[aria-label^="Professional view of Clinical Data Work"]'
     ) as HTMLButtonElement;
     expect(cardToggle?.textContent).toBe("Professional");
     await act(async () => {

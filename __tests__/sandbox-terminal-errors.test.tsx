@@ -325,14 +325,14 @@ describe("SandboxTerminal error paths and untaken branches", () => {
       expect(getLog().textContent).toContain('"SUB-123"');
     });
 
-    it("searches records for a custom study and defaults to BRIGHT-01", () => {
+    it("searches records for a custom study and defaults to LEUK-01", () => {
       render(<SandboxTerminal />);
       runCommand("imednet records search --study ONCO-9");
       expect(getLog().textContent).toContain('"ONCO-9"');
 
       fireEvent.click(screen.getByRole("button", { name: "Reset" }));
       runCommand("imednet records search");
-      expect(getLog().textContent).toContain('"BRIGHT-01"');
+      expect(getLog().textContent).toContain('"LEUK-01"');
     });
 
     it("announces the subject-specific summary when run from its badge", () => {

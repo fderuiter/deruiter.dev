@@ -112,7 +112,7 @@ const COMMAND_REGISTRY: Record<
       "Retrieve a list of all active clinical trials from the iMednet EDC platform.",
     payload: [
       {
-        studyID: "BRIGHT-01",
+        studyID: "LEUK-01",
         name: "Phase III Pediatric Leukemia Study",
         status: "ACTIVE",
         subjectsCount: 142,
@@ -139,7 +139,7 @@ const COMMAND_REGISTRY: Record<
       "Query specific details and records for subject 123 (HIPAA-anonymized).",
     payload: {
       subjectID: "SUB-123",
-      studyID: "BRIGHT-01",
+      studyID: "LEUK-01",
       siteID: 401,
       enrollmentDate: "2025-11-12",
       status: "COMPLETED",
@@ -153,11 +153,11 @@ const COMMAND_REGISTRY: Record<
       lastVisit: "2026-05-10T14:30Z",
     },
   },
-  "imednet records search --study BRIGHT-01": {
+  "imednet records search --study LEUK-01": {
     description:
       "Search dynamic patient records and EDC form entries matching active trials.",
     payload: {
-      studyID: "BRIGHT-01",
+      studyID: "LEUK-01",
       totalRecordsMatched: 3,
       domain: "VS (Vital Signs)",
       results: [
@@ -204,8 +204,8 @@ const DEFAULT_PLAYBACK = [
     description: "Query details and demographics for subject 123",
   },
   {
-    command: "imednet records search --study BRIGHT-01",
-    description: "Search patient records matching active trial BRIGHT-01",
+    command: "imednet records search --study LEUK-01",
+    description: "Search patient records matching active trial LEUK-01",
   },
 ];
 
@@ -616,9 +616,9 @@ export const SandboxTerminal: React.FC<SandboxTerminalProps> = ({
         ) {
           const studyId = parsed.flags.study
             ? String(parsed.flags.study)
-            : "BRIGHT-01";
+            : "LEUK-01";
           const basePayload = COMMAND_REGISTRY[
-            "imednet records search --study BRIGHT-01"
+            "imednet records search --study LEUK-01"
           ].payload as Record<string, unknown>;
           jsonPayload = {
             ...basePayload,
@@ -686,13 +686,13 @@ export const SandboxTerminal: React.FC<SandboxTerminalProps> = ({
           playSuccess();
           if (trimmed === "imednet studies list") {
             // prettier-ignore
-            announce("Command execution completed. Returned active clinical trials: BRIGHT-01, ONCO-2026, and CARDIO-REF.", "polite");
+            announce("Command execution completed. Returned active clinical trials: LEUK-01, ONCO-2026, and CARDIO-REF.", "polite");
           } else if (trimmed === "imednet subjects get --id 123") {
             // prettier-ignore
             announce("Command execution completed. Returned clinical records and HIPAA-anonymized demographics for subject 123.", "polite");
-          } else if (trimmed === "imednet records search --study BRIGHT-01") {
+          } else if (trimmed === "imednet records search --study LEUK-01") {
             // prettier-ignore
-            announce("Command execution completed. Returned 3 vital sign records matching study BRIGHT-01.", "polite");
+            announce("Command execution completed. Returned 3 vital sign records matching study LEUK-01.", "polite");
           } else {
             // prettier-ignore
             announce("Command execution completed. Standard JSON payload results rendered.", "polite");
@@ -1058,7 +1058,7 @@ export const SandboxTerminal: React.FC<SandboxTerminalProps> = ({
           "Supported API commands:\n" +
             "  imednet.run('imednet studies list')\n" +
             "  imednet.run('imednet subjects get --id 123')\n" +
-            "  imednet.run('imednet records search --study BRIGHT-01')\n" +
+            "  imednet.run('imednet records search --study LEUK-01')\n" +
             "  imednet.run('help')\n" +
             "  imednet.run('clear')"
         );
@@ -1080,7 +1080,7 @@ export const SandboxTerminal: React.FC<SandboxTerminalProps> = ({
         `Supported Commands:\n` +
         `  • imednet.run("imednet studies list")\n` +
         `  • imednet.run("imednet subjects get --id 123")\n` +
-        `  • imednet.run("imednet records search --study BRIGHT-01")\n` +
+        `  • imednet.run("imednet records search --study LEUK-01")\n` +
         `  • imednet.run("help")\n` +
         `  • imednet.run("clear")`
     );

@@ -11,7 +11,7 @@ import {
 describe("Terminal Script Generator Utility Suite", () => {
   describe("Helper Functions", () => {
     it("escapes shell arguments safely for single quotes", () => {
-      expect(escapeShellArg("BRIGHT-01")).toBe("'BRIGHT-01'");
+      expect(escapeShellArg("LEUK-01")).toBe("'LEUK-01'");
       expect(escapeShellArg("study's name")).toBe("'study'\\''s name'");
     });
 
@@ -25,11 +25,8 @@ describe("Terminal Script Generator Utility Suite", () => {
         "123"
       );
       expect(
-        extractFlagValue(
-          'imednet records search --study "BRIGHT-01"',
-          "--study"
-        )
-      ).toBe("BRIGHT-01");
+        extractFlagValue('imednet records search --study "LEUK-01"', "--study")
+      ).toBe("LEUK-01");
       expect(extractFlagValue("imednet studies list", "--id")).toBeNull();
     });
   });
@@ -39,11 +36,11 @@ describe("Terminal Script Generator Utility Suite", () => {
       const commands = [
         "imednet studies list",
         "imednet subjects get --id 123",
-        "imednet records search --study BRIGHT-01",
+        "imednet records search --study LEUK-01",
       ];
       const script = generateBashScript(commands, {
         slug: "imednet-python-sdk",
-        studyId: "BRIGHT-01",
+        studyId: "LEUK-01",
         timestamp: "2026-10-01T12:00:00Z",
       });
 
@@ -53,7 +50,7 @@ describe("Terminal Script Generator Utility Suite", () => {
       expect(script).toContain("set -euo pipefail");
       expect(script).toContain('curl -s -X GET "${IMEDNET_API_URL}/studies"');
       expect(script).toContain("SUB_ID='123'");
-      expect(script).toContain("STUDY_NAME='BRIGHT-01'");
+      expect(script).toContain("STUDY_NAME='LEUK-01'");
     });
 
     it("falls back to default commands when command list is empty", () => {

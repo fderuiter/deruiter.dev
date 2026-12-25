@@ -66,6 +66,29 @@ export const NON_IMPORTABLE_COVERAGE: Array<{
     match: /^config\/ci-inputs\.generated\.json$/u,
     testNameMatches: [/^ci-cache/u, /^ci-input-parity/u, /^ci-run-policy/u],
   },
+  {
+    match: /^(?:config\/stryker\/|scripts\/run-mutation-tests\.ts$)/u,
+    testNameMatches: [/^mutation-gate-wiring/u, /^vitest-config-esm/u],
+  },
+  {
+    match: /^config\/coverage-file-floors\.json$/u,
+    testNameMatches: [/^coverage-file-floors/u],
+  },
+  {
+    match: /^config\/security-audit-ignore\.json$/u,
+    testNameMatches: [
+      /^minimatch-audit-exception/u,
+      /^extract-zip-remediation/u,
+    ],
+  },
+  {
+    match: /^scripts\/r\/renv\.lock$/u,
+    testNameMatches: [/^r-renv-audit/u],
+  },
+  {
+    match: /^lint-staged\.config\.cjs$/u,
+    testNameMatches: [/^dx-tooling/u, /^asset-build-scripts/u],
+  },
 ];
 
 /**

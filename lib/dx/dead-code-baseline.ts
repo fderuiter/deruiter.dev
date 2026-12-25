@@ -8,7 +8,7 @@
  * it, remove its `"relative/path.ts:symbolName"` entry here and lower
  * {@link DEAD_CODE_INTERNAL_EXPORT_CEILING} to match.
  */
-export const DEAD_CODE_INTERNAL_EXPORT_CEILING = 266;
+export const DEAD_CODE_INTERNAL_EXPORT_CEILING = 265;
 
 export const DEAD_CODE_INTERNAL_EXPORT_BASELINE: readonly string[] = [
   "hooks/useIsMobileViewport.ts:MOBILE_VIEWPORT_QUERY",
@@ -90,7 +90,6 @@ export const DEAD_CODE_INTERNAL_EXPORT_BASELINE: readonly string[] = [
   "lib/dx/trackers.ts:EPIC_LABEL",
   "lib/dx/trackers.ts:IN_PROGRESS_LABEL",
   "lib/dx/trackers.ts:STALE_CLAIM_WINDOW_MS",
-  "lib/dx/vercel-policy.ts:VERCEL_CONFIG_POLICY",
   "lib/dx/workspace-config.ts:DEFAULT_IGNORED_DIR_NAMES",
   "lib/for-better-or-bulk/internal/words.ts:chairPhrase",
   "lib/game-utils.ts:GAME_FONT_VARIABLE",

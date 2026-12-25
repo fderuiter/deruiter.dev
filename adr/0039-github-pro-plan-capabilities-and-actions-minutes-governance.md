@@ -333,7 +333,9 @@ to 16, without removing a gate or lowering a threshold:
   marked ready, and bot branches run only `static-gate` and `security-gate`
   until a maintainer applies the `ci:full` label.
 - A non-gating `cache-warm` job writes the `main` webpack cache that pull
-  request builds fall back to.
+  request builds fall back to (later narrowed to `node_modules`, `oss-credits`,
+  and `static-incremental-*` caches once production webpack caching was
+  disabled in `next.config.ts`).
 
 The invariants of this ADR are unchanged: `Merge Gate (Required Checks
 Summary)` stays the single required check and fails closed, every job runs

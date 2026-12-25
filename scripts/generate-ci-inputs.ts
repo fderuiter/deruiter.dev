@@ -1146,21 +1146,6 @@ export function renderSyncedStudyDataCoreWorkflow(
 }
 
 /**
- * Synchronizes Next.js `hashFiles(...)` cache keys in `.github/workflows/ci.yml`
- * or `.github/workflows/weekly-train.yml` in memory.
- */
-export function renderSyncedNextjsCacheWorkflow(
-  workflowYaml: string,
-  manifest: CiInputsManifest
-): string {
-  const normalized = workflowYaml.replace(/\r\n/g, "\n");
-  return normalized.replace(
-    /key: nextjs-\$\{\{ hashFiles\('package-lock\.json'\) \}\}-\$\{\{ hashFiles\([^\n]*?\) \}\}/g,
-    `key: ${manifest.build.nextjsCacheKey}`
-  );
-}
-
-/**
  * Lists tracked files in `workspaceRoot` via `git ls-files`, returning `null` if
  * `workspaceRoot` is not a git repository (for example, an isolated temp test dir).
  */
@@ -1290,17 +1275,6 @@ export function syncCiInputsToDisk(
       studyWorkflowRel,
       renderSyncedStudyDataCoreWorkflow(current, manifest)
     );
-  }
-
-  for (const wfRel of [
-    ".github/workflows/ci.yml",
-    ".github/workflows/weekly-train.yml",
-  ]) {
-    const wfAbs = path.join(workspaceRoot, wfRel);
-    if (fs.existsSync(wfAbs)) {
-      const current = fs.readFileSync(wfAbs, "utf8");
-      writeIfChanged(wfRel, renderSyncedNextjsCacheWorkflow(current, manifest));
-    }
   }
 
   return { manifest, updatedFiles };

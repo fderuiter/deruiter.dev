@@ -251,7 +251,7 @@ describe("RichNarrative Time-Sliced Rehydration", () => {
 
     // Post-rehydration keeps the table inside a keyboard-scrollable region
     const region = container.querySelector(
-      '[role="region"][aria-label="Data table"]'
+      '[role="region"][aria-label="Data table: Inputs, Baseline"]'
     );
     expect(region).not.toBeNull();
     expect(region?.querySelector("table")).not.toBeNull();

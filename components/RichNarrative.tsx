@@ -342,6 +342,13 @@ export function RichNarrative({ html, className }: RichNarrativeProps) {
             .filter(Boolean)
             .join(" ");
 
+          // Naming the region after its column headings keeps two tables on one
+          // page apart in a screen reader's landmark list.
+          const columns = Array.from(element.querySelectorAll("thead th"))
+            .map((th) => th.textContent?.trim())
+            .filter(Boolean)
+            .join(", ");
+
           return (
             <div
               key={`table-wrap-${index}`}
@@ -350,7 +357,7 @@ export function RichNarrative({ html, className }: RichNarrativeProps) {
               // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
               tabIndex={0}
               role="region"
-              aria-label="Data table"
+              aria-label={columns ? `Data table: ${columns}` : "Data table"}
             >
               {React.createElement(
                 tagName,

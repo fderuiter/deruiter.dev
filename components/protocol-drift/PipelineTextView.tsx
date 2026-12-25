@@ -94,7 +94,7 @@ export function PipelineTextView() {
       </summary>
       <div className="grid max-h-48 gap-3 overflow-y-auto px-3 pb-3 @2xl:grid-cols-2">
         <section aria-label="Chips" className="min-w-0">
-          <h3 className="mb-1 text-zinc-100">Chips</h3>
+          <h2 className="mb-1 text-zinc-100">Chips</h2>
           {nodes.length === 0 ? (
             <p>No chips yet. Add one from the toolbox.</p>
           ) : (
@@ -121,7 +121,7 @@ export function PipelineTextView() {
           )}
         </section>
         <section aria-label="Wires" className="min-w-0">
-          <h3 className="mb-1 text-zinc-100">Wires</h3>
+          <h2 className="mb-1 text-zinc-100">Wires</h2>
           {edges.length === 0 ? (
             <p>No wires yet.</p>
           ) : (

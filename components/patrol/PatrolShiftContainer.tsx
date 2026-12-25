@@ -172,9 +172,10 @@ export const PatrolShiftContainer: React.FC<PatrolShiftContainerProps> = ({
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-lg font-mono font-bold text-white tracking-tight">
+              {/* app/patrol/page.tsx renders the page's h1. */}
+              <h2 className="text-lg font-mono font-bold text-white tracking-tight">
                 Patrol Shift Studio
-              </h1>
+              </h2>
               <span className="px-2 py-0.5 rounded-full bg-brand-cyan/10 border border-brand-cyan/30 text-brand-cyan text-[10px] font-mono font-bold uppercase tracking-wider">
                 Outdoor Emergency Care &bull; Toboggan Handling &bull; Sweep
                 &amp; Hill Safety

@@ -122,6 +122,7 @@ jobs:
       run_mutation: ${{ steps.policy.outputs.run_mutation }}
       run_browser: ${{ steps.policy.outputs.run_browser }}
       run_security_audit: ${{ steps.policy.outputs.run_security_audit }}
+      run_randomization_parity: ${{ steps.policy.outputs.run_randomization_parity }}
       auto_promote: ${{ steps.policy.outputs.auto_promote }}
       stryker_force: ${{ steps.policy.outputs.stryker_force }}
       arcade_device_grep: ${{ steps.policy.outputs.arcade_device_grep }}
@@ -464,12 +465,12 @@ jobs:
       # missing, so the check can't pass by skipping. SAS and Stata need a
       # licensed runtime (#4014) and aren't run.
       - name: Validate R renv.lock Integrity (Offline)
-        if: github.event_name == 'pull_request'
+        if: (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.run_randomization_parity == 'true'
         timeout-minutes: 2
         run: npm run audit:r-renv -- --schema-only
 
       - name: Install Pinned R for Randomization Code Parity
-        if: github.event_name == 'pull_request'
+        if: (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.run_randomization_parity == 'true'
         timeout-minutes: 8
         run: |
           set -euo pipefail
@@ -535,9 +536,16 @@ jobs:
           fi
 
       - name: Randomization Code Parity (Python and R)
-        if: github.event_name == 'pull_request'
+        if: (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.run_randomization_parity == 'true'
         timeout-minutes: 5
         run: npx --no-install tsx scripts/randomization-code-parity.ts --languages python,r --require python,r
+
+      - name: Note Skipped Randomization Code Parity
+        if: github.event_name == 'pull_request' && needs.changes.outputs.run_randomization_parity != 'true'
+        timeout-minutes: 1
+        run: |
+          echo "Skipping R lockfile validation and randomization code parity: PR does not touch randomization, R, lockfile, or CI policy inputs."
+          echo "Full Python and R randomization parity still runs on randomization/R/policy PRs and manual workflow_dispatch runs."
 
       # Restore only: pull requests, forks included, read main's report but
       # never write one. Only a push to main saves (below).

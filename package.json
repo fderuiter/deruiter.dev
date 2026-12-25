@@ -52,6 +52,7 @@
     "inventory:neon": "tsx scripts/neon-capacity-inventory.ts",
     "headroom:vercel": "tsx scripts/vercel-headroom.ts",
     "lint:readme": "tsx scripts/readme-lint.ts",
+    "lint:shell": "node scripts/lint-shell.mjs",
     "lint:docs": "markdownlint \"**/*.md\" --dot --ignore node_modules --ignore .next --ignore coverage --ignore scratch --ignore tmp --ignore test-results --ignore playwright-report",
     "prebuild": "tsx scripts/generate-theme.ts && tsx scripts/generate-llms-txt.ts",
     "build": "node scripts/build.js",

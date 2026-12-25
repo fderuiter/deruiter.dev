@@ -301,6 +301,24 @@ describe("CI Execution Policy", () => {
       expect(runs).toBe(1);
     });
 
+    it("scopes the three R validation, install, and randomization parity steps in mutation-gate on run_randomization_parity with a PR skip notice", () => {
+      const block = jobBlock("mutation-gate");
+      const expectedGuard =
+        "if: (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.run_randomization_parity == 'true'";
+      for (const stepName of [
+        "Validate R renv.lock Integrity (Offline)",
+        "Install Pinned R for Randomization Code Parity",
+        "Randomization Code Parity (Python and R)",
+      ]) {
+        expect(block, stepName).toContain(
+          `- name: ${stepName}\n        ${expectedGuard}`
+        );
+      }
+      expect(block).toContain(
+        "- name: Note Skipped Randomization Code Parity\n        if: github.event_name == 'pull_request' && needs.changes.outputs.run_randomization_parity != 'true'"
+      );
+    });
+
     it("bounds per-attempt APT timeouts and falls back to archive.ubuntu.com when installing pinned R", () => {
       const block = jobBlock("mutation-gate");
       expect(block).toContain("Acquire::ForceIPv4=true");

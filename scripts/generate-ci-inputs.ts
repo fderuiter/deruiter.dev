@@ -55,6 +55,28 @@ export const STATIC_SECURITY_AUDIT_INPUTS = [
   STUDY_DATA_CORE_CONSTRAINTS_RELATIVE_PATH,
 ] as const;
 
+/** Entrypoint scripts for R lockfile validation and Python/R randomization parity. */
+export const RANDOMIZATION_PARITY_ENTRYPOINTS = [
+  "scripts/r-renv-audit.ts",
+  "scripts/randomization-code-parity.ts",
+] as const;
+
+/** Static non-module inputs that require running randomization code parity on a PR. */
+export const STATIC_RANDOMIZATION_PARITY_INPUTS = [
+  ".github/workflows/ci.yml",
+  CI_INPUTS_MANIFEST_RELATIVE_PATH,
+  "package-lock.json",
+  "package.json",
+  "scripts/ci-run-policy.mjs",
+  R_RENV_LOCKFILE_RELATIVE_PATH,
+] as const;
+
+/** Directory prefixes whose any added or modified file triggers randomization code parity. */
+export const RANDOMIZATION_PARITY_PREFIXES = [
+  "lib/randomization/",
+  "scripts/r/",
+] as const;
+
 /** Package directories under `lib/` collapsed to `<dir>/**` in `study-data-core.yml`. */
 const COLLAPSED_STUDY_DATA_PACKAGES = [
   "lib/clinical-standards",
@@ -150,6 +172,12 @@ export interface CiInputsManifest {
   readonly securityAudit: {
     readonly entrypoints: readonly string[];
     readonly transitiveModules: readonly string[];
+    readonly inputs: readonly string[];
+  };
+  readonly randomizationParity: {
+    readonly entrypoints: readonly string[];
+    readonly transitiveModules: readonly string[];
+    readonly prefixes: readonly string[];
     readonly inputs: readonly string[];
   };
   readonly build: {
@@ -481,6 +509,33 @@ function buildSecurityAuditInputsWithContext(ctx: WorkspaceScanContext) {
  */
 export function buildSecurityAuditInputs(workspaceRoot: string) {
   return buildSecurityAuditInputsWithContext(
+    createWorkspaceScanContext(workspaceRoot)
+  );
+}
+
+function buildRandomizationParityInputsWithContext(ctx: WorkspaceScanContext) {
+  const entrypoints = [...RANDOMIZATION_PARITY_ENTRYPOINTS].sort();
+  const transitiveModules = ctx.walkImports(entrypoints);
+  const prefixes = [...RANDOMIZATION_PARITY_PREFIXES].sort();
+  const inputs = Array.from(
+    new Set([...STATIC_RANDOMIZATION_PARITY_INPUTS, ...transitiveModules])
+  ).sort();
+
+  return {
+    entrypoints,
+    transitiveModules,
+    prefixes,
+    inputs,
+  };
+}
+
+/**
+ * Derives `RANDOMIZATION_PARITY_INPUTS` and directory prefixes by unioning
+ * static workflow/policy/lockfile inputs with the transitive module graph of
+ * the randomization parity and R renv audit scripts.
+ */
+export function buildRandomizationParityInputs(workspaceRoot: string) {
+  return buildRandomizationParityInputsWithContext(
     createWorkspaceScanContext(workspaceRoot)
   );
 }
@@ -1076,6 +1131,7 @@ export function buildCiInputsManifest(workspaceRoot: string): CiInputsManifest {
     schemaVersion: 1,
     studyDataCore: buildStudyDataCoreInputsWithContext(ctx),
     securityAudit: buildSecurityAuditInputsWithContext(ctx),
+    randomizationParity: buildRandomizationParityInputsWithContext(ctx),
     build: buildNextjsBuildInputsWithContext(ctx),
     arcadeDevice: buildArcadeDeviceInputsWithContext(ctx),
   };

@@ -14,6 +14,8 @@ import {
   isBotBranch,
   isNonCodePath,
   MERGE_GATE_JOBS,
+  RANDOMIZATION_PARITY_INPUTS,
+  RANDOMIZATION_PARITY_PREFIXES,
   readLiveDraft,
   SECURITY_AUDIT_INPUTS,
 } from "../scripts/ci-run-policy.mjs";
@@ -748,6 +750,88 @@ describe("CI run policy (#1773)", () => {
         (mod) => !SECURITY_AUDIT_INPUTS.includes(mod)
       );
       expect(missing).toEqual([]);
+    });
+  });
+
+  describe("randomization code parity PR scoping", () => {
+    it("skips R lockfile validation and randomization parity on unrelated PRs", () => {
+      const policy = computeRunPolicy({
+        eventName: "pull_request",
+        headRef: "feat/blog-update",
+        changedFiles: [
+          "app/page.tsx",
+          "lib/fallback-blog-posts.ts",
+          "docs/README.md",
+        ],
+      });
+      expect(policy.runRandomizationParity).toBe(false);
+      expect(formatOutputs(policy)).toContain("run_randomization_parity=false");
+    });
+
+    it.each([
+      "lib/randomization/index.ts",
+      "lib/randomization/code-generation.ts",
+      "lib/randomization/new-unimported-helper.ts",
+      "scripts/r/renv.lock",
+      "scripts/r/new-reference-script.R",
+      "scripts/randomization-code-parity.ts",
+      "scripts/r-renv-audit.ts",
+      "scripts/security-audit.ts",
+      "lib/dx/utils.ts",
+      ".github/workflows/ci.yml",
+      "config/ci-inputs.generated.json",
+      "package.json",
+      "package-lock.json",
+      "scripts/ci-run-policy.mjs",
+    ])("runs randomization parity when %s changes", (file) => {
+      const policy = computeRunPolicy({
+        eventName: "pull_request",
+        headRef: "feat/randomization-update",
+        changedFiles: ["app/page.tsx", file],
+      });
+      expect(policy.runRandomizationParity).toBe(true);
+      expect(formatOutputs(policy)).toContain("run_randomization_parity=true");
+    });
+
+    it("fails safe to running randomization parity when changed files are unknown or empty, skips on push, and runs on workflow_dispatch", () => {
+      expect(
+        computeRunPolicy({
+          eventName: "pull_request",
+          headRef: "feat/unknown",
+          changedFiles: null,
+        }).runRandomizationParity
+      ).toBe(true);
+      expect(
+        computeRunPolicy({
+          eventName: "pull_request",
+          headRef: "feat/empty",
+          changedFiles: [],
+        }).runRandomizationParity
+      ).toBe(true);
+      expect(
+        computeRunPolicy({
+          eventName: "push",
+        }).runRandomizationParity
+      ).toBe(false);
+      const dispatchPolicy = computeRunPolicy({
+        eventName: "workflow_dispatch",
+      });
+      expect(dispatchPolicy.runRandomizationParity).toBe(true);
+      expect(formatOutputs(dispatchPolicy)).toContain(
+        "run_randomization_parity=true"
+      );
+    });
+
+    it("includes 100% of transitive modules imported by the randomization parity and R audit scripts (0 omitted imports)", async () => {
+      const { buildRandomizationParityInputs } =
+        await import("../scripts/generate-ci-inputs");
+      const derived = buildRandomizationParityInputs(process.cwd());
+      const missing = derived.transitiveModules.filter(
+        (mod) => !RANDOMIZATION_PARITY_INPUTS.includes(mod)
+      );
+      expect(missing).toEqual([]);
+      expect(RANDOMIZATION_PARITY_PREFIXES).toContain("lib/randomization/");
+      expect(RANDOMIZATION_PARITY_PREFIXES).toContain("scripts/r/");
     });
   });
 });

@@ -157,6 +157,7 @@ export function isBotBranch(headRef) {
  * @property {boolean} runMutation
  * @property {boolean} runBrowser
  * @property {boolean} runSecurityAudit
+ * @property {boolean} runRandomizationParity
  * @property {boolean} autoPromote A ready bot PR without `ci:full`: CI
  *   applies the label.
  * @property {boolean} strykerForce
@@ -203,6 +204,24 @@ const CI_INPUTS_MANIFEST = loadCiInputsManifest();
  */
 export const SECURITY_AUDIT_INPUTS = Object.freeze(
   CI_INPUTS_MANIFEST ? [...CI_INPUTS_MANIFEST.securityAudit.inputs] : []
+);
+
+/**
+ * Files whose change requires running the R renv.lock validation and Python/R
+ * randomization code parity steps in `mutation-gate`. Derived in
+ * `config/ci-inputs.generated.json` from static policy/lockfile inputs and the
+ * transitive import graph of the parity scripts; empty under `--merge-gate`.
+ */
+export const RANDOMIZATION_PARITY_INPUTS = Object.freeze(
+  CI_INPUTS_MANIFEST ? [...CI_INPUTS_MANIFEST.randomizationParity.inputs] : []
+);
+
+/**
+ * Directory prefixes whose any added or modified file requires running the
+ * randomization code parity steps in `mutation-gate`; empty under `--merge-gate`.
+ */
+export const RANDOMIZATION_PARITY_PREFIXES = Object.freeze(
+  CI_INPUTS_MANIFEST ? [...CI_INPUTS_MANIFEST.randomizationParity.prefixes] : []
 );
 
 /**
@@ -300,6 +319,7 @@ export function computeRunPolicy(input) {
       runMutation: true,
       runBrowser: false,
       runSecurityAudit: false,
+      runRandomizationParity: eventName === "workflow_dispatch",
       autoPromote: false,
       strykerForce: false,
       arcadeDeviceGrep: "",
@@ -336,6 +356,18 @@ export function computeRunPolicy(input) {
     !Array.isArray(files) ||
     files.length === 0 ||
     files.some((file) => SECURITY_AUDIT_INPUTS.includes(file));
+  const runRandomizationParity =
+    !Array.isArray(files) ||
+    files.length === 0 ||
+    files.some((file) => {
+      const normalized = file.replace(/\\/g, "/").replace(/^\.\//, "");
+      return (
+        RANDOMIZATION_PARITY_INPUTS.includes(normalized) ||
+        RANDOMIZATION_PARITY_PREFIXES.some((prefix) =>
+          normalized.startsWith(prefix)
+        )
+      );
+    });
   const strykerForce =
     !Array.isArray(files) ||
     files.some((file) => STRYKER_INPUTS.includes(file));
@@ -371,6 +403,7 @@ export function computeRunPolicy(input) {
     runMutation,
     runBrowser,
     runSecurityAudit,
+    runRandomizationParity,
     autoPromote,
     strykerForce,
     arcadeDeviceGrep: runBrowser ? arcadeDeviceGrep(files) : "",
@@ -682,6 +715,7 @@ export function formatOutputs(policy) {
     `run_mutation=${flag(policy.runMutation)}`,
     `run_browser=${flag(policy.runBrowser)}`,
     `run_security_audit=${flag(policy.runSecurityAudit)}`,
+    `run_randomization_parity=${flag(policy.runRandomizationParity)}`,
     `auto_promote=${flag(policy.autoPromote)}`,
     `stryker_force=${flag(policy.strykerForce)}`,
     `arcade_device_grep=${policy.arcadeDeviceGrep}`,

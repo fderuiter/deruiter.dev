@@ -1211,4 +1211,52 @@ describe("CI Execution Policy", () => {
       }
     );
   });
+
+  describe("synthetic-probes.yml reliability, trace upload, and dynamic summary", () => {
+    const syntheticPath = path.join(
+      process.cwd(),
+      ".github/workflows/synthetic-probes.yml"
+    );
+    const syntheticText = fs.readFileSync(syntheticPath, "utf8");
+    const { jobs: syntheticJobs } = parseWorkflowJobs(syntheticText);
+    const syntheticJobBlock =
+      syntheticJobs.find((job) => job.name === "synthetic-probe-run")?.block ??
+      "";
+
+    it("declares timeout-minutes of at least 15 on synthetic-probe-run", () => {
+      const rawTimeout = field(syntheticJobBlock, "timeout-minutes");
+      expect(rawTimeout).toBeDefined();
+      const timeout = Number(rawTimeout?.replace(/\s*#.*$/, "").trim());
+      expect(timeout).toBeGreaterThanOrEqual(15);
+    });
+
+    it("bounds retries to 1 and emits github, blob, and json reports", () => {
+      expect(syntheticText).toContain("--retries=1");
+      expect(syntheticText).toContain("--reporter=github,blob,json");
+      expect(syntheticText).toContain(
+        "PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-report/synthetic-probes.json"
+      );
+    });
+
+    it("uploads blob-report/ via SHA-pinned actions/upload-artifact with if-no-files-found: ignore", () => {
+      const stepBlocks = syntheticText.split(/\n {6}- /).slice(1);
+      const uploadStep = stepBlocks.find((step) =>
+        step.includes("actions/upload-artifact@")
+      );
+      expect(uploadStep).toBeDefined();
+      expect(uploadStep).toMatch(
+        /uses:\s+actions\/upload-artifact@[a-f0-9]{40}\b/i
+      );
+      expect(uploadStep).toContain("if: ${{ !cancelled() }}");
+      expect(uploadStep).toContain("path: blob-report/");
+      expect(uploadStep).toContain("if-no-files-found: ignore");
+    });
+
+    it("derives the step summary dynamically and removes the stale Warm Service Worker Navigation row", () => {
+      expect(syntheticText).not.toContain("Warm Service Worker Navigation");
+      expect(syntheticText).toContain(
+        "node scripts/summarize-synthetic-probes.mjs"
+      );
+    });
+  });
 });

@@ -100,7 +100,6 @@ import {
   findUnhashedTrackedBuildInputs,
   renderCiInputsManifest,
   renderPythonRequirementsFromConstraints,
-  renderSyncedNextjsCacheWorkflow,
   renderSyncedStudyDataCoreWorkflow,
   syncCiInputsToDisk,
 } from "../../scripts/generate-ci-inputs";
@@ -5186,15 +5185,6 @@ export function checkCiInputParity(
       const currentCiWf = fs
         .readFileSync(ciWorkflowAbs, "utf8")
         .replace(/\r\n/g, "\n");
-      const expectedCiWf = renderSyncedNextjsCacheWorkflow(
-        currentCiWf,
-        manifest
-      );
-      if (currentCiWf !== expectedCiWf) {
-        fixableIssues.push(
-          `${ciWorkflowRel} Next.js cache hashFiles globs are out of sync with build inputs.`
-        );
-      }
       for (const token of [
         "heavy-gate-report:",
         "playwright merge-reports",
@@ -5216,15 +5206,6 @@ export function checkCiInputParity(
       const currentWeeklyWf = fs
         .readFileSync(weeklyTrainAbs, "utf8")
         .replace(/\r\n/g, "\n");
-      const expectedWeeklyWf = renderSyncedNextjsCacheWorkflow(
-        currentWeeklyWf,
-        manifest
-      );
-      if (currentWeeklyWf !== expectedWeeklyWf) {
-        fixableIssues.push(
-          `${weeklyTrainRel} Next.js cache hashFiles globs are out of sync with build inputs.`
-        );
-      }
       for (const token of [
         "rc-browser-report:",
         "rc-playwright-a11y-",

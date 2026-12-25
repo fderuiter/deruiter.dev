@@ -159,9 +159,13 @@ a gate or lowering a threshold:
   projects, on the same artifact, plus the arcade tablet and phone specs for
   the games a PR touches (#2517). It runs as four shards (#2722), because a PR
   that touches the shared tablet kit selects every game.
-- `cache-warm` runs only on `main` pushes and is not a gate. It saves the
-  `main` webpack cache that PR builds fall back to, because a PR's own
-  caches are invisible to other PRs (#1769).
+- `cache-warm` runs only on `main` pushes and is not a gate. It warms the
+  `main` `node_modules`, `oss-credits` (via `setup-node-workspace`), and
+  `static-incremental-*` (`.eslintcache`, `.prettiercache`) caches that PR runs
+  fall back to, because a PR's own caches are invisible to other PRs (#1769).
+  Production builds disable the persistent webpack cache in `next.config.ts` to
+  stay within Vercel's 8 GB memory budget, so `cache-warm` does not run
+  `npm run build` or save `.next/cache`.
 - `merge-gate` is the required-checks summary job: it `needs:` every gate
   above and fails unless each one that should run for the event reported
   success. See the [required check

@@ -1036,7 +1036,7 @@ describe("CI Execution Policy", () => {
       expect(block).toContain("run: npm run audit:secrets");
     });
 
-    it("no gate runs the build+Playwright heavy path on a bare push; only the non-gating cache warm builds", () => {
+    it("no job runs the build+Playwright heavy path on a bare push, including non-gating cache-warm", () => {
       const heavyOnPush = jobNames.filter((name) => {
         if (name === "cross-device-matrix") return false;
         const block = jobBlock(name);
@@ -1045,7 +1045,7 @@ describe("CI Execution Policy", () => {
           ifCondition === undefined || /\bpush\b/.test(ifCondition);
         return runsOnPush && block.includes("npm run build");
       });
-      expect(heavyOnPush).toEqual(["cache-warm"]);
+      expect(heavyOnPush).toEqual([]);
       expect(field(jobBlock("cache-warm"), "if")).toBe(
         "github.event_name == 'push' && github.ref == 'refs/heads/main'"
       );

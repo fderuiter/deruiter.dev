@@ -229,26 +229,9 @@ describe("ci-input-parity DX Doctor check and auto-remediation", () => {
     expect(checkCiInputsDrift(tmp).status).toBe("pass");
   });
 
-  it("fails when Next.js hashFiles cache globs or ADR-0063 release steps drift", () => {
+  it("fails when ADR-0063 release steps or scheduled security audit checks drift", () => {
     const tmp = createFixtureWorkspace(repoRoot);
     tempDirs.push(tmp);
-
-    const ciWfPath = path.join(tmp, ".github/workflows/ci.yml");
-    const originalCiWf = fs.readFileSync(ciWfPath, "utf8");
-    fs.writeFileSync(
-      ciWfPath,
-      originalCiWf.replace(
-        /key: nextjs-\$\{\{ hashFiles\('package-lock\.json'\) \}\}-\$\{\{ hashFiles\([^\n]*?\) \}\}/,
-        "key: nextjs-${{ hashFiles('package-lock.json') }}-${{ hashFiles('app/**') }}"
-      ),
-      "utf8"
-    );
-
-    const cacheDrift = checkCiInputParity(tmp, false);
-    expect(cacheDrift.status).toBe("fail");
-    expect(cacheDrift.fixable).toBe(true);
-    expect(checkCiInputParity(tmp, true).status).toBe("fixed");
-    expect(checkCiInputParity(tmp, false).status).toBe("pass");
 
     const adrPath = path.join(tmp, "adr/0063-weekly-release-train.md");
     const originalAdr = fs.readFileSync(adrPath, "utf8");

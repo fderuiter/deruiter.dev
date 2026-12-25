@@ -199,11 +199,10 @@ describe("CI Workflow Dual Caching and Isolation Suite", () => {
   });
 
   /**
-   * #1769: the old key (`nextjs-<branch>-<lockfile>`) had no source hash, so
-   * a branch's first entry was hit exactly on every later push and never
-   * refreshed, and nothing wrote the `main` fallback. The key now carries a
-   * source hash with a lockfile-scoped prefix fallback; pull requests only
-   * restore, and the cache-warm job saves from each main push.
+   * Production webpack builds disable the persistent filesystem cache
+   * (`config.cache = false` in `next.config.ts`) to stay below Vercel's 8 GB
+   * memory limit, so workflows must never save or restore `.next/cache`.
+   * Build artifacts and release tarballs still exclude `.next/cache` metadata.
    */
   describe("Next.js Build Caching Config", () => {
     const manifest = JSON.parse(
@@ -219,7 +218,6 @@ describe("CI Workflow Dual Caching and Isolation Suite", () => {
       };
     };
     const sourceKey = manifest.build.nextjsCacheKey;
-    const prefixKey = "nextjs-${{ hashFiles('package-lock.json') }}-";
     const weeklyTrainContent = fs.readFileSync(
       path.join(process.cwd(), ".github/workflows/weekly-train.yml"),
       "utf8"
@@ -231,17 +229,23 @@ describe("CI Workflow Dual Caching and Isolation Suite", () => {
         section.includes("path: ${{ github.workspace }}/.next/cache")
       );
 
-    it("restores the webpack cache in the PR build and weekly-train rc-build and saves it only from cache-warm", () => {
-      // build: restore; cache-warm: restore + save.
-      expect(nextSections.length).toBe(3);
-      for (const section of nextSections) {
-        expect(section).toContain(`key: ${sourceKey}`);
-        expect(section).not.toMatch(/uses: actions\/cache@/);
-      }
-      expect(weeklyTrainContent).toContain(`key: ${sourceKey}`);
-      const saves = nextSections.filter((s) => /actions\/cache\/save@/.test(s));
-      expect(saves).toHaveLength(1);
-      expect(saves[0]).toContain("Save Next.js Cache");
+    it("never saves or restores .next/cache in ci.yml or weekly-train.yml while preserving artifact exclusions", () => {
+      expect(nextSections).toHaveLength(0);
+      expect(content).not.toContain(
+        "path: ${{ github.workspace }}/.next/cache"
+      );
+      expect(content).not.toContain("key: nextjs-");
+      expect(content).not.toContain("Save Next.js Cache");
+      expect(content).not.toContain("Restore Next.js Cache");
+      expect(content).not.toContain("name: Next.js Cache");
+      expect(weeklyTrainContent).not.toContain(
+        "path: ${{ github.workspace }}/.next/cache"
+      );
+      expect(weeklyTrainContent).not.toContain("key: nextjs-");
+      expect(weeklyTrainContent).not.toContain("name: Next.js Cache");
+      expect(content).toContain("!.next/cache/");
+      expect(weeklyTrainContent).toContain("!.next/cache/");
+      expect(weeklyTrainContent).toContain("--exclude='.next/cache'");
     });
 
     it("hashes every tracked Next.js build input and build script (0 unhashed build inputs)", async () => {
@@ -274,21 +278,6 @@ describe("CI Workflow Dual Caching and Isolation Suite", () => {
       }
     });
 
-    it("falls back only to a lockfile-scoped prefix", () => {
-      const restores = nextSections.filter((s) =>
-        /actions\/cache\/restore@/.test(s)
-      );
-      expect(restores).toHaveLength(2);
-      for (const section of restores) {
-        const restoreKeys = section
-          .match(/restore-keys:\s*\|((?:\n\s{12,}\S.*)+)/)?.[1]
-          .trim()
-          .split("\n")
-          .map((k) => k.trim());
-        expect(restoreKeys).toEqual([prefixKey]);
-      }
-    });
-
     it("never restores a cache whose key ignores the lockfile", () => {
       expect(content).not.toMatch(/^\s+nextjs-\s*$/m);
       expect(content).not.toMatch(
@@ -298,8 +287,10 @@ describe("CI Workflow Dual Caching and Isolation Suite", () => {
   });
 
   /**
-   * #1769: cache-warm writes the `main` webpack cache from each main push.
-   * It warms nothing else: browsers ship in the Playwright image (#1771).
+   * #1769: cache-warm warms `node_modules`, `oss-credits` (via
+   * `setup-node-workspace`), and `static-incremental-*` (`.eslintcache` /
+   * `.prettiercache`) caches from each main push without running `npm run build`
+   * or caching `.next/cache`. Browsers ship in the Playwright image (#1771).
    */
   describe("cache-warm (#1769)", () => {
     const lines = content.split("\n");
@@ -318,13 +309,13 @@ describe("CI Workflow Dual Caching and Isolation Suite", () => {
       );
     });
 
-    it("saves the Next.js cache (with VERCEL=1) and refreshes main's ESLint/Prettier incremental cache without browser caching", () => {
+    it("warms setup-node-workspace and main's ESLint/Prettier incremental cache without running npm run build or caching .next/cache", () => {
       const saves = [...block.matchAll(/uses: actions\/cache\/save@/g)];
-      expect(saves).toHaveLength(2);
-      expect(block).toMatch(/run: npm run build\n/);
-      expect(block).toContain('VERCEL: "1"');
-      expect(block).not.toContain("VERCEL_ENV:");
-      expect(block).toContain("path: ${{ github.workspace }}/.next/cache");
+      expect(saves).toHaveLength(1);
+      expect(block).toContain("uses: ./.github/actions/setup-node-workspace");
+      expect(block).not.toContain("npm run build");
+      expect(block).not.toContain('VERCEL: "1"');
+      expect(block).not.toContain(".next/cache");
       expect(block).toContain(".eslintcache");
       expect(block).toContain(".prettiercache");
     });

@@ -171,10 +171,8 @@ describe("CI Gate Ordering", () => {
         )
       );
 
-    it("runs npm run build only in the build job, cache-warm, and the manual matrix", () => {
-      expect(buildJobs.sort()).toEqual(
-        ["build", "cache-warm", "cross-device-matrix"].sort()
-      );
+    it("runs npm run build only in the build job and the manual matrix", () => {
+      expect(buildJobs.sort()).toEqual(["build", "cross-device-matrix"].sort());
     });
 
     // #2542: the build no longer waits for static-gate, so a queued run

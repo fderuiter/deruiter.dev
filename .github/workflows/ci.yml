@@ -84,7 +84,7 @@ on:
 # time rather than its full cap, so superseding is strictly cheaper than
 # letting a stale run finish. Cancelling a superseded `push: main` run cannot
 # corrupt caches because `actions/cache/save` writes immutable commit-keyed and
-# content-keyed entries (`nextjs-*`, `static-incremental-*`, `stryker-incremental-*`).
+# content-keyed entries (`static-incremental-*`, `stryker-incremental-*`).
 # #1389: `cancel-closed-pr-ci.yml` joins this group when a PR closes, so a
 # closed or merged PR's runs are cancelled too. Keep the two group strings
 # (and this workflow's name) in sync.
@@ -687,17 +687,6 @@ jobs:
       - name: Setup Node Workspace
         uses: ./.github/actions/setup-node-workspace
 
-      # Restore only. cache-warm saves this key from every main push, so a PR
-      # starts from a recent main webpack cache; PR-scoped entries would be
-      # invisible to other PRs and only crowd the cache quota.
-      - name: Next.js Cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ github.workspace }}/.next/cache
-          key: nextjs-${{ hashFiles('package-lock.json') }}-${{ hashFiles('app/**', 'assets/**', 'components/**', 'hooks/**', 'lib/**', 'prisma/**', 'public/**', 'types/**', '*.config.*', 'instrumentation*.ts', 'openapi.json', 'package.json', 'proxy.ts', 'tsconfig.json', 'typedoc.json', 'scripts/build-provenance.js', 'scripts/build-standalone-engine.ts', 'scripts/build.js', 'scripts/check-migration-integrity.js', 'scripts/check-migrations.js', 'scripts/compile-docs.ts', 'scripts/generate-llms-txt.ts', 'scripts/generate-openapi.ts', 'scripts/generate-theme.ts', 'scripts/vercel-preview-preflight.js', 'scripts/vercel-production-preflight.js', 'scripts/vercel-shaped-build.sh', 'scripts/verify-terms.ts') }}
-          restore-keys: |
-            nextjs-${{ hashFiles('package-lock.json') }}-
-
       - name: Build Production (Vercel-shaped, 2 cores and 8 GB)
         # Must be the same entrypoint Vercel runs. `npx next build` defaults to
         # Turbopack on Next 16, which never completes for this app (it was
@@ -1166,11 +1155,14 @@ jobs:
           CRON_SECRET: "ci_placeholder_cron_secret"
 
   # #1769: not a gate and not required by merge-gate. Pull-request caches are
-  # scoped to refs/pull/N/merge and invisible to other PRs, so nothing used
-  # to write the `main` webpack cache every PR build falls back to. This job
-  # writes it from each main push, with the same `npm run build` entrypoint
-  # as every other build. Browsers need no warming: the browser jobs run in
-  # the digest-pinned Playwright image (#1771).
+  # scoped to refs/pull/N/merge and invisible to other PRs, so this job warms
+  # the `main` `node_modules`, `oss-credits` (via `setup-node-workspace`), and
+  # `static-incremental-*` (`.eslintcache`, `.prettiercache`) caches on every
+  # `main` push. Production builds disable the persistent webpack cache in
+  # `next.config.ts` (`config.cache = false`) to stay within Vercel's 8 GB
+  # memory budget, so this job does not run `npm run build` or save
+  # `.next/cache`. Browsers need no warming: the browser jobs run in the
+  # digest-pinned Playwright image (#1771).
   cache-warm:
     name: Cache Warm (main push, not a gate)
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -1187,31 +1179,6 @@ jobs:
 
       - name: Setup Node Workspace
         uses: ./.github/actions/setup-node-workspace
-
-      - name: Restore Next.js Cache
-        id: nextjs-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ github.workspace }}/.next/cache
-          key: nextjs-${{ hashFiles('package-lock.json') }}-${{ hashFiles('app/**', 'assets/**', 'components/**', 'hooks/**', 'lib/**', 'prisma/**', 'public/**', 'types/**', '*.config.*', 'instrumentation*.ts', 'openapi.json', 'package.json', 'proxy.ts', 'tsconfig.json', 'typedoc.json', 'scripts/build-provenance.js', 'scripts/build-standalone-engine.ts', 'scripts/build.js', 'scripts/check-migration-integrity.js', 'scripts/check-migrations.js', 'scripts/compile-docs.ts', 'scripts/generate-llms-txt.ts', 'scripts/generate-openapi.ts', 'scripts/generate-theme.ts', 'scripts/vercel-preview-preflight.js', 'scripts/vercel-production-preflight.js', 'scripts/vercel-shaped-build.sh', 'scripts/verify-terms.ts') }}
-          restore-keys: |
-            nextjs-${{ hashFiles('package-lock.json') }}-
-
-      - name: Build Production (Warm Next.js Cache)
-        if: steps.nextjs-cache.outputs.cache-hit != 'true'
-        run: npm run build
-        env:
-          DATABASE_URL: "postgresql://dummy:dummy@127.0.0.1:59999/dummy"
-          # Align with scripts/vercel-shaped-build.sh (VERCEL=1, VERCEL_ENV unset)
-          # so main warms the exact .next/cache that PR builds restore.
-          VERCEL: "1"
-
-      - name: Save Next.js Cache
-        if: steps.nextjs-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ github.workspace }}/.next/cache
-          key: nextjs-${{ hashFiles('package-lock.json') }}-${{ hashFiles('app/**', 'assets/**', 'components/**', 'hooks/**', 'lib/**', 'prisma/**', 'public/**', 'types/**', '*.config.*', 'instrumentation*.ts', 'openapi.json', 'package.json', 'proxy.ts', 'tsconfig.json', 'typedoc.json', 'scripts/build-provenance.js', 'scripts/build-standalone-engine.ts', 'scripts/build.js', 'scripts/check-migration-integrity.js', 'scripts/check-migrations.js', 'scripts/compile-docs.ts', 'scripts/generate-llms-txt.ts', 'scripts/generate-openapi.ts', 'scripts/generate-theme.ts', 'scripts/vercel-preview-preflight.js', 'scripts/vercel-production-preflight.js', 'scripts/vercel-shaped-build.sh', 'scripts/verify-terms.ts') }}
 
       - name: Restore ESLint & Prettier Incremental State
         id: eslint-cache

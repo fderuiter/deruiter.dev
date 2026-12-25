@@ -8,10 +8,9 @@
  * it, remove its `"relative/path.ts:symbolName"` entry here and lower
  * {@link DEAD_CODE_INTERNAL_EXPORT_CEILING} to match.
  */
-export const DEAD_CODE_INTERNAL_EXPORT_CEILING = 267;
+export const DEAD_CODE_INTERNAL_EXPORT_CEILING = 266;
 
 export const DEAD_CODE_INTERNAL_EXPORT_BASELINE: readonly string[] = [
-  "hooks/useHotkeys.ts:isApplePlatform",
   "hooks/useIsMobileViewport.ts:MOBILE_VIEWPORT_QUERY",
   "hooks/useOfflineQueue.ts:dequeueOfflineRequest",
   "hooks/useTelemetry.ts:flushPendingDeferredQueue",

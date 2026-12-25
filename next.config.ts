@@ -159,8 +159,11 @@ const nextConfig: NextConfig = {
       // them without a function invocation (#1900).
       ...securityHeaderRules(),
       {
+        // No .txt here: robots.txt, the license notices and the llms manifests
+        // change between releases at a fixed URL, so a year-long immutable
+        // copy would outlive them in browsers, crawlers and the CDN.
         source:
-          "/:all*(svg|jpg|png|webp|avif|glb|obj|ico|txt|woff|woff2|ttf|eot|otf)",
+          "/:all*(svg|jpg|png|webp|avif|glb|obj|ico|woff|woff2|ttf|eot|otf)",
         headers: [
           {
             key: "Cache-Control",
@@ -169,8 +172,7 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        // Declared after the generic .txt rule so the regenerated manifests
-        // revalidate hourly instead of being pinned for a year.
+        // Regenerated on every build, so the CDN revalidates them hourly.
         source: "/:file(llms|llms-full).txt",
         headers: [
           {

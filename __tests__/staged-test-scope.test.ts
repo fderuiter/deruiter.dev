@@ -106,6 +106,110 @@ describe("Pre-commit test scope for non-importable paths", () => {
     expect(combined.length).toBeLessThan(40);
   });
 
+  it("selects mutation and Vitest ESM suites for Stryker configs and runner without duplicates", () => {
+    const expectedStrykerSuites = [
+      "__tests__/mutation-gate-wiring.test.ts",
+      "__tests__/vitest-config-esm.test.ts",
+    ];
+
+    for (const stagedPath of [
+      "config/stryker/stryker.config.mjs",
+      "config/stryker/vitest.stryker.config.mts",
+    ]) {
+      const selected = resolveNonImportableTests(workspaceRoot, [stagedPath]);
+      expect(selected).toEqual(expectedStrykerSuites);
+      expect(selected.length).toBeLessThan(40);
+    }
+
+    const runnerSelected = resolveNonImportableTests(workspaceRoot, [
+      "scripts/run-mutation-tests.ts",
+    ]);
+    const scriptsBase = resolveNonImportableTests(workspaceRoot, [
+      "scripts/build.js",
+    ]);
+    expect(runnerSelected).toEqual(Array.from(new Set(runnerSelected)));
+    expect(runnerSelected).toEqual(
+      Array.from(new Set([...scriptsBase, ...expectedStrykerSuites])).sort()
+    );
+    expect(runnerSelected).toContain("__tests__/mutation-gate-wiring.test.ts");
+    expect(runnerSelected).toContain("__tests__/vitest-config-esm.test.ts");
+
+    const combined = resolveNonImportableTests(workspaceRoot, [
+      "config/stryker/stryker.config.mjs",
+      "vitest.config.mts",
+    ]);
+    const vitestSelected = resolveNonImportableTests(workspaceRoot, [
+      "vitest.config.mts",
+    ]);
+    expect(combined).toEqual(Array.from(new Set(combined)));
+    expect(combined).toEqual(
+      Array.from(new Set([...expectedStrykerSuites, ...vitestSelected])).sort()
+    );
+    expect(combined.length).toBeLessThan(40);
+  });
+
+  it("selects coverage floor contract suite when config/coverage-file-floors.json is staged", () => {
+    const selected = resolveNonImportableTests(workspaceRoot, [
+      "config/coverage-file-floors.json",
+    ]);
+    expect(selected).toEqual(["__tests__/coverage-file-floors.test.ts"]);
+    expect(selected.length).toBeLessThan(40);
+  });
+
+  it("selects security audit waiver contract suites when config/security-audit-ignore.json is staged", () => {
+    const selected = resolveNonImportableTests(workspaceRoot, [
+      "config/security-audit-ignore.json",
+    ]);
+    expect(selected).toEqual([
+      "__tests__/extract-zip-remediation.test.ts",
+      "__tests__/minimatch-audit-exception.test.ts",
+    ]);
+    expect(selected.length).toBeLessThan(40);
+  });
+
+  it("selects the R renv audit suite when scripts/r/renv.lock is staged without duplicates", () => {
+    const selected = resolveNonImportableTests(workspaceRoot, [
+      "scripts/r/renv.lock",
+    ]);
+    const scriptsBase = resolveNonImportableTests(workspaceRoot, [
+      "scripts/build.js",
+    ]);
+    expect(selected).toEqual(Array.from(new Set(selected)));
+    expect(selected).toEqual(
+      Array.from(
+        new Set([...scriptsBase, "__tests__/r-renv-audit.test.ts"])
+      ).sort()
+    );
+    expect(selected).toContain("__tests__/r-renv-audit.test.ts");
+  });
+
+  it("selects lint-staged contract suites and deduplicates when paired with package.json", () => {
+    const expectedLintStagedSuites = [
+      "__tests__/asset-build-scripts.test.ts",
+      "__tests__/dx-tooling.test.ts",
+    ];
+    const selected = resolveNonImportableTests(workspaceRoot, [
+      "lint-staged.config.cjs",
+    ]);
+    expect(selected).toEqual(expectedLintStagedSuites);
+    expect(selected.length).toBeLessThan(40);
+
+    const packageSelected = resolveNonImportableTests(workspaceRoot, [
+      "package.json",
+    ]);
+    const combined = resolveNonImportableTests(workspaceRoot, [
+      "lint-staged.config.cjs",
+      "package.json",
+    ]);
+    expect(combined).toEqual(Array.from(new Set(combined)));
+    expect(combined).toEqual(
+      Array.from(
+        new Set([...expectedLintStagedSuites, ...packageSelected])
+      ).sort()
+    );
+    expect(combined.length).toBeLessThan(40);
+  });
+
   it("recognizes staged ESM TypeScript alongside existing source types", () => {
     const repo = fs.mkdtempSync(path.join(os.tmpdir(), "staged-esm-"));
     const env = { ...process.env };
@@ -167,6 +271,7 @@ describe("Pre-commit test scope for non-importable paths", () => {
     // full-suite run for every commit.
     expect(
       resolveNonImportableTests(workspaceRoot, [
+        "app/page.tsx",
         "components/ui/InlineMarkdown.tsx",
         "lib/sentry-policy.ts",
       ])
@@ -232,5 +337,12 @@ describe("Pre-commit test scope for non-importable paths", () => {
     expect(patterns.some((p) => p.includes("package"))).toBe(true);
     expect(patterns.some((p) => p.includes(".github"))).toBe(true);
     expect(patterns.some((p) => p.includes("ci-inputs"))).toBe(true);
+    expect(patterns.some((p) => p.includes("stryker"))).toBe(true);
+    expect(patterns.some((p) => p.includes("coverage-file-floors"))).toBe(true);
+    expect(patterns.some((p) => p.includes("security-audit-ignore"))).toBe(
+      true
+    );
+    expect(patterns.some((p) => p.includes("renv"))).toBe(true);
+    expect(patterns.some((p) => p.includes("lint-staged"))).toBe(true);
   });
 });

@@ -184,9 +184,10 @@ export function appendStepSummary(
   markdown: string,
   summaryPath: string | undefined = process.env.GITHUB_STEP_SUMMARY
 ): boolean {
-  if (!summaryPath) return false;
+  const trimmedPath = summaryPath?.trim();
+  if (!trimmedPath) return false;
   const content = markdown.endsWith("\n") ? markdown : `${markdown}\n`;
-  fs.appendFileSync(summaryPath, content, "utf8");
+  fs.appendFileSync(trimmedPath, content, "utf8");
   return true;
 }
 

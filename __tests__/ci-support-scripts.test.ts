@@ -233,6 +233,7 @@ describe("CI support scripts (#1767)", () => {
         expect(appendStepSummary("ignored")).toBe(false);
         expect(appendStepSummary("ignored", undefined)).toBe(false);
         expect(appendStepSummary("ignored", "")).toBe(false);
+        expect(appendStepSummary("ignored", "   ")).toBe(false);
         expect(appendStepSummary("### Summary\n", summaryFile)).toBe(true);
         expect(fs.readFileSync(summaryFile, "utf8")).toBe("### Summary\n");
 

@@ -15,8 +15,9 @@ const coreLoaderState = vi.hoisted(() => ({
   shouldFail: true,
 }));
 
-vi.mock("@/lib/study-data", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/study-data")>();
+vi.mock("@/lib/study-data/review", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/study-data/review")>();
   return {
     ...actual,
     loadRecordedCoreFindings: vi.fn(async () => {

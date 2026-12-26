@@ -12,6 +12,13 @@
  * importing the module costs nothing until a zip is requested.
  */
 import {
+  ADAM_PACKAGE_DIR,
+  ADRG_PATH,
+  CSDRG_PATH,
+  PACKAGE_FORMAT_VERSION,
+  SDTM_PACKAGE_DIR,
+} from "../../metadata";
+import {
   PIPELINE_STAGES,
   STANDARD_VERSIONS,
   SYNTHETIC_DATA_NOTICE,
@@ -37,18 +44,17 @@ import { writeCsv } from "./csv";
 import { writeDatasetJson } from "./dataset-json";
 import { writeXpt } from "./xpt";
 
-/** Folder of the SDTM tabulation datasets. */
-export const SDTM_PACKAGE_DIR = "m5/datasets/tabulations/sdtm";
-/** Folder of the ADaM analysis datasets. */
-export const ADAM_PACKAGE_DIR = "m5/datasets/analysis/adam";
+export {
+  ADAM_PACKAGE_DIR,
+  ADRG_PATH,
+  CSDRG_PATH,
+  PACKAGE_FORMAT_VERSION,
+  SDTM_PACKAGE_DIR,
+};
 /** The SDTM Define-XML document, beside the datasets it describes. */
 export const SDTM_DEFINE_PATH = `${SDTM_PACKAGE_DIR}/define.xml`;
 /** The ADaM Define-XML document, beside the datasets it describes. */
 export const ADAM_DEFINE_PATH = `${ADAM_PACKAGE_DIR}/define.xml`;
-/** The cSDRG-lite, beside the SDTM datasets it describes. */
-export const CSDRG_PATH = `${SDTM_PACKAGE_DIR}/csdrg.html`;
-/** The ADRG-lite, beside the ADaM datasets it describes. */
-export const ADRG_PATH = `${ADAM_PACKAGE_DIR}/adrg.html`;
 /** The manifest file at the package root. */
 export const PACKAGE_MANIFEST_PATH = "MANIFEST.json";
 /** The README at the package root. */
@@ -62,8 +68,6 @@ export const PACKAGE_TIMESTAMP_PATH = "RUN-TIMESTAMP.json";
  * {@link PACKAGE_TIMESTAMP_PATH}.
  */
 export const PACKAGE_FIXED_TIMESTAMP = "1980-01-01T00:00:00Z";
-/** Version of the package layout and manifest shape. */
-export const PACKAGE_FORMAT_VERSION = "1.0";
 
 const MEDIA_TYPES = {
   json: "application/json",

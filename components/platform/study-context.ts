@@ -15,8 +15,8 @@ import {
 import {
   StudyDefinitionError,
   prepareStudyHandoff,
-  type StudyDefinition,
-} from "@/lib/study-data";
+} from "@/lib/study-data/handoff";
+import type { StudyDefinition } from "@/lib/study-data/types";
 import type { StudyRepositoryRecord } from "@/lib/study-workspace";
 
 /** Serialisable active study payload passed from a platform page to its worker. */

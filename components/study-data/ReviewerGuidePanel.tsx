@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ADRG_PATH, CSDRG_PATH } from "@/lib/study-data";
+import { ADRG_PATH, CSDRG_PATH } from "@/lib/study-data/metadata";
 import { BUTTON_SECONDARY } from "./ui";
 import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 import { createTrustedHTML } from "@/lib/trusted-types";

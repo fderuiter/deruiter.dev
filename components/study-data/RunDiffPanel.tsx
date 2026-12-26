@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { isEmptyRunDiff, type RunDiff } from "@/lib/study-data";
+import { isEmptyRunDiff, type RunDiff } from "@/lib/study-data/diff";
 import { PANEL } from "./ui";
 
 /** Changes listed per group; the rest are counted. */

@@ -1,4 +1,4 @@
-import { DEMO_301_STUDY } from "@/lib/study-data";
+import { DEMO_301_STUDY } from "@/lib/study-data/presets";
 
 /**
  * Which study the clinical pages show, kept for the browser tab (#3157).

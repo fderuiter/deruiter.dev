@@ -70,7 +70,23 @@ const FIXTURE: Record<string, string> = {
     'import { impl } from "../lib/pkg/index";\nexport const t = impl;\n',
   // Pure randomization engine purity checks (#3998).
   "lib/study-workspace/index.ts": "export const ws = 1;\n",
-  "lib/study-data/index.ts": "export const sd = 1;\n",
+  "lib/study-data/index.ts":
+    "export const sd = 1;\nexport type SdType = number;\n",
+  "lib/study-data/metadata.ts": "export const meta = 1;\n",
+  "lib/clinical-study-context.ts":
+    'import { sd } from "./study-data/index";\nexport const ctx = sd;\n',
+  "components/study-data/BadBarrelClient.tsx":
+    'import { sd } from "../../lib/study-data/index";\nexport const bad = sd;\n',
+  "app/clinical/BadWorkspace.tsx":
+    'import { sd } from "../../lib/study-data/index";\nexport const bad = sd;\n',
+  "components/study-data/GoodDepth2Client.tsx":
+    'import { meta } from "../../lib/study-data/metadata";\nimport type { SdType } from "../../lib/study-data/index";\nexport async function load(): Promise<SdType> { const mod = await import("../../lib/study-data/index"); return mod.sd + meta; }\n',
+  "components/study-data/pipeline.worker.ts":
+    'import { sd } from "../../lib/study-data/index";\nexport const workerSd = sd;\n',
+  "components/study-data/pipeline-session.ts":
+    'import { sd } from "../../lib/study-data/index";\nexport const sessionSd = sd;\n',
+  "app/study-data/page.tsx":
+    'import { sd } from "../../lib/study-data/index";\nexport const pageSd = sd;\n',
   "components/providers/theme.ts": "export const theme = 1;\n",
   "components/randomization/randomization.worker.ts": "export const w = 1;\n",
   "lib/randomization/internal/pure.ts": "export const pure = 1;\n",
@@ -228,6 +244,27 @@ describe("deep-module boundary rules", () => {
     expect(violationsFrom("__tests__/uses-dev.test.ts")).toEqual([]);
     expect(violationsFrom("scripts/uses-dev.ts")).toEqual([]);
     expect(violationsFrom("config/uses-dev.mjs")).toEqual([]);
+  });
+
+  it("blocks static runtime @/lib/study-data barrel imports in clinical context and client UI while allowing workers, pages, dynamic imports, and type-only imports", () => {
+    for (const file of [
+      "lib/clinical-study-context.ts",
+      "components/study-data/BadBarrelClient.tsx",
+      "app/clinical/BadWorkspace.tsx",
+    ]) {
+      expect(violationsFrom(file).map((v) => v.rule)).toContain(
+        "no-study-data-barrel-in-client-ui"
+      );
+    }
+
+    for (const file of [
+      "components/study-data/GoodDepth2Client.tsx",
+      "components/study-data/pipeline.worker.ts",
+      "components/study-data/pipeline-session.ts",
+      "app/study-data/page.tsx",
+    ]) {
+      expect(violationsFrom(file)).toEqual([]);
+    }
   });
 
   it("rejects unresolvable module specifiers", () => {

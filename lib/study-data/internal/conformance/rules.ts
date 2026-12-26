@@ -4,6 +4,7 @@ import {
   CLINICAL_STANDARDS_PROFILE,
   standardCitation,
 } from "@/lib/clinical-standards";
+import { CDISC_CORE_URL, CONFORMANCE_RULES_VERSION } from "../../metadata";
 import type { CellValue, Dataset, FindingSeverity } from "../../types";
 
 /** The ids of every collected source record in the run. */
@@ -127,8 +128,7 @@ function adamSourceRule(id: string, domain: string): ConformanceRule {
   };
 }
 
-export const CONFORMANCE_RULES_VERSION = "1.9.1";
-export const CDISC_CORE_URL = "https://www.cdisc.org/core";
+export { CONFORMANCE_RULES_VERSION, CDISC_CORE_URL };
 const SDTM_CITATION = `${standardCitation("SDTMIG")} / ${standardCitation("SDTM-CR")}: https://www.cdisc.org/standards/foundational/sdtmig/sdtm-and-sdtmig-conformance-rules-v2-0`;
 const ADAM_CITATION = `${standardCitation("ADaMIG")}: https://www.cdisc.org/standards/foundational/adam/adamig-v1-3`;
 const LINEAGE_CITATION = `Source traceability for ${standardCitation("Define-XML")} origins: https://www.cdisc.org/standards/data-exchange/define-xml`;

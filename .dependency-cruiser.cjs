@@ -117,6 +117,21 @@ module.exports = {
       },
     },
     {
+      name: "no-study-data-barrel-in-client-ui",
+      comment:
+        "Shared clinical context and non-worker client UI modules must import focused depth-2 lib/study-data/* entry points instead of the monolithic lib/study-data/index.ts barrel (workers, worker sessions/hosts, dynamic imports, and type-only imports are permitted).",
+      severity: "error",
+      from: {
+        path: "^(lib/clinical-study-context\\.ts$|components/|app/.*\\.tsx$)",
+        pathNot:
+          "(\\.worker\\.(ts|tsx|js|mjs)$|/(pipeline-session|sql-data-session|governance-session|lineage-host)\\.ts$|/(page|layout|loading|error|not-found|opengraph-image|twitter-image|icon|apple-icon)\\.tsx$)",
+      },
+      to: {
+        path: "^lib/study-data/index\\.ts$",
+        dependencyTypesNot: ["type-only", "dynamic-import"],
+      },
+    },
+    {
       name: "not-to-unresolvable",
       comment:
         "Every import must resolve to an existing file, Node built-in module, or installed package.",

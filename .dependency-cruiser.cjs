@@ -144,6 +144,22 @@ module.exports = {
       },
     },
     {
+      name: "no-game-barrel-in-arcade-wrappers",
+      comment:
+        "Lazy arcade cabinet wrappers (components/arcade/*Client.tsx) and their static control/tutorial helpers must import focused depth-2 game entry points (e.g. lib/<game>/tutorial.ts) instead of root game library barrels (lib/<game>/index.ts), so next/dynamic game engines are not eagerly bundled into initial page chunks.",
+      severity: "error",
+      from: {
+        path: "^components/(arcade/[A-Za-z0-9]+Client\\.tsx|[^/]+/actions\\.ts|trial-and-error/tutorial-seen\\.ts)$",
+        pathNot:
+          "^components/arcade/(ArcadeHubClient|MemeVaultClient|ProtocolDriftClient)\\.tsx$",
+      },
+      to: {
+        path: "^lib/[^/]+/index\\.ts$",
+        pathNot: "^lib/arcade/index\\.ts$",
+        dependencyTypesNot: ["type-only", "dynamic-import"],
+      },
+    },
+    {
       name: "not-to-unresolvable",
       comment:
         "Every import must resolve to an existing file, Node built-in module, or installed package.",

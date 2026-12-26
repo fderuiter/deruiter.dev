@@ -104,6 +104,15 @@ const FIXTURE: Record<string, string> = {
     'import { crfCore } from "../../lib/crf/core";\nimport { crfConformance } from "../../lib/crf/conformance";\nexport const good = crfCore + crfConformance;\n',
   "scripts/crf-cli-ok.ts":
     'import { crfBarrel } from "../lib/crf/index";\nexport const ok = crfBarrel;\n',
+  // Arcade cabinet wrappers: depth-2 game leaves vs root game barrels.
+  "lib/arcade/index.ts": "export const arcadeShell = 1;\n",
+  "lib/sample-game/index.ts":
+    "export const engine = 1;\nexport type GameSetup = { seed: number };\n",
+  "lib/sample-game/tutorial.ts": "export const TUTORIAL = { id: 'sample' };\n",
+  "components/arcade/BadGameBarrelClient.tsx":
+    'import { engine } from "../../lib/sample-game/index";\nexport const bad = engine;\n',
+  "components/arcade/GoodGameLeafClient.tsx":
+    'import { arcadeShell } from "../../lib/arcade/index";\nimport { TUTORIAL } from "../../lib/sample-game/tutorial";\nimport type { GameSetup } from "../../lib/sample-game/index";\nexport async function load(): Promise<GameSetup> { const mod = await import("../../lib/sample-game/index"); return { seed: arcadeShell + mod.engine + TUTORIAL.id.length }; }\n',
   "components/providers/theme.ts": "export const theme = 1;\n",
   "components/randomization/randomization.worker.ts": "export const w = 1;\n",
   "lib/randomization/internal/pure.ts": "export const pure = 1;\n",
@@ -302,6 +311,18 @@ describe("deep-module boundary rules", () => {
     ]) {
       expect(violationsFrom(file)).toEqual([]);
     }
+  });
+
+  it("blocks static runtime root game barrel imports in lazy arcade cabinet wrappers while allowing depth-2 leaves, @/lib/arcade, type-only, and dynamic imports", () => {
+    expect(
+      violationsFrom("components/arcade/BadGameBarrelClient.tsx").map(
+        (v) => v.rule
+      )
+    ).toContain("no-game-barrel-in-arcade-wrappers");
+
+    expect(violationsFrom("components/arcade/GoodGameLeafClient.tsx")).toEqual(
+      []
+    );
   });
 
   it("rejects unresolvable module specifiers", () => {

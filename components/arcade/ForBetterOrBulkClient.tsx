@@ -9,11 +9,9 @@ import { PlayCabinet } from "@/components/arcade/PlayCabinet";
 import { NextPrevNav } from "@/components/ui/NextPrevNav";
 import { getArcadeNeighbors } from "@/lib/arcade";
 import { FOR_BETTER_OR_BULK_CONTROLS } from "@/components/for-better-or-bulk/actions";
-import {
-  DEFAULT_SETUP,
-  FOR_BETTER_OR_BULK_TUTORIAL,
-  type Setup,
-} from "@/lib/for-better-or-bulk";
+import { DEFAULT_SETUP } from "@/lib/for-better-or-bulk/presets";
+import { FOR_BETTER_OR_BULK_TUTORIAL } from "@/lib/for-better-or-bulk/tutorial";
+import type { Setup } from "@/lib/for-better-or-bulk/types";
 
 const ForBetterOrBulkLoader = () =>
   import("@/components/for-better-or-bulk/ForBetterOrBulkGame").then(

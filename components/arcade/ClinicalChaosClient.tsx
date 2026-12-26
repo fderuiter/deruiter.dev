@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
 import { NextPrevNav } from "@/components/ui/NextPrevNav";
 import { controlsFromActions } from "@/lib/arcade";
-import { CLINICAL_CHAOS_TUTORIAL } from "@/lib/clinical-trial-chaos";
+import { CLINICAL_CHAOS_TUTORIAL } from "@/lib/clinical-trial-chaos/tutorial";
 import { PlayCabinet } from "@/components/arcade/PlayCabinet";
 import { CLINICAL_CHAOS_ACTIONS } from "@/components/clinical-trial-chaos/actions";
 import { IntentLink } from "@/components/ui/IntentLink";

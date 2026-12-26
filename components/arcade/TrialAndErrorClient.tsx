@@ -13,7 +13,7 @@ import { useTeMotion } from "@/components/trial-and-error/useTeMotion";
 import { usePhone } from "@/components/arcade/mobile";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { carryOverTutorialSeen } from "@/components/trial-and-error/tutorial-seen";
-import { TRIAL_AND_ERROR_TUTORIAL } from "@/lib/trial-and-error";
+import { TRIAL_AND_ERROR_TUTORIAL } from "@/lib/trial-and-error/tutorial";
 
 const CardTableLoader = () =>
   import("@/components/trial-and-error/Tutorial").then(

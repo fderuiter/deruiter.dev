@@ -12,7 +12,7 @@ import {
   useSavedRun,
 } from "@/components/retro-labyrinth/RunResumeChoice";
 import { LABYRINTH_CONTROLS } from "@/lib/retro-labyrinth/actions";
-import { RETRO_LABYRINTH_TUTORIAL } from "@/lib/retro-labyrinth";
+import { RETRO_LABYRINTH_TUTORIAL } from "@/lib/retro-labyrinth/tutorial";
 import { IntentLink } from "@/components/ui/IntentLink";
 import {
   IconDeviceGamepad2,

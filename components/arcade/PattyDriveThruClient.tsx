@@ -9,7 +9,8 @@ import { PlayCabinet } from "@/components/arcade/PlayCabinet";
 import { NextPrevNav } from "@/components/ui/NextPrevNav";
 import { controlsFromActions, getArcadeNeighbors } from "@/lib/arcade";
 import { PATTY_ACTIONS } from "@/components/patty-drive-thru/actions";
-import { COMPANION_POST_PATH, PATTY_TUTORIAL } from "@/lib/patty-drive-thru";
+import { COMPANION_POST_PATH } from "@/lib/patty-drive-thru/companion";
+import { PATTY_TUTORIAL } from "@/lib/patty-drive-thru/tutorial";
 
 const PattyDriveThruLoader = () =>
   import("@/components/patty-drive-thru/PattyDriveThruGame").then(

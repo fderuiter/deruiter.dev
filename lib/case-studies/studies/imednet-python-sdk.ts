@@ -11,7 +11,7 @@ export const IMEDNET_COMMANDS_OBJ: CaseStudyCommands = {
       "Retrieve a list of all active clinical trials from the iMednet EDC platform.",
     payload: [
       {
-        studyID: "BRIGHT-01",
+        studyID: "LEUK-01",
         name: "Phase III Pediatric Leukemia Study",
         status: "ACTIVE",
         subjectsCount: 142,
@@ -38,7 +38,7 @@ export const IMEDNET_COMMANDS_OBJ: CaseStudyCommands = {
       "Query specific details and records for subject 123 (HIPAA-anonymized).",
     payload: {
       subjectID: "SUB-123",
-      studyID: "BRIGHT-01",
+      studyID: "LEUK-01",
       siteID: 401,
       enrollmentDate: "2025-11-12",
       status: "COMPLETED",
@@ -52,11 +52,11 @@ export const IMEDNET_COMMANDS_OBJ: CaseStudyCommands = {
       lastVisit: "2026-05-10T14:30Z",
     },
   },
-  "imednet records search --study BRIGHT-01": {
+  "imednet records search --study LEUK-01": {
     description:
       "Search dynamic patient records and EDC form entries matching active trials.",
     payload: {
-      studyID: "BRIGHT-01",
+      studyID: "LEUK-01",
       totalRecordsMatched: 3,
       domain: "VS (Vital Signs)",
       results: [
@@ -103,8 +103,8 @@ export const IMEDNET_PLAYBACK_OBJ: CaseStudyPlayback = [
     description: "Query details and demographics for subject 123",
   },
   {
-    command: "imednet records search --study BRIGHT-01",
-    description: "Search dynamic patient records for active trial BRIGHT-01",
+    command: "imednet records search --study LEUK-01",
+    description: "Search dynamic patient records for active trial LEUK-01",
   },
 ];
 

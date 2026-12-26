@@ -356,10 +356,10 @@ describe("SandboxTerminal JSDOM Emulator States", () => {
 
     expect(writeTextMock).toHaveBeenCalled();
     const copiedText = writeTextMock.mock.calls[0][0];
-    expect(copiedText).toContain("BRIGHT-01");
+    expect(copiedText).toContain("LEUK-01");
     expect(JSON.parse(copiedText)).toEqual([
       {
-        studyID: "BRIGHT-01",
+        studyID: "LEUK-01",
         name: "Phase III Pediatric Leukemia Study",
         status: "ACTIVE",
         subjectsCount: 142,

@@ -184,7 +184,7 @@ describe("Terminal Macro Engine and Dynamic Command Registry Integration", () =>
     const cmdsToRun = [
       "imednet studies list",
       "imednet subjects get --id 555",
-      "imednet records search --study BRIGHT-01",
+      "imednet records search --study LEUK-01",
     ];
 
     for (const cmd of cmdsToRun) {

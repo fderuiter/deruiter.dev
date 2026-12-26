@@ -24,7 +24,7 @@ export function escapePythonString(val: string): string {
 }
 
 /**
- * Extracts the string value associated with a CLI flag (e.g., --id 123 or --study BRIGHT-01).
+ * Extracts the string value associated with a CLI flag (e.g., --id 123 or --study LEUK-01).
  */
 export function extractFlagValue(cmd: string, flag: string): string | null {
   const regex = new RegExp(`${flag}(?:=|\\s+)("[^"]*"|'[^']*'|\\S+)`, "i");
@@ -49,7 +49,7 @@ export function generateBashScript(
 ): string {
   const nowIso = options.timestamp || new Date().toISOString();
   const slug = options.slug || "imednet-python-sdk";
-  const studyId = options.studyId || "BRIGHT-01";
+  const studyId = options.studyId || "LEUK-01";
 
   const validCommands = commands
     .map((c) => c.trim())
@@ -135,7 +135,7 @@ export function generatePythonScript(
 ): string {
   const nowIso = options.timestamp || new Date().toISOString();
   const slug = options.slug || "imednet-python-sdk";
-  const studyId = options.studyId || "BRIGHT-01";
+  const studyId = options.studyId || "LEUK-01";
 
   const validCommands = commands
     .map((c) => c.trim())

@@ -33,8 +33,8 @@ export interface Dictionary {
 
 const rawTimelineDetailed: TimelineItem[] = [
   {
-    role: "Clinical Data Specialist",
-    company: "BRIGHT Research Partners, Inc.",
+    role: "Clinical Data Work",
+    company: "Clinical Research",
     period: "March 2023 to Present",
     professionalDescription:
       "I build and maintain the clinical databases behind active GxP research studies: eCRFs designed from the protocol, cross-form edit checks, and the validation evidence each build needs before it goes live. The same work carries through data management plans, SAE reconciliation, database locks, and investigational device accountability under 21 CFR 812.",
@@ -132,8 +132,8 @@ const compiledTimelineDetailed = rawTimelineDetailed.map((item) => ({
 
 const rawTimelineSimplified: TimelineItem[] = [
   {
-    role: "Clinical Data Specialist",
-    company: "BRIGHT Research Partners, Inc.",
+    role: "Clinical Data Work",
+    company: "Clinical Research",
     period: "March 2023 to Present",
     professionalDescription:
       "I build and look after the electronic forms and databases for ongoing clinical studies, with checks that catch missing or inconsistent entries and testing that shows those checks work. I also manage trial data from collection through database lock and track investigational medical devices.",

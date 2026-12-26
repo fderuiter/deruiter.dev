@@ -469,7 +469,7 @@ describe("ExportImportModal USDM Import Conformance Gating & Provenance Logging"
     expect(handleImport).not.toHaveBeenCalled();
 
     // Mock autoFixAllViolations to return an updated study that still has a critical error
-    const linter = await import("@/lib/crf");
+    const linter = await import("@/lib/crf/conformance");
     vi.spyOn(linter, "autoFixAllViolations").mockReturnValue({
       updatedStudy: invalidStudy, // still contains VERY_LONG_VARIABLE_NAME_EXCEEDING_LIMIT error
       fixedCount: 0,

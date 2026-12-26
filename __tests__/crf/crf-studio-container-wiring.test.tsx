@@ -15,6 +15,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { fromPartial } from "@total-typescript/shoehorn";
@@ -42,6 +43,9 @@ vi.mock("next/dynamic", async () => {
     "BrandingConfigModal",
     "DiagnosticsDrawer",
     "SpotlightTourOverlay",
+    "StudioTerminal",
+    "BaselineManagerModal",
+    "BaselineCompareModal",
     "VisitMatrixEditor",
     "RuleGraphStudio",
     "LiveEdcSimulator",
@@ -86,11 +90,6 @@ vi.mock("@/components/crf/Modes/ActiveFormGrid", async () => ({
     "ActiveFormGrid"
   ),
 }));
-vi.mock("@/components/crf/Terminal/StudioTerminal", async () => ({
-  StudioTerminal: (await import("./studio-stubs")).stubComponent(
-    "StudioTerminal"
-  ),
-}));
 vi.mock("@/components/crf/Modes/FormTestDock", async () => ({
   FormTestDock: (await import("./studio-stubs")).stubComponent("FormTestDock"),
 }));
@@ -106,16 +105,6 @@ vi.mock("@/components/crf/SlashPaletteModal", async () => ({
 }));
 vi.mock("@/components/crf/StudyOmnibar", async () => ({
   StudyOmnibar: (await import("./studio-stubs")).stubComponent("StudyOmnibar"),
-}));
-vi.mock("@/components/crf/BaselineManagerModal", async () => ({
-  BaselineManagerModal: (await import("./studio-stubs")).stubComponent(
-    "BaselineManagerModal"
-  ),
-}));
-vi.mock("@/components/crf/BaselineCompareModal", async () => ({
-  BaselineCompareModal: (await import("./studio-stubs")).stubComponent(
-    "BaselineCompareModal"
-  ),
 }));
 vi.mock("@/components/crf/LibraryUpgradeModal", async () => ({
   LibraryUpgradeModal: (await import("./studio-stubs")).stubComponent(
@@ -181,8 +170,6 @@ describe("CRF Studio header", () => {
       ["onOpenDiagnostics", "DiagnosticsDrawer", "isOpen"],
       ["onOpenFormCatalog", "FormCatalogModal", "isOpen"],
       ["onOpenWizard", "WorkflowWizardModal", "isOpen"],
-      ["onOpenBaselines", "BaselineManagerModal", "isOpen"],
-      ["onOpenCompareBaseline", "BaselineCompareModal", "isOpen"],
       ["onOpenLibraryUpgrades", "LibraryUpgradeModal", "isOpen"],
     ];
     for (const [opener, panel, flag] of panels) {
@@ -191,6 +178,19 @@ describe("CRF Studio header", () => {
       expect(props(panel)[flag]).toBe(true);
       press(`${panel}.onClose`);
       expect(props(panel)[flag]).toBe(false);
+    }
+
+    const lazyPanels: [string, string][] = [
+      ["onOpenBaselines", "BaselineManagerModal"],
+      ["onOpenCompareBaseline", "BaselineCompareModal"],
+    ];
+    for (const [opener, panel] of lazyPanels) {
+      expect(screen.queryByTestId(`stub-${panel}`)).toBeNull();
+      press(`StudioHeader.${opener}`);
+      expect(screen.getByTestId(`stub-${panel}`)).toBeTruthy();
+      expect(props(panel).isOpen).toBe(true);
+      press(`${panel}.onClose`);
+      expect(screen.queryByTestId(`stub-${panel}`)).toBeNull();
     }
   });
 
@@ -225,10 +225,12 @@ describe("CRF Studio header", () => {
       screen.queryByRole("complementary", { name: "Field inspector" })
     ).toBeNull();
 
+    expect(screen.queryByTestId("stub-StudioTerminal")).toBeNull();
     press("StudioHeader.onToggleTerminal");
+    expect(screen.getByTestId("stub-StudioTerminal")).toBeTruthy();
     expect(props("StudioTerminal").isOpen).toBe(true);
     press("StudioTerminal.onClose");
-    expect(props("StudioTerminal").isOpen).toBe(false);
+    expect(screen.queryByTestId("stub-StudioTerminal")).toBeNull();
 
     expect(screen.queryByTestId("stub-FormTestDock")).toBeNull();
     expect(screen.queryByTestId("stub-ScenarioImpactPanel")).toBeNull();
@@ -600,7 +602,7 @@ describe("CRF Studio modes", () => {
     expect(props("ActiveFormGrid").selectedFieldId).toBeNull();
   });
 
-  it("records simulator state and visit schedule changes", () => {
+  it("records simulator state and visit schedule changes", async () => {
     press("StudioHeader.onChangeMode", ["edc"]);
     const state = { records: [] };
     press("LiveEdcSimulator.onUpdateSimulationState", [state]);
@@ -612,7 +614,9 @@ describe("CRF Studio modes", () => {
         subjectId: "001-999",
       },
     ]);
-    expect(study().simulationState?.availableSubjects).toContain("001-999");
+    await waitFor(() => {
+      expect(study().simulationState?.availableSubjects).toContain("001-999");
+    });
 
     press("StudioHeader.onChangeMode", ["matrix"]);
     press("VisitMatrixEditor.onUpdateVisits", [study().visits.slice(0, 1)]);
@@ -666,6 +670,7 @@ describe("CRF Studio side panels", () => {
   });
 
   it("opens modals from the terminal and applies its edits", () => {
+    press("StudioHeader.onToggleTerminal");
     for (const [modal, panel] of [
       ["wizard", "WorkflowWizardModal"],
       ["diagnostics", "DiagnosticsDrawer"],
@@ -706,6 +711,7 @@ describe("CRF Studio side panels", () => {
 
   it("restores a baseline and navigates from a comparison", () => {
     press("StudySpine.onAddForm");
+    press("StudioHeader.onOpenBaselines");
     const restored = getOncologyPresetSync();
     press("BaselineManagerModal.onRestoreBaselineAsDraft", [
       restored,
@@ -731,7 +737,7 @@ describe("CRF Studio side panels", () => {
     expect(screen.getByTestId("stub-VisitMatrixEditor")).toBeTruthy();
 
     press("BaselineCompareModal.onClose");
-    expect(props("BaselineCompareModal").isOpen).toBe(false);
+    expect(screen.queryByTestId("stub-BaselineCompareModal")).toBeNull();
     expect(hashParams().get("compare")).toBeNull();
   });
 

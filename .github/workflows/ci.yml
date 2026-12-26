@@ -18,7 +18,7 @@ name: CI Pipeline
 # #1767 (cut PR CI from ~33 to ~15 minutes without dropping a gate) reshaped
 # the graph into parallel jobs:
 #
-#   changes ──┬─ unit-gate (2 Vitest shards) ── unit-coverage (merged thresholds)
+#   changes ──┬─ unit-gate (3 Vitest shards) ── unit-coverage (merged thresholds)
 #             └─ mutation-gate (Stryker, incremental against main's report)
 #   static-gate (drift, docs, typecheck, lint, verify --skip-benchmark-evidence)
 #   changes ── build (once per PR, in parallel with static-gate since #2542)
@@ -327,12 +327,12 @@ jobs:
       - name: Verify ADR Invariants (Without Benchmark Evidence)
         run: npm run verify -- --skip-benchmark-evidence
 
-  # #1768 / #1775: Vitest with coverage, split two ways. Each shard writes a
+  # #1768 / #1775: Vitest with coverage, split three ways. Each shard writes a
   # blob; unit-coverage merges them and enforces vitest.config.mts thresholds
   # on the combined result. Property fuzzing (`__tests__/property-fuzz.test.ts`)
   # runs inside this suite.
   unit-gate:
-    name: Unit Gate (Vitest shard ${{ matrix.shard }}/2)
+    name: Unit Gate (Vitest shard ${{ matrix.shard }}/3)
     needs: changes
     if: github.event_name == 'pull_request' && needs.changes.outputs.run_unit == 'true'
     runs-on: ubuntu-latest
@@ -352,7 +352,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
 
     steps:
       - name: Checkout Code
@@ -366,7 +366,7 @@ jobs:
       - name: Run Logic Tests (Vitest shard)
         # test:ci:shard is `vitest run --coverage --reporter=blob` with the
         # coverage thresholds deferred to unit-coverage's merged run.
-        run: npm run test:ci:shard -- --shard=${{ matrix.shard }}/2
+        run: npm run test:ci:shard -- --shard=${{ matrix.shard }}/3
         env:
           # Unit tests mock @/lib/db, but several suites bypass the mock and
           # import the real client whenever DATABASE_URL names something other

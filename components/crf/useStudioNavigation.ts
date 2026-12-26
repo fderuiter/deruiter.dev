@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { safeGetRawItem, safeSetRawItem } from "@/lib/safe-storage";
 import { useStudioHashParams } from "@/hooks/useStudioHashParams";
-import type { StudioMode, StudioTheme, StudyProtocol } from "@/lib/crf";
+import type { StudioMode, StudioTheme, StudyProtocol } from "@/lib/crf/types";
 import type { LeftSidebarTab } from "./LeftSidebar/StudySpine";
 
 const STARTUP_MODES: readonly StudioMode[] = [

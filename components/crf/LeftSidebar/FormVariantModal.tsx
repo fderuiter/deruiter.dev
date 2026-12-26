@@ -8,7 +8,7 @@ import {
   getFormUses,
   previewFormVariant,
   type FormUse,
-} from "@/lib/crf";
+} from "@/lib/crf/core";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { DialogScrim } from "@/components/ui/DialogScrim";
 

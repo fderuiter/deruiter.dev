@@ -2,7 +2,10 @@
 
 import React, { useMemo, useState } from "react";
 import { EDCQuery, EdcUserRole, StudyProtocol } from "@/lib/crf/types";
-import { getEdcRoleActorLabel, getScheduledFormsForVisit } from "@/lib/crf";
+import {
+  getEdcRoleActorLabel,
+  getScheduledFormsForVisit,
+} from "@/lib/crf/edc-simulator";
 import { ModalContainer } from "@/components/ui/ModalContainer";
 import { IconAlertTriangle, IconX } from "@tabler/icons-react";
 

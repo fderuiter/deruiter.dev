@@ -34,7 +34,8 @@ import {
   type FailureModeCategory,
   type ProposalProvenanceTier,
 } from "@/lib/clinical-ai-governance";
-import { importStudyFromUsdm, validateStudyCompliance } from "@/lib/crf";
+import { importStudyFromUsdm } from "@/lib/crf/usdm";
+import { validateStudyCompliance } from "@/lib/crf/conformance";
 import type { ConformanceRuleResult } from "@/lib/study-data/types";
 import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 

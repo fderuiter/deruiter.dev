@@ -132,6 +132,18 @@ module.exports = {
       },
     },
     {
+      name: "no-crf-barrel-in-client-ui",
+      comment:
+        "App routes, components, hooks, and clinical-trial-chaos must import focused depth-2 lib/crf/* entry points instead of the monolithic lib/crf/index.ts barrel.",
+      severity: "error",
+      from: {
+        path: "^(app/|components/|hooks/|lib/clinical-trial-chaos/)",
+      },
+      to: {
+        path: "^lib/crf/index\\.ts$",
+      },
+    },
+    {
       name: "not-to-unresolvable",
       comment:
         "Every import must resolve to an existing file, Node built-in module, or installed package.",

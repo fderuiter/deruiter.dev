@@ -2,7 +2,7 @@
 
 import React from "react";
 import { CRFField, CRFForm, EDCQuery, StudyProtocol } from "@/lib/crf/types";
-import { buildSimulationCellKey } from "@/lib/crf";
+import { buildSimulationCellKey } from "@/lib/crf/edc-simulator";
 import {
   IconCheck,
   IconClock,

@@ -22,7 +22,10 @@ import type {
 } from "../types";
 import { generateEngineId } from "./precision-date";
 import { cloneDeep } from "../../utils";
-import { appendProtocolAuditEntry, type ActorContext } from "./study-engine";
+import {
+  appendProtocolAuditEntry,
+  type ActorContext,
+} from "./study-core-engine";
 
 /**
  * How a visit schedule reaches a form.

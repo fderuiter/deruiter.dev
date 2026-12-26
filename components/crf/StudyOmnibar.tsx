@@ -27,7 +27,7 @@ import {
   type OmnibarAction,
   type OmnibarCategory,
   type OmnibarEntry,
-} from "@/lib/crf";
+} from "@/lib/crf/core";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { useHotkeys } from "@/hooks/useHotkeys";
 import { useWorkspaceAction } from "@/hooks/useWorkspaceAction";

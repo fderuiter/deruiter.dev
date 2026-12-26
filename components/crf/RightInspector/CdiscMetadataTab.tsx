@@ -3,7 +3,7 @@
 import { standardCitation } from "@/lib/clinical-standards";
 import React from "react";
 import { CRFField, CRFForm, CdashVariableMetadata } from "@/lib/crf/types";
-import { CDASH_STANDARD_VARIABLES } from "@/lib/crf";
+import { CDASH_STANDARD_VARIABLES } from "@/lib/crf/core";
 import { IconDatabase, IconSparkles } from "@tabler/icons-react";
 
 import { TooltipButton } from "@/components/ui/Tooltip";

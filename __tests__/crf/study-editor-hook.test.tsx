@@ -4,14 +4,16 @@ import { useState } from "react";
 import { fromPartial } from "@total-typescript/shoehorn";
 import {
   ALL_SLASH_COMMANDS,
-  type CRFField,
-  type CRFForm,
-  type StudyBaseline,
-  type StudyProtocol,
-  type StudyReviewActor,
-  StudyProtocolEngine,
-  getOncologyPresetSync,
-} from "@/lib/crf";
+  StudyProtocolCoreEngine as StudyProtocolEngine,
+} from "@/lib/crf/core";
+import { getOncologyPresetSync } from "@/lib/crf/presets";
+import type {
+  CRFField,
+  CRFForm,
+  StudyBaseline,
+  StudyProtocol,
+  StudyReviewActor,
+} from "@/lib/crf/types";
 import { logger } from "@/lib/logger";
 import { useStudyHistory } from "@/components/crf/useStudyHistory";
 import { useStudyEditor } from "@/components/crf/useStudyEditor";
@@ -22,8 +24,8 @@ const drafts = vi.hoisted(() => ({
 }));
 const templates = vi.hoisted(() => ({ save: vi.fn() }));
 
-vi.mock("@/lib/crf", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/crf")>();
+vi.mock("@/lib/crf/core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/crf/core")>();
   return {
     ...actual,
     saveStudySnapshot: drafts.snapshot,
@@ -871,20 +873,20 @@ describe("useStudyEditor: whole study", () => {
     expect(current().history.study).toBe(same);
   });
 
-  it("dispatches pure Part 11 simulation actions without pushing onto undo history", () => {
+  it("dispatches pure Part 11 simulation actions without pushing onto undo history", async () => {
     const { current } = setup();
     const visitId = current().history.study.visits[0]!.id;
     const formId = current().history.study.forms[0]!.id;
 
-    act(() =>
-      current().editor.dispatchSimulationAction({
+    await act(async () => {
+      await current().editor.dispatchSimulationAction({
         type: "LOCK_FORM",
         subjectId: "001-101",
         visitId,
         formId,
         role: "Principal Investigator",
-      })
-    );
+      });
+    });
 
     expect(current().history.canUndo).toBe(false);
     expect(current().history.study.simulationState?.signatures).toHaveLength(1);
@@ -892,16 +894,16 @@ describe("useStudyEditor: whole study", () => {
       current().history.study.simulationState?.auditLog?.[0]?.actionType
     ).toBe("FORM_LOCK");
 
-    act(() =>
-      current().editor.dispatchSimulationAction({
+    await act(async () => {
+      await current().editor.dispatchSimulationAction({
         type: "UNLOCK_FORM",
         subjectId: "001-101",
         visitId,
         formId,
         role: "Principal Investigator",
         reasonForChange: "Amend screening record",
-      })
-    );
+      });
+    });
 
     expect(current().history.canUndo).toBe(false);
     expect(current().history.study.simulationState?.signatures).toHaveLength(0);

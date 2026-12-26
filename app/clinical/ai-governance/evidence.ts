@@ -23,13 +23,9 @@ import {
   controlledTerminologyCitation,
   standardCitation,
 } from "@/lib/clinical-standards";
-import {
-  STANDARD_CODELISTS,
-  scaffoldCdashDomain,
-  validateStudyCompliance,
-  type ComplianceViolation,
-  type StudyProtocol,
-} from "@/lib/crf";
+import { STANDARD_CODELISTS, scaffoldCdashDomain } from "@/lib/crf/core";
+import { validateStudyCompliance } from "@/lib/crf/conformance";
+import type { ComplianceViolation, StudyProtocol } from "@/lib/crf/types";
 import {
   CONFORMANCE_RULES,
   CONFORMANCE_RULES_VERSION,

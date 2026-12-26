@@ -8,7 +8,7 @@
  * Forms go into a visit as a new form. Blocks go into the open form, after
  * the selected field, through the same command the slash palette runs.
  */
-import { CDASH_DOMAIN_CATALOG } from "./study-engine";
+import { CDASH_DOMAIN_CATALOG } from "./study-core-engine";
 import { scaffoldCdashDomain } from "./cdash-domain-templates";
 import {
   captureFormTemplate,

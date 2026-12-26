@@ -21,7 +21,7 @@ import {
   type ScenarioFreshnessAssessment,
   type ScenarioImpactNavigationTarget,
   type ScenarioImpactStanding,
-} from "@/lib/crf";
+} from "@/lib/crf/core";
 
 interface ScenarioImpactPanelProps {
   study: StudyProtocol;

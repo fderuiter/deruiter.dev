@@ -6,7 +6,7 @@ import { resolve } from "path";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { FormTestDock } from "@/components/crf/Modes/FormTestDock";
 import { CRFStudioContainer } from "@/components/crf/CRFStudioContainer";
-import * as crfLib from "@/lib/crf";
+import * as crfLib from "@/lib/crf/core";
 import {
   DEFAULT_TEST_SCOPE,
   buildScopedKey,

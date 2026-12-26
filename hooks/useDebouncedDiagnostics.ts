@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, startTransition } from "react";
 import { StudyProtocol } from "@/lib/crf/types";
-import { evaluateStudyConformance } from "@/lib/crf";
+import { evaluateStudyConformance } from "@/lib/crf/conformance";
 
 export interface UseDebouncedDiagnosticsOptions {
   debounceMs?: number;

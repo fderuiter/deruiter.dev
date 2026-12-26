@@ -13,7 +13,7 @@ import {
   exportFormTemplates,
   importFormTemplates,
   type FormTemplate,
-} from "@/lib/crf";
+} from "@/lib/crf/core";
 import { downloadFile } from "@/lib/download";
 import { useSavedFormTemplates } from "../useSavedFormTemplates";
 

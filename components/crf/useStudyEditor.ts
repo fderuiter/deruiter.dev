@@ -7,27 +7,29 @@ import type { ToastApi } from "@/hooks/useToast";
 import {
   captureFormTemplate,
   saveFormTemplate,
-  type CRFField,
-  type CRFForm,
-  type CRFSection,
   type CodelistDefinition,
-  type EdcSimulationActionInput,
-  type EdcSimulationState,
-  type EditCheckRule,
   type FieldImpactPreview,
   type SectionImpactPreview,
   type SlashCommandItem,
-  type StudyBaseline,
-  type StudyBranding,
-  type StudyProtocol,
-  type StudyReviewActor,
-  type StudyVisit,
-  StudyProtocolEngine,
-  getPresetByIdSync,
+  StudyProtocolCoreEngine as StudyProtocolEngine,
   isDraftDirty,
   saveStudyDraft,
   saveStudySnapshot,
-} from "@/lib/crf";
+} from "@/lib/crf/core";
+import { getPresetByIdSync } from "@/lib/crf/presets";
+import type {
+  CRFField,
+  CRFForm,
+  CRFSection,
+  EdcSimulationActionInput,
+  EdcSimulationState,
+  EditCheckRule,
+  StudyBaseline,
+  StudyBranding,
+  StudyProtocol,
+  StudyReviewActor,
+  StudyVisit,
+} from "@/lib/crf/types";
 import {
   assignFormToVisit,
   createNextVisit,
@@ -206,10 +208,23 @@ export function useStudyEditor({
   );
 
   const dispatchSimulationAction = useCallback(
-    (action: EdcSimulationActionInput) => {
+    (
+      action: EdcSimulationActionInput,
+      dispatcher?: (
+        prev: StudyProtocol,
+        input: EdcSimulationActionInput,
+        nowIso: string
+      ) => StudyProtocol
+    ) => {
       const nowIso = new Date().toISOString();
-      setStudy((prev) =>
-        StudyProtocolEngine.dispatchSimulationAction(prev, action, nowIso)
+      if (dispatcher) {
+        setStudy((prev) => dispatcher(prev, action, nowIso));
+        return;
+      }
+      return import("@/lib/crf/edc-simulator").then(
+        ({ dispatchEdcSimulationAction }) => {
+          setStudy((prev) => dispatchEdcSimulationAction(prev, action, nowIso));
+        }
       );
     },
     [setStudy]

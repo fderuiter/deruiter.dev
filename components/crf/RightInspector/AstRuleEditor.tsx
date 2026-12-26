@@ -5,11 +5,13 @@ import { CRFField } from "@/lib/crf/types";
 import {
   CLINICAL_FORMULA_PRESETS,
   mapPresetToFormVariables,
+  ClinicalFormulaPreset,
+} from "@/lib/crf/core";
+import {
   explainCalculationDerivation,
   HighlightToken,
   FormulaDiagnostic,
-  ClinicalFormulaPreset,
-} from "@/lib/crf";
+} from "@/lib/crf/evaluator";
 import { useCrfService } from "@/hooks/useCrfService";
 import {
   IconMathFunction,

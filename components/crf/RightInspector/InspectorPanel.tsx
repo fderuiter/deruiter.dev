@@ -8,11 +8,13 @@ import {
   EditCheckRule,
   StudyReviewActor,
   StudyReviewThread,
-  StudyProtocolEngine,
+} from "@/lib/crf/types";
+import {
+  StudyProtocolCoreEngine as StudyProtocolEngine,
   computeFormHealthMetrics,
   generateCliCommandForField,
   generateCliCommandForForm,
-} from "@/lib/crf";
+} from "@/lib/crf/core";
 import { FieldPropertiesTab } from "./FieldPropertiesTab";
 import { LogicRulesTab } from "./LogicRulesTab";
 import { CdiscMetadataTab } from "./CdiscMetadataTab";

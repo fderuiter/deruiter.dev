@@ -3,7 +3,7 @@
 import { standardCitation } from "@/lib/clinical-standards";
 import React, { useState, useEffect, useRef, useReducer } from "react";
 import { StudyProtocol, StudyBranding } from "@/lib/crf/types";
-import { getStudyBranding } from "@/lib/crf";
+import { getStudyBranding } from "@/lib/crf/core";
 import { ModalContainer } from "@/components/ui/ModalContainer";
 import { useTelemetry } from "@/hooks/useTelemetry";
 import { logger } from "@/lib/logger";
@@ -245,7 +245,7 @@ export const ExportDocumentModal: React.FC<ExportDocumentModalProps> = ({
     try {
       recordEvent("crf", "project_click");
       const { generateAcrfHtml, generateStudyAcrfBookHtml } =
-        await import("@/lib/crf");
+        await import("@/lib/crf/exporters");
       if (!isMounted.current) return;
       const htmlContent =
         scope === "single" && activeForm

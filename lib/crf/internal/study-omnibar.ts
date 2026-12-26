@@ -14,7 +14,7 @@
  */
 
 import type { StudioMode, StudyProtocol, CRFForm } from "../types";
-import { StudyProtocolEngine } from "./study-engine";
+import { StudyProtocolCoreEngine as StudyProtocolEngine } from "./study-core-engine";
 import {
   ALL_SLASH_COMMANDS,
   type SlashCommandItem,

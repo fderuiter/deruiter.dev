@@ -41,7 +41,7 @@ import {
   type ImportBaselinesBundleResult,
   type SaveStudyBaselineResult,
   type StudyBaselinesStoreOptions,
-} from "@/lib/crf";
+} from "@/lib/crf/baselines";
 
 import { TooltipButton } from "@/components/ui/Tooltip";
 

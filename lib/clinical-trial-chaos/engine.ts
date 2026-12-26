@@ -26,7 +26,8 @@ import {
 } from "./types";
 import { AMENDMENT_PRESETS, MOCK_OBSERVATION_TEMPLATES } from "./scenarios";
 import { getAuditYearSpawnFactor } from "./escalation";
-import { evaluateCondition, evaluateRule, StudyProtocolEngine } from "../crf";
+import { evaluateCondition, evaluateRule } from "../crf/evaluator";
+import { validateStudyProtocol } from "../crf/conformance";
 import { EditCheckRule, StudyProtocol, CRFField } from "../crf/types";
 
 export function createInitialScoreState(): GameScoreState {
@@ -1135,7 +1136,7 @@ export function generateBIMOReport(
 
   // If active protocol is loaded, validate protocol conformance
   if (activeProtocol) {
-    const protocolVal = StudyProtocolEngine.validateProtocol(activeProtocol);
+    const protocolVal = validateStudyProtocol(activeProtocol);
     protocolVal.errors.forEach((err, idx) => {
       findings.push({
         id: `FND-PROTO-${idx + 1}`,

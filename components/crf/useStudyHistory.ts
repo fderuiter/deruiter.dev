@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import type { StudyProtocol } from "@/lib/crf";
+import type { StudyProtocol } from "@/lib/crf/types";
 import { useHistory, type CommitOptions } from "@/hooks/useHistory";
 
 /** Maximum number of earlier study snapshots retained for undo. */

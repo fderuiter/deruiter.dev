@@ -9,7 +9,7 @@ import {
   calculateBaselineDrift,
   calculateMilestoneForecasts,
   CohortForecastParameters,
-} from "@/lib/crf";
+} from "@/lib/crf/core";
 import {
   IconCalendar,
   IconPlus,

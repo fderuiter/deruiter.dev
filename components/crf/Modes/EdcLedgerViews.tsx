@@ -12,7 +12,7 @@ import {
   getScheduledFormsForVisit,
   getSubjectFormStatus,
   isUnscheduledEdcQuery,
-} from "@/lib/crf";
+} from "@/lib/crf/edc-simulator";
 import {
   IconAlertTriangle,
   IconArrowUpRight,

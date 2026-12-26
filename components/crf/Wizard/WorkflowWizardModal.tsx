@@ -23,9 +23,9 @@ import {
 import { StudyProtocol, StudioMode, StudyVisit } from "@/lib/crf/types";
 import {
   formatVisitWindow,
-  StudyProtocolEngine,
+  StudyProtocolCoreEngine as StudyProtocolEngine,
   CDASH_DOMAIN_CATALOG,
-} from "@/lib/crf";
+} from "@/lib/crf/core";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { cloneDeep } from "@/lib/utils";
 import { TooltipButton } from "@/components/ui/Tooltip";

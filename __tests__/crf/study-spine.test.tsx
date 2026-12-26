@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { buildFormCatalog } from "@/lib/crf";
-import * as crfLib from "@/lib/crf";
+import * as crfLib from "@/lib/crf/core";
 import { fireEvent, within } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 

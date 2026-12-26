@@ -4,11 +4,20 @@
  * file-ingestion and `isomorphic-dompurify` dependencies on read-only routes.
  */
 export {
+  evaluateCondition,
   evaluateFormula,
+  evaluateRule,
+  explainCalculationDerivation,
+  explainRule,
   parseAndEvaluateFormula,
   type FormulaEvaluationError,
   type FormulaEvaluationErrorCode,
   type FormulaEvaluationResult,
 } from "./internal/expression-evaluator";
-export { lintFormula, type FormulaLintResult } from "./internal/formula-linter";
+export {
+  lintFormula,
+  type FormulaDiagnostic,
+  type FormulaLintResult,
+  type HighlightToken,
+} from "./internal/formula-linter";
 export { lintForm, type DiagnosticItem } from "./internal/form-linter";

@@ -1,4 +1,4 @@
-import type { StudioMode } from "@/lib/crf";
+import type { StudioMode } from "@/lib/crf/types";
 
 /**
  * The studio's seven modes grouped into the three stages an author works

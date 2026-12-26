@@ -19,7 +19,7 @@ lib/
     core/             ← Private package subfolder (hidden from outside).
 ```
 
-`lib/crf/` has the same shape as `lib/study-data/`: `index.ts`, `types.ts` and `presets.ts` are its public files, and the implementation lives in `lib/crf/internal/`. Two more root files, `export-pdf.ts` and `export-docx.ts`, are lazy entry points: the studio loads them with a dynamic `import()` so their document libraries stay out of the route's first bundle, and the index does not re-export them (#2927).
+`lib/crf/` has the same shape as `lib/study-data/`: `index.ts`, `types.ts` and `presets.ts` are its package root files, and the implementation lives in `lib/crf/internal/`. Application routes, components, hooks, and `lib/clinical-trial-chaos/` import focused depth-2 root entry points (`core.ts`, `usdm.ts`, `conformance.ts`, `evaluator.ts`, `exporters.ts`, `importers.ts`, `edc-simulator.ts`, `cli.ts`, `baselines.ts`, `review-package.ts`, `export-pdf.ts`, and `export-docx.ts`) rather than the monolithic `index.ts` barrel so on-demand exporters, importers, codecs, CLI execution, baseline diffing, and the Live EDC simulator stay out of initial route bundles (#2927). `export-pdf.ts` and `export-docx.ts` are loaded via dynamic `import()` and are not re-exported from `index.ts`.
 
 `lib/randomization/` follows the same pattern: `export-documents.ts` is a lazy entry point for the workbook and PDF report, so JSZip and jsPDF load only when someone asks for one of those files (#4011). `code-generation.ts` does the same for the static R, Python, SAS and Stata scripts (#4012).
 

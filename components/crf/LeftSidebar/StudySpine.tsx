@@ -22,10 +22,10 @@ import { DialogScrim } from "@/components/ui/DialogScrim";
 import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import {
   formatVisitWindow,
-  StudyProtocolEngine,
+  StudyProtocolCoreEngine as StudyProtocolEngine,
   type FormCatalogEntry,
   getFormUses,
-} from "@/lib/crf";
+} from "@/lib/crf/core";
 import { CATALOG_DRAG_TYPE, FormCatalogList } from "../FormCatalogList";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { WidgetPalette } from "./WidgetPalette";

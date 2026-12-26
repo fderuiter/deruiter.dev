@@ -1,6 +1,6 @@
 import { safeGetRawItem } from "@/lib/safe-storage";
 import { arcadeTutorialsSlice, read, setTutorialOutcome } from "@/lib/arcade";
-import { TRIAL_AND_ERROR_TUTORIAL } from "@/lib/trial-and-error";
+import { TRIAL_AND_ERROR_TUTORIAL } from "@/lib/trial-and-error/tutorial";
 
 /**
  * Set by the table's own tutorial (#1089) once the guided Blind was finished

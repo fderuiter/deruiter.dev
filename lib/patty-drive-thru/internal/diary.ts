@@ -108,7 +108,7 @@ export const CLOSING_NOTE: readonly string[] = [
 ];
 
 /** The blog post with the notes behind the shift. */
-export const COMPANION_POST_PATH = "/blog/notes-from-my-first-job";
+export { COMPANION_POST_PATH } from "../companion";
 
 function pick(lines: readonly string[], seed: string, index: number): string {
   const safeIndex =

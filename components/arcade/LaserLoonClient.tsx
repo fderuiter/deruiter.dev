@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
 import { NextPrevNav } from "@/components/ui/NextPrevNav";
 import { getArcadeNeighbors } from "@/lib/arcade";
-import { LASER_LOON_TUTORIAL } from "@/lib/laser-loon";
+import { LASER_LOON_TUTORIAL } from "@/lib/laser-loon/tutorial";
 import { PlayCabinet } from "@/components/arcade/PlayCabinet";
 import { LASER_LOON_CONTROLS } from "@/components/laser-loon/actions";
 import { IntentLink } from "@/components/ui/IntentLink";

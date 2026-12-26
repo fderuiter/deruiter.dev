@@ -9,7 +9,7 @@ import {
   type HandInputContext,
   type HandIntent,
   type HandKeyInput,
-} from "@/lib/trial-and-error";
+} from "@/lib/trial-and-error/hand-input";
 
 /**
  * Action map wrapping {@link handKeyIntent} (`lib/trial-and-error/internal/hand-input.ts`)

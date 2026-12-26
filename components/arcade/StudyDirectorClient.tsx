@@ -9,7 +9,7 @@ import { defineGameViews } from "@/components/arcade/views";
 import { STUDY_DIRECTOR_CONTROLS } from "@/components/study-director/actions";
 import { NextPrevNav } from "@/components/ui/NextPrevNav";
 import { getArcadeNeighbors } from "@/lib/arcade";
-import { STUDY_DIRECTOR_TUTORIAL } from "@/lib/study-director";
+import { STUDY_DIRECTOR_TUTORIAL } from "@/lib/study-director/tutorial";
 
 /** The game opens in the walkable office; the classic desk is one click away. */
 const StudyDirectorLoader = () =>

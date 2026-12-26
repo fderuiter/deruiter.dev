@@ -27,7 +27,7 @@ import {
   IconHeart,
 } from "@tabler/icons-react";
 import { getPhotosByCategory } from "@/lib/media-registry";
-import { WORKING_WITH_DUCK_TUTORIAL } from "@/lib/working-with-duck";
+import { WORKING_WITH_DUCK_TUTORIAL } from "@/lib/working-with-duck/tutorial";
 
 /** The cabinet's control list, generated from the action map (#2356). */
 const DUCK_CABINET_CONTROLS = controlsFromActions(

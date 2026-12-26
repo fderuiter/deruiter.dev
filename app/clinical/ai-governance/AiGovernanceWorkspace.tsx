@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { StudyRepositoryBar } from "@/components/clinical/StudyRepositoryBar";
 import type { StudyRepositoryClient } from "@/components/clinical/study-repository-client";
 import { useStudyRepository } from "@/components/clinical/useStudyRepository";
@@ -35,7 +35,7 @@ import {
   type ProposalProvenanceTier,
 } from "@/lib/clinical-ai-governance";
 import { importStudyFromUsdm, validateStudyCompliance } from "@/lib/crf";
-import { runPipeline, type ConformanceRuleResult } from "@/lib/study-data";
+import type { ConformanceRuleResult } from "@/lib/study-data/types";
 import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 interface AiGovernanceWorkspaceProps {
@@ -56,6 +56,12 @@ type CrfComplianceEvaluation =
 
 type ActiveStudyGovernanceEvaluation =
   | { readonly kind: "default" }
+  | {
+      readonly kind: "loading";
+      readonly protocolCode: string;
+      readonly title: string;
+      readonly revisionId: string;
+    }
   | { readonly kind: "fallback"; readonly notice: string }
   | {
       readonly kind: "custom";
@@ -130,17 +136,17 @@ export function AiGovernanceWorkspace({
   repository,
 }: AiGovernanceWorkspaceProps) {
   const { snapshot } = useStudyRepository(repository);
-  const activeEvaluation = useMemo<ActiveStudyGovernanceEvaluation>(() => {
+  const pendingEvaluation = useMemo(() => {
     const activeRecord = snapshot.activeRecord;
     const input = toPlatformStudyInput(activeRecord);
     if (!activeRecord || !input) {
-      return { kind: "default" };
+      return { kind: "default" } as const;
     }
     if (
       activeRecord.studyId === evidence.studyId &&
       activeRecord.workspace.revision.id === "R1"
     ) {
-      return { kind: "default" };
+      return { kind: "default" } as const;
     }
     const resolved = resolvePlatformStudy(input, evidence.seed);
     if (
@@ -153,68 +159,131 @@ export function AiGovernanceWorkspace({
         notice:
           resolved.fallbackNotice ??
           `Study ${activeRecord.protocolCode} (${activeRecord.workspace.revision.id}) could not be evaluated; falling back to ${evidence.studyId} reference evidence.`,
-      };
-    }
-
-    const subjectCount = 24;
-    const run = runPipeline(resolved.studyDefinition, {
-      seed: resolved.seed,
-      nSubjects: subjectCount,
-    });
-    const localPassed = run.conformance.ruleResults.filter(
-      (r) => r.status === "pass"
-    ).length;
-    const localWarnings = run.conformance.ruleResults.filter(
-      (r) => r.status === "warning"
-    ).length;
-    const localErrors = run.conformance.ruleResults.filter(
-      (r) => r.status === "error"
-    ).length;
-    const ruleFindings = run.conformance.ruleResults
-      .filter((r) => r.status !== "pass")
-      .slice(0, 6);
-
-    let crfEvaluation: CrfComplianceEvaluation;
-    try {
-      const crfProtocol = importStudyFromUsdm(activeRecord.workspace.usdm, {
-        selection: activeRecord.workspace.selection,
-      });
-      const violations = validateStudyCompliance(crfProtocol);
-      crfEvaluation = {
-        status: "evaluated",
-        errors: violations.filter((v) => v.severity === "error").length,
-        warnings: violations.filter((v) => v.severity === "warning").length,
-      };
-    } catch (failure: unknown) {
-      // Minimal or incompatible USDM documents still run pipeline conformance;
-      // surface CRF evaluation as unavailable rather than reporting zero findings.
-      crfEvaluation = {
-        status: "unavailable",
-        reason:
-          failure instanceof Error && failure.message.trim().length > 0
-            ? failure.message
-            : "CRF import or validation failed for this revision.",
-      };
+      } as const;
     }
 
     return {
-      kind: "custom",
-      studyId: resolved.studyDefinition.studyId,
-      protocolCode: activeRecord.protocolCode,
-      title: activeRecord.title,
-      revisionId: activeRecord.workspace.revision.id,
-      revisionSha256: activeRecord.workspace.revision.sha256,
+      kind: "pending",
+      requestKey: `${resolved.cacheKey}:${activeRecord.workspace.revision.id}:${activeRecord.workspace.revision.sha256}`,
+      activeRecord,
+      studyDefinition: resolved.studyDefinition,
       seed: resolved.seed,
-      subjectCount,
-      status: run.conformance.status,
-      localPassed,
-      localWarnings,
-      localErrors,
-      totalRules: run.conformance.ruleResults.length,
-      ruleFindings,
-      crfEvaluation,
-    };
+    } as const;
   }, [evidence.seed, evidence.studyId, snapshot.activeRecord]);
+
+  const [asyncEvaluation, setAsyncEvaluation] = useState<{
+    readonly requestKey: string;
+    readonly result: ActiveStudyGovernanceEvaluation;
+  } | null>(null);
+
+  useEffect(() => {
+    if (pendingEvaluation.kind !== "pending") {
+      return;
+    }
+
+    let cancelled = false;
+    const { requestKey, activeRecord, studyDefinition, seed } =
+      pendingEvaluation;
+
+    void (async () => {
+      try {
+        const { runPipeline } = await import("@/lib/study-data");
+        if (cancelled) return;
+
+        const subjectCount = 24;
+        const run = runPipeline(studyDefinition, {
+          seed,
+          nSubjects: subjectCount,
+        });
+        const localPassed = run.conformance.ruleResults.filter(
+          (r) => r.status === "pass"
+        ).length;
+        const localWarnings = run.conformance.ruleResults.filter(
+          (r) => r.status === "warning"
+        ).length;
+        const localErrors = run.conformance.ruleResults.filter(
+          (r) => r.status === "error"
+        ).length;
+        const ruleFindings = run.conformance.ruleResults
+          .filter((r) => r.status !== "pass")
+          .slice(0, 6);
+
+        let crfEvaluation: CrfComplianceEvaluation;
+        try {
+          const crfProtocol = importStudyFromUsdm(activeRecord.workspace.usdm, {
+            selection: activeRecord.workspace.selection,
+          });
+          const violations = validateStudyCompliance(crfProtocol);
+          crfEvaluation = {
+            status: "evaluated",
+            errors: violations.filter((v) => v.severity === "error").length,
+            warnings: violations.filter((v) => v.severity === "warning").length,
+          };
+        } catch (failure: unknown) {
+          // Minimal or incompatible USDM documents still run pipeline conformance;
+          // surface CRF evaluation as unavailable rather than reporting zero findings.
+          crfEvaluation = {
+            status: "unavailable",
+            reason:
+              failure instanceof Error && failure.message.trim().length > 0
+                ? failure.message
+                : "CRF import or validation failed for this revision.",
+          };
+        }
+
+        if (cancelled) return;
+        setAsyncEvaluation({
+          requestKey,
+          result: {
+            kind: "custom",
+            studyId: studyDefinition.studyId,
+            protocolCode: activeRecord.protocolCode,
+            title: activeRecord.title,
+            revisionId: activeRecord.workspace.revision.id,
+            revisionSha256: activeRecord.workspace.revision.sha256,
+            seed,
+            subjectCount,
+            status: run.conformance.status,
+            localPassed,
+            localWarnings,
+            localErrors,
+            totalRules: run.conformance.ruleResults.length,
+            ruleFindings,
+            crfEvaluation,
+          },
+        });
+      } catch (failure: unknown) {
+        if (cancelled) return;
+        const detail =
+          failure instanceof Error && failure.message.trim().length > 0
+            ? failure.message
+            : "The local conformance pipeline could not be loaded.";
+        setAsyncEvaluation({
+          requestKey,
+          result: {
+            kind: "fallback",
+            notice: `Study ${activeRecord.protocolCode} (${activeRecord.workspace.revision.id}) could not be evaluated (${detail}); falling back to ${evidence.studyId} reference evidence.`,
+          },
+        });
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [evidence.studyId, pendingEvaluation]);
+
+  const activeEvaluation: ActiveStudyGovernanceEvaluation =
+    pendingEvaluation.kind !== "pending"
+      ? pendingEvaluation
+      : asyncEvaluation?.requestKey === pendingEvaluation.requestKey
+        ? asyncEvaluation.result
+        : {
+            kind: "loading",
+            protocolCode: pendingEvaluation.activeRecord.protocolCode,
+            title: pendingEvaluation.activeRecord.title,
+            revisionId: pendingEvaluation.activeRecord.workspace.revision.id,
+          };
 
   const isCustomActiveStudy = activeEvaluation.kind === "custom";
   const activeStudyLabel = isCustomActiveStudy
@@ -291,6 +360,24 @@ export function AiGovernanceWorkspace({
         className="mb-6"
         repository={repository}
       />
+      {activeEvaluation.kind === "loading" ? (
+        <section
+          aria-label="Loading active workspace study conformance evaluation"
+          aria-busy="true"
+          className="mb-8 border border-amber-500/30 bg-[#13151a] p-5"
+        >
+          <p className="font-mono text-xs uppercase tracking-[0.16em] text-amber-400">
+            Active workspace study · Loading local evaluation
+          </p>
+          <p className="mt-2 text-sm text-slate-300">
+            Evaluating local conformance rules and CRF checks for{" "}
+            <span className="font-mono text-slate-100">
+              {activeEvaluation.protocolCode} ({activeEvaluation.revisionId})
+            </span>
+            ...
+          </p>
+        </section>
+      ) : null}
       {activeEvaluation.kind === "fallback" ? (
         <p
           role="alert"

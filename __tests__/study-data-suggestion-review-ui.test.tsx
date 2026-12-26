@@ -5,6 +5,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { getSharedStudyRepository } from "@/components/clinical/study-repository-client";
@@ -41,7 +42,7 @@ function renderWithAnnouncer() {
 }
 
 describe("RecordedSuggestionsSection review queue UI (#3532)", () => {
-  it("supports keyboard-only navigation, accepting without a reason, editing with required reason, and rejecting with required reason", () => {
+  it("supports keyboard-only navigation, accepting without a reason, editing with required reason, and rejecting with required reason", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     const fixture = loadRecordedSdtmSuggestions("DEMO-301");
     expect(fixture).not.toBeNull();
@@ -106,9 +107,11 @@ describe("RecordedSuggestionsSection review queue UI (#3532)", () => {
     const acceptedSummary = screen.getByTestId("accepted-mapping-summary");
     expect(acceptedSummary.textContent).toContain("DM.USUBJID");
     const derivedPreview = screen.getByTestId("derived-sdtm-preview");
-    expect(derivedPreview.textContent).toContain("1 domains");
-    expect(derivedPreview.textContent).toContain("DM");
-    expect(derivedPreview.textContent).toContain("USUBJID");
+    await waitFor(() => {
+      expect(derivedPreview.textContent).toContain("1 domains");
+      expect(derivedPreview.textContent).toContain("DM");
+      expect(derivedPreview.textContent).toContain("USUBJID");
+    });
 
     // 2) Move to row 5 (DM.CONSENTDTC) via ArrowDown + Enter and test Edit validation + save
     let currentCell: HTMLElement = row2Cell;
@@ -157,8 +160,10 @@ describe("RecordedSuggestionsSection review queue UI (#3532)", () => {
     );
     expect(countsBar.textContent).toContain("Edited: 1");
     expect(acceptedSummary.textContent).toContain("DS.DSSTDTC");
-    expect(derivedPreview.textContent).toContain("2 domains");
-    expect(derivedPreview.textContent).toContain("DSSTDTC");
+    await waitFor(() => {
+      expect(derivedPreview.textContent).toContain("2 domains");
+      expect(derivedPreview.textContent).toContain("DSSTDTC");
+    });
 
     // 3) Move down to DM.AGE and test Reject validation + confirm
     fireEvent.keyDown(currentCell, { key: "ArrowDown" });

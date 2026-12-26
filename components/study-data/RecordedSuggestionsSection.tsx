@@ -1,6 +1,12 @@
 "use client";
 
-import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useStudyRepository } from "@/components/clinical/useStudyRepository";
 import { useAnnouncer } from "@/components/providers/A11yProvider";
 import {
@@ -9,18 +15,19 @@ import {
   subscribeSelectedStudy,
   type ClinicalStudyId,
 } from "@/lib/clinical-study-context";
+import { DEFAULT_SEED, DEMO_301_STUDY } from "@/lib/study-data/presets";
 import {
-  DEFAULT_SEED,
-  DEMO_301_STUDY,
   buildAcceptedMappingTable,
   countSuggestionReviewStatuses,
   deriveSdtmFromAcceptedMappings,
   loadRecordedSdtmSuggestions,
-  runPipeline,
-  type RecordedSdtmSuggestionSet,
-  type SuggestionReviewAction,
-  type SuggestionReviewStatus,
-} from "@/lib/study-data";
+} from "@/lib/study-data/review";
+import type {
+  Dataset,
+  RecordedSdtmSuggestionSet,
+  SuggestionReviewAction,
+  SuggestionReviewStatus,
+} from "@/lib/study-data/types";
 import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 import { SuggestionReviewQueue } from "./SuggestionReviewQueue";
 import {
@@ -128,21 +135,91 @@ function RecordedSuggestionsSession({
     );
   };
 
-  const collectedDatasets = useMemo(() => {
-    if (
-      acceptedMappings.length === 0 ||
-      suggestionSet.studyId !== DEMO_301_STUDY.studyId
-    ) {
-      return [];
+  const needsCollectedPreview =
+    acceptedMappings.length > 0 &&
+    suggestionSet.studyId === DEMO_301_STUDY.studyId;
+
+  const [previewState, setPreviewState] = useState<{
+    readonly studyId: string | null;
+    readonly datasets: readonly Dataset[];
+    readonly error: string | null;
+  }>({ studyId: null, datasets: [], error: null });
+
+  useEffect(() => {
+    if (!needsCollectedPreview) {
+      return;
     }
-    const sampleRun = runPipeline(DEMO_301_STUDY, {
-      seed: DEFAULT_SEED,
-      nSubjects: PREVIEW_SUBJECT_COUNT,
-    });
-    return sampleRun.datasets.filter(
-      (dataset) => dataset.layer === "collected"
-    );
-  }, [acceptedMappings.length, suggestionSet.studyId]);
+    if (
+      previewState.studyId === suggestionSet.studyId &&
+      previewState.error === null
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+
+    void (async () => {
+      try {
+        const { runPipeline } = await import("@/lib/study-data");
+        if (cancelled) return;
+        const sampleRun = runPipeline(DEMO_301_STUDY, {
+          seed: DEFAULT_SEED,
+          nSubjects: PREVIEW_SUBJECT_COUNT,
+        });
+        const collected = sampleRun.datasets.filter(
+          (dataset) => dataset.layer === "collected"
+        );
+        if (cancelled) return;
+        setPreviewState({
+          studyId: suggestionSet.studyId,
+          datasets: collected,
+          error: null,
+        });
+      } catch (failure: unknown) {
+        if (cancelled) return;
+        setPreviewState({
+          studyId: suggestionSet.studyId,
+          datasets: [],
+          error:
+            failure instanceof Error && failure.message.trim().length > 0
+              ? failure.message
+              : "Could not load the synthetic preview pipeline.",
+        });
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    needsCollectedPreview,
+    previewState.error,
+    previewState.studyId,
+    suggestionSet.studyId,
+  ]);
+
+  const isLoadingPreview =
+    needsCollectedPreview && previewState.studyId !== suggestionSet.studyId;
+  const previewError =
+    needsCollectedPreview && previewState.studyId === suggestionSet.studyId
+      ? previewState.error
+      : null;
+
+  const collectedDatasets = useMemo(
+    () =>
+      needsCollectedPreview &&
+      previewState.studyId === suggestionSet.studyId &&
+      previewState.error === null
+        ? previewState.datasets
+        : [],
+    [
+      needsCollectedPreview,
+      previewState.datasets,
+      previewState.error,
+      previewState.studyId,
+      suggestionSet.studyId,
+    ]
+  );
 
   const derivedSdtmDatasets = useMemo(
     () => deriveSdtmFromAcceptedMappings(collectedDatasets, acceptedMappings),
@@ -388,7 +465,21 @@ function RecordedSuggestionsSession({
               from main workbench run
             </span>
           </div>
-          {derivedSdtmDatasets.length === 0 ? (
+          {isLoadingPreview ? (
+            <p
+              aria-live="polite"
+              className="border border-white/[0.08] bg-[#0d0e11] p-3 text-xs text-slate-300"
+            >
+              Loading local {PREVIEW_SUBJECT_COUNT}-subject synthetic preview...
+            </p>
+          ) : previewError ? (
+            <p
+              role="alert"
+              className="border border-rose-400/50 bg-rose-500/10 p-3 text-xs text-rose-200"
+            >
+              {previewError}
+            </p>
+          ) : derivedSdtmDatasets.length === 0 ? (
             <p className="border border-white/[0.08] bg-[#0d0e11] p-3 text-xs text-slate-300">
               0 derived SDTM datasets. Accept or edit a suggestion to include
               its mapped column in derived SDTM output.

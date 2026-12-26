@@ -2,14 +2,14 @@
 
 import { useId, useMemo, useState, type FormEvent } from "react";
 import { useAnnouncer } from "@/components/providers/A11yProvider";
-import {
-  suggestionReviewReducer,
-  type RecordedSdtmSuggestion,
-  type SuggestionReviewAction,
-  type SuggestionReviewCounts,
-  type SuggestionReviewState,
-  type SuggestionReviewStatus,
-} from "@/lib/study-data";
+import { suggestionReviewReducer } from "@/lib/study-data/review";
+import type {
+  RecordedSdtmSuggestion,
+  SuggestionReviewAction,
+  SuggestionReviewCounts,
+  SuggestionReviewState,
+  SuggestionReviewStatus,
+} from "@/lib/study-data/types";
 import { useRovingGrid } from "./useRovingGrid";
 import {
   BUTTON_PRIMARY,

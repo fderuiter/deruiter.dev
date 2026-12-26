@@ -24,23 +24,28 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from "react";
+import { isEmptyRunDiff, type RunDiff } from "@/lib/study-data/diff";
 import {
   CONFORMANCE_RULES_VERSION,
   MESSY_DATA_SCENARIOS,
   PACKAGE_FORMAT_VERSION,
-  SYNTHETIC_DATA_NOTICE,
+} from "@/lib/study-data/metadata";
+import { SYNTHETIC_DATA_NOTICE } from "@/lib/study-data/presets";
+import {
   coreViewReport,
-  isEmptyRunDiff,
   loadRecordedCoreFindings,
-  type DataLayer,
-  type LineageOrigin,
-  type LineageRecord,
-  type LineageResult,
-  type LineageTrace,
   type RecordedFindings,
-  type RunDiff,
-  type ScenarioId,
-  type StudyDesignDefinition,
+} from "@/lib/study-data/review";
+import type {
+  DataLayer,
+  ScenarioId,
+  StudyDesignDefinition,
+} from "@/lib/study-data/types";
+import type {
+  LineageOrigin,
+  LineageRecord,
+  LineageResult,
+  LineageTrace,
 } from "@/lib/study-data";
 import { useAnnouncer } from "@/components/providers/A11yProvider";
 import {

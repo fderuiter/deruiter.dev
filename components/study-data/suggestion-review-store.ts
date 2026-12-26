@@ -9,13 +9,15 @@ import {
 import {
   createSuggestionReviewState,
   suggestionReviewReducer,
-  type RecordedSdtmSuggestionSet,
-  type SuggestionReviewAction,
-  type SuggestionReviewEntry,
-  type SuggestionReviewError,
-  type SuggestionReviewState,
-  type SuggestionReviewStatus,
-} from "@/lib/study-data";
+} from "@/lib/study-data/review";
+import type {
+  RecordedSdtmSuggestionSet,
+  SuggestionReviewAction,
+  SuggestionReviewEntry,
+  SuggestionReviewError,
+  SuggestionReviewState,
+  SuggestionReviewStatus,
+} from "@/lib/study-data/types";
 
 const STORAGE_KEY_PREFIX = "study-data:suggestion-review:v1:";
 const PERSISTED_VERSION = 1;

@@ -207,6 +207,7 @@
       "lib/study-data/internal/tlf/win-ratio.ts",
       "lib/study-data/internal/usdm/handoff.ts",
       "lib/study-data/internal/usdm/read-study-definition.ts",
+      "lib/study-data/metadata.ts",
       "lib/study-data/presets.ts",
       "lib/study-data/presets/demo-301.ts",
       "lib/study-data/types.ts",

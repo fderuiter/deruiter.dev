@@ -92,8 +92,10 @@ describe("/study-data with a study handed over from CRF Studio", () => {
     expect(screen.queryByText(/^Run 1:/)).toBeNull();
 
     fireEvent.click(screen.getByRole("tab", { name: "Study definition" }));
-    expect(screen.getAllByText(/NEURO-2026-401/).length).toBeGreaterThanOrEqual(
-      2
+    await waitFor(() =>
+      expect(
+        screen.getAllByText(/NEURO-2026-401/).length
+      ).toBeGreaterThanOrEqual(2)
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Run pipeline" }));

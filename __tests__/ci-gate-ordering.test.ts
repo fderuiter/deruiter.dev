@@ -407,12 +407,12 @@ describe("CI Gate Ordering", () => {
       fs.readFileSync(path.join(process.cwd(), "package.json"), "utf8")
     ) as { scripts: Record<string, string> };
 
-    it("shards the suite two ways with blob reports, coverage, and fail-fast", () => {
+    it("shards the suite three ways with blob reports, coverage, and fail-fast", () => {
       const block = jobBlock("unit-gate");
       expect(block).toMatch(/fail-fast: true/);
-      expect(block).toMatch(/shard: \[1, 2\]/);
+      expect(block).toMatch(/shard: \[1, 2, 3\]/);
       expect(block).toContain(
-        "run: npm run test:ci:shard -- --shard=${{ matrix.shard }}/2"
+        "run: npm run test:ci:shard -- --shard=${{ matrix.shard }}/3"
       );
       expect(pkg.scripts["test:ci:shard"]).toBe(
         "VITEST_COVERAGE_THRESHOLDS=deferred-to-merge vitest run --coverage --reporter=blob --reporter=github-actions --reporter=dot"

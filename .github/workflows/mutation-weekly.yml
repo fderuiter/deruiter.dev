@@ -12,6 +12,11 @@ on:
   schedule:
     - cron: "41 5 * * 1"
   workflow_dispatch:
+    inputs:
+      force_full:
+        description: "Force a full run without reusing incremental caches for weekly scope jobs"
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.event_name == 'workflow_dispatch' && format('mutation-weekly-dispatch-{0}', github.run_id) || format('mutation-weekly-schedule-{0}', github.ref) }}
@@ -52,6 +57,16 @@ jobs:
           path: reports/stryker-incremental.json
           key: stryker-incremental-${{ github.sha }}-full-${{ github.run_id }}
 
+      - name: Upload Mutation Report Artifact
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-report-full
+          path: .stryker-tmp/mutation-report.html
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14
+
   # #2529: game engine scoring (Trial & Error scoring, validation and
   # rounding; the Duck engine) runs here only, so the PR mutation-gate keeps
   # its scope and runtime. Its own config holds a break per file. A full
@@ -77,8 +92,44 @@ jobs:
       - name: Setup Node Workspace
         uses: ./.github/actions/setup-node-workspace
 
+      - name: Restore Stryker Incremental Report (Game Engines)
+        if: inputs.force_full != true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: reports/stryker-engines-incremental.json
+          key: stryker-engines-incremental-${{ github.sha }}
+          restore-keys: |
+            stryker-engines-incremental-
+
       - name: Run Every Engine Mutant
-        run: npm run test:mutation -- --engines
+        run: |
+          set -euo pipefail
+          if [ "${FORCE_FULL}" = "true" ]; then
+            npm run test:mutation -- --engines --incremental --force
+          else
+            npm run test:mutation -- --engines --incremental
+          fi
+        env:
+          FORCE_FULL: ${{ inputs.force_full }}
+
+      - name: Save Stryker Incremental Report (default branch only)
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: reports/stryker-engines-incremental.json
+          key: stryker-engines-incremental-${{ github.sha }}-${{ github.run_id }}
+
+      - name: Upload Mutation Report Artifact
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-report-engines
+          path: |
+            .stryker-tmp/engines-mutation-report.html
+            .stryker-tmp/engines-mutation-report.json
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14
 
   # #2564: the Garmin engine (lib/garmin/engine.ts and its rule modules)
   # has its own scope and job, because its ~4,500 covered mutants alone run
@@ -100,8 +151,44 @@ jobs:
       - name: Setup Node Workspace
         uses: ./.github/actions/setup-node-workspace
 
+      - name: Restore Stryker Incremental Report (Garmin Engine)
+        if: inputs.force_full != true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: reports/stryker-garmin-incremental.json
+          key: stryker-garmin-incremental-${{ github.sha }}
+          restore-keys: |
+            stryker-garmin-incremental-
+
       - name: Run Every Garmin Engine Mutant
-        run: npm run test:mutation -- --garmin
+        run: |
+          set -euo pipefail
+          if [ "${FORCE_FULL}" = "true" ]; then
+            npm run test:mutation -- --garmin --incremental --force
+          else
+            npm run test:mutation -- --garmin --incremental
+          fi
+        env:
+          FORCE_FULL: ${{ inputs.force_full }}
+
+      - name: Save Stryker Incremental Report (default branch only)
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: reports/stryker-garmin-incremental.json
+          key: stryker-garmin-incremental-${{ github.sha }}-${{ github.run_id }}
+
+      - name: Upload Mutation Report Artifact
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-report-garmin
+          path: |
+            .stryker-tmp/garmin-mutation-report.html
+            .stryker-tmp/garmin-mutation-report.json
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14
 
   # #2607: about 1,900 mutants took 119 minutes on a loaded 4-core
   # container (the Garmin scope's 79 minutes there took 65 on a hosted
@@ -132,5 +219,41 @@ jobs:
       - name: Setup Node Workspace
         uses: ./.github/actions/setup-node-workspace
 
+      - name: Restore Stryker Incremental Report (Study Data, ${{ matrix.layer }})
+        if: inputs.force_full != true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: reports/stryker-study-data-${{ matrix.layer }}-incremental.json
+          key: stryker-study-data-${{ matrix.layer }}-incremental-${{ github.sha }}
+          restore-keys: |
+            stryker-study-data-${{ matrix.layer }}-incremental-
+
       - name: Run Every Study Data Mutant
-        run: npm run test:mutation -- --study-data
+        run: |
+          set -euo pipefail
+          if [ "${FORCE_FULL}" = "true" ]; then
+            npm run test:mutation -- --study-data --incremental --force
+          else
+            npm run test:mutation -- --study-data --incremental
+          fi
+        env:
+          FORCE_FULL: ${{ inputs.force_full }}
+
+      - name: Save Stryker Incremental Report (default branch only)
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: reports/stryker-study-data-${{ matrix.layer }}-incremental.json
+          key: stryker-study-data-${{ matrix.layer }}-incremental-${{ github.sha }}-${{ github.run_id }}
+
+      - name: Upload Mutation Report Artifact
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-report-study-data-${{ matrix.layer }}
+          path: |
+            .stryker-tmp/study-data-${{ matrix.layer }}-mutation-report.html
+            .stryker-tmp/study-data-${{ matrix.layer }}-mutation-report.json
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14

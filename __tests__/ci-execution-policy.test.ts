@@ -422,6 +422,146 @@ describe("CI Execution Policy", () => {
       expect(block).not.toContain("--garmin");
       expect(block).not.toContain("--study-data");
     });
+
+    it("caches weekly scope incremental reports with split restore/save and supports force_full dispatch", () => {
+      const weekly = fs.readFileSync(
+        path.join(process.cwd(), ".github/workflows/mutation-weekly.yml"),
+        "utf8"
+      );
+      const { jobs: weeklyJobs } = parseWorkflowJobs(weekly);
+      const weeklyJobBlock = (name: string): string => {
+        const entry = weeklyJobs.find((job) => job.name === name);
+        expect(
+          entry,
+          `missing job ${name} in mutation-weekly.yml`
+        ).toBeDefined();
+        return entry!.block;
+      };
+
+      expect(weekly).toMatch(
+        /workflow_dispatch:\s*\n\s+inputs:\s*\n\s+force_full:\s*\n[\s\S]*?type: boolean\s*\n\s+default: false/
+      );
+      expect(weekly).not.toMatch(/uses:\s*actions\/cache@/);
+
+      const scopeExpectations = [
+        {
+          job: "mutation-engines",
+          flag: "--engines",
+          incrementalFile: "reports/stryker-engines-incremental.json",
+          prefix: "stryker-engines-incremental-",
+        },
+        {
+          job: "mutation-garmin",
+          flag: "--garmin",
+          incrementalFile: "reports/stryker-garmin-incremental.json",
+          prefix: "stryker-garmin-incremental-",
+        },
+        {
+          job: "mutation-study-data",
+          flag: "--study-data",
+          incrementalFile:
+            "reports/stryker-study-data-${{ matrix.layer }}-incremental.json",
+          prefix: "stryker-study-data-${{ matrix.layer }}-incremental-",
+        },
+      ];
+
+      for (const scope of scopeExpectations) {
+        const jobText = weeklyJobBlock(scope.job);
+        expect(jobText, scope.job).toMatch(
+          /uses: actions\/cache\/restore@[0-9a-f]{40} # v6\.1\.0/
+        );
+        expect(jobText, scope.job).toMatch(
+          /uses: actions\/cache\/save@[0-9a-f]{40} # v6\.1\.0/
+        );
+        expect(jobText, scope.job).toContain(`path: ${scope.incrementalFile}`);
+        expect(jobText, scope.job).toContain(scope.prefix);
+        expect(jobText, scope.job).toContain(
+          "if: github.ref == 'refs/heads/main'"
+        );
+        expect(jobText, scope.job).toContain(
+          `npm run test:mutation -- ${scope.flag} --incremental`
+        );
+        expect(jobText, scope.job).toContain(
+          "FORCE_FULL: ${{ inputs.force_full }}"
+        );
+        expect(jobText, scope.job).toContain(
+          'if [ "${FORCE_FULL}" = "true" ]; then'
+        );
+      }
+    });
+
+    it("uploads distinct Stryker report artifacts with hidden-file flags on every weekly job", () => {
+      const weekly = fs.readFileSync(
+        path.join(process.cwd(), ".github/workflows/mutation-weekly.yml"),
+        "utf8"
+      );
+      const { jobs: weeklyJobs } = parseWorkflowJobs(weekly);
+      const expectedArtifacts = new Map<
+        string,
+        { name: string; paths: string[] }
+      >([
+        [
+          "mutation-full",
+          {
+            name: "mutation-report-full",
+            paths: [".stryker-tmp/mutation-report.html"],
+          },
+        ],
+        [
+          "mutation-engines",
+          {
+            name: "mutation-report-engines",
+            paths: [
+              ".stryker-tmp/engines-mutation-report.html",
+              ".stryker-tmp/engines-mutation-report.json",
+            ],
+          },
+        ],
+        [
+          "mutation-garmin",
+          {
+            name: "mutation-report-garmin",
+            paths: [
+              ".stryker-tmp/garmin-mutation-report.html",
+              ".stryker-tmp/garmin-mutation-report.json",
+            ],
+          },
+        ],
+        [
+          "mutation-study-data",
+          {
+            name: "mutation-report-study-data-${{ matrix.layer }}",
+            paths: [
+              ".stryker-tmp/study-data-${{ matrix.layer }}-mutation-report.html",
+              ".stryker-tmp/study-data-${{ matrix.layer }}-mutation-report.json",
+            ],
+          },
+        ],
+      ]);
+
+      const seenNames = new Set<string>();
+      for (const [jobName, expected] of expectedArtifacts) {
+        const entry = weeklyJobs.find((job) => job.name === jobName);
+        expect(entry, `missing job ${jobName}`).toBeDefined();
+        const uploadBlock = entry!.block.slice(
+          entry!.block.indexOf("Upload Mutation Report Artifact")
+        );
+        expect(uploadBlock, jobName).toContain("if: ${{ !cancelled() }}");
+        expect(uploadBlock, jobName).toMatch(
+          /uses: actions\/upload-artifact@[0-9a-f]{40} # v\d+\.\d+\.\d+/
+        );
+        expect(uploadBlock, jobName).toContain(`name: ${expected.name}`);
+        expect(uploadBlock, jobName).toContain("include-hidden-files: true");
+        expect(uploadBlock, jobName).toContain("if-no-files-found: ignore");
+        expect(uploadBlock, jobName).toContain("retention-days: 14");
+        for (const reportPath of expected.paths) {
+          expect(uploadBlock, jobName).toContain(reportPath);
+        }
+        seenNames.add(expected.name);
+      }
+
+      expect(seenNames.size).toBe(expectedArtifacts.size);
+    });
   });
 
   describe("cross-device-matrix retains manual full-matrix capability", () => {

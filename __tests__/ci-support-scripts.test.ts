@@ -10,9 +10,12 @@ import {
   withoutBenchmarkEvidenceCheck,
 } from "../scripts/dx";
 import {
+  appendStepSummary,
   buildStrykerArgs,
   fileBreakFailures,
   fileScores,
+  formatMutationSummary,
+  runMutationGate,
 } from "../scripts/run-mutation-tests";
 import type { DiagnosticSummary } from "../lib/dx/doctor";
 
@@ -194,6 +197,98 @@ describe("CI support scripts (#1767)", () => {
       expect(fileBreakFailures(scores, { "lib/z.ts": 0 })).toEqual([
         "lib/z.ts: not in the report",
       ]);
+    });
+
+    it("formats a Markdown job summary table with pass, fail, missing, and Stryker failure states", () => {
+      const scores = fileScores(report);
+      const md = formatMutationSummary({
+        scopeLabel: "engines",
+        scores,
+        breaks: {
+          "lib/a.ts": 51,
+          "lib/b.ts": 90,
+          "lib/missing.ts": 80,
+        },
+        strykerFailed: true,
+      });
+
+      expect(md).toContain("### Mutation Testing Summary (engines)");
+      expect(md).toContain("Stryker exited with a non-zero status");
+      expect(md).toContain("| File | Score | Floor | Status |");
+      expect(md).toContain("| `lib/a.ts` | 50.00% | 51% | FAIL |");
+      expect(md).toContain("| `lib/b.ts` | 100.00% | 90% | PASS |");
+      expect(md).toContain(
+        "| `lib/missing.ts` | missing | 80% | FAIL (missing) |"
+      );
+    });
+
+    it("appends Markdown summaries only when GITHUB_STEP_SUMMARY is set", () => {
+      const tmpDir = fs.mkdtempSync(
+        path.join(os.tmpdir(), "mutation-summary-")
+      );
+      const originalStepSummary = process.env.GITHUB_STEP_SUMMARY;
+      delete process.env.GITHUB_STEP_SUMMARY;
+      try {
+        const summaryFile = path.join(tmpDir, "step-summary.md");
+        expect(appendStepSummary("ignored")).toBe(false);
+        expect(appendStepSummary("ignored", undefined)).toBe(false);
+        expect(appendStepSummary("ignored", "")).toBe(false);
+        expect(appendStepSummary("ignored", "   ")).toBe(false);
+        expect(appendStepSummary("### Summary\n", summaryFile)).toBe(true);
+        expect(fs.readFileSync(summaryFile, "utf8")).toBe("### Summary\n");
+
+        process.env.GITHUB_STEP_SUMMARY = summaryFile;
+        expect(appendStepSummary("More\n")).toBe(true);
+        expect(fs.readFileSync(summaryFile, "utf8")).toBe(
+          "### Summary\nMore\n"
+        );
+      } finally {
+        if (originalStepSummary === undefined) {
+          delete process.env.GITHUB_STEP_SUMMARY;
+        } else {
+          process.env.GITHUB_STEP_SUMMARY = originalStepSummary;
+        }
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    });
+
+    it("reads the JSON report and writes GITHUB_STEP_SUMMARY even after a Stryker threshold exit", async () => {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mutation-gate-"));
+      try {
+        const reportRel = ".stryker-tmp/engines-mutation-report.json";
+        const reportAbs = path.join(tmpDir, reportRel);
+        fs.mkdirSync(path.dirname(reportAbs), { recursive: true });
+        fs.writeFileSync(reportAbs, JSON.stringify(report), "utf8");
+        const summaryFile = path.join(tmpDir, "step-summary.md");
+
+        let exitCode: number | null = null;
+        await expect(
+          runMutationGate(["--engines", "--incremental"], {
+            cwd: tmpDir,
+            summaryPath: summaryFile,
+            execStryker: () => {
+              throw new Error("Stryker exited with code 1");
+            },
+            loadScopeConfig: async () => ({
+              fileBreaks: { "lib/a.ts": 51, "lib/b.ts": 90 },
+              ENGINES_JSON_REPORT: reportRel,
+            }),
+            exit: (code: number) => {
+              exitCode = code;
+              throw new Error(`EXIT_${code}`);
+            },
+          })
+        ).rejects.toThrow("EXIT_1");
+
+        expect(exitCode).toBe(1);
+        const written = fs.readFileSync(summaryFile, "utf8");
+        expect(written).toContain("### Mutation Testing Summary (engines)");
+        expect(written).toContain("Stryker exited with a non-zero status");
+        expect(written).toContain("| `lib/a.ts` | 50.00% | 51% | FAIL |");
+        expect(written).toContain("| `lib/b.ts` | 100.00% | 90% | PASS |");
+      } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
     });
 
     it.each([

@@ -123,12 +123,134 @@ export function fileBreakFailures(
   });
 }
 
-async function checkScopeFileBreaks(config: string): Promise<void> {
-  const { fileBreaks, ENGINES_JSON_REPORT } = (await import(
-    pathToFileURL(path.join(workspaceRoot, config)).href
-  )) as { fileBreaks: Record<string, number>; ENGINES_JSON_REPORT: string };
+/** Input for formatting a Markdown mutation summary table. */
+export interface MutationSummaryInput {
+  scopeLabel: string;
+  scores: Record<string, number>;
+  breaks: Record<string, number>;
+  strykerFailed?: boolean;
+  reportMissing?: boolean;
+}
+
+/**
+ * Formats a Markdown job summary with a per-file score, floor, and status table.
+ */
+export function formatMutationSummary({
+  scopeLabel,
+  scores,
+  breaks,
+  strykerFailed = false,
+  reportMissing = false,
+}: MutationSummaryInput): string {
+  const lines: string[] = [`### Mutation Testing Summary (${scopeLabel})`, ""];
+
+  if (strykerFailed) {
+    lines.push(
+      reportMissing
+        ? "Stryker exited with a non-zero status before writing a JSON report."
+        : "Stryker exited with a non-zero status (threshold breach or execution error).",
+      ""
+    );
+  }
+
+  const breakEntries = Object.entries(breaks);
+  if (breakEntries.length > 0 && !reportMissing) {
+    lines.push("| File | Score | Floor | Status |");
+    lines.push("| --- | ---: | ---: | --- |");
+    for (const [file, floor] of breakEntries) {
+      const score = scores[file];
+      if (score === undefined) {
+        lines.push(`| \`${file}\` | missing | ${floor}% | FAIL (missing) |`);
+      } else {
+        const status = score < floor ? "FAIL" : "PASS";
+        lines.push(
+          `| \`${file}\` | ${score.toFixed(2)}% | ${floor}% | ${status} |`
+        );
+      }
+    }
+    lines.push("");
+  } else if (!reportMissing && !strykerFailed) {
+    lines.push("Status: PASS", "");
+  }
+
+  return `${lines.join("\n")}\n`;
+}
+
+/**
+ * Appends Markdown content to GITHUB_STEP_SUMMARY when configured.
+ * Returns true if written, false when no summary path is set.
+ */
+export function appendStepSummary(
+  markdown: string,
+  summaryPath: string | undefined = process.env.GITHUB_STEP_SUMMARY
+): boolean {
+  const trimmedPath = summaryPath?.trim();
+  if (!trimmedPath) return false;
+  const content = markdown.endsWith("\n") ? markdown : `${markdown}\n`;
+  fs.appendFileSync(trimmedPath, content, "utf8");
+  return true;
+}
+
+function resolveScopeLabel(scopeFlag: string | undefined): string {
+  if (!scopeFlag) return "base";
+  const name = scopeFlag.replace(/^--/, "");
+  if (scopeFlag === "--study-data" && process.env.STRYKER_STUDY_DATA_LAYER) {
+    return `${name} (${process.env.STRYKER_STUDY_DATA_LAYER})`;
+  }
+  return name;
+}
+
+/** Optional overrides for testing `runMutationGate` without spawning Stryker. */
+export interface RunMutationGateOptions {
+  cwd?: string;
+  summaryPath?: string;
+  execStryker?: (strykerArgs: readonly string[]) => void;
+  loadScopeConfig?: (config: string) => Promise<{
+    fileBreaks: Record<string, number>;
+    ENGINES_JSON_REPORT: string;
+  }>;
+  exit?: (code: number) => never;
+}
+
+async function checkScopeFileBreaks(
+  config: string,
+  scopeLabel: string,
+  strykerFailed: boolean,
+  options: Pick<
+    RunMutationGateOptions,
+    "cwd" | "summaryPath" | "loadScopeConfig"
+  > = {}
+): Promise<boolean> {
+  const rootDir = options.cwd ?? workspaceRoot;
+  const loadConfig =
+    options.loadScopeConfig ??
+    (async (cfg: string) =>
+      (await import(pathToFileURL(path.join(rootDir, cfg)).href)) as {
+        fileBreaks: Record<string, number>;
+        ENGINES_JSON_REPORT: string;
+      });
+  const { fileBreaks, ENGINES_JSON_REPORT } = await loadConfig(config);
+  const reportPath = path.join(rootDir, ENGINES_JSON_REPORT);
+
+  if (!fs.existsSync(reportPath)) {
+    appendStepSummary(
+      formatMutationSummary({
+        scopeLabel,
+        scores: {},
+        breaks: fileBreaks,
+        strykerFailed,
+        reportMissing: true,
+      }),
+      options.summaryPath
+    );
+    if (!strykerFailed) {
+      console.error(`\n❌ Expected mutation report missing at ${reportPath}.`);
+    }
+    return true;
+  }
+
   const report = JSON.parse(
-    fs.readFileSync(path.join(workspaceRoot, ENGINES_JSON_REPORT), "utf8")
+    fs.readFileSync(reportPath, "utf8")
   ) as MutationReport;
   const scores = fileScores(report);
   for (const file of Object.keys(fileBreaks)) {
@@ -136,36 +258,86 @@ async function checkScopeFileBreaks(config: string): Promise<void> {
       `  ${file}: ${scores[file]?.toFixed(2) ?? "missing"}% (break ${fileBreaks[file]})`
     );
   }
+
   const failures = fileBreakFailures(scores, fileBreaks);
+  appendStepSummary(
+    formatMutationSummary({
+      scopeLabel,
+      scores,
+      breaks: fileBreaks,
+      strykerFailed,
+    }),
+    options.summaryPath
+  );
+
   if (failures.length > 0) {
     console.error(
       `\n❌ Per-file mutation breaks failed:\n${failures.join("\n")}`
     );
-    process.exit(1);
+    return true;
   }
+  return false;
 }
 
 export async function runMutationGate(
-  args: readonly string[] = []
+  args: readonly string[] = [],
+  options: RunMutationGateOptions = {}
 ): Promise<void> {
   const strykerArgs = buildStrykerArgs(args);
+  const rootDir = options.cwd ?? workspaceRoot;
+  const exitFn = options.exit ?? ((code: number) => process.exit(code));
+  const execStryker =
+    options.execStryker ??
+    ((cliArgs: readonly string[]) => {
+      execFileSync(process.execPath, [strykerCli, ...cliArgs], {
+        cwd: rootDir,
+        stdio: "inherit",
+        env: process.env,
+      });
+    });
+
   console.log(
     `\n🧬 Executing Stryker Mutation Testing Gate (stryker ${strykerArgs.join(" ")})...`
   );
+
+  let strykerFailed = false;
   try {
-    execFileSync(process.execPath, [strykerCli, ...strykerArgs], {
-      cwd: workspaceRoot,
-      stdio: "inherit",
-      env: process.env,
-    });
-  } catch (_error) {
+    execStryker(strykerArgs);
+  } catch {
+    strykerFailed = true;
     console.error(
       "\n❌ Stryker mutation testing failed or fell below threshold."
     );
-    process.exit(1);
   }
+
   const scope = Object.keys(SCOPE_CONFIGS).find((flag) => args.includes(flag));
-  if (scope) await checkScopeFileBreaks(SCOPE_CONFIGS[scope]);
+  const scopeLabel = resolveScopeLabel(scope);
+
+  if (scope) {
+    const breakFailed = await checkScopeFileBreaks(
+      SCOPE_CONFIGS[scope],
+      scopeLabel,
+      strykerFailed,
+      options
+    );
+    if (strykerFailed || breakFailed) {
+      exitFn(1);
+    }
+  } else {
+    appendStepSummary(
+      formatMutationSummary({
+        scopeLabel,
+        scores: {},
+        breaks: {},
+        strykerFailed,
+      }),
+      options.summaryPath
+    );
+    if (strykerFailed) {
+      exitFn(1);
+    }
+  }
+
   console.log("\n✅ Stryker Mutation Testing Gate passed.\n");
 }
 

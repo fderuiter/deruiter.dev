@@ -29,12 +29,21 @@ export const NON_IMPORTABLE_COVERAGE: Array<{
     ],
   },
   {
+    match: /^scripts\/.*\.sh$/u,
+    testNameMatches: [/^lint-shell/u],
+  },
+  {
+    match: /^\.claude\/hooks\//u,
+    testNameMatches: [/^lint-shell/u, /^git-guardrail/u],
+  },
+  {
     match: /^\.husky\//u,
     testNameMatches: [
       /hook-wiring/u,
       /guardrail/u,
       /commit-wizard/u,
       /gate-ordering/u,
+      /^lint-shell/u,
     ],
   },
   {
@@ -63,6 +72,19 @@ export const NON_IMPORTABLE_COVERAGE: Array<{
     ],
   },
   {
+    match: /^\.github\/workflows\//u,
+    testNameMatches: [
+      /^deploy-config/u,
+      /^standards-bom/u,
+      /^public-repository-readiness/u,
+      /^coverage-file-floors/u,
+    ],
+  },
+  {
+    match: /^\.github\/actions\//u,
+    testNameMatches: [/^lint-shell/u],
+  },
+  {
     match: /^config\/ci-inputs\.generated\.json$/u,
     testNameMatches: [/^ci-cache/u, /^ci-input-parity/u, /^ci-run-policy/u],
   },
@@ -88,6 +110,14 @@ export const NON_IMPORTABLE_COVERAGE: Array<{
   {
     match: /^lint-staged\.config\.cjs$/u,
     testNameMatches: [/^dx-tooling/u, /^asset-build-scripts/u],
+  },
+  {
+    match: /^package-lock\.json$/u,
+    testNameMatches: [/^ci-toolchain-pinning/u],
+  },
+  {
+    match: /^\.dependency-cruiser\.cjs$/u,
+    testNameMatches: [/^dependency-cruiser-boundaries/u],
   },
 ];
 

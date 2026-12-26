@@ -35,12 +35,65 @@ describe("Pre-commit test scope for non-importable paths", () => {
     expect(selected).toContain("__tests__/build-data-source-integrity.test.ts");
   });
 
-  it("selects hook coverage when a husky hook is staged", () => {
+  it("selects hook and shell lint coverage when a husky hook is staged", () => {
     const selected = resolveNonImportableTests(workspaceRoot, [
       ".husky/pre-push",
     ]);
-    expect(selected).toContain("__tests__/husky-hook-wiring.test.ts");
-    expect(selected).toContain("__tests__/git-guardrail.test.ts");
+    expect(selected).toEqual([
+      "__tests__/ci-gate-ordering.test.ts",
+      "__tests__/dx-commit-wizard.test.ts",
+      "__tests__/git-guardrail.test.ts",
+      "__tests__/husky-hook-wiring.test.ts",
+      "__tests__/lint-shell.test.ts",
+    ]);
+    expect(selected).toHaveLength(5);
+    expect(selected).toEqual(Array.from(new Set(selected)));
+    expect(selected.length).toBeLessThan(40);
+  });
+
+  it("selects shell lint and guardrail coverage when Claude hooks are staged", () => {
+    const expectedClaudeHookSuites = [
+      "__tests__/git-guardrail.test.ts",
+      "__tests__/lint-shell.test.ts",
+    ];
+
+    for (const stagedPath of [
+      ".claude/hooks/block-dangerous-git.sh",
+      ".claude/hooks/session-start.sh",
+    ]) {
+      const selected = resolveNonImportableTests(workspaceRoot, [stagedPath]);
+      expect(selected).toEqual(expectedClaudeHookSuites);
+      expect(selected.length).toBeLessThan(40);
+    }
+
+    const combined = resolveNonImportableTests(workspaceRoot, [
+      ".claude/hooks/block-dangerous-git.sh",
+      ".claude/hooks/session-start.sh",
+      ".husky/pre-push",
+    ]);
+    expect(combined).toEqual(Array.from(new Set(combined)));
+    expect(combined).toHaveLength(5);
+    expect(combined.length).toBeLessThan(40);
+  });
+
+  it("selects shell lint coverage for shell scripts without expanding non-shell scripts", () => {
+    const scriptsBase = resolveNonImportableTests(workspaceRoot, [
+      "scripts/build.js",
+    ]);
+    expect(scriptsBase).not.toContain("__tests__/lint-shell.test.ts");
+    expect(scriptsBase.length).toBeLessThan(40);
+
+    const shellSelected = resolveNonImportableTests(workspaceRoot, [
+      "scripts/setup.sh",
+    ]);
+    expect(shellSelected).toEqual(Array.from(new Set(shellSelected)));
+    expect(shellSelected).toEqual(
+      Array.from(
+        new Set([...scriptsBase, "__tests__/lint-shell.test.ts"])
+      ).sort()
+    );
+    expect(shellSelected).toContain("__tests__/lint-shell.test.ts");
+    expect(shellSelected.length).toBeLessThan(40);
   });
 
   it("selects bounded agent doc suites when docs/agents files are staged", () => {
@@ -56,7 +109,7 @@ describe("Pre-commit test scope for non-importable paths", () => {
     expect(selected.length).toBeGreaterThan(0);
   });
 
-  it("selects all 12 workflow contract suites when GitHub workflows or actions are staged", () => {
+  it("selects all 16 workflow contract suites and 13 action contract suites when GitHub workflows or actions are staged", () => {
     const expectedWorkflowSuites = [
       "__tests__/ci-action-pinning.test.ts",
       "__tests__/ci-cache.test.ts",
@@ -68,21 +121,48 @@ describe("Pre-commit test scope for non-importable paths", () => {
       "__tests__/ci-service-isolation.test.ts",
       "__tests__/ci-support-scripts.test.ts",
       "__tests__/ci-toolchain-pinning.test.ts",
+      "__tests__/coverage-file-floors.test.ts",
+      "__tests__/deploy-config.test.ts",
       "__tests__/issue-hygiene-workflow.test.ts",
+      "__tests__/neon-backup-workflow.test.ts",
+      "__tests__/public-repository-readiness.test.ts",
+      "__tests__/standards-bom.test.ts",
+    ];
+    const expectedActionSuites = [
+      "__tests__/ci-action-pinning.test.ts",
+      "__tests__/ci-cache.test.ts",
+      "__tests__/ci-cancel-closed-pr.test.ts",
+      "__tests__/ci-execution-policy.test.ts",
+      "__tests__/ci-gate-ordering.test.ts",
+      "__tests__/ci-input-parity.test.ts",
+      "__tests__/ci-run-policy.test.ts",
+      "__tests__/ci-service-isolation.test.ts",
+      "__tests__/ci-support-scripts.test.ts",
+      "__tests__/ci-toolchain-pinning.test.ts",
+      "__tests__/issue-hygiene-workflow.test.ts",
+      "__tests__/lint-shell.test.ts",
       "__tests__/neon-backup-workflow.test.ts",
     ];
 
-    for (const stagedPath of [
+    const workflowSelected = resolveNonImportableTests(workspaceRoot, [
       ".github/workflows/ci.yml",
+    ]);
+    expect(workflowSelected).toEqual(expectedWorkflowSuites);
+    expect(workflowSelected).toHaveLength(16);
+    expect(workflowSelected).not.toContain(
+      "__tests__/setup-provider-workflow.test.ts"
+    );
+    expect(workflowSelected.length).toBeLessThan(40);
+
+    const actionSelected = resolveNonImportableTests(workspaceRoot, [
       ".github/actions/setup-node-workspace/action.yml",
-    ]) {
-      const selected = resolveNonImportableTests(workspaceRoot, [stagedPath]);
-      expect(selected).toEqual(expectedWorkflowSuites);
-      expect(selected).not.toContain(
-        "__tests__/setup-provider-workflow.test.ts"
-      );
-      expect(selected.length).toBeLessThan(40);
-    }
+    ]);
+    expect(actionSelected).toEqual(expectedActionSuites);
+    expect(actionSelected).toHaveLength(13);
+    expect(actionSelected).not.toContain(
+      "__tests__/setup-provider-workflow.test.ts"
+    );
+    expect(actionSelected.length).toBeLessThan(40);
   });
 
   it("selects CI input contract suites when config/ci-inputs.generated.json is staged and deduplicates with workflow paths", () => {
@@ -101,9 +181,36 @@ describe("Pre-commit test scope for non-importable paths", () => {
       "config/ci-inputs.generated.json",
     ]);
     expect(combined).toEqual(Array.from(new Set(combined)));
-    expect(combined).toHaveLength(12);
+    expect(combined).toHaveLength(16);
     expect(combined).not.toContain("__tests__/setup-provider-workflow.test.ts");
     expect(combined.length).toBeLessThan(40);
+  });
+
+  it("selects toolchain pinning coverage when package-lock.json is staged and deduplicates with workflows", () => {
+    const selected = resolveNonImportableTests(workspaceRoot, [
+      "package-lock.json",
+    ]);
+    expect(selected).toEqual(["__tests__/ci-toolchain-pinning.test.ts"]);
+    expect(selected.length).toBeLessThan(40);
+
+    const combined = resolveNonImportableTests(workspaceRoot, [
+      "package-lock.json",
+      ".github/workflows/ci.yml",
+    ]);
+    expect(combined).toEqual(Array.from(new Set(combined)));
+    expect(combined).toHaveLength(16);
+    expect(combined.length).toBeLessThan(40);
+  });
+
+  it("selects dependency-cruiser boundary coverage when .dependency-cruiser.cjs is staged", () => {
+    const selected = resolveNonImportableTests(workspaceRoot, [
+      ".dependency-cruiser.cjs",
+    ]);
+    expect(selected).toEqual([
+      "__tests__/dependency-cruiser-boundaries.test.ts",
+    ]);
+    expect(selected).toEqual(Array.from(new Set(selected)));
+    expect(selected.length).toBeLessThan(40);
   });
 
   it("selects mutation and Vitest ESM suites for Stryker configs and runner without duplicates", () => {
@@ -344,5 +451,8 @@ describe("Pre-commit test scope for non-importable paths", () => {
     );
     expect(patterns.some((p) => p.includes("renv"))).toBe(true);
     expect(patterns.some((p) => p.includes("lint-staged"))).toBe(true);
+    expect(patterns.some((p) => p.includes(".claude\\/hooks"))).toBe(true);
+    expect(patterns.some((p) => p.includes("package-lock"))).toBe(true);
+    expect(patterns.some((p) => p.includes(".dependency-cruiser"))).toBe(true);
   });
 });

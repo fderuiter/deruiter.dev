@@ -479,8 +479,8 @@ jobs:
   # suite. The issue makes sure a person sees the failure before then.
   rc-failed:
     name: Report a failed release candidate
-    needs: [gate, rc-build, rc-browser, rc-browser-report]
-    if: always() && needs.gate.outputs.ship == 'true' && (needs.rc-build.result == 'failure' || needs.rc-browser.result == 'failure' || needs.rc-browser-report.result == 'failure')
+    needs: [gate, rc-build, rc-browser, rc-browser-report, attest-release]
+    if: ${{ !cancelled() && needs.gate.outputs.ship == 'true' && (needs.rc-build.result == 'failure' || needs.rc-browser.result == 'failure' || needs.rc-browser-report.result == 'failure' || needs.attest-release.result == 'failure') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -492,6 +492,7 @@ jobs:
       BUILD: ${{ needs.rc-build.result }}
       BROWSER: ${{ needs.rc-browser.result }}
       REPORT: ${{ needs.rc-browser-report.result }}
+      ATTEST: ${{ needs.attest-release.result }}
       OWNER: ${{ github.repository_owner }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
@@ -499,17 +500,18 @@ jobs:
         run: |
           set -euo pipefail
           body=$(cat <<EOF
-          The weekly train stopped before deploying: the release candidate \`$CANDIDATE\` failed its own tests. Production is unchanged and no GitHub Release was drafted.
+          The weekly train stopped before deploying: the release candidate \`$CANDIDATE\` failed pre-deploy checks. Production is unchanged and no GitHub Release was drafted.
 
           - Release candidate build: $BUILD
           - Release candidate browser suite: $BROWSER
           - Release candidate merged report & accessibility: $REPORT
+          - Release supply-chain attestation: $ATTEST
           - Run: $RUN_URL
 
           Fix the failure on \`main\`. The next weekly run tests the new HEAD; to release sooner, use Run workflow.
           EOF
           )
-          gh issue create --title "ops(release): release candidate ${CANDIDATE:0:7} failed its browser suite" \
+          gh issue create --title "ops(release): release candidate ${CANDIDATE:0:7} failed pre-deploy checks" \
             --assignee "$OWNER" --body "$body"
 
   attest-release:

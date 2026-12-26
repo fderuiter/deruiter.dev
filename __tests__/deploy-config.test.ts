@@ -212,6 +212,15 @@ describe("production deploy configuration", () => {
     expect(gateJob).toContain("CDISC CORE (SDTMIG 3.4, USDM 4.0)");
     expect(gateJob).toContain("study-data-core.yml");
 
+    const rcFailed = job("rc-failed");
+    expect(rcFailed).toMatch(/needs:\s*\[[^\]]*\battest-release\b[^\]]*\]/);
+    expect(rcFailed).toContain("!cancelled()");
+    expect(rcFailed).not.toContain("always()");
+    expect(rcFailed).toContain("needs.attest-release.result == 'failure'");
+    expect(rcFailed).toContain("ATTEST: ${{ needs.attest-release.result }}");
+    expect(rcFailed).toContain("$ATTEST");
+    expect(rcFailed).not.toContain("failed its browser suite");
+
     const attestRelease = job("attest-release");
     const attestDownload = attestRelease.indexOf(
       "Download Release Supply-Chain Artifacts"

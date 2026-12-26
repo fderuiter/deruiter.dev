@@ -117,11 +117,25 @@ describe("CI Gate Ordering", () => {
     ) as { scripts: Record<string, string> };
 
     const quality = pkg.scripts.quality;
+    const steps = quality.split("&&").map((step) => step.trim());
+
+    expect(steps).toContain("npm run typecheck:budget");
+    expect(steps).toContain("npm run lint");
+    expect(steps).toContain("npm run format:check");
+    expect(steps).toContain("npm run lint:boundaries");
+    expect(steps).toContain("npm run audit:r-renv");
+    expect(steps).toContain("npm run audit:overrides -- --check");
+    expect(steps).not.toContain("npm run check");
+
     expect(quality).toContain("bench:pages");
     expect(quality).toContain("verify");
     expect(quality.indexOf("bench:pages")).toBeLessThan(
       quality.lastIndexOf("verify")
     );
+
+    expect(pkg.scripts["pretypecheck:budget"]).toBe("prisma generate");
+    expect(pkg.scripts.check).toBeTruthy();
+    expect(pkg.scripts.typecheck).toBeTruthy();
   });
 
   it("builds with the same entrypoint production uses", () => {

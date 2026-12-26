@@ -226,13 +226,27 @@ describe("CI support scripts (#1767)", () => {
       const tmpDir = fs.mkdtempSync(
         path.join(os.tmpdir(), "mutation-summary-")
       );
+      const originalStepSummary = process.env.GITHUB_STEP_SUMMARY;
+      delete process.env.GITHUB_STEP_SUMMARY;
       try {
         const summaryFile = path.join(tmpDir, "step-summary.md");
+        expect(appendStepSummary("ignored")).toBe(false);
         expect(appendStepSummary("ignored", undefined)).toBe(false);
         expect(appendStepSummary("ignored", "")).toBe(false);
         expect(appendStepSummary("### Summary\n", summaryFile)).toBe(true);
         expect(fs.readFileSync(summaryFile, "utf8")).toBe("### Summary\n");
+
+        process.env.GITHUB_STEP_SUMMARY = summaryFile;
+        expect(appendStepSummary("More\n")).toBe(true);
+        expect(fs.readFileSync(summaryFile, "utf8")).toBe(
+          "### Summary\nMore\n"
+        );
       } finally {
+        if (originalStepSummary === undefined) {
+          delete process.env.GITHUB_STEP_SUMMARY;
+        } else {
+          process.env.GITHUB_STEP_SUMMARY = originalStepSummary;
+        }
         fs.rmSync(tmpDir, { recursive: true, force: true });
       }
     });

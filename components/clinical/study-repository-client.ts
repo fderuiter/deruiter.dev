@@ -383,7 +383,7 @@ export function createStudyRepositoryClient(
       if (safeGetRawItem(CRF_LEGACY_DRAFT_KEY) !== null) {
         try {
           const { loadStudyDraft, exportStudyToUsdmObject } =
-            await import("@/lib/crf");
+            await import("@/lib/crf/usdm");
           const crfDraft = loadStudyDraft();
           if (crfDraft.status === "recovered") {
             const usdm = exportStudyToUsdmObject(crfDraft.study);

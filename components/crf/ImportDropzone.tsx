@@ -13,11 +13,13 @@ import {
 } from "@tabler/icons-react";
 import {
   MAX_EDC_IMPORT_FILE_SIZE_BYTES,
+  formatEdcImportSizeLimitError,
+} from "@/lib/crf/edc-simulator";
+import {
   MAX_FILE_SIZE_BYTES,
   detectAndParseStudyFile,
-  formatEdcImportSizeLimitError,
   ParsedStudyFileResult,
-} from "@/lib/crf";
+} from "@/lib/crf/importers";
 import { clamp, formatBytes } from "@/lib/utils";
 import { NoPhiNotice } from "./NoPhiNotice";
 

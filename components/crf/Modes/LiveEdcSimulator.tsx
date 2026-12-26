@@ -10,28 +10,30 @@ import {
   StudyProtocol,
 } from "@/lib/crf/types";
 import {
-  CDISC_NULL_FLAVORS,
   DEFAULT_EDC_SUBJECTS,
   DEFAULT_REPEAT_KEY,
   type RepeatScopeQuery,
-  StudyProtocolEngine,
   buildSimulationCellKey,
   buildSubjectFieldValues,
-  describeFieldConditionalState,
+  dispatchEdcSimulationAction,
   evaluateDerivedFormValues,
-  formatPrecisionDate,
   getActiveRepeatKey,
   getEdcRoleActorLabel,
   getEdcRolePermissions,
   getFormSignatureStatus,
   getScheduledFormsForVisit,
-  isCdiscNullFlavor,
   listActiveRepeatKeys,
-  parsePrecisionDate,
-  resolveFormConditionalState,
   seedEdcSimulationState,
   validateEdcFormSubmission,
-} from "@/lib/crf";
+} from "@/lib/crf/edc-simulator";
+import {
+  CDISC_NULL_FLAVORS,
+  describeFieldConditionalState,
+  formatPrecisionDate,
+  isCdiscNullFlavor,
+  parsePrecisionDate,
+  resolveFormConditionalState,
+} from "@/lib/crf/core";
 import { NoPhiNotice } from "../NoPhiNotice";
 import { EdcClinicalDataExchangePanel } from "./EdcClinicalDataExchangePanel";
 import { EdcLedgerViews } from "./EdcLedgerViews";
@@ -63,7 +65,14 @@ import { TooltipButton } from "@/components/ui/Tooltip";
 interface LiveEdcSimulatorProps {
   study: StudyProtocol;
   simulationState?: EdcSimulationState;
-  onDispatchSimulationAction?: (action: EdcSimulationActionInput) => void;
+  onDispatchSimulationAction?: (
+    action: EdcSimulationActionInput,
+    dispatcher?: (
+      prev: StudyProtocol,
+      input: EdcSimulationActionInput,
+      nowIso: string
+    ) => StudyProtocol
+  ) => void;
   onUpdateSimulationState?: (nextState: EdcSimulationState) => void;
   onReplaceStudy?: (nextStudy: StudyProtocol) => void;
 }
@@ -118,10 +127,10 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
 
   const dispatchAction = (action: EdcSimulationActionInput) => {
     if (onDispatchSimulationAction) {
-      onDispatchSimulationAction(action);
+      onDispatchSimulationAction(action, dispatchEdcSimulationAction);
       return;
     }
-    const nextStudy = StudyProtocolEngine.dispatchSimulationAction(
+    const nextStudy = dispatchEdcSimulationAction(
       { ...study, simulationState: rawSimState },
       action
     );

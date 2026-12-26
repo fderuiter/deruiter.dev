@@ -19,7 +19,7 @@ import {
   type LibraryConflictChoice,
   type LibraryUpgradeChange,
   type LibraryUpgradeStatus,
-} from "@/lib/crf";
+} from "@/lib/crf/core";
 import type { RawStorage } from "@/lib/safe-storage";
 
 interface LibraryUpgradeModalProps {

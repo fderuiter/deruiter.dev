@@ -15,7 +15,7 @@ import {
   IconTable,
 } from "@tabler/icons-react";
 import { ClinicalDataType, CRFField } from "@/lib/crf/types";
-import { createDefaultRepeatingColumns } from "@/lib/crf";
+import { createDefaultRepeatingColumns } from "@/lib/crf/core";
 import { generateId } from "@/lib/utils";
 
 interface WidgetItem {

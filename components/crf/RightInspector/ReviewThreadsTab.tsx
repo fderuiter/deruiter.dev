@@ -6,7 +6,7 @@ import type {
   StudyReviewActor,
   StudyReviewRole,
   StudyReviewThread,
-} from "@/lib/crf";
+} from "@/lib/crf/types";
 
 interface ReviewThreadsTabProps {
   threads: StudyReviewThread[];

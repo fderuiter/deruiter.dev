@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from "react";
-import * as crf from "@/lib/crf";
+import { lintForm as runLintForm } from "@/lib/crf/evaluator";
 import {
   EvaluateFormulaHandler,
   EvaluateFormulaInput,
@@ -28,7 +28,7 @@ export function useCrfService() {
   );
   const lintFormulaHandler = useMemo(() => new LintFormulaHandler(), []);
   const lintFormHandler = useMemo(
-    () => new LintFormHandler((form) => crf.lintForm(form)),
+    () => new LintFormHandler((form) => runLintForm(form)),
     []
   );
 

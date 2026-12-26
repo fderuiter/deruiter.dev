@@ -27,11 +27,19 @@ const freshness = vi.hoisted(() => ({
 const draft = vi.hoisted(() => ({ load: vi.fn() }));
 const storage = vi.hoisted(() => ({ get: vi.fn() }));
 
-vi.mock("@/lib/crf", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/crf")>();
+vi.mock("@/lib/crf/core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/crf/core")>();
   return {
     ...actual,
     assessScenarioFreshness: freshness.assess,
+    loadStudyDraft: draft.load,
+  };
+});
+
+vi.mock("@/lib/crf/usdm", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/crf/usdm")>();
+  return {
+    ...actual,
     loadStudyDraft: draft.load,
   };
 });

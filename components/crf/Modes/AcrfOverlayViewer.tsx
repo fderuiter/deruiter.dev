@@ -7,7 +7,8 @@ import {
 import React, { useState, useEffect, useMemo } from "react";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { StudyProtocol } from "@/lib/crf/types";
-import { type SdtmMappingRow, getStudyBranding } from "@/lib/crf";
+import { getStudyBranding } from "@/lib/crf/core";
+import type { SdtmMappingRow } from "@/lib/crf/exporters";
 import {
   IconFileCode,
   IconPrinter,
@@ -47,7 +48,7 @@ export const AcrfOverlayViewer: React.FC<AcrfOverlayViewerProps> = ({
 
   useEffect(() => {
     let isMounted = true;
-    import("@/lib/crf").then(
+    import("@/lib/crf/exporters").then(
       ({
         generateSdtmMappingMatrix,
         generateStudyAcrfBookHtml,
@@ -76,7 +77,7 @@ export const AcrfOverlayViewer: React.FC<AcrfOverlayViewerProps> = ({
     let htmlContent = acrfHtml;
     if (!htmlContent) {
       const { generateStudyAcrfBookHtml, generateAcrfHtml } =
-        await import("@/lib/crf");
+        await import("@/lib/crf/exporters");
       htmlContent =
         viewMode === "study_book"
           ? generateStudyAcrfBookHtml(study, { mode: "annotated", branding })

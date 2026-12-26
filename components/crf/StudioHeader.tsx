@@ -34,7 +34,7 @@ import {
   IconSearch,
   IconArrowRight,
 } from "@tabler/icons-react";
-import { getStudyBranding } from "@/lib/crf";
+import { getStudyBranding } from "@/lib/crf/core";
 import {
   STUDIO_MODE_ORDER,
   STUDIO_STAGES,
@@ -150,7 +150,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
         persistedToIndexedDb = Boolean(committed.persistedToIndexedDb);
       }
       if (exportedUsdm === undefined) {
-        const { exportStudyToUsdmObject } = await import("@/lib/crf");
+        const { exportStudyToUsdmObject } = await import("@/lib/crf/usdm");
         exportedUsdm = exportStudyToUsdmObject(study);
       }
       const handoffErr = storeStudyHandoff(exportedUsdm);

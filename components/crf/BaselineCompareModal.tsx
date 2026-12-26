@@ -25,8 +25,6 @@ import {
   listStudyBaselines,
   listStudyBaselinesAsync,
   hasIndexedDBSupport,
-  MAX_FILE_SIZE_BYTES,
-  detectAndParseStudyFile,
   compareStudyToBaseline,
   describeBaselineDiffCategory,
   describeBaselineDiffChangeType,
@@ -37,7 +35,11 @@ import {
   exportBaselineDiffJson,
   exportBaselineDiffText,
   serializeBaselineDiffToText,
-} from "@/lib/crf";
+} from "@/lib/crf/baselines";
+import {
+  MAX_FILE_SIZE_BYTES,
+  detectAndParseStudyFile,
+} from "@/lib/crf/importers";
 
 export interface BaselineCompareNavigationTarget {
   mode: "designer" | "rules" | "matrix";

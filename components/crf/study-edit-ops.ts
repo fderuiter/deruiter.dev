@@ -1,20 +1,22 @@
 import { safeGetRawItem } from "@/lib/safe-storage";
+import type {
+  CRFField,
+  CRFForm,
+  CRFSection,
+  CodelistDefinition,
+  StudyProtocol,
+  StudyVisit,
+  TestScenario,
+} from "@/lib/crf/types";
 import {
-  type CRFField,
-  type CRFForm,
-  type CRFSection,
-  type CodelistDefinition,
-  type StudyProtocol,
-  type StudyVisit,
-  type TestScenario,
   assessScenarioFreshness,
   assignFormsToVisit,
   generateCdashVariableName,
   generateEngineId,
-  getOncologyPresetSync,
-  loadStudyDraft,
   unassignFormsFromVisit,
-} from "@/lib/crf";
+} from "@/lib/crf/core";
+import { getOncologyPresetSync } from "@/lib/crf/presets";
+import { loadStudyDraft } from "@/lib/crf/usdm";
 
 /**
  * The study the studio opens with: the most recently acknowledged local draft

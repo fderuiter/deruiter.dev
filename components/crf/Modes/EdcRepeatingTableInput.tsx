@@ -2,7 +2,10 @@
 
 import React from "react";
 import { CRFField, EdcUserRole, StudyProtocol } from "@/lib/crf/types";
-import { DEFAULT_REPEAT_KEY, buildSimulationCellKey } from "@/lib/crf";
+import {
+  DEFAULT_REPEAT_KEY,
+  buildSimulationCellKey,
+} from "@/lib/crf/edc-simulator";
 import {
   IconAlertTriangle,
   IconPlus,

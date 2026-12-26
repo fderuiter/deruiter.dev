@@ -35,7 +35,7 @@ import {
   SlashCommandCategory,
   searchSlashCommands,
   CLINICAL_SMART_BLOCKS,
-} from "@/lib/crf";
+} from "@/lib/crf/core";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 
 interface SlashPaletteModalProps {

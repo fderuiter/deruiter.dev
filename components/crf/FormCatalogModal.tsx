@@ -2,7 +2,7 @@
 
 import React, { useId } from "react";
 import { IconLibrary, IconX } from "@tabler/icons-react";
-import type { FormCatalogEntry } from "@/lib/crf";
+import type { FormCatalogEntry } from "@/lib/crf/core";
 import { ModalContainer } from "@/components/ui/ModalContainer";
 import { FormCatalogList } from "./FormCatalogList";
 

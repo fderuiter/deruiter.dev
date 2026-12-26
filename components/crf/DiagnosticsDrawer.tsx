@@ -11,7 +11,7 @@ import {
   validateStudyCompliance,
   autoFixViolation,
   autoFixAllViolations,
-} from "@/lib/crf";
+} from "@/lib/crf/conformance";
 import {
   IconCheck,
   IconX,

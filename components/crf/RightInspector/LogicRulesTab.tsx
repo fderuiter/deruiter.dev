@@ -8,7 +8,8 @@ import {
   AstCondition,
   ConditionGroup,
 } from "@/lib/crf/types";
-import { explainRule, describeRuleLogic } from "@/lib/crf";
+import { explainRule } from "@/lib/crf/evaluator";
+import { describeRuleLogic } from "@/lib/crf/core";
 import { IconPlus, IconTrash } from "@tabler/icons-react";
 import { AstRuleEditor } from "./AstRuleEditor";
 import { RuleWireEditor } from "./RuleWireEditor";

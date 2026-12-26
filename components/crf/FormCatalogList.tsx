@@ -7,7 +7,7 @@ import {
   searchFormCatalog,
   type FormCatalogEntry,
   type FormCatalogSource,
-} from "@/lib/crf";
+} from "@/lib/crf/core";
 
 import { TooltipButton } from "@/components/ui/Tooltip";
 /** Drag payload type for a catalog form dropped on a visit. */

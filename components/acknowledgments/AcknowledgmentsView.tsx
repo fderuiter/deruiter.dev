@@ -10,7 +10,7 @@ import { GROUP_ORDER } from "@/lib/oss-credits/presets";
 import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
 import { ExternalLink } from "./ExternalLink";
 import { PackageSearch, type PackageTuple } from "./PackageSearch";
-import { USDM_V4_VERSION } from "@/lib/crf";
+import { USDM_V4_VERSION } from "@/lib/clinical-standards";
 import { STANDARD_VERSIONS } from "@/lib/study-data/presets";
 
 const REPO_URL = "https://github.com/fderuiter/deruiter.dev";

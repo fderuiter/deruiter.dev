@@ -20,6 +20,8 @@ import {
   listStudyBaselinesAsync,
   hasIndexedDBSupport,
   computeStudyChecksum,
+} from "@/lib/crf/baselines";
+import {
   buildReviewPackage,
   createReviewPackageSnapshot,
   previewReviewPackage,
@@ -31,7 +33,7 @@ import {
   type ReviewPackageOptionalArtifactId,
   type ReviewPackageProgress,
   type ReviewPackageStalenessResolver,
-} from "@/lib/crf";
+} from "@/lib/crf/review-package";
 
 interface ReviewPackageModalProps {
   study: StudyProtocol;

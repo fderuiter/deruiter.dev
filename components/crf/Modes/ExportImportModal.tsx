@@ -35,9 +35,9 @@ import {
   IconPlayerPlay,
 } from "@tabler/icons-react";
 
+import { exportUniversalCrfJson } from "@/lib/crf/core";
 import {
   MAX_EDC_IMPORT_FILE_SIZE_BYTES,
-  exportUniversalCrfJson,
   exportSimulationSnapshotCsv,
   exportSimulationSubjectsCsv,
   exportSimulationQueriesCsv,
@@ -46,8 +46,8 @@ import {
   discoverSimulationSubjects,
   formatEdcImportSizeLimitError,
   parseEdcImportPayload,
-  type ParsedStudyFileResult,
-} from "@/lib/crf";
+} from "@/lib/crf/edc-simulator";
+import type { ParsedStudyFileResult } from "@/lib/crf/importers";
 import {
   STUDY_DATA_HANDOFF_PATH,
   storeStudyHandoff,
@@ -214,13 +214,14 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
       if (activeTab === "universal") {
         content = exportUniversalCrfJson(study);
       } else if (activeTab === "usdm") {
-        const { exportStudyToUsdm } = await import("@/lib/crf");
+        const { exportStudyToUsdm } = await import("@/lib/crf/usdm");
         content = exportStudyToUsdm(study);
       } else if (activeTab === "odm") {
-        const { exportStudyToCdiscOdmXml } = await import("@/lib/crf");
+        const { exportStudyToCdiscOdmXml } =
+          await import("@/lib/crf/exporters");
         content = exportStudyToCdiscOdmXml(study);
       } else if (activeTab === "sas") {
-        const { exportStudyToSas } = await import("@/lib/crf");
+        const { exportStudyToSas } = await import("@/lib/crf/exporters");
         content = exportStudyToSas(study, {
           selectedFormId: selectedForm?.id,
           includeSampleData: true,
@@ -229,7 +230,7 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
           strictCapturedOnly,
         });
       } else if (activeTab === "r") {
-        const { exportStudyToR } = await import("@/lib/crf");
+        const { exportStudyToR } = await import("@/lib/crf/exporters");
         content = exportStudyToR(study, {
           selectedFormId: selectedForm?.id,
           includeSampleData: true,
@@ -241,7 +242,7 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
         const {
           exportFormToFhirQuestionnaire,
           exportStudyToFhirQuestionnaire,
-        } = await import("@/lib/crf");
+        } = await import("@/lib/crf/exporters");
         // One Questionnaire for a single form, a Bundle of all of them for
         // the whole study (#1202).
         content = JSON.stringify(
@@ -389,7 +390,7 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
         return;
       }
 
-      const { validateStudyCompliance } = await import("@/lib/crf");
+      const { validateStudyCompliance } = await import("@/lib/crf/conformance");
       const violations = validateStudyCompliance(parsedResult.study);
 
       if (violations.length > 0) {
@@ -584,7 +585,7 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
         return;
       }
 
-      const { detectAndParseStudyFile } = await import("@/lib/crf");
+      const { detectAndParseStudyFile } = await import("@/lib/crf/importers");
       const result = detectAndParseStudyFile(
         importJsonText,
         "pasted_protocol.json"
@@ -605,7 +606,7 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
       }
       const imported = result.study;
 
-      const { validateStudyCompliance } = await import("@/lib/crf");
+      const { validateStudyCompliance } = await import("@/lib/crf/conformance");
       const violations = validateStudyCompliance(imported);
 
       if (violations.length > 0) {
@@ -630,7 +631,7 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
   const handleAutoFixAndImport = async () => {
     if (!pendingStudy) return;
     const { autoFixAllViolations, validateStudyCompliance } =
-      await import("@/lib/crf");
+      await import("@/lib/crf/conformance");
     const { updatedStudy } = autoFixAllViolations(pendingStudy);
 
     const remainingViolations = validateStudyCompliance(updatedStudy);

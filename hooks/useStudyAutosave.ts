@@ -8,7 +8,7 @@ import {
   useCallback,
 } from "react";
 import type { StudyProtocol } from "@/lib/crf/types";
-import { saveStudyDraft } from "@/lib/crf";
+import { saveStudyDraft } from "@/lib/crf/usdm";
 import { downloadFile } from "@/lib/download";
 
 const AUTOSAVE_DEBOUNCE_MS = 800;

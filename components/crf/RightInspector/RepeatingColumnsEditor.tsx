@@ -10,7 +10,7 @@ import {
   generateCdashVariableName,
   generateEngineId,
   validateCdashVariableName,
-} from "@/lib/crf";
+} from "@/lib/crf/core";
 import {
   IconPlus,
   IconTrash,

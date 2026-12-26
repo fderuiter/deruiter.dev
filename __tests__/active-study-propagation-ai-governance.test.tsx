@@ -11,7 +11,7 @@ import {
 import { AiGovernanceWorkspace } from "@/app/clinical/ai-governance/AiGovernanceWorkspace";
 import { loadAiGovernanceEvidence } from "@/app/clinical/ai-governance/evidence";
 import { createStudyRepositoryClient } from "@/components/clinical/study-repository-client";
-import * as crf from "@/lib/crf";
+import * as crf from "@/lib/crf/usdm";
 import { TAVR_SAVR_USDM } from "@/lib/study-workspace";
 import { resetMockStorage } from "./helpers/storage-mock";
 

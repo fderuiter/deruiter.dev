@@ -7,11 +7,13 @@ import {
   StudyProtocol,
   StudioMode,
   ClinicalDataType,
-  StudyProtocolEngine,
   StudyReviewActor,
+} from "@/lib/crf/types";
+import {
+  StudyProtocolCoreEngine as StudyProtocolEngine,
   createDefaultRepeatingColumns,
   validateCdashVariableName,
-} from "@/lib/crf";
+} from "@/lib/crf/core";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import { ScrollableRegion } from "@/components/ui/ScrollableRegion";

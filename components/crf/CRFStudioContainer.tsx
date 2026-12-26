@@ -13,20 +13,21 @@ import { useClipboard } from "@/hooks/useClipboard";
 import { useToast } from "@/hooks/useToast";
 import { DialogScrim } from "@/components/ui/DialogScrim";
 import {
-  DeviceViewport,
-  SlashCommandItem,
   getStudyBranding,
   buildFormCatalog,
   catalogBlockCommand,
   instantiateCatalogForm,
-  exportStudyToUsdmObject,
-  importStudyFromUsdm,
   DEFAULT_TEST_SCOPE,
-  type CRFField,
   type ConditionalFieldValues,
   type OmnibarAction,
+  type SlashCommandItem,
+} from "@/lib/crf/core";
+import { exportStudyToUsdmObject, importStudyFromUsdm } from "@/lib/crf/usdm";
+import {
+  DeviceViewport,
+  type CRFField,
   type StudyProtocol,
-} from "@/lib/crf";
+} from "@/lib/crf/types";
 import {
   reconcileUsdmStudyRevision,
   type StudyRepositoryRecord,
@@ -110,16 +111,25 @@ const SpotlightTourOverlay = dynamic(
   { ssr: false }
 );
 
-import { StudioTerminal } from "./Terminal/StudioTerminal";
+const StudioTerminal = dynamic(
+  () => import("./Terminal/StudioTerminal").then((mod) => mod.StudioTerminal),
+  { ssr: false }
+);
 import { FormTestDock } from "./Modes/FormTestDock";
 import { ScenarioImpactPanel } from "./Modes/ScenarioImpactPanel";
 import { SlashPaletteModal } from "./SlashPaletteModal";
 import { StudyOmnibar } from "./StudyOmnibar";
-import { BaselineManagerModal } from "./BaselineManagerModal";
-import {
-  BaselineCompareModal,
-  type BaselineCompareNavigationTarget,
-} from "./BaselineCompareModal";
+const BaselineManagerModal = dynamic(
+  () =>
+    import("./BaselineManagerModal").then((mod) => mod.BaselineManagerModal),
+  { ssr: false }
+);
+const BaselineCompareModal = dynamic(
+  () =>
+    import("./BaselineCompareModal").then((mod) => mod.BaselineCompareModal),
+  { ssr: false }
+);
+import type { BaselineCompareNavigationTarget } from "./BaselineCompareModal";
 import { LibraryUpgradeModal } from "./LibraryUpgradeModal";
 import {
   VisitMatrixEditorSkeleton,
@@ -1584,20 +1594,22 @@ export const CRFStudioContainer: React.FC<CRFStudioContainerProps> = ({
       )}
 
       {/* In-Studio Interactive Terminal Drawer */}
-      <StudioTerminal
-        isOpen={isTerminalOpen}
-        study={study}
-        onClose={() => setIsTerminalOpen(false)}
-        onOpenWizard={() => setIsWizardOpen(true)}
-        onSwitchMode={setActiveMode}
-        onOpenModal={(modal) => {
-          if (modal === "wizard") setIsWizardOpen(true);
-          else if (modal === "branding") setIsBrandingOpen(true);
-          else if (modal === "diagnostics") setIsDiagnosticsOpen(true);
-          else if (modal === "export") setIsExportDocModalOpen(true);
-        }}
-        onUpdateStudy={editor.applyStudyUpdate}
-      />
+      {isTerminalOpen && (
+        <StudioTerminal
+          isOpen={isTerminalOpen}
+          study={study}
+          onClose={() => setIsTerminalOpen(false)}
+          onOpenWizard={() => setIsWizardOpen(true)}
+          onSwitchMode={setActiveMode}
+          onOpenModal={(modal) => {
+            if (modal === "wizard") setIsWizardOpen(true);
+            else if (modal === "branding") setIsBrandingOpen(true);
+            else if (modal === "diagnostics") setIsDiagnosticsOpen(true);
+            else if (modal === "export") setIsExportDocModalOpen(true);
+          }}
+          onUpdateStudy={editor.applyStudyUpdate}
+        />
+      )}
 
       {/* Mobile Stack Bottom Navigation Bar (Visible only in Designer mode on mobile < md) */}
       {activeMode === "designer" && (
@@ -1986,21 +1998,25 @@ export const CRFStudioContainer: React.FC<CRFStudioContainerProps> = ({
       />
 
       {/* Study Baselines & Version History Manager (#672) */}
-      <BaselineManagerModal
-        isOpen={isBaselinesModalOpen}
-        onClose={() => setIsBaselinesModalOpen(false)}
-        study={study}
-        onRestoreBaselineAsDraft={editor.restoreBaselineAsDraft}
-      />
+      {isBaselinesModalOpen && (
+        <BaselineManagerModal
+          isOpen={isBaselinesModalOpen}
+          onClose={() => setIsBaselinesModalOpen(false)}
+          study={study}
+          onRestoreBaselineAsDraft={editor.restoreBaselineAsDraft}
+        />
+      )}
 
-      <BaselineCompareModal
-        isOpen={isCompareModalOpen}
-        onClose={handleCloseCompareModal}
-        study={study}
-        initialBaselineId={compareBaselineId}
-        onSelectBaseline={setCompareBaselineId}
-        onNavigate={handleNavigateFromCompare}
-      />
+      {isCompareModalOpen && (
+        <BaselineCompareModal
+          isOpen={isCompareModalOpen}
+          onClose={handleCloseCompareModal}
+          study={study}
+          initialBaselineId={compareBaselineId}
+          onSelectBaseline={setCompareBaselineId}
+          onNavigate={handleNavigateFromCompare}
+        />
+      )}
 
       {/* Personal-library block upgrades: preview, resolve, apply, undo (#681) */}
       <LibraryUpgradeModal

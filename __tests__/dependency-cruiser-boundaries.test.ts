@@ -87,6 +87,23 @@ const FIXTURE: Record<string, string> = {
     'import { sd } from "../../lib/study-data/index";\nexport const sessionSd = sd;\n',
   "app/study-data/page.tsx":
     'import { sd } from "../../lib/study-data/index";\nexport const pageSd = sd;\n',
+  // CRF focused depth-2 entrypoints vs monolithic barrel.
+  "lib/crf/index.ts":
+    "export const crfBarrel = 1;\nexport type CrfType = number;\n",
+  "lib/crf/core.ts": "export const crfCore = 1;\n",
+  "lib/crf/conformance.ts": "export const crfConformance = 1;\n",
+  "components/crf/BadCrfBarrel.tsx":
+    'import { crfBarrel } from "../../lib/crf/index";\nexport const bad = crfBarrel;\n',
+  "app/clinical/BadCrfRoute.tsx":
+    'import { crfBarrel } from "../../lib/crf/index";\nexport const bad = crfBarrel;\n',
+  "hooks/useBadCrfBarrel.ts":
+    'import { crfBarrel } from "../lib/crf/index";\nexport const bad = crfBarrel;\n',
+  "lib/clinical-trial-chaos/bad-crf.ts":
+    'import { crfBarrel } from "../crf/index";\nexport const bad = crfBarrel;\n',
+  "components/crf/GoodCrfFocused.tsx":
+    'import { crfCore } from "../../lib/crf/core";\nimport { crfConformance } from "../../lib/crf/conformance";\nexport const good = crfCore + crfConformance;\n',
+  "scripts/crf-cli-ok.ts":
+    'import { crfBarrel } from "../lib/crf/index";\nexport const ok = crfBarrel;\n',
   "components/providers/theme.ts": "export const theme = 1;\n",
   "components/randomization/randomization.worker.ts": "export const w = 1;\n",
   "lib/randomization/internal/pure.ts": "export const pure = 1;\n",
@@ -135,7 +152,7 @@ beforeAll(async () => {
     writeFileSync(target, source);
   }
   const result = await cruise(
-    ["lib", "app", "components", "__tests__", "scripts", "config"],
+    ["lib", "app", "components", "hooks", "__tests__", "scripts", "config"],
     {
       baseDir: fixtureDir,
       validate: true,
@@ -262,6 +279,26 @@ describe("deep-module boundary rules", () => {
       "components/study-data/pipeline.worker.ts",
       "components/study-data/pipeline-session.ts",
       "app/study-data/page.tsx",
+    ]) {
+      expect(violationsFrom(file)).toEqual([]);
+    }
+  });
+
+  it("blocks @/lib/crf barrel imports in app, components, hooks, and clinical-trial-chaos while allowing focused lib/crf/* entry points and scripts", () => {
+    for (const file of [
+      "components/crf/BadCrfBarrel.tsx",
+      "app/clinical/BadCrfRoute.tsx",
+      "hooks/useBadCrfBarrel.ts",
+      "lib/clinical-trial-chaos/bad-crf.ts",
+    ]) {
+      expect(violationsFrom(file).map((v) => v.rule)).toContain(
+        "no-crf-barrel-in-client-ui"
+      );
+    }
+
+    for (const file of [
+      "components/crf/GoodCrfFocused.tsx",
+      "scripts/crf-cli-ok.ts",
     ]) {
       expect(violationsFrom(file)).toEqual([]);
     }

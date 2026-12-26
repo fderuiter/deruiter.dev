@@ -34,7 +34,7 @@ import {
   SAMPLE_SUBJECT_PROFILES,
   type FormTestScope,
   type ConditionalFieldValues,
-} from "@/lib/crf";
+} from "@/lib/crf/core";
 import { AstStepDebugger } from "@/components/crf/Debugger/AstStepDebugger";
 
 import { TooltipButton } from "@/components/ui/Tooltip";

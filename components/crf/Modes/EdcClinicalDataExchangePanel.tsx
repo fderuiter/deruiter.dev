@@ -17,12 +17,14 @@ import {
   exportSimulationQueriesCsv,
   exportSimulationSnapshotCsv,
   exportSimulationSubjectsCsv,
+  formatEdcImportSizeLimitError,
+  parseEdcImportPayload,
+} from "@/lib/crf/edc-simulator";
+import {
   exportStudyToCdiscOdmXml,
   exportStudyToR,
   exportStudyToSas,
-  formatEdcImportSizeLimitError,
-  parseEdcImportPayload,
-} from "@/lib/crf";
+} from "@/lib/crf/exporters";
 import { downloadFile } from "@/lib/download";
 import { IconDownload, IconUpload } from "@tabler/icons-react";
 import { EdcImportReviewModal } from "./EdcImportReviewModal";

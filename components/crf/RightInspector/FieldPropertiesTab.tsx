@@ -10,7 +10,7 @@ import {
 import {
   createDefaultRepeatingColumns,
   validateCdashVariableName,
-} from "@/lib/crf";
+} from "@/lib/crf/core";
 import { generateId } from "@/lib/utils";
 import { AstRuleEditor } from "./AstRuleEditor";
 import { RepeatingColumnsEditor } from "./RepeatingColumnsEditor";

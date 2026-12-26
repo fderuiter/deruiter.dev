@@ -2,7 +2,7 @@ import { z } from "zod";
 import {
   UniversalCrfProtocolSchema,
   getUniversalCrfSchemaUrl,
-} from "@/lib/crf";
+} from "@/lib/crf/core";
 import { withOpenApiContract } from "@/lib/route-wrapper";
 
 // Every Universal CRF export points its `$schema` here (#1202). Generating

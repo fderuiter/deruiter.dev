@@ -22,7 +22,7 @@ import {
   SAMPLE_SUBJECT_PROFILES,
   SampleSubjectProfile,
   AstDebugStep,
-} from "@/lib/crf";
+} from "@/lib/crf/core";
 
 import { TooltipButton } from "@/components/ui/Tooltip";
 interface AstStepDebuggerProps {

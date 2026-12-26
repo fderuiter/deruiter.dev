@@ -22,7 +22,7 @@ import {
   DeviceViewport,
   StudioMode,
 } from "@/lib/crf/types";
-import { createDefaultRepeatingColumns } from "@/lib/crf";
+import { createDefaultRepeatingColumns } from "@/lib/crf/core";
 import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import { FieldRenderer } from "./FieldRenderer";
 import { ViewportSwitcher } from "./ViewportSwitcher";

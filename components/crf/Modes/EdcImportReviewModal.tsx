@@ -14,7 +14,7 @@ import {
   commitStagedEdcImport,
   getEdcRoleActorLabel,
   stageEdcClinicalImport,
-} from "@/lib/crf";
+} from "@/lib/crf/edc-simulator";
 import { ModalContainer } from "@/components/ui/ModalContainer";
 import { NoPhiNotice } from "../NoPhiNotice";
 import {

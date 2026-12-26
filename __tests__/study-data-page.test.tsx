@@ -158,6 +158,7 @@ describe("/study-data workbench", () => {
 
   it("traces a table cell back to its analysis rows when it is clicked", async () => {
     await renderFinishedRun();
+    await screen.findByRole("heading", { name: "Lineage explorer" });
     expect(lineageStatus().textContent).toBe("Nothing traced yet.");
     const cell = firstTlfGrid().querySelector<HTMLElement>(
       "td[data-ars-results]"
@@ -178,8 +179,9 @@ describe("/study-data workbench", () => {
 
   it("traces the example Week 12 mean with the keyboard and walks back to the protocol", async () => {
     await renderFinishedRun();
+    await screen.findByRole("heading", { name: "Lineage explorer" });
     fireEvent.click(
-      screen.getByRole("button", {
+      await screen.findByRole("button", {
         name: "Trace an example: the Week 12 mean, Placebo",
       })
     );
@@ -216,7 +218,7 @@ describe("/study-data workbench", () => {
   it("traces forward from a scheduled activity in the study definition", async () => {
     await renderFinishedRun();
     fireEvent.click(screen.getByRole("tab", { name: "Study definition" }));
-    const planned = screen.getByRole("gridcell", {
+    const planned = await screen.findByRole("gridcell", {
       name: /^Vital signs planned at WEEK 12$/i,
     });
     fireEvent.keyDown(planned, { key: "Enter" });
@@ -230,7 +232,7 @@ describe("/study-data workbench", () => {
   it("shows the run's reviewer guides, as the package ships them", async () => {
     const { container } = await renderFinishedRun();
     fireEvent.click(screen.getByRole("tab", { name: "Reviewer guides" }));
-    const region = screen.getByRole("region", {
+    const region = await screen.findByRole("region", {
       name: "cSDRG (SDTM) reviewer guide",
     });
     expect(

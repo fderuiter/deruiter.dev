@@ -13,6 +13,7 @@ import { WorkbenchErrorBanner } from "@/components/clinical/WorkbenchErrorBanner
 import { formatWorkbenchError } from "@/components/clinical/workbench-error";
 import type { StudyRepositoryClient } from "@/components/clinical/study-repository-client";
 import { useStudyRepository } from "@/components/clinical/useStudyRepository";
+import dynamic from "next/dynamic";
 import {
   useCallback,
   useEffect,
@@ -53,18 +54,13 @@ import {
   type AllocationChoice,
   type AllocationPlanOption,
 } from "./AllocationPlanField";
-import { ConformancePanel } from "./ConformancePanel";
 import type { RailStageId } from "./copy";
-import { DatasetViewer, type RowReveal } from "./DatasetViewer";
-import { DefineViewer } from "./DefineViewer";
+import type { RowReveal } from "./DatasetViewer";
 import {
   STUDY_DATA_HANDOFF_SOURCE,
   takeStudyHandoff,
   type TakenHandoff,
 } from "./handoff-storage";
-import { HandoffPanel } from "./HandoffPanel";
-import { InjectedIssuePanel } from "./InjectedIssuePanel";
-import { LineageExplorer } from "./LineageExplorer";
 import {
   createPipelineClient,
   PipelineCancelledError,
@@ -81,14 +77,10 @@ import {
   type PreparedStudy,
   type RunSummary,
 } from "./protocol";
-import { ReviewerGuidePanel } from "./ReviewerGuidePanel";
-import { ScheduleViewer, type ScheduleDesign } from "./ScheduleViewer";
+import type { ScheduleDesign } from "./ScheduleViewer";
 import { StageRail, type DefinitionCounts } from "./StageRail";
-import { RunDiffPanel } from "./RunDiffPanel";
-import { SandboxEditPanel } from "./SandboxEditPanel";
 import { StudySummaryCard, coreSummaryStatus } from "./StudySummaryCard";
 import { TlfPanel } from "./TlfPanel";
-import { TraceNumberPath } from "./TraceNumberPath";
 import {
   BUTTON_PRIMARY,
   BUTTON_SECONDARY,
@@ -97,6 +89,133 @@ import {
   HEADING,
   PANEL,
 } from "./ui";
+
+function TabPanelSkeleton({ label }: { readonly label: string }) {
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      className={`${PANEL} flex min-h-[20rem] items-center justify-center p-6 text-sm text-slate-300`}
+    >
+      Loading {label}…
+    </div>
+  );
+}
+
+function SecondaryPanelSkeleton({ label }: { readonly label: string }) {
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      className={`${PANEL} mt-6 p-4 text-xs text-slate-300 sm:p-5`}
+    >
+      Loading {label}…
+    </div>
+  );
+}
+
+function LineageExplorerSkeleton() {
+  return (
+    <section
+      aria-label="Lineage explorer"
+      aria-busy="true"
+      className="border-t border-white/[0.08] py-12 sm:py-16"
+    >
+      <p className={EYEBROW}>Lineage / 04</p>
+      <div role="status" className="mt-4 min-h-6 text-sm text-slate-300">
+        Loading lineage explorer…
+      </div>
+    </section>
+  );
+}
+
+const ConformancePanel = dynamic(
+  () => import("./ConformancePanel").then((mod) => mod.ConformancePanel),
+  {
+    ssr: false,
+    loading: () => <TabPanelSkeleton label="conformance checks" />,
+  }
+);
+
+const DatasetViewer = dynamic(
+  () => import("./DatasetViewer").then((mod) => mod.DatasetViewer),
+  {
+    ssr: false,
+    loading: () => <TabPanelSkeleton label="dataset viewer" />,
+  }
+);
+
+const DefineViewer = dynamic(
+  () => import("./DefineViewer").then((mod) => mod.DefineViewer),
+  {
+    ssr: false,
+    loading: () => <TabPanelSkeleton label="Define-XML viewer" />,
+  }
+);
+
+const ReviewerGuidePanel = dynamic(
+  () => import("./ReviewerGuidePanel").then((mod) => mod.ReviewerGuidePanel),
+  {
+    ssr: false,
+    loading: () => <TabPanelSkeleton label="reviewer guides" />,
+  }
+);
+
+const ScheduleViewer = dynamic(
+  () => import("./ScheduleViewer").then((mod) => mod.ScheduleViewer),
+  {
+    ssr: false,
+    loading: () => <TabPanelSkeleton label="study definition" />,
+  }
+);
+
+const TraceNumberPath = dynamic(
+  () => import("./TraceNumberPath").then((mod) => mod.TraceNumberPath),
+  {
+    ssr: false,
+    loading: () => <TabPanelSkeleton label="number trace" />,
+  }
+);
+
+const HandoffPanel = dynamic(
+  () => import("./HandoffPanel").then((mod) => mod.HandoffPanel),
+  {
+    ssr: false,
+    loading: () => <SecondaryPanelSkeleton label="study handoff summary" />,
+  }
+);
+
+const InjectedIssuePanel = dynamic(
+  () => import("./InjectedIssuePanel").then((mod) => mod.InjectedIssuePanel),
+  {
+    ssr: false,
+    loading: () => <SecondaryPanelSkeleton label="injected issue summary" />,
+  }
+);
+
+const RunDiffPanel = dynamic(
+  () => import("./RunDiffPanel").then((mod) => mod.RunDiffPanel),
+  {
+    ssr: false,
+    loading: () => <SecondaryPanelSkeleton label="run comparison" />,
+  }
+);
+
+const SandboxEditPanel = dynamic(
+  () => import("./SandboxEditPanel").then((mod) => mod.SandboxEditPanel),
+  {
+    ssr: false,
+    loading: () => <SecondaryPanelSkeleton label="visit window editor" />,
+  }
+);
+
+const LineageExplorer = dynamic(
+  () => import("./LineageExplorer").then((mod) => mod.LineageExplorer),
+  {
+    ssr: false,
+    loading: () => <LineageExplorerSkeleton />,
+  }
+);
 
 type TabId =
   | "datasets"
@@ -264,6 +383,9 @@ export function StudyDataWorkbench({
   } | null>(null);
   const explicitHandoffRef = useRef(false);
   const lineageHeading = useRef<HTMLHeadingElement>(null);
+  const lineageFocusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
   const workspaceRef = useRef<HTMLDivElement>(null);
   const pendingCellFocus = useRef<string | null>(null);
   const seedId = useId();
@@ -809,6 +931,39 @@ export function StudyDataWorkbench({
     }
   };
 
+  const clearLineageFocusTimer = useCallback(() => {
+    if (lineageFocusTimerRef.current !== null) {
+      clearTimeout(lineageFocusTimerRef.current);
+      lineageFocusTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearLineageFocusTimer, [clearLineageFocusTimer]);
+
+  const focusLineageHeading = useCallback(() => {
+    clearLineageFocusTimer();
+    const attempt = (remaining: number) => {
+      const heading = lineageHeading.current;
+      if (heading) {
+        heading.focus({ preventScroll: true });
+        const reduced = window.matchMedia?.(
+          "(prefers-reduced-motion: reduce)"
+        ).matches;
+        heading.scrollIntoView?.({
+          behavior: reduced ? "auto" : "smooth",
+          block: "start",
+        });
+        return;
+      }
+      if (remaining <= 0) return;
+      lineageFocusTimerRef.current = setTimeout(() => {
+        lineageFocusTimerRef.current = null;
+        attempt(remaining - 1);
+      }, 50);
+    };
+    attempt(40);
+  }, [clearLineageFocusTimer]);
+
   const traceFrom = useCallback(
     (origin: LineageOrigin, reveal = true) => {
       if (!summary) return;
@@ -827,16 +982,10 @@ export function StudyDataWorkbench({
           announce(
             `Traced ${result.title}: ${result.adam.total} ADaM rows, ${result.sdtm.total} SDTM records, ${result.collected.total} collected records, ${result.results.total} results.`
           );
-          const heading = reveal ? lineageHeading.current : null;
-          if (heading) {
-            heading.focus({ preventScroll: true });
-            const reduced = window.matchMedia?.(
-              "(prefers-reduced-motion: reduce)"
-            ).matches;
-            heading.scrollIntoView?.({
-              behavior: reduced ? "auto" : "smooth",
-              block: "start",
-            });
+          if (reveal) {
+            focusLineageHeading();
+          } else {
+            clearLineageFocusTimer();
           }
         })
         .catch((error: unknown) => {
@@ -845,7 +994,7 @@ export function StudyDataWorkbench({
           setTraceError(error instanceof Error ? error.message : String(error));
         });
     },
-    [announce, client, summary]
+    [announce, clearLineageFocusTimer, client, focusLineageHeading, summary]
   );
 
   const loadRows = useCallback(

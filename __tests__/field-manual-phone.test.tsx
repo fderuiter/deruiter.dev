@@ -148,8 +148,6 @@ describe("FieldManualModal on desktop keeps its tabs (#2796)", () => {
     await openManual();
     expect(screen.queryByTestId("field-manual-sheet")).toBeNull();
     expect(screen.getByRole("dialog").querySelector("details")).toBeNull();
-    expect(
-      screen.getByRole("button", { name: /Engineering Lore/i })
-    ).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Engineering Lore/i })).toBeTruthy();
   });
 });

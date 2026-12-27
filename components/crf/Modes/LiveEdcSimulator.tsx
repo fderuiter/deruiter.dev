@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useId, useMemo, useState } from "react";
+import { buildRovingTabpanelProps } from "@/hooks/useRovingTablist";
 import {
   CRFField,
   EDCQuery,
@@ -87,6 +88,7 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
   onReplaceStudy,
 }) => {
   const { announce } = useAnnouncer();
+  const repeatingSectionIdPrefix = useId();
   const [subView, setSubView] = useState<EdcSubView>("form_entry");
   const [subjectId, setSubjectId] = useState("001-101");
   const [newSubjectInput, setNewSubjectInput] = useState("");
@@ -1187,6 +1189,11 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
                         )
                       : conditionalState;
 
+                  const sectionTablistIdPrefix =
+                    section.isRepeating && sectionScope
+                      ? `${repeatingSectionIdPrefix}-${section.id}`
+                      : undefined;
+
                   return (
                     <div key={section.id} className="space-y-3">
                       {section.isRepeating && sectionScope ? (
@@ -1195,6 +1202,7 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
                           instanceKeys={sectionRowKeys}
                           activeInstanceKey={sectionRepeatKey}
                           canEdit={rolePermissions.canEditActiveForm}
+                          idPrefix={sectionTablistIdPrefix}
                           onSelectInstance={(repeatKey) => {
                             clearTransientValidation();
                             dispatchAction({
@@ -1235,7 +1243,15 @@ export const LiveEdcSimulator: React.FC<LiveEdcSimulatorProps> = ({
                         </h3>
                       )}
 
-                      <div className="grid grid-cols-12 gap-3 sm:gap-4">
+                      <div
+                        {...(sectionTablistIdPrefix
+                          ? buildRovingTabpanelProps(
+                              sectionTablistIdPrefix,
+                              sectionRepeatKey
+                            )
+                          : {})}
+                        className="grid grid-cols-12 gap-3 sm:gap-4"
+                      >
                         {section.fields.map((field) => {
                           // Conditional visibility (#670): a hidden field is not
                           // rendered at all, so it is absent from the accessibility

@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useId } from "react";
+import React, { useCallback, useState, useId } from "react";
+import { useRovingTablist } from "@/hooks/useRovingTablist";
 import { IntentLink } from "@/components/ui/IntentLink";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import {
@@ -60,6 +61,8 @@ function getTrophyIcon(iconName: string) {
   }
 }
 
+const TROPHY_FILTER_TABS = ["all", "unlocked", "locked"] as const;
+
 export const ArcadeTrophyCabinet: React.FC = () => {
   const shouldReduceMotion = useReducedMotion();
   // Bests and trophies from the arcade.core slice (#2548). The server and
@@ -103,10 +106,21 @@ export const ArcadeTrophyCabinet: React.FC = () => {
     return true;
   });
 
-  const handleFilterChange = (filter: "all" | "unlocked" | "locked") => {
-    setStatusFilter(filter);
-    setAnnouncement(`Showing ${filter} trophies filter.`);
-  };
+  const handleFilterChange = useCallback(
+    (filter: "all" | "unlocked" | "locked") => {
+      setStatusFilter(filter);
+      setAnnouncement(`Showing ${filter} trophies filter.`);
+    },
+    []
+  );
+
+  const { tablistProps, getTabProps, activeTabpanelProps } = useRovingTablist({
+    tabs: TROPHY_FILTER_TABS,
+    activeTab: statusFilter,
+    onSelect: handleFilterChange,
+    label: "Trophy Filter Tabs",
+    idPrefix: tabListId,
+  });
 
   return (
     <div className="w-full my-12 rounded-3xl border border-zinc-800 bg-zinc-950/90 p-6 sm:p-8 backdrop-blur-xl shadow-2xl">
@@ -211,15 +225,12 @@ export const ArcadeTrophyCabinet: React.FC = () => {
       <div className="mt-8 border-t border-zinc-800/80 pt-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         {/* Status Filter Tabs */}
         <div
-          role="tablist"
+          {...tablistProps}
           id={tabListId}
-          aria-label="Trophy Filter Tabs"
           className="inline-flex rounded-xl bg-zinc-900 p-1 border border-zinc-800 text-xs font-mono font-bold"
         >
           <button
-            role="tab"
-            aria-selected={statusFilter === "all"}
-            onClick={() => handleFilterChange("all")}
+            {...getTabProps("all")}
             className={`px-3.5 py-1.5 rounded-lg transition-all ${
               statusFilter === "all"
                 ? "bg-amber-500 text-black shadow-md"
@@ -229,9 +240,7 @@ export const ArcadeTrophyCabinet: React.FC = () => {
             All ({totalTrophies})
           </button>
           <button
-            role="tab"
-            aria-selected={statusFilter === "unlocked"}
-            onClick={() => handleFilterChange("unlocked")}
+            {...getTabProps("unlocked")}
             className={`px-3.5 py-1.5 rounded-lg transition-all ${
               statusFilter === "unlocked"
                 ? "bg-amber-500 text-black shadow-md"
@@ -241,9 +250,7 @@ export const ArcadeTrophyCabinet: React.FC = () => {
             Unlocked ({unlockedCount})
           </button>
           <button
-            role="tab"
-            aria-selected={statusFilter === "locked"}
-            onClick={() => handleFilterChange("locked")}
+            {...getTabProps("locked")}
             className={`px-3.5 py-1.5 rounded-lg transition-all ${
               statusFilter === "locked"
                 ? "bg-amber-500 text-black shadow-md"
@@ -274,7 +281,10 @@ export const ArcadeTrophyCabinet: React.FC = () => {
       </div>
 
       {/* Trophy Cards Showcase Grid */}
-      <div className="mt-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div
+        {...activeTabpanelProps}
+        className="mt-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
+      >
         <AnimatePresence mode="popLayout">
           {filteredTrophies.map((trophy) => {
             const unlockedTimestamp = progress.unlockedTrophies[trophy.id];

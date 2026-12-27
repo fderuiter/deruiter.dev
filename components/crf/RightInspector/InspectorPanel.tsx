@@ -28,6 +28,7 @@ import {
   IconCopy,
 } from "@tabler/icons-react";
 import { useClipboard } from "@/hooks/useClipboard";
+import { useRovingTablist } from "@/hooks/useRovingTablist";
 import { TooltipButton } from "@/components/ui/Tooltip";
 
 interface InspectorPanelProps {
@@ -61,6 +62,13 @@ interface InspectorPanelProps {
 
 type InspectorTab = "properties" | "logic" | "cdash" | "review";
 
+const INSPECTOR_TABS: readonly InspectorTab[] = [
+  "properties",
+  "logic",
+  "cdash",
+  "review",
+];
+
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   form,
   selectedField,
@@ -82,6 +90,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onFlushHistoryTransaction,
 }) => {
   const [activeTab, setActiveTab] = useState<InspectorTab>("properties");
+  const { tablistProps, getTabProps, activeTabpanelProps } = useRovingTablist({
+    tabs: INSPECTOR_TABS,
+    activeTab,
+    onSelect: setActiveTab,
+    label: "Inspector sections",
+  });
   const { copy: copyCli, copied: hasCopiedCli } = useClipboard({
     successMessage: "CLI command copied to clipboard",
     errorMessage: "Failed to copy CLI command",
@@ -181,9 +195,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       </div>
 
       {/* Tabs Switcher */}
-      <div className="flex border-b studio-border-default studio-surface-subtle">
+      <div
+        {...tablistProps}
+        className="flex border-b studio-border-default studio-surface-subtle"
+      >
         <button
-          onClick={() => setActiveTab("properties")}
+          {...getTabProps("properties")}
           className={`flex-1 min-w-0 px-1 py-2 text-center text-xs font-mono whitespace-nowrap transition-colors border-b-2 flex items-center justify-center gap-1.5 ${
             activeTab === "properties"
               ? "studio-border-cyan studio-fg-cyan font-bold studio-surface-subtle"
@@ -194,7 +211,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </button>
 
         <button
-          onClick={() => setActiveTab("logic")}
+          {...getTabProps("logic")}
           className={`flex-1 min-w-0 px-1 py-2 text-center text-xs font-mono whitespace-nowrap transition-colors border-b-2 flex items-center justify-center gap-1.5 ${
             activeTab === "logic"
               ? "studio-border-cyan studio-fg-cyan font-bold studio-surface-subtle"
@@ -205,7 +222,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </button>
 
         <button
-          onClick={() => setActiveTab("cdash")}
+          {...getTabProps("cdash")}
           className={`flex-1 min-w-0 px-1 py-2 text-center text-xs font-mono whitespace-nowrap transition-colors border-b-2 flex items-center justify-center gap-1.5 ${
             activeTab === "cdash"
               ? "studio-border-cyan studio-fg-cyan font-bold studio-surface-subtle"
@@ -215,7 +232,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           <span>CDASH / aCRF</span>
         </button>
         <button
-          onClick={() => setActiveTab("review")}
+          {...getTabProps("review")}
           aria-label={`Review, ${openReviewThreadCount} open threads in study`}
           className={`flex-1 min-w-0 px-1 py-2 text-center text-xs font-mono whitespace-nowrap transition-colors border-b-2 flex items-center justify-center gap-1.5 ${
             activeTab === "review"
@@ -231,7 +248,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       </div>
 
       {/* Tab Body */}
-      <div className="flex-1 overflow-y-auto">
+      <div {...activeTabpanelProps} className="flex-1 overflow-y-auto">
         {activeTab === "review" ? (
           <ReviewThreadsTab
             threads={reviewThreads}

@@ -4,10 +4,11 @@ import { standardCitation } from "@/lib/clinical-standards";
 import React, { useState, useEffect, useRef, useReducer } from "react";
 import { StudyProtocol, StudyBranding } from "@/lib/crf/types";
 import { getStudyBranding } from "@/lib/crf/core";
+import { printAcrfHtml } from "@/lib/crf/print-html";
 import { ModalContainer } from "@/components/ui/ModalContainer";
 import { useTelemetry } from "@/hooks/useTelemetry";
 import { logger } from "@/lib/logger";
-import { downloadFile } from "@/lib/download";
+import { downloadFile, sanitizeFilename } from "@/lib/download";
 import {
   IconFileSpreadsheet,
   IconDownload,
@@ -24,18 +25,33 @@ import {
   IconRefresh,
 } from "@tabler/icons-react";
 
-type ExportFormat = "docx" | "pdf";
+type ExportFormat = "docx" | "pdf" | "print";
+
+interface PrintFallbackHtml {
+  content: string;
+  filename: string;
+}
 
 type ExportModalState =
   | { status: "idle" }
   | { status: "exporting"; format: ExportFormat }
   | { status: "success"; format: ExportFormat }
-  | { status: "error"; format: ExportFormat; message: string };
+  | {
+      status: "error";
+      format: ExportFormat;
+      message: string;
+      fallbackHtml?: PrintFallbackHtml;
+    };
 
 type ExportAction =
   | { type: "START_EXPORT"; format: ExportFormat }
   | { type: "EXPORT_SUCCESS"; format: ExportFormat }
-  | { type: "EXPORT_ERROR"; format: ExportFormat; message: string }
+  | {
+      type: "EXPORT_ERROR";
+      format: ExportFormat;
+      message: string;
+      fallbackHtml?: PrintFallbackHtml;
+    }
   | { type: "CLEAR_ERROR" }
   | { type: "RESET" };
 
@@ -64,6 +80,7 @@ function exportModalReducer(
         status: "error",
         format: action.format,
         message: action.message,
+        fallbackHtml: action.fallbackHtml,
       };
     case "CLEAR_ERROR":
       if (state.status !== "error") {
@@ -101,7 +118,6 @@ export const ExportDocumentModal: React.FC<ExportDocumentModalProps> = ({
   const [includeSdtmAppendix, setIncludeSdtmAppendix] = useState(true);
 
   const [state, dispatch] = useReducer(exportModalReducer, initialExportState);
-  const [isPrinting, setIsPrinting] = useState(false);
 
   const successTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isMounted = useRef(true);
@@ -128,7 +144,7 @@ export const ExportDocumentModal: React.FC<ExportDocumentModalProps> = ({
   };
 
   const isExporting = state.status === "exporting";
-  const isBusy = isExporting || isPrinting;
+  const isBusy = isExporting;
   const isExportingDocx =
     state.status === "exporting" && state.format === "docx";
   const isExportingPdf = state.status === "exporting" && state.format === "pdf";
@@ -136,7 +152,11 @@ export const ExportDocumentModal: React.FC<ExportDocumentModalProps> = ({
   const pdfSuccess = state.status === "success" && state.format === "pdf";
   const exportError =
     state.status === "error"
-      ? { message: state.message, format: state.format }
+      ? {
+          message: state.message,
+          format: state.format,
+          fallbackHtml: state.fallbackHtml,
+        }
       : null;
 
   const branding: StudyBranding = getStudyBranding(study);
@@ -241,50 +261,62 @@ export const ExportDocumentModal: React.FC<ExportDocumentModalProps> = ({
 
   const handlePrint = async () => {
     if (isBusy) return;
-    setIsPrinting(true);
+    clearSuccessTimer();
+    if (isMounted.current) {
+      dispatch({ type: "START_EXPORT", format: "print" });
+    }
+    let htmlContent = "";
+    const modeSlug = exportMode === "annotated" ? "aCRF" : "CRF";
+    const filename =
+      scope === "single" && activeForm
+        ? `${sanitizeFilename(`${study.protocolNumber}-${activeForm.domain}-${modeSlug}`, "acrf")}.html`
+        : `${sanitizeFilename(`${study.protocolNumber}-${modeSlug}-book`, "acrf-book")}.html`;
     try {
       recordEvent("crf", "project_click");
       const { generateAcrfHtml, generateStudyAcrfBookHtml } =
         await import("@/lib/crf/exporters");
       if (!isMounted.current) return;
-      const htmlContent =
+      htmlContent =
         scope === "single" && activeForm
           ? generateAcrfHtml(activeForm, study, { mode: exportMode, branding })
           : generateStudyAcrfBookHtml(study, { mode: exportMode, branding });
 
-      if (!htmlContent || !isMounted.current) return;
-      const blob = new Blob([htmlContent], { type: "text/html;charset=utf-8" });
-      const blobUrl = URL.createObjectURL(blob);
-      const win = window.open(blobUrl, "_blank");
-      if (!win) {
-        URL.revokeObjectURL(blobUrl);
+      if (!htmlContent || !isMounted.current) {
+        if (isMounted.current) {
+          dispatch({
+            type: "EXPORT_ERROR",
+            format: "print",
+            message:
+              "No aCRF HTML content is available to print. Please check study configuration and retry.",
+          });
+        }
         return;
       }
-      win.opener = null;
 
-      let printed = false;
-      let revoked = false;
-      const revoke = () => {
-        if (revoked) return;
-        revoked = true;
-        URL.revokeObjectURL(blobUrl);
-      };
-      const triggerPrint = () => {
-        if (printed || win.closed) return;
-        printed = true;
-        win.focus();
-        win.print();
-      };
-
-      if (typeof win.addEventListener === "function") {
-        win.addEventListener("load", triggerPrint, { once: true });
-        win.addEventListener("afterprint", revoke, { once: true });
+      const result = await printAcrfHtml(htmlContent);
+      if (!isMounted.current) return;
+      if (!result.ok) {
+        dispatch({
+          type: "EXPORT_ERROR",
+          format: "print",
+          message: result.error,
+          fallbackHtml: { content: htmlContent, filename },
+        });
+        return;
       }
-      setTimeout(triggerPrint, 400);
-      setTimeout(revoke, 60_000);
-    } finally {
+      dispatch({ type: "RESET" });
+    } catch (err) {
+      logger.error("Failed to print aCRF document:", err);
       if (isMounted.current) {
-        setIsPrinting(false);
+        dispatch({
+          type: "EXPORT_ERROR",
+          format: "print",
+          message:
+            "Unable to open the browser print dialog. Download the aCRF HTML file to print it directly.",
+          fallbackHtml: htmlContent
+            ? { content: htmlContent, filename }
+            : undefined,
+        });
       }
     }
   };
@@ -324,6 +356,7 @@ export const ExportDocumentModal: React.FC<ExportDocumentModalProps> = ({
           </div>
         </div>
         <button
+          type="button"
           onClick={handleClose}
           aria-label="Close export modal"
           className="p-1.5 rounded-lg studio-fg-muted studio-hover-fg-primary studio-hover-surface transition-colors"
@@ -345,13 +378,32 @@ export const ExportDocumentModal: React.FC<ExportDocumentModalProps> = ({
               <span>{exportError.message}</span>
             </div>
             <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+              {exportError.format === "print" && exportError.fallbackHtml && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadFile(
+                      exportError.fallbackHtml!.content,
+                      exportError.fallbackHtml!.filename,
+                      { mimeType: "text/html;charset=utf-8" }
+                    )
+                  }
+                  disabled={isBusy}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg studio-accent-red-strong studio-hover-bg-red border font-mono text-xs font-bold transition-colors disabled:opacity-50"
+                >
+                  <IconDownload className="w-3.5 h-3.5" />
+                  <span>Download HTML</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
                   if (exportError.format === "docx") {
                     handleDownloadDocx();
-                  } else {
+                  } else if (exportError.format === "pdf") {
                     handleDownloadPdf();
+                  } else {
+                    handlePrint();
                   }
                 }}
                 disabled={isBusy}

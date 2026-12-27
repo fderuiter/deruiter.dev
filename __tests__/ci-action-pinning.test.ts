@@ -958,6 +958,29 @@ describe("CI & Release Supply-Chain Controls", () => {
     expect(draftStep?.run).toContain("sbom.cdx.json#sbom-${tag}.cdx.json");
     expect(draftStep?.run).toContain("SHA256SUMS.txt#SHA256SUMS-${tag}.txt");
   });
+
+  describe("Service worker source map in build artifacts (#4558)", () => {
+    // The build does not emit public/sw.js.map, so `tar` fails on it by name.
+    it.each(["weekly-train.yml", "ci.yml"])(
+      "packages sw.js without naming its source map in %s",
+      (file) => {
+        const doc = parseWorkflow(file);
+        const steps = Object.values(doc.jobs ?? {}).flatMap(
+          (job) => job.steps ?? []
+        );
+        const inputs = steps.flatMap((step) => [
+          step.run ?? "",
+          String(step.with?.path ?? ""),
+        ]);
+        expect(inputs.some((input) => input.includes("public/sw.js"))).toBe(
+          true
+        );
+        expect(
+          inputs.filter((input) => input.includes("public/sw.js.map"))
+        ).toEqual([]);
+      }
+    );
+  });
 });
 
 describe("YAML AST Pinning Helper Regression Checks", () => {

@@ -28,6 +28,7 @@ import {
   IconDatabase,
 } from "@tabler/icons-react";
 import { TooltipButton } from "@/components/ui/Tooltip";
+import { ToggleButton, ToggleGroup } from "@/components/ui/ToggleGroup";
 
 interface NeuroToolbarProps {
   toolMode: ToolMode;
@@ -165,12 +166,16 @@ export const NeuroToolbar: React.FC<NeuroToolbarProps> = ({
     <div className="flex flex-col gap-1.5 bg-zinc-900/80 backdrop-blur-md border border-zinc-800/80 p-1.5 sm:p-2 rounded-2xl">
       <div className="flex flex-wrap items-center justify-between gap-1 sm:gap-2">
         {/* Primary Tool Palette */}
-        <div className="flex flex-wrap items-center gap-0.5 sm:gap-1 bg-zinc-950 p-0.5 sm:p-1 rounded-xl border border-zinc-800">
+        <ToggleGroup
+          aria-label="Editing tools"
+          className="flex flex-wrap items-center gap-0.5 sm:gap-1 bg-zinc-950 p-0.5 sm:p-1 rounded-xl border border-zinc-800"
+        >
           {tools.map((tool) => {
             const isActive = toolMode === tool.id;
             return (
-              <TooltipButton
+              <ToggleButton
                 key={tool.id}
+                pressed={isActive}
                 onClick={() => onToolModeChange(tool.id)}
                 tooltip={`${tool.label} [${tool.key}]`}
                 className={`flex items-center justify-center gap-1.5 px-1.5 sm:px-2.5 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-mono transition-all select-none ${
@@ -188,10 +193,10 @@ export const NeuroToolbar: React.FC<NeuroToolbarProps> = ({
                 <span className="text-[10px] text-zinc-400 hidden 2xl:inline">
                   [{tool.key}]
                 </span>
-              </TooltipButton>
+              </ToggleButton>
             );
           })}
-        </div>
+        </ToggleGroup>
 
         {/* Per-Stroke Undo / Redo Controls */}
         {(onUndo || onRedo) && (
@@ -223,10 +228,14 @@ export const NeuroToolbar: React.FC<NeuroToolbarProps> = ({
             <span className="hidden lg:inline text-zinc-400">
               BRUSH RADIUS:
             </span>
-            <div className="flex gap-0.5 sm:gap-1">
+            <ToggleGroup
+              aria-label="Brush radius"
+              className="flex gap-0.5 sm:gap-1"
+            >
               {[1, 2, 3, 4].map((r) => (
-                <button
+                <ToggleButton
                   key={r}
+                  pressed={brushRadius === r}
                   onClick={() => onBrushRadiusChange(r)}
                   aria-label={`Brush radius ${r}`}
                   className={`min-h-[44px] min-w-[44px] px-1.5 rounded-md font-bold text-xs flex items-center justify-center transition-all ${
@@ -236,18 +245,21 @@ export const NeuroToolbar: React.FC<NeuroToolbarProps> = ({
                   }`}
                 >
                   {r}
-                </button>
+                </ToggleButton>
               ))}
-            </div>
+            </ToggleGroup>
             {onActiveLayerChange && (
               <>
                 <span className="text-zinc-700">|</span>
                 <span className="hidden lg:inline text-zinc-400">LAYER:</span>
-                <div className="flex gap-0.5 sm:gap-1">
+                <ToggleGroup
+                  aria-label="Edit layer"
+                  className="flex gap-0.5 sm:gap-1"
+                >
                   {availableLayers.map((layer) => (
-                    <button
+                    <ToggleButton
                       key={layer.id}
-                      type="button"
+                      pressed={activeLayer === layer.id}
                       onClick={() => onActiveLayerChange(layer.id)}
                       aria-label={`Edit ${layer.label} layer`}
                       className={`min-h-[44px] min-w-[44px] px-1.5 sm:px-2 rounded-md font-bold text-xs transition-all ${
@@ -257,9 +269,9 @@ export const NeuroToolbar: React.FC<NeuroToolbarProps> = ({
                       }`}
                     >
                       {layer.label}
-                    </button>
+                    </ToggleButton>
                   ))}
-                </div>
+                </ToggleGroup>
               </>
             )}
           </div>
@@ -282,12 +294,14 @@ export const NeuroToolbar: React.FC<NeuroToolbarProps> = ({
         )}
 
         {/* Surface Contour Overlays (Always visible on >= md, toggled via Files & Overlays on < md) */}
-        <div
+        <ToggleGroup
+          aria-label="Surface contour overlays"
           className={`${
             showIoDrawer ? "flex" : "hidden md:flex"
           } flex-wrap items-center gap-1.5 max-w-full min-w-0 bg-zinc-950 p-1 rounded-xl border border-zinc-800 text-xs font-mono`}
         >
-          <button
+          <ToggleButton
+            pressed={showPialContour}
             onClick={onTogglePialContour}
             className={`flex items-center gap-1.5 px-2.5 py-2 min-h-[44px] rounded-lg transition-all ${
               showPialContour
@@ -301,9 +315,10 @@ export const NeuroToolbar: React.FC<NeuroToolbarProps> = ({
               <IconEyeOff className="w-3.5 h-3.5" />
             )}
             <span>Pial (Red)</span>
-          </button>
+          </ToggleButton>
 
-          <button
+          <ToggleButton
+            pressed={showWmContour}
             onClick={onToggleWmContour}
             className={`flex items-center gap-1.5 px-2.5 py-2 min-h-[44px] rounded-lg transition-all ${
               showWmContour
@@ -317,12 +332,12 @@ export const NeuroToolbar: React.FC<NeuroToolbarProps> = ({
               <IconEyeOff className="w-3.5 h-3.5" />
             )}
             <span>WM (Yellow)</span>
-          </button>
+          </ToggleButton>
 
           {hasOverlayMask && onToggleOverlayMask && (
             <div className="flex flex-wrap items-center gap-2 px-1 max-w-full min-w-0">
-              <button
-                type="button"
+              <ToggleButton
+                pressed={showOverlayMask}
                 onClick={onToggleOverlayMask}
                 aria-label={`${overlayMaskName ? `Overlay (${overlayMaskName})` : "Overlay"}: toggle mask visibility`}
                 className={`flex items-center gap-1.5 px-2.5 py-2 min-h-[44px] rounded-lg transition-all ${
@@ -339,7 +354,7 @@ export const NeuroToolbar: React.FC<NeuroToolbarProps> = ({
                 <span className="truncate max-w-[120px]">
                   {overlayMaskName ? `Overlay (${overlayMaskName})` : "Overlay"}
                 </span>
-              </button>
+              </ToggleButton>
               {onOverlayOpacityChange && (
                 <label className="flex items-center gap-1.5 text-[11px] text-zinc-300 pr-1">
                   <span className="text-zinc-400">OPACITY</span>
@@ -361,7 +376,7 @@ export const NeuroToolbar: React.FC<NeuroToolbarProps> = ({
               )}
             </div>
           )}
-        </div>
+        </ToggleGroup>
 
         {/* Pipeline Action Trigger & Reset */}
         <div className="flex flex-wrap items-center gap-1.5">

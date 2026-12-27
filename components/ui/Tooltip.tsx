@@ -209,6 +209,7 @@ type TooltipButtonProps = React.ComponentPropsWithRef<"button"> & {
  */
 export const TooltipButton = ({
   tooltip,
+  type = "button",
   ref,
   style,
   onMouseEnter,
@@ -275,6 +276,7 @@ export const TooltipButton = ({
   return (
     <>
       <button
+        type={type}
         {...props}
         ref={setRefs}
         aria-describedby={describedBy}

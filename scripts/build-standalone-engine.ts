@@ -20,7 +20,6 @@ export async function buildStandaloneEngine({
 }: StandaloneBuildOptions = {}): Promise<
   Readonly<Record<(typeof outputNames)[number], string>>
 > {
-  const entryPoint = path.join(rootDir, "lib", "garmin", "engine.ts");
   const temporaryDirectory = fs.mkdtempSync(
     path.join(os.tmpdir(), "portfolio-standalone-")
   );
@@ -28,7 +27,12 @@ export async function buildStandaloneEngine({
 
   try {
     await esbuild.build({
-      entryPoints: [entryPoint],
+      stdin: {
+        contents: 'export { GarminWatchEngine } from "./lib/garmin/engine";',
+        resolveDir: rootDir,
+        loader: "ts",
+      },
+      absWorkingDir: rootDir,
       bundle: true,
       minify: true,
       format: "iife",

@@ -1,3 +1,4 @@
+import { cache } from "react";
 import {
   GetCaseStudyBySlugHandler,
   ListCaseStudyListItemsHandler,
@@ -58,6 +59,11 @@ interface PageProps {
   params: Promise<{ slug: string }>;
 }
 
+const getCachedCaseStudy = cache(async (slug: string) => {
+  const studyResult = await new GetCaseStudyBySlugHandler().execute({ slug });
+  return studyResult.success ? studyResult.data : null;
+});
+
 export async function generateStaticParams() {
   const studiesResult = await new ListCaseStudyListItemsHandler().execute();
   const studies = studiesResult.success ? studiesResult.data : [];
@@ -68,8 +74,7 @@ export async function generateMetadata({
   params,
 }: PageProps): Promise<Metadata> {
   const { slug } = await params;
-  const studyResult = await new GetCaseStudyBySlugHandler().execute({ slug });
-  const study = studyResult.success ? studyResult.data : null;
+  const study = await getCachedCaseStudy(slug);
 
   if (!study) {
     return {
@@ -122,13 +127,12 @@ export async function generateMetadata({
 export default async function CaseStudyPage({ params }: PageProps) {
   const { slug } = await params;
 
-  const [allStudiesResult, studyResult, allPosts] = await Promise.all([
+  const [allStudiesResult, study, allPosts] = await Promise.all([
     new ListCaseStudyListItemsHandler().execute(),
-    new GetCaseStudyBySlugHandler().execute({ slug }),
+    getCachedCaseStudy(slug),
     getAllPublishedBlogPosts(),
   ]);
   const allStudies = allStudiesResult.success ? allStudiesResult.data : [];
-  const study = studyResult.success ? studyResult.data : null;
 
   if (!study) {
     notFound();

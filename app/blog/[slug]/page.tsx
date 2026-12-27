@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import {
@@ -32,6 +33,10 @@ interface PageProps {
   params: Promise<{ slug: string }>;
 }
 
+const getCachedBlogPost = cache(async (slug: string) =>
+  getBlogPostBySlug(slug)
+);
+
 export async function generateStaticParams() {
   const posts = await getAllPublishedBlogPosts();
   return posts.map((post) => ({ slug: post.slug }));
@@ -41,7 +46,7 @@ export async function generateMetadata({
   params,
 }: PageProps): Promise<Metadata> {
   const { slug } = await params;
-  const post = await getBlogPostBySlug(slug);
+  const post = await getCachedBlogPost(slug);
 
   if (!post) {
     return {
@@ -91,7 +96,7 @@ export default async function BlogPostPage({ params }: PageProps) {
 
   const [allPosts, post, caseStudiesResult] = await Promise.all([
     getAllPublishedBlogPosts(),
-    getBlogPostBySlug(slug),
+    getCachedBlogPost(slug),
     new ListCaseStudyListItemsHandler().execute(),
   ]);
   const allCaseStudies = caseStudiesResult.success

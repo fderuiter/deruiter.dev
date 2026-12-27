@@ -3,10 +3,10 @@
 import React, { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
-import { DesktopOnlyGate } from "@/components/arcade/DesktopOnlyGate";
 import {
   CabinetTouchContext,
   useCabinetAutoPause,
+  usePhone,
   useTouchDevice,
 } from "@/components/arcade/mobile";
 import {
@@ -74,6 +74,7 @@ export const ProtocolDriftClient: React.FC<ProtocolDriftClientProps> = ({
   repository,
 }) => {
   const isTouch = useTouchDevice();
+  const isPhone = usePhone();
   const [pauseController] = useState(() =>
     createPauseController({ gameId: "protocol-drift", view: "desktop" })
   );
@@ -82,14 +83,12 @@ export const ProtocolDriftClient: React.FC<ProtocolDriftClientProps> = ({
   const { snapshot } = useStudyRepository(repository);
 
   const activeSchedule = useMemo(() => {
-    if (!enableWorkspaceSchedule) return undefined;
-    if (source === "pd-101") {
-      return adaptUsdmScheduleToProtocolDrift(null, { source: "pd-101" });
-    }
+    if (!enableWorkspaceSchedule) return null;
+    if (source === "pd-101") return null;
     const activeRecord = snapshot.activeRecord;
     const activeUsdm = activeRecord?.workspace.usdm ?? DEMO_301_USDM;
     if (activeRecord && !validateUsdmForProtocolDrift(activeUsdm).valid) {
-      return adaptUsdmScheduleToProtocolDrift(null, { source: "pd-101" });
+      return null;
     }
     return adaptUsdmScheduleToProtocolDrift(activeUsdm, {
       source: "workspace",
@@ -154,21 +153,24 @@ export const ProtocolDriftClient: React.FC<ProtocolDriftClientProps> = ({
           </div>
         ) : null}
 
-        <DesktopOnlyGate gameId="protocol-drift">
-          <div
-            className={
-              isTouch
-                ? "flex h-[calc(100dvh-2rem)] min-h-[560px] flex-col border border-zinc-800 bg-[#13151a]"
+        <div
+          className={
+            isTouch && !isPhone
+              ? "flex h-[calc(100dvh-2rem)] min-h-[560px] flex-col border border-zinc-800 bg-[#13151a]"
+              : isPhone
+                ? "min-w-0 border border-zinc-800 bg-[#13151a]"
                 : "border border-zinc-800 bg-[#13151a] p-1.5 sm:p-4"
-            }
-          >
-            <CabinetTouchContext.Provider value={isTouch}>
-              <CabinetPauseProvider controller={pauseController}>
-                <DynamicProtocolDrift schedule={activeSchedule} />
-              </CabinetPauseProvider>
-            </CabinetTouchContext.Provider>
-          </div>
-        </DesktopOnlyGate>
+          }
+        >
+          <CabinetTouchContext.Provider value={isTouch}>
+            <CabinetPauseProvider controller={pauseController}>
+              <DynamicProtocolDrift
+                schedule={activeSchedule}
+                phoneMode={isPhone}
+              />
+            </CabinetPauseProvider>
+          </CabinetTouchContext.Provider>
+        </div>
       </div>
     </div>
   );

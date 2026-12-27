@@ -89,7 +89,10 @@ export function HeaderBar() {
       aria-label="Simulation controls"
     >
       <div className="min-w-0">
-        <p className="font-mono text-[11px] text-zinc-300">
+        <p
+          className="font-mono text-[11px] text-zinc-300"
+          data-testid="active-study-id"
+        >
           Study {activeStudyId}
         </p>
         <p

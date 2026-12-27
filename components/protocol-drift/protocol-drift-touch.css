@@ -142,3 +142,9 @@
   position: absolute;
   inset: -17px;
 }
+/* Phone text-first reflow mode: let the workbench grow vertically instead of
+   trapping scrolling inside a fixed-height cabinet. */
+.pd-touch.pd-phone {
+  max-height: none;
+  overflow: visible;
+}

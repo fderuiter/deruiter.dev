@@ -179,7 +179,7 @@ export const ARCADE_REGISTRY = [
     name: "Protocol Drift",
     route: "/clinical/pipeline-simulator",
     listing: "simulators",
-    views: GATED_ON_PHONE,
+    views: READY_EVERYWHERE,
     epic: 2462,
     daily: false,
   },

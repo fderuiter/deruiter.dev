@@ -30,6 +30,8 @@ import { useCabinetPause } from "@/components/arcade/pause";
 import { ChipPickContext, useChipPick } from "./chip-pick";
 import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 
+/** Container width below which the workbench defaults to text-first phone reflow. */
+const PHONE_CONTAINER_PX = 640;
 /** Container width from which the toolbox shows chip names (1024 viewport). */
 const TOOLBOX_OPEN_PX = 820;
 /** Container width from which the site rail also stays fully open. */
@@ -39,8 +41,10 @@ const TICK_MS = 250;
 const NOTICE_MS = 6000;
 
 interface ProtocolDriftGameProps {
-  /** Optional adapted USDM study schedule; omitted uses the classic PD-101 preset. */
-  readonly schedule?: AdaptedProtocolDriftSchedule;
+  /** Optional adapted USDM study schedule; null or omitted uses the classic PD-101 preset. */
+  readonly schedule?: AdaptedProtocolDriftSchedule | null;
+  /** When true, defaults to the single-column text-first phone workbench with collapsible canvas. */
+  readonly phoneMode?: boolean;
 }
 
 /**
@@ -48,10 +52,15 @@ interface ProtocolDriftGameProps {
  * inspector and the modal flow from briefing to debrief. The simulation runs
  * in a Web Worker behind the Zustand store.
  */
-export function ProtocolDriftGame({ schedule }: ProtocolDriftGameProps = {}) {
+export function ProtocolDriftGame({
+  schedule,
+  phoneMode = false,
+}: ProtocolDriftGameProps = {}) {
   const root = useRef<HTMLDivElement | null>(null);
   const [wide, setWide] = useState(false);
   const [roomy, setRoomy] = useState(false);
+  const [narrow, setNarrow] = useState(false);
+  const [canvasOpen, setCanvasOpen] = useState(false);
   const [toolboxOpen, setToolboxOpen] = useState<boolean | null>(null);
   const [railOpen, setRailOpen] = useState<boolean | null>(null);
   const [debriefOpen, setDebriefOpen] = useState(true);
@@ -114,7 +123,7 @@ export function ProtocolDriftGame({ schedule }: ProtocolDriftGameProps = {}) {
   );
 
   useEffect(() => {
-    void init("full", DEFAULT_SEED, stableSchedule);
+    void init("full", DEFAULT_SEED, stableSchedule ?? null);
     return () => dispose();
   }, [init, dispose, stableSchedule]);
 
@@ -124,6 +133,7 @@ export function ProtocolDriftGame({ schedule }: ProtocolDriftGameProps = {}) {
     const measure = () => {
       setWide(el.clientWidth >= WIDE_CONTAINER_PX);
       setRoomy(el.clientWidth >= TOOLBOX_OPEN_PX);
+      setNarrow(el.clientWidth > 0 && el.clientWidth < PHONE_CONTAINER_PX);
     };
     measure();
     const observer = new ResizeObserver(() => measure());
@@ -161,6 +171,8 @@ export function ProtocolDriftGame({ schedule }: ProtocolDriftGameProps = {}) {
     return () => window.clearInterval(handle);
   }, [fsm, cabinetPaused, tick]);
 
+  const isPhoneLayout = phoneMode || narrow;
+  const showCanvas = !isPhoneLayout || canvasOpen;
   const compactToolbox = !touch && !(toolboxOpen ?? roomy);
   const compactRail = !touch && !(railOpen ?? wide);
   const showDebrief = fsm === "LOCKED" && scorecard && view && debriefOpen;
@@ -192,6 +204,7 @@ export function ProtocolDriftGame({ schedule }: ProtocolDriftGameProps = {}) {
         data-keyboard-boundary="true"
         data-game="protocol-drift"
         data-fsm={fsm ?? "BRIEF"}
+        data-phone-mode={isPhoneLayout ? "true" : undefined}
         // A touch cabinet's Escape closes the open sheet or cancels a started
         // wire before it leaves the cabinet (#2045).
         data-escape-docks={
@@ -207,46 +220,104 @@ export function ProtocolDriftGame({ schedule }: ProtocolDriftGameProps = {}) {
         }
         // Desktop: the whole workbench fits under the navbar and the cabinet's
         // title bar, so focus returning to it never scrolls the header out of
-        // view (#2166).
+        // view (#2166). On phones, the workbench flows vertically with zero
+        // horizontal overflow (WCAG 2.2 SC 1.4.10 Reflow).
         className={
-          touch
-            ? "pd-touch @container relative flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden bg-[#0d0e11] text-zinc-100 outline-none focus-visible:ring-1 focus-visible:ring-amber-500"
-            : "@container relative flex h-[max(560px,calc(100dvh-9rem))] scroll-mt-nav-24 w-full min-w-0 flex-col overflow-hidden bg-[#0d0e11] text-zinc-100 outline-none focus-visible:ring-1 focus-visible:ring-amber-500"
+          isPhoneLayout
+            ? `${touch ? "pd-touch pd-phone " : ""}@container relative flex min-h-[420px] w-full min-w-0 flex-col bg-[#0d0e11] text-zinc-100 outline-none focus-visible:ring-1 focus-visible:ring-amber-500`
+            : touch
+              ? "pd-touch @container relative flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden bg-[#0d0e11] text-zinc-100 outline-none focus-visible:ring-1 focus-visible:ring-amber-500"
+              : "@container relative flex h-[max(560px,calc(100dvh-9rem))] scroll-mt-nav-24 w-full min-w-0 flex-col overflow-hidden bg-[#0d0e11] text-zinc-100 outline-none focus-visible:ring-1 focus-visible:ring-amber-500"
         }
       >
         <HeaderBar />
         <ObjectiveStrip />
-        <div className={`flex min-h-0 flex-1 ${touch ? "pd-touch-body" : ""}`}>
-          <Toolbox
-            compact={compactToolbox}
-            onToggle={() => setToolboxOpen(compactToolbox)}
-          />
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
-            <div className="relative min-h-[200px] flex-1">
-              <PipelineCanvas />
-              {/* On desktop the notice sits at the foot of the canvas, clear of
-                the chips the player is wiring (#2274). */}
-              {!touch ? toast : null}
-              {tracerDone && !waveSummary ? (
-                <button
-                  type="button"
-                  onClick={() => void init("full")}
-                  className="absolute right-3 top-3 z-10 min-h-9 border border-amber-500 bg-[#0d0e11] px-3 font-mono text-xs text-amber-400"
-                >
-                  Start the full study
-                </button>
-              ) : null}
-              {fsm === "LOCKED" && !showDebrief ? (
-                <button
-                  type="button"
-                  onClick={() => setDebriefOpen(true)}
-                  className="absolute right-3 top-3 z-10 min-h-9 border border-amber-500 bg-[#0d0e11] px-3 font-mono text-xs text-amber-400"
-                >
-                  Show debrief
-                </button>
-              ) : null}
-            </div>
-            <PipelineTextView />
+        <div
+          className={`flex min-h-0 min-w-0 flex-1 ${
+            isPhoneLayout ? "flex-col" : touch ? "pd-touch-body" : ""
+          }`}
+        >
+          {showCanvas ? (
+            <Toolbox
+              compact={compactToolbox}
+              onToggle={() => setToolboxOpen(compactToolbox)}
+            />
+          ) : null}
+          <div
+            className={`flex min-h-0 min-w-0 flex-1 flex-col ${
+              isPhoneLayout ? "" : "overflow-y-auto"
+            }`}
+          >
+            {isPhoneLayout ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-[#13151a] px-3 py-2">
+                <span className="font-mono text-xs text-zinc-300">
+                  Text workbench
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {!showCanvas && tracerDone && !waveSummary ? (
+                    <button
+                      type="button"
+                      onClick={() => void init("full")}
+                      className="min-h-11 border border-amber-500 bg-[#0d0e11] px-3 font-mono text-xs text-amber-400"
+                    >
+                      Start the full study
+                    </button>
+                  ) : null}
+                  {!showCanvas && fsm === "LOCKED" && !showDebrief ? (
+                    <button
+                      type="button"
+                      onClick={() => setDebriefOpen(true)}
+                      className="min-h-11 border border-amber-500 bg-[#0d0e11] px-3 font-mono text-xs text-amber-400"
+                    >
+                      Show debrief
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    aria-expanded={canvasOpen}
+                    onClick={() => setCanvasOpen((prev) => !prev)}
+                    className="min-h-11 border border-zinc-700 px-3 font-mono text-xs text-zinc-200 hover:border-amber-500 active:scale-[0.98]"
+                  >
+                    {canvasOpen
+                      ? "Hide interactive canvas"
+                      : "Show interactive canvas"}
+                  </button>
+                </div>
+              </div>
+            ) : null}
+            {showCanvas ? (
+              <div
+                className={
+                  isPhoneLayout
+                    ? "relative h-[320px] min-h-[240px] w-full min-w-0 border-b border-zinc-800"
+                    : "relative min-h-[200px] flex-1"
+                }
+              >
+                <PipelineCanvas />
+                {/* On desktop the notice sits at the foot of the canvas, clear of
+                  the chips the player is wiring (#2274). */}
+                {!touch ? toast : null}
+                {tracerDone && !waveSummary ? (
+                  <button
+                    type="button"
+                    onClick={() => void init("full")}
+                    className="absolute right-3 top-3 z-10 min-h-9 border border-amber-500 bg-[#0d0e11] px-3 font-mono text-xs text-amber-400"
+                  >
+                    Start the full study
+                  </button>
+                ) : null}
+                {fsm === "LOCKED" && !showDebrief ? (
+                  <button
+                    type="button"
+                    onClick={() => setDebriefOpen(true)}
+                    className="absolute right-3 top-3 z-10 min-h-9 border border-amber-500 bg-[#0d0e11] px-3 font-mono text-xs text-amber-400"
+                  >
+                    Show debrief
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+            <PipelineTextView phoneMode={isPhoneLayout} />
           </div>
           <SiteRail
             compact={compactRail}

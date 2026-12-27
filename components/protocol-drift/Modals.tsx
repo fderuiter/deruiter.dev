@@ -739,6 +739,15 @@ export function DebriefModal({
       wide
       onEscape={onClose}
     >
+      <p
+        className="mb-3 font-mono text-xs text-zinc-300"
+        data-testid="debrief-study-id"
+      >
+        Study {view.studyId}
+        {view.studyTitle && view.schedule.source === "workspace"
+          ? ` (${view.studyTitle})`
+          : ""}
+      </p>
       <section
         aria-label="Inspection report"
         className="mb-3 border border-zinc-700 p-3"

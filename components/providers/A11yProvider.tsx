@@ -6,6 +6,7 @@ import React, {
   useSyncExternalStore,
   useMemo,
 } from "react";
+import { MotionConfig } from "framer-motion";
 import { useConsoleArt } from "@/hooks/useConsoleArt";
 import {
   liveAnnouncer,
@@ -80,14 +81,16 @@ export function A11yProvider({
   );
 
   return (
-    <AnnouncerContext.Provider value={value}>
-      {children}
-      <div className="sr-only" aria-live="polite" aria-atomic="true">
-        {state.activePolite?.text || ""}
-      </div>
-      <div className="sr-only" aria-live="assertive" aria-atomic="true">
-        {state.activeAssertive?.text || ""}
-      </div>
-    </AnnouncerContext.Provider>
+    <MotionConfig reducedMotion="user">
+      <AnnouncerContext.Provider value={value}>
+        {children}
+        <div className="sr-only" aria-live="polite" aria-atomic="true">
+          {state.activePolite?.text || ""}
+        </div>
+        <div className="sr-only" aria-live="assertive" aria-atomic="true">
+          {state.activeAssertive?.text || ""}
+        </div>
+      </AnnouncerContext.Provider>
+    </MotionConfig>
   );
 }

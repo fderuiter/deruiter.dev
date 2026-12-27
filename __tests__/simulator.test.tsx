@@ -14,6 +14,11 @@ const mockRecordEvent = vi.fn();
 const mockPlayNote = vi.fn();
 const mockPlaySuccess = vi.fn();
 const mockAnnounce = vi.fn();
+const capturedCircleProps: Array<{
+  initial?: Record<string, unknown>;
+  animate?: Record<string, unknown>;
+  transition?: Record<string, unknown>;
+}> = [];
 
 vi.mock("@/hooks/useTelemetry", () => ({
   useTelemetry: () => ({
@@ -79,6 +84,17 @@ vi.mock("framer-motion", async (importOriginal) => {
     );
   };
 
+  const Circle = ({
+    initial,
+    animate,
+    transition,
+    exit: _exit,
+    ...rest
+  }: any) => {
+    capturedCircleProps.push({ initial, animate, transition });
+    return <circle {...rest} />;
+  };
+
   return {
     ...actual,
     motion: new Proxy(
@@ -86,6 +102,7 @@ vi.mock("framer-motion", async (importOriginal) => {
       {
         get: (_target, prop) => {
           if (prop === "button") return Button;
+          if (prop === "circle") return Circle;
           return Component;
         },
       }
@@ -113,6 +130,7 @@ function completePath() {
 describe("ArchetypeSimulator - Ecosystem-Aligned Accessibility Integration", () => {
   beforeEach(() => {
     window.location.hash = "";
+    capturedCircleProps.length = 0;
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     vi.clearAllMocks();
   });
@@ -120,6 +138,7 @@ describe("ArchetypeSimulator - Ecosystem-Aligned Accessibility Integration", () 
   afterEach(() => {
     cleanup();
     window.location.hash = "";
+    vi.unstubAllGlobals();
     vi.runOnlyPendingTimers();
     vi.useRealTimers();
   });
@@ -458,5 +477,62 @@ describe("ArchetypeSimulator - Ecosystem-Aligned Accessibility Integration", () 
     act(() => root?.unmount());
     host.remove();
     errorSpy.mockRestore();
+  });
+
+  it("renders the SVG gauge immediately with duration 0 when prefers-reduced-motion: reduce is active", () => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: query.includes("prefers-reduced-motion: reduce"),
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(() => true),
+      }))
+    );
+
+    window.location.hash = "#step=final_eval&ans=0,0,0";
+    render(<ArchetypeSimulator />);
+
+    const latestCircle = capturedCircleProps.at(-1);
+    expect(latestCircle).toBeDefined();
+    expect(latestCircle?.transition).toEqual({ duration: 0 });
+    expect(latestCircle?.initial?.strokeDashoffset).toBe(
+      latestCircle?.animate?.strokeDashoffset
+    );
+  });
+
+  it("sweeps the SVG gauge over 0.8s when prefers-reduced-motion is no-preference", () => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(() => true),
+      }))
+    );
+
+    window.location.hash = "#step=final_eval&ans=0,0,0";
+    render(<ArchetypeSimulator />);
+
+    const latestCircle = capturedCircleProps.at(-1);
+    expect(latestCircle).toBeDefined();
+    expect(latestCircle?.transition).toEqual({
+      duration: 0.8,
+      ease: "easeOut",
+    });
+    expect(latestCircle?.initial?.strokeDashoffset).toBeCloseTo(
+      2 * Math.PI * 60,
+      5
+    );
+    expect(latestCircle?.animate?.strokeDashoffset).toBeCloseTo(0, 5);
   });
 });

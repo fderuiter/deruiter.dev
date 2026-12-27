@@ -29,6 +29,7 @@ import {
 } from "@/lib/neuro/engine-loader";
 import { useWebGLContextLoss } from "@/hooks/useWebGLContextLoss";
 import { useAnimationFrame } from "@/hooks/useAnimationFrame";
+import { usePrefersReducedMotion } from "@/hooks/useMediaQuery";
 import { ProgressHUD } from "./ProgressHUD";
 import {
   Icon3dCubeSphere,
@@ -156,11 +157,19 @@ export const Brain3DViewer: React.FC<Brain3DViewerProps> = ({
     };
   }, []);
 
-  const [isRotating, setIsRotating] = useState(true);
+  const prefersReducedMotion = usePrefersReducedMotion();
+  const [isRotating, setIsRotating] = useState(() => !prefersReducedMotion);
   const isRotatingRef = useRef(isRotating);
   useEffect(() => {
     isRotatingRef.current = isRotating;
   }, [isRotating]);
+  useEffect(() => {
+    if (prefersReducedMotion) {
+      isRotatingRef.current = false;
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setIsRotating(false);
+    }
+  }, [prefersReducedMotion]);
 
   const [hemiFilter, setHemiFilter] = useState<HemisphereFilter>("both");
   const [wireframeActive, setWireframeActive] = useState<boolean>(wireframe);
@@ -982,7 +991,7 @@ export const Brain3DViewer: React.FC<Brain3DViewerProps> = ({
 
       {/* Single-pointer & keyboard 3D orbit controls (WCAG 2.5.7) */}
       {!webglError && (
-        <div className="absolute bottom-3 right-3 z-20">
+        <div className="absolute bottom-16 right-3 z-20">
           <DirectionalControlPad
             compact
             data-testid="brain-3d-orbit-pad"
@@ -1070,6 +1079,8 @@ export const Brain3DViewer: React.FC<Brain3DViewerProps> = ({
           </span>
         </div>
         <button
+          type="button"
+          aria-pressed={isRotating}
           onClick={() => setIsRotating((prev) => !prev)}
           className={`flex items-center gap-1 px-2 py-0.5 rounded-md border transition-colors ${
             isRotating

@@ -517,6 +517,32 @@ test.describe("Continuous Accessibility (a11y) & WCAG 2.2 AA Audit Suite", () =>
           .click();
         await page.waitForSelector("text=Decision stats", { timeout: 10000 });
         await settleSimulatorStep(page);
+
+        // Under prefers-reduced-motion: reduce, MotionConfig disables spatial
+        // transforms on the result card and the SVG gauge renders immediately
+        // without an 800ms stroke-dashoffset sweep.
+        const reducedMotionState = await page.evaluate(() => {
+          const resultSection = document.querySelector<HTMLElement>(
+            'section[aria-labelledby="simulator-result-heading"]'
+          );
+          const gaugeCircle = resultSection?.querySelector<SVGCircleElement>(
+            'svg circle[stroke="#f59e0b"]'
+          );
+          return {
+            transform: resultSection
+              ? window.getComputedStyle(resultSection).transform
+              : null,
+            strokeDashoffset: gaugeCircle
+              ? Number.parseFloat(
+                  window.getComputedStyle(gaugeCircle).strokeDashoffset
+                )
+              : null,
+          };
+        });
+        expect(reducedMotionState.transform).toBe("none");
+        expect(reducedMotionState.strokeDashoffset).not.toBeNull();
+        expect(reducedMotionState.strokeDashoffset!).toBeLessThanOrEqual(1);
+
         await auditAndAssert(
           page,
           testInfo,
@@ -535,6 +561,23 @@ test.describe("Continuous Accessibility (a11y) & WCAG 2.2 AA Audit Suite", () =>
     // Component-aware synchronization: Wait for dynamic skeleton placeholder to detach before auditing
     const skeleton = page.locator('[data-testid="brain-3d-skeleton"]');
     await skeleton.waitFor({ state: "detached", timeout: 30000 });
+
+    // Under prefers-reduced-motion: reduce, Brain3DViewer must start stationary
+    // with AUTOROTATE OFF while still allowing explicit user opt-in.
+    const autoRotateBtn = page.getByRole("button", {
+      name: /AUTOROTATE (ON|OFF)/i,
+    });
+    await expect(autoRotateBtn).toBeVisible();
+    await expect(autoRotateBtn).toContainText("AUTOROTATE OFF");
+    await expect(autoRotateBtn).toHaveAttribute("aria-pressed", "false");
+
+    await autoRotateBtn.click();
+    await expect(autoRotateBtn).toContainText("AUTOROTATE ON");
+    await expect(autoRotateBtn).toHaveAttribute("aria-pressed", "true");
+
+    await autoRotateBtn.click();
+    await expect(autoRotateBtn).toContainText("AUTOROTATE OFF");
+    await expect(autoRotateBtn).toHaveAttribute("aria-pressed", "false");
 
     await auditAndAssert(page, testInfo, "Neuroimaging Studio Default State");
   });

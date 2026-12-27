@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import React from "react";
+import React, { useContext } from "react";
 import { render, screen, act, cleanup } from "@testing-library/react";
+import { MotionConfigContext } from "framer-motion";
 import {
   A11yProvider,
   useAnnouncer,
@@ -211,5 +212,60 @@ describe("A11yProvider Integration (Thin DOM Live-Region Renderer)", () => {
         btn.click();
       });
     }).not.toThrow();
+  });
+
+  it('wraps children in Framer Motion MotionConfig with reducedMotion="user"', () => {
+    function MotionConfigProbe() {
+      const config = useContext(MotionConfigContext);
+      return <span data-testid="motion-policy">{config.reducedMotion}</span>;
+    }
+
+    render(
+      <A11yProvider announcer={customAnnouncer}>
+        <MotionConfigProbe />
+      </A11yProvider>
+    );
+
+    expect(screen.getByTestId("motion-policy").textContent).toBe("user");
+  });
+
+  it("hydrates without a server/client mismatch under reduced motion", async () => {
+    const { renderToString } = await import("react-dom/server");
+    const { hydrateRoot } = await import("react-dom/client");
+
+    const markup = renderToString(
+      <A11yProvider announcer={customAnnouncer}>
+        <div>Hydration child</div>
+      </A11yProvider>
+    );
+    const host = document.createElement("div");
+    host.innerHTML = markup;
+    document.body.appendChild(host);
+
+    const recoverable = vi.fn();
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+
+    let root: ReturnType<typeof hydrateRoot> | undefined;
+    await act(async () => {
+      root = hydrateRoot(
+        host,
+        <A11yProvider announcer={customAnnouncer}>
+          <div>Hydration child</div>
+        </A11yProvider>,
+        { onRecoverableError: recoverable }
+      );
+    });
+
+    const hydrationErrors = consoleError.mock.calls.filter((args) =>
+      String(args[0]).toLowerCase().includes("hydrat")
+    );
+    expect(recoverable).not.toHaveBeenCalled();
+    expect(hydrationErrors).toEqual([]);
+
+    act(() => root?.unmount());
+    host.remove();
+    consoleError.mockRestore();
   });
 });

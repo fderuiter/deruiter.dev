@@ -256,4 +256,44 @@ describe("NewsletterForm Component", () => {
       spy.mockRestore();
     }
   });
+
+  it("moves focus to the email input after committing aria-invalid and aria-describedby on validation failure", async () => {
+    render(<NewsletterForm variant="card" />);
+
+    const emailInput = screen.getByLabelText(/Email address/i);
+    let ariaInvalidAtFocus: string | null = null;
+    let ariaDescribedByAtFocus: string | null = null;
+
+    emailInput.addEventListener("focus", () => {
+      ariaInvalidAtFocus = emailInput.getAttribute("aria-invalid");
+      ariaDescribedByAtFocus = emailInput.getAttribute("aria-describedby");
+    });
+
+    submitEmail("not-an-email");
+
+    const alert = await screen.findByRole("alert");
+    await waitFor(() => {
+      expect(document.activeElement).toBe(emailInput);
+    });
+
+    expect(ariaInvalidAtFocus).toBe("true");
+    expect(ariaDescribedByAtFocus).toBe(alert.id);
+  });
+
+  it("defaults card heading to h3 and honors custom headingLevel props", () => {
+    const { rerender } = render(<NewsletterForm variant="card" />);
+    expect(
+      screen.getByRole("heading", { level: 3, name: "Notes from my projects" })
+    ).toBeTruthy();
+
+    rerender(<NewsletterForm variant="card" headingLevel="h2" />);
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Notes from my projects" })
+    ).toBeTruthy();
+
+    rerender(<NewsletterForm variant="card" headingLevel="h4" />);
+    expect(
+      screen.getByRole("heading", { level: 4, name: "Notes from my projects" })
+    ).toBeTruthy();
+  });
 });

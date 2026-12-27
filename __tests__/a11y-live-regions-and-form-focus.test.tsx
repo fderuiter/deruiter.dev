@@ -17,6 +17,8 @@ import {
   LiveAnnouncer,
 } from "@/components/providers/A11yProvider";
 import { ContactForm } from "@/components/ContactForm";
+import { NewsletterForm } from "@/components/NewsletterForm";
+import { DiagnosticsDrawer } from "@/components/crf/DiagnosticsDrawer";
 import { BlogAuthoringForm } from "@/components/admin/BlogAuthoringForm";
 import { CaseStudyFeedbackSection } from "@/components/CaseStudyFeedbackSection";
 import { FieldPropertiesTab } from "@/components/crf/RightInspector/FieldPropertiesTab";
@@ -315,6 +317,38 @@ describe("Form error focus and ARIA bindings across forms & inspectors", () => {
       "Renamed everywhere"
     );
   });
+
+  it("NewsletterForm commits ARIA attributes before focusing email input on invalid submission", async () => {
+    render(<NewsletterForm variant="card" />);
+
+    const emailInput = screen.getByLabelText(/Email address/i);
+    let ariaInvalidAtFocus: string | null = null;
+    let ariaDescribedByAtFocus: string | null = null;
+    let alertPresentAtFocus = false;
+
+    emailInput.addEventListener("focus", () => {
+      ariaInvalidAtFocus = emailInput.getAttribute("aria-invalid");
+      ariaDescribedByAtFocus = emailInput.getAttribute("aria-describedby");
+      alertPresentAtFocus = Boolean(
+        ariaDescribedByAtFocus &&
+        document.getElementById(ariaDescribedByAtFocus)
+      );
+    });
+
+    fireEvent.change(emailInput, { target: { value: "invalid-email" } });
+    fireEvent.submit(emailInput.closest("form") as HTMLFormElement);
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(emailInput);
+    });
+
+    expect(ariaInvalidAtFocus).toBe("true");
+    expect(ariaDescribedByAtFocus).toBeTruthy();
+    expect(alertPresentAtFocus).toBe(true);
+    expect(
+      document.getElementById(ariaDescribedByAtFocus!)?.getAttribute("role")
+    ).toBe("alert");
+  });
 });
 
 describe("Persistent live regions, studio announcements, log, progressbar & telemetry muting", () => {
@@ -356,6 +390,21 @@ describe("Persistent live regions, studio announcements, log, progressbar & tele
     expect(statusRegion.getAttribute("aria-live")).toBe("polite");
 
     const combobox = screen.getByRole("combobox");
+    const assertAriaControlsInvariant = () => {
+      const controlsId = combobox.getAttribute("aria-controls");
+      if (controlsId !== null) {
+        const target = document.getElementById(controlsId);
+        expect(target).not.toBeNull();
+        expect(target?.getAttribute("role")).toBe("listbox");
+      }
+    };
+
+    // Open populated state: combobox is expanded and aria-controls resolves to mounted listbox
+    expect(combobox.getAttribute("aria-expanded")).toBe("true");
+    expect(combobox.getAttribute("aria-controls")).toBe("palette-results-list");
+    assertAriaControlsInvariant();
+
+    // Empty state: combobox collapses and omits aria-controls so it never points to an unmounted node
     fireEvent.change(combobox, { target: { value: "zzzzzz-no-match-999" } });
 
     await waitFor(() => {
@@ -363,13 +412,95 @@ describe("Persistent live regions, studio announcements, log, progressbar & tele
         'No outcomes match "zzzzzz-no-match-999".'
       );
     });
+    expect(combobox.getAttribute("aria-expanded")).toBe("false");
+    expect(combobox.getAttribute("aria-controls")).toBeNull();
+    expect(document.getElementById("palette-results-list")).toBeNull();
+    assertAriaControlsInvariant();
 
+    // Filtered state with matches: aria-expanded and aria-controls restore cleanly
     fireEvent.change(combobox, { target: { value: "schedule" } });
     await waitFor(() => {
       expect(statusRegion.textContent).toMatch(
         /search results? for "schedule"/
       );
     });
+    expect(combobox.getAttribute("aria-expanded")).toBe("true");
+    expect(combobox.getAttribute("aria-controls")).toBe("palette-results-list");
+    assertAriaControlsInvariant();
+  });
+
+  it("DiagnosticsDrawer keeps a persistent StatusRegion mounted and updates it on auto-fix", () => {
+    const studyWithIssues = {
+      ...oncologyStudy,
+      forms: [
+        {
+          ...oncologyForm,
+          id: "form_issues",
+          name: "Faulty Form",
+          domain: "DM" as const,
+          rules: [],
+          sections: [
+            {
+              id: "sec_1",
+              title: "Test",
+              fields: [
+                {
+                  id: "f_too_long",
+                  variableName: "VERY_LONG_NAME_TEST",
+                  label: "Long",
+                  dataType: "text" as const,
+                  columnSpan: 6 as const,
+                  required: false,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      visits: [
+        {
+          id: "v1",
+          oid: "SE.V1",
+          name: "Visit 1",
+          visitType: "Scheduled" as const,
+          targetDay: 0,
+          windowBefore: 0,
+          windowAfter: 0,
+          assignedFormIds: ["form_issues"],
+        },
+      ],
+    };
+
+    const onUpdateStudy = vi.fn();
+    render(
+      <DiagnosticsDrawer
+        isOpen={true}
+        study={studyWithIssues}
+        onClose={vi.fn()}
+        onSelectForm={vi.fn()}
+        onUpdateStudy={onUpdateStudy}
+      />
+    );
+
+    const dialog = screen.getByRole("dialog", {
+      name: /CDISC Conformance & Regulatory Validation Studio/i,
+    });
+    expect(dialog.getAttribute("aria-labelledby")).toBeTruthy();
+
+    const statusRegion = screen.getByRole("status");
+    expect(dialog.contains(statusRegion)).toBe(true);
+    expect(statusRegion.getAttribute("aria-live")).toBe("polite");
+    expect(statusRegion.getAttribute("aria-atomic")).toBe("true");
+    expect(statusRegion.className).toBe("sr-only");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /1-Click Auto-Fix All/i })
+    );
+
+    expect(onUpdateStudy).toHaveBeenCalled();
+    expect(screen.getByRole("status")).toBe(statusRegion);
+    expect(statusRegion.className).not.toBe("sr-only");
+    expect(statusRegion.textContent).toContain("Successfully auto-fixed");
   });
 
   it("CaseStudyShowcase keeps an empty-filter StatusRegion persistently mounted", () => {

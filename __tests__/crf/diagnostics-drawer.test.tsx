@@ -304,4 +304,120 @@ describe("DiagnosticsDrawer & CDISC Conformance Studio Suite", () => {
     expect(onSelectForm).toHaveBeenCalledWith("form_rules");
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it("exposes dialog aria-labelledby, toggle aria-pressed on severity filters, and persistent StatusRegion on auto-fix", async () => {
+    const studyWithIssues: StudyProtocol = {
+      ...ONCOLOGY_RECIST_PRESET,
+      forms: [
+        {
+          id: "form_issues",
+          name: "Faulty Form",
+          domain: "DM",
+          description: "Issues",
+          version: "1.0",
+          rules: [],
+          sections: [
+            {
+              id: "sec_1",
+              title: "Test",
+              fields: [
+                {
+                  id: "f_too_long",
+                  variableName: "VERY_LONG_NAME_TEST",
+                  label: "Long",
+                  dataType: "text",
+                  columnSpan: 6,
+                  required: false,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      visits: [
+        {
+          id: "v1",
+          oid: "SE.V1",
+          name: "Visit 1",
+          visitType: "Scheduled",
+          targetDay: 0,
+          windowBefore: 0,
+          windowAfter: 0,
+          assignedFormIds: ["form_issues"],
+        },
+      ],
+    };
+
+    const onUpdateStudy = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <DiagnosticsDrawer
+          isOpen={true}
+          study={studyWithIssues}
+          onClose={vi.fn()}
+          onSelectForm={vi.fn()}
+          onUpdateStudy={onUpdateStudy}
+        />
+      );
+    });
+
+    const dialog = container.querySelector('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    expect(dialog?.getAttribute("aria-modal")).toBe("true");
+    const labelledById = dialog?.getAttribute("aria-labelledby");
+    expect(labelledById).toBeTruthy();
+    const heading = labelledById ? document.getElementById(labelledById) : null;
+    expect(heading).not.toBeNull();
+    expect(heading?.textContent).toContain(
+      "CDISC Conformance & Regulatory Validation Studio"
+    );
+
+    const buttons = Array.from(container.querySelectorAll("button"));
+    const allBtn = buttons.find((b) => b.textContent?.includes("All Issues"));
+    const errorsBtn = buttons.find((b) => b.textContent?.includes("Errors"));
+    const warningsBtn = buttons.find((b) =>
+      b.textContent?.includes("Warnings")
+    );
+
+    expect(allBtn?.getAttribute("type")).toBe("button");
+    expect(errorsBtn?.getAttribute("type")).toBe("button");
+    expect(warningsBtn?.getAttribute("type")).toBe("button");
+
+    expect(allBtn?.getAttribute("aria-pressed")).toBe("true");
+    expect(errorsBtn?.getAttribute("aria-pressed")).toBe("false");
+    expect(warningsBtn?.getAttribute("aria-pressed")).toBe("false");
+
+    await act(async () => {
+      errorsBtn?.click();
+    });
+    expect(allBtn?.getAttribute("aria-pressed")).toBe("false");
+    expect(errorsBtn?.getAttribute("aria-pressed")).toBe("true");
+    expect(warningsBtn?.getAttribute("aria-pressed")).toBe("false");
+
+    await act(async () => {
+      warningsBtn?.click();
+    });
+    expect(allBtn?.getAttribute("aria-pressed")).toBe("false");
+    expect(errorsBtn?.getAttribute("aria-pressed")).toBe("false");
+    expect(warningsBtn?.getAttribute("aria-pressed")).toBe("true");
+
+    // StatusRegion is persistently mounted before auto-fix runs
+    const statusRegion = container.querySelector('[role="status"]');
+    expect(statusRegion).not.toBeNull();
+    expect(statusRegion?.getAttribute("aria-live")).toBe("polite");
+    expect(statusRegion?.getAttribute("aria-atomic")).toBe("true");
+    expect(statusRegion?.className).toBe("sr-only");
+
+    const fixAllBtn = buttons.find((b) =>
+      b.textContent?.includes("1-Click Auto-Fix All")
+    );
+    await act(async () => {
+      fixAllBtn?.click();
+    });
+
+    expect(onUpdateStudy).toHaveBeenCalled();
+    expect(container.querySelector('[role="status"]')).toBe(statusRegion);
+    expect(statusRegion?.textContent).toContain("Successfully auto-fixed");
+  });
 });

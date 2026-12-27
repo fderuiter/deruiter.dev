@@ -730,7 +730,6 @@ jobs:
             !.next/cache/
             !**/.env*
             public/sw.js
-            public/sw.js.map
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 1

@@ -65,7 +65,11 @@ describe("DesktopOnlyGate", () => {
       .getAllByRole("link")
       .map((link) => link.getAttribute("href"));
     expect(hrefs).toEqual(phoneReadyGames().map((game) => game.route));
-    expect(hrefs).toEqual(["/arcade/trial-and-error", "/arcade/meme-vault"]);
+    expect(hrefs).toEqual([
+      "/arcade/trial-and-error",
+      "/arcade/meme-vault",
+      "/clinical/pipeline-simulator",
+    ]);
   });
 
   it("names the game from the registry", () => {

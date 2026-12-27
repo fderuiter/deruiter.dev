@@ -121,12 +121,14 @@ export interface ProtocolDriftSession extends ProtocolDriftSessionData {
   /**
    * Starts a study. A seed is kept for
    * later restarts and the brief's scenario switch; left out, the study
-   * keeps the seed it had, the default at first.
+   * keeps the seed it had, the default at first. The active study schedule is
+   * kept when omitted (`undefined`), cleared when `null` is passed, and
+   * replaced when a new adapted schedule is passed.
    */
   init: (
     scenario?: ScenarioId,
     seed?: number,
-    schedule?: AdaptedProtocolDriftSchedule
+    schedule?: AdaptedProtocolDriftSchedule | null
   ) => Promise<void>;
   dispose: () => void;
   command: (command: PDCommand) => Promise<EngineResponse | null>;
@@ -495,7 +497,9 @@ export const useProtocolDriftSession = create<ProtocolDriftSession>()((
 
     init: async (scenario = "full", seed, schedule) => {
       if (seed !== undefined) runSeed = seed;
-      runSchedule = schedule;
+      if (schedule !== undefined) {
+        runSchedule = schedule ?? undefined;
+      }
       pendingReference = null;
       sessionEpoch += 1;
       const epoch = sessionEpoch;
@@ -513,6 +517,7 @@ export const useProtocolDriftSession = create<ProtocolDriftSession>()((
 
     dispose: () => {
       sessionEpoch += 1;
+      runSchedule = undefined;
       adapter?.dispose();
       adapter = null;
       set({ ...initialSessionData() });

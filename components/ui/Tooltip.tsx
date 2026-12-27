@@ -276,8 +276,8 @@ export const TooltipButton = ({
   return (
     <>
       <button
-        {...props}
         type={type}
+        {...props}
         ref={setRefs}
         aria-describedby={describedBy}
         // The hint text, readable without showing the tip: tests and

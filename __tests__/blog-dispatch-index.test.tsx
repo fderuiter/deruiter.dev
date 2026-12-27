@@ -6,6 +6,7 @@ import {
   fireEvent,
   cleanup,
   within,
+  act,
 } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
@@ -125,19 +126,43 @@ describe("BlogDispatchIndex client filtering and metadata", () => {
     window.dispatchEvent(new HashChangeEvent("hashchange"));
   });
 
-  it("renders resolved pillar labels, UTC <time> dates, positive reading times, and at most 3 tags", () => {
+  it("renders resolved pillar labels with counts, UTC <time> dates, positive reading times, and at most 3 tags", () => {
     const { container } = render(<BlogDispatchIndex posts={SAMPLE_POSTS} />);
 
-    // Human-readable pillar labels appear; raw pillar slugs do not appear in text
+    // Human-readable pillar labels appear with per-pillar counts on buttons and labels on cards
+    const pillarGroup = screen.getByRole("group", {
+      name: "Filter dispatches by topic pillar",
+    });
     expect(
-      screen.getAllByText("Clinical Data Engineering & CDISC Standards").length
-    ).toBeGreaterThanOrEqual(2); // filter pill + card badge
+      within(pillarGroup).getByRole("button", { name: "All (3)" })
+    ).toBeDefined();
     expect(
-      screen.getAllByText("Formal Verification & AST/Compiler Theory").length
-    ).toBeGreaterThanOrEqual(2);
+      within(pillarGroup).getByRole("button", {
+        name: "Clinical Data Engineering & CDISC Standards (1)",
+      })
+    ).toBeDefined();
+    expect(
+      within(pillarGroup).getByRole("button", {
+        name: "Formal Verification & AST/Compiler Theory (1)",
+      })
+    ).toBeDefined();
+    expect(
+      within(pillarGroup).getByRole("button", {
+        name: "Field Notes: Make Things Better (1)",
+      })
+    ).toBeDefined();
+    expect(
+      screen.getByText("Clinical Data Engineering & CDISC Standards")
+    ).toBeDefined();
+    expect(
+      screen.getByText("Formal Verification & AST/Compiler Theory")
+    ).toBeDefined();
     expect(container.textContent).not.toContain("clinical-data-engineering");
     expect(container.textContent).not.toContain("formal-verification");
     expect(container.textContent).not.toContain("field-notes");
+
+    // Pagination bar is omitted when 12 or fewer dispatches match
+    expect(screen.queryByRole("navigation", { name: "Pagination" })).toBeNull();
 
     // Semantic <time> elements formatted in UTC
     const times = Array.from(container.querySelectorAll("time"));
@@ -164,7 +189,7 @@ describe("BlogDispatchIndex client filtering and metadata", () => {
       name: "Filter dispatches by topic pillar",
     });
     const formalButton = within(pillarGroup).getByRole("button", {
-      name: "Formal Verification & AST/Compiler Theory",
+      name: "Formal Verification & AST/Compiler Theory (1)",
     });
 
     expect(formalButton.getAttribute("aria-pressed")).toBe("false");
@@ -183,7 +208,7 @@ describe("BlogDispatchIndex client filtering and metadata", () => {
       name: "Filter dispatches by topic pillar",
     });
     const restoredFormalButton = within(restoredGroup).getByRole("button", {
-      name: "Formal Verification & AST/Compiler Theory",
+      name: "Formal Verification & AST/Compiler Theory (1)",
     });
     expect(restoredFormalButton.getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByText("Verified Rust Solvers")).toBeDefined();
@@ -206,7 +231,7 @@ describe("BlogDispatchIndex client filtering and metadata", () => {
       name: "Filter dispatches by topic pillar",
     });
     const formalButton = within(pillarGroup).getByRole("button", {
-      name: "Formal Verification & AST/Compiler Theory",
+      name: "Formal Verification & AST/Compiler Theory (1)",
     });
     fireEvent.click(formalButton);
 
@@ -250,7 +275,7 @@ describe("BlogDispatchIndex client filtering and metadata", () => {
       name: "Filter dispatches by topic pillar",
     });
     const formalButton = within(pillarGroup).getByRole("button", {
-      name: "Formal Verification & AST/Compiler Theory",
+      name: "Formal Verification & AST/Compiler Theory (1)",
     });
     fireEvent.click(formalButton);
     expect(
@@ -264,7 +289,271 @@ describe("BlogDispatchIndex client filtering and metadata", () => {
     expect(screen.getByText("Verified Rust Solvers")).toBeDefined();
     expect(screen.getByText("Short Field Note")).toBeDefined();
   });
+
+  it("shows Clear all filters for any single or combined active filter and resets pillar, tag, q, and page", () => {
+    const manyPosts = buildPaginatedPosts(25);
+    render(<BlogDispatchIndex posts={manyPosts} />);
+
+    // Hidden when no filters are active
+    expect(
+      screen.queryByRole("button", { name: "Clear all filters" })
+    ).toBeNull();
+
+    // Active pillar only
+    const pillarGroup = screen.getByRole("group", {
+      name: "Filter dispatches by topic pillar",
+    });
+    fireEvent.click(
+      within(pillarGroup).getByRole("button", {
+        name: /Clinical Data Engineering & CDISC Standards/,
+      })
+    );
+    expect(
+      screen.getByRole("button", { name: "Clear all filters" })
+    ).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear all filters" }));
+    expect(window.location.hash).toBe("");
+    expect(
+      screen.queryByRole("button", { name: "Clear all filters" })
+    ).toBeNull();
+
+    // Active search query only
+    const searchInput = screen.getByRole("searchbox", {
+      name: "Search dispatches by keyword",
+    });
+    fireEvent.change(searchInput, { target: { value: "Dispatch 01" } });
+    expect(
+      screen.getByRole("button", { name: "Clear all filters" })
+    ).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Clear all filters" }));
+    expect(window.location.hash).toBe("");
+    expect((searchInput as HTMLInputElement).value).toBe("");
+
+    // Active tag only + navigate to page 2 -> Clear all filters resets everything
+    fireEvent.click(screen.getAllByRole("button", { name: "#shared-tag" })[0]);
+    expect(
+      screen.getByRole("button", { name: "Clear all filters" })
+    ).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Page 2" }));
+    expect(window.location.hash).toContain("tag=shared-tag");
+    expect(window.location.hash).toContain("page=2");
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear all filters" }));
+    expect(window.location.hash).toBe("");
+    expect(
+      screen.queryByRole("button", { name: "Clear all filters" })
+    ).toBeNull();
+    expect(
+      screen
+        .getByRole("button", { name: "Page 1" })
+        .getAttribute("aria-current")
+    ).toBe("page");
+  });
+
+  it("paginates 84 dispatches into 7 pages of 12 (48 grid tab stops), syncs #page, and omits page on page 1", () => {
+    const posts84 = buildPaginatedPosts(84);
+    const { container, unmount } = render(
+      <BlogDispatchIndex posts={posts84} />
+    );
+
+    // 12 articles per page, each with 1 link + 3 tag buttons = 48 interactive controls
+    const articles = container.querySelectorAll("article");
+    expect(articles).toHaveLength(12);
+    const gridControls = Array.from(articles).reduce(
+      (sum, article) => sum + article.querySelectorAll("a, button").length,
+      0
+    );
+    expect(gridControls).toBe(48);
+
+    // All 6 pillars display accurate per-pillar counts alongside All (84)
+    const pillarGroup = screen.getByRole("group", {
+      name: "Filter dispatches by topic pillar",
+    });
+    expect(
+      within(pillarGroup).getByRole("button", { name: "All (84)" })
+    ).toBeDefined();
+    for (const pillar of CONTENT_PILLARS) {
+      expect(
+        within(pillarGroup).getByRole("button", {
+          name: `${getContentPillarLabel(pillar)} (14)`,
+        })
+      ).toBeDefined();
+    }
+
+    // aria-live status announces visible range and total
+    const liveStatus = container.querySelector('p[aria-live="polite"]');
+    expect(liveStatus?.textContent).toBe("Showing 1-12 of 84 dispatches");
+
+    // Semantic Pagination nav with pages 1..7 and aria-current="page"
+    const paginationNav = screen.getByRole("navigation", {
+      name: "Pagination",
+    });
+    const prevBtn = within(paginationNav).getByRole("button", {
+      name: "Previous page",
+    }) as HTMLButtonElement;
+    const nextBtn = within(paginationNav).getByRole("button", {
+      name: "Next page",
+    }) as HTMLButtonElement;
+    expect(prevBtn.disabled).toBe(true);
+    expect(nextBtn.disabled).toBe(false);
+
+    for (let page = 1; page <= 7; page += 1) {
+      const pageBtn = within(paginationNav).getByRole("button", {
+        name: `Page ${page}`,
+      });
+      expect(pageBtn.getAttribute("aria-current")).toBe(
+        page === 1 ? "page" : null
+      );
+      expect(pageBtn.className).toContain("min-h-11");
+      expect(pageBtn.className).toContain("min-w-11");
+    }
+
+    // Navigate to page 2 -> hash updates, cards 13..24 render, status updates
+    fireEvent.click(
+      within(paginationNav).getByRole("button", { name: "Page 2" })
+    );
+    expect(window.location.hash).toBe("#page=2");
+    expect(screen.getByText("Dispatch 13")).toBeDefined();
+    expect(screen.getByText("Dispatch 24")).toBeDefined();
+    expect(screen.queryByText("Dispatch 01")).toBeNull();
+    expect(liveStatus?.textContent).toBe("Showing 13-24 of 84 dispatches");
+
+    // Remount (simulating navigating to a post and pressing Browser Back) restores page 2
+    unmount();
+    const { container: remountContainer } = render(
+      <BlogDispatchIndex posts={posts84} />
+    );
+    expect(screen.getByText("Dispatch 13")).toBeDefined();
+    expect(
+      screen
+        .getByRole("button", { name: "Page 2" })
+        .getAttribute("aria-current")
+    ).toBe("page");
+    expect(
+      remountContainer.querySelector('p[aria-live="polite"]')?.textContent
+    ).toBe("Showing 13-24 of 84 dispatches");
+
+    // Navigating back to page 1 omits page from the URL hash
+    fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
+    expect(window.location.hash).toBe("");
+    expect(screen.getByText("Dispatch 01")).toBeDefined();
+    expect(
+      screen
+        .getByRole("button", { name: "Page 1" })
+        .getAttribute("aria-current")
+    ).toBe("page");
+
+    // Navigating to page 7 disables Next
+    fireEvent.click(screen.getByRole("button", { name: "Page 7" }));
+    expect(window.location.hash).toBe("#page=7");
+    expect(
+      (screen.getByRole("button", { name: "Next page" }) as HTMLButtonElement)
+        .disabled
+    ).toBe(true);
+    expect(screen.getByText("Dispatch 84")).toBeDefined();
+  });
+
+  it("resets page to 1 on pillar, tag, or search changes and clamps out-of-range or invalid #page values", () => {
+    const posts25 = buildPaginatedPosts(25);
+
+    // Out-of-range page=99 clamps to last valid page (page 3, single item 25 of 25)
+    window.history.replaceState(null, "", "/blog#page=99");
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    const { container } = render(<BlogDispatchIndex posts={posts25} />);
+
+    expect(
+      screen
+        .getByRole("button", { name: "Page 3" })
+        .getAttribute("aria-current")
+    ).toBe("page");
+    expect(screen.getByText("Dispatch 25")).toBeDefined();
+    expect(container.querySelector('p[aria-live="polite"]')?.textContent).toBe(
+      "Showing 25 of 25 dispatches"
+    );
+
+    // Invalid non-numeric page=abc falls back to page 1
+    act(() => {
+      window.history.replaceState(null, "", "/blog#page=abc");
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    expect(
+      screen
+        .getByRole("button", { name: "Page 1" })
+        .getAttribute("aria-current")
+    ).toBe("page");
+    expect(screen.getByText("Dispatch 01")).toBeDefined();
+
+    // Zero / negative page clamps to page 1
+    act(() => {
+      window.history.replaceState(null, "", "/blog#page=0");
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    expect(
+      screen
+        .getByRole("button", { name: "Page 1" })
+        .getAttribute("aria-current")
+    ).toBe("page");
+
+    // Moving to page 2 then selecting a pillar resets page and omits #page
+    fireEvent.click(screen.getByRole("button", { name: "Page 2" }));
+    expect(window.location.hash).toBe("#page=2");
+
+    const pillarGroup = screen.getByRole("group", {
+      name: "Filter dispatches by topic pillar",
+    });
+    fireEvent.click(
+      within(pillarGroup).getByRole("button", {
+        name: /Clinical Data Engineering & CDISC Standards/,
+      })
+    );
+    expect(window.location.hash).toBe("#pillar=clinical-data-engineering");
+    expect(container.querySelector('p[aria-live="polite"]')?.textContent).toBe(
+      "Showing 1-5 of 5 dispatches (25 total)"
+    );
+
+    // Clear filters, go to page 2, then type a search query -> resets page
+    fireEvent.click(screen.getByRole("button", { name: "Clear all filters" }));
+    fireEvent.click(screen.getByRole("button", { name: "Page 2" }));
+    expect(window.location.hash).toBe("#page=2");
+
+    const searchInput = screen.getByRole("searchbox", {
+      name: "Search dispatches by keyword",
+    });
+    fireEvent.change(searchInput, { target: { value: "Dispatch" } });
+    expect(window.location.hash).toBe("#q=Dispatch");
+    expect(
+      screen
+        .getByRole("button", { name: "Page 1" })
+        .getAttribute("aria-current")
+    ).toBe("page");
+
+    // Go to page 2 while search is active, then click a tag -> resets page
+    fireEvent.click(screen.getByRole("button", { name: "Page 2" }));
+    expect(window.location.hash).toContain("page=2");
+    fireEvent.click(screen.getAllByRole("button", { name: "#shared-tag" })[0]);
+    expect(window.location.hash).not.toContain("page=");
+    expect(window.location.hash).toContain("tag=shared-tag");
+  });
 });
+
+function buildPaginatedPosts(count: number): SerializedBlogPostSummary[] {
+  return Array.from({ length: count }, (_, index) => {
+    const number = String(index + 1).padStart(2, "0");
+    const pillar = CONTENT_PILLARS[index % CONTENT_PILLARS.length];
+    return {
+      slug: `dispatch-${number}`,
+      title: `Dispatch ${number}`,
+      dek: `Technical summary for dispatch ${number}.`,
+      pillar,
+      tags: ["shared-tag", `topic-${index % 4}`, `tag-${number}`, "extra-tag"],
+      publishedAt: `2026-11-${String((index % 28) + 1).padStart(2, "0")}T12:00:00.000Z`,
+      updatedAt: `2026-11-${String((index % 28) + 1).padStart(2, "0")}T12:00:00.000Z`,
+      readingTimeMinutes: 8,
+      heroImageUrl: null,
+    };
+  });
+}
 
 describe("Editorial label leaks and RSS visibility", () => {
   beforeEach(() => {

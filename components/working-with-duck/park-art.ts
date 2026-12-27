@@ -13,7 +13,7 @@ import {
   type ParkFriend,
   type ParkHurdle,
   type WorkingWithDuckState,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 import {
   OffscreenSurfaceCache,
   resolveReducedEffectsPolicy,

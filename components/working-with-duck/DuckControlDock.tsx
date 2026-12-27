@@ -8,7 +8,7 @@ import {
   type DuckCommand,
 } from "@/components/working-with-duck/touch-bridge";
 import { resolveDuckSpaceLabel } from "@/components/working-with-duck/actions";
-import { DUCK_ACTIONS } from "@/lib/working-with-duck-actions";
+import { DUCK_ACTIONS } from "@/lib/working-with-duck";
 
 const KEY_BASE =
   "min-w-12 rounded-xl border border-zinc-700 bg-zinc-800/90 px-2 font-mono text-xs font-bold text-zinc-100 active:scale-[0.98] active:bg-amber-500/30 disabled:opacity-40 focus-visible:ring-amber-400";

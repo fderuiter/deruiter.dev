@@ -82,7 +82,7 @@ import { safeClear } from "@/lib/safe-storage";
 import {
   createInitialDuckGameState,
   type WorkingWithDuckState,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 
 function finished(
   status: "won" | "failed",

@@ -29,7 +29,7 @@ import {
   exitDogPark,
   advanceToNextLevel,
   clampBounds,
-} from "../lib/working-with-duck-engine";
+} from "../lib/working-with-duck";
 
 describe("Working With Duck Extended: Engine State & Mini-Game Suite", () => {
   describe("Coordinate Clamping & Multiplier Invariants", () => {

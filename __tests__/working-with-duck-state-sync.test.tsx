@@ -28,7 +28,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { createInitialDuckGameState } from "@/lib/working-with-duck-engine";
+import { createInitialDuckGameState } from "@/lib/working-with-duck";
 
 global.ResizeObserver = class {
   observe = vi.fn();

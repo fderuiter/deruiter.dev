@@ -11,7 +11,7 @@ import {
   totalBestStars,
   type DuckAccessory,
   type WorkingWithDuckState,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 
 /** A running sprint one tick from its finish line. */
 function nearFinish(

@@ -2,7 +2,7 @@
 import { describe, it, expect } from "vitest";
 import { InteractHazardHandler } from "@/lib/services";
 
-import { createInitialDuckGameState } from "@/lib/working-with-duck-engine";
+import { createInitialDuckGameState } from "@/lib/working-with-duck";
 
 describe("InteractHazardHandler (Logic Test)", () => {
   const handler = new InteractHazardHandler();

@@ -46,8 +46,8 @@ const ENGINE_PATHS: Readonly<Record<string, readonly string[]>> = {
   "garmin-watch": ["lib/garmin"],
   "quasi-puzzler": ["lib/quasi-perfect"],
   "working-with-duck": [
-    "lib/working-with-duck-engine.ts",
-    "lib/working-with-duck-actions.ts",
+    "lib/working-with-duck/internal/engine.ts",
+    "lib/working-with-duck/internal/actions.ts",
   ],
 };
 

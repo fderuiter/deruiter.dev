@@ -4,7 +4,7 @@
  * through October. Read it with useSyncExternalStore so the canvas, the
  * wardrobe and every other tab agree.
  */
-import { isHalloweenSeason } from "@/lib/working-with-duck-engine";
+import { isHalloweenSeason } from "@/lib/working-with-duck";
 import { safeGetRawItem, safeSetRawItem } from "@/lib/safe-storage";
 
 export const HALLOWEEN_KEY = "working_with_duck_halloween";

@@ -358,6 +358,57 @@ describe("RecordedSuggestionsSection review queue UI (#3532)", () => {
     );
   });
 
+  it("exports the decision log across a reload, and says when older decisions are not in it (#3533)", async () => {
+    const fixture = loadRecordedSdtmSuggestions("DEMO-301")!;
+    // Saved before the log existed: an entry with no log.
+    safeSetItem("study-data:suggestion-review:v1:DEMO-301", {
+      version: 1,
+      studyId: "DEMO-301",
+      entries: {
+        [fixture.suggestions[1].key]: {
+          status: "accepted",
+          targetDomain: "DM",
+          targetVariable: "USUBJID",
+          reason: null,
+        },
+      },
+    });
+    const blobs: Blob[] = [];
+    vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => {
+      blobs.push(blob as Blob);
+      return "blob:log";
+    });
+    const exportButton = () =>
+      screen.getByRole("button", { name: "Export decision log" });
+
+    const first = renderWithAnnouncer();
+    expect(exportButton().hasAttribute("disabled")).toBe(true);
+    expect(
+      screen.getByText(/1 saved decision was made before the decision log/)
+    ).toBeDefined();
+    fireEvent.click(
+      within(screen.getByTestId("active-suggestion-review")).getByRole(
+        "button",
+        { name: /^Accept$/i }
+      )
+    );
+    fireEvent.click(exportButton());
+    first.unmount();
+
+    renderWithAnnouncer();
+    fireEvent.click(exportButton());
+    expect(blobs).toHaveLength(2);
+    const [before, after] = await Promise.all(blobs.map((b) => b.text()));
+    expect(after).toBe(before);
+    expect(JSON.parse(after)).toMatchObject({
+      synthetic: true,
+      suggesterVersion: fixture.suggesterVersion,
+      entries: [
+        { suggestionId: fixture.suggestions[0].key, action: "accepted" },
+      ],
+    });
+  });
+
   it("shows honest empty-state copy on TAVR-SAVR-001 and restores DEMO-301 via Switch to DEMO-301", async () => {
     const repository = getSharedStudyRepository();
     await act(async () => {

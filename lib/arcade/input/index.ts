@@ -49,6 +49,7 @@ export {
 // star-exported, so a server component importing the barrel stays valid.
 export {
   ActionSinkProvider,
+  GAMEPAD_INPUT_EVENT,
   useActionInput,
   useActionSink,
   type ActionSinkProviderProps,

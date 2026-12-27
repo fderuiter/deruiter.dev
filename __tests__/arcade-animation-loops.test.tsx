@@ -36,9 +36,9 @@ vi.mock("@/hooks/useTelemetry", () => ({
   useTelemetry: () => ({ recordEvent: vi.fn().mockResolvedValue(true) }),
 }));
 
-vi.mock("@/lib/working-with-duck-engine", async (importOriginal) => {
+vi.mock("@/lib/working-with-duck", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("@/lib/working-with-duck-engine")>();
+    await importOriginal<typeof import("@/lib/working-with-duck")>();
   return { ...actual, stepDuckGame: vi.fn(actual.stepDuckGame) };
 });
 
@@ -173,7 +173,7 @@ import { GarminWatchSimulator } from "@/components/GarminWatchSimulator";
 import { ClinicalTrialChaos } from "@/components/ClinicalTrialChaos";
 import { RetroLabyrinth } from "@/components/RetroLabyrinth";
 import { MemeVaultClient } from "@/components/arcade/MemeVaultClient";
-import { stepDuckGame } from "@/lib/working-with-duck-engine";
+import { stepDuckGame } from "@/lib/working-with-duck";
 import {
   createInitialState,
   startGame,

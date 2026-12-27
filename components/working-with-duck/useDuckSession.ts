@@ -17,6 +17,19 @@ import {
 import {
   duckTutorialSignals,
   holdTutorialMeters,
+  duckInputContext,
+  WorkingWithDuckState,
+  DuckAccessory,
+  type DuckBestStars,
+  computeEndlessScore,
+  isHalloweenCostume,
+  createInitialDuckGameState,
+  stepDuckGame,
+  releaseDuck,
+  cancelDraggingDuck,
+  shouldSyncDuckHudState,
+  SPRINTS,
+  SoundCue,
 } from "@/lib/working-with-duck";
 import { useTelemetry } from "@/hooks/useTelemetry";
 import {
@@ -43,21 +56,6 @@ import {
 } from "@/lib/arcade/daily";
 import { recordArcadeDailyResult } from "@/lib/arcade/daily-store";
 import { type DuckTouchSnapshot } from "@/components/working-with-duck/touch-bridge";
-import { duckInputContext } from "@/lib/working-with-duck-actions";
-import {
-  WorkingWithDuckState,
-  DuckAccessory,
-  type DuckBestStars,
-  computeEndlessScore,
-  isHalloweenCostume,
-  createInitialDuckGameState,
-  stepDuckGame,
-  releaseDuck,
-  cancelDraggingDuck,
-  shouldSyncDuckHudState,
-  SPRINTS,
-  SoundCue,
-} from "@/lib/working-with-duck-engine";
 import {
   getHalloweenServerSnapshot,
   getHalloweenSnapshot,

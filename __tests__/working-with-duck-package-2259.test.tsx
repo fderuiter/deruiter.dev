@@ -85,7 +85,7 @@ import { WorkingWithDuck } from "@/components/WorkingWithDuck";
 import {
   createInitialDuckGameState,
   type WorkingWithDuckState,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 import { safeClear } from "@/lib/safe-storage";
 
 function running(

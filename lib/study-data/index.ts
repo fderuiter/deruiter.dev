@@ -270,3 +270,8 @@ export {
   deriveSdtmFromAcceptedMappings,
   suggestionReviewReducer,
 } from "./internal/suggestion-review";
+export {
+  buildDecisionLogExport,
+  replayDecisionLog,
+  serializeDecisionLog,
+} from "./internal/decision-log";

@@ -98,7 +98,7 @@ import {
   createInitialDuckGameState,
   enterDogPark,
   enterBathtub,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 
 beforeEach(() => {
   localStorage.clear();

@@ -2,7 +2,7 @@ import { test, expect, type Page, type TestInfo } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
-import { assertNoHorizontalOverflow } from "../mobile-harness";
+import { assertNoHorizontalOverflow, expectView } from "../mobile-harness";
 import { waitForAnimationFrames } from "./settle";
 import {
   replayTspMoves,
@@ -889,6 +889,7 @@ export function describeRetroLabyrinthOnDevice(title: string): void {
         hud.getByRole("button", { name: "Options", exact: true })
       ).toBeVisible();
 
+      await expectView(page, "phone");
       expect(await smallText(page)).toEqual([]);
 
       // The maze sits between the d-pad and the tool columns, and is the
@@ -913,6 +914,24 @@ export function describeRetroLabyrinthOnDevice(title: string): void {
       expect(share).toBeGreaterThanOrEqual(minShare);
       await assertNoHorizontalOverflow(page);
       await shoot(page, testInfo, `phone-stage-${projectSize(page)}`);
+    });
+
+    test("a phone held upright is asked to turn, and turning it clears the prompt (#3462)", async ({
+      page,
+    }) => {
+      await launchCabinet(page);
+      const { width, height } = page.viewportSize()!;
+      test.skip(height > 500, "phone stage only");
+      const prompt = page.getByTestId("rotate-device-prompt");
+      await expect(prompt).toHaveCount(0);
+
+      await page.setViewportSize({ width: height, height: width });
+      await expect(prompt).toBeVisible({ timeout: 15000 });
+      await expect(prompt).toContainText("Turn your phone to landscape");
+
+      await page.setViewportSize({ width, height });
+      await expect(prompt).toHaveCount(0, { timeout: 15000 });
+      await expectView(page, "phone");
     });
 
     test("has no blocking axe violations over the cabinet", async ({

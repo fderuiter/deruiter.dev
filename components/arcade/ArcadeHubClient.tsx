@@ -7,7 +7,6 @@ import { motion, useReducedMotion } from "framer-motion";
 import {
   IconCrosshair,
   IconBrain,
-  IconCpu,
   IconDeviceGamepad2,
   IconArrowRight,
   IconTrophy,
@@ -130,31 +129,6 @@ const ARCADE_GAMES: ArcadeGameCard[] = [
     borderHover: "hover:border-purple-400/50",
     badgeBg: "bg-purple-500/10 text-purple-300 border-purple-500/30",
     route: "/arcade/quasi-puzzler",
-  },
-  {
-    id: "garmin-watch",
-    slug: "garmin-watch",
-    title: "Monkey C Mayhem: A Garmin 5K Platformer",
-    subtitle: "Five Stages, Three Lives, One Body Battery",
-    genre: "Embedded Systems",
-    description:
-      "Run a 5K in five stages on three lives: track, pool, basement gym, open water and the home straight. Pace your Body Battery or bonk, race the Saturday 5K against the coach's time, and work a Training Plan up to Race Day. Dev Mode is optional.",
-    mechanics: [
-      "Body Battery Pacing",
-      "Race Mode Speedrun",
-      "Training Plan to Race Day",
-      "Optional Dev Mode RAM Limit",
-    ],
-    techStack: [
-      "HTML5 Canvas",
-      "Piezo Audio Synthesis",
-      "Embedded State Engine",
-    ],
-    icon: <IconCpu className="w-6 h-6 text-amber-400" />,
-    accentColor: "from-amber-500/20 via-amber-500/5 to-transparent",
-    borderHover: "hover:border-amber-400/50",
-    badgeBg: "bg-amber-500/10 text-amber-300 border-amber-500/30",
-    route: "/arcade/garmin-watch",
   },
   {
     id: "trial-and-error",

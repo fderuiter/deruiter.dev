@@ -11,9 +11,17 @@ import type { FormFactor } from "@/lib/arcade";
  * - `sheet`: a bottom sheet is open over real-time play.
  * - `view-swap`: the cabinet is swapping to another view.
  * - `setup`: the cabinet's Setup is open.
+ * - `gamepad`: the gamepad in use was disconnected (#2370).
  */
 export type PauseReason =
-  "user" | "hidden" | "blur" | "rotate" | "sheet" | "view-swap" | "setup";
+  | "user"
+  | "hidden"
+  | "blur"
+  | "rotate"
+  | "sheet"
+  | "view-swap"
+  | "setup"
+  | "gamepad";
 
 /**
  * The reasons the player's Resume clears. Automatic pauses never resume on
@@ -26,6 +34,7 @@ export const RESUMABLE_REASONS: ReadonlySet<PauseReason> = new Set([
   "blur",
   "rotate",
   "view-swap",
+  "gamepad",
 ]);
 
 /** The automatic reasons: cabinet-driven pauses the player did not ask for directly. */
@@ -35,6 +44,7 @@ export const AUTOMATIC_REASONS: ReadonlySet<PauseReason> = new Set([
   "rotate",
   "view-swap",
   "setup",
+  "gamepad",
 ]);
 
 /** The pause state the cabinet shares with its game. */

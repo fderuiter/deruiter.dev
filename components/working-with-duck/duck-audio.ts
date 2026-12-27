@@ -15,7 +15,7 @@ import {
 } from "@/lib/audio";
 import { createRng, type RngSeed, type SessionRng } from "@/lib/arcade/rng";
 import { clamp } from "@/lib/game-utils";
-import { CANVAS_WIDTH, type SoundCue } from "@/lib/working-with-duck-engine";
+import { CANVAS_WIDTH, type SoundCue } from "@/lib/working-with-duck";
 
 const DEFAULT_FOLEY_SEED = "working-with-duck-foley";
 const MAX_STEREO_PAN = 0.8;

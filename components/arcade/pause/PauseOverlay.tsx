@@ -37,6 +37,7 @@ export interface PauseOverlayProps {
 const REASON_COPY: ReadonlyArray<readonly [PauseReason, string]> = [
   ["view-swap", "Paused while the layout changed."],
   ["rotate", "Paused while the screen turned."],
+  ["gamepad", "Paused when the gamepad disconnected."],
   ["hidden", "Paused while you were away."],
   ["blur", "Paused when the window lost focus."],
   ["user", "Paused."],

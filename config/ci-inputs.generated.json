@@ -153,6 +153,7 @@
       "lib/study-data/internal/core/layers.ts",
       "lib/study-data/internal/core/recorded-findings.json",
       "lib/study-data/internal/core/recorded.ts",
+      "lib/study-data/internal/decision-log.ts",
       "lib/study-data/internal/define/build-define.ts",
       "lib/study-data/internal/define/model.ts",
       "lib/study-data/internal/define/parity.ts",

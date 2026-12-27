@@ -28,7 +28,7 @@ import {
   type DuckTrick,
   type PortfolioHazard,
   type WorkingWithDuckState,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 import {
   DUCK_COAT,
   DUCK_MUD,

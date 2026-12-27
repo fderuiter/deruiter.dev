@@ -4,6 +4,8 @@ import type {
   Dataset,
   RecordedSdtmSuggestion,
   RecordedSdtmSuggestionSet,
+  SuggestionDecisionAction,
+  SuggestionDecisionContext,
   SuggestionReviewAction,
   SuggestionReviewCounts,
   SuggestionReviewEntry,
@@ -64,6 +66,50 @@ export function createSuggestionReviewState(
     suggestions: suggestionSet.suggestions,
     entries: Object.freeze(entries),
     lastError: null,
+    log: Object.freeze([]),
+  });
+}
+
+const LOGGED_ACTION = {
+  accepted: "accepted",
+  edited: "edited",
+  rejected: "rejected",
+  pending: "reset",
+} as const satisfies Record<
+  SuggestionReviewEntry["status"],
+  SuggestionDecisionAction
+>;
+
+const valueOf = (entry: SuggestionReviewEntry) =>
+  Object.freeze({
+    status: entry.status,
+    targetDomain: entry.targetDomain,
+    targetVariable: entry.targetVariable,
+  });
+
+/** Stores a decision and appends its one log entry. */
+function decide(
+  state: SuggestionReviewState,
+  prior: SuggestionReviewEntry,
+  next: SuggestionReviewEntry,
+  context: SuggestionDecisionContext
+): SuggestionReviewState {
+  return Object.freeze({
+    ...state,
+    entries: Object.freeze({ ...state.entries, [next.key]: next }),
+    lastError: null,
+    log: Object.freeze([
+      ...state.log,
+      Object.freeze({
+        suggestionId: next.key,
+        action: LOGGED_ACTION[next.status],
+        reviewerRole: context.reviewerRole,
+        reason: next.reason,
+        timestamp: context.decidedAt,
+        priorValue: valueOf(prior),
+        newValue: valueOf(next),
+      }),
+    ]),
   });
 }
 
@@ -75,7 +121,8 @@ export function createSuggestionReviewState(
  * - `edit` updates only the target `domain` and target `variable` and requires a non-empty reason.
  * - `reject` requires a non-empty reason and excludes the suggestion from derived output.
  * - `reset` returns a reviewed suggestion to `pending`.
- * - Validation failures leave `entries` unchanged and record a structured `lastError`.
+ * - Validation failures leave `entries` and `log` unchanged and record a structured `lastError`.
+ * - Every applied decision appends exactly one entry to `log` (#3533), stamped with the caller's `decidedAt`.
  */
 export function suggestionReviewReducer(
   state: SuggestionReviewState,
@@ -109,14 +156,7 @@ export function suggestionReviewReducer(
         targetVariable: suggestion.suggestedVariable,
         reason: trimmedReason.length > 0 ? trimmedReason : null,
       });
-      return Object.freeze({
-        ...state,
-        entries: Object.freeze({
-          ...state.entries,
-          [existing.key]: nextEntry,
-        }),
-        lastError: null,
-      });
+      return decide(state, existing, nextEntry, action);
     }
 
     case "edit": {
@@ -160,14 +200,7 @@ export function suggestionReviewReducer(
         targetVariable,
         reason,
       });
-      return Object.freeze({
-        ...state,
-        entries: Object.freeze({
-          ...state.entries,
-          [existing.key]: nextEntry,
-        }),
-        lastError: null,
-      });
+      return decide(state, existing, nextEntry, action);
     }
 
     case "reject": {
@@ -189,14 +222,7 @@ export function suggestionReviewReducer(
         targetVariable: suggestion.suggestedVariable,
         reason,
       });
-      return Object.freeze({
-        ...state,
-        entries: Object.freeze({
-          ...state.entries,
-          [existing.key]: nextEntry,
-        }),
-        lastError: null,
-      });
+      return decide(state, existing, nextEntry, action);
     }
 
     case "reset": {
@@ -207,14 +233,7 @@ export function suggestionReviewReducer(
         targetVariable: suggestion.suggestedVariable,
         reason: null,
       });
-      return Object.freeze({
-        ...state,
-        entries: Object.freeze({
-          ...state.entries,
-          [existing.key]: nextEntry,
-        }),
-        lastError: null,
-      });
+      return decide(state, existing, nextEntry, action);
     }
   }
 }

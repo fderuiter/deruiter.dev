@@ -16,7 +16,7 @@ import {
   throwParkBall,
   type InventoryItem,
   type WorkingWithDuckState,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck/engine";
 import type { useDuckService } from "@/hooks/useDuckService";
 import type { DuckCommand } from "@/components/working-with-duck/touch-bridge";
 

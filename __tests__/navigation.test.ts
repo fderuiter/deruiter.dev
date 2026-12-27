@@ -137,6 +137,7 @@ describe("navigation structure (#1842, #2952)", () => {
       "/neuro",
       "/simulator",
       "/patrol",
+      "/arcade/garmin-watch",
       "/arcade/meme-vault",
     ]);
   });
@@ -145,7 +146,7 @@ describe("navigation structure (#1842, #2952)", () => {
     const labsGames = ARCADE_REGISTRY.filter(
       (game) => game.listing === "labs"
     ).map((game) => game.route);
-    expect(labsGames).toEqual(["/arcade/meme-vault"]);
+    expect(labsGames).toEqual(["/arcade/garmin-watch", "/arcade/meme-vault"]);
     const everywhere = getAllTaxonomyItems().map((i) => i.href);
     for (const route of labsGames) {
       expect(everywhere.filter((href) => href === route)).toHaveLength(1);

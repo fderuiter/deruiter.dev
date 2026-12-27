@@ -2,8 +2,8 @@
  * Working With Duck - Deterministic Game Engine & State Machine
  * Zero external framework dependencies. 60 FPS deterministic loop.
  */
-import { createRng, type SessionRng } from "./arcade/rng";
-import { clamp } from "./game-utils";
+import { createRng, type SessionRng } from "@/lib/arcade/rng";
+import { clamp } from "@/lib/game-utils";
 
 /** Random source accepted by Working With Duck engine helpers. */
 export type DuckRng = SessionRng | (() => number);

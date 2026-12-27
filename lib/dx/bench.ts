@@ -23,7 +23,7 @@ import {
   stepDuckGame,
   enterDogPark,
   stepParkGame,
-} from "../working-with-duck-engine";
+} from "../working-with-duck";
 import {
   createInitialState,
   startGame,

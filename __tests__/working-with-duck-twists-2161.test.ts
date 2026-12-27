@@ -17,7 +17,7 @@ import {
   STANDUP_TICKS,
   stepDuckGame,
   type WorkingWithDuckState,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 
 /** A calm, running sprint at the given tick, with no impulse due. */
 function calm(level: number, ticks = 0): WorkingWithDuckState {

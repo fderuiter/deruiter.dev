@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from "vitest";
-import { WorkingWithDuckEngine } from "@/lib/working-with-duck-engine";
+import { WorkingWithDuckEngine } from "@/lib/working-with-duck";
 
 describe("WorkingWithDuckEngine", () => {
   it("initializes Duck simulator with starting happy mood and idle state", () => {

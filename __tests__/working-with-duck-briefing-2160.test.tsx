@@ -90,7 +90,7 @@ import { safeClear } from "@/lib/safe-storage";
 import {
   createInitialDuckGameState,
   type WorkingWithDuckState,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 
 describe("Working With Duck sprint start (#2160)", () => {
   let container: HTMLDivElement;

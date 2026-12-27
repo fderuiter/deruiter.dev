@@ -13,7 +13,7 @@ import {
   enterBathtub,
   type Particle,
   type WorkingWithDuckState,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 
 function createMockCtx(
   options: { withClip?: boolean; withDrawImage?: boolean } = {}

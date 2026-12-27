@@ -15,7 +15,7 @@ import {
   isBathtubComplete,
   type BathtubState,
   type WorkingWithDuckState,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 import {
   DUCK_WET_COAT,
   drawDuckEye,

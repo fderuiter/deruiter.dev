@@ -81,7 +81,7 @@ import {
   createInitialDuckGameState,
   DUCK_FACTS,
   type WorkingWithDuckState,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 
 describe("Working With Duck scrapbook photos (#2156)", () => {
   it("shows Duck in every late scrapbook photo", () => {

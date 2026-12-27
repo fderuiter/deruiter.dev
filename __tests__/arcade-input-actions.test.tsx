@@ -36,10 +36,7 @@ import {
   controlHintFromAction,
   resolveControlHint,
 } from "@/components/arcade/mobile";
-import {
-  DUCK_ACTIONS,
-  DUCK_CABINET_GROUPS,
-} from "@/lib/working-with-duck-actions";
+import { DUCK_ACTIONS, DUCK_CABINET_GROUPS } from "@/lib/working-with-duck";
 
 const ACTIONS = defineActions(
   {
@@ -801,6 +798,7 @@ describe("hint text across modalities", () => {
       key: "Space",
       touch: "Tap Work Sprint",
       desktop: "Press Space",
+      gamepad: "Press A",
     });
     expect(resolveControlHint(hint, true)).toBe("Tap Work Sprint");
     expect(resolveControlHint(hint, false)).toBe("Press Space");

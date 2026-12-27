@@ -12,6 +12,8 @@ import {
 } from "@/lib/study-data/review";
 import type {
   RecordedSdtmSuggestionSet,
+  SuggestionDecisionLogEntry,
+  SuggestionDecisionValue,
   SuggestionReviewAction,
   SuggestionReviewEntry,
   SuggestionReviewError,
@@ -35,6 +37,8 @@ interface PersistedStudyReviewRecord {
   readonly version: typeof PERSISTED_VERSION;
   readonly studyId: string;
   readonly entries: Readonly<Record<string, PersistedReviewEntry>>;
+  /** Absent in records saved before the decision log existed (#3533). */
+  readonly log?: readonly SuggestionDecisionLogEntry[];
 }
 
 interface CachedStudySnapshot {
@@ -94,6 +98,48 @@ function parsePersistedEntry(
   });
 }
 
+const LOG_ACTIONS: ReadonlySet<unknown> = new Set([
+  "accepted",
+  "edited",
+  "rejected",
+  "reset",
+]);
+
+function isDecisionValue(value: unknown): value is SuggestionDecisionValue {
+  return (
+    isPlainRecord(value) &&
+    (value.status === "pending" || isPersistedReviewStatus(value.status)) &&
+    typeof value.targetDomain === "string" &&
+    typeof value.targetVariable === "string"
+  );
+}
+
+function isLogEntry(value: unknown): value is SuggestionDecisionLogEntry {
+  return (
+    isPlainRecord(value) &&
+    typeof value.suggestionId === "string" &&
+    LOG_ACTIONS.has(value.action) &&
+    typeof value.reviewerRole === "string" &&
+    (value.reason === null || typeof value.reason === "string") &&
+    typeof value.timestamp === "string" &&
+    isDecisionValue(value.priorValue) &&
+    isDecisionValue(value.newValue)
+  );
+}
+
+/** The stored log's readable entries for suggestions that still exist. */
+function parsePersistedLog(
+  raw: unknown,
+  known: Readonly<Record<string, SuggestionReviewEntry>>
+): readonly SuggestionDecisionLogEntry[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (entry): entry is SuggestionDecisionLogEntry =>
+      isLogEntry(entry) &&
+      Object.prototype.hasOwnProperty.call(known, entry.suggestionId)
+  );
+}
+
 function hydrateReviewState(
   suggestionSet: RecordedSdtmSuggestionSet,
   stored: unknown,
@@ -124,7 +170,9 @@ function hydrateReviewState(
     changed = true;
   }
 
-  if (!changed && lastError === null) {
+  const log = parsePersistedLog(stored.log, base.entries);
+
+  if (!changed && lastError === null && log.length === 0) {
     return base;
   }
 
@@ -132,12 +180,13 @@ function hydrateReviewState(
     ...base,
     entries: changed ? Object.freeze(mergedEntries) : base.entries,
     lastError,
+    log: Object.freeze(log),
   });
 }
 
 function serializePersistedRecord(
   studyId: string,
-  entries: Readonly<Record<string, SuggestionReviewEntry>>
+  { entries, log }: SuggestionReviewState
 ): PersistedStudyReviewRecord | null {
   const persistedEntries: Record<string, PersistedReviewEntry> = {};
   let count = 0;
@@ -153,12 +202,13 @@ function serializePersistedRecord(
     count += 1;
   }
 
-  if (count === 0) return null;
+  if (count === 0 && log.length === 0) return null;
 
   return {
     version: PERSISTED_VERSION,
     studyId,
     entries: persistedEntries,
+    log,
   };
 }
 
@@ -290,10 +340,7 @@ export function dispatchSuggestionReview(
     clientSnapshots.get(suggestionSet.studyId)?.signature ?? "null";
 
   if (next.entries !== current.entries) {
-    const payload = serializePersistedRecord(
-      suggestionSet.studyId,
-      next.entries
-    );
+    const payload = serializePersistedRecord(suggestionSet.studyId, next);
     if (payload) {
       safeSetItem(storageKey, payload);
       nextSignature = signatureOf(payload);

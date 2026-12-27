@@ -9,8 +9,6 @@ import {
   startDraggingDuck,
   stepDuckGame,
   type WorkingWithDuckState,
-} from "@/lib/working-with-duck-engine";
-import {
   TUTORIAL_WORK_CAP,
   WORKING_WITH_DUCK_TUTORIAL,
   WORKING_WITH_DUCK_TUTORIAL_SIGNALS as S,

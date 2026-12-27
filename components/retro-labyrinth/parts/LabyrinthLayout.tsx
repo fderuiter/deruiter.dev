@@ -25,9 +25,12 @@ import { RoomClearedCard } from "@/components/retro-labyrinth/parts/RoomClearedC
 import { ClassSelect } from "@/components/retro-labyrinth/parts/ClassSelect";
 import { FirmwareBay } from "@/components/retro-labyrinth/parts/FirmwareBay";
 import {
+  empKeyLabel,
   FINAL_ROOM_HINT,
+  footerControls,
   RETRY_HINT,
   ROOM_CLEAR_HINT,
+  toolKeyLabel,
 } from "@/components/retro-labyrinth/control-hints";
 import {
   MARKET_CLOSED_REASON,
@@ -116,6 +119,7 @@ const RESUME_HINT = controlHint({
   key: "P, Esc or Enter",
   touch: "Tap Resume",
   desktop: "P, Esc or Enter to resume",
+  gamepad: `${LABYRINTH_ACTIONS.actions.pause.gamepadLabel} to resume`,
 });
 
 /** What the shared layout hands a view's stage (#2967). */
@@ -278,7 +282,8 @@ export function LabyrinthLayout({
   const touchCabinet = touchStage !== undefined;
   const ownsOverlays = touchStage?.ownsOverlays ?? false;
   // Key numbers are keyboard hints, so they show only while a keyboard is in use.
-  const showKeyHints = useInputModality() === "keyboard";
+  const modality = useInputModality();
+  const showKeyHints = modality === "keyboard";
   const resumeHint = useControlHint(RESUME_HINT);
   const retryHint = useControlHint(RETRY_HINT);
   const roomClearHint = useControlHint(ROOM_CLEAR_HINT);
@@ -1169,7 +1174,7 @@ export function LabyrinthLayout({
                     className="px-1.5 py-0.5 rounded border flex items-center gap-1 bg-neutral-950 text-neutral-600 border-neutral-900 opacity-50 cursor-not-allowed"
                   >
                     <span className="font-bold">
-                      [{keyNum}]{" "}
+                      [{toolKeyLabel(slotIdx, modality)}]{" "}
                       <span className={HOTBAR_NAME_CLASS}>{shortLabel}</span>
                     </span>
                   </button>
@@ -1192,8 +1197,11 @@ export function LabyrinthLayout({
                   }`}
                 >
                   <span className="font-bold">
-                    [{weaponId === "emp_blast" ? `${keyNum}/SPACE` : keyNum}]{" "}
-                    <span className={HOTBAR_NAME_CLASS}>{shortLabel}</span>
+                    [
+                    {weaponId === "emp_blast"
+                      ? `${toolKeyLabel(slotIdx, modality)}/${empKeyLabel(modality)}`
+                      : toolKeyLabel(slotIdx, modality)}
+                    ] <span className={HOTBAR_NAME_CLASS}>{shortLabel}</span>
                   </span>
                   <span
                     className={hasAmmo ? "text-amber-400" : "text-rose-500"}
@@ -1209,7 +1217,7 @@ export function LabyrinthLayout({
                 onClick={intents.emp}
                 className="px-1.5 py-0.5 rounded border bg-neutral-900 text-slate-300 border-slate-700 hover:bg-slate-900 cursor-pointer font-bold"
               >
-                [SPACE] EMP
+                [{empKeyLabel(modality)}] EMP
               </button>
             )}
 
@@ -1237,8 +1245,7 @@ export function LabyrinthLayout({
 
           {/* Controls string */}
           <div className="text-neutral-400 uppercase tracking-wider hidden md:block">
-            WASD / ARROWS · 1-{loadout.length}: TOOLS · SPACE: EMP · P / ESC:
-            PAUSE · C: CRT
+            {footerControls(modality, loadout.length)}
           </div>
         </div>
 

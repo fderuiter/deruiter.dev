@@ -88,7 +88,7 @@ import {
   STANDUP_TICKS,
   createInitialDuckGameState,
   type WorkingWithDuckState,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 import { safeClear } from "@/lib/safe-storage";
 
 function sprintFive(

@@ -5,7 +5,7 @@ import {
   createInitialDuckGameState,
   stepDuckGame,
   throwBall,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 
 // The FETCHING_BALL state of the step loop: Duck runs at the thrown ball,
 // grabs it within reach and then refuses to give it back.

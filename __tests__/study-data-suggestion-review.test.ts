@@ -12,6 +12,11 @@ import {
   suggestionReviewReducer,
 } from "@/lib/study-data";
 
+const DECISION = {
+  decidedAt: "2026-12-01T09:00:00.000Z",
+  reviewerRole: "Study data reviewer",
+};
+
 function requireDemo301Suggestions() {
   const loaded = loadRecordedSdtmSuggestions("DEMO-301");
   if (!loaded) {
@@ -69,6 +74,7 @@ describe("suggestion review reducer and standalone derive module (#3532)", () =>
     // Accept without a reason succeeds
     const accepted = suggestionReviewReducer(initial, {
       type: "accept",
+      ...DECISION,
       key: consentSuggestion.key,
     });
     expect(accepted.lastError).toBeNull();
@@ -83,6 +89,7 @@ describe("suggestion review reducer and standalone derive module (#3532)", () =>
     // Edit with blank reason fails and leaves entries unchanged
     const failedEdit = suggestionReviewReducer(accepted, {
       type: "edit",
+      ...DECISION,
       key: consentSuggestion.key,
       targetDomain: "DS",
       targetVariable: "DSSTDTC",
@@ -100,6 +107,7 @@ describe("suggestion review reducer and standalone derive module (#3532)", () =>
     // Edit with empty target domain or target variable also fails
     const failedDomainEdit = suggestionReviewReducer(accepted, {
       type: "edit",
+      ...DECISION,
       key: consentSuggestion.key,
       targetDomain: "  ",
       targetVariable: "DSSTDTC",
@@ -112,6 +120,7 @@ describe("suggestion review reducer and standalone derive module (#3532)", () =>
 
     const failedVariableEdit = suggestionReviewReducer(accepted, {
       type: "edit",
+      ...DECISION,
       key: consentSuggestion.key,
       targetDomain: "DS",
       targetVariable: "",
@@ -122,6 +131,7 @@ describe("suggestion review reducer and standalone derive module (#3532)", () =>
     // Reject with blank reason fails and leaves entries unchanged
     const failedReject = suggestionReviewReducer(accepted, {
       type: "reject",
+      ...DECISION,
       key: consentSuggestion.key,
       reason: "",
     });
@@ -141,6 +151,7 @@ describe("suggestion review reducer and standalone derive module (#3532)", () =>
     // Unknown suggestion key returns UNKNOWN_SUGGESTION_KEY
     const unknownKey = suggestionReviewReducer(cleared, {
       type: "accept",
+      ...DECISION,
       key: "DEMO-301:DOES.NOTEXIST:NONE:1.0.0",
     });
     expect(unknownKey.lastError?.code).toBe("UNKNOWN_SUGGESTION_KEY");
@@ -157,6 +168,7 @@ describe("suggestion review reducer and standalone derive module (#3532)", () =>
     const initial = createSuggestionReviewState(fixture);
     const edited = suggestionReviewReducer(initial, {
       type: "edit",
+      ...DECISION,
       key: consentSuggestion.key,
       targetDomain: "  DS ",
       targetVariable: " DSSTDTC ",
@@ -183,6 +195,7 @@ describe("suggestion review reducer and standalone derive module (#3532)", () =>
     // Accepting an edited suggestion restores original suggested domain/variable
     const reAccepted = suggestionReviewReducer(edited, {
       type: "accept",
+      ...DECISION,
       key: consentSuggestion.key,
     });
     expect(reAccepted.entries[consentSuggestion.key]).toEqual({
@@ -196,6 +209,7 @@ describe("suggestion review reducer and standalone derive module (#3532)", () =>
     // Rejecting and then resetting to pending works cleanly
     const rejected = suggestionReviewReducer(reAccepted, {
       type: "reject",
+      ...DECISION,
       key: consentSuggestion.key,
       reason: "Out of scope for this submission",
     });
@@ -206,6 +220,7 @@ describe("suggestion review reducer and standalone derive module (#3532)", () =>
 
     const reset = suggestionReviewReducer(rejected, {
       type: "reset",
+      ...DECISION,
       key: consentSuggestion.key,
     });
     expect(reset.entries[consentSuggestion.key]).toEqual({
@@ -271,10 +286,12 @@ describe("suggestion review reducer and standalone derive module (#3532)", () =>
     // Accept DM.SITEID (DM.SITEID), edit DM.CONSENTDTC -> DS.DSSTDTC, reject DM.AGE, leave DM.SEX pending
     let state = suggestionReviewReducer(initial, {
       type: "accept",
+      ...DECISION,
       key: siteSuggestion.key,
     });
     state = suggestionReviewReducer(state, {
       type: "edit",
+      ...DECISION,
       key: consentSuggestion.key,
       targetDomain: "DS",
       targetVariable: "DSSTDTC",
@@ -282,6 +299,7 @@ describe("suggestion review reducer and standalone derive module (#3532)", () =>
     });
     state = suggestionReviewReducer(state, {
       type: "reject",
+      ...DECISION,
       key: ageSuggestion.key,
       reason: "Excluded from this review slice",
     });

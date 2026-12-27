@@ -29,7 +29,7 @@ import {
   stopProceduralBGM,
 } from "@/lib/clinical-trial-chaos/sound-effects";
 import { WorkingWithDuck } from "@/components/WorkingWithDuck";
-import { createInitialDuckGameState } from "@/lib/working-with-duck-engine";
+import { createInitialDuckGameState } from "@/lib/working-with-duck";
 import { triggerHaptic } from "@/lib/haptics";
 
 // The device settings from the cabinet's Setup sheet reach the views, the

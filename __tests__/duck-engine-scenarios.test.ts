@@ -12,7 +12,7 @@ import {
   throwParkBall,
   exitDogPark,
   equipAccessory,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 
 describe("Working With Duck Engine: Deterministic Scenario Replay Suite", () => {
   describe("Puppy Training Tricks State Machine", () => {

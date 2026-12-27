@@ -1,6 +1,6 @@
 import type { FieldManualData } from "./types";
 import { manualControlsFromActions } from "../input";
-import { DUCK_ACTIONS } from "@/lib/working-with-duck-actions";
+import { DUCK_ACTIONS } from "@/lib/working-with-duck/presets";
 
 export const WORKING_WITH_DUCK_MANUAL: FieldManualData = {
   id: "working-with-duck",

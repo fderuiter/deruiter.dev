@@ -1,5 +1,5 @@
 import type { TutorialScript } from "@/lib/arcade";
-import type { WorkingWithDuckState } from "@/lib/working-with-duck-engine";
+import type { WorkingWithDuckState } from "./internal/engine";
 
 /**
  * The signals Working With Duck sends its tutorial (#3453): the sprint

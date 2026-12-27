@@ -13,7 +13,7 @@ import {
   stepDuckGame,
   stepParkGame,
   type DuckBehaviorState,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 import { DuckCommandInputSchema } from "@/lib/services";
 import { drawDuck } from "@/components/working-with-duck/office-art";
 import { drawBathtubScene } from "@/components/working-with-duck/bath-art";

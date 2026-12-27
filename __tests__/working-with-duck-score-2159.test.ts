@@ -10,7 +10,7 @@ import {
   stepDuckGame,
   WORK_UNIT_POINTS,
   type WorkingWithDuckState,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 
 function running(level = 1): WorkingWithDuckState {
   return { ...createInitialDuckGameState(level), status: "running" };

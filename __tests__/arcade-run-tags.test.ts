@@ -136,6 +136,12 @@ describe("run tags: parsing", () => {
     expect(parseRunTags(JSON.parse(JSON.stringify(tags)))).toEqual(tags);
   });
 
+  it("keeps a gamepad run's input (#2370)", () => {
+    const tags = startRunTags("desktop", "gamepad", policy);
+    expect(tags.inputs).toEqual(["gamepad"]);
+    expect(parseRunTags(JSON.parse(JSON.stringify(tags)))).toEqual(tags);
+  });
+
   it.each([
     ["not an object", 7],
     ["an unknown view", { views: ["watch"], inputs: [], assists: {} }],
@@ -143,7 +149,10 @@ describe("run tags: parsing", () => {
       "a repeated input",
       { views: [], inputs: ["touch", "touch"], assists: {} },
     ],
-    ["an unknown input", { views: [], inputs: ["gamepad"], assists: {} }],
+    [
+      "an unknown input",
+      { views: [], inputs: ["steering-wheel"], assists: {} },
+    ],
     ["a numeric assist", { views: [], inputs: [], assists: { aim: 2 } }],
     ["assists that are a list", { views: [], inputs: [], assists: [] }],
     [

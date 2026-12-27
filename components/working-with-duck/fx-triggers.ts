@@ -3,7 +3,7 @@
  * Working With Duck, replacing 15Hz React state diffs and adding hit-stop
  * feedback on high-impact events.
  */
-import type { WorkingWithDuckState } from "@/lib/working-with-duck-engine";
+import type { WorkingWithDuckState } from "@/lib/working-with-duck";
 import { resolveReducedEffectsPolicy } from "@/lib/arcade/polish";
 
 /** Subset of `useArcadeFx` triggers needed by the 60fps simulation step. */

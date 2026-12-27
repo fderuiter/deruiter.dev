@@ -10,12 +10,10 @@ import { ActionSinkProvider, type ActionInput } from "@/lib/arcade";
 import {
   DUCK_ACTIONS,
   type DuckActionName,
-} from "@/lib/working-with-duck-actions";
-import {
   createInitialDuckGameState,
   enterDogPark,
   type WorkingWithDuckState,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 import {
   createDuckTouchBridge,
   DuckTouchProvider,

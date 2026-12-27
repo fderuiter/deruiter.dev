@@ -26,7 +26,7 @@ export const fileBreaks = {
   "lib/trial-and-error/internal/scoring.ts": 98,
   "lib/trial-and-error/internal/validator.ts": 93,
   "lib/trial-and-error/internal/rounding.ts": 96,
-  "lib/working-with-duck-engine.ts": 52,
+  "lib/working-with-duck/internal/engine.ts": 52,
 };
 
 /** Where the JSON report the per-file check reads is written. */

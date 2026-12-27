@@ -93,7 +93,7 @@ export default function ContactPage() {
             </div>
 
             {/* Newsletter Dispatch Card */}
-            <NewsletterForm variant="card" />
+            <NewsletterForm variant="card" headingLevel="h3" />
 
             {/* Friendly Location & Lore Card with Easter Egg Flip */}
             <button

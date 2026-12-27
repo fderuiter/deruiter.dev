@@ -978,6 +978,7 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     }
   };
 
+  const hasResults = filteredEntries.length > 0;
   const activeEntry = filteredEntries[activeIndex] || filteredEntries[0];
   const activeItem = activeEntry?.item;
 
@@ -1115,9 +1116,9 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                 }}
                 onKeyDown={handleKeyDown}
                 role="combobox"
-                aria-expanded={true}
+                aria-expanded={hasResults}
                 aria-autocomplete="list"
-                aria-controls="palette-results-list"
+                aria-controls={hasResults ? "palette-results-list" : undefined}
                 aria-activedescendant={
                   activeItem ? `palette-option-${activeItem.id}` : undefined
                 }
@@ -1145,7 +1146,7 @@ const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
             <div className="relative z-10 flex-1 grid grid-cols-1 md:grid-cols-12 min-h-0 divide-y md:divide-y-0 md:divide-x divide-zinc-800/60 overflow-hidden">
               {/* Left: Results List section */}
               <div className="col-span-12 md:col-span-7 flex flex-col min-h-0 max-h-[380px] overflow-hidden">
-                {filteredEntries.length > 0 ? (
+                {hasResults ? (
                   <div
                     id="palette-results-list"
                     role="listbox"

@@ -10,6 +10,7 @@ import {
 } from "@tabler/icons-react";
 import { useAudio } from "@/components/providers/AudioProvider";
 import { useAnnouncer } from "@/hooks/useAnnouncer";
+import { useFormErrorFocus } from "@/hooks/useFormErrorFocus";
 import { apiClient } from "@/lib/api-client";
 
 const NEWSLETTER_SUCCESS_MESSAGE = "Almost there: check your inbox to confirm.";
@@ -17,14 +18,17 @@ const NEWSLETTER_SUCCESS_MESSAGE = "Almost there: check your inbox to confirm.";
 interface NewsletterFormProps {
   className?: string;
   variant?: "compact" | "card";
+  headingLevel?: "h2" | "h3" | "h4";
   onSuccess?: () => void;
 }
 
 export function NewsletterForm({
   className = "",
   variant = "compact",
+  headingLevel = "h3",
   onSuccess,
 }: NewsletterFormProps) {
+  const Heading = headingLevel;
   const [email, setEmail] = useState("");
   const [gotcha, setGotcha] = useState("");
   const [mountedAt, setMountedAt] = useState<number>(0);
@@ -40,8 +44,10 @@ export function NewsletterForm({
   const honeypotId = useId();
 
   const mountedRef = useRef(false);
+  const emailInputRef = useRef<HTMLInputElement>(null);
   const { playHover } = useAudio();
   const { announce } = useAnnouncer();
+  const { requestErrorFocus, clearPendingFocus } = useFormErrorFocus();
 
   useEffect(() => {
     if (!mountedRef.current) {
@@ -52,6 +58,7 @@ export function NewsletterForm({
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    clearPendingFocus();
     setErrorMessage(null);
     setEmailInvalid(false);
     setStatus("submitting");
@@ -83,6 +90,7 @@ export function NewsletterForm({
       setErrorMessage(
         toFieldErrors(parsed.error).email ?? parsed.error.issues[0].message
       );
+      requestErrorFocus(emailInputRef);
       return;
     }
 
@@ -138,9 +146,9 @@ export function NewsletterForm({
               PROJECT NOTES / NEWSLETTER
             </span>
           </div>
-          <h4 className="text-sm font-mono font-bold text-white mb-1">
+          <Heading className="text-sm font-mono font-bold text-white mb-1">
             Notes from my projects
-          </h4>
+          </Heading>
           <p className="text-xs font-mono text-zinc-400 leading-relaxed">
             Occasional notes on what I’m building, what I’m learning, and the
             bugs that put up a good fight.
@@ -184,6 +192,7 @@ export function NewsletterForm({
                 <IconMail className="w-4 h-4" />
               </div>
               <input
+                ref={emailInputRef}
                 type="email"
                 id={emailInputId}
                 name="email"

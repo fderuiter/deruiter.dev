@@ -1,7 +1,7 @@
 "use client";
 
 import { standardCitation } from "@/lib/clinical-standards";
-import React, { useState, useMemo, startTransition } from "react";
+import React, { useState, useMemo, useId, startTransition } from "react";
 import {
   StudyProtocol,
   ComplianceViolation,
@@ -21,6 +21,7 @@ import {
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { useCrfService } from "@/hooks/useCrfService";
 import { TooltipButton } from "@/components/ui/Tooltip";
+import { StatusRegion } from "@/components/ui/StatusRegion";
 
 interface DiagnosticsDrawerProps {
   isOpen: boolean;
@@ -42,6 +43,7 @@ export const DiagnosticsDrawer: React.FC<DiagnosticsDrawerProps> = ({
     "all" | ComplianceSeverity
   >("all");
   const [fixedNotice, setFixedNotice] = useState<string | null>(null);
+  const titleId = useId();
 
   const containerRef = useFocusTrap<HTMLDivElement>(isOpen, {
     onEscape: onClose,
@@ -143,6 +145,7 @@ export const DiagnosticsDrawer: React.FC<DiagnosticsDrawerProps> = ({
       ref={containerRef}
       role="dialog"
       aria-modal="true"
+      aria-labelledby={titleId}
       className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 studio-surface-scrim backdrop-blur-sm"
     >
       <div className="studio-surface-elevated border studio-border-strong rounded-2xl w-full max-w-3xl max-h-[92vh] sm:max-h-[88vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
@@ -153,7 +156,10 @@ export const DiagnosticsDrawer: React.FC<DiagnosticsDrawerProps> = ({
               <IconShieldCheck className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-xs sm:text-base font-bold studio-fg-primary font-mono flex items-center gap-2 flex-wrap">
+              <h3
+                id={titleId}
+                className="text-xs sm:text-base font-bold studio-fg-primary font-mono flex items-center gap-2 flex-wrap"
+              >
                 <span className="truncate">
                   CDISC Conformance &amp; Regulatory Validation Studio
                 </span>
@@ -180,6 +186,8 @@ export const DiagnosticsDrawer: React.FC<DiagnosticsDrawerProps> = ({
         <div className="px-4 sm:px-6 py-2.5 sm:py-3 border-b studio-border-default studio-surface-subtle flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2">
             <button
+              type="button"
+              aria-pressed={filterSeverity === "all"}
               onClick={() => setFilterSeverity("all")}
               className={`px-3 py-1 rounded-lg text-xs font-mono transition-all ${
                 filterSeverity === "all"
@@ -190,6 +198,8 @@ export const DiagnosticsDrawer: React.FC<DiagnosticsDrawerProps> = ({
               All Issues ({complianceViolations.length + astDiagnostics.length})
             </button>
             <button
+              type="button"
+              aria-pressed={filterSeverity === "error"}
               onClick={() => setFilterSeverity("error")}
               className={`px-3 py-1 rounded-lg text-xs font-mono transition-all flex items-center gap-1 ${
                 filterSeverity === "error"
@@ -203,6 +213,8 @@ export const DiagnosticsDrawer: React.FC<DiagnosticsDrawerProps> = ({
               </span>
             </button>
             <button
+              type="button"
+              aria-pressed={filterSeverity === "warning"}
               onClick={() => setFilterSeverity("warning")}
               className={`px-3 py-1 rounded-lg text-xs font-mono transition-all flex items-center gap-1 ${
                 filterSeverity === "warning"
@@ -230,12 +242,17 @@ export const DiagnosticsDrawer: React.FC<DiagnosticsDrawerProps> = ({
         </div>
 
         {/* Action Notice Alert */}
-        {fixedNotice && (
-          <div className="mx-6 mt-4 p-3 rounded-xl studio-accent-emerald border text-xs font-mono flex items-center gap-2 animate-in fade-in">
-            <IconCheck className="w-4 h-4 studio-fg-emerald shrink-0" />
-            <span>{fixedNotice}</span>
-          </div>
-        )}
+        <StatusRegion
+          variant="status"
+          className="mx-6 mt-4 p-3 rounded-xl studio-accent-emerald border text-xs font-mono flex items-center gap-2 animate-in fade-in"
+        >
+          {fixedNotice ? (
+            <>
+              <IconCheck className="w-4 h-4 studio-fg-emerald shrink-0" />
+              <span>{fixedNotice}</span>
+            </>
+          ) : null}
+        </StatusRegion>
 
         {/* Diagnostics Results Body */}
         <div className="p-6 overflow-y-auto space-y-4 flex-1">

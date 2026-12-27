@@ -39,6 +39,7 @@ import {
 } from "../scripts/oss-credits";
 import {
   TarPicker,
+  fetchSpdxTemplate,
   fetchVersionDocument,
   parseResolvedUrl,
   versionDocumentUrl,
@@ -952,5 +953,38 @@ describe("versionDocumentUrl", () => {
       /not an npm version/
     );
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("SPDX license text downloads", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("retries a short outage instead of failing the install", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("", { status: 503 }))
+      .mockResolvedValueOnce(new Response("", { status: 503 }))
+      .mockResolvedValue(new Response("MIT License", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const text = fetchSpdxTemplate("MIT");
+    await vi.runAllTimersAsync();
+    await expect(text).resolves.toBe("MIT License");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("names the license and the status when the host stays down", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(async () => new Response("", { status: 503 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const failure = expect(fetchSpdxTemplate("MIT")).rejects.toThrow(
+      "no SPDX template for MIT: HTTP 503"
+    );
+    await vi.runAllTimersAsync();
+    await failure;
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 });

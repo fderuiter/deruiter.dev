@@ -12,23 +12,27 @@ export interface ControlHint {
   readonly key: string;
   readonly touch: string;
   readonly desktop: string;
+  /** The gamepad phrase, such as "Press A". Without one, `desktop` is read. */
+  readonly gamepad?: string;
 }
 
 /**
  * Builds a control hint. `desktop` defaults to `Press <key>`.
  *
- * @param input - The key name, the touch gesture and an optional desktop phrase.
+ * @param input - The key name, the touch gesture and optional desktop and gamepad phrases.
  * @returns A frozen hint for `resolveControlHint` or `useControlHint`.
  */
 export function controlHint(input: {
   key: string;
   touch: string;
   desktop?: string;
+  gamepad?: string;
 }): ControlHint {
   return Object.freeze({
     key: input.key,
     touch: input.touch,
     desktop: input.desktop ?? `Press ${input.key}`,
+    gamepad: input.gamepad,
   });
 }
 
@@ -45,6 +49,7 @@ export function controlHintFromAction(action: ActionDefinition): ControlHint {
     key: text.key,
     touch: text.touch,
     desktop: text.desktop,
+    gamepad: text.gamepad,
   });
 }
 
@@ -85,12 +90,14 @@ export function useTouchHint(): boolean {
  * action from the game's action map, whose labels then write the copy.
  *
  * @param hint - The control hint, or an action definition.
- * @returns "Tap" style copy after touch or pen, "Press Space" style elsewhere.
+ * @returns "Tap" style copy after touch or pen, "Press A" style on a gamepad, "Press Space" style elsewhere.
  */
 export function useControlHint(hint: ControlHint | ActionDefinition): string {
-  const touch = useTouchHint();
+  const modality = useInputModality();
+  const phrases = isControlHint(hint) ? hint : controlHintFromAction(hint);
+  if (modality === "gamepad" && phrases.gamepad) return phrases.gamepad;
   return resolveControlHint(
-    isControlHint(hint) ? hint : controlHintFromAction(hint),
-    touch
+    phrases,
+    modality === "touch" || modality === "pen"
   );
 }

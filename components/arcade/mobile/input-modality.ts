@@ -3,11 +3,12 @@
 import { useSyncExternalStore } from "react";
 import { TOUCH_DEVICE_QUERY } from "@/components/arcade/mobile/immersive";
 import { getMatchMediaMatches } from "@/hooks/useMediaQuery";
-import type { InputModality } from "@/lib/arcade";
+import { GAMEPAD_INPUT_EVENT, type InputModality } from "@/lib/arcade";
 
 /**
  * The input the player used last. A touch screen, an Apple Pencil, a hardware
- * keyboard (a keyboard case, a desktop keyboard) or a mouse or trackpad. The
+ * keyboard (a keyboard case, a desktop keyboard), a mouse or trackpad, or a
+ * gamepad whose bound control acted (#2370). The
  * type lives with the run-fairness contract in `lib/arcade` (#2547), which
  * keys assists on it.
  */
@@ -105,6 +106,10 @@ function handleKeyDown(event: KeyboardEvent): void {
   setModality("keyboard");
 }
 
+function handleGamepadInput(): void {
+  setModality("gamepad");
+}
+
 function subscribe(listener: Listener): () => void {
   listeners.add(listener);
   if (!attached && typeof window !== "undefined") {
@@ -113,6 +118,7 @@ function subscribe(listener: Listener): () => void {
       passive: true,
     });
     window.addEventListener("keydown", handleKeyDown, { capture: true });
+    window.addEventListener(GAMEPAD_INPUT_EVENT, handleGamepadInput);
     attached = true;
   }
   return () => {
@@ -122,6 +128,7 @@ function subscribe(listener: Listener): () => void {
         capture: true,
       });
       window.removeEventListener("keydown", handleKeyDown, { capture: true });
+      window.removeEventListener(GAMEPAD_INPUT_EVENT, handleGamepadInput);
       attached = false;
       // The next subscriber reads the device again rather than a stale input.
       current = null;
@@ -140,8 +147,9 @@ function getServerSnapshot(): InputModality {
 }
 
 /**
- * The player's last input, from the last pointerdown type or a hardware key
- * press (modifier keys and typing in a field do not count). It starts on
+ * The player's last input, from the last pointerdown type, a hardware key
+ * press (modifier keys and typing in a field do not count) or a gamepad
+ * control a game reads. It starts on
  * touch for a coarse pointer and on mouse otherwise. SSR returns mouse.
  *
  * @returns The current input modality.

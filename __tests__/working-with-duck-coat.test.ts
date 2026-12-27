@@ -14,7 +14,7 @@ import {
   rinseBathtub,
   scrubBathtub,
   type WorkingWithDuckState,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 
 /** A canvas stub that records every colour used for a fill. */
 function recordingContext() {

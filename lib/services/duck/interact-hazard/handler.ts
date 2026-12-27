@@ -7,7 +7,7 @@ import {
   applySqueakyToy,
   applyKongToy,
   WorkingWithDuckState,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 import { createSuccess, createFailure } from "@/lib/services/service-result";
 
 export class InteractHazardHandler implements InteractHazardSpec {

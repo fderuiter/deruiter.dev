@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { WorkingWithDuckState } from "@/lib/working-with-duck-engine";
+import type { WorkingWithDuckState } from "@/lib/working-with-duck";
 import type { ServiceResult } from "@/lib/services/service-result";
 
 export const DuckTrickSchema = z.enum(["SIT", "HIGH_FIVE", "DROP_IT", "SPIN"]);

@@ -6,7 +6,7 @@ import {
   createInitialDuckGameState,
   enterBathtub,
   type WorkingWithDuckState,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 import { safeClear, safeGetRawItem } from "@/lib/safe-storage";
 
 /**

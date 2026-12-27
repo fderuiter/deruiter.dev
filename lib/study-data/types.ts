@@ -1773,31 +1773,88 @@ export interface SuggestionReviewState {
   readonly entries: Readonly<Record<string, SuggestionReviewEntry>>;
   /** Validation error from the most recent rejected action, or `null`. */
   readonly lastError: SuggestionReviewError | null;
+  /** Every decision in the order it was made; the reducer only appends. */
+  readonly log: readonly SuggestionDecisionLogEntry[];
+}
+
+/** What a decision set a suggestion to, before or after the decision. */
+export interface SuggestionDecisionValue {
+  /** Review status of the suggestion. */
+  readonly status: SuggestionReviewStatus;
+  /** Target SDTM domain. */
+  readonly targetDomain: string;
+  /** Target SDTM variable. */
+  readonly targetVariable: string;
+}
+
+/**
+ * The decision a log entry records (#3533). `reset` records a reviewer
+ * returning a suggestion to pending, so a replay ends where the review did.
+ */
+export type SuggestionDecisionAction =
+  "accepted" | "edited" | "rejected" | "reset";
+
+/** One entry of the append-only suggestion decision log (#3533). */
+export interface SuggestionDecisionLogEntry {
+  /** Deterministic suggestion key built by `buildRecordedSuggestionKey`. */
+  readonly suggestionId: string;
+  /** The decision taken. */
+  readonly action: SuggestionDecisionAction;
+  /** Role the reviewer acted in. Never a personal identifier. */
+  readonly reviewerRole: string;
+  /** Trimmed reason. Always present on `edited` and `rejected`. */
+  readonly reason: string | null;
+  /** ISO 8601 date and time of the decision, set once when it was made. */
+  readonly timestamp: string;
+  /** The suggestion's review value before the decision. */
+  readonly priorValue: SuggestionDecisionValue;
+  /** The suggestion's review value after the decision. */
+  readonly newValue: SuggestionDecisionValue;
+}
+
+/** An exported decision log with its header (#3533). */
+export interface SuggestionDecisionLogExport {
+  /** Explicit marker: the log reviews synthetic suggestions. */
+  readonly synthetic: true;
+  /** Study identifier, for example `DEMO-301`. */
+  readonly studyId: string;
+  /** Version of the recorded suggester the decisions were made against. */
+  readonly suggesterVersion: string;
+  /** Decisions in the order they were made. */
+  readonly entries: readonly SuggestionDecisionLogEntry[];
+}
+
+/** When a decision was made and in which role, supplied by the caller. */
+export interface SuggestionDecisionContext {
+  /** ISO 8601 date and time of the decision. */
+  readonly decidedAt: string;
+  /** Role the reviewer acted in. Never a personal identifier. */
+  readonly reviewerRole: string;
 }
 
 /** Action accepted by `suggestionReviewReducer`. */
 export type SuggestionReviewAction =
-  | {
+  | (SuggestionDecisionContext & {
       readonly type: "accept";
       readonly key: string;
       readonly reason?: string;
-    }
-  | {
+    })
+  | (SuggestionDecisionContext & {
       readonly type: "edit";
       readonly key: string;
       readonly targetDomain: string;
       readonly targetVariable: string;
       readonly reason: string;
-    }
-  | {
+    })
+  | (SuggestionDecisionContext & {
       readonly type: "reject";
       readonly key: string;
       readonly reason: string;
-    }
-  | {
+    })
+  | (SuggestionDecisionContext & {
       readonly type: "reset";
       readonly key: string;
-    }
+    })
   | {
       readonly type: "clearError";
     };

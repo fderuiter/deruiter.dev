@@ -1,0 +1,63 @@
+[
+  {
+    "name": "DM",
+    "label": "Derived DM (from accepted mappings)",
+    "layer": "sdtm",
+    "class": "Derived from Accepted Mappings",
+    "structure": "One record per mapped collected row",
+    "keys": [],
+    "variables": [
+      {
+        "name": "SITEID",
+        "label": "Site number",
+        "type": "text",
+        "length": 80,
+        "origin": "Collected",
+        "source": "DM.SITEID"
+      }
+    ],
+    "columns": {
+      "SITEID": [
+        "103",
+        "104",
+        "104",
+        "106",
+        "104",
+        "105",
+        "103",
+        "101"
+      ]
+    },
+    "rowCount": 8
+  },
+  {
+    "name": "DS",
+    "label": "Derived DS (from accepted mappings)",
+    "layer": "sdtm",
+    "class": "Derived from Accepted Mappings",
+    "structure": "One record per mapped collected row",
+    "keys": [],
+    "variables": [
+      {
+        "name": "DSSTDTC",
+        "label": "Informed consent date",
+        "type": "date",
+        "origin": "Collected",
+        "source": "DM.CONSENTDTC"
+      }
+    ],
+    "columns": {
+      "DSSTDTC": [
+        "2029-12-15",
+        "2029-12-17",
+        "2029-12-19",
+        "2029-12-21",
+        "2029-12-23",
+        "2029-12-25",
+        "2029-12-27",
+        "2029-12-29"
+      ]
+    },
+    "rowCount": 8
+  }
+]

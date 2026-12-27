@@ -12,7 +12,7 @@
 import type {
   DuckAccessory,
   DuckHalloweenCostume,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 
 type Ctx = CanvasRenderingContext2D;
 

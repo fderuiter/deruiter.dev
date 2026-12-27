@@ -1,0 +1,58 @@
+{
+  "synthetic": true,
+  "studyId": "DEMO-301",
+  "suggesterVersion": "1.0.0",
+  "entries": [
+    {
+      "suggestionId": "DEMO-301:DM.SITEID:SITEID:1.0.0",
+      "action": "accepted",
+      "reviewerRole": "Study data reviewer",
+      "reason": null,
+      "timestamp": "2026-12-01T09:00:00.000Z",
+      "priorValue": {
+        "status": "pending",
+        "targetDomain": "DM",
+        "targetVariable": "SITEID"
+      },
+      "newValue": {
+        "status": "accepted",
+        "targetDomain": "DM",
+        "targetVariable": "SITEID"
+      }
+    },
+    {
+      "suggestionId": "DEMO-301:DM.CONSENTDTC:RFICDTC:1.0.0",
+      "action": "edited",
+      "reviewerRole": "Study data reviewer",
+      "reason": "Map consent date to disposition start date",
+      "timestamp": "2026-12-01T09:01:00.000Z",
+      "priorValue": {
+        "status": "pending",
+        "targetDomain": "DM",
+        "targetVariable": "RFICDTC"
+      },
+      "newValue": {
+        "status": "edited",
+        "targetDomain": "DS",
+        "targetVariable": "DSSTDTC"
+      }
+    },
+    {
+      "suggestionId": "DEMO-301:DM.AGE:AGE:1.0.0",
+      "action": "rejected",
+      "reviewerRole": "Study data reviewer",
+      "reason": "Age is derived, not collected",
+      "timestamp": "2026-12-01T09:02:00.000Z",
+      "priorValue": {
+        "status": "pending",
+        "targetDomain": "DM",
+        "targetVariable": "AGE"
+      },
+      "newValue": {
+        "status": "rejected",
+        "targetDomain": "DM",
+        "targetVariable": "AGE"
+      }
+    }
+  ]
+}

@@ -31,6 +31,10 @@ export { DockFrame } from "./DockFrame";
 export type { Handedness, DockFrameProps } from "./DockFrame";
 export { useCabinetAutoPause } from "./useCabinetAutoPause";
 export {
+  useGamepadHotplug,
+  type UseGamepadHotplugOptions,
+} from "./useGamepadHotplug";
+export {
   createHoldRepeater,
   type HoldRepeater,
   type HoldRepeatOptions,

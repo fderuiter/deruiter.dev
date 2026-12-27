@@ -141,7 +141,7 @@ import {
   DESK_BOUNDS,
   createInitialDuckGameState,
   type WorkingWithDuckState,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 import { ClinicalTrialChaos } from "@/components/ClinicalTrialChaos";
 
 describe("Canvas Pointer Events Migration & Cancellation Suite", () => {

@@ -89,7 +89,7 @@ import {
   createInitialDuckGameState,
   type DuckAccessory,
   type WorkingWithDuckState,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 
 describe("Working With Duck costume trophy (#2740)", () => {
   let container: HTMLDivElement;

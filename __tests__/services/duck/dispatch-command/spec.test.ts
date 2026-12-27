@@ -3,7 +3,7 @@ import { describe, it, expect } from "vitest";
 import { DuckCommandInputSchema } from "@/lib/services";
 
 import { fromPartial } from "@total-typescript/shoehorn";
-import type { WorkingWithDuckState } from "@/lib/working-with-duck-engine";
+import type { WorkingWithDuckState } from "@/lib/working-with-duck";
 
 describe("DuckCommandInputSchema (Contract Test)", () => {
   it("accepts valid trick command", () => {

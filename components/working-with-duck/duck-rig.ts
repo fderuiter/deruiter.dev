@@ -17,7 +17,7 @@ import type {
   BathtubPhase,
   DuckBehaviorState,
   DuckTrick,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 
 type DuckPose =
   "stand" | "run" | "sit" | "beg" | "sniff" | "nap" | "flop" | "dragged";

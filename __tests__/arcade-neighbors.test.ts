@@ -25,13 +25,23 @@ describe("arcade previous/next ring (#1330)", () => {
     }
   });
 
-  it("puts Trial & Error between Monkey C Mayhem and Study Director", () => {
-    expect(getArcadeNeighbors("/arcade/garmin-watch").next.href).toBe(
+  it("puts Trial & Error between Quasi-Perfect Puzzler and Study Director", () => {
+    expect(getArcadeNeighbors("/arcade/quasi-puzzler").next.href).toBe(
       "/arcade/trial-and-error"
     );
     const te = getArcadeNeighbors("/arcade/trial-and-error");
-    expect(te.prev.href).toBe("/arcade/garmin-watch");
+    expect(te.prev.href).toBe("/arcade/quasi-puzzler");
     expect(te.next.href).toBe("/arcade/study-director");
+  });
+
+  it("leaves Monkey C Mayhem out of the ring, now that Labs lists it (#3152)", () => {
+    expect(ARCADE_GAME_ROUTES).not.toContain("/arcade/garmin-watch");
+    const src = readFileSync(
+      path.resolve(process.cwd(), "components/arcade/GarminWatchClient.tsx"),
+      "utf8"
+    );
+    expect(src).not.toMatch(/getArcadeNeighbors/);
+    expect(src).toMatch(/href: "\/labs"/);
   });
 
   it("leaves Clinical Trial Chaos out of the ring, now that Clinical lists it (#3153)", () => {
@@ -67,7 +77,7 @@ describe("arcade previous/next ring (#1330)", () => {
   });
 
   it("takes titles and tags from the shared game metadata", () => {
-    const { next } = getArcadeNeighbors("/arcade/garmin-watch");
+    const { next } = getArcadeNeighbors("/arcade/quasi-puzzler");
     const meta = ARCADE_GAMES_METADATA.find(
       (g) => g.route === "/arcade/trial-and-error"
     );
@@ -80,7 +90,6 @@ describe("arcade previous/next ring (#1330)", () => {
       "WorkingWithDuck",
       "LaserLoon",
       "QuasiPuzzler",
-      "GarminWatch",
       "TrialAndError",
       "StudyDirector",
       "RetroLabyrinth",

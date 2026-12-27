@@ -161,7 +161,7 @@ exports[`route metadata and sitemap baseline snapshots (#3493) > keeps app/sitem
   {
     "changeFrequency": "weekly",
     "lastModified": 2026-08-14T00:00:00.000Z,
-    "priority": 0.8,
+    "priority": 0.9,
     "url": "http://localhost:3000/arcade/garmin-watch",
   },
   {

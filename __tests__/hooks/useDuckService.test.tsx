@@ -2,7 +2,7 @@
 import { describe, it, expect } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { useDuckService } from "@/hooks/useDuckService";
-import { createInitialDuckGameState } from "@/lib/working-with-duck-engine";
+import { createInitialDuckGameState } from "@/lib/working-with-duck";
 
 describe("useDuckService Hook", () => {
   it("dispatches trick and treat commands cleanly", () => {

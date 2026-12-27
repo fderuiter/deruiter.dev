@@ -43,7 +43,7 @@ import {
   SPRINTS,
   DUCK_FACTS,
   BACK_DOOR_BOUNDS,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 
 describe("Working With Duck - Deterministic Game Engine", () => {
   it("should initialize default state correctly for Campaign Level 1", () => {

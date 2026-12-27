@@ -4,7 +4,6 @@ import React from "react";
 import dynamic from "next/dynamic";
 import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
 import { NextPrevNav } from "@/components/ui/NextPrevNav";
-import { getArcadeNeighbors } from "@/lib/arcade";
 import { PlayCabinet } from "@/components/arcade/PlayCabinet";
 import { MONKEY_C_CONTROLS } from "@/components/garmin-watch/actions";
 import { IntentLink } from "@/components/ui/IntentLink";
@@ -199,10 +198,9 @@ export const GarminWatchClient: React.FC = () => {
 
         {/* Sequential Next / Previous Navigation */}
         <NextPrevNav
-          {...getArcadeNeighbors("/arcade/garmin-watch")}
           backToHub={{
-            title: "All Arcade Games",
-            href: "/arcade",
+            title: "Back to Labs",
+            href: "/labs",
           }}
         />
       </div>

@@ -4,7 +4,7 @@ import {
   calculateGoodBoyMultiplier,
   createInitialDuckGameState,
   giveTreat,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 
 // #2529: pins the treat and Good Boy scoring rules the weekly Stryker run
 // found unasserted: exact boundaries, deltas and clamps.

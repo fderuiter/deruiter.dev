@@ -15,6 +15,7 @@ docs
 openapi.json
 __tests__/fixtures/schemas
 __tests__/fixtures/clinical-platform
+__tests__/fixtures/study-data/decision-log
 .claude/worktrees
 .stryker-tmp
 .eslintcache

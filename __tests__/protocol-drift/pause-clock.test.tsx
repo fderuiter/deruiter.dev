@@ -24,6 +24,7 @@ const ALL_PAUSE_REASONS: readonly PauseReason[] = [
   "sheet",
   "view-swap",
   "setup",
+  "gamepad",
 ];
 
 describe("Protocol Drift pause-driven clock (#3171)", () => {

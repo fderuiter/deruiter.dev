@@ -30,7 +30,7 @@ import {
   equipAccessory,
   BACK_DOOR_BOUNDS,
   type WorkingWithDuckState,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 import { DuckCommandHandler, InteractHazardHandler } from "@/lib/services";
 
 function officeState(

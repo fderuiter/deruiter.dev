@@ -15,12 +15,14 @@ import {
   subscribeSelectedStudy,
   type ClinicalStudyId,
 } from "@/lib/clinical-study-context";
+import { downloadFile } from "@/lib/download";
 import { DEFAULT_SEED, DEMO_301_STUDY } from "@/lib/study-data/presets";
 import {
   buildAcceptedMappingTable,
   countSuggestionReviewStatuses,
   deriveSdtmFromAcceptedMappings,
   loadRecordedSdtmSuggestions,
+  serializeDecisionLog,
 } from "@/lib/study-data/review";
 import type {
   Dataset,
@@ -126,6 +128,28 @@ function RecordedSuggestionsSession({
   );
 
   const hasReviewedDecisions = counts.pending < counts.total;
+  const loggedKeys = useMemo(
+    () => new Set(reviewState.log.map((entry) => entry.suggestionId)),
+    [reviewState.log]
+  );
+  // Decisions saved before the log existed have no timestamp to export.
+  const unloggedCount = suggestionSet.suggestions.filter(
+    (item) =>
+      (reviewState.entries[item.key]?.status ?? "pending") !== "pending" &&
+      !loggedKeys.has(item.key)
+  ).length;
+
+  const handleExportLog = () => {
+    downloadFile(
+      serializeDecisionLog(suggestionSet, reviewState),
+      `${suggestionSet.studyId}-decision-log.json`,
+      { mimeType: "application/json" }
+    );
+    announce(
+      `Exported ${reviewState.log.length} logged ${reviewState.log.length === 1 ? "decision" : "decisions"}.`,
+      "polite"
+    );
+  };
 
   const handleResetAllDecisions = () => {
     resetAllSuggestionReviews(suggestionSet);
@@ -262,8 +286,25 @@ function RecordedSuggestionsSession({
           >
             Reset all decisions
           </button>
+          <button
+            type="button"
+            onClick={handleExportLog}
+            disabled={reviewState.log.length === 0}
+            className={`min-h-9 border border-white/[0.12] bg-[#0d0e11] px-2.5 py-1 font-mono text-[11px] text-slate-200 transition-colors hover:border-amber-500/50 hover:text-white active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
+          >
+            Export decision log
+          </button>
         </div>
       </div>
+      {unloggedCount > 0 ? (
+        <p className="text-xs text-amber-200">
+          {unloggedCount === 1
+            ? "1 saved decision was"
+            : `${unloggedCount} saved decisions were`}{" "}
+          made before the decision log existed, so the export leaves it out.
+          Review it again to log it.
+        </p>
+      ) : null}
 
       <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
         <ScrollableRegion

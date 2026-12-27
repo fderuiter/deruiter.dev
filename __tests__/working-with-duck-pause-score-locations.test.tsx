@@ -82,7 +82,7 @@ import {
   enterDogPark,
   enterBathtub,
   type WorkingWithDuckState,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 
 const FRAME_MS = 1000 / 60;
 

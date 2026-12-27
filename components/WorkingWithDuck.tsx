@@ -19,7 +19,51 @@ import { ResultCard } from "@/components/arcade/ResultCard";
 import { useArcadeFx } from "@/hooks/useArcadeFx";
 import { useSkipTitleScreen } from "@/components/arcade/CabinetSetupContext";
 import { useCabinetTutorial } from "@/components/arcade/tutorial";
-import { WORKING_WITH_DUCK_TUTORIAL_SIGNALS } from "@/lib/working-with-duck";
+import {
+  WORKING_WITH_DUCK_TUTORIAL_SIGNALS,
+  DUCK_ACTIONS,
+  duckInputContext,
+  type DuckActionName,
+  WorkingWithDuckState,
+  DuckAccessory,
+  DUCK_FACT_STAR_MILESTONES,
+  DUCK_STAR_GOOD_BOY_THRESHOLD,
+  ENDLESS_QUARTER_WORK,
+  computeEndlessScore,
+  endlessQuarterLabel,
+  endlessQuartersSurvived,
+  isDuckHiccuping,
+  isHalloweenCostume,
+  createInitialDuckGameState,
+  startDraggingDuck,
+  dragDuckTo,
+  releaseDuck,
+  cancelDraggingDuck,
+  activeCodeBurst,
+  applySqueakyToy,
+  applyKongToy,
+  scrubBelly,
+  mopIndoorPuddle,
+  enterBathtub,
+  scrubBathtub,
+  throwParkBall,
+  steerParkDuck,
+  CANVAS_WIDTH,
+  CANVAS_HEIGHT,
+  DESK_BOUNDS,
+  BACK_DOOR_BOUNDS,
+  WATER_BOWL_BOUNDS,
+  FOOD_BOWL_BOUNDS,
+  BATHTUB_BOUNDS,
+  BATHTUB_SCENE_GEOMETRY,
+  getBathtubPhase,
+  DUCK_FACTS,
+  SPRINTS,
+  STANDUP_BONUS,
+  STANDUP_START_TICK,
+  STANDUP_TICKS,
+  SoundCue,
+} from "@/lib/working-with-duck";
 import { ArcadeHud } from "@/components/arcade/ArcadeHud";
 import { DynamicTabletOrientationHint as TabletOrientationHint } from "@/components/arcade/DynamicTabletOrientationHint";
 import { useGameFullscreen as useFullscreen } from "@/components/arcade/CabinetFullscreen";
@@ -39,11 +83,6 @@ import {
   HitStopClock,
   ParticleEmitter,
 } from "@/lib/arcade/polish";
-import {
-  DUCK_ACTIONS,
-  duckInputContext,
-  type DuckActionName,
-} from "@/lib/working-with-duck-actions";
 import { useAnimationFrame } from "@/hooks/useAnimationFrame";
 import {
   isDuckCommand,
@@ -93,47 +132,6 @@ import {
   IconCode,
   IconPackage,
 } from "@tabler/icons-react";
-import {
-  WorkingWithDuckState,
-  DuckAccessory,
-  DUCK_FACT_STAR_MILESTONES,
-  DUCK_STAR_GOOD_BOY_THRESHOLD,
-  ENDLESS_QUARTER_WORK,
-  computeEndlessScore,
-  endlessQuarterLabel,
-  endlessQuartersSurvived,
-  isDuckHiccuping,
-  isHalloweenCostume,
-  createInitialDuckGameState,
-  startDraggingDuck,
-  dragDuckTo,
-  releaseDuck,
-  cancelDraggingDuck,
-  activeCodeBurst,
-  applySqueakyToy,
-  applyKongToy,
-  scrubBelly,
-  mopIndoorPuddle,
-  enterBathtub,
-  scrubBathtub,
-  throwParkBall,
-  steerParkDuck,
-  CANVAS_WIDTH,
-  CANVAS_HEIGHT,
-  DESK_BOUNDS,
-  BACK_DOOR_BOUNDS,
-  WATER_BOWL_BOUNDS,
-  FOOD_BOWL_BOUNDS,
-  BATHTUB_BOUNDS,
-  BATHTUB_SCENE_GEOMETRY,
-  getBathtubPhase,
-  DUCK_FACTS,
-  SPRINTS,
-  STANDUP_BONUS,
-  STANDUP_START_TICK,
-  STANDUP_TICKS,
-  SoundCue,
-} from "@/lib/working-with-duck-engine";
 import { drawOfficeScene } from "@/components/working-with-duck/office-art";
 import { drawBathtubScene } from "@/components/working-with-duck/bath-art";
 import { drawDogParkScene } from "@/components/working-with-duck/park-art";

@@ -84,7 +84,7 @@ import {
   computeEndlessScore,
   createInitialDuckGameState,
   type WorkingWithDuckState,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 
 const ENDLESS_BEST_KEY = "working_with_duck_endless_best";
 

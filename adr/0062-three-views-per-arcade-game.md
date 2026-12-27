@@ -412,6 +412,11 @@ Meme Vault is the first `labs` game
 ([#3151](https://github.com/fderuiter/deruiter.dev/issues/3151)). It is a
 soundboard and trophy room rather than a cabinet game, so it was `room` until now.
 
+Monkey C Mayhem joins it on 2026-12-27
+([#3152](https://github.com/fderuiter/deruiter.dev/issues/3152)). Its last score
+was 5 and the rescore (#3154) was closed as not planned. It returns to the hub
+if a rescore reaches 8.
+
 The `simulators` listing works the same way under Clinical. Clinical Trial
 Chaos moves to it
 ([#3153](https://github.com/fderuiter/deruiter.dev/issues/3153)): a CDISC and

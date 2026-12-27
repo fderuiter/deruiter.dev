@@ -4,7 +4,7 @@
 // Regression coverage for #598: sprint completion, retry, and progression
 // reliability. Drives the REAL <WorkingWithDuck /> component through its
 // real 60 FPS requestAnimationFrame game loop (advanced via fake timers) and
-// the real deterministic engine in lib/working-with-duck-engine.ts.
+// the real deterministic engine in lib/working-with-duck/internal/engine.ts.
 //
 // The only seam that is stubbed is the initial state returned by
 // createInitialDuckGameState on the component's very first call (mount),
@@ -20,7 +20,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import type { WorkingWithDuckState } from "@/lib/working-with-duck-engine";
+import {
+  type WorkingWithDuckState,
+  createInitialDuckGameState as realCreateInitialDuckGameState,
+} from "@/lib/working-with-duck";
 
 global.ResizeObserver = class {
   observe = vi.fn();
@@ -106,9 +109,9 @@ vi.mock("@/hooks/useTelemetry", () => ({
 // real, unmodified engine implementation.
 let scriptedInitialState: WorkingWithDuckState | null = null;
 
-vi.mock("@/lib/working-with-duck-engine", async (importOriginal) => {
+vi.mock("@/lib/working-with-duck", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("@/lib/working-with-duck-engine")>();
+    await importOriginal<typeof import("@/lib/working-with-duck")>();
   return {
     ...actual,
     createInitialDuckGameState: (
@@ -129,7 +132,6 @@ vi.mock("@/lib/working-with-duck-engine", async (importOriginal) => {
 });
 
 import { WorkingWithDuck } from "@/components/WorkingWithDuck";
-import { createInitialDuckGameState as realCreateInitialDuckGameState } from "@/lib/working-with-duck-engine";
 
 const storageStore: Record<string, string> = {};
 Object.defineProperty(globalThis, "localStorage", {

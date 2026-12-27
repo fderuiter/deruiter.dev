@@ -98,7 +98,7 @@ One line per rule. The reasons, examples and incident history behind each sectio
 
 ### 11. Defect Remediation & Root-Cause Regression Invariant
 
-- Fix bugs in the core engines (`lib/proof-utils.ts`, `lib/garmin/engine.ts`, `lib/working-with-duck-engine.ts`, `lib/crf/internal/ast-evaluator.ts`) red-green.
+- Fix bugs in the core engines (`lib/proof-utils.ts`, `lib/garmin/engine.ts`, `lib/working-with-duck/internal/engine.ts`, `lib/crf/internal/ast-evaluator.ts`) red-green.
 - Add a reproduction test in `__tests__/` and a regression case in `__tests__/defect-remediation-regression.test.ts` with every fix.
 - Guard core engines against division by zero, cyclic ASTs and out-of-bounds input.
 

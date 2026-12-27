@@ -99,8 +99,14 @@ describe("breadcrumb trails (#1848, #2952)", () => {
   });
 
   it("links the arcade hub once, through the Arcade group", () => {
-    expect(getBreadcrumbTrail("/arcade/garmin-watch")).toEqual([
+    expect(getBreadcrumbTrail("/arcade/quasi-puzzler")).toEqual([
       { label: "Arcade", href: "/arcade" },
+      { label: "Quasi-Perfect Puzzler" },
+    ]);
+    // Labs lists this one (#3152).
+    expect(getBreadcrumbTrail("/arcade/garmin-watch")).toEqual([
+      { label: "Labs", href: "/labs" },
+      { label: "Arcade Hub", href: "/arcade" },
       { label: "Monkey C Mayhem" },
     ]);
     expect(getBreadcrumbTrail("/arcade")).toEqual([{ label: "Arcade" }]);

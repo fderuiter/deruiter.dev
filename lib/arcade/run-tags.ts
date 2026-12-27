@@ -22,9 +22,9 @@ import { FORM_FACTORS, type FormFactor } from "./form-factor";
 
 /**
  * The input the player is using: a touch screen, an Apple Pencil, a
- * hardware keyboard or a mouse or trackpad.
+ * hardware keyboard, a mouse or trackpad, or a gamepad (#2370).
  */
-export type InputModality = "touch" | "pen" | "keyboard" | "mouse";
+export type InputModality = "touch" | "pen" | "keyboard" | "mouse" | "gamepad";
 
 /** Every input modality, in the order a record lists them. */
 export const INPUT_MODALITIES: readonly InputModality[] = [
@@ -32,6 +32,7 @@ export const INPUT_MODALITIES: readonly InputModality[] = [
   "pen",
   "keyboard",
   "mouse",
+  "gamepad",
 ] as const;
 
 /** One assist's setting: a named strength, or on and off. */

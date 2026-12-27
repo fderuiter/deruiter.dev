@@ -8,14 +8,12 @@ import {
   DUCK_ACTIONS,
   DUCK_CABINET_GROUPS,
   duckInputContext,
-} from "@/lib/working-with-duck-actions";
-import {
   createInitialDuckGameState,
   enterBathtub,
   enterDogPark,
   exitDogPark,
   type WorkingWithDuckState,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 import {
   DuckCommandHandler,
   InteractHazardHandler,

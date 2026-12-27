@@ -7,10 +7,7 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import { ActionSinkProvider, type ActionInput } from "@/lib/arcade";
-import {
-  DUCK_ACTIONS,
-  type DuckActionName,
-} from "@/lib/working-with-duck-actions";
+import { DUCK_ACTIONS, type DuckActionName } from "@/lib/working-with-duck";
 
 /** Duck actions that carry or drop Duck, or pause on Escape: keyboard and gamepad only. */
 type DuckKeyOnlyAction =

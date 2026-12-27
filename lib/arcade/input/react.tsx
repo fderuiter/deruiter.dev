@@ -50,6 +50,13 @@ export interface UseActionInputOptions {
   onConflict?: (conflicts: readonly ActionConflict[]) => void;
 }
 
+/**
+ * Sent on `window` when a bound gamepad control acts (#2370). The Gamepad API
+ * has no input events of its own, so the reader sends this one for the
+ * input modality and the cabinet to hear.
+ */
+export const GAMEPAD_INPUT_EVENT = "arcade:gamepad-input";
+
 /** Maps already reported, so a conflict is logged once, not on every mount. */
 const reportedMaps = new WeakSet<object>();
 
@@ -108,7 +115,12 @@ export function useActionInput<A extends string>(
     onConflict,
   } = options;
 
-  const deliver = useEffectEvent((input: ActionInput<A>) => onAction(input));
+  const deliver = useEffectEvent((input: ActionInput<A>) => {
+    if (input.source === "gamepad" && input.phase !== "up") {
+      window.dispatchEvent(new Event(GAMEPAD_INPUT_EVENT));
+    }
+    onAction(input);
+  });
   const readContext = useEffectEvent(() => getContext?.());
   const accepts = useEffectEvent((event?: KeyboardEvent): boolean => {
     if (!scopeRef) return true;
@@ -162,6 +174,7 @@ export function useActionInput<A extends string>(
     const release = () => controller.releaseAll();
     const onVisibility = () => {
       if (document.visibilityState === "hidden") release();
+      else startPollingConnected();
     };
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
@@ -173,9 +186,11 @@ export function useActionInput<A extends string>(
     let frame: number | null = null;
     const poll = () => {
       frame = null;
-      const pads = readGamepads();
-      controller.pollGamepads(pads, performance.now());
-      if (pads.some((pad) => pad && pad.connected !== false)) {
+      // A hidden page reads no gamepad; becoming visible starts it again.
+      if (document.visibilityState === "hidden") return;
+      const connected = readGamepads();
+      controller.pollGamepads(connected, performance.now());
+      if (connected.some((pad) => pad && pad.connected !== false)) {
         frame = window.requestAnimationFrame(poll);
       }
     };
@@ -188,13 +203,18 @@ export function useActionInput<A extends string>(
       }
     };
     const pads = hasGamepadBindings(map);
-    if (pads) {
-      window.addEventListener("gamepadconnected", startPolling);
-      // A pad connected before mount sends no event.
-      if (readGamepads().some((pad) => pad && pad.connected !== false)) {
+    // A pad connected before mount, or while the page was hidden, sends no
+    // event that starts the poll.
+    const startPollingConnected = () => {
+      if (
+        pads &&
+        readGamepads().some((pad) => pad && pad.connected !== false)
+      ) {
         startPolling();
       }
-    }
+    };
+    if (pads) window.addEventListener("gamepadconnected", startPolling);
+    startPollingConnected();
 
     return () => {
       window.removeEventListener("keydown", onKeyDown);

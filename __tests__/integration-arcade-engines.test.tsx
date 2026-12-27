@@ -14,7 +14,7 @@ import {
   stepParkGame,
   exitDogPark,
   advanceToNextLevel,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 import {
   createInitialState as createLaserState,
   spawnTarget,

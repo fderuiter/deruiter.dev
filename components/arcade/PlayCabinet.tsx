@@ -44,6 +44,7 @@ import {
   lockScreenOrientation,
   RotateDevicePrompt,
   InputModalityAttribute,
+  useGamepadHotplug,
   TouchControlsGate,
   useCabinetAutoPause,
   useOrientationMismatch,
@@ -648,6 +649,11 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
     pauseOnRotate: touchImmersive && phoneOrientation,
     pauseOnBlur: touchImmersive,
     onSuspend: pauseController.suspend,
+  });
+
+  useGamepadHotplug(isLaunched, {
+    announce,
+    pause: () => pauseController.pause("gamepad"),
   });
 
   // Setup is a pause of its own, cleared when Setup closes.

@@ -9,7 +9,7 @@ import {
   stepDuckGame,
   TRICK_OR_TREAT_SIT_POINTS,
   type WorkingWithDuckState,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 import { drawTrickOrTreaters } from "@/components/working-with-duck/halloween-art";
 import { drawOfficeScene } from "@/components/working-with-duck/office-art";
 

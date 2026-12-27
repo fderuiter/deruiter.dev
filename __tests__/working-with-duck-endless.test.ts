@@ -25,7 +25,7 @@ import {
   startDraggingDuck,
   stepDuckGame,
   type WorkingWithDuckState,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 
 /** Deterministic RNG so each seed replays the same run. */
 function makeSeededRng(seed: number): () => number {

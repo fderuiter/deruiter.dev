@@ -80,7 +80,7 @@ import { WorkingWithDuck } from "@/components/WorkingWithDuck";
 import {
   createInitialDuckGameState,
   type WorkingWithDuckState,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 
 describe("Working With Duck stars and wardrobe persistence (#2050)", () => {
   let container: HTMLDivElement;

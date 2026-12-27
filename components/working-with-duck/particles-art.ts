@@ -7,7 +7,7 @@
  * assets.
  */
 import { clamp, gameFont } from "@/lib/game-utils";
-import type { Particle } from "@/lib/working-with-duck-engine";
+import type { Particle } from "@/lib/working-with-duck";
 
 type Ctx = CanvasRenderingContext2D;
 

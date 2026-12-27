@@ -73,7 +73,11 @@ describe("Clinical Study Studio page", () => {
     });
     expect(skeletonAxe.violations).toEqual([]);
 
-    expect(await screen.findByText(/objectives/i)).toBeTruthy();
+    // The page's own copy says "objectives" too, so look for the heading that
+    // only the loaded narrative panel has.
+    expect(
+      await screen.findByRole("heading", { level: 3, name: /^objectives/i })
+    ).toBeTruthy();
   });
 
   it("opens the work area the URL hash names, and records the one chosen (#4016)", async () => {

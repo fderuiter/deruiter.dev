@@ -4,7 +4,7 @@
 // Regression coverage for #600: duck simulation speed must be independent of
 // display refresh rate. Drives the REAL <WorkingWithDuck /> component through
 // its real requestAnimationFrame game loop and the real deterministic engine
-// in lib/working-with-duck-engine.ts, with requestAnimationFrame stubbed so
+// in lib/working-with-duck/internal/engine.ts, with requestAnimationFrame stubbed so
 // the test controls exactly how many callbacks fire and at what timestamps —
 // simulating 30Hz, 60Hz, and 120Hz displays precisely.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";

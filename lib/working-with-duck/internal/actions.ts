@@ -1,4 +1,4 @@
-import { defineActions, type ActionName } from "./arcade";
+import { defineActions, type ActionName } from "@/lib/arcade";
 
 /** Gamepad buttons in the standard mapping. */
 const PAD = {

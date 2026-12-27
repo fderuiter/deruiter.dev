@@ -8,7 +8,7 @@ import { controlsFromActions, getArcadeNeighbors } from "@/lib/arcade";
 import {
   DUCK_ACTIONS,
   DUCK_CABINET_GROUPS,
-} from "@/lib/working-with-duck-actions";
+} from "@/lib/working-with-duck/presets";
 import { PlayCabinet } from "@/components/arcade/PlayCabinet";
 import { useTouchDevice } from "@/components/arcade/mobile";
 import {

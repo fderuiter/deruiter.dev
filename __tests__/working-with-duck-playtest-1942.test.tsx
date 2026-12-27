@@ -80,7 +80,7 @@ import { safeGetRawItem } from "@/lib/safe-storage";
 import {
   createInitialDuckGameState,
   type WorkingWithDuckState,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 
 describe("Working With Duck playtest fixes (#1942)", () => {
   let container: HTMLDivElement;

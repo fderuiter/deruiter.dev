@@ -12,7 +12,7 @@ import {
   startDraggingDuck,
   stepDuckGame,
   type WorkingWithDuckState,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 
 const TICKS_PER_SECOND = 60;
 const MAX_TICKS = TICKS_PER_SECOND * 300;

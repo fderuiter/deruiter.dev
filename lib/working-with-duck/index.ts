@@ -1,8 +1,10 @@
 /**
- * Working With Duck's guided tutorial (#3453). The game's engine and
- * actions live beside this folder, in `lib/working-with-duck-engine.ts` and
- * `lib/working-with-duck-actions.ts`.
+ * Working With Duck's public surface (#3492): the deterministic engine, the
+ * action map and the guided tutorial (#3453). Everything under `internal/` is
+ * private to this folder.
  */
+export * from "./internal/engine";
+export * from "./internal/actions";
 export {
   TUTORIAL_WORK_CAP,
   WORKING_WITH_DUCK_TUTORIAL,

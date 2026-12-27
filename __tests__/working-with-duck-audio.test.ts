@@ -7,7 +7,7 @@ import {
   duckXToPan,
   playDuckSoundCue,
 } from "@/components/working-with-duck/duck-audio";
-import type { SoundCue } from "@/lib/working-with-duck-engine";
+import type { SoundCue } from "@/lib/working-with-duck";
 
 const ALL_DUCK_SOUND_CUES: readonly SoundCue[] = [
   "tippy-tap",

@@ -1186,7 +1186,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       );
 
       for (const migrated of [
-        "lib/working-with-duck-engine.ts",
+        "lib/working-with-duck/internal/engine.ts",
         "lib/laser-loon/engine.ts",
         "lib/clinical-trial-chaos/engine.ts",
         "lib/clinical-trial-chaos/scenarios.ts",

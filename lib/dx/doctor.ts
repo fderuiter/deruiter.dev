@@ -2437,7 +2437,7 @@ export function checkDefectRemediationInvariants(
       label: "Garmin telemetry finite delta guard",
     },
     {
-      file: "lib/working-with-duck-engine.ts",
+      file: "lib/working-with-duck/internal/engine.ts",
       pattern: /safeX\s*=\s*Number\.isFinite/,
       label: "Duck engine coordinate boundary guard",
     },

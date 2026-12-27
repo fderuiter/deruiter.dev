@@ -7,7 +7,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { fromAny } from "@total-typescript/shoehorn";
 import { drawOfficeScene } from "@/components/working-with-duck/office-art";
-import { createInitialDuckGameState } from "@/lib/working-with-duck-engine";
+import { createInitialDuckGameState } from "@/lib/working-with-duck";
 
 function mockCtx() {
   // Typed so the radii of each call can be read back.

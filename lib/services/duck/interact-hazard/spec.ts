@@ -3,7 +3,7 @@ import type {
   WorkingWithDuckState,
   PortfolioHazardType,
   PortfolioHazard,
-} from "@/lib/working-with-duck-engine";
+} from "@/lib/working-with-duck";
 import type { ServiceResult } from "@/lib/services/service-result";
 
 export const InteractHazardInputSchema = z.object({

@@ -47,6 +47,14 @@ const STATUS_LABEL: Readonly<Record<SuggestionReviewStatus, string>> = {
   rejected: "Rejected",
 };
 
+/** The role this single-reviewer demo signs every decision with. */
+const REVIEWER_ROLE = "Study data reviewer";
+
+const decisionContext = () => ({
+  decidedAt: new Date().toISOString(),
+  reviewerRole: REVIEWER_ROLE,
+});
+
 /**
  * Keyboard-accessible review queue for recorded SDTM mapping suggestions.
  * Follows the `useRovingGrid` ARIA grid pattern from `ConformancePanel` and
@@ -115,6 +123,7 @@ export function SuggestionReviewQueue({
     if (!activeSuggestion) return;
     const action: SuggestionReviewAction = {
       type: "accept",
+      ...decisionContext(),
       key: activeSuggestion.key,
     };
     const nextState = suggestionReviewReducer(state, action);
@@ -167,6 +176,7 @@ export function SuggestionReviewQueue({
     if (!activeSuggestion) return;
     const action: SuggestionReviewAction = {
       type: "edit",
+      ...decisionContext(),
       key: activeSuggestion.key,
       targetDomain: draftDomain,
       targetVariable: draftVariable,
@@ -191,6 +201,7 @@ export function SuggestionReviewQueue({
     if (!activeSuggestion) return;
     const action: SuggestionReviewAction = {
       type: "reject",
+      ...decisionContext(),
       key: activeSuggestion.key,
       reason: draftReason,
     };
@@ -211,6 +222,7 @@ export function SuggestionReviewQueue({
     if (!activeSuggestion) return;
     const action: SuggestionReviewAction = {
       type: "reset",
+      ...decisionContext(),
       key: activeSuggestion.key,
     };
     onDispatch(action);

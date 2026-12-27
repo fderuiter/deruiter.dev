@@ -15,6 +15,7 @@ import { BusinessGlossary } from "./BusinessGlossary";
 import { DataCatalog } from "./DataCatalog";
 import { DataQuality } from "./DataQuality";
 import { GovernancePolicies } from "./GovernancePolicies";
+import { OpenLineageDownload } from "./OpenLineageDownload";
 import { StewardshipModel } from "./StewardshipModel";
 import { createGovernanceClient } from "./governance-client";
 import type { GovernanceContentPayload } from "./protocol";
@@ -233,6 +234,10 @@ export function GovernanceWorkspace({
               isCompactPreview={activeFullLineage === null}
               isLoadingFullGraph={isLoadingFullLineage}
               onRequestFullGraph={handleRequestFullLineage}
+            />
+            <OpenLineageDownload
+              loadGraph={() => client.lineage(isDefault ? null : studyInput)}
+              dataCut={content.quality.dataCut}
             />
           </div>
         </section>

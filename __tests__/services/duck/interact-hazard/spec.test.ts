@@ -3,7 +3,7 @@ import { describe, it, expect } from "vitest";
 import { InteractHazardInputSchema } from "@/lib/services";
 
 import { fromPartial } from "@total-typescript/shoehorn";
-import type { WorkingWithDuckState } from "@/lib/working-with-duck-engine";
+import type { WorkingWithDuckState } from "@/lib/working-with-duck";
 
 describe("InteractHazardInputSchema (Contract Test)", () => {
   it("accepts valid hazard distract action", () => {

@@ -104,7 +104,8 @@ export const ARCADE_REGISTRY = [
     slug: "garmin-watch",
     name: "Monkey C Mayhem",
     route: "/arcade/garmin-watch",
-    listing: "hub",
+    // Listed under Labs until a rescore reaches 8 (#3152).
+    listing: "labs",
     views: GATED_ON_PHONE,
     epic: 2431,
     daily: false,

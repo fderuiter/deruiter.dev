@@ -47,6 +47,35 @@ function selectStudioTab(name: RegExp) {
 
 /** The Clinical Study Studio interactive tabbed workspace (ADR 0074). */
 describe("Clinical Study Studio page", () => {
+  it("shows an accessible loading skeleton before an inactive tab chunk resolves and supports hover/focus prefetching", async () => {
+    const { container } = await renderStudio();
+    const narrativeTab = screen.getByRole("tab", { name: /03.*Narrative/i });
+    const scheduleTab = screen.getByRole("tab", { name: /02.*Schedule/i });
+
+    // Hovering and focusing an inactive tab prefetches without changing selection.
+    fireEvent.mouseEnter(scheduleTab);
+    fireEvent.focus(scheduleTab);
+    expect(
+      screen
+        .getByRole("tab", { name: /01.*Design/i })
+        .getAttribute("aria-selected")
+    ).toBe("true");
+
+    // Switching to an uncached tab immediately renders the accessible loading skeleton.
+    fireEvent.click(narrativeTab);
+    const loadingStatus = within(screen.getByRole("tabpanel")).getByRole(
+      "status"
+    );
+    expect(loadingStatus.getAttribute("aria-busy")).toBe("true");
+    expect(loadingStatus.textContent).toContain("Loading study narrative");
+    const skeletonAxe = await axe.run(container, {
+      rules: { region: { enabled: false } },
+    });
+    expect(skeletonAxe.violations).toEqual([]);
+
+    expect(await screen.findByText(/objectives/i)).toBeTruthy();
+  });
+
   it("opens the work area the URL hash names, and records the one chosen (#4016)", async () => {
     window.history.replaceState(null, "", "/study-studio#view=randomization");
     window.dispatchEvent(new HashChangeEvent("hashchange"));
@@ -56,8 +85,14 @@ describe("Clinical Study Studio page", () => {
         .getByRole("tab", { name: /Randomization/ })
         .getAttribute("aria-selected")
     ).toBe("true");
+    expect(
+      await screen.findByRole("region", { name: "Randomization work area" })
+    ).toBeTruthy();
     selectStudioTab(/Schedule/);
     expect(window.location.hash).toBe("#view=schedule");
+    expect(
+      await screen.findByRole("grid", { name: "Schedule of activities" })
+    ).toBeTruthy();
     selectStudioTab(/Design/);
     expect(window.location.hash).toBe("");
   });
@@ -146,7 +181,7 @@ describe("Clinical Study Studio page", () => {
     await selectStudy("tavr-savr");
 
     selectStudioTab(/02.*Schedule/i);
-    expect(screen.getByText("7 encounters")).toBeTruthy();
+    expect(await screen.findByText("7 encounters")).toBeTruthy();
     expect(screen.getByText("10 activities")).toBeTruthy();
     expect(screen.getByText("37 scheduled links")).toBeTruthy();
 
@@ -168,12 +203,12 @@ describe("Clinical Study Studio page", () => {
     );
 
     selectStudioTab(/03.*Narrative/i);
-    expect(screen.getByText("4 objectives")).toBeTruthy();
+    expect(await screen.findByText("4 objectives")).toBeTruthy();
     expect(screen.getByText("7 endpoints")).toBeTruthy();
     expect(screen.getByText("7 criteria")).toBeTruthy();
 
     selectStudioTab(/04.*Analysis intent/i);
-    expect(screen.getByText("1 estimand")).toBeTruthy();
+    expect(await screen.findByText("1 estimand")).toBeTruthy();
     expect(screen.getByText("3 analysis populations")).toBeTruthy();
     expect(screen.getByText("7 catalog endpoints")).toBeTruthy();
   });
@@ -185,7 +220,7 @@ describe("Clinical Study Studio page", () => {
     // 1. Toggle a scheduled cell on Schedule -> R2
     selectStudioTab(/02.*Schedule/i);
     fireEvent.click(
-      screen.getByRole("button", {
+      await screen.findByRole("button", {
         name: /Subject Demographics & IDE Consent at Index Procedure \(Day 0\): not scheduled/,
       })
     );
@@ -194,7 +229,7 @@ describe("Clinical Study Studio page", () => {
 
     // 2. Add an eligibility criterion on Narrative -> R3
     selectStudioTab(/03.*Narrative/i);
-    const critGroup = screen.getByRole("group", {
+    const critGroup = await screen.findByRole("group", {
       name: "Add an eligibility criterion",
     });
     fireEvent.change(
@@ -217,7 +252,7 @@ describe("Clinical Study Studio page", () => {
 
     // 3. Add an analysis population on Analysis intent -> R4
     selectStudioTab(/04.*Analysis intent/i);
-    const popGroup = screen.getByRole("group", {
+    const popGroup = await screen.findByRole("group", {
       name: "Add an analysis population",
     });
     fireEvent.change(
@@ -236,13 +271,14 @@ describe("Clinical Study Studio page", () => {
 
     // 4. Visit Randomization and return to Schedule without losing undo history
     selectStudioTab(/05.*Randomization/i);
+    await screen.findByRole("region", { name: "Randomization work area" });
     expect(screen.getByText("Revision R4")).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Undo" }).hasAttribute("disabled")
     ).toBe(false);
 
     selectStudioTab(/02.*Schedule/i);
-    expect(screen.getByText("38 scheduled links")).toBeTruthy();
+    expect(await screen.findByText("38 scheduled links")).toBeTruthy();
 
     // Undo 3 edits back to initial schedule state -> R5, R6, R7
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
@@ -263,7 +299,7 @@ describe("Clinical Study Studio page", () => {
     selectStudioTab(/02.*Schedule/i);
 
     fireEvent.click(
-      screen.getByRole("button", { name: /30-Day Follow-up.*Day 30/i })
+      await screen.findByRole("button", { name: /30-Day Follow-up.*Day 30/i })
     );
     const inspector = screen.getByRole("region", {
       name: "Edit visit 30-Day Follow-up",
@@ -296,7 +332,9 @@ describe("Clinical Study Studio page", () => {
 
     selectStudioTab(/02.*Schedule/i);
     expect(
-      screen.getByText("The selected study design has no schedule timeline.")
+      await screen.findByText(
+        "The selected study design has no schedule timeline."
+      )
     ).toBeTruthy();
   });
 
@@ -372,7 +410,7 @@ describe("Clinical Study Studio page", () => {
     await renderStudio();
     selectStudioTab(/05.*Randomization/i);
     const randArea = within(
-      screen.getByRole("region", { name: "Randomization work area" })
+      await screen.findByRole("region", { name: "Randomization work area" })
     );
     fireEvent.click(
       randArea.getByRole("button", { name: "Add a plan for this design" })
@@ -400,14 +438,39 @@ describe("Clinical Study Studio page", () => {
 
   it("has no axe violations across all five tabs", async () => {
     const { container } = await renderStudio();
-    for (const tabPattern of [
-      /01.*Design/i,
-      /02.*Schedule/i,
-      /03.*Narrative/i,
-      /04.*Analysis intent/i,
-      /05.*Randomization/i,
-    ]) {
-      selectStudioTab(tabPattern);
+    const tabChecks: readonly {
+      readonly pattern: RegExp;
+      readonly awaitReady: () => Promise<unknown>;
+    }[] = [
+      {
+        pattern: /01.*Design/i,
+        awaitReady: () =>
+          screen.findByRole("region", { name: "Study metadata" }),
+      },
+      {
+        pattern: /02.*Schedule/i,
+        awaitReady: () =>
+          screen.findByRole("grid", { name: "Schedule of activities" }),
+      },
+      {
+        pattern: /03.*Narrative/i,
+        awaitReady: () =>
+          screen.findByRole("group", { name: "Add an eligibility criterion" }),
+      },
+      {
+        pattern: /04.*Analysis intent/i,
+        awaitReady: () =>
+          screen.findByRole("group", { name: "Add an analysis population" }),
+      },
+      {
+        pattern: /05.*Randomization/i,
+        awaitReady: () =>
+          screen.findByRole("region", { name: "Randomization work area" }),
+      },
+    ];
+    for (const { pattern, awaitReady } of tabChecks) {
+      selectStudioTab(pattern);
+      await awaitReady();
       const results = await axe.run(container, {
         rules: { region: { enabled: false } },
       });

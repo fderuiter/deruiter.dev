@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useResizeObserver } from "@/hooks/useResizeObserver";
+import { useRovingTablist } from "@/hooks/useRovingTablist";
 import { StudyProtocol, StudioMode, StudioTheme } from "@/lib/crf/types";
 import { getStudyPresetsSync } from "@/lib/crf/presets";
 import { useDebouncedDiagnostics } from "@/hooks/useDebouncedDiagnostics";
@@ -75,6 +76,8 @@ interface StudioHeaderProps {
   onUndo: () => void;
   onRedo: () => void;
   onChangeMode: (mode: StudioMode) => void;
+  /** Optional deterministic prefix shared with CRFStudioContainer's active mode tabpanel. */
+  modeTablistIdPrefix?: string;
   onSelectPreset: (presetId: string) => void;
   onOpenDiagnostics: () => void;
   onOpenFormCatalog: () => void;
@@ -113,6 +116,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
   onUndo,
   onRedo,
   onChangeMode,
+  modeTablistIdPrefix,
   onSelectPreset,
   onOpenDiagnostics,
   onOpenFormCatalog,
@@ -181,7 +185,13 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
     (p) => p.study.protocolNumber === study.protocolNumber
   );
 
-  const tabRefs = React.useRef<Record<string, HTMLButtonElement | null>>({});
+  const { tablistProps, getTabProps } = useRovingTablist({
+    tabs: STUDIO_MODE_ORDER,
+    activeTab: activeMode,
+    onSelect: onChangeMode,
+    label: "Studio Mode Navigation",
+    idPrefix: modeTablistIdPrefix,
+  });
 
   const simulateProtocol = () => {
     safeSetRawItem("crf_active_protocol", JSON.stringify(study), {
@@ -300,32 +310,6 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
       icon: <IconLink className="w-3.5 h-3.5 studio-fg-cyan" />,
       run: onCopyShareLink,
     },
-  };
-
-  const handleModeKeyDown = (
-    event: React.KeyboardEvent<HTMLButtonElement>,
-    currentMode: StudioMode
-  ) => {
-    const modesList = MODES.map((m) => m.mode);
-    const currentIndex = modesList.indexOf(currentMode);
-    let nextIndex: number | null = null;
-
-    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
-      nextIndex = (currentIndex + 1) % modesList.length;
-    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-      nextIndex = (currentIndex - 1 + modesList.length) % modesList.length;
-    } else if (event.key === "Home") {
-      nextIndex = 0;
-    } else if (event.key === "End") {
-      nextIndex = modesList.length - 1;
-    }
-
-    if (nextIndex === null) return;
-
-    event.preventDefault();
-    const nextMode = modesList[nextIndex];
-    onChangeMode(nextMode);
-    tabRefs.current[nextMode]?.focus();
   };
 
   const MODE_DETAILS: {
@@ -544,10 +528,9 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
         </select>
         {/* Left Side: the seven modes, grouped into three stages */}
         <div
-          role="tablist"
-          aria-label="Studio Mode Navigation"
+          {...tablistProps}
           data-tour="modes"
-          className="hidden sm:flex items-center gap-1 overflow-x-auto scrollbar-none py-0.5 min-w-0"
+          className="hidden sm:flex items-center gap-1 overflow-x-auto scrollbar-none py-1.5 px-1.5 min-w-0"
         >
           {STUDIO_STAGES.map((stage, stageIndex) => (
             <div
@@ -572,17 +555,10 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
                 const isActive = activeMode === item.mode;
                 return (
                   <TooltipButton
-                    ref={(node) => {
-                      tabRefs.current[item.mode] = node;
-                    }}
                     key={item.mode}
-                    role="tab"
-                    aria-selected={isActive}
-                    tabIndex={isActive ? 0 : -1}
-                    onClick={() => onChangeMode(item.mode)}
-                    onKeyDown={(e) => handleModeKeyDown(e, item.mode)}
+                    {...getTabProps(item.mode)}
                     tooltip={`${item.description} (${item.shortcut})`}
-                    className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono font-semibold transition-all rounded-lg whitespace-nowrap outline-none shrink-0 ${
+                    className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono font-semibold transition-all rounded-lg whitespace-nowrap shrink-0 ${
                       isActive
                         ? "studio-accent-cyan-strong font-bold border shadow-xs"
                         : "studio-fg-muted studio-hover-fg-primary studio-hover-surface border border-transparent"

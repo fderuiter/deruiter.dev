@@ -1,6 +1,11 @@
 "use client";
 
-import React, { useState, useEffect, useSyncExternalStore } from "react";
+import React, {
+  useCallback,
+  useState,
+  useEffect,
+  useSyncExternalStore,
+} from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -21,6 +26,7 @@ import { useAudio } from "@/components/providers/AudioProvider";
 import { ModalContainer } from "@/components/ui/ModalContainer";
 import { useCabinetTouch, useFormFactor } from "@/components/arcade/mobile";
 import { BottomSheet } from "@/components/arcade/mobile/ui";
+import { useRovingTablist } from "@/hooks/useRovingTablist";
 
 /** A game action the manual offers, such as replaying a tutorial. */
 export interface FieldManualAction {
@@ -372,6 +378,13 @@ function PhoneManual({
   );
 }
 
+const FIELD_MANUAL_TABS: readonly TabType[] = [
+  "objective",
+  "controls",
+  "rules",
+  "lore",
+];
+
 export function FieldManualModal({
   isOpen,
   onClose,
@@ -400,12 +413,22 @@ export function FieldManualModal({
     }
   }, [isOpen, playSuccess]);
 
-  const handleTabChange = (tab: TabType) => {
-    setActiveTab(tab);
-    try {
-      playAutocomplete();
-    } catch {}
-  };
+  const handleTabChange = useCallback(
+    (tab: TabType) => {
+      setActiveTab(tab);
+      try {
+        playAutocomplete();
+      } catch {}
+    },
+    [playAutocomplete]
+  );
+
+  const { tablistProps, getTabProps, activeTabpanelProps } = useRovingTablist({
+    tabs: FIELD_MANUAL_TABS,
+    activeTab,
+    onSelect: handleTabChange,
+    label: "Field manual sections",
+  });
 
   if (!isClient) return null;
 
@@ -477,9 +500,12 @@ export function FieldManualModal({
           </div>
 
           {/* Tabs Bar */}
-          <div className="relative px-6 pt-2 border-b border-zinc-900/80 bg-zinc-950/60 flex gap-2 overflow-x-auto no-scrollbar">
+          <div
+            {...tablistProps}
+            className="relative px-6 pt-2 border-b border-zinc-900/80 bg-zinc-950/60 flex gap-2 overflow-x-auto no-scrollbar"
+          >
             <button
-              onClick={() => handleTabChange("objective")}
+              {...getTabProps("objective")}
               className={`flex items-center gap-2 px-3.5 py-2.5 text-xs font-semibold rounded-t-xl transition-all border-b-2 cursor-pointer ${
                 activeTab === "objective"
                   ? "text-cyan-400 border-cyan-400 bg-cyan-950/20"
@@ -491,7 +517,7 @@ export function FieldManualModal({
             </button>
 
             <button
-              onClick={() => handleTabChange("controls")}
+              {...getTabProps("controls")}
               className={`flex items-center gap-2 px-3.5 py-2.5 text-xs font-semibold rounded-t-xl transition-all border-b-2 cursor-pointer ${
                 activeTab === "controls"
                   ? "text-cyan-400 border-cyan-400 bg-cyan-950/20"
@@ -503,7 +529,7 @@ export function FieldManualModal({
             </button>
 
             <button
-              onClick={() => handleTabChange("rules")}
+              {...getTabProps("rules")}
               className={`flex items-center gap-2 px-3.5 py-2.5 text-xs font-semibold rounded-t-xl transition-all border-b-2 cursor-pointer ${
                 activeTab === "rules"
                   ? "text-cyan-400 border-cyan-400 bg-cyan-950/20"
@@ -515,7 +541,7 @@ export function FieldManualModal({
             </button>
 
             <button
-              onClick={() => handleTabChange("lore")}
+              {...getTabProps("lore")}
               className={`flex items-center gap-2 px-3.5 py-2.5 text-xs font-semibold rounded-t-xl transition-all border-b-2 cursor-pointer ${
                 activeTab === "lore"
                   ? "text-cyan-400 border-cyan-400 bg-cyan-950/20"
@@ -528,7 +554,10 @@ export function FieldManualModal({
           </div>
 
           {/* Modal Body with Custom Scroll */}
-          <div className="relative flex-1 overflow-y-auto p-6 space-y-6 text-foreground font-sans">
+          <div
+            {...activeTabpanelProps}
+            className="relative flex-1 overflow-y-auto p-6 space-y-6 text-foreground font-sans"
+          >
             {/* Tab 1: Objective */}
             {activeTab === "objective" && (
               <motion.div

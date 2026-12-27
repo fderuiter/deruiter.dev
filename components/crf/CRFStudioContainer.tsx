@@ -5,11 +5,13 @@ import React, {
   useState,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
 } from "react";
 import { useClipboard } from "@/hooks/useClipboard";
+import { buildRovingTabpanelProps } from "@/hooks/useRovingTablist";
 import { useToast } from "@/hooks/useToast";
 import { DialogScrim } from "@/components/ui/DialogScrim";
 import {
@@ -233,6 +235,7 @@ export const CRFStudioContainer: React.FC<CRFStudioContainerProps> = ({
   repository: customRepository,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const modeTablistIdPrefix = useId();
   const { snapshot: repoSnapshot, repository } =
     useStudyRepository(customRepository);
 
@@ -1183,6 +1186,7 @@ export const CRFStudioContainer: React.FC<CRFStudioContainerProps> = ({
         onUndo={undo}
         onRedo={redo}
         onChangeMode={setActiveMode}
+        modeTablistIdPrefix={modeTablistIdPrefix}
         onSelectPreset={editor.selectPreset}
         onOpenDiagnostics={() => setIsDiagnosticsOpen(true)}
         onOpenFormCatalog={() => setIsFormCatalogOpen(true)}
@@ -1242,7 +1246,10 @@ export const CRFStudioContainer: React.FC<CRFStudioContainerProps> = ({
       </div>
 
       {/* Main Workspace Body based on Mode */}
-      <div className="flex-1 flex min-h-0 overflow-visible md:overflow-hidden relative">
+      <div
+        {...buildRovingTabpanelProps(modeTablistIdPrefix, activeMode)}
+        className="flex-1 flex min-h-0 overflow-visible md:overflow-hidden relative"
+      >
         {activeMode === "designer" && !activeForm && (
           <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
             <div className="max-w-md space-y-2 rounded-xl border studio-border-default studio-surface-subtle p-6">

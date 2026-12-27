@@ -3,12 +3,14 @@
 import React from "react";
 import { CRFSection } from "@/lib/crf/types";
 import { IconPlus, IconRepeat, IconTrash } from "@tabler/icons-react";
+import { useRovingTablist } from "@/hooks/useRovingTablist";
 
 interface EdcRepeatingSectionHeaderProps {
   section: CRFSection;
   instanceKeys: string[];
   activeInstanceKey: string;
   canEdit: boolean;
+  idPrefix?: string;
   onSelectInstance: (repeatKey: string) => void;
   onAddInstance: () => void;
   onRetireInstance: (repeatKey: string) => void;
@@ -21,10 +23,18 @@ export const EdcRepeatingSectionHeader: React.FC<
   instanceKeys,
   activeInstanceKey,
   canEdit,
+  idPrefix,
   onSelectInstance,
   onAddInstance,
   onRetireInstance,
 }) => {
+  const { tablistProps, getTabProps } = useRovingTablist({
+    tabs: instanceKeys,
+    activeTab: activeInstanceKey,
+    onSelect: onSelectInstance,
+    label: `${section.title} repeating instances`,
+    idPrefix,
+  });
   const reachedMax =
     typeof section.repeatMax === "number" &&
     section.repeatMax > 0 &&
@@ -75,8 +85,7 @@ export const EdcRepeatingSectionHeader: React.FC<
       </div>
 
       <div
-        role="tablist"
-        aria-label={`${section.title} repeating instances`}
+        {...tablistProps}
         className="flex flex-wrap items-center gap-1.5 pt-1 border-t studio-border-subtle"
       >
         {instanceKeys.map((rk) => {
@@ -84,10 +93,7 @@ export const EdcRepeatingSectionHeader: React.FC<
           return (
             <button
               key={rk}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              onClick={() => onSelectInstance(rk)}
+              {...getTabProps(rk)}
               className={`inline-flex items-center justify-center px-3 min-h-12 min-w-12 rounded-lg font-mono text-xs border transition-colors ${
                 isActive
                   ? "studio-btn-cyan font-bold"

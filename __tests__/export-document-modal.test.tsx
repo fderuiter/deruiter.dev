@@ -17,8 +17,17 @@ vi.mock("@/hooks/useTelemetry", () => ({
 }));
 
 const mockDownloadFile = vi.fn();
-vi.mock("@/lib/download", () => ({
-  downloadFile: (...args: any[]) => mockDownloadFile(...args),
+vi.mock("@/lib/download", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/download")>();
+  return {
+    ...actual,
+    downloadFile: (...args: any[]) => mockDownloadFile(...args),
+  };
+});
+
+const mockPrintAcrfHtml = vi.fn();
+vi.mock("@/lib/crf/print-html", () => ({
+  printAcrfHtml: (...args: any[]) => mockPrintAcrfHtml(...args),
 }));
 
 const mockGenerateStudyDocx = vi.fn();
@@ -274,5 +283,71 @@ describe("ExportDocumentModal Error Handling & Retry Banner", () => {
     });
 
     expect(handleClose).toHaveBeenCalled();
+  });
+
+  it("displays role='alert' banner with HTML download fallback when iframe printing fails", async () => {
+    mockPrintAcrfHtml.mockResolvedValueOnce({
+      ok: false,
+      error: "Unable to open the browser print dialog.",
+    });
+
+    await act(async () => {
+      root.render(
+        <ExportDocumentModal
+          study={ONCOLOGY_RECIST_PRESET}
+          activeFormId={ONCOLOGY_RECIST_PRESET.forms[0].id}
+          onClose={() => {}}
+          onOpenBranding={() => {}}
+        />
+      );
+    });
+
+    const printButton = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.textContent?.includes("Print / Preview")
+    );
+    expect(printButton).toBeDefined();
+    printButton?.focus();
+
+    await act(async () => {
+      printButton?.click();
+    });
+
+    await vi.waitFor(() => {
+      expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    });
+
+    const alertBanner = container.querySelector('[role="alert"]');
+    expect(alertBanner).not.toBeNull();
+    expect(alertBanner?.textContent).toContain(
+      "Unable to open the browser print dialog."
+    );
+    // Does not steal keyboard focus
+    expect(document.activeElement).toBe(printButton);
+
+    const downloadHtmlButton = Array.from(
+      container.querySelectorAll("button")
+    ).find((b) => b.textContent?.includes("Download HTML"));
+    expect(downloadHtmlButton).toBeDefined();
+
+    await act(async () => {
+      downloadHtmlButton?.click();
+    });
+
+    expect(mockDownloadFile).toHaveBeenCalledTimes(1);
+    const [htmlArg, filenameArg, optionsArg] = mockDownloadFile.mock.calls[0];
+    expect(typeof htmlArg).toBe("string");
+    expect((htmlArg as string).length).toBeGreaterThan(0);
+    expect(filenameArg).toMatch(/\.html$/);
+    expect(optionsArg).toEqual({ mimeType: "text/html;charset=utf-8" });
+
+    // Dismiss error cleanly
+    const dismissButton = container.querySelector(
+      'button[aria-label="Dismiss error"]'
+    ) as HTMLButtonElement | null;
+    expect(dismissButton).not.toBeNull();
+    await act(async () => {
+      dismissButton?.click();
+    });
+    expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 });

@@ -6,16 +6,23 @@ import {
 } from "@/lib/clinical-standards";
 import React, { useState, useEffect, useMemo } from "react";
 import { CopyButton } from "@/components/ui/CopyButton";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
+import { ToggleButton, ToggleGroup } from "@/components/ui/ToggleGroup";
 import { StudyProtocol } from "@/lib/crf/types";
 import { getStudyBranding } from "@/lib/crf/core";
+import { printAcrfHtml } from "@/lib/crf/print-html";
 import type { SdtmMappingRow } from "@/lib/crf/exporters";
+import { downloadFile, sanitizeFilename } from "@/lib/download";
 import {
+  IconAlertTriangle,
+  IconDownload,
   IconFileCode,
   IconPrinter,
   IconBook,
   IconTable,
   IconPalette,
   IconFileSpreadsheet,
+  IconX,
 } from "@tabler/icons-react";
 
 interface AcrfOverlayViewerProps {
@@ -45,6 +52,12 @@ export const AcrfOverlayViewer: React.FC<AcrfOverlayViewerProps> = ({
     study.forms.find((f) => f.id === selectedFormId) || study.forms[0];
   const [sdtmMatrix, setSdtmMatrix] = useState<SdtmMappingRow[]>([]);
   const [acrfHtml, setAcrfHtml] = useState<string>("");
+  const [isPrinting, setIsPrinting] = useState(false);
+  const [printError, setPrintError] = useState<{
+    message: string;
+    html: string;
+    filename: string;
+  } | null>(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -74,51 +87,57 @@ export const AcrfOverlayViewer: React.FC<AcrfOverlayViewerProps> = ({
   }, [study, viewMode, activeForm, branding]);
 
   const handlePrint = async () => {
+    if (isPrinting) return;
+    setPrintError(null);
+    setIsPrinting(true);
     let htmlContent = acrfHtml;
-    if (!htmlContent) {
-      const { generateStudyAcrfBookHtml, generateAcrfHtml } =
-        await import("@/lib/crf/exporters");
-      htmlContent =
-        viewMode === "study_book"
-          ? generateStudyAcrfBookHtml(study, { mode: "annotated", branding })
-          : activeForm
-            ? generateAcrfHtml(activeForm, study, {
-                mode: "annotated",
-                branding,
-              })
-            : "";
-    }
+    const filename =
+      viewMode === "study_book"
+        ? `${sanitizeFilename(`${study.protocolNumber}-aCRF-book`, "acrf-book")}.html`
+        : `${sanitizeFilename(`${study.protocolNumber}-${activeForm?.domain || "form"}-aCRF`, "acrf")}.html`;
+    try {
+      if (!htmlContent) {
+        const { generateStudyAcrfBookHtml, generateAcrfHtml } =
+          await import("@/lib/crf/exporters");
+        htmlContent =
+          viewMode === "study_book"
+            ? generateStudyAcrfBookHtml(study, { mode: "annotated", branding })
+            : activeForm
+              ? generateAcrfHtml(activeForm, study, {
+                  mode: "annotated",
+                  branding,
+                })
+              : "";
+      }
 
-    if (!htmlContent) return;
-    const blob = new Blob([htmlContent], { type: "text/html;charset=utf-8" });
-    const blobUrl = URL.createObjectURL(blob);
-    const win = window.open(blobUrl, "_blank");
-    if (!win) {
-      URL.revokeObjectURL(blobUrl);
-      return;
-    }
-    win.opener = null;
+      if (!htmlContent) {
+        setPrintError({
+          message:
+            "No aCRF HTML content is available to print. Try again after the form loads.",
+          html: "",
+          filename,
+        });
+        return;
+      }
 
-    let printed = false;
-    let revoked = false;
-    const revoke = () => {
-      if (revoked) return;
-      revoked = true;
-      URL.revokeObjectURL(blobUrl);
-    };
-    const triggerPrint = () => {
-      if (printed || win.closed) return;
-      printed = true;
-      win.focus();
-      win.print();
-    };
-
-    if (typeof win.addEventListener === "function") {
-      win.addEventListener("load", triggerPrint, { once: true });
-      win.addEventListener("afterprint", revoke, { once: true });
+      const result = await printAcrfHtml(htmlContent);
+      if (!result.ok) {
+        setPrintError({
+          message: result.error,
+          html: htmlContent,
+          filename,
+        });
+      }
+    } catch {
+      setPrintError({
+        message:
+          "Unable to open the browser print dialog. Download the aCRF HTML file to print it directly.",
+        html: htmlContent,
+        filename,
+      });
+    } finally {
+      setIsPrinting(false);
     }
-    setTimeout(triggerPrint, 500);
-    setTimeout(revoke, 60_000);
   };
 
   return (
@@ -144,6 +163,7 @@ export const AcrfOverlayViewer: React.FC<AcrfOverlayViewerProps> = ({
         <div className="flex items-center gap-2.5">
           {onOpenBranding && (
             <button
+              type="button"
               onClick={onOpenBranding}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl studio-surface-card studio-hover-surface border studio-border-default studio-fg-secondary studio-hover-fg-primary text-xs font-mono transition-all"
             >
@@ -154,6 +174,7 @@ export const AcrfOverlayViewer: React.FC<AcrfOverlayViewerProps> = ({
 
           {onOpenExportModal && (
             <button
+              type="button"
               onClick={onOpenExportModal}
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl studio-btn-sky font-mono text-xs font-bold transition-all shadow-sm"
             >
@@ -170,8 +191,10 @@ export const AcrfOverlayViewer: React.FC<AcrfOverlayViewerProps> = ({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl studio-surface-muted studio-hover-active border studio-border-strong studio-fg-primary text-xs font-mono transition-all cursor-pointer"
           />
           <button
+            type="button"
             onClick={handlePrint}
-            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl studio-btn-cyan font-mono text-xs font-bold transition-all shadow-sm"
+            disabled={isPrinting}
+            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl studio-btn-cyan font-mono text-xs font-bold transition-all shadow-sm disabled:opacity-50"
           >
             <IconPrinter className="w-4 h-4" />
             <span>
@@ -183,9 +206,50 @@ export const AcrfOverlayViewer: React.FC<AcrfOverlayViewerProps> = ({
         </div>
       </div>
 
+      {/* Inline Print Error Banner (WCAG 2.2 SC 4.1.3 — announces without stealing focus) */}
+      {printError && (
+        <div
+          role="alert"
+          className="p-3.5 rounded-xl studio-accent-red-strong border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs font-mono"
+        >
+          <div className="flex items-center gap-2.5">
+            <IconAlertTriangle className="w-4 h-4 studio-fg-red shrink-0" />
+            <span>{printError.message}</span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+            {printError.html && (
+              <button
+                type="button"
+                onClick={() =>
+                  downloadFile(printError.html, printError.filename, {
+                    mimeType: "text/html;charset=utf-8",
+                  })
+                }
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg studio-accent-red-strong studio-hover-bg-red border font-mono text-xs font-bold transition-colors"
+              >
+                <IconDownload className="w-3.5 h-3.5" />
+                <span>Download HTML</span>
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label="Dismiss print error"
+              onClick={() => setPrintError(null)}
+              className="p-1 rounded-lg studio-fg-red studio-hover-fg-red studio-hover-bg-red transition-colors"
+            >
+              <IconX className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* View Mode Switcher */}
-      <div className="flex items-center gap-2 border-b studio-border-default pb-2">
-        <button
+      <ToggleGroup
+        aria-label="aCRF view mode"
+        className="flex flex-wrap items-center gap-2 border-b studio-border-default pb-2"
+      >
+        <ToggleButton
+          pressed={viewMode === "single_form"}
           onClick={() => setViewMode("single_form")}
           className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-mono transition-all ${
             viewMode === "single_form"
@@ -195,8 +259,9 @@ export const AcrfOverlayViewer: React.FC<AcrfOverlayViewerProps> = ({
         >
           <IconFileCode className="w-4 h-4" />
           <span>Single Form aCRF</span>
-        </button>
-        <button
+        </ToggleButton>
+        <ToggleButton
+          pressed={viewMode === "study_book"}
           onClick={() => setViewMode("study_book")}
           className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-mono transition-all ${
             viewMode === "study_book"
@@ -206,8 +271,9 @@ export const AcrfOverlayViewer: React.FC<AcrfOverlayViewerProps> = ({
         >
           <IconBook className="w-4 h-4" />
           <span>Unified Study aCRF Book ({study.forms.length} Forms)</span>
-        </button>
-        <button
+        </ToggleButton>
+        <ToggleButton
+          pressed={viewMode === "sdtm_matrix"}
           onClick={() => setViewMode("sdtm_matrix")}
           className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-mono transition-all ${
             viewMode === "sdtm_matrix"
@@ -217,29 +283,38 @@ export const AcrfOverlayViewer: React.FC<AcrfOverlayViewerProps> = ({
         >
           <IconTable className="w-4 h-4" />
           <span>SDTM Mapping Matrix ({sdtmMatrix.length} Variables)</span>
-        </button>
-      </div>
+        </ToggleButton>
+      </ToggleGroup>
 
       {/* VIEW 1: SINGLE FORM aCRF PREVIEW */}
       {viewMode === "single_form" && activeForm && (
         <div className="space-y-4">
           {/* Form Selector Tabs */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
-            {study.forms.map((f) => (
-              <button
-                key={f.id}
-                onClick={() => setSelectedFormId(f.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-mono transition-all whitespace-nowrap flex items-center gap-2 border ${
-                  f.id === selectedFormId
-                    ? "studio-accent-cyan-strong font-bold"
-                    : "studio-surface-card studio-border-default studio-fg-muted studio-hover-fg-primary studio-hover-surface"
-                }`}
-              >
-                <span>[{f.domain}]</span>
-                <span>{f.name}</span>
-              </button>
-            ))}
-          </div>
+          <ScrollableRegion
+            aria-label="Study forms horizontal scroll region"
+            className="overflow-x-auto pb-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400 rounded-xl"
+          >
+            <ToggleGroup
+              aria-label="Select CRF form"
+              className="flex items-center gap-2 w-max"
+            >
+              {study.forms.map((f) => (
+                <ToggleButton
+                  key={f.id}
+                  pressed={f.id === activeForm.id}
+                  onClick={() => setSelectedFormId(f.id)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-mono transition-all whitespace-nowrap flex items-center gap-2 border ${
+                    f.id === activeForm.id
+                      ? "studio-accent-cyan-strong font-bold"
+                      : "studio-surface-card studio-border-default studio-fg-muted studio-hover-fg-primary studio-hover-surface"
+                  }`}
+                >
+                  <span>[{f.domain}]</span>
+                  <span>{f.name}</span>
+                </ToggleButton>
+              ))}
+            </ToggleGroup>
+          </ScrollableRegion>
 
           {/* Form Paper Document Card */}
           <div className="studio-paper p-8 sm:p-10 rounded-2xl shadow-2xl border max-w-4xl mx-auto space-y-6">
@@ -411,7 +486,10 @@ export const AcrfOverlayViewer: React.FC<AcrfOverlayViewerProps> = ({
             </div>
           </div>
 
-          <div className="overflow-x-auto">
+          <ScrollableRegion
+            aria-label="CDISC SDTM mapping matrix table"
+            className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400 rounded-lg"
+          >
             <table className="w-full text-left font-mono text-xs border-collapse">
               <caption className="sr-only">
                 CDISC SDTMIG v{CLINICAL_STANDARDS_PROFILE.SDTMIG} Target
@@ -492,7 +570,7 @@ export const AcrfOverlayViewer: React.FC<AcrfOverlayViewerProps> = ({
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollableRegion>
         </div>
       )}
     </div>

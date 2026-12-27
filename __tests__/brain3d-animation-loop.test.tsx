@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 import React from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, act, cleanup } from "@testing-library/react";
+import {
+  render,
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+} from "@testing-library/react";
 import * as THREE from "three";
 import { Brain3DViewer } from "@/components/neuro/Brain3DViewer";
 
@@ -104,6 +110,52 @@ async function mountViewer() {
   setIntersecting(true);
   await flushAsync();
   return view;
+}
+
+function installReducedMotionMedia(initialMatches: boolean) {
+  let matches = initialMatches;
+  const listeners = new Set<() => void>();
+
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn((query: string) => ({
+      get matches() {
+        return query.includes("prefers-reduced-motion: reduce")
+          ? matches
+          : false;
+      },
+      media: query,
+      onchange: null,
+      addEventListener: (_event: string, listener: () => void) => {
+        if (query.includes("prefers-reduced-motion: reduce")) {
+          listeners.add(listener);
+        }
+      },
+      removeEventListener: (_event: string, listener: () => void) => {
+        listeners.delete(listener);
+      },
+      addListener: (listener: () => void) => {
+        if (query.includes("prefers-reduced-motion: reduce")) {
+          listeners.add(listener);
+        }
+      },
+      removeListener: (listener: () => void) => {
+        listeners.delete(listener);
+      },
+      dispatchEvent: vi.fn(() => true),
+    }))
+  );
+
+  return {
+    setMatches(next: boolean) {
+      matches = next;
+      act(() => {
+        for (const listener of listeners) {
+          listener();
+        }
+      });
+    },
+  };
 }
 
 describe("Brain3DViewer render loop on useAnimationFrame", () => {
@@ -233,5 +285,99 @@ describe("Brain3DViewer render loop on useAnimationFrame", () => {
     frames.tick(1033);
     expect(first.render.mock.calls.length).toBe(firstCalls);
     expect(second.render.mock.calls.length).toBe(secondCalls + 1);
+  });
+
+  it("starts paused under prefers-reduced-motion: reduce and does not advance rotation", async () => {
+    installReducedMotionMedia(true);
+    await mountViewer();
+    const renderer = renderers[0];
+
+    const toggleButton = screen.getByRole("button", {
+      name: /AUTOROTATE OFF/i,
+    });
+    expect(toggleButton.getAttribute("aria-pressed")).toBe("false");
+
+    frames.tick(1000);
+    const scene = renderer.render.mock.calls.at(-1)?.[0] as THREE.Scene;
+    const group = scene.children.find((c) => c instanceof THREE.Group);
+    expect(group).toBeDefined();
+    const y0 = group!.rotation.y;
+
+    frames.tick(1016);
+    frames.tick(1033);
+    expect(group!.rotation.y).toBe(y0);
+  });
+
+  it("keeps manual AUTOROTATE opt-in and keyboard orbit functional under reduced motion", async () => {
+    installReducedMotionMedia(true);
+    await mountViewer();
+    const renderer = renderers[0];
+
+    frames.tick(1000);
+    const scene = renderer.render.mock.calls.at(-1)?.[0] as THREE.Scene;
+    const group = scene.children.find((c) => c instanceof THREE.Group);
+    expect(group).toBeDefined();
+    const yInitial = group!.rotation.y;
+
+    // Explicit opt-in via AUTOROTATE button starts rotation.
+    const toggleButton = screen.getByRole("button", {
+      name: /AUTOROTATE OFF/i,
+    });
+    fireEvent.click(toggleButton);
+    expect(
+      screen
+        .getByRole("button", { name: /AUTOROTATE ON/i })
+        .getAttribute("aria-pressed")
+    ).toBe("true");
+
+    frames.tick(1016);
+    const yAfterOptIn = group!.rotation.y;
+    expect(yAfterOptIn - yInitial).toBeCloseTo(0.004, 10);
+
+    // Manual keyboard orbit steps rotation and pauses auto-rotation.
+    const keyboardRegion = screen.getByRole("img", {
+      name: /Interactive 3D Cortical Surface Visualizer/i,
+    });
+    fireEvent.keyDown(keyboardRegion, { key: "ArrowRight" });
+    frames.tick(1033);
+    const yAfterKeyboard = group!.rotation.y;
+    expect(yAfterKeyboard - yAfterOptIn).toBeCloseTo(Math.PI / 12, 10);
+    expect(
+      screen.getByRole("button", { name: /AUTOROTATE OFF/i })
+    ).toBeDefined();
+
+    // Subsequent frames remain stationary after keyboard orbit paused auto-rotation.
+    frames.tick(1050);
+    expect(group!.rotation.y).toBeCloseTo(yAfterKeyboard, 10);
+  });
+
+  it("pauses auto-rotation immediately when OS preference switches to reduced motion", async () => {
+    const media = installReducedMotionMedia(false);
+    await mountViewer();
+    const renderer = renderers[0];
+
+    expect(
+      screen.getByRole("button", { name: /AUTOROTATE ON/i })
+    ).toBeDefined();
+
+    frames.tick(1000);
+    const scene = renderer.render.mock.calls.at(-1)?.[0] as THREE.Scene;
+    const group = scene.children.find((c) => c instanceof THREE.Group);
+    expect(group).toBeDefined();
+    const y0 = group!.rotation.y;
+
+    frames.tick(1016);
+    const y1 = group!.rotation.y;
+    expect(y1 - y0).toBeCloseTo(0.004, 10);
+
+    // Toggle OS reduced motion on while mounted.
+    media.setMatches(true);
+    expect(
+      screen.getByRole("button", { name: /AUTOROTATE OFF/i })
+    ).toBeDefined();
+
+    frames.tick(1033);
+    frames.tick(1050);
+    expect(group!.rotation.y).toBeCloseTo(y1, 10);
   });
 });

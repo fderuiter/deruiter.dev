@@ -90,17 +90,46 @@ function walkStaticGraph(entryRelPath: string) {
   };
 }
 
+function collectFramerNamedImports(source: string): string[] {
+  const names: string[] = [];
+  const pattern =
+    /^\s*import\s+(?!type\b)\{([\s\S]*?)\}\s+from\s+["']framer-motion(?:\/[^"']*)?["']/gm;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(source)) !== null) {
+    for (const part of match[1].split(",")) {
+      const cleaned = part
+        .trim()
+        .replace(/\s+as\s+\w+$/, "")
+        .trim();
+      if (cleaned) names.push(cleaned);
+    }
+  }
+  return names;
+}
+
 describe("root shell static import graph", () => {
-  it("keeps framer-motion out of app/layout.tsx and all static root shell dependencies", () => {
+  it("keeps framer-motion animation primitives out of app/layout.tsx and allows only MotionConfig in A11yProvider", () => {
     const { visited, framerImporters } = walkStaticGraph("app/layout.tsx");
 
-    // Confirm the five root shell components are actually traversed.
+    // Confirm the five root shell components and A11yProvider are traversed.
     expect(visited.has("components/Navbar.tsx")).toBe(true);
     expect(visited.has("components/ui/Tooltip.tsx")).toBe(true);
     expect(visited.has("components/providers/ToastProvider.tsx")).toBe(true);
     expect(visited.has("components/nav/DesktopNavMenu.tsx")).toBe(true);
     expect(visited.has("components/FooterStatusTicker.tsx")).toBe(true);
+    expect(visited.has("components/providers/A11yProvider.tsx")).toBe(true);
 
-    expect(framerImporters).toEqual([]);
+    // Only A11yProvider may import framer-motion, and strictly for the
+    // lightweight MotionConfig context provider (reducedMotion="user").
+    const unexpectedImporters = framerImporters.filter(
+      (entry) => entry.file !== "components/providers/A11yProvider.tsx"
+    );
+    expect(unexpectedImporters).toEqual([]);
+
+    const a11ySource = readFileSync(
+      path.join(ROOT, "components/providers/A11yProvider.tsx"),
+      "utf8"
+    );
+    expect(collectFramerNamedImports(a11ySource)).toEqual(["MotionConfig"]);
   });
 });

@@ -14,6 +14,7 @@ import { NextPrevNav } from "@/components/ui/NextPrevNav";
 import { PageLayout } from "@/components/PageLayout";
 import { getActiveHostUrl } from "@/lib/clipboard";
 import { useStudioHashParams } from "@/hooks/useStudioHashParams";
+import { usePrefersReducedMotion } from "@/hooks/useMediaQuery";
 import {
   SIMULATOR_AXES,
   SIMULATOR_FINAL_STEP,
@@ -45,6 +46,7 @@ export default function ArchetypeSimulatorClient() {
   const { announce } = useAnnouncer();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const { params, setParams } = useStudioHashParams();
+  const prefersReducedMotion = usePrefersReducedMotion();
 
   // The hash is the single source of truth: step, history and answers are
   // derived from it, so deep links, Back/Forward and in-app navigation all
@@ -166,6 +168,8 @@ export default function ArchetypeSimulatorClient() {
 
   const leadStat = evaluation ? evaluation.stats[evaluation.leadAxis] : 0;
   const leadLabel = evaluation ? axisLabel(evaluation.leadAxis) : "";
+  const gaugeTargetOffset =
+    GAUGE_CIRCUMFERENCE - (GAUGE_CIRCUMFERENCE * leadStat) / 100;
 
   return (
     <PageLayout
@@ -303,13 +307,19 @@ export default function ArchetypeSimulatorClient() {
                       strokeLinecap="round"
                       fill="transparent"
                       strokeDasharray={GAUGE_CIRCUMFERENCE}
-                      initial={{ strokeDashoffset: GAUGE_CIRCUMFERENCE }}
-                      animate={{
-                        strokeDashoffset:
-                          GAUGE_CIRCUMFERENCE -
-                          (GAUGE_CIRCUMFERENCE * leadStat) / 100,
+                      initial={{
+                        strokeDashoffset: prefersReducedMotion
+                          ? gaugeTargetOffset
+                          : GAUGE_CIRCUMFERENCE,
                       }}
-                      transition={{ duration: 0.8, ease: "easeOut" }}
+                      animate={{
+                        strokeDashoffset: gaugeTargetOffset,
+                      }}
+                      transition={
+                        prefersReducedMotion
+                          ? { duration: 0 }
+                          : { duration: 0.8, ease: "easeOut" }
+                      }
                     />
                   </svg>
                   <div

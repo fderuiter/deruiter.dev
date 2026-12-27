@@ -534,6 +534,11 @@ describe("LineageView", () => {
 
     // Switch to List view and audit again
     fireEvent.click(screen.getByRole("button", { name: "List view" }));
+    const tableRegion = screen.getByRole("region", {
+      name: "Column lineage table",
+    });
+    expect(tableRegion.getAttribute("tabindex")).toBe("0");
+    expect(within(tableRegion).getByRole("table")).toBeTruthy();
     expect(await axeViolations(container)).toEqual([]);
   }, 60_000);
 

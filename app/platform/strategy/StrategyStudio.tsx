@@ -1,6 +1,8 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
+import { clamp } from "@/lib/utils";
 import {
   cashFlow,
   decisionMemo,
@@ -107,6 +109,101 @@ const defaults = {
   target: [4, 4, 4, 4, 3, 4],
 };
 type State = typeof defaults;
+type CashFlowKey = keyof StrategyCashFlow;
+
+interface CashFlowFieldMeta {
+  readonly label: string;
+  readonly unit: string;
+  readonly step: number;
+  readonly min: number;
+  readonly max: number;
+}
+
+const CASH_FLOW_FIELD_META: Readonly<Record<CashFlowKey, CashFlowFieldMeta>> = {
+  implementation: {
+    label: "Implementation cost",
+    unit: "(k)",
+    step: 10,
+    min: 0,
+    max: 100000,
+  },
+  validation: {
+    label: "Validation cost",
+    unit: "(k)",
+    step: 10,
+    min: 0,
+    max: 100000,
+  },
+  annualLicense: {
+    label: "Annual license",
+    unit: "(k)",
+    step: 10,
+    min: 0,
+    max: 100000,
+  },
+  annualRun: {
+    label: "Annual run cost",
+    unit: "(k)",
+    step: 10,
+    min: 0,
+    max: 100000,
+  },
+  annualBenefit: {
+    label: "Annual benefit",
+    unit: "(k)",
+    step: 10,
+    min: 0,
+    max: 100000,
+  },
+  decommissionSavings: {
+    label: "Decommission savings",
+    unit: "(k)",
+    step: 10,
+    min: 0,
+    max: 100000,
+  },
+  discountRate: {
+    label: "Discount rate",
+    unit: "(%)",
+    step: 0.5,
+    min: 0,
+    max: 50,
+  },
+};
+
+const CASH_FLOW_KEYS: readonly CashFlowKey[] = [
+  "implementation",
+  "validation",
+  "annualLicense",
+  "annualRun",
+  "annualBenefit",
+  "decommissionSavings",
+  "discountRate",
+];
+
+function clampCashFlowValue(key: CashFlowKey, value: number): number {
+  const { min, max } = CASH_FLOW_FIELD_META[key];
+  const numeric = Number.isFinite(value) ? value : min;
+  return clamp(numeric, min, max);
+}
+
+function normalizeCashFlow(
+  raw: Partial<StrategyCashFlow> | undefined,
+  fallback: StrategyCashFlow
+): StrategyCashFlow {
+  const record = raw && typeof raw === "object" ? raw : undefined;
+  const normalized = {} as Record<CashFlowKey, number>;
+  for (const key of CASH_FLOW_KEYS) {
+    const candidate = record?.[key];
+    const value =
+      typeof candidate === "number" && Number.isFinite(candidate)
+        ? candidate
+        : fallback[key];
+    normalized[key] = clampCashFlowValue(key, value);
+  }
+  return normalized;
+}
+
 const hashKey = "strategy=";
 const eventName = "strategy-hash-change";
 function subscribe(callback: () => void) {
@@ -135,7 +232,12 @@ function readState(hash: string): State {
       !Array.isArray(parsed.scenario.vendors)
     )
       return defaults;
-    return { ...defaults, ...parsed };
+    return {
+      ...defaults,
+      ...parsed,
+      build: normalizeCashFlow(parsed.build, defaults.build),
+      buy: normalizeCashFlow(parsed.buy, defaults.buy),
+    };
   } catch {
     return defaults;
   }
@@ -271,7 +373,10 @@ export default function StrategyStudio() {
             <option key={name}>{name}</option>
           ))}
         </select>
-        <div className="mt-5 overflow-x-auto">
+        <ScrollableRegion
+          className="mt-5 overflow-x-auto"
+          aria-label="Fictional vendor comparison matrix"
+        >
           <table className="w-full min-w-[650px] border-collapse text-left text-sm">
             <caption className="mb-3 text-left text-slate-300">
               {SYNTHETIC_DATA_NOTICE} Scores from 0 to 5; weight from 0 to 10.
@@ -365,7 +470,7 @@ export default function StrategyStudio() {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollableRegion>
         <ol
           className="mt-5 grid gap-2 sm:grid-cols-3"
           aria-label="Ranked fictional options"
@@ -388,7 +493,10 @@ export default function StrategyStudio() {
         <p className="text-sm text-slate-300">
           Each row changes one criterion weight while holding the others fixed.
         </p>
-        <div className="mt-3 overflow-x-auto">
+        <ScrollableRegion
+          className="mt-3 overflow-x-auto"
+          aria-label="Weight sensitivity table"
+        >
           <table className="w-full text-left text-sm">
             <caption className="sr-only">
               {SYNTHETIC_DATA_NOTICE} Winner after each weight change
@@ -418,7 +526,7 @@ export default function StrategyStudio() {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollableRegion>
       </section>
       <section className={sectionClass} aria-labelledby="finance-heading">
         <h2
@@ -472,40 +580,38 @@ export default function StrategyStudio() {
               >
                 <h3 className="text-lg font-semibold capitalize">{option}</h3>
                 <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                  {(
-                    [
-                      "implementation",
-                      "validation",
-                      "annualLicense",
-                      "annualRun",
-                      "annualBenefit",
-                      "decommissionSavings",
-                      "discountRate",
-                    ] as const
-                  ).map((key) => (
-                    <label
-                      key={key}
-                      className="min-w-0 text-xs capitalize text-slate-300"
-                    >
-                      {key.replace(/([A-Z])/g, " $1")}{" "}
-                      {key === "discountRate" ? "(%)" : "(k)"}
-                      <input
-                        className={`${fieldClass} mt-1`}
-                        type="number"
-                        step="10"
-                        value={state[option][key]}
-                        onChange={(e) =>
-                          update({
-                            ...state,
-                            [option]: {
-                              ...state[option],
-                              [key]: Number(e.target.value),
-                            },
-                          })
-                        }
-                      />
-                    </label>
-                  ))}
+                  {CASH_FLOW_KEYS.map((key) => {
+                    const meta = CASH_FLOW_FIELD_META[key];
+                    return (
+                      <label
+                        key={key}
+                        className="min-w-0 text-xs text-slate-300"
+                      >
+                        {`${meta.label} ${meta.unit}`}
+                        <input
+                          className={`${fieldClass} mt-1`}
+                          type="number"
+                          step={meta.step}
+                          min={meta.min}
+                          max={meta.max}
+                          value={state[option][key]}
+                          onChange={(e) => {
+                            const parsed = Number(e.target.value);
+                            update({
+                              ...state,
+                              [option]: {
+                                ...state[option],
+                                [key]: clampCashFlowValue(
+                                  key,
+                                  Number.isFinite(parsed) ? parsed : meta.min
+                                ),
+                              },
+                            });
+                          }}
+                        />
+                      </label>
+                    );
+                  })}
                 </div>
                 <dl className="mt-5 grid grid-cols-3 gap-2 border-t border-zinc-700 pt-4 text-sm">
                   <div>
@@ -529,7 +635,10 @@ export default function StrategyStudio() {
                     </dd>
                   </div>
                 </dl>
-                <div className="mt-4 overflow-x-auto">
+                <ScrollableRegion
+                  className="mt-4 overflow-x-auto"
+                  aria-label={`Five-year cash flow table for ${option}`}
+                >
                   <table className="w-full text-left text-xs">
                     <caption className="text-left text-slate-300">
                       {SYNTHETIC_DATA_NOTICE} Five-year cash flow, {option} (k)
@@ -553,7 +662,7 @@ export default function StrategyStudio() {
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </ScrollableRegion>
               </div>
             );
           })}

@@ -9,6 +9,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
+import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 import { useResizeObserver } from "@/hooks/useResizeObserver";
 import {
   LINEAGE_STAGES,
@@ -1039,7 +1040,10 @@ export function LineageView({
             </KeyboardRegion>
           </div>
         ) : (
-          <div className="max-h-[34rem] min-w-0 overflow-x-auto overflow-y-auto rounded border border-white/[0.08] bg-[#13151a]">
+          <ScrollableRegion
+            className="max-h-[34rem] min-w-0 overflow-x-auto overflow-y-auto rounded border border-white/[0.08] bg-[#13151a]"
+            aria-label="Column lineage table"
+          >
             <table className="w-full border-collapse text-left text-sm">
               <caption className="sr-only">
                 Column lineage nodes ({displayedNodes.length} of{" "}
@@ -1134,7 +1138,7 @@ export function LineageView({
                 })}
               </tbody>
             </table>
-          </div>
+          </ScrollableRegion>
         )}
       </div>
 

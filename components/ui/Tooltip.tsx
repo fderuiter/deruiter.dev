@@ -209,6 +209,7 @@ type TooltipButtonProps = React.ComponentPropsWithRef<"button"> & {
  */
 export const TooltipButton = ({
   tooltip,
+  type = "button",
   ref,
   style,
   onMouseEnter,
@@ -276,6 +277,7 @@ export const TooltipButton = ({
     <>
       <button
         {...props}
+        type={type}
         ref={setRefs}
         aria-describedby={describedBy}
         // The hint text, readable without showing the tip: tests and

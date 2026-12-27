@@ -127,6 +127,21 @@ describe("TooltipButton without anchor positioning (fallback)", () => {
     expect(button.hasAttribute("data-tooltip")).toBe(false);
   });
 
+  it("defaults type to button and preserves explicit type overrides", () => {
+    render(
+      <form>
+        <TooltipButton tooltip="Default action">Default</TooltipButton>
+        <TooltipButton type="submit" tooltip="Submit form">
+          Submit
+        </TooltipButton>
+      </form>
+    );
+    const defaultBtn = screen.getByRole("button", { name: "Default" });
+    const submitBtn = screen.getByRole("button", { name: "Submit" });
+    expect(defaultBtn.getAttribute("type")).toBe("button");
+    expect(submitBtn.getAttribute("type")).toBe("submit");
+  });
+
   it("keeps the fallback tip inside the viewport near the right edge", () => {
     vi.stubGlobal("innerWidth", 320);
     render(<TooltipButton tooltip="Edge tip">Edge</TooltipButton>);

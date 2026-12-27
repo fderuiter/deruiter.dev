@@ -8,6 +8,7 @@ import React, {
   useRef,
 } from "react";
 import { logger } from "@/lib/logger";
+import { ToggleButton, ToggleGroup } from "@/components/ui/ToggleGroup";
 import { useClipboard } from "@/hooks/useClipboard";
 import { useToast } from "@/hooks/useToast";
 import {
@@ -1985,7 +1986,8 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5 self-stretch md:self-auto shrink-0 max-w-full">
           {/* Dataset Source Selector (QA Tab on Mobile, Always on Desktop) */}
-          <div
+          <ToggleGroup
+            aria-label="Dataset source"
             className={`${
               mobileTab === "qa" ? "flex" : "hidden md:flex"
             } items-center gap-0.5 bg-zinc-950 p-1 rounded-xl border border-zinc-800 text-xs font-mono shrink-0 overflow-x-auto max-w-full`}
@@ -1995,8 +1997,9 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
                 const dCfg = datasetConfigs[dId];
                 const isSelected = activeDataset === dId;
                 return (
-                  <TooltipButton
+                  <ToggleButton
                     key={dId}
+                    pressed={isSelected}
                     onClick={() => {
                       setActiveDataset(dId);
                       playNote(440, 0.08);
@@ -2015,11 +2018,11 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
                           ? "MNI152 (Synthetic)"
                           : "OASIS (Synthetic)"}
                     </span>
-                  </TooltipButton>
+                  </ToggleButton>
                 );
               }
             )}
-          </div>
+          </ToggleGroup>
 
           <div className="flex items-center gap-1.5 min-w-0 max-w-full">
             {/* Share Link Button */}
@@ -2033,13 +2036,17 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
             </TooltipButton>
 
             {/* Scenario Carousel Tabs */}
-            <div className="flex flex-nowrap items-center gap-0.5 bg-zinc-950 p-1 rounded-xl border border-zinc-800 overflow-x-auto max-w-full min-w-0">
+            <ToggleGroup
+              aria-label="Defect scenarios"
+              className="flex flex-nowrap items-center gap-0.5 bg-zinc-950 p-1 rounded-xl border border-zinc-800 overflow-x-auto max-w-full min-w-0"
+            >
               {scenarioList.map((scId, idx) => {
                 const isResolved = scoreState.resolvedScenarios.includes(scId);
                 const isActive = activeScenarioId === scId;
                 return (
-                  <TooltipButton
+                  <ToggleButton
                     key={scId}
+                    pressed={isActive}
                     onClick={() => handleSelectScenario(scId)}
                     disabled={!isNeuroSelectionValid(activeDataset, scId)}
                     tooltip={
@@ -2070,10 +2077,10 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
                         <span className="sr-only">has unsaved edits</span>
                       </>
                     )}
-                  </TooltipButton>
+                  </ToggleButton>
                 );
               })}
-            </div>
+            </ToggleGroup>
           </div>
         </div>
       </div>
@@ -2171,12 +2178,14 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
           </button>
 
           {/* View Mode Splitter */}
-          <div
+          <ToggleGroup
+            aria-label="Viewport layout"
             className={`${
               mobileTab === "canvas" ? "flex" : "hidden md:flex"
             } items-center justify-between sm:justify-start w-full md:w-auto gap-1 bg-zinc-950 p-1 rounded-xl border border-zinc-800 text-xs font-mono shrink-0`}
           >
-            <button
+            <ToggleButton
+              pressed={viewMode === "split"}
               onClick={() => setViewMode("split")}
               className={`flex items-center gap-1.5 px-2.5 py-1.5 pointer-coarse:min-h-11 rounded-lg transition-all ${
                 viewMode === "split"
@@ -2185,8 +2194,9 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
               }`}
             >
               <span>Split 3D/2D</span>
-            </button>
-            <button
+            </ToggleButton>
+            <ToggleButton
+              pressed={viewMode === "3d"}
               onClick={() => setViewMode("3d")}
               className={`flex items-center gap-1.5 px-2.5 py-1.5 pointer-coarse:min-h-11 rounded-lg transition-all ${
                 viewMode === "3d"
@@ -2196,8 +2206,9 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
             >
               <Icon3dCubeSphere className="w-3.5 h-3.5" />
               <span>3D Only</span>
-            </button>
-            <button
+            </ToggleButton>
+            <ToggleButton
+              pressed={viewMode === "2d"}
               onClick={() => setViewMode("2d")}
               className={`flex items-center gap-1.5 px-2.5 py-1.5 pointer-coarse:min-h-11 rounded-lg transition-all ${
                 viewMode === "2d"
@@ -2207,8 +2218,8 @@ export const NeuroReconClient: React.FC<NeuroReconClientProps> = ({
             >
               <IconLayersSubtract className="w-3.5 h-3.5" />
               <span>2D Only</span>
-            </button>
-          </div>
+            </ToggleButton>
+          </ToggleGroup>
         </div>
 
         <div

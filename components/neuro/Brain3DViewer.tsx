@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { clamp } from "@/lib/game-utils";
 import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
+import { ToggleButton, ToggleGroup } from "@/components/ui/ToggleGroup";
 import type * as THREE from "three";
 import {
   AnatomicalParcel,
@@ -809,12 +810,16 @@ export const Brain3DViewer: React.FC<Brain3DViewerProps> = ({
         </div>
 
         {/* Surface Mode Toggle Bar */}
-        <div className="flex min-w-0 flex-wrap items-center gap-1 bg-zinc-950/90 p-0.5 rounded-lg border border-zinc-800 text-xs font-mono">
+        <ToggleGroup
+          aria-label="3D surface mode"
+          className="flex min-w-0 flex-wrap items-center gap-1 bg-zinc-950/90 p-0.5 rounded-lg border border-zinc-800 text-xs font-mono"
+        >
           {(
             ["pial", "white", "inflated", "aparc", "aseg"] as SurfaceMode[]
           ).map((mode) => (
-            <button
+            <ToggleButton
               key={mode}
+              pressed={surfaceMode === mode}
               onClick={() => onSurfaceChange?.(mode)}
               className={`px-2 py-0.5 pointer-coarse:min-h-11 pointer-coarse:px-3 rounded-md transition-all text-[11px] font-mono capitalize whitespace-nowrap ${
                 surfaceMode === mode
@@ -823,45 +828,54 @@ export const Brain3DViewer: React.FC<Brain3DViewerProps> = ({
               }`}
             >
               {mode === "aparc" ? "Atlas" : mode}
-            </button>
+            </ToggleButton>
           ))}
-        </div>
+        </ToggleGroup>
         {/* Hemisphere and Wireframe Secondary Controls: anchored under the
             header so they follow it when it wraps on a phone (#3464). */}
         <div className="absolute top-full left-2.5 right-2.5 sm:right-auto mt-2.5 flex flex-wrap items-center gap-1.5 bg-zinc-900/85 backdrop-blur-md p-1 rounded-lg border border-zinc-800 text-[10px] font-mono text-zinc-400 shadow-sm">
-          <span className="px-1.5 text-zinc-400 font-semibold">HEMI:</span>
-          <button
-            onClick={() => setHemiFilter("both")}
-            className={`px-2 py-0.5 pointer-coarse:min-h-11 pointer-coarse:px-2.5 rounded transition ${
-              hemiFilter === "both"
-                ? "bg-zinc-700 text-white font-bold"
-                : "hover:text-zinc-200"
-            }`}
+          <ToggleGroup
+            aria-label="Hemisphere filter"
+            className="flex flex-wrap items-center gap-1.5"
           >
-            Both
-          </button>
-          <button
-            onClick={() => setHemiFilter("lh")}
-            className={`px-2 py-0.5 pointer-coarse:min-h-11 pointer-coarse:px-2.5 rounded transition ${
-              hemiFilter === "lh"
-                ? "bg-zinc-700 text-white font-bold"
-                : "hover:text-zinc-200"
-            }`}
-          >
-            Left (lh)
-          </button>
-          <button
-            onClick={() => setHemiFilter("rh")}
-            className={`px-2 py-0.5 pointer-coarse:min-h-11 pointer-coarse:px-2.5 rounded transition ${
-              hemiFilter === "rh"
-                ? "bg-zinc-700 text-white font-bold"
-                : "hover:text-zinc-200"
-            }`}
-          >
-            Right (rh)
-          </button>
+            <span className="px-1.5 text-zinc-400 font-semibold">HEMI:</span>
+            <ToggleButton
+              pressed={hemiFilter === "both"}
+              onClick={() => setHemiFilter("both")}
+              className={`px-2 py-0.5 pointer-coarse:min-h-11 pointer-coarse:px-2.5 rounded transition ${
+                hemiFilter === "both"
+                  ? "bg-zinc-700 text-white font-bold"
+                  : "hover:text-zinc-200"
+              }`}
+            >
+              Both
+            </ToggleButton>
+            <ToggleButton
+              pressed={hemiFilter === "lh"}
+              onClick={() => setHemiFilter("lh")}
+              className={`px-2 py-0.5 pointer-coarse:min-h-11 pointer-coarse:px-2.5 rounded transition ${
+                hemiFilter === "lh"
+                  ? "bg-zinc-700 text-white font-bold"
+                  : "hover:text-zinc-200"
+              }`}
+            >
+              Left (lh)
+            </ToggleButton>
+            <ToggleButton
+              pressed={hemiFilter === "rh"}
+              onClick={() => setHemiFilter("rh")}
+              className={`px-2 py-0.5 pointer-coarse:min-h-11 pointer-coarse:px-2.5 rounded transition ${
+                hemiFilter === "rh"
+                  ? "bg-zinc-700 text-white font-bold"
+                  : "hover:text-zinc-200"
+              }`}
+            >
+              Right (rh)
+            </ToggleButton>
+          </ToggleGroup>
           <span className="text-zinc-700 mx-0.5">|</span>
-          <button
+          <ToggleButton
+            pressed={wireframeActive}
             onClick={() => setWireframeActive((prev) => !prev)}
             className={`flex items-center gap-1 px-2 py-0.5 pointer-coarse:min-h-11 pointer-coarse:px-2.5 rounded transition ${
               wireframeActive
@@ -872,7 +886,7 @@ export const Brain3DViewer: React.FC<Brain3DViewerProps> = ({
             <IconLayersSubtract className="w-3 h-3" />
             <span>Wireframe</span>
             {wireframeActive && <IconCheck className="w-2.5 h-2.5" />}
-          </button>
+          </ToggleButton>
           <span className="text-zinc-700 mx-0.5">|</span>
           <TooltipButton
             onClick={() => triggerSimulation(800)}

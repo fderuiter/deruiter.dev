@@ -392,20 +392,37 @@ describe("ExportDocumentModal Component", () => {
     });
   });
 
-  it("opens print preview via Blob URL, severs window.opener, and avoids document.write", async () => {
+  it("prints via a hidden same-origin iframe without calling window.open or document.write", async () => {
+    const openSpy = vi.spyOn(window, "open");
     const mockDocumentWrite = vi.fn();
-    const mockPopup = fromPartial<Window>({
-      opener: window,
-      closed: false,
-      focus: vi.fn(),
-      print: vi.fn(),
+    const mockPrint = vi.fn();
+    const mockFocus = vi.fn();
+    const mockFrameWindow = fromPartial<Window>({
+      focus: mockFocus,
+      print: mockPrint,
       addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
       document: {
         write: mockDocumentWrite,
         close: vi.fn(),
       },
     });
-    const openSpy = vi.spyOn(window, "open").mockReturnValue(mockPopup);
+
+    const originalCreateElement = document.createElement.bind(document);
+    let createdIframe: HTMLIFrameElement | null = null;
+    vi.spyOn(document, "createElement").mockImplementation(((
+      tagName: string
+    ) => {
+      const el = originalCreateElement(tagName);
+      if (tagName.toLowerCase() === "iframe") {
+        createdIframe = el as HTMLIFrameElement;
+        Object.defineProperty(el, "contentWindow", {
+          configurable: true,
+          get: () => mockFrameWindow,
+        });
+      }
+      return el;
+    }) as typeof document.createElement);
 
     await act(async () => {
       root = createRoot(container);
@@ -426,12 +443,20 @@ describe("ExportDocumentModal Component", () => {
 
     await act(async () => {
       printButton?.click();
-      await new Promise((r) => setTimeout(r, 50));
     });
 
-    expect(window.URL.createObjectURL).toHaveBeenCalled();
-    expect(openSpy).toHaveBeenCalledWith("blob:mock-url", "_blank");
-    expect(mockPopup.opener).toBeNull();
+    await vi.waitFor(() => {
+      expect(createdIframe).not.toBeNull();
+    });
+
+    await act(async () => {
+      createdIframe?.dispatchEvent(new Event("load"));
+    });
+
+    expect(createdIframe).not.toBeNull();
+    expect(openSpy).not.toHaveBeenCalled();
     expect(mockDocumentWrite).not.toHaveBeenCalled();
+    expect(mockFocus).toHaveBeenCalledTimes(1);
+    expect(mockPrint).toHaveBeenCalledTimes(1);
   });
 });

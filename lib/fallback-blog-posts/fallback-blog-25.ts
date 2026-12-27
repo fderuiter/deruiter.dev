@@ -56,7 +56,7 @@ GZIP=-n tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 --numeric-o
   -czf release-artifacts/release-bundle.tar.gz \\
   --exclude='.next/cache' \\
   --exclude='.env*' \\
-  .next public/sw.js public/sw.js.map package.json package-lock.json</code></pre>
+  .next public/sw.js package.json package-lock.json</code></pre>
 
 <p>Normalising the tarball with <code>GZIP=-n</code>, sorted entry names, a fixed epoch timestamp, and numeric root ownership removes archive metadata noise while excluding build caches and local environment files. Next, the three Playwright browser shards test that release candidate, and <code>rc-browser-report</code> gates on <code>success() &amp;&amp; needs.gate.outputs.rc == 'true'</code> to merge the shard blob reports, flag retry-only tests, and run DX Doctor and the accessibility gate.</p>
 <p>Only after both <code>rc-build</code> and <code>rc-browser-report</code> succeed does <code>attest-release</code> run. It downloads the supply-chain artifacts and calls <code>actions/attest-build-provenance</code> on both <code>release-bundle.tar.gz</code> and <code>sbom.cdx.json</code>, generating signed provenance aligned with the <a href="https://slsa.dev/spec/v1.0/">SLSA v1.0 specification</a>. In <code>weekly-train.yml</code>, <code>attest-release</code> is the only job granted <code>id-token: write</code> and <code>attestations: write</code>, and <code>__tests__/ci-action-pinning.test.ts</code> asserts that no other job in the workflow holds either permission. The downstream <code>train</code> job depends on <code>attest-release</code> and attaches <code>sbom.cdx.json</code> to the drafted GitHub Release.</p>

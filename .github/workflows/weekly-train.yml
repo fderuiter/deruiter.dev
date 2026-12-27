@@ -302,7 +302,7 @@ jobs:
             -czf release-artifacts/release-bundle.tar.gz \
             --exclude='.next/cache' \
             --exclude='.env*' \
-            .next public/sw.js public/sw.js.map package.json package-lock.json
+            .next public/sw.js package.json package-lock.json
           (cd release-artifacts && sha256sum release-bundle.tar.gz sbom.cdx.json > SHA256SUMS.txt)
 
       - name: Upload Release Candidate Build
@@ -314,7 +314,6 @@ jobs:
             !.next/cache/
             !**/.env*
             public/sw.js
-            public/sw.js.map
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 1

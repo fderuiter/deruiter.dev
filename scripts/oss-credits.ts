@@ -38,6 +38,7 @@ import {
   LICENSE_TEXT_INHERITANCE,
 } from "../lib/oss-credits/presets";
 import {
+  fetchSpdxTemplate,
   fetchTarball,
   fetchVersionDocument,
   mapLimit,
@@ -50,8 +51,6 @@ export const DATASET_PATH = "lib/oss-credits/internal/credits.generated.json";
 export const FACTS_PATH =
   "lib/oss-credits/internal/registry-facts.generated.json";
 export const NOTICES_PATH = "public/third-party-notices.txt";
-const SPDX_TEXT_URL =
-  "https://raw.githubusercontent.com/spdx/license-list-data/main/text";
 
 function readJson<T>(rel: string): T {
   return JSON.parse(fs.readFileSync(path.join(ROOT, rel), "utf8")) as T;
@@ -100,13 +99,7 @@ const templateCache = new Map<string, string>();
 async function spdxTemplate(id: string): Promise<string> {
   const cached = templateCache.get(id);
   if (cached) return cached;
-  const response = await fetch(
-    `${SPDX_TEXT_URL}/${encodeURIComponent(id)}.txt`
-  );
-  if (!response.ok) {
-    throw new Error(`no SPDX template for ${id} (HTTP ${response.status})`);
-  }
-  const text = await response.text();
+  const text = await fetchSpdxTemplate(id);
   templateCache.set(id, text);
   return text;
 }

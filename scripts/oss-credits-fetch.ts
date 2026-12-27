@@ -31,6 +31,8 @@ export interface VersionDocument {
 const LICENSE_FILE = /^(licen[sc]e|copying|unlicen[sc]e)(\.|$|-)/i;
 const NOTICE_FILE = /^notice(\.|$)/i;
 const REGISTRY_HOST = "registry.npmjs.org";
+const SPDX_TEXT_URL =
+  "https://raw.githubusercontent.com/spdx/license-list-data/main/text";
 const MAX_FILE_BYTES = 1024 * 1024;
 
 /** Split `https://registry.npmjs.org/@scope/pkg/-/pkg-1.0.0.tgz` into name and version. */
@@ -203,6 +205,21 @@ export async function fetchVersionDocument(
     const response = await fetch(url);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return (await response.json()) as VersionDocument;
+  });
+}
+
+/**
+ * Download the SPDX text of one license identifier. It retries like the
+ * registry reads: a short outage of the host must not fail an install, and
+ * with it a production build.
+ */
+export async function fetchSpdxTemplate(id: string): Promise<string> {
+  return withRetry(`no SPDX template for ${id}`, async () => {
+    const response = await fetch(
+      `${SPDX_TEXT_URL}/${encodeURIComponent(id)}.txt`
+    );
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.text();
   });
 }
 

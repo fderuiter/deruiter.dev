@@ -1,18 +1,15 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useRef, useState, type KeyboardEvent } from "react";
 import type { StudyWorkspace } from "@/lib/study-workspace";
 import { useStudioHashParams } from "@/hooks/useStudioHashParams";
 import type { StudyRepositoryClient } from "@/components/clinical/study-repository-client";
-import { RandomizationWorkspace } from "@/components/randomization/RandomizationWorkspace";
-import { StudyAnalysisPanel } from "./StudyAnalysisPanel";
 import {
   StudyDesignPanel,
   StudyStudioShell,
   type StudyApplyFn,
-} from "./StudyDesignGrid";
-import { StudyNarrativePanel } from "./StudyNarrativePanel";
-import { StudySchedulePanel } from "./StudySchedulePanel";
+} from "./StudyDesignPanel";
 import {
   useStudyPipelineLineage,
   type StudyPipelineLineage,
@@ -49,6 +46,74 @@ const STUDY_STUDIO_TABS = [
 ] as const;
 
 type StudyStudioTabId = (typeof STUDY_STUDIO_TABS)[number]["id"];
+type LazyStudyStudioTabId = Exclude<StudyStudioTabId, "design">;
+
+function StudyTabPanelSkeleton({ label }: { readonly label: string }) {
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      className="flex min-h-[16rem] items-center justify-center rounded-lg border border-white/[0.08] bg-[#13151a] p-6 text-sm text-slate-300"
+    >
+      Loading {label}…
+    </div>
+  );
+}
+
+const loadSchedulePanel = () =>
+  import("./StudySchedulePanel").then((mod) => mod.StudySchedulePanel);
+
+const loadNarrativePanel = () =>
+  import("./StudyNarrativePanel").then((mod) => mod.StudyNarrativePanel);
+
+const loadAnalysisPanel = () =>
+  import("./StudyAnalysisPanel").then((mod) => mod.StudyAnalysisPanel);
+
+const loadRandomizationWorkspace = () =>
+  import("@/components/randomization/RandomizationWorkspace").then(
+    (mod) => mod.RandomizationWorkspace
+  );
+
+const LAZY_TAB_LOADERS: Readonly<
+  Record<LazyStudyStudioTabId, () => Promise<unknown>>
+> = {
+  schedule: loadSchedulePanel,
+  narrative: loadNarrativePanel,
+  analysis: loadAnalysisPanel,
+  randomization: loadRandomizationWorkspace,
+};
+
+const prefetchedTabPanels = new Set<LazyStudyStudioTabId>();
+
+function prefetchTabPanel(tabId: StudyStudioTabId): void {
+  if (tabId === "design" || prefetchedTabPanels.has(tabId)) {
+    return;
+  }
+  prefetchedTabPanels.add(tabId);
+  void LAZY_TAB_LOADERS[tabId]().catch(() => {
+    prefetchedTabPanels.delete(tabId);
+  });
+}
+
+const StudySchedulePanel = dynamic(loadSchedulePanel, {
+  ssr: false,
+  loading: () => <StudyTabPanelSkeleton label="schedule of activities" />,
+});
+
+const StudyNarrativePanel = dynamic(loadNarrativePanel, {
+  ssr: false,
+  loading: () => <StudyTabPanelSkeleton label="study narrative" />,
+});
+
+const StudyAnalysisPanel = dynamic(loadAnalysisPanel, {
+  ssr: false,
+  loading: () => <StudyTabPanelSkeleton label="analysis intent" />,
+});
+
+const RandomizationWorkspace = dynamic(loadRandomizationWorkspace, {
+  ssr: false,
+  loading: () => <StudyTabPanelSkeleton label="randomization workspace" />,
+});
 
 /** The hash parameter that names the open work area, as `#view=randomization`. */
 const VIEW_PARAM = "view";
@@ -190,6 +255,12 @@ function StudyStudioWorkspaceBody({
               aria-controls={selected ? `study-panel-${tab.id}` : undefined}
               tabIndex={selected ? 0 : -1}
               onClick={() => selectTab(tab.id)}
+              onMouseEnter={() => {
+                if (!selected) prefetchTabPanel(tab.id);
+              }}
+              onFocus={() => {
+                if (!selected) prefetchTabPanel(tab.id);
+              }}
               onKeyDown={(event) => handleTabKeyDown(event, index)}
               className={`flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-md border px-3 py-2 text-left transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400 active:scale-[0.99] sm:min-w-0 ${
                 selected

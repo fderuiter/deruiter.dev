@@ -84,7 +84,10 @@ function Freshness({ dashboard }: { dashboard: OperationsDashboard }) {
           loads; this synthetic portfolio is a single data cut, so the targets
           describe the design rather than a live feed.
         </p>
-        <div className="mt-3 overflow-x-auto">
+        <ScrollableRegion
+          className="mt-3 overflow-x-auto"
+          aria-label="Data product freshness contracts"
+        >
           <table className="w-full min-w-0 text-left">
             <caption className="sr-only">
               Data products behind these numbers, with their contract freshness
@@ -123,7 +126,7 @@ function Freshness({ dashboard }: { dashboard: OperationsDashboard }) {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollableRegion>
       </div>
     </details>
   );

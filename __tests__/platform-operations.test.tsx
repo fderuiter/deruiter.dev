@@ -145,6 +145,15 @@ describe("OperationsView (#2630)", () => {
     ).toBeTruthy();
     expect(rows[0].textContent).toContain("daily");
     expect(rows[0].textContent).toContain("v1.1.0");
+
+    const freshnessRegion = screen.getByRole("region", {
+      name: "Data product freshness contracts",
+    });
+    expect(freshnessRegion.getAttribute("tabindex")).toBe("0");
+    expect(within(freshnessRegion).getByRole("table")).toBe(table);
+
+    const tablist = screen.getByRole("tablist", { name: "Dashboard sections" });
+    expect(tablist.getAttribute("tabindex")).toBeNull();
   });
 
   it("links each study, then each country, then each site, keeping the section", () => {

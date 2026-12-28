@@ -1040,6 +1040,7 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
 
   // Trigger Ultimate Move
   const fireUltimateTremolo = useCallback(() => {
+    if (isHalted || gameState !== "playing") return;
     if (ultimateMeterRef.current < 100 && mode !== "sandbox") return;
     tutorialSignal(TUTORIAL.ultimate);
 
@@ -1087,6 +1088,8 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
     addFloatingText(w * 0.5, 120, "THE HAUNTING LOON TREMOLO!", "#22d3ee");
   }, [
     fx,
+    gameState,
+    isHalted,
     mode,
     playSynthesizedLoonTremolo,
     addScore,
@@ -2337,6 +2340,7 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
         return;
       }
       if (input.phase !== "down") return;
+      if (showMenu || showMuseum || isManualOpen) return;
 
       if (input.action === "pause") {
         if (gameState === "playing" || isPaused) {
@@ -2461,10 +2465,13 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
       fireUltimateTremolo,
       fireWeapon,
       gameState,
+      isManualOpen,
       isPaused,
       mode,
       retryAct,
       selectLaserType,
+      showMenu,
+      showMuseum,
       startAct,
       startGame,
       togglePause,
@@ -2472,12 +2479,12 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
     ]
   );
 
-  // Disabled while the touch menu sheet or Flag Museum is open so their own
-  // focus traps handle Escape cleanly without double-toggling pause or exiting
-  // the cabinet.
+  // Disabled while the touch menu sheet, Flag Museum, or Field Manual is open
+  // so their own focus traps handle Escape cleanly without double-toggling
+  // pause or triggering gameplay hotkeys behind the modal.
   useActionInput(LASER_LOON_ACTIONS, handleAction, {
     scopeRef: containerRef,
-    enabled: !showMenu && !showMuseum,
+    enabled: !showMenu && !showMuseum && !isManualOpen,
   });
 
   return {
@@ -2522,6 +2529,7 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
     setSelectedFlagIndex,
     isPaused,
     setIsPaused,
+    isHalted,
     setIsManualOpen,
     showMenu,
     setShowMenu,

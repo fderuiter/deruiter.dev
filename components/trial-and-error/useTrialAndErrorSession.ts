@@ -148,6 +148,9 @@ function logRun(
         ...(current.log.customScenario
           ? { customScenario: current.log.customScenario }
           : {}),
+        ...(current.log.origin && run.seed === current.log.seed
+          ? { origin: current.log.origin }
+          : {}),
         actions: [],
       },
     };

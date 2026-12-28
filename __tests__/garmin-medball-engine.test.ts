@@ -17,6 +17,7 @@ import {
 import {
   EMPTY_COURSE,
   PX_PER_METER,
+  stagePoleX,
   type CourseBlock,
   type CourseLayout,
   type CourseMedBall,
@@ -27,7 +28,23 @@ import {
   DAMAGE_GRACE_MS,
   START_LIVES,
 } from "@/lib/garmin/powerups";
-import { makeFoe, type Foe } from "@/lib/garmin/foes";
+import {
+  FOE_STOMP_SCORE,
+  REPMAX_GRACE_MS,
+  REPMAX_SCORE,
+  makeFoe,
+  type Foe,
+} from "@/lib/garmin/foes";
+import { PLAN_SEED, type PlanRun } from "@/lib/garmin/plan";
+import {
+  WALL_HP,
+  WALL_PATTERN,
+  WALL_SPAWN_LEAD,
+  findWall,
+  spawnWall,
+  stepRaceDay,
+  wallBannerText,
+} from "@/lib/garmin/raceday";
 import {
   MEDBALL_FILL_SCALE,
   MEDBALL_KO_SCORE,
@@ -282,6 +299,144 @@ describe("Medicine ball: flight and what it hits", () => {
     expect(s.foes?.[0].kind).toBe("repmax");
     expect(s.foes?.[0].hp).toBe(4);
     expect(s.thrownBall).toBeNull();
+  });
+
+  describe("The Wall (Race Day boss)", () => {
+    const RACE_DAY: PlanRun = { stage: 5, seed: PLAN_SEED, raceDay: true };
+
+    function raceDayWithWall(
+      wallOverrides: Partial<Foe> = {},
+      stateOverrides: Partial<GameEngineState> = {}
+    ): GameEngineState {
+      const base = startGame(
+        setRules(createInitialState("fenix", 0, []), "fitness"),
+        "fenix",
+        undefined,
+        undefined,
+        RACE_DAY
+      );
+      const cameraX =
+        stagePoleX(RACE_DAY.stage) - WALL_SPAWN_LEAD - PLAYER_X + 10;
+      const wall: Foe = {
+        ...spawnWall(cameraX),
+        x: cameraX + PLAYER_X + 60,
+        ...wallOverrides,
+      };
+      return {
+        ...base,
+        course: {
+          ...EMPTY_COURSE,
+          poles: [{ stage: RACE_DAY.stage, x: stagePoleX(RACE_DAY.stage) }],
+        },
+        props: EMPTY_PROPS,
+        foes: [wall],
+        obstacles: [],
+        gpsMs: 0,
+        distanceMeters: cameraX / PX_PER_METER,
+        playerY: GROUND_Y - PLAYER_HEIGHT,
+        playerVy: 0,
+        isGrounded: true,
+        carrying: true,
+        carryingId: 7,
+        lastObstacleTime: clock + 1e9,
+        lastAllocTime: clock + 1e9,
+        ...stateOverrides,
+      };
+    }
+
+    function stepRaceDayUntil(
+      state: GameEngineState,
+      done: (s: GameEngineState) => boolean,
+      maxFrames: number
+    ): { state: GameEngineState; frames: number } {
+      let s = state;
+      for (let frames = 1; frames <= maxFrames; frames++) {
+        const next = updateGameSimulation(s, FRAME);
+        s = stepRaceDay(s, next, FRAME);
+        if (done(s)) return { state: s, frames };
+      }
+      return { state: s, frames: maxFrames };
+    }
+
+    it("a 3 HP Wall loses 1 HP, gains grace, pays FOE_STOMP_SCORE, and does not respawn", () => {
+      const thrown = pressAction(raceDayWithWall({ hp: WALL_HP }));
+      const { state: s, frames } = stepRaceDayUntil(
+        thrown,
+        (x) => !x.thrownBall,
+        120
+      );
+      expect(frames).toBeLessThan(120);
+      const wall = findWall(s.foes);
+      expect(wall).not.toBeNull();
+      expect(wall?.hp).toBe(2);
+      expect(wall?.graceMs).toBe(REPMAX_GRACE_MS);
+      expect(wall?.mode).toBe("idle");
+      expect(wall?.timerMs).toBe(WALL_PATTERN[2].holdMs);
+      expect(s.wallDown).toBeFalsy();
+      expect(s.banner?.text).toBe(wallBannerText(2));
+      expect(s.score).toBe(thrown.score + FOE_STOMP_SCORE + frames);
+      expect(s.stageFoes).toBe(1);
+      expect(toasts(s, `+${FOE_STOMP_SCORE}`)).toBe(1);
+    });
+
+    it("a 2 HP Wall loses 1 HP, gains grace, pays FOE_STOMP_SCORE, and does not respawn", () => {
+      const thrown = pressAction(raceDayWithWall({ hp: 2 }));
+      const { state: s, frames } = stepRaceDayUntil(
+        thrown,
+        (x) => !x.thrownBall,
+        120
+      );
+      expect(frames).toBeLessThan(120);
+      const wall = findWall(s.foes);
+      expect(wall).not.toBeNull();
+      expect(wall?.hp).toBe(1);
+      expect(wall?.graceMs).toBe(REPMAX_GRACE_MS);
+      expect(wall?.mode).toBe("idle");
+      expect(wall?.timerMs).toBe(WALL_PATTERN[1].holdMs);
+      expect(s.wallDown).toBeFalsy();
+      expect(s.banner?.text).toBe(wallBannerText(1));
+      expect(s.score).toBe(thrown.score + FOE_STOMP_SCORE + frames);
+      expect(s.stageFoes).toBe(1);
+      expect(toasts(s, `+${FOE_STOMP_SCORE}`)).toBe(1);
+    });
+
+    it("a 1 HP Wall is defeated for REPMAX_SCORE and sets wallDown: true", () => {
+      const thrown = pressAction(raceDayWithWall({ hp: 1 }));
+      const { state: s, frames } = stepRaceDayUntil(
+        thrown,
+        (x) => !x.thrownBall,
+        120
+      );
+      expect(frames).toBeLessThan(120);
+      expect(findWall(s.foes)).toBeNull();
+      expect(s.wallDown).toBe(true);
+      expect(s.banner?.text).toBe("THE WALL IS DOWN · FINISH!");
+      expect(s.score).toBe(thrown.score + REPMAX_SCORE + frames);
+      expect(s.stageFoes).toBe(1);
+      expect(toasts(s, `+${REPMAX_SCORE}`)).toBe(1);
+    });
+
+    it("a Wall with active graceMs absorbs the thrown ball with zero damage or score", () => {
+      const thrown = pressAction(
+        raceDayWithWall({ hp: 2, graceMs: REPMAX_GRACE_MS })
+      );
+      const { state: s, frames } = stepRaceDayUntil(
+        thrown,
+        (x) => !x.thrownBall,
+        120
+      );
+      expect(frames).toBeLessThan(120);
+      const wall = findWall(s.foes);
+      expect(wall).not.toBeNull();
+      expect(wall?.hp).toBe(2);
+      expect(wall?.graceMs ?? 0).toBeGreaterThan(0);
+      expect(s.wallDown).toBeFalsy();
+      expect(s.score).toBe(thrown.score + frames);
+      expect(s.stageFoes ?? 0).toBe(0);
+      expect(toasts(s, `+${FOE_STOMP_SCORE}`)).toBe(0);
+      expect(toasts(s, `+${REPMAX_SCORE}`)).toBe(0);
+      expect(toasts(s, `+${MEDBALL_KO_SCORE}`)).toBe(0);
+    });
   });
 
   it("a thrown ball breaks a brick and pays the PR Board reward", () => {

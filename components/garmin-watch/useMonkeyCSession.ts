@@ -1368,29 +1368,29 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
 
   // Setup confirmed in the cabinet wizard (START GAME): begin a fresh run with
   // the chosen options right away and hand keyboard focus to the watch, so
-  // the player never has to press a second start button.
+  // the player never has to press a second start button. Training Plan screens
+  // and active plan workouts are preserved so packed gear and plan state are
+  // never discarded.
   const handledRunRevisionRef = useRef(setupRunRevision);
   useEffect(() => {
     if (setupRunRevision === handledRunRevisionRef.current) return;
     handledRunRevisionRef.current = setupRunRevision;
 
-    setRunStartBest(
-      Math.max(
-        stateRef.current.highScore,
-        parseInt(getHighScoreSnapshot(), 10) || 0
-      )
-    );
-    setResultDismissed(false);
-    beginRun();
-    recordEvent("garmin_simulator_start", "project_click").catch(() => {});
-    playSuccess();
-    announce("New run started with your setup options.", "polite");
+    if (
+      (planModeRef.current && !tutorialRef.current?.active) ||
+      stateRef.current.plan
+    ) {
+      announce("Setup options apply to the next workout.", "polite");
+    } else {
+      launchRun();
+      announce("New run started with your setup options.", "polite");
+    }
     // The wizard's focus trap restores focus to its trigger as it unmounts;
     // move focus to the watch after that has happened.
     window.setTimeout(() => {
       containerRef.current?.focus({ preventScroll: true });
     }, 0);
-  }, [setupRunRevision, beginRun, recordEvent, playSuccess, announce]);
+  }, [setupRunRevision, launchRun, announce]);
 
   // A mouse or touch click on a setup control hands the keyboard back to the
   // watch, so Enter starts or reboots the run instead of pressing that

@@ -340,7 +340,7 @@ export function BlogDispatchIndex({ posts }: BlogDispatchIndexProps) {
                     type="button"
                     onClick={handleClearTag}
                     aria-label={`Clear tag filter ${selectedTag}`}
-                    className="ml-0.5 inline-flex items-center justify-center rounded-full p-1 hover:bg-accent/20 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    className="ml-0.5 inline-flex items-center justify-center min-h-6 min-w-6 pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded-full p-1 hover:bg-accent/20 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     <IconX className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>

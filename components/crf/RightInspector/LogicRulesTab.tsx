@@ -360,7 +360,7 @@ export const LogicRulesTab: React.FC<LogicRulesTabProps> = ({
                     </button>
                     <TooltipButton
                       onClick={() => handleDeleteRule(rule.id)}
-                      className="p-1 studio-fg-muted studio-hover-fg-red transition-colors"
+                      className="inline-flex items-center justify-center min-h-6 min-w-6 pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1 studio-fg-muted studio-hover-fg-red transition-colors"
                       tooltip="Delete Rule"
                       aria-label="Delete Rule"
                     >

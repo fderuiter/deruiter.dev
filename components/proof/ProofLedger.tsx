@@ -153,7 +153,7 @@ export const ProofLedger: React.FC<ProofLedgerProps> = ({
                             onClick={() => handleDeleteStep(step.stepNumber)}
                             aria-label={`Delete Step ${step.stepNumber} and prune downstream dependencies`}
                             tooltip={`Delete Step ${step.stepNumber} (prune dependencies)`}
-                            className="p-1 rounded text-slate-400 hover:text-red-400 hover:bg-red-950/50 transition-colors focus:outline-none focus:ring-1 focus:ring-red-500/50 cursor-pointer"
+                            className="inline-flex items-center justify-center min-h-6 min-w-6 pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1 rounded text-slate-400 hover:text-red-400 hover:bg-red-950/50 transition-colors focus:outline-none focus:ring-1 focus:ring-red-500/50 cursor-pointer"
                           >
                             <IconX className="w-3.5 h-3.5" />
                           </TooltipButton>

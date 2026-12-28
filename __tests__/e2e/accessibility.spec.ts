@@ -1216,3 +1216,57 @@ test.describe("Live Regions, Post-Commit Form Error Focus & Telemetry Muting", (
     }
   });
 });
+
+test.describe("SkipToContent 320px Reflow (WCAG 2.2 SC 1.4.10)", () => {
+  test.use({ viewport: { width: 320, height: 640 } });
+
+  test("keeps both focused SkipToContent controls inside a 320px viewport with zero horizontal overflow", async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== "chromium",
+      "Desktop Chromium check for 320px keyboard reflow"
+    );
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await expect(page.locator("main h1").first()).toBeVisible({
+      timeout: 15000,
+    });
+
+    const dyslexiaBtn = page.getByRole("button", {
+      name: /Dyslexia Font/i,
+    });
+    const skipLink = page.getByRole("link", {
+      name: "Skip to main content",
+    });
+
+    await page.keyboard.press("Tab");
+    await expect(dyslexiaBtn).toBeFocused();
+    await expect(dyslexiaBtn).toBeVisible();
+
+    const dyslexiaBox = await dyslexiaBtn.boundingBox();
+    expect(dyslexiaBox).not.toBeNull();
+    expect(dyslexiaBox!.x).toBeGreaterThanOrEqual(0);
+    expect(dyslexiaBox!.x + dyslexiaBox!.width).toBeLessThanOrEqual(320);
+
+    const overflowAfterFirstTab = await page.evaluate(
+      () => document.documentElement.scrollWidth
+    );
+    expect(overflowAfterFirstTab).toBeLessThanOrEqual(320);
+
+    await page.keyboard.press("Tab");
+    await expect(skipLink).toBeFocused();
+    await expect(skipLink).toBeVisible();
+
+    const skipBox = await skipLink.boundingBox();
+    expect(skipBox).not.toBeNull();
+    expect(skipBox!.x).toBeGreaterThanOrEqual(0);
+    expect(skipBox!.x + skipBox!.width).toBeLessThanOrEqual(320);
+
+    const overflowAfterSecondTab = await page.evaluate(
+      () => document.documentElement.scrollWidth
+    );
+    expect(overflowAfterSecondTab).toBeLessThanOrEqual(320);
+  });
+});

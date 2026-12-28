@@ -434,5 +434,5 @@ input and assists in `RunTags`, and Sentry still gets its tags at Launch.
 
 [#2383](https://github.com/fderuiter/deruiter.dev/issues/2383) also closed as not planned, so Retro Labyrinth keeps its current boss
 timing. The phone bar in items 13 to 20 is unchanged: a game becomes
-phone-ready only after the real-device check, tracked for every game in
-[#2898](https://github.com/fderuiter/deruiter.dev/issues/2898).
+phone-ready only after the real-device check. None is scheduled; the checklist
+is in [#2898](https://github.com/fderuiter/deruiter.dev/issues/2898), closed for now.

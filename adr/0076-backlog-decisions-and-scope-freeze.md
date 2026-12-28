@@ -28,14 +28,12 @@ below can come back as a new issue when there is a reason to build it.
 
 ### Kept open
 
-| Issue                                                          | Why it stays                                            |
-| -------------------------------------------------------------- | ------------------------------------------------------- |
-| [#3586](https://github.com/fderuiter/deruiter.dev/issues/3586) | There is no working database backup.                    |
-| [#3036](https://github.com/fderuiter/deruiter.dev/issues/3036) | Account settings only the owner can change.             |
-| [#3471](https://github.com/fderuiter/deruiter.dev/issues/3471) | The visitor connection hash is not keyed yet.           |
-| [#3667](https://github.com/fderuiter/deruiter.dev/issues/3667) | Dated dependency exceptions and upstream upgrades.      |
-| [#2898](https://github.com/fderuiter/deruiter.dev/issues/2898) | Checks on real phones, tablets and gamepads.            |
-| [#3977](https://github.com/fderuiter/deruiter.dev/issues/3977) | The approved move of the type scale from `px` to `rem`. |
+| Issue                                                          | Why it stays                                       |
+| -------------------------------------------------------------- | -------------------------------------------------- |
+| [#3586](https://github.com/fderuiter/deruiter.dev/issues/3586) | There is no working database backup.               |
+| [#3036](https://github.com/fderuiter/deruiter.dev/issues/3036) | Account settings only the owner can change.        |
+| [#3471](https://github.com/fderuiter/deruiter.dev/issues/3471) | The visitor connection hash is not keyed yet.      |
+| [#3667](https://github.com/fderuiter/deruiter.dev/issues/3667) | Dated dependency exceptions and upstream upgrades. |
 
 ### Not being built
 
@@ -56,6 +54,8 @@ below can come back as a new issue when there is a reason to build it.
 | Route lists and DX Doctor layout                      | Hand-written route lists stay, with DX Doctor checking that they agree.                                                                                                                               | [#3494](https://github.com/fderuiter/deruiter.dev/issues/3494), [#3496](https://github.com/fderuiter/deruiter.dev/issues/3496)                                                                 |
 | Issue Hygiene                                         | Stays in dry-run.                                                                                                                                                                                     | [#3591](https://github.com/fderuiter/deruiter.dev/issues/3591)                                                                                                                                 |
 | Lint toolchain                                        | `eslint-config-next` stays; no replacement stack to clear an audit finding.                                                                                                                           | [#3671](https://github.com/fderuiter/deruiter.dev/issues/3671)                                                                                                                                 |
+| Type scale                                            | Stays in `px` for now. The approved approach (move to `rem`) still applies if it is picked up again.                                                                                                  | [#3977](https://github.com/fderuiter/deruiter.dev/issues/3977)                                                                                                                                 |
+| Real-device checks                                    | Not scheduled for now. No game becomes phone-ready without one, and gamepad support is tested only with simulated controllers.                                                                        | [#2898](https://github.com/fderuiter/deruiter.dev/issues/2898)                                                                                                                                 |
 
 ## Invariant Compliance
 

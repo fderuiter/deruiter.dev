@@ -2372,6 +2372,8 @@ describe("Working With Duck - a paused sprint ignores player actions (#1645)", (
     const base = paused();
     const held: WorkingWithDuckState = {
       ...base,
+      // The trip only pays when Duck needed to go.
+      bladder: 80,
       duck: {
         ...base.duck,
         state: "DRAGGED",
@@ -2383,6 +2385,21 @@ describe("Working With Duck - a paused sprint ignores player actions (#1645)", (
     expect(
       releaseDuck({ ...held, status: "running" }).totalScore
     ).toBeGreaterThan(1046);
+  });
+});
+
+describe("Working With Duck: an emergency cannot be lifted away", () => {
+  it("resumes a potty countdown when Duck is picked up and put down", () => {
+    const base = createInitialDuckGameState(1, "campaign");
+    const sniffing: WorkingWithDuckState = {
+      ...base,
+      status: "running",
+      bladder: 100,
+      duck: { ...base.duck, state: "SNIFFING_POTTY", sniffCountdown: 40 },
+    };
+    const down = releaseDuck(startDraggingDuck(sniffing));
+    expect(down.duck.state).toBe("SNIFFING_POTTY");
+    expect(down.duck.sniffCountdown).toBe(40);
   });
 });
 

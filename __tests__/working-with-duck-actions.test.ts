@@ -103,7 +103,7 @@ describe("Working With Duck unified scene action map (#3431)", () => {
     expect(findActionConflicts(DUCK_ACTIONS)).toEqual([]);
   });
 
-  it("defines pointer scene actions and includes door and pause in cabinet controls and manual", () => {
+  it("gives every scene action a key and includes door and pause in cabinet controls and manual", () => {
     for (const action of [
       "enter-park",
       "park-whistle",
@@ -113,7 +113,8 @@ describe("Working With Duck unified scene action map (#3431)", () => {
       "exit-bath",
     ] as const) {
       const def = DUCK_ACTIONS.actions[action];
-      expect(def.kind).toBe("pointer");
+      expect(def.kind).toBe("press");
+      expect("keys" in def && def.keys).toBeTruthy();
       expect(def.context).toBeTruthy();
       expect(def.group).toBeTruthy();
       expect(def.label).toBeTruthy();
@@ -137,7 +138,7 @@ describe("Working With Duck unified scene action map (#3431)", () => {
       expect(row.key).toBeTruthy();
       expect(row.touch).toBeTruthy();
     }
-    expect(GAME_MANUALS["working-with-duck"].controls.length).toBe(7);
+    expect(GAME_MANUALS["working-with-duck"].controls.length).toBe(8);
   });
 
   it("resolves scene-aware Space labels for office, park aiming, and park running", () => {
@@ -285,11 +286,11 @@ describe("Working With Duck unified scene action map (#3431)", () => {
     expect(officeHarness.run("exit-bath").status).toBe("blocked");
     expect(officeHarness.run("package").status).toBe("blocked");
 
-    // Bath: office tricks/toys/work blocked, rinse blocked before lather=100, applied at 100
+    // Bath: office tricks/toys/treats blocked, rinse blocked before lather=100, applied at 100
     const bathHarness = createTestHarness(enterBathtub(runningOffice()));
     expect(bathHarness.run("trick-high-five").status).toBe("blocked");
     expect(bathHarness.run("toy-1").status).toBe("blocked");
-    expect(bathHarness.run("space").status).toBe("blocked");
+    expect(bathHarness.run("treat").status).toBe("blocked");
     expect(bathHarness.run("bath-rinse").status).toBe("blocked");
 
     bathHarness.setState({

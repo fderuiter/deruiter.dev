@@ -178,7 +178,9 @@ describe("Working With Duck labels (#1316)", () => {
     const items = Array.from(
       container.querySelectorAll('[data-testid="cabinet-controls"] li')
     ).map((li) => li.textContent);
-    expect(items).toContain("Space: Work Sprint (Park: Jump)");
+    expect(items).toContain(
+      "Space: Work Sprint (Park: Throw, Jump / Bath: Scrub)"
+    );
     expect(items).toContain("W / ↑ ↓: Steer in the Park");
     expect(items).not.toContain("Space: Steer Duck");
   });

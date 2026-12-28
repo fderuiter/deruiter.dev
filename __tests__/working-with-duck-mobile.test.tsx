@@ -413,4 +413,55 @@ describe("Working With Duck - Mobile Layout & Touch Suite", () => {
     expect(scoreAfter - scoreBefore).toBeGreaterThanOrEqual(35);
     expect(scoreAfter - scoreBefore).toBeLessThan(60);
   });
+
+  describe("pressing Duck", () => {
+    const at = (gx: number, gy: number) => ({
+      clientX: (gx / CANVAS_WIDTH) * 360,
+      clientY: (gy / CANVAS_HEIGHT) * 225,
+      bubbles: true,
+      button: 0,
+      pointerId: 1,
+    });
+    const press = async (type: string, gx: number, gy: number) => {
+      const canvas = container.querySelector("canvas")!;
+      const EventType = window.PointerEvent ?? MouseEvent;
+      const name = window.PointerEvent ? `pointer${type}` : `mouse${type}`;
+      await act(async () => {
+        canvas.dispatchEvent(new EventType(name, at(gx, gy)));
+      });
+    };
+    const mount = async (state: Partial<WorkingWithDuckState>) => {
+      const initial: WorkingWithDuckState = {
+        ...createInitialDuckGameState(1, "campaign"),
+        status: "running",
+        ...state,
+      };
+      await act(async () => {
+        root.render(<WorkingWithDuck initialState={initial} />);
+      });
+      return initial.duck;
+    };
+    const excitement = () =>
+      Number(
+        container
+          .querySelector('[aria-label="Duck Excitement Meter"]')
+          ?.getAttribute("aria-valuenow")
+      );
+
+    it("calls Sit on a tap, even one that slips a little", async () => {
+      const duck = await mount({ excitement: 60 });
+      await press("down", duck.x, duck.y);
+      await press("move", duck.x + 4, duck.y + 3);
+      await press("up", duck.x + 4, duck.y + 3);
+      expect(excitement()).toBeLessThan(45);
+    });
+
+    it("carries him on a drag, without calling Sit", async () => {
+      const duck = await mount({ excitement: 60 });
+      await press("down", duck.x, duck.y);
+      await press("move", duck.x + 60, duck.y + 40);
+      await press("up", duck.x + 60, duck.y + 40);
+      expect(excitement()).toBeGreaterThanOrEqual(60);
+    });
+  });
 });

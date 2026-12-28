@@ -55,6 +55,9 @@ import {
   WATER_BOWL_BOUNDS,
   FOOD_BOWL_BOUNDS,
   BATHTUB_BOUNDS,
+  DOG_BED_BOUNDS,
+  duckCareNeed,
+  paceRub,
   BATHTUB_SCENE_GEOMETRY,
   getBathtubPhase,
   DUCK_FACTS,
@@ -97,10 +100,14 @@ import {
 import {
   applySelectedItemAt,
   claimPackageDelivery,
+  didDuckAct,
+  DUCK_CARE_COPY,
   executeDuckCommand,
+  isParkTripOver,
   resolveDuckSpaceLabel,
   type DuckActionResult,
 } from "@/components/working-with-duck/actions";
+import { duckTroubleTip } from "@/components/working-with-duck/trouble-tip";
 import {
   MOUSE_POINTER_ID,
   getAimPoint,
@@ -131,6 +138,7 @@ import {
   IconCheck,
   IconCode,
   IconPackage,
+  IconHeartHandshake,
 } from "@tabler/icons-react";
 import { drawOfficeScene } from "@/components/working-with-duck/office-art";
 import { drawBathtubScene } from "@/components/working-with-duck/bath-art";
@@ -181,7 +189,7 @@ function drawCanvas(
 
   // Costumes come off for the bath, so the tub stays as it is.
   if (state.inBathtub) {
-    drawBathtubScene(ctx, state, scale, reducedEffects, rig);
+    drawBathtubScene(ctx, state, scale, reducedEffects, rig, touchHints);
     return;
   }
 
@@ -581,6 +589,30 @@ const CABINET_ICON =
 const DOCK_CAPTION =
   "hidden xl:inline pr-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400";
 const DOCK_ICON = "hidden xl:block w-3.5 h-3.5";
+
+/** How far one press of an arrow carries Duck, and what it is called. */
+const CARRY_STEP = {
+  "drag-up": { dx: 0, dy: -25, name: "up" },
+  "drag-down": { dx: 0, dy: 25, name: "down" },
+  "drag-left": { dx: -25, dy: 0, name: "left" },
+  "drag-right": { dx: 25, dy: 0, name: "right" },
+} as const;
+
+/** How far a pointer moves on Duck before a tap becomes a carry. */
+const CARRY_THRESHOLD_PX = 10;
+
+function isInBounds(
+  bounds: { x: number; y: number; width: number; height: number },
+  x: number,
+  y: number
+): boolean {
+  return (
+    x >= bounds.x &&
+    x <= bounds.x + bounds.width &&
+    y >= bounds.y &&
+    y <= bounds.y + bounds.height
+  );
+}
 
 const noopSubscribe = () => () => {};
 const getPointerEventsServerSnapshot = () => false;
@@ -1210,16 +1242,28 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
     return () => touchBridge.setRunner(null);
   }, [touchBridge, runDuckCommand]);
   const touchAiming = uiState.inDogPark && uiState.parkState.status === "aim";
+  const parkDone = isParkTripOver(uiState);
+  const bathPhase = getBathtubPhase(uiState.bathtubState);
   const touchPaused = uiState.status === "paused";
   const touchManualPause = isManuallyPaused;
   useEffect(() => {
     touchBridge?.publish({
       scene: touchScene,
       aiming: touchAiming,
+      parkDone,
+      bathPhase,
       paused: touchPaused,
       manualPause: touchManualPause,
     });
-  }, [touchBridge, touchScene, touchAiming, touchPaused, touchManualPause]);
+  }, [
+    touchBridge,
+    touchScene,
+    touchAiming,
+    parkDone,
+    bathPhase,
+    touchPaused,
+    touchManualPause,
+  ]);
 
   // Keys and gamepad buttons (1-4 for hotbar items, Q-W-E-R for tricks,
   // Space for coding or jumping) arrive as DUCK_ACTIONS (#2356). The binding
@@ -1279,85 +1323,54 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
     if (state.status === "paused") return;
 
     if (isDuckCommand(action)) {
+      // A held Space works, jumps and scrubs, but leaving takes a new press.
+      if (
+        action === "space" &&
+        input.repeat &&
+        (state.inDogPark
+          ? isParkTripOver(state)
+          : state.inBathtub && getBathtubPhase(state.bathtubState) === "clean")
+      ) {
+        return;
+      }
       runDuckCommand(action);
       return;
     }
 
     // Office arrows drag Duck; the touch equivalent is dragging him on the
     // canvas. Enter drops him.
-    if (action === "drag-up") {
-      if (!state.inDogPark && !state.inBathtub) {
-        const s = applyTransition((state) => {
-          let next = state;
-          if (next.duck.state !== "DRAGGED") {
-            next = startDraggingDuck(next);
-          }
-          const nextY = Math.max(50, next.duck.y - 25);
-          return dragDuckTo(next, next.duck.x, nextY);
-        });
-        announce(
-          `Dragging Duck up. Horizontal position ${Math.round(s.duck.x)}, vertical position ${Math.round(s.duck.y)}. Press Enter to drop.`,
-          "polite"
+    const carry =
+      action in CARRY_STEP
+        ? CARRY_STEP[action as keyof typeof CARRY_STEP]
+        : null;
+    if (carry) {
+      if (state.inDogPark || state.inBathtub) return;
+      const s = applyTransition((current) => {
+        const held = startDraggingDuck(current);
+        return dragDuckTo(
+          held,
+          clamp(held.duck.x + carry.dx, 50, CANVAS_WIDTH - 50),
+          clamp(held.duck.y + carry.dy, 50, CANVAS_HEIGHT - 50)
         );
-      }
-    } else if (action === "drag-down") {
-      if (!state.inDogPark && !state.inBathtub) {
-        const s = applyTransition((state) => {
-          let next = state;
-          if (next.duck.state !== "DRAGGED") {
-            next = startDraggingDuck(next);
-          }
-          const nextY = Math.min(CANVAS_HEIGHT - 50, next.duck.y + 25);
-          return dragDuckTo(next, next.duck.x, nextY);
-        });
-        announce(
-          `Dragging Duck down. Horizontal position ${Math.round(s.duck.x)}, vertical position ${Math.round(s.duck.y)}. Press Enter to drop.`,
-          "polite"
-        );
-      }
-    } else if (action === "drag-left") {
-      if (!state.inDogPark && !state.inBathtub) {
-        const s = applyTransition((state) => {
-          let next = state;
-          if (next.duck.state !== "DRAGGED") {
-            next = startDraggingDuck(next);
-          }
-          const nextX = Math.max(50, next.duck.x - 25);
-          return dragDuckTo(next, nextX, next.duck.y);
-        });
-        announce(
-          `Dragging Duck left. Horizontal position ${Math.round(s.duck.x)}, vertical position ${Math.round(s.duck.y)}. Press Enter to drop.`,
-          "polite"
-        );
-      }
-    } else if (action === "drag-right") {
-      if (!state.inDogPark && !state.inBathtub) {
-        const s = applyTransition((state) => {
-          let next = state;
-          if (next.duck.state !== "DRAGGED") {
-            next = startDraggingDuck(next);
-          }
-          const nextX = Math.min(CANVAS_WIDTH - 25, next.duck.x + 25);
-          return dragDuckTo(next, nextX, next.duck.y);
-        });
-        announce(
-          `Dragging Duck right. Horizontal position ${Math.round(s.duck.x)}, vertical position ${Math.round(s.duck.y)}. Press Enter to drop.`,
-          "polite"
-        );
-      }
+      });
+      if (s.duck.state !== "DRAGGED") return;
+      announce(
+        `Dragging Duck ${carry.name}. Horizontal position ${Math.round(s.duck.x)}, vertical position ${Math.round(s.duck.y)}. Press Enter to drop.`,
+        "polite"
+      );
     } else if (action === "drop") {
       if (state.duck.state === "DRAGGED") {
         input.preventDefault();
+        // Where he was let go: a trip outside moves him back to the rug.
+        const { x, y } = state.duck;
         const s = applyTransition((state) => releaseDuck(state));
         let dropLocation = "on the floor";
         if (s.inBathtub) dropLocation = "in the bathtub";
-        else if (
-          s.duck.x >= BACK_DOOR_BOUNDS.x &&
-          s.duck.x <= BACK_DOOR_BOUNDS.x + BACK_DOOR_BOUNDS.width &&
-          s.duck.y >= BACK_DOOR_BOUNDS.y &&
-          s.duck.y <= BACK_DOOR_BOUNDS.y + BACK_DOOR_BOUNDS.height
-        ) {
+        else if (s.duck.state === "NAP_TIME") dropLocation = "in his bed";
+        else if (isInBounds(BACK_DOOR_BOUNDS, x, y)) {
           dropLocation = "outside to potty";
+        } else if (s.duck.state === "SNIFFING_POTTY") {
+          dropLocation = "on the floor. He still needs the Back Door";
         }
         announce(`Dropped Duck ${dropLocation}.`, "polite");
       }
@@ -1421,10 +1434,30 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
       }
 
       if (current.mode === "drag-duck") {
-        applyTransition((s) => endPointerDrag(s));
+        const doing = state.carriedFrom?.state;
+        applyTransition((s) =>
+          // Tapping him at the Back Door lets him out.
+          current.moved || isInBounds(BACK_DOOR_BOUNDS, s.duck.x, s.duck.y)
+            ? endPointerDrag(s)
+            : cancelPointerDrag(s)
+        );
+        // A tap is a word, not a carry: Drop It for a chewing Duck, Sit for
+        // one who is wandering or has the zoomies.
+        if (!current.moved && state.status === "running") {
+          if (doing === "SNEAKY_CHEW") runDuckCommand("trick-drop-it");
+          else if (doing === "IDLE_ROAM" || doing === "ZOOMIES") {
+            runDuckCommand("trick-sit");
+          }
+        }
       }
     },
-    [applyTransition, endPointerDrag, gameStateRef]
+    [
+      applyTransition,
+      cancelPointerDrag,
+      endPointerDrag,
+      gameStateRef,
+      runDuckCommand,
+    ]
   );
 
   const cancelActiveCanvasGesture = useCallback(
@@ -1706,6 +1739,14 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
     }
   }, [uiState, announce]);
 
+  const rubBellyAt = (x: number, y: number) =>
+    applyTransition((state) =>
+      paceRub(state, (s) => {
+        const res = dispatchCommand({ type: "pet", state: s, x, y });
+        return res.success ? res.data.state : s;
+      })
+    );
+
   // Normalized Canvas Input Handlers (#3904)
   const handleCanvasDown = (
     source: CanvasInputSource,
@@ -1731,7 +1772,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
     // Bathtub Mode Scrubbing
     if (state.inBathtub) {
       activeGestureRef.current = { pointerId, source, mode: "scrub-bath" };
-      applyTransition((s) => scrubBathtub(s, x, y));
+      applyTransition((s) => paceRub(s, (rub) => scrubBathtub(rub, x, y)));
       return;
     }
 
@@ -1790,6 +1831,52 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
       }
     }
 
+    // Duck and his puddles come before the furniture under them.
+    // Check if clicked directly on indoor puddle for mopping
+    if (state.indoorPuddles && state.indoorPuddles.length > 0) {
+      const clickedPuddle = state.indoorPuddles.some(
+        (p) => Math.hypot(x - p.x, y - p.y) <= p.radius + 15
+      );
+      if (clickedPuddle) {
+        activeGestureRef.current = { pointerId, source, mode: "scrub-puddle" };
+        applyTransition((s) => paceRub(s, (rub) => mopIndoorPuddle(rub, x, y)));
+        return;
+      }
+    }
+
+    // Check if clicked directly on Duck
+    const duckDist = Math.hypot(x - state.duck.x, y - state.duck.y);
+    if (duckDist < 38) {
+      if (state.duck.state === "NO_TAKE_THROW") {
+        runDuckCommand("treat");
+        return;
+      }
+      if (state.duck.state === "THE_FLOP") {
+        activeGestureRef.current = {
+          pointerId,
+          source,
+          mode: "scrub-belly",
+          lastPos: { x, y },
+        };
+        lastBellyScrubPosRef.current = { x, y };
+        return;
+      }
+      const next = applyTransition(
+        (s) => startDraggingDuck(s),
+        () => false
+      );
+      if (next.duck.state === "DRAGGED") {
+        activeGestureRef.current = {
+          pointerId,
+          source,
+          mode: "drag-duck",
+          from: { x, y },
+          moved: false,
+        };
+      }
+      return;
+    }
+
     // Check if clicked directly on Desk for Active Code Burst
     if (
       x >= DESK_BOUNDS.x &&
@@ -1846,42 +1933,8 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
       return;
     }
 
-    // Check if clicked directly on indoor puddle for mopping
-    if (state.indoorPuddles && state.indoorPuddles.length > 0) {
-      const clickedPuddle = state.indoorPuddles.some(
-        (p) => Math.hypot(x - p.x, y - p.y) <= p.radius + 15
-      );
-      if (clickedPuddle) {
-        activeGestureRef.current = { pointerId, source, mode: "scrub-puddle" };
-        applyTransition((s) => mopIndoorPuddle(s, x, y));
-        return;
-      }
-    }
-
-    // Check if clicked directly on Duck
-    const duckDist = Math.hypot(x - state.duck.x, y - state.duck.y);
-    if (duckDist < 38) {
-      if (state.duck.state === "NO_TAKE_THROW") {
-        runDuckCommand("treat");
-        return;
-      }
-      if (state.duck.state === "THE_FLOP") {
-        activeGestureRef.current = {
-          pointerId,
-          source,
-          mode: "scrub-belly",
-          lastPos: { x, y },
-        };
-        lastBellyScrubPosRef.current = { x, y };
-        return;
-      }
-      const next = applyTransition(
-        (s) => startDraggingDuck(s),
-        () => false
-      );
-      if (next.duck.state === "DRAGGED") {
-        activeGestureRef.current = { pointerId, source, mode: "drag-duck" };
-      }
+    if (isInBounds(DOG_BED_BOUNDS, x, y)) {
+      runDuckCommand("nap");
       return;
     }
 
@@ -1890,7 +1943,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
     const after = applyTransition((s) =>
       applySelectedItemAt(duckService, s, x, y)
     );
-    if (after !== before)
+    if (didDuckAct(before, after))
       signalTutorial(WORKING_WITH_DUCK_TUTORIAL_SIGNALS.toy);
   };
 
@@ -1910,6 +1963,14 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
       const { x, y } = toGameCoordinates(clientX, clientY);
 
       if (current.mode === "drag-duck") {
+        if (
+          !current.moved &&
+          Math.hypot(x - current.from.x, y - current.from.y) <
+            CARRY_THRESHOLD_PX
+        ) {
+          return;
+        }
+        current.moved = true;
         applyTransition(
           (s) => dragDuckTo(s, x, y),
           () => false
@@ -1926,7 +1987,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
 
       if (current.mode === "scrub-bath") {
         if (state.inBathtub) {
-          applyTransition((s) => scrubBathtub(s, x, y));
+          applyTransition((s) => paceRub(s, (rub) => scrubBathtub(rub, x, y)));
         }
         return;
       }
@@ -1937,7 +1998,9 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
             (p) => Math.hypot(x - p.x, y - p.y) <= p.radius + 15
           );
           if (overPuddle) {
-            applyTransition((s) => mopIndoorPuddle(s, x, y));
+            applyTransition((s) =>
+              paceRub(s, (rub) => mopIndoorPuddle(rub, x, y))
+            );
           }
         }
         return;
@@ -1952,10 +2015,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
           if (movedDist > 12) {
             current.lastPos = { x, y };
             lastBellyScrubPosRef.current = { x, y };
-            applyTransition((s) => {
-              const res = dispatchCommand({ type: "pet", state: s, x, y });
-              return res.success ? res.data.state : s;
-            });
+            rubBellyAt(x, y);
           }
         }
         return;
@@ -1968,7 +2028,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
 
     // Bathtub Mode Hover Scrubbing
     if (state.inBathtub) {
-      applyTransition((s) => scrubBathtub(s, x, y));
+      applyTransition((s) => paceRub(s, (rub) => scrubBathtub(rub, x, y)));
       return;
     }
 
@@ -1989,7 +2049,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
         (p) => Math.hypot(x - p.x, y - p.y) <= p.radius + 15
       );
       if (hoveringPuddle) {
-        applyTransition((s) => mopIndoorPuddle(s, x, y));
+        applyTransition((s) => paceRub(s, (rub) => mopIndoorPuddle(rub, x, y)));
       }
     }
 
@@ -2001,10 +2061,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
       );
       if (movedDist > 12) {
         lastBellyScrubPosRef.current = { x, y };
-        applyTransition((s) => {
-          const res = dispatchCommand({ type: "pet", state: s, x, y });
-          return res.success ? res.data.state : s;
-        });
+        rubBellyAt(x, y);
       }
     }
   };
@@ -2165,11 +2222,12 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
   } else if (uiState.status === "running" && uiState.inDogPark) {
     // Scene tips show on every sprint: the controls change with the scene.
     tutorialHint = cabinetTouch
-      ? "Dog Park: drag on the field and let go to throw, steer Duck with Move Up and Move Down, and tap Jump to clear hurdles. Work, Excitement and Bladder pause until you return to the office."
-      : "Dog Park: press Space (or drag on the field and let go) to throw, steer Duck with the mouse, W or the arrow keys, and press Space to jump. Work, Excitement and Bladder pause until you return to the office.";
+      ? "Dog Park: drag on the field and let go to throw. On the way back, steer Duck with Move Up and Move Down, tap Jump for hurdles, or Whistle him straight home. Work, Excitement and Bladder pause until you return to the office."
+      : "Dog Park: press Space (or drag on the field and let go) to throw. On the way back, steer Duck with the mouse, W or the arrow keys, press Space to jump, or T to whistle him straight home. Work, Excitement and Bladder pause until you return to the office.";
   } else if (uiState.status === "running" && uiState.inBathtub) {
-    tutorialHint =
-      "Bath time: move your cursor over the tub to lather Duck, then Rinse until he's clean and Finish Bath. Work, Excitement and Bladder pause until you're back in the office.";
+    tutorialHint = cabinetTouch
+      ? "Bath time: rub Duck or tap Scrub until he is lathered, then Rinse until he's clean. Work, Excitement and Bladder pause until you're back in the office."
+      : "Bath time: rub Duck with the cursor or hold Space until he is lathered, then Rinse until he's clean. Work, Excitement and Bladder pause until you're back in the office.";
   } else if (
     uiState.status === "running" &&
     uiState.activeSurpriseEvent?.type === "puppy-hiccups"
@@ -2178,39 +2236,23 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
     tutorialHint = isDuckHiccuping(uiState)
       ? "Hic! Duck is mid-hiccup, so a trick now slips. Wait for the gap."
       : "Duck has the hiccups. Call your trick now, in the gap between hics.";
-  } else if (uiState.currentLevel === 1 && uiState.status === "running") {
-    if (uiState.ticks < SPRINT_ONE_BRIEF_TICKS) {
+  } else if (uiState.status === "running") {
+    const urgentTip = duckTroubleTip(uiState, cabinetTouch);
+    if (uiState.currentLevel > 1 || uiState.mode === "endless") {
+      // Trouble gets its answer named in every sprint, not only the first.
+      tutorialHint = urgentTip;
+    } else if (uiState.ticks < SPRINT_ONE_BRIEF_TICKS && !urgentTip) {
       // The cabinet launch is the title screen (#1516), so the goal goes
       // here for the opening seconds of the first sprint (#1942).
       tutorialHint = cabinetTouch
         ? "Goal: ship the work before Good Boy hits the red. Excitement and Bladder fill on their own: Sit calms Duck, and the Back Door handles Bladder."
         : "Goal: ship the work before Good Boy hits the red. Excitement and Bladder fill on their own: Sit (Q) calms Duck, and the Back Door handles Bladder.";
-    } else if (uiState.duck.state === "THE_FLOP") {
-      tutorialHint =
-        "Duck flopped on his back! Move your cursor back & forth over his belly!";
-    } else if (
-      uiState.duck.state === "SNIFFING_POTTY" ||
-      uiState.bladder > 80
-    ) {
-      tutorialHint = cabinetTouch
-        ? "Duck needs to go! Drag Duck over to the Back Door!"
-        : "Duck needs to go! Drag Duck to the Back Door, or move him there with the arrow keys and press Enter!";
-    } else if (uiState.duck.state === "SNEAKY_CHEW") {
-      tutorialHint = cabinetTouch
-        ? "Duck is eyeing your work! Tap Kong or Drop It to save it!"
-        : "Duck is eyeing your work! Drop a Kong (2) or Call Drop It (E) to save it!";
-    } else if (uiState.duck.state === "NO_TAKE_THROW") {
-      tutorialHint = cabinetTouch
-        ? "Duck caught the ball! Tap Treat to trade, or tap Drop It!"
-        : "Duck caught the ball! Press (4) to trade a treat or (E) for Drop It!";
-    } else if (uiState.excitement > 80) {
-      tutorialHint = cabinetTouch
-        ? "Excitement is high! Tap Sit or take a Dog Park trip!"
-        : "Excitement is high! Call Sit (Q) or take a Dog Park trip!";
     } else {
-      tutorialHint = cabinetTouch
-        ? "Tip: Work advances automatically. Tap Work Sprint for coding bursts, the tricks for Sit, High Five, Drop It and Spin, and drag Duck to the Back Door when Bladder fills."
-        : "Tip: Work advances automatically. Press Space for coding bursts, Q-W-E-R for tricks, and drag Duck to the Back Door when Bladder fills.";
+      tutorialHint =
+        urgentTip ??
+        (cabinetTouch
+          ? "Tip: Work advances automatically. Tap Work Sprint for coding bursts, tap Duck for Sit, and drag him to the Back Door when Bladder fills."
+          : "Tip: Work advances automatically. Press Space for coding bursts, Q-W-E-R for tricks, C to take care of him, and drag Duck to the Back Door when Bladder fills.");
     }
   }
 
@@ -2284,18 +2326,28 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
           text: "To the door",
           className: "border-rose-400/40 bg-rose-400/10 text-rose-200",
         }
-      : uiState.excitement > 85
+      : uiState.duck.state === "SNEAKY_CHEW"
         ? {
-            text: "Zoomies",
-            className: "border-amber-400/40 bg-amber-400/10 text-amber-200",
+            text: "Drop It",
+            className: "border-rose-400/40 bg-rose-400/10 text-rose-200",
           }
-        : uiState.calmBuffTimer > 0
+        : uiState.duck.state === "DRAGGED"
           ? {
-              text: "Calm",
-              className:
-                "border-emerald-400/40 bg-emerald-400/10 text-emerald-200",
+              text: "Hands full",
+              className: "border-amber-400/40 bg-amber-400/10 text-amber-200",
             }
-          : null;
+          : uiState.excitement > 85
+            ? {
+                text: "Zoomies",
+                className: "border-amber-400/40 bg-amber-400/10 text-amber-200",
+              }
+            : uiState.calmBuffTimer > 0
+              ? {
+                  text: "Calm",
+                  className:
+                    "border-emerald-400/40 bg-emerald-400/10 text-emerald-200",
+                }
+              : null;
 
   // The Launch Standup (#2161) keeps its countdown in the HUD after the
   // opening toast fades, so the player can see how long Duck must behave.
@@ -2313,6 +2365,10 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
     uiState.activeSurpriseEvent?.type === "amazon-delivery" &&
     !uiState.inDogPark &&
     !uiState.inBathtub;
+
+  // Whatever wants the player's hands gets a button and the C key, so a rub,
+  // a mop or a refill never needs a pointer.
+  const careNeed = duckCareNeed(uiState);
 
   const sessionLabel = uiState.mode === "endless" ? "Run" : "Sprint";
   const displayedHighScore = Math.max(uiState.highScore, loadedHighScore);
@@ -2348,6 +2404,8 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
     inDogPark: uiState.inDogPark,
     inBathtub: uiState.inBathtub,
     parkAiming: touchAiming,
+    parkDone,
+    bathPhase,
   });
   // Seconds until the Dog Park opens again after a trip (#2158), so the
   // button shows the wait instead of looking ready.
@@ -2414,15 +2472,14 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
       <div
         ref={hudRef}
         data-testid="duck-hud-meters"
-        className="mb-2 overflow-hidden rounded-xl border border-white/[0.08] [@media(max-height:650px)]:mb-1.5"
-        style={
+        // The cabinet toolbar floats over the HUD's right end (Labyrinth does
+        // the same). On a narrow upright screen the meters go under it
+        // instead, so they keep the full width and the room keeps its height.
+        className={`mb-2 overflow-hidden rounded-xl border border-white/[0.08] [@media(max-height:650px)]:mb-1.5${
           cabinetTouch
-            ? {
-                // The cabinet toolbar floats over the HUD's right end (Labyrinth does the same).
-                paddingRight: "calc(var(--cabinet-toolbar-inset, 0px) - 4px)",
-              }
-            : undefined
-        }
+            ? " pr-[calc(var(--cabinet-toolbar-inset,0px)-4px)] max-sm:portrait:pr-0 max-sm:portrait:pt-16"
+            : ""
+        }`}
       >
         <ArcadeHud
           stats={[
@@ -2871,8 +2928,8 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                 </button>
 
                 <button
-                  disabled={isPlayFrozen}
-                  aria-describedby={pausedReasonId}
+                  disabled={officeOnlyDisabled}
+                  aria-describedby={officeOnlyReasonId}
                   onClick={() => runDuckCommand("treat")}
                   className={`disabled:opacity-40 disabled:cursor-not-allowed p-3 rounded-2xl border text-xs font-bold transition-colors flex items-center justify-center gap-2 min-h-[48px] min-w-[44px] cursor-pointer touch-manipulation select-none active:scale-[0.98] ${TOY_IDLE}`}
                 >
@@ -2937,6 +2994,22 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                       <span>Focus Work Sprint</span>
                     </button>
 
+                    {careNeed && (
+                      <button
+                        data-testid="duck-care-button"
+                        disabled={isPlayFrozen}
+                        aria-describedby={pausedReasonId}
+                        onClick={() => runDuckCommand("care")}
+                        className={`${DOCK_BUTTON} ${TOY_SELECTED} min-h-[48px]`}
+                      >
+                        <IconHeartHandshake
+                          aria-hidden="true"
+                          className="w-4 h-4"
+                        />
+                        <span>{DUCK_CARE_COPY[careNeed].label}</span>
+                      </button>
+                    )}
+
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         disabled={isPlayFrozen}
@@ -2969,7 +3042,18 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                     </div>
                   </>
                 ) : uiState.inBathtub ? (
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-3 gap-2">
+                    <button
+                      disabled={
+                        isPlayFrozen || uiState.bathtubState.soapLather >= 100
+                      }
+                      aria-describedby={pausedReasonId}
+                      onClick={() => runDuckCommand("space")}
+                      className="arcade-launch-button disabled:opacity-40 disabled:cursor-not-allowed p-3 rounded-2xl border text-zinc-950 font-bold text-xs transition-colors flex items-center justify-center gap-1.5 min-h-[48px] cursor-pointer touch-manipulation select-none active:scale-[0.98]"
+                    >
+                      <IconDroplet aria-hidden="true" className="w-4 h-4" />
+                      <span>Scrub</span>
+                    </button>
                     <button
                       disabled={
                         isPlayFrozen ||
@@ -3005,24 +3089,28 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                         <span>{parkSpaceAction.label}</span>
                       </button>
 
+                      {!parkDone && (
+                        <button
+                          disabled={isPlayFrozen}
+                          aria-describedby={pausedReasonId}
+                          onClick={() => runDuckCommand("park-whistle")}
+                          className="disabled:opacity-40 disabled:cursor-not-allowed p-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 text-amber-300 text-xs font-bold transition-all flex items-center justify-center min-h-[48px] cursor-pointer touch-manipulation select-none active:scale-95"
+                        >
+                          <span>Whistle</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {!parkDone && (
                       <button
                         disabled={isPlayFrozen}
                         aria-describedby={pausedReasonId}
-                        onClick={() => runDuckCommand("park-whistle")}
-                        className="disabled:opacity-40 disabled:cursor-not-allowed p-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 text-amber-300 text-xs font-bold transition-all flex items-center justify-center min-h-[48px] cursor-pointer touch-manipulation select-none active:scale-95"
+                        onClick={() => runDuckCommand("exit-park")}
+                        className="disabled:opacity-40 disabled:cursor-not-allowed w-full py-2.5 rounded-2xl border border-zinc-700 bg-zinc-900 text-zinc-200 text-xs active:bg-zinc-800 transition-colors flex items-center justify-center min-h-[44px] cursor-pointer touch-manipulation select-none active:scale-95"
                       >
-                        <span>Whistle</span>
+                        <span>Return to Office</span>
                       </button>
-                    </div>
-
-                    <button
-                      disabled={isPlayFrozen}
-                      aria-describedby={pausedReasonId}
-                      onClick={() => runDuckCommand("exit-park")}
-                      className="disabled:opacity-40 disabled:cursor-not-allowed w-full py-2.5 rounded-2xl border border-zinc-700 bg-zinc-900 text-zinc-200 text-xs active:bg-zinc-800 transition-colors flex items-center justify-center min-h-[44px] cursor-pointer touch-manipulation select-none active:scale-95"
-                    >
-                      <span>Return to Office</span>
-                    </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -3140,8 +3228,8 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                 </TooltipButton>
 
                 <TooltipButton
-                  disabled={isPlayFrozen}
-                  aria-describedby={pausedReasonId}
+                  disabled={officeOnlyDisabled}
+                  aria-describedby={officeOnlyReasonId}
                   onClick={() => runDuckCommand("treat")}
                   aria-pressed={uiState.selectedItem === "treat"}
                   className={`${DOCK_BUTTON} ${TOY_IDLE}`}
@@ -3225,6 +3313,17 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                   <div className="flex items-center gap-2">
                     <button
                       disabled={
+                        isPlayFrozen || uiState.bathtubState.soapLather >= 100
+                      }
+                      aria-describedby={pausedReasonId}
+                      onClick={() => runDuckCommand("space")}
+                      className="arcade-launch-button disabled:opacity-40 disabled:cursor-not-allowed min-h-[44px] min-w-[44px] px-4 py-2 rounded-xl border text-zinc-950 font-bold text-xs transition-colors active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer touch-manipulation select-none"
+                    >
+                      <IconDroplet aria-hidden="true" className="w-4 h-4" />
+                      <span>Scrub</span>
+                    </button>
+                    <button
+                      disabled={
                         isPlayFrozen ||
                         getBathtubPhase(uiState.bathtubState) !== "rinse"
                       }
@@ -3260,28 +3359,52 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                       </kbd>
                     </button>
 
-                    <button
-                      disabled={isPlayFrozen}
-                      aria-describedby={pausedReasonId}
-                      onClick={() => runDuckCommand("park-whistle")}
-                      className="disabled:opacity-40 disabled:cursor-not-allowed min-h-[44px] min-w-[44px] px-3.5 py-2 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-300 text-xs font-bold transition-all cursor-pointer touch-manipulation select-none active:scale-95 flex items-center justify-center"
-                    >
-                      <span>Whistle</span>
-                    </button>
+                    {!parkDone && (
+                      <button
+                        disabled={isPlayFrozen}
+                        aria-describedby={pausedReasonId}
+                        onClick={() => runDuckCommand("park-whistle")}
+                        className="disabled:opacity-40 disabled:cursor-not-allowed min-h-[44px] min-w-[44px] px-3.5 py-2 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-300 text-xs font-bold transition-all cursor-pointer touch-manipulation select-none active:scale-95 flex items-center justify-center"
+                      >
+                        <span>Whistle</span>
+                      </button>
+                    )}
 
-                    <button
-                      disabled={isPlayFrozen}
-                      aria-describedby={pausedReasonId}
-                      onClick={() => runDuckCommand("exit-park")}
-                      className="disabled:opacity-40 disabled:cursor-not-allowed min-h-[44px] min-w-[44px] px-3.5 py-2 rounded-xl border border-zinc-700 bg-zinc-900 text-zinc-200 text-xs hover:bg-zinc-800 transition-colors cursor-pointer touch-manipulation select-none active:scale-95 flex items-center justify-center"
-                    >
-                      <span>Return to Office</span>
-                    </button>
+                    {!parkDone && (
+                      <button
+                        disabled={isPlayFrozen}
+                        aria-describedby={pausedReasonId}
+                        onClick={() => runDuckCommand("exit-park")}
+                        className="disabled:opacity-40 disabled:cursor-not-allowed min-h-[44px] min-w-[44px] px-3.5 py-2 rounded-xl border border-zinc-700 bg-zinc-900 text-zinc-200 text-xs hover:bg-zinc-800 transition-colors cursor-pointer touch-manipulation select-none active:scale-95 flex items-center justify-center"
+                      >
+                        <span>Return to Office</span>
+                      </button>
+                    )}
                   </div>
                 )}
 
                 {!uiState.inDogPark && !uiState.inBathtub && (
                   <>
+                    {careNeed && (
+                      <TooltipButton
+                        data-testid="duck-care-button"
+                        disabled={isPlayFrozen}
+                        aria-describedby={pausedReasonId}
+                        onClick={() => runDuckCommand("care")}
+                        tooltip={`${DUCK_CARE_COPY[careNeed].label} (C)`}
+                        className={`${DOCK_BUTTON} ${TOY_SELECTED}`}
+                      >
+                        <IconHeartHandshake
+                          aria-hidden="true"
+                          className="w-4 h-4"
+                        />
+                        <span>{DUCK_CARE_COPY[careNeed].label}</span>
+                        <kbd className="hidden xl:inline rounded border border-white/20 bg-white/10 px-1 font-mono text-[10px]">
+                          C
+                        </kbd>
+                      </TooltipButton>
+                    )}
+
                     {packageWaiting && (
                       <TooltipButton
                         data-testid="duck-package-button"
@@ -3418,6 +3541,16 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
               <>
                 <button
                   disabled={
+                    isPlayFrozen || uiState.bathtubState.soapLather >= 100
+                  }
+                  aria-describedby={pausedReasonId}
+                  onClick={() => runDuckCommand("space")}
+                  className={CABINET_ACTION}
+                >
+                  <span>Scrub</span>
+                </button>
+                <button
+                  disabled={
                     isPlayFrozen ||
                     getBathtubPhase(uiState.bathtubState) !== "rinse"
                   }
@@ -3458,6 +3591,21 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
               </>
             ) : (
               <>
+                {careNeed && (
+                  <button
+                    data-testid="duck-care-button"
+                    disabled={isPlayFrozen}
+                    aria-describedby={pausedReasonId}
+                    onClick={() => runDuckCommand("care")}
+                    className={CABINET_ACTION}
+                  >
+                    <IconHeartHandshake
+                      aria-hidden="true"
+                      className="w-4 h-4"
+                    />
+                    <span>{DUCK_CARE_COPY[careNeed].label}</span>
+                  </button>
+                )}
                 {packageWaiting && (
                   <TooltipButton
                     data-testid="duck-package-button"
@@ -3959,6 +4107,22 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
               }}
             >
               Scratch Belly Rub
+            </button>
+
+            <button
+              type="button"
+              disabled={officeOnlyDisabled || !careNeed}
+              onClick={() => runDuckCommand("care")}
+            >
+              {careNeed ? DUCK_CARE_COPY[careNeed].label : "Nothing needs care"}
+            </button>
+
+            <button
+              type="button"
+              disabled={officeOnlyDisabled}
+              onClick={() => runDuckCommand("nap")}
+            >
+              Put Duck to Bed
             </button>
 
             <button

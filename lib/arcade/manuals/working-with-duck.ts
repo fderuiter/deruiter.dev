@@ -13,9 +13,9 @@ export const WORKING_WITH_DUCK_MANUAL: FieldManualData = {
   accentColor: "from-amber-500/20 via-amber-500/5 to-transparent",
   badgeBg: "bg-amber-500/10 text-amber-300 border-amber-500/30",
   objective:
-    "Balance writing production code against managing your autonomous Golden Retriever puppy, Duck. Keep Duck happy, healthy, and hazard-free while maximizing commit output.",
+    "Balance writing production code against looking after Duck, a puppy with his own plans. Ship the work before he runs out of patience.",
   quickSummary:
-    "Toss toys to divert Duck from power cables, command training tricks (Q-W-E-R), push active coding commits (Space), scrub belly rubs during the flop, jump agility hurdles in the Dog Park, and wash in the Bathtub when muddy.",
+    "Toss toys to divert Duck from power cables, command training tricks (Q-W-E-R), push active coding commits (Space), rub his belly when he flops (C), let him nap in his bed (N), jump hurdles in the Dog Park (G), and wash him in the Bathtub when muddy (B).",
   controls: [
     // The key column comes from the game's action map (#2356), so the
     // manual names the keys the game binds.
@@ -24,20 +24,20 @@ export const WORKING_WITH_DUCK_MANUAL: FieldManualData = {
         group: "work",
         action: "Active Code Burst",
         description:
-          "In the office, press Spacebar (Focus Work Sprint) to rapidly push code commits and squash bugs with Good Boy multiplier bonuses.",
+          "In the office, press Spacebar (Focus Work Sprint) for a burst of work, scaled by the Good Boy multiplier. You cannot work with Duck in your arms or while he has an emergency.",
         alsoKey: "Desk Click",
       },
       {
         group: "tricks",
         action: "Training Tricks",
         description:
-          "In the office, press Q (Sit), W (High Five), E (Drop It), or R (Spin) for immediate obedience, focus recovery, and Good Boy score multipliers.",
+          "In the office, press Q (Sit), W (High Five), E (Drop It), or R (Spin). Sit settles the zoomies and sends squirrels off, and Drop It saves whatever he is chewing. Tapping Duck calls whichever of the two he needs.",
       },
       {
         group: "toys",
         action: "Toss Toys & Treats",
         description:
-          "Press 1 (Tennis Ball), 2 (Kong Chew), 3 (Squeaky Toy), or 4 (Treat) to divert Duck away from server cables and trade stolen items.",
+          "Press 1 (Tennis Ball), 2 (Kong Chew), 3 (Squeaky Toy), or 4 (Treat). A Kong or the squeaky toy pulls Duck off a prop. A treat buys the ball back, but a full Duck will not work for one, and neither a ball nor a treat settles an emergency.",
       },
       {
         group: "door",
@@ -47,16 +47,23 @@ export const WORKING_WITH_DUCK_MANUAL: FieldManualData = {
         alsoKey: "Door Click",
       },
       {
+        group: "care",
+        action: "Take Care of Duck",
+        description:
+          "Press C to see to whatever needs your hands: a belly rub when he flops, a puddle to mop, or a low bowl to fill. Press N, click his bed or carry him there for a nap once he is calm; work goes on while he sleeps.",
+        alsoKey: "Click",
+      },
+      {
         group: "bath",
         action: "Bathtub Wash & Rinse",
         description:
-          "When Duck gets muddy at the Dog Park, drag him to the Bathtub station, scrub lather with your mouse, and shower rinse for a sparkling clean coat.",
+          "When Duck is muddy, press B or carry him to the tub. Rub him or hold Space to lather, then press Space or V to rinse, and Space again to finish.",
       },
       {
         group: "park",
         action: "Agility Jump & Whistle",
         description:
-          "In the Dog Park, steer Duck around mud puddles with W or the Up and Down arrow keys, tap Spacebar to throw while aiming or leap over agility hurdles while running, and recall Duck with the ultrasonic whistle.",
+          "Press G to visit. Space throws the ball, then jumps hurdles in either direction. Steer Duck around the mud with the mouse, W or the arrow keys on his way back, or press T to whistle him straight home: quicker, but he will not dodge anything.",
       },
       {
         group: "pause",
@@ -68,16 +75,22 @@ export const WORKING_WITH_DUCK_MANUAL: FieldManualData = {
   ],
   rules: [
     {
-      title: "Autonomous Puppy State Machine",
+      title: "What Duck Gets Up To",
       detail:
-        "Duck transitions autonomously between behavioral states: Idle, Hazard-Chew, Belly-Flop, Potty-Sniff, Trick-Performance, and Nap Time. Anticipate his transitions to prevent desk chaos.",
-      badge: "Deterministic AI",
+        "Duck wanders, chews, flops for a belly rub, sniffs for the door, gets the zoomies and naps. An emergency (potty, chewing or zoomies) stops your work and costs Good Boy until you answer it. Picking him up does not end one: he holds on a little longer in your arms, then carries on when you put him down.",
+      badge: "Behaviour",
     },
     {
       title: "Hazard Interception",
       detail:
-        "If Duck chews the API cluster wire or Part 11 audit script, multiplier resets and penalty points apply. Call 'Drop It!' (E) or drop a Kong (2) immediately.",
+        "If Duck finishes chewing a prop you lose 25 Good Boy and that star. Call Drop It (E), drop a Kong (2), squeak a toy (3) or carry him away from it.",
       badge: "Hazard Penalty",
+    },
+    {
+      title: "Food, Water & the Door",
+      detail:
+        "Duck visits his bowls by himself. Once one is empty and he wants it, Good Boy drains until you fill it. Drinking fills his bladder, and a trip to the Back Door only pays when he needed to go.",
+      badge: "Care",
     },
     {
       title: "Score and Par",
@@ -123,14 +136,14 @@ export const WORKING_WITH_DUCK_MANUAL: FieldManualData = {
     "Equip the Tech CEO Bowtie for an extra 0.2x speed boost during active sprint crunch periods.",
   ],
   lore: {
-    title: "Autonomous Behavior Trees in Canvas 2D",
+    title: "A Puppy in a State Machine",
     story:
-      "Building lifelike virtual pets requires combining finite state machines with weighted steering behaviors (Craig Reynolds' Boids algorithms). Duck's wandering pathing computes avoidance vectors around furniture while evaluating hunger, joy, and fatigue curves rendered in 60 FPS Canvas 2D with procedural particle fur shaders.",
+      "Duck runs on a finite state machine that steps 60 times a second. His meters decide which state comes next, a seeded random generator decides which prop looks tastiest, and the room, the park and the bath are drawn on a 2D canvas. The rules are a pure function of the last frame, so the same seed and the same moves always play out the same way.",
     realWorldTech: [
-      "Craig Reynolds Steering",
       "Finite State Machines",
+      "Seeded Random Generators",
       "Web Audio API Synths",
-      "Canvas 2D Physics",
+      "Canvas 2D",
     ],
   },
 };

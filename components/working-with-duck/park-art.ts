@@ -536,8 +536,9 @@ export function drawDogParkScene(
   // Player handler at left side
   drawParkPlayer(ctx, park.status === "thrown");
 
-  // Thrown ball or frisbee with arcing ground shadow
-  if (park.status === "thrown" || park.status === "retrieving") {
+  // Thrown ball or frisbee with arcing ground shadow. Once Duck has it, he
+  // carries it, so it leaves the grass.
+  if (park.status === "thrown") {
     drawThrownBallOrFrisbee(ctx, state, calm);
   }
 
@@ -607,7 +608,7 @@ export function drawDogParkScene(
     ctx.fillText(
       touchHints
         ? `Steer Duck (drag) · Tap Jump for hurdles · Bones: ${park.bonesCollected}/3`
-        : `Steer Duck (Mouse, W or Arrows) · Jump (Space) · Bones: ${park.bonesCollected}/3`,
+        : `Steer (Mouse, W or ↑↓) · Space: jump · T: whistle · Bones ${park.bonesCollected}/3`,
       CANVAS_WIDTH / 2,
       34
     );
@@ -630,7 +631,9 @@ export function drawDogParkScene(
       34
     );
     ctx.fillText(
-      "Click 'Return to Office' for 30s Tired Puppy Buff",
+      touchHints
+        ? "Tap Go back for the 30s Tired Puppy Buff"
+        : "Press Space to go back with the 30s Tired Puppy Buff",
       CANVAS_WIDTH / 2,
       50
     );
@@ -642,7 +645,9 @@ export function drawDogParkScene(
       34
     );
     ctx.fillText(
-      "Click 'Return to Office' to wash in Bathtub",
+      touchHints
+        ? "Tap Go back, then give him a bath"
+        : "Press Space to go back, then give him a bath",
       CANVAS_WIDTH / 2,
       50
     );

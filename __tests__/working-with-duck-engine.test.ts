@@ -428,7 +428,11 @@ describe("Working With Duck - Deterministic Game Engine", () => {
     expect(state.parkState.duckIsJumping).toBe(false);
     expect(state.parkState.jumpHeight).toBe(0);
 
-    // Grounded jump works again after landing
+    // A landing costs a moment, so held jumps cannot skip the mud
+    expect(jumpParkHurdle(state)).toBe(state);
+    for (let i = 0; i < 20; i++) state = stepDuckGame(state);
+
+    // Grounded jump works again after that
     const landed = { ...state, soundCueQueue: [] };
     const jumpedAgain = jumpParkHurdle(landed);
     expect(jumpedAgain).not.toBe(landed);
@@ -452,7 +456,7 @@ describe("Working With Duck - Deterministic Game Engine", () => {
 
     state.parkState.status = "retrieving";
     state = steerParkDuck(state, 180);
-    expect(state.parkState.duckY).toBe(180);
+    expect(state.parkState.steerY).toBe(180);
 
     state = tapParkWhistle(state);
     expect(state.parkState.whistleTaps).toBe(1);
@@ -729,8 +733,11 @@ describe("Working With Duck - Deterministic Game Engine", () => {
 
     // Steer duck in retrieving mode
     state.parkState.status = "retrieving";
-    state = steerParkDuck(state, 300);
-    expect(state.parkState.duckY).toBe(300);
+    state.parkState.duckX = 500;
+    const beforeSteer = state.parkState.duckY;
+    state = stepParkGame(steerParkDuck(state, 300));
+    // Duck runs toward the height; he does not jump to it.
+    expect(state.parkState.duckY).toBeCloseTo(beforeSteer + 5);
 
     // Bones collection & friendly dog greeting in retrieving mode
     state.parkState.duckX = 150;

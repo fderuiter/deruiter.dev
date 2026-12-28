@@ -61,6 +61,7 @@ function bathState(): WorkingWithDuckState {
 describe("Working With Duck: a paused sprint ignores player actions (#1645)", () => {
   type Setup = (s: WorkingWithDuckState) => WorkingWithDuckState;
   const asIs: Setup = (s) => s;
+  const held: Setup = (s) => ({ ...s, duck: { ...s.duck, state: "DRAGGED" } });
   const flop: Setup = (s) => ({ ...s, duck: { ...s.duck, state: "THE_FLOP" } });
   const noTakeThrow: Setup = (s) => ({
     ...s,
@@ -86,7 +87,7 @@ describe("Working With Duck: a paused sprint ignores player actions (#1645)", ()
     ["interactStation food", asIs, (s) => interactStation(s, "food")],
     ["mopIndoorPuddle", puddle, (s) => mopIndoorPuddle(s, 300, 300)],
     ["startDraggingDuck", asIs, (s) => startDraggingDuck(s)],
-    ["dragDuckTo", asIs, (s) => dragDuckTo(s, 700, 400)],
+    ["dragDuckTo", held, (s) => dragDuckTo(s, 700, 400)],
     ["activeCodeBurst", asIs, (s) => activeCodeBurst(s)],
     ["enterBathtub", asIs, (s) => enterBathtub(s)],
     ["enterDogPark", asIs, (s) => enterDogPark(s)],

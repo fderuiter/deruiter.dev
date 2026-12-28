@@ -54,6 +54,8 @@ import {
 } from "@/components/clinical/StudyRepositoryBar";
 import type { StudyRepositoryClient } from "@/components/clinical/study-repository-client";
 import { useStudyRepository } from "@/components/clinical/useStudyRepository";
+import { formatWorkbenchError } from "@/components/clinical/workbench-error";
+import { WorkbenchErrorBanner } from "@/components/clinical/WorkbenchErrorBanner";
 import {
   STUDY_WORKSPACE_DRAFT_KEY,
   discardStudyWorkspaceDraft,
@@ -92,6 +94,81 @@ interface Session {
   readonly baseRevisionId: string;
   readonly workspace: StudyWorkspace;
   readonly history: StudyEditHistory;
+}
+
+type PendingFailedSave =
+  | {
+      readonly kind: "revision";
+      readonly studyId: string;
+      readonly workspace: StudyWorkspace;
+      readonly expectedRevisionId: string;
+    }
+  | {
+      readonly kind: "force";
+      readonly studyId: string;
+      readonly workspace: StudyWorkspace;
+    }
+  | {
+      readonly kind: "branch";
+      readonly studyId: string;
+      readonly workspace: StudyWorkspace;
+      readonly expectedRevisionId: string;
+    };
+
+const STUDIO_SKELETON_TABS = [0, 1, 2, 3, 4] as const;
+
+function isQuotaExceededError(caught: unknown): boolean {
+  if (!caught || typeof caught !== "object") return false;
+  const record = caught as {
+    name?: unknown;
+    code?: unknown;
+    message?: unknown;
+  };
+  if (
+    record.name === "QuotaExceededError" ||
+    record.name === "NS_ERROR_DOM_QUOTA_REACHED" ||
+    record.code === "QUOTA_EXCEEDED"
+  ) {
+    return true;
+  }
+  if (record.code === 22 || record.code === 1014) {
+    return true;
+  }
+  if (
+    typeof record.message === "string" &&
+    /quota\s*exceeded|storage\s*quota|not enough space/i.test(record.message)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function formatRepositorySaveError(caught: unknown): string {
+  if (isQuotaExceededError(caught)) {
+    return "Browser storage is full, so your latest edit could not be saved. Free up browser storage or remove unused studies, then select Retry save.";
+  }
+  return formatWorkbenchError(caught, {
+    fallback:
+      "Your latest edit could not be saved in this browser. Select Retry save to try again.",
+  });
+}
+
+function isEditableKeyboardTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+    return true;
+  }
+  if (target.isContentEditable) return true;
+  const attr = target.getAttribute("contenteditable");
+  if (attr === "" || attr === "true" || attr === "plaintext-only") {
+    return true;
+  }
+  return Boolean(
+    target.closest(
+      '[contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]'
+    )
+  );
 }
 
 const BUTTON =
@@ -144,6 +221,9 @@ export function StudyStudioShell({
     useState<QuarantinedStudyWorkspaceDraft | null>(null);
   const [baseWriteId, setBaseWriteId] = useState<string | null>(null);
   const [repoSaveNote, setRepoSaveNote] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [pendingFailedSave, setPendingFailedSave] =
+    useState<PendingFailedSave | null>(null);
   const [conflictPrompt, setConflictPrompt] =
     useState<StudyConflictPromptState | null>(null);
   const handledRemoteSeq = useRef(0);
@@ -159,6 +239,8 @@ export function StudyStudioShell({
       });
       setResetKey((n) => n + 1);
       setError(null);
+      setSaveError(null);
+      setPendingFailedSave(null);
       setConflictPrompt(null);
       setRepoSaveNote(null);
       setStatus(announceNote ?? `Opened ${record.workspace.usdm.study.name}.`);
@@ -178,6 +260,8 @@ export function StudyStudioShell({
           draftBackedKey: STUDY_WORKSPACE_DRAFT_KEY,
         })
         .then((outcome) => {
+          setPendingFailedSave(null);
+          setSaveError(null);
           if (outcome.status === "conflict") {
             setConflictPrompt({
               studyId,
@@ -200,10 +284,128 @@ export function StudyStudioShell({
           if (repository.getSnapshot().persistence === "indexeddb") {
             setRepoSaveNote("Draft saved in this browser.");
           }
+        })
+        .catch((caught: unknown) => {
+          setPendingFailedSave({
+            kind: "revision",
+            studyId,
+            workspace: nextWorkspace,
+            expectedRevisionId,
+          });
+          setSaveError(formatRepositorySaveError(caught));
+          setRepoSaveNote(null);
         });
     },
     [repository]
   );
+
+  const runForceKeepLocal = useCallback(
+    (studyId: string, localWorkspace: StudyWorkspace) => {
+      void repository
+        .saveWorkspace(studyId, localWorkspace, { force: true })
+        .then((outcome) => {
+          if (outcome.status === "saved") {
+            setPendingFailedSave(null);
+            setSaveError(null);
+            setSession((prev) =>
+              prev && prev.studyId === studyId
+                ? {
+                    ...prev,
+                    baseRevisionId: outcome.record.workspace.revision.id,
+                  }
+                : prev
+            );
+            setConflictPrompt(null);
+            setRepoSaveNote("Draft saved in this browser.");
+          }
+        })
+        .catch((caught: unknown) => {
+          setPendingFailedSave({
+            kind: "force",
+            studyId,
+            workspace: localWorkspace,
+          });
+          setConflictPrompt(null);
+          setSaveError(formatRepositorySaveError(caught));
+          setRepoSaveNote(null);
+        });
+    },
+    [repository]
+  );
+
+  const runSaveAsBranch = useCallback(
+    (
+      studyId: string,
+      localWorkspace: StudyWorkspace,
+      expectedRevisionId: string
+    ) => {
+      void repository
+        .branchConflictToNewStudy(studyId, localWorkspace, {
+          note: `Branched in Study Studio from ${expectedRevisionId}`,
+        })
+        .then((branchedRecord) => {
+          setPendingFailedSave(null);
+          setSaveError(null);
+          loadRecordIntoSession(
+            branchedRecord,
+            `Saved edits as branch ${branchedRecord.protocolCode} (${branchedRecord.workspace.revision.id}).`
+          );
+          if (repository.getSnapshot().persistence === "indexeddb") {
+            setRepoSaveNote(
+              `Branched to ${branchedRecord.protocolCode} (${branchedRecord.workspace.revision.id}).`
+            );
+          }
+        })
+        .catch((caught: unknown) => {
+          setPendingFailedSave({
+            kind: "branch",
+            studyId,
+            workspace: localWorkspace,
+            expectedRevisionId,
+          });
+          setConflictPrompt(null);
+          setSaveError(formatRepositorySaveError(caught));
+          setRepoSaveNote(null);
+        });
+    },
+    [loadRecordIntoSession, repository]
+  );
+
+  const retrySave = useCallback(() => {
+    if (!pendingFailedSave) {
+      if (session) {
+        persistWorkspaceRevision(
+          session.studyId,
+          session.workspace,
+          session.baseRevisionId
+        );
+      }
+      return;
+    }
+    if (pendingFailedSave.kind === "revision") {
+      persistWorkspaceRevision(
+        pendingFailedSave.studyId,
+        pendingFailedSave.workspace,
+        pendingFailedSave.expectedRevisionId
+      );
+      return;
+    }
+    if (pendingFailedSave.kind === "force") {
+      runForceKeepLocal(pendingFailedSave.studyId, pendingFailedSave.workspace);
+      return;
+    }
+    runSaveAsBranch(
+      pendingFailedSave.studyId,
+      pendingFailedSave.workspace,
+      pendingFailedSave.expectedRevisionId
+    );
+  }, [
+    pendingFailedSave,
+    persistWorkspaceRevision,
+    runForceKeepLocal,
+    runSaveAsBranch,
+    session,
+  ]);
 
   useEffect(() => {
     let live = true;
@@ -311,11 +513,124 @@ export function StudyStudioShell({
 
   const ui = useMemo(() => ({ source }), [source]);
 
+  const undo = useCallback(() => {
+    if (!session || session.history.undo.length === 0) return;
+    const note = session.history.undo.at(-1)?.note;
+    const updated = undoStudyEdit(session.workspace, session.history);
+    const expectedRevisionId = session.baseRevisionId;
+    setSession({
+      ...session,
+      workspace: updated.workspace,
+      history: updated.history,
+    });
+    persistWorkspaceRevision(
+      session.studyId,
+      updated.workspace,
+      expectedRevisionId
+    );
+    setResetKey((n) => n + 1);
+    setError(null);
+    setStatus(`Undid: ${note}.`);
+  }, [persistWorkspaceRevision, session]);
+
+  const redo = useCallback(() => {
+    if (!session || session.history.redo.length === 0) return;
+    const note = session.history.redo.at(-1)?.note;
+    const updated = redoStudyEdit(session.workspace, session.history);
+    const expectedRevisionId = session.baseRevisionId;
+    setSession({
+      ...session,
+      workspace: updated.workspace,
+      history: updated.history,
+    });
+    persistWorkspaceRevision(
+      session.studyId,
+      updated.workspace,
+      expectedRevisionId
+    );
+    setResetKey((n) => n + 1);
+    setError(null);
+    setStatus(`Redid: ${note}.`);
+  }, [persistWorkspaceRevision, session]);
+
+  useEffect(() => {
+    if (!session || conflictPrompt) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey) return;
+      const hasPrimaryModifier = event.metaKey || event.ctrlKey;
+      if (!hasPrimaryModifier) return;
+      if (
+        isEditableKeyboardTarget(event.target) ||
+        isEditableKeyboardTarget(document.activeElement)
+      ) {
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (key === "z" && !event.shiftKey) {
+        if (session.history.undo.length === 0) return;
+        event.preventDefault();
+        undo();
+        return;
+      }
+      if (
+        (key === "z" && event.shiftKey) ||
+        (event.ctrlKey && !event.metaKey && !event.shiftKey && key === "y")
+      ) {
+        if (session.history.redo.length === 0) return;
+        event.preventDefault();
+        redo();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [conflictPrompt, redo, session, undo]);
+
   if (!session) {
     return (
-      <p role="status" className="text-sm text-slate-400">
-        Opening the study…
-      </p>
+      <div role="status" aria-busy="true" className="@container space-y-3.5">
+        <span className="sr-only">Opening the study…</span>
+        <div
+          aria-hidden="true"
+          className="flex min-h-14 flex-wrap items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-[#13151a] px-3 py-2.5"
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="block h-10 w-52 rounded bg-white/[0.06] motion-safe:animate-pulse" />
+            <span className="block h-10 w-28 rounded bg-white/[0.04] motion-safe:animate-pulse" />
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="block h-10 w-16 rounded bg-white/[0.06] motion-safe:animate-pulse" />
+            <span className="block h-10 w-16 rounded bg-white/[0.06] motion-safe:animate-pulse" />
+          </div>
+        </div>
+        <div
+          aria-hidden="true"
+          className="grid grid-cols-2 gap-2 sm:grid-cols-5"
+        >
+          {STUDIO_SKELETON_TABS.map((slot) => (
+            <div
+              key={slot}
+              className="min-h-11 rounded-md border border-white/[0.08] bg-[#13151a] px-3 py-2 motion-safe:animate-pulse"
+            >
+              <span className="block h-3.5 w-20 rounded bg-white/[0.06]" />
+            </div>
+          ))}
+        </div>
+        <div
+          aria-hidden="true"
+          className="min-h-[28rem] space-y-4 rounded-lg border border-white/[0.08] bg-[#13151a]/80 p-4"
+        >
+          <div className="space-y-2 border-b border-white/[0.08] pb-3">
+            <span className="block h-5 w-36 rounded bg-white/[0.08] motion-safe:animate-pulse" />
+            <span className="block h-3.5 w-80 max-w-full rounded bg-white/[0.05] motion-safe:animate-pulse" />
+          </div>
+          <div className="grid gap-6 @3xl:grid-cols-[minmax(0,1fr)_20rem]">
+            <div className="min-h-[18rem] rounded-lg border border-white/[0.08] bg-[#0d0e11] p-4 motion-safe:animate-pulse" />
+            <div className="min-h-[18rem] rounded-lg border border-white/[0.08] bg-[#0d0e11] p-4 motion-safe:animate-pulse" />
+          </div>
+        </div>
+      </div>
     );
   }
 
@@ -333,6 +648,8 @@ export function StudyStudioShell({
     setSource(restoredSource);
     setBaseWriteId(record.writeId);
     setResetKey((n) => n + 1);
+    setSaveError(null);
+    setPendingFailedSave(null);
     setOffer(null);
     setStatus(
       `Restored the draft of ${record.workspace.usdm.study.name} at ${record.workspace.revision.id}.`
@@ -370,43 +687,6 @@ export function StudyStudioShell({
     }
   };
 
-  const undo = () => {
-    const note = session.history.undo.at(-1)?.note;
-    const updated = undoStudyEdit(session.workspace, session.history);
-    const expectedRevisionId = session.baseRevisionId;
-    setSession({
-      ...session,
-      workspace: updated.workspace,
-      history: updated.history,
-    });
-    persistWorkspaceRevision(
-      session.studyId,
-      updated.workspace,
-      expectedRevisionId
-    );
-    setResetKey((n) => n + 1);
-    setError(null);
-    setStatus(`Undid: ${note}.`);
-  };
-  const redo = () => {
-    const note = session.history.redo.at(-1)?.note;
-    const updated = redoStudyEdit(session.workspace, session.history);
-    const expectedRevisionId = session.baseRevisionId;
-    setSession({
-      ...session,
-      workspace: updated.workspace,
-      history: updated.history,
-    });
-    persistWorkspaceRevision(
-      session.studyId,
-      updated.workspace,
-      expectedRevisionId
-    );
-    setResetKey((n) => n + 1);
-    setError(null);
-    setStatus(`Redid: ${note}.`);
-  };
-
   return (
     <div className="@container space-y-2.5">
       <StudyRepositoryBar
@@ -430,6 +710,7 @@ export function StudyStudioShell({
               className={COMPACT_TOOLBAR_BUTTON}
               onClick={undo}
               disabled={session.history.undo.length === 0}
+              aria-keyshortcuts="Control+Z Meta+Z"
             >
               Undo
             </button>
@@ -438,6 +719,7 @@ export function StudyStudioShell({
               className={COMPACT_TOOLBAR_BUTTON}
               onClick={redo}
               disabled={session.history.redo.length === 0}
+              aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y"
             >
               Redo
             </button>
@@ -491,46 +773,18 @@ export function StudyStudioShell({
         }}
         onForceKeepLocal={() => {
           if (!conflictPrompt?.localWorkspace) return;
-          const studyId = conflictPrompt.studyId;
-          const localWs = conflictPrompt.localWorkspace;
-          void repository
-            .saveWorkspace(studyId, localWs, { force: true })
-            .then((outcome) => {
-              if (outcome.status === "saved") {
-                setSession((prev) =>
-                  prev && prev.studyId === studyId
-                    ? {
-                        ...prev,
-                        baseRevisionId: outcome.record.workspace.revision.id,
-                      }
-                    : prev
-                );
-                setConflictPrompt(null);
-                setRepoSaveNote("Draft saved in this browser.");
-              }
-            });
+          runForceKeepLocal(
+            conflictPrompt.studyId,
+            conflictPrompt.localWorkspace
+          );
         }}
         onSaveAsBranch={() => {
           if (!conflictPrompt?.localWorkspace) return;
-          void repository
-            .branchConflictToNewStudy(
-              conflictPrompt.studyId,
-              conflictPrompt.localWorkspace,
-              {
-                note: `Branched in Study Studio from ${conflictPrompt.expectedRevisionId}`,
-              }
-            )
-            .then((branchedRecord) => {
-              loadRecordIntoSession(
-                branchedRecord,
-                `Saved edits as branch ${branchedRecord.protocolCode} (${branchedRecord.workspace.revision.id}).`
-              );
-              if (repository.getSnapshot().persistence === "indexeddb") {
-                setRepoSaveNote(
-                  `Branched to ${branchedRecord.protocolCode} (${branchedRecord.workspace.revision.id}).`
-                );
-              }
-            });
+          runSaveAsBranch(
+            conflictPrompt.studyId,
+            conflictPrompt.localWorkspace,
+            conflictPrompt.expectedRevisionId
+          );
         }}
         onClose={() => setConflictPrompt(null)}
       />
@@ -538,6 +792,14 @@ export function StudyStudioShell({
       <p role="status" aria-live="polite" className="sr-only">
         {status}
       </p>
+      {saveError && (
+        <WorkbenchErrorBanner
+          message={saveError}
+          onRetry={retrySave}
+          retryLabel="Retry save"
+          className="my-1"
+        />
+      )}
       {error && (
         <p
           role="alert"

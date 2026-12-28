@@ -733,6 +733,189 @@ describe("Study lineage worker host and useStudyPipelineLineage", () => {
       { timeout: 30_000 }
     );
   }, 35_000);
+
+  it("surfaces worker error responses in EndpointLineage with Retry without caching no-run and re-dispatches on Retry", async () => {
+    useFakeLineageWorker();
+    const repository = createStudyRepositoryClient();
+    await repository.initialize();
+
+    render(<StudyStudioWorkspace repository={repository} />);
+
+    const studySelect = await screen.findByLabelText("Active study");
+    fireEvent.change(studySelect, { target: { value: "DEMO-301" } });
+
+    const narrativeTab = await screen.findByRole("tab", {
+      name: /Narrative/i,
+    });
+    fireEvent.click(narrativeTab);
+
+    await screen.findAllByRole("region", {
+      name: /Pipeline lineage for/i,
+    });
+    const [worker] = FakeLineageWorker.instances;
+    const firstResolve = worker.posted.find((cmd) => cmd.kind === "resolve");
+    if (!firstResolve || firstResolve.kind !== "resolve") {
+      throw new Error("Expected initial resolve command");
+    }
+
+    // Worker returns an error response instead of a result.
+    act(() => {
+      worker.reply({
+        protocolVersion: STUDY_LINEAGE_PROTOCOL_VERSION,
+        kind: "error",
+        sequenceId: firstResolve.sequenceId,
+        message: "Lineage host failed to load.",
+      });
+    });
+
+    const alerts = await screen.findAllByRole("alert");
+    expect(alerts.length).toBeGreaterThan(0);
+    expect(alerts[0].textContent).toContain("Pipeline lineage failed:");
+    expect(alerts[0].textContent).toContain("Lineage host failed to load.");
+    expect(
+      screen.queryByText(/No pipeline run recorded for this study yet/i)
+    ).toBeNull();
+
+    const retryButtons = screen.getAllByRole("button", { name: "Retry" });
+    expect(retryButtons[0].className).toContain("min-h-12");
+
+    // Clicking Retry clears the error and dispatches a fresh resolve command.
+    fireEvent.click(retryButtons[0]);
+
+    await waitFor(() => {
+      const resolveCommands = worker.posted.filter(
+        (cmd) => cmd.kind === "resolve"
+      );
+      expect(resolveCommands).toHaveLength(2);
+    });
+
+    const secondResolve = worker.posted.filter(
+      (cmd) => cmd.kind === "resolve"
+    )[1];
+    if (!secondResolve || secondResolve.kind !== "resolve") {
+      throw new Error("Expected retried resolve command");
+    }
+    const firstEndpoint = secondResolve.endpoints[0];
+    const demoChain = resolveEndpointLineageChain(
+      { id: firstEndpoint.id, name: firstEndpoint.name },
+      demoLineage
+    );
+
+    act(() => {
+      worker.reply({
+        protocolVersion: STUDY_LINEAGE_PROTOCOL_VERSION,
+        kind: "result",
+        sequenceId: secondResolve.sequenceId,
+        lineage: {
+          studyId: secondResolve.studyId,
+          revisionId: secondResolve.revisionId,
+          status: "ready",
+          chains: {
+            [firstEndpoint.id]: demoChain,
+          },
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("alert")).toBeNull();
+      const region = screen.getByRole("region", {
+        name: `Pipeline lineage for ${firstEndpoint.name}`,
+      });
+      expect(within(region).getByText("Complete 6-stage chain")).toBeTruthy();
+    });
+
+    repository.dispose();
+  });
+
+  it("surfaces post-response worker.onerror as error state and spawns a fresh worker on retry", () => {
+    useFakeLineageWorker();
+
+    function ErrorRetryHarness({
+      workspace,
+    }: {
+      readonly workspace: StudyWorkspace;
+    }) {
+      const { lineage, loading, error, retry } = useStudyPipelineLineage({
+        studyId: "DEMO-301",
+        workspace,
+        enabled: true,
+      });
+      return (
+        <div>
+          <div
+            data-testid="error-harness"
+            data-loading={String(loading)}
+            data-status={lineage && "status" in lineage ? lineage.status : ""}
+            data-error={error ?? ""}
+          />
+          <button type="button" onClick={retry}>
+            Retry lineage
+          </button>
+        </div>
+      );
+    }
+
+    const { rerender } = render(
+      <ErrorRetryHarness workspace={demoWorkspace} />
+    );
+    const [firstWorker] = FakeLineageWorker.instances;
+    const firstResolve = firstWorker.posted.find(
+      (cmd) => cmd.kind === "resolve"
+    );
+    if (!firstResolve || firstResolve.kind !== "resolve") {
+      throw new Error("Expected first resolve command");
+    }
+
+    // Complete first resolve so workerRespondedRef becomes true.
+    act(() => {
+      firstWorker.reply({
+        protocolVersion: STUDY_LINEAGE_PROTOCOL_VERSION,
+        kind: "result",
+        sequenceId: firstResolve.sequenceId,
+        lineage: {
+          studyId: "DEMO-301",
+          revisionId: demoWorkspace.revision.id,
+          status: "ready",
+          chains: {},
+        },
+      });
+    });
+
+    // Edit workspace to trigger a second resolve on the same worker, then crash it.
+    const firstObjectiveId =
+      projectStudyNarrative(demoWorkspace).objectives[0].id;
+    const editedWorkspace = applyStudyEdit(
+      demoWorkspace,
+      emptyStudyEditHistory(),
+      addStudyEndpoint(demoWorkspace, {
+        objectiveId: firstObjectiveId,
+        name: "Biomarker at Week 4",
+        levelCode: STUDY_ENDPOINT_LEVELS[0].code,
+        purpose: "Exploratory",
+        text: "Change in biomarker at Week 4.",
+      })
+    ).workspace;
+
+    rerender(<ErrorRetryHarness workspace={editedWorkspace} />);
+    act(() => {
+      firstWorker.fail("Uncaught TypeError: Cannot read properties of null");
+    });
+
+    const node = screen.getByTestId("error-harness");
+    expect(node.getAttribute("data-loading")).toBe("false");
+    expect(node.getAttribute("data-status")).toBe("");
+    expect(node.getAttribute("data-error")).not.toBe("");
+    expect(node.getAttribute("data-error")).not.toMatch(/TypeError/);
+
+    // Clicking retry spawns a fresh worker and dispatches a new resolve command.
+    fireEvent.click(screen.getByRole("button", { name: "Retry lineage" }));
+    expect(FakeLineageWorker.instances).toHaveLength(2);
+    const secondWorker = FakeLineageWorker.instances[1];
+    expect(secondWorker.posted.some((cmd) => cmd.kind === "resolve")).toBe(
+      true
+    );
+  });
 });
 
 describe("StudyDataWorkbench query parameter arrival context", () => {

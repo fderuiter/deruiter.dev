@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { WorkbenchErrorBanner } from "@/components/clinical/WorkbenchErrorBanner";
 import { IntentLink } from "@/components/ui/IntentLink";
 import {
   buildUnlinkedEndpointChain,
@@ -74,11 +75,15 @@ export function EndpointLineage({
   lineage,
   studyId,
   loading = false,
+  error = null,
+  onRetry,
 }: {
   readonly endpoint: EndpointLineageTarget;
   readonly lineage?: StudyPipelineLineage | null;
   readonly studyId?: string;
   readonly loading?: boolean;
+  readonly error?: string | null;
+  readonly onRetry?: () => void;
 }) {
   const chain = useMemo(
     () => resolveDisplayChain(endpoint, lineage),
@@ -161,6 +166,23 @@ export function EndpointLineage({
         <p className="min-h-4 text-xs text-slate-400">
           Deriving six-stage pipeline lineage…
         </p>
+      </section>
+    );
+  }
+
+  if (error && !lineage) {
+    return (
+      <section
+        aria-label={`Pipeline lineage for ${endpoint.name || endpoint.id}`}
+        className="min-w-0 rounded border border-white/[0.08] bg-[#13151a]/80 px-3 py-2"
+      >
+        <WorkbenchErrorBanner
+          prefix="Pipeline lineage failed: "
+          message={error}
+          onRetry={onRetry}
+          retryLabel="Retry"
+          className="mb-0"
+        />
       </section>
     );
   }

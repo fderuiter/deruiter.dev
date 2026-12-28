@@ -184,13 +184,17 @@ function StudyStudioWorkspaceBody({
   const [metadataFocusTick, setMetadataFocusTick] = useState(0);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
-  const { lineage: resolvedLineage, loading: lineageLoading } =
-    useStudyPipelineLineage({
-      studyId,
-      workspace,
-      enabled: activeTab === "narrative" || activeTab === "analysis",
-      explicitLineage: pipelineLineage,
-    });
+  const {
+    lineage: resolvedLineage,
+    loading: lineageLoading,
+    error: lineageError,
+    retry: retryLineage,
+  } = useStudyPipelineLineage({
+    studyId,
+    workspace,
+    enabled: activeTab === "narrative" || activeTab === "analysis",
+    explicitLineage: pipelineLineage,
+  });
 
   const selectTab = (id: StudyStudioTabId, focus = false) => {
     setActiveTab(id);
@@ -321,6 +325,8 @@ function StudyStudioWorkspaceBody({
             apply={apply}
             pipelineLineage={resolvedLineage}
             pipelineLineageLoading={lineageLoading}
+            pipelineLineageError={lineageError}
+            onRetryPipelineLineage={retryLineage}
           />
         )}
         {activeTab === "analysis" && (
@@ -331,6 +337,8 @@ function StudyStudioWorkspaceBody({
             apply={apply}
             pipelineLineage={resolvedLineage}
             pipelineLineageLoading={lineageLoading}
+            pipelineLineageError={lineageError}
+            onRetryPipelineLineage={retryLineage}
           />
         )}
         {activeTab === "randomization" && (

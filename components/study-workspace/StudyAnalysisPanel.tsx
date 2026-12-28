@@ -44,12 +44,16 @@ export function StudyAnalysisPanel({
   apply,
   pipelineLineage = null,
   pipelineLineageLoading = false,
+  pipelineLineageError = null,
+  onRetryPipelineLineage,
 }: {
   readonly studyId?: string;
   readonly workspace: StudyWorkspace;
   readonly apply: StudyApplyFn;
   readonly pipelineLineage?: StudyPipelineLineage | null;
   readonly pipelineLineageLoading?: boolean;
+  readonly pipelineLineageError?: string | null;
+  readonly onRetryPipelineLineage?: () => void;
 }) {
   const analysis = projectStudyAnalysisIntent(workspace);
   const effectiveStudyId =
@@ -121,6 +125,8 @@ export function StudyAnalysisPanel({
                   studyId={effectiveStudyId}
                   pipelineLineage={pipelineLineage}
                   pipelineLineageLoading={pipelineLineageLoading}
+                  pipelineLineageError={pipelineLineageError}
+                  onRetryPipelineLineage={onRetryPipelineLineage}
                 />
               </li>
             ))}
@@ -191,6 +197,8 @@ function EstimandCard({
   studyId,
   pipelineLineage,
   pipelineLineageLoading,
+  pipelineLineageError,
+  onRetryPipelineLineage,
 }: {
   readonly estimand: StudyEstimandView;
   readonly index: number;
@@ -202,6 +210,8 @@ function EstimandCard({
   readonly studyId: string;
   readonly pipelineLineage: StudyPipelineLineage | null;
   readonly pipelineLineageLoading: boolean;
+  readonly pipelineLineageError: string | null;
+  readonly onRetryPipelineLineage?: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [addingEvent, setAddingEvent] = useState(false);
@@ -333,6 +343,8 @@ function EstimandCard({
             studyId={studyId}
             lineage={pipelineLineage}
             loading={pipelineLineageLoading}
+            error={pipelineLineageError}
+            onRetry={onRetryPipelineLineage}
           />
 
           <div className="text-sm">

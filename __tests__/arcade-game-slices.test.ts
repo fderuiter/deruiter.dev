@@ -459,4 +459,686 @@ describe("per-game arcade progress slices (ADR 0064)", () => {
       expect(protocolDriftEfficiencyBestsSlice.empty()).toEqual({});
     });
   });
+
+  describe("domain-aware monotonic joins for nested profile slices", () => {
+    it("merges Quasi-Perfect Puzzler sandbox proofs by verified OR and min bestRamUsed with join laws and prototype safety", () => {
+      const a = {
+        binomial: { verified: true, bestRamUsed: 3 },
+        tautology: { verified: false, bestRamUsed: 6 },
+      };
+      const b = {
+        binomial: { verified: true, bestRamUsed: 5 },
+        tautology: { verified: true, bestRamUsed: 4 },
+        decidable: { verified: true, bestRamUsed: 2 },
+      };
+      const c = {
+        binomial: { verified: true, bestRamUsed: 2 },
+        decidable: { verified: true, bestRamUsed: 3 },
+      };
+
+      const ab = quasiPuzzlerSandboxSlice.merge(a, b);
+      expect(ab).toEqual({
+        binomial: { verified: true, bestRamUsed: 3 },
+        tautology: { verified: true, bestRamUsed: 4 },
+        decidable: { verified: true, bestRamUsed: 2 },
+      });
+
+      // Commutativity, associativity, idempotency, empty handling
+      expect(quasiPuzzlerSandboxSlice.merge(b, a)).toEqual(ab);
+      expect(
+        quasiPuzzlerSandboxSlice.merge(quasiPuzzlerSandboxSlice.merge(a, b), c)
+      ).toEqual(
+        quasiPuzzlerSandboxSlice.merge(a, quasiPuzzlerSandboxSlice.merge(b, c))
+      );
+      expect(quasiPuzzlerSandboxSlice.merge(a, a)).toEqual(a);
+      expect(quasiPuzzlerSandboxSlice.merge(ab, ab)).toEqual(ab);
+      expect(quasiPuzzlerSandboxSlice.merge({}, a)).toEqual(a);
+      expect(quasiPuzzlerSandboxSlice.merge(a, {})).toEqual(a);
+
+      // Prototype pollution safety
+      const untrusted = JSON.parse(
+        '{"__proto__":{"verified":true,"bestRamUsed":1},"constructor":{"verified":true,"bestRamUsed":1},"prototype":{"verified":true,"bestRamUsed":1},"binomial":{"verified":true,"bestRamUsed":4}}'
+      );
+      const safe = quasiPuzzlerSandboxSlice.merge(a, untrusted);
+      expect(Object.prototype.hasOwnProperty.call(safe, "__proto__")).toBe(
+        false
+      );
+      expect(Object.prototype.hasOwnProperty.call(safe, "constructor")).toBe(
+        false
+      );
+      expect(Object.prototype.hasOwnProperty.call(safe, "prototype")).toBe(
+        false
+      );
+      expect(safe.binomial).toEqual({ verified: true, bestRamUsed: 3 });
+    });
+
+    it("merges Garmin badges with earliest badge day, capped deduplicated runs, latest lastDnfDay, and streak join", () => {
+      const makeRun = (day: string, timeMs: number) => ({
+        day,
+        mode: "race",
+        finished: true,
+        timeMs,
+        meters: 5000,
+        te: 4.1,
+        kudos: 12,
+      });
+
+      const local = {
+        v: 1,
+        badges: {
+          first5k: "2026-10-05",
+          sub5: "2026-10-12",
+        },
+        runs: [makeRun("2026-10-12", 290_000), makeRun("2026-10-05", 315_000)],
+        streak: { lastDay: "2026-10-12", days: 4 },
+        lastDnfDay: "2026-10-11",
+      };
+      const olderBackup = {
+        v: 1,
+        badges: {
+          first5k: "2026-10-01",
+          negsplit: "2026-10-03",
+        },
+        runs: [makeRun("2026-10-05", 315_000), makeRun("2026-10-01", 340_000)],
+        streak: { lastDay: "2026-10-03", days: 7 },
+        lastDnfDay: "2026-10-02",
+      };
+      const tieStreak = {
+        v: 1,
+        badges: {
+          sub5: "2026-10-10",
+        },
+        runs: [makeRun("2026-10-13", 285_000)],
+        streak: { lastDay: "2026-10-12", days: 6 },
+        lastDnfDay: null,
+      };
+
+      const merged = garminBadgesSlice.merge(local, olderBackup);
+      expect(merged.badges).toEqual({
+        first5k: "2026-10-01",
+        negsplit: "2026-10-03",
+        sub5: "2026-10-12",
+      });
+      expect(merged.runs).toEqual([
+        makeRun("2026-10-12", 290_000),
+        makeRun("2026-10-05", 315_000),
+        makeRun("2026-10-01", 340_000),
+      ]);
+      expect(merged.streak).toEqual({ lastDay: "2026-10-12", days: 4 });
+      expect(merged.lastDnfDay).toBe("2026-10-11");
+
+      // Streak tie preserves max days
+      const mergedWithTie = garminBadgesSlice.merge(merged, tieStreak);
+      expect(mergedWithTie.streak).toEqual({ lastDay: "2026-10-12", days: 6 });
+
+      // Runs cap at 20 newest entries
+      const manyA = {
+        v: 1,
+        runs: Array.from({ length: 15 }, (_, i) =>
+          makeRun(`2026-10-${String(i + 1).padStart(2, "0")}`, 300_000 + i)
+        ),
+        badges: {},
+        streak: { lastDay: null, days: 0 },
+        lastDnfDay: null,
+      };
+      const manyB = {
+        v: 1,
+        runs: Array.from({ length: 15 }, (_, i) =>
+          makeRun(`2026-10-${String(i + 10).padStart(2, "0")}`, 300_000 + i + 9)
+        ),
+        badges: {},
+        streak: { lastDay: null, days: 0 },
+        lastDnfDay: null,
+      };
+      const capped = garminBadgesSlice.merge(manyA, manyB);
+      expect(capped.runs).toHaveLength(20);
+      expect((capped.runs as Array<{ day: string }>)[0].day).toBe("2026-10-24");
+      expect((capped.runs as Array<{ day: string }>)[19].day).toBe(
+        "2026-10-05"
+      );
+
+      // Commutativity, associativity, idempotency, empty handling
+      expect(garminBadgesSlice.merge(olderBackup, local)).toEqual(merged);
+      expect(
+        garminBadgesSlice.merge(
+          garminBadgesSlice.merge(local, olderBackup),
+          tieStreak
+        )
+      ).toEqual(
+        garminBadgesSlice.merge(
+          local,
+          garminBadgesSlice.merge(olderBackup, tieStreak)
+        )
+      );
+      expect(garminBadgesSlice.merge(local, local)).toEqual(local);
+      expect(garminBadgesSlice.merge(merged, merged)).toEqual(merged);
+      expect(garminBadgesSlice.merge({}, local)).toEqual(local);
+      expect(garminBadgesSlice.merge(local, {})).toEqual(local);
+
+      // Prototype pollution safety
+      const untrusted = JSON.parse(
+        '{"__proto__":{"polluted":true},"constructor":1,"prototype":2,"v":1,"badges":{"__proto__":"2020-01-01","constructor":"2020-01-01","first5k":"2026-09-01"}}'
+      );
+      const safe = garminBadgesSlice.merge(local, untrusted);
+      expect(Object.prototype.hasOwnProperty.call(safe, "__proto__")).toBe(
+        false
+      );
+      expect(Object.prototype.hasOwnProperty.call(safe, "constructor")).toBe(
+        false
+      );
+      expect(Object.prototype.hasOwnProperty.call(safe, "prototype")).toBe(
+        false
+      );
+      expect(
+        Object.prototype.hasOwnProperty.call(
+          safe.badges as Record<string, unknown>,
+          "__proto__"
+        )
+      ).toBe(false);
+      expect((safe.badges as Record<string, unknown>).first5k).toBe(
+        "2026-09-01"
+      );
+    });
+
+    it("merges Garmin best splits per device with min positive totalMs and element-wise min splits up to 5 laps", () => {
+      const a = {
+        fenix: { totalMs: 245_000, splits: [50_000, 48_000, 49_000] },
+        forerunner: { splits: [55_000, 54_000] },
+      };
+      const b = {
+        fenix: {
+          totalMs: 252_000,
+          splits: [49_000, 50_000, 47_500, 48_500, 46_000, 45_000],
+        },
+        instinct: { totalMs: 260_000, splits: [52_000] },
+      };
+      const c = {
+        fenix: { totalMs: 240_000, splits: [51_000, 47_000] },
+      };
+
+      const ab = garminBestSplitsSlice.merge(a, b);
+      expect(ab).toEqual({
+        fenix: {
+          totalMs: 245_000,
+          splits: [49_000, 48_000, 47_500, 48_500, 46_000],
+        },
+        forerunner: { splits: [55_000, 54_000] },
+        instinct: { totalMs: 260_000, splits: [52_000] },
+      });
+
+      // Non-positive values ignored
+      expect(
+        garminBestSplitsSlice.merge(
+          { fenix: { totalMs: -10, splits: [50_000, 0, 40_000] } },
+          { fenix: { totalMs: 250_000, splits: [51_000, 49_000] } }
+        )
+      ).toEqual({
+        fenix: { totalMs: 250_000, splits: [50_000, 49_000] },
+      });
+
+      // Commutativity, associativity, idempotency, empty handling
+      expect(garminBestSplitsSlice.merge(b, a)).toEqual(ab);
+      expect(
+        garminBestSplitsSlice.merge(garminBestSplitsSlice.merge(a, b), c)
+      ).toEqual(
+        garminBestSplitsSlice.merge(a, garminBestSplitsSlice.merge(b, c))
+      );
+      expect(garminBestSplitsSlice.merge(a, a)).toEqual(a);
+      expect(garminBestSplitsSlice.merge(ab, ab)).toEqual(ab);
+      expect(garminBestSplitsSlice.merge({}, a)).toEqual(a);
+      expect(garminBestSplitsSlice.merge(a, {})).toEqual(a);
+
+      // Prototype pollution safety
+      const untrusted = JSON.parse(
+        '{"__proto__":{"totalMs":1,"splits":[1]},"constructor":{"totalMs":1,"splits":[1]},"prototype":{"totalMs":1,"splits":[1]},"fenix":{"totalMs":244000,"splits":[49500]}}'
+      );
+      const safe = garminBestSplitsSlice.merge(a, untrusted);
+      expect(Object.prototype.hasOwnProperty.call(safe, "__proto__")).toBe(
+        false
+      );
+      expect(Object.prototype.hasOwnProperty.call(safe, "constructor")).toBe(
+        false
+      );
+      expect(Object.prototype.hasOwnProperty.call(safe, "prototype")).toBe(
+        false
+      );
+      expect(safe.fenix).toEqual({
+        totalMs: 244_000,
+        splits: [49_500, 48_000, 49_000],
+      });
+    });
+
+    it("merges Garmin race boards by deduplicating (seed, version, timeMs, at), sorting fastest-first, and keeping top 5 per group", () => {
+      const e = (timeMs: number, at: string, seed = 101, version = 2) => ({
+        timeMs,
+        at,
+        seed,
+        version,
+      });
+
+      const a = {
+        "saturday5k:any": [
+          e(280_000, "2026-10-02T10:00:00.000Z"),
+          e(295_000, "2026-10-02T11:00:00.000Z"),
+          e(310_000, "2026-10-02T12:00:00.000Z"),
+        ],
+      };
+      const b = {
+        "saturday5k:any": [
+          e(280_000, "2026-10-02T10:00:00.000Z"), // duplicate
+          e(275_000, "2026-10-01T09:00:00.000Z"),
+          e(285_000, "2026-10-01T10:00:00.000Z"),
+          e(290_000, "2026-10-01T11:00:00.000Z"),
+          e(305_000, "2026-10-01T12:00:00.000Z"),
+          e(260_000, "2026-09-01T12:00:00.000Z", 202, 2), // separate seed group
+        ],
+      };
+      const c = {
+        "saturday5k:any": [
+          e(270_000, "2026-10-03T10:00:00.000Z"),
+          e(320_000, "2026-10-03T11:00:00.000Z"),
+        ],
+      };
+
+      const ab = garminRaceBoardsSlice.merge(a, b);
+      expect(ab["saturday5k:any"]).toEqual([
+        e(275_000, "2026-10-01T09:00:00.000Z"),
+        e(280_000, "2026-10-02T10:00:00.000Z"),
+        e(285_000, "2026-10-01T10:00:00.000Z"),
+        e(290_000, "2026-10-01T11:00:00.000Z"),
+        e(295_000, "2026-10-02T11:00:00.000Z"),
+        e(260_000, "2026-09-01T12:00:00.000Z", 202, 2),
+      ]);
+
+      // Commutativity, associativity, idempotency, empty handling
+      expect(garminRaceBoardsSlice.merge(b, a)).toEqual(ab);
+      expect(
+        garminRaceBoardsSlice.merge(garminRaceBoardsSlice.merge(a, b), c)
+      ).toEqual(
+        garminRaceBoardsSlice.merge(a, garminRaceBoardsSlice.merge(b, c))
+      );
+      expect(garminRaceBoardsSlice.merge(a, a)).toEqual(a);
+      expect(garminRaceBoardsSlice.merge(ab, ab)).toEqual(ab);
+      expect(garminRaceBoardsSlice.merge({}, a)).toEqual(a);
+      expect(garminRaceBoardsSlice.merge(a, {})).toEqual(a);
+
+      // Prototype pollution safety
+      const untrusted = JSON.parse(
+        '{"__proto__":[],"constructor":[],"prototype":[],"saturday5k:any":[{"timeMs":279000,"at":"2026-10-02T09:00:00.000Z","seed":101,"version":2}]}'
+      );
+      const safe = garminRaceBoardsSlice.merge(a, untrusted);
+      expect(Object.prototype.hasOwnProperty.call(safe, "__proto__")).toBe(
+        false
+      );
+      expect(Object.prototype.hasOwnProperty.call(safe, "constructor")).toBe(
+        false
+      );
+      expect(Object.prototype.hasOwnProperty.call(safe, "prototype")).toBe(
+        false
+      );
+      expect(
+        (safe["saturday5k:any"] as Array<{ timeMs: number }>)[0].timeMs
+      ).toBe(279_000);
+    });
+
+    it("merges Trial & Error Codex by higher version, unioned discoveries, max unlocks, and finished-over-continued history capped at 10", () => {
+      const makeHistory = (
+        seed: string,
+        endedOn: string,
+        overrides: Record<string, unknown> = {}
+      ) => ({
+        actId: "biostat-ops-campaign",
+        seed,
+        sponsorId: "VIRTUAL_BIOTECH",
+        stake: 1,
+        reached: {
+          actIndex: 2,
+          actTitle: "Phase III",
+          blindIndex: 2,
+          blindTitle: "FDA Panel",
+          round: null,
+        },
+        bestHand: { handType: "FLUSH", score: 1200 },
+        result: "WON",
+        campaignWon: true,
+        moves: 30,
+        endedOn,
+        ...overrides,
+      });
+
+      const local = {
+        version: 2,
+        discovered: {
+          RELIC: {
+            r_local: { firstSeen: { actId: "act-1", seed: "S1" }, via: "SHOP" },
+          },
+          SPONSOR: {
+            VIRTUAL_BIOTECH: {
+              firstSeen: { actId: "act-1", seed: "S1" },
+              via: "SPONSOR",
+            },
+          },
+        },
+        unlocks: { VIRTUAL_BIOTECH: 3, ACADEMIC_CONSORTIUM: 2 },
+        history: [
+          makeHistory("RUN-CONT", "2026-11-10", {
+            moves: 45,
+            result: "FAILED",
+            campaignWon: true,
+          }),
+          makeHistory("RUN-LOCAL", "2026-11-09"),
+        ],
+      };
+
+      const olderBackup = {
+        version: 1,
+        discovered: {
+          RELIC: {
+            r_backup: {
+              firstSeen: { actId: "act-1", seed: "S0" },
+              via: "PACK",
+            },
+          },
+          BOSS: {
+            b_audit: {
+              firstSeen: { actId: "act-1", seed: "S0" },
+              via: "BOSS",
+            },
+          },
+        },
+        unlocks: { VIRTUAL_BIOTECH: 1, GLOBAL_PHARMA: 1 },
+        history: [
+          makeHistory("RUN-CONT", "2026-11-10", {
+            moves: 30,
+            result: "WON",
+            campaignWon: true,
+            continued: true,
+          }),
+          makeHistory("RUN-OLD", "2026-11-01"),
+        ],
+      };
+
+      const third = {
+        version: 2,
+        discovered: {
+          RELIC: {
+            r_third: {
+              firstSeen: { actId: "act-2", seed: "S3" },
+              via: "REWARD",
+            },
+          },
+        },
+        unlocks: { VIRTUAL_BIOTECH: 4 },
+        history: [makeHistory("RUN-THIRD", "2026-11-12")],
+      };
+
+      const merged = trialAndErrorCodexSlice.merge(local, olderBackup);
+      expect(merged).not.toBeNull();
+      expect(merged?.version).toBe(2);
+      expect(merged?.discovered).toEqual({
+        BOSS: {
+          b_audit: { firstSeen: { actId: "act-1", seed: "S0" }, via: "BOSS" },
+        },
+        RELIC: {
+          r_backup: { firstSeen: { actId: "act-1", seed: "S0" }, via: "PACK" },
+          r_local: { firstSeen: { actId: "act-1", seed: "S1" }, via: "SHOP" },
+        },
+        SPONSOR: {
+          VIRTUAL_BIOTECH: {
+            firstSeen: { actId: "act-1", seed: "S1" },
+            via: "SPONSOR",
+          },
+        },
+      });
+      expect(merged?.unlocks).toEqual({
+        ACADEMIC_CONSORTIUM: 2,
+        GLOBAL_PHARMA: 1,
+        VIRTUAL_BIOTECH: 3,
+      });
+      // Finished RUN-CONT supersedes continued: true RUN-CONT
+      expect(merged?.history).toEqual([
+        makeHistory("RUN-CONT", "2026-11-10", {
+          moves: 45,
+          result: "FAILED",
+          campaignWon: true,
+        }),
+        makeHistory("RUN-LOCAL", "2026-11-09"),
+        makeHistory("RUN-OLD", "2026-11-01"),
+      ]);
+
+      // History capped at 10 runs
+      const tenA = {
+        version: 2,
+        history: Array.from({ length: 8 }, (_, i) =>
+          makeHistory(`A-${i}`, `2026-11-${String(i + 1).padStart(2, "0")}`)
+        ),
+      };
+      const tenB = {
+        version: 2,
+        history: Array.from({ length: 8 }, (_, i) =>
+          makeHistory(`B-${i}`, `2026-11-${String(i + 10).padStart(2, "0")}`)
+        ),
+      };
+      const capped = trialAndErrorCodexSlice.merge(tenA, tenB);
+      expect(capped?.history).toHaveLength(10);
+      expect((capped?.history as Array<{ endedOn: string }>)[0].endedOn).toBe(
+        "2026-11-17"
+      );
+
+      // Commutativity, associativity, idempotency, null handling
+      expect(trialAndErrorCodexSlice.merge(olderBackup, local)).toEqual(merged);
+      expect(
+        trialAndErrorCodexSlice.merge(
+          trialAndErrorCodexSlice.merge(local, olderBackup),
+          third
+        )
+      ).toEqual(
+        trialAndErrorCodexSlice.merge(
+          local,
+          trialAndErrorCodexSlice.merge(olderBackup, third)
+        )
+      );
+      expect(trialAndErrorCodexSlice.merge(local, local)).toEqual(local);
+      expect(trialAndErrorCodexSlice.merge(merged, merged)).toEqual(merged);
+      expect(trialAndErrorCodexSlice.merge(null, null)).toBeNull();
+      expect(trialAndErrorCodexSlice.merge(null, local)).toEqual(local);
+      expect(trialAndErrorCodexSlice.merge(local, null)).toEqual(local);
+
+      // Prototype pollution safety
+      const untrusted = JSON.parse(
+        '{"version":2,"__proto__":{"x":1},"constructor":1,"prototype":1,"discovered":{"__proto__":{"bad":1},"RELIC":{"__proto__":{"bad":1}}},"unlocks":{"__proto__":99,"constructor":99,"prototype":99,"VIRTUAL_BIOTECH":5}}'
+      );
+      const safe = trialAndErrorCodexSlice.merge(local, untrusted);
+      expect(
+        Object.prototype.hasOwnProperty.call(safe ?? {}, "__proto__")
+      ).toBe(false);
+      expect(
+        Object.prototype.hasOwnProperty.call(
+          (safe?.unlocks as Record<string, unknown>) ?? {},
+          "__proto__"
+        )
+      ).toBe(false);
+      expect((safe?.unlocks as Record<string, unknown>).VIRTUAL_BIOTECH).toBe(
+        5
+      );
+    });
+
+    it("merges Study Director career with grade ordering, per-difficulty bests, profile title counts, and deduplicated history capped at 12", () => {
+      const makeCareerRun = (
+        seed: string,
+        grade: "F" | "D" | "C" | "B" | "A",
+        stars: number
+      ) => ({
+        seed,
+        grade,
+        stars,
+        profile: "scientist",
+        headline: `Headline ${seed}`,
+        difficulty: "standard",
+      });
+
+      const local = {
+        version: 1,
+        started: 8,
+        finished: 6,
+        bestGrade: "A",
+        bestStars: 5,
+        bests: {
+          standard: { grade: "A", stars: 4 },
+          hard: { grade: "B", stars: 3 },
+        },
+        titles: {
+          scientist: { title: "The Scientist", count: 4 },
+          operator: { title: "The Operator", count: 2 },
+        },
+        history: [
+          makeCareerRun("2026-11-10-s1", "A", 5),
+          makeCareerRun("2026-11-05-s2", "B", 3),
+        ],
+      };
+
+      const olderBackup = {
+        version: 1,
+        started: 5,
+        finished: 4,
+        bestGrade: "C",
+        bestStars: 3,
+        bests: {
+          standard: { grade: "B", stars: 5 },
+          easy: { grade: "A", stars: 5 },
+        },
+        titles: {
+          scientist: { title: "The Scientist", count: 2 },
+          firefighter: { title: "The Firefighter", count: 3 },
+        },
+        history: [
+          makeCareerRun("2026-11-05-s2", "B", 3),
+          makeCareerRun("2026-11-01-s3", "C", 2),
+        ],
+      };
+
+      const third = {
+        version: 1,
+        started: 10,
+        finished: 7,
+        bestGrade: "B",
+        bestStars: 4,
+        bests: {
+          hard: { grade: "A", stars: 2 },
+        },
+        titles: {
+          operator: { title: "The Operator", count: 5 },
+        },
+        history: [makeCareerRun("2026-11-12-s4", "A", 4)],
+      };
+
+      const merged = studyDirectorCareerSlice.merge(local, olderBackup);
+      expect(merged).toEqual({
+        version: 1,
+        started: 8,
+        finished: 6,
+        bestGrade: "A",
+        bestStars: 5,
+        bests: {
+          easy: { grade: "A", stars: 5 },
+          hard: { grade: "B", stars: 3 },
+          standard: { grade: "A", stars: 5 },
+        },
+        titles: {
+          firefighter: { title: "The Firefighter", count: 3 },
+          operator: { title: "The Operator", count: 2 },
+          scientist: { title: "The Scientist", count: 4 },
+        },
+        history: [
+          makeCareerRun("2026-11-10-s1", "A", 5),
+          makeCareerRun("2026-11-05-s2", "B", 3),
+          makeCareerRun("2026-11-01-s3", "C", 2),
+        ],
+      });
+
+      // Grade ordering F < D < C < B < A and null handling
+      expect(
+        studyDirectorCareerSlice.merge(
+          { version: 1, started: 1, finished: 1, bestGrade: "F", bestStars: 1 },
+          { version: 1, started: 1, finished: 1, bestGrade: "D", bestStars: 1 }
+        )?.bestGrade
+      ).toBe("D");
+      expect(
+        studyDirectorCareerSlice.merge(
+          {
+            version: 1,
+            started: 1,
+            finished: 1,
+            bestGrade: null,
+            bestStars: 0,
+          },
+          { version: 1, started: 1, finished: 1, bestGrade: "F", bestStars: 1 }
+        )?.bestGrade
+      ).toBe("F");
+
+      // History capped at 12 runs
+      const manyA = {
+        version: 1,
+        started: 10,
+        finished: 10,
+        bestStars: 5,
+        history: Array.from({ length: 8 }, (_, i) =>
+          makeCareerRun(`2026-11-${String(i + 1).padStart(2, "0")}`, "B", 3)
+        ),
+      };
+      const manyB = {
+        version: 1,
+        started: 10,
+        finished: 10,
+        bestStars: 5,
+        history: Array.from({ length: 8 }, (_, i) =>
+          makeCareerRun(`2026-11-${String(i + 10).padStart(2, "0")}`, "A", 4)
+        ),
+      };
+      const capped = studyDirectorCareerSlice.merge(manyA, manyB);
+      expect(capped?.history).toHaveLength(12);
+
+      // Commutativity, associativity, idempotency, null handling
+      expect(studyDirectorCareerSlice.merge(olderBackup, local)).toEqual(
+        merged
+      );
+      expect(
+        studyDirectorCareerSlice.merge(
+          studyDirectorCareerSlice.merge(local, olderBackup),
+          third
+        )
+      ).toEqual(
+        studyDirectorCareerSlice.merge(
+          local,
+          studyDirectorCareerSlice.merge(olderBackup, third)
+        )
+      );
+      expect(studyDirectorCareerSlice.merge(local, local)).toEqual(local);
+      expect(studyDirectorCareerSlice.merge(merged, merged)).toEqual(merged);
+      expect(studyDirectorCareerSlice.merge(null, null)).toBeNull();
+      expect(studyDirectorCareerSlice.merge(null, local)).toEqual(local);
+      expect(studyDirectorCareerSlice.merge(local, null)).toEqual(local);
+
+      // Prototype pollution safety
+      const untrusted = JSON.parse(
+        '{"version":1,"started":1,"finished":1,"__proto__":{"bad":1},"constructor":1,"prototype":1,"bests":{"__proto__":{"grade":"A","stars":5}},"titles":{"__proto__":{"title":"Bad","count":99}}}'
+      );
+      const safe = studyDirectorCareerSlice.merge(local, untrusted);
+      expect(
+        Object.prototype.hasOwnProperty.call(safe ?? {}, "__proto__")
+      ).toBe(false);
+      expect(
+        Object.prototype.hasOwnProperty.call(
+          (safe?.bests as Record<string, unknown>) ?? {},
+          "__proto__"
+        )
+      ).toBe(false);
+      expect(
+        Object.prototype.hasOwnProperty.call(
+          (safe?.titles as Record<string, unknown>) ?? {},
+          "__proto__"
+        )
+      ).toBe(false);
+    });
+  });
 });

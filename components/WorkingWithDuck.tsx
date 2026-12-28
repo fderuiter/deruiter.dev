@@ -3944,8 +3944,18 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
               type="button"
               disabled={isPlayFrozen}
               onClick={() => {
-                applyTransition((state) => scrubBelly(state, 400, 250));
-                announce("Gave duck a belly rub.", "polite");
+                // Aim at Duck's own spot: a fixed point misses when Duck flops
+                // anywhere else, and a miss must not be announced as a rub.
+                const before = gameStateRef.current;
+                const after = applyTransition((state) =>
+                  scrubBelly(state, state.duck.x, state.duck.y)
+                );
+                announce(
+                  after === before
+                    ? "Duck is not flopped over for a belly rub."
+                    : "Gave duck a belly rub.",
+                  "polite"
+                );
               }}
             >
               Scratch Belly Rub
@@ -4037,14 +4047,20 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
                   type="button"
                   disabled={isPlayFrozen}
                   onClick={() => {
-                    applyTransition((state) =>
+                    const before = gameStateRef.current;
+                    const after = applyTransition((state) =>
                       scrubBathtub(
                         state,
                         BATHTUB_SCENE_GEOMETRY.duck.x,
                         BATHTUB_SCENE_GEOMETRY.duck.y
                       )
                     );
-                    announce("Scrubbed duck with soapy bubbles.", "polite");
+                    announce(
+                      after === before
+                        ? "Duck is fully lathered. Rinse next."
+                        : "Scrubbed duck with soapy bubbles.",
+                      "polite"
+                    );
                   }}
                 >
                   Scrub Duck

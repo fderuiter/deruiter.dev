@@ -158,11 +158,9 @@ export default function ArchitectureViews() {
         {view === "physical" ? (
           <>
             <p className="mt-4 max-w-3xl text-sm text-slate-400">
-              No visitor request reaches these resources and no page reads them
-              yet. By design, only automated CI builds write to them and pages
-              would read them at build time; the rest of the platform runs in
-              the browser or at build time. Both stores are planned to move to a
-              dedicated Neon Postgres project.
+              No visitor request reaches these resources and no page reads them.
+              By design, only automated CI builds write to them; the rest of the
+              platform runs in the browser or at build time.
             </p>
             <h4 className="mt-6 font-mono text-xs uppercase tracking-[0.16em] text-slate-400">
               Proposed, not provisioned

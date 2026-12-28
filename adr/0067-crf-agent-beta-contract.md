@@ -95,3 +95,11 @@ This keeps the local Studio responsive and usable during auth/provider failure. 
 - Installed Next.js App Router authentication, Server/Client Component and Route Handler guides under `node_modules/next/dist/docs/01-app/` (implementation references)
 - [CDISC CDASHIG 2.2](https://www.cdisc.org/standards/foundational/cdash/cdashig-v2-2), [CDASHIG 2.3](https://www.cdisc.org/standards/foundational/cdash/cdashig-v2-3), [SDTMIG 3.4](https://www.cdisc.org/standards/foundational/sdtmig/sdtmig-v3-4), [Controlled Terminology P62](https://www.cdisc.org/standards/terminology/controlled-terminology)
 - [Vercel AI Gateway model catalog](https://vercel.com/ai-gateway/models/gpt-5-mini/providers), [free credits](https://vercel.com/docs/ai-gateway/pricing), [budgets](https://vercel.com/docs/ai-gateway/observability-and-spend/budgets), [provider retention controls](https://vercel.com/changelog/zero-data-retention-no-prompt-training-on-ai-gateway)
+
+## Amendment 2026-12-28: the usability gate has not run
+
+[#2681](https://github.com/fderuiter/deruiter.dev/issues/2681) closed as not planned ([ADR 0076](0076-backlog-decisions-and-scope-freeze.md)), so nobody was recruited and no sessions
+ran. The gate still applies: keep AI off until, for each of the three roles, at
+least four of five participants finish each task unaided, with no unrecovered
+critical error and no unresolved clinically misleading one. Roles are never
+pooled, and proxies are named as proxies.

@@ -424,3 +424,15 @@ Part 11 drill that reads as a study tool. The Clinical menu lists it once in a
 Practice section, Clinical counts as the current group on
 `/arcade/clinical-chaos`, and the page links back to `/clinical` instead of the
 arcade ring. The route stays where it is.
+
+## Amendment 2026-12-28: no per-view run counts
+
+Item 19 said the view and input ride on a run-end telemetry event.
+`TelemetryEventSchema` never gained those fields, and [#2372](https://github.com/fderuiter/deruiter.dev/issues/2372), which would
+have added them, closed as not planned ([ADR 0076](0076-backlog-decisions-and-scope-freeze.md)). Runs still carry their view,
+input and assists in `RunTags`, and Sentry still gets its tags at Launch.
+
+[#2383](https://github.com/fderuiter/deruiter.dev/issues/2383) also closed as not planned, so Retro Labyrinth keeps its current boss
+timing. The phone bar in items 13 to 20 is unchanged: a game becomes
+phone-ready only after the real-device check, tracked for every game in
+[#2898](https://github.com/fderuiter/deruiter.dev/issues/2898).

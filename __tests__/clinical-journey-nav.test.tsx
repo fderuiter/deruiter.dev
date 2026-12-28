@@ -79,13 +79,9 @@ describe("clinical journey navigation", () => {
     ).toBeTruthy();
   });
 
-  it("shows planned work as plain text without GitHub issue links", () => {
+  it("shows only what exists, with no planned items or issue links", () => {
     render(<ClinicalJourneyNav path="/platform" />);
-    expect(
-      screen.getByText(
-        "Planned: Modernizing a clinical data platform: a case study"
-      ).tagName
-    ).toBe("SPAN");
+    expect(screen.queryByText(/planned/i)).toBeNull();
     expect(screen.queryByRole("link", { name: /issue #/i })).toBeNull();
   });
 
@@ -218,11 +214,6 @@ describe("clinical journey navigation", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(steps?.className.split(" ")).toContain("flex");
     expect(details?.className.split(" ")).toContain("block");
-  });
-
-  it("lists no planned item whose issue is closed (#2615)", () => {
-    render(<ClinicalJourneyNav path="/crf" />);
-    expect(screen.queryByText(/issue #2615/)).toBeNull();
   });
 
   it("renders nothing off the journey", () => {

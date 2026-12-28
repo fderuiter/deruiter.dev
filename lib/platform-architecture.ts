@@ -168,7 +168,7 @@ const NODES: readonly ArchitectureNode[] = Object.freeze([
     id: "aurora-dsql",
     name: "Aurora DSQL cluster",
     summary:
-      "The warehouse of record for each release's gold layer, written only from automated CI builds. No page reads it yet.",
+      "The warehouse of record for each release's gold layer, written only from automated CI builds. No page reads it.",
     views: ["physical"],
     notation: { uml: "«node»", bpmn: "Data store" },
     hosts: ["warehouse"],
@@ -177,7 +177,7 @@ const NODES: readonly ArchitectureNode[] = Object.freeze([
     id: "dynamodb",
     name: "DynamoDB table",
     summary:
-      "The run ledger: one item per pipeline or release run, with versions, golden hashes and conformance results. No page reads it yet.",
+      "The run ledger: one item per pipeline or release run, with versions, golden hashes and conformance results. No page reads it.",
     views: ["physical"],
     notation: { uml: "«node»", bpmn: "Data store" },
     hosts: [],

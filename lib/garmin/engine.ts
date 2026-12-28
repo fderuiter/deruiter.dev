@@ -2083,10 +2083,11 @@ function medalFind(
 
 /**
  * Advances a thrown medicine ball one tick (#2024). The first foe it
- * overlaps is knocked out (a Rep Max takes two hit points, as a stomp does),
- * the first brick it overlaps breaks for the PR Board reward, and a sync
- * block or a fromKudos brick just stops it. Otherwise it flies on, and where
- * it lands it rests on the course as a medicine ball again.
+ * overlaps is knocked out (a Rep Max takes two hit points and The Wall
+ * takes one, as a stomp does), the first brick it overlaps breaks for the PR
+ * Board reward, and a sync block or a fromKudos brick just stops it.
+ * Otherwise it flies on, and where it lands it rests on the course as a
+ * medicine ball again.
  */
 function stepThrownMedBallOnce(
   state: GameEngineState,
@@ -2104,7 +2105,7 @@ function stepThrownMedBallOnce(
   if (foeIdx !== -1) {
     const foe = foes[foeIdx];
     const hit =
-      foe.kind === "repmax"
+      foe.kind === "repmax" || foe.kind === "wall"
         ? damageFoe(foe, 2)
         : { foe: null, score: MEDBALL_KO_SCORE };
     const points = hit.score;

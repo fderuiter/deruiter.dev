@@ -103,6 +103,9 @@ import {
   type Target as LoonTarget,
 } from "@/lib/laser-loon";
 import {
+  GROUND_Y,
+  PLAYER_HEIGHT,
+  PLAYER_X,
   createInitialState,
   updateGameSimulation,
   jettisonOldestVariable,
@@ -110,11 +113,22 @@ import {
   allocateVariable,
   wipeScreenFog,
   startGame,
+  pressAction,
   pressJump,
+  setRules,
   type GameEngineState,
 } from "@/lib/garmin/engine";
-import { EMPTY_COURSE } from "@/lib/garmin/course";
+import { EMPTY_COURSE, PX_PER_METER, stagePoleX } from "@/lib/garmin/course";
+import { FOE_STOMP_SCORE, REPMAX_GRACE_MS } from "@/lib/garmin/foes";
+import { PLAN_SEED } from "@/lib/garmin/plan";
 import { EMPTY_PROPS } from "@/lib/garmin/props";
+import {
+  WALL_HP,
+  WALL_SPAWN_LEAD,
+  findWall,
+  spawnWall,
+  stepRaceDay,
+} from "@/lib/garmin/raceday";
 import {
   clampBounds,
   createInitialDuckGameState,
@@ -4434,5 +4448,53 @@ describe("Working With Duck belly rub aim (#3911)", () => {
     expect(
       scrubBelly(flopped, flopped.duck.x, flopped.duck.y).bellyRubProgress
     ).toBeGreaterThan(0);
+  });
+});
+
+describe("Monkey C Mayhem thrown medicine ball against The Wall", () => {
+  it("routes wall hits through damageFoe instead of deleting and respawning The Wall at 3 HP", () => {
+    const plan = { stage: 5, seed: PLAN_SEED, raceDay: true };
+    const cameraX = stagePoleX(plan.stage) - WALL_SPAWN_LEAD - PLAYER_X + 10;
+    const base = startGame(
+      setRules(createInitialState("fenix", 0, []), "fitness"),
+      "fenix",
+      undefined,
+      undefined,
+      plan
+    );
+    const startScore = base.score;
+    let state: GameEngineState = pressAction({
+      ...base,
+      course: {
+        ...EMPTY_COURSE,
+        poles: [{ stage: plan.stage, x: stagePoleX(plan.stage) }],
+      },
+      props: EMPTY_PROPS,
+      foes: [
+        { ...spawnWall(cameraX), x: cameraX + PLAYER_X + 60, hp: WALL_HP },
+      ],
+      obstacles: [],
+      gpsMs: 0,
+      distanceMeters: cameraX / PX_PER_METER,
+      playerY: GROUND_Y - PLAYER_HEIGHT,
+      playerVy: 0,
+      isGrounded: true,
+      carrying: true,
+      carryingId: 7,
+      lastObstacleTime: Date.now() + 1e9,
+      lastAllocTime: Date.now() + 1e9,
+    });
+    const frame = 1000 / 60;
+    let frames = 0;
+    while (state.thrownBall && frames < 120) {
+      const next = updateGameSimulation(state, frame);
+      state = stepRaceDay(state, next, frame);
+      frames += 1;
+    }
+    const wall = findWall(state.foes);
+    expect(wall?.hp).toBe(2);
+    expect(wall?.graceMs).toBe(REPMAX_GRACE_MS);
+    expect(state.wallDown).toBeFalsy();
+    expect(state.score).toBe(startScore + FOE_STOMP_SCORE + frames);
   });
 });

@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/IntentLink";
 import { copyToClipboard } from "@/lib/clipboard";
 import { downloadFile, sanitizeFilename } from "@/lib/download";
 import {
@@ -497,12 +497,12 @@ function ReportViewContent({ report }: { report: ReportData }) {
                     Copy SQL
                   </button>
                   {workbenchLink.ok ? (
-                    <Link
+                    <IntentLink
                       href={workbenchLink.href}
                       className={ACTION_BUTTON_CLASS}
                     >
                       Open in SQL Workbench
-                    </Link>
+                    </IntentLink>
                   ) : (
                     <p className="min-w-0 text-xs text-slate-400">
                       {workbenchLink.reason}

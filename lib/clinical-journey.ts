@@ -8,8 +8,8 @@ import {
  * work tells one story, from designing a study's protocol (#3085) and
  * collecting its data to governing a
  * portfolio of studies, and what kind of evidence each step rests on. Pages
- * render their place in the journey from this map, so a step that is not
- * built yet stays a planned item with its issue and never becomes a link.
+ * render their place in the journey from this map, which lists only steps
+ * that exist.
  */
 
 /** What a journey step's content is drawn from. */
@@ -48,16 +48,6 @@ export interface ClinicalJourneyStep {
   readonly views?: readonly ClinicalJourneyStepView[];
   /** Why a visitor would open this step. */
   readonly purpose: string;
-  readonly evidence: readonly JourneyEvidence[];
-}
-
-/** Work that belongs in the journey but is not built yet. */
-export interface PlannedJourneyItem {
-  readonly title: string;
-  /** The step it will join, or follow. */
-  readonly step: JourneyStepId;
-  /** The GitHub issue that defines it. */
-  readonly issue: number;
   readonly evidence: readonly JourneyEvidence[];
 }
 
@@ -136,16 +126,6 @@ export const CLINICAL_JOURNEY: readonly ClinicalJourneyStep[] = [
     purpose:
       "See DEMO-301 as one of eight fictional studies in a sponsor's portfolio, with contracts, metrics and quality governed across them.",
     evidence: ["synthetic", "fictional-vendors"],
-  },
-];
-
-/** Planned additions, shown as plain planned status labels and never as live links. */
-export const PLANNED_JOURNEY_ITEMS: readonly PlannedJourneyItem[] = [
-  {
-    title: "Modernizing a clinical data platform: a case study",
-    step: "govern",
-    issue: 2647,
-    evidence: ["verified-experience"],
   },
 ];
 

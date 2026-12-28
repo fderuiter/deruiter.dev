@@ -12,8 +12,6 @@ import {
 import { buildRouteMetadata, ROUTE_METADATA_CONFIGS } from "@/lib/seo-metadata";
 import {
   PLATFORM_CAPABILITIES,
-  capabilityStatus,
-  isArcadeEvidence,
   platformLiveCoverageLabel,
 } from "./capabilities";
 import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
@@ -39,37 +37,17 @@ const flow = [
   },
 ];
 
-const LIVE_CAPABILITIES = PLATFORM_CAPABILITIES.filter(
-  (capability) => capabilityStatus(capability) === "Live demo"
-);
-const PLANNED_CAPABILITIES = PLATFORM_CAPABILITIES.filter(
-  (capability) => capabilityStatus(capability) === "In progress"
-);
-
 const INTERNAL_ROUTE_PILL =
   "inline-flex max-w-full items-center gap-1.5 break-words border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-100 transition-colors hover:border-amber-400 hover:bg-amber-500/20 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400";
-
-const ARCADE_ROUTE_PILL =
-  "inline-flex max-w-full items-center gap-1.5 break-words border border-cyan-500/35 bg-cyan-500/10 px-3 py-2 text-xs text-cyan-200 transition-colors hover:border-cyan-400 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400";
 
 const EXTERNAL_LINK_PILL =
   "inline-flex max-w-full items-center gap-1.5 break-words border border-dashed border-white/[0.16] bg-[#13151a] px-3 py-2 text-xs text-slate-300 transition-colors hover:border-slate-400 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400";
 
-const PLANNED_STATUS_BADGE =
-  "inline-flex max-w-full items-center break-words border border-white/[0.08] bg-[#13151a] px-3 py-2 font-mono text-xs text-slate-400 select-none cursor-default";
-
-function CapabilityList({
-  capabilities,
-  startIndex,
-}: {
-  readonly capabilities: readonly (typeof PLATFORM_CAPABILITIES)[number][];
-  readonly startIndex: number;
-}) {
+function CapabilityList() {
   return (
     <div className="mt-4 divide-y divide-white/[0.08] border-y border-white/[0.08]">
-      {capabilities.map((capability, offset) => {
-        const status = capabilityStatus(capability);
-        const displayNumber = String(startIndex + offset + 1).padStart(2, "0");
+      {PLATFORM_CAPABILITIES.map((capability, index) => {
+        const displayNumber = String(index + 1).padStart(2, "0");
         return (
           <article
             key={capability.id}
@@ -79,20 +57,9 @@ function CapabilityList({
               {displayNumber}
             </span>
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-3">
-                <h4 className="break-words text-lg font-semibold tracking-[-0.035em]">
-                  {capability.name}
-                </h4>
-                <span
-                  className={
-                    status === "Live demo"
-                      ? "border border-emerald-500/40 px-2 py-1 font-mono text-[10px] uppercase text-emerald-300"
-                      : "border border-slate-500/40 px-2 py-1 font-mono text-[10px] uppercase text-slate-300"
-                  }
-                >
-                  {status}
-                </span>
-              </div>
+              <h3 className="break-words text-lg font-semibold tracking-[-0.035em]">
+                {capability.name}
+              </h3>
               <p className="mt-2 break-words text-sm leading-relaxed text-slate-300">
                 {capability.summary}
               </p>
@@ -102,28 +69,15 @@ function CapabilityList({
               aria-label={`${capability.name} evidence`}
             >
               {capability.evidence.map((evidence) => (
-                <li
-                  key={
-                    evidence.kind === "planned" ? evidence.label : evidence.href
-                  }
-                  className="min-w-0"
-                >
+                <li key={evidence.href} className="min-w-0">
                   {evidence.kind === "route" ? (
                     <IntentLink
-                      className={
-                        isArcadeEvidence(evidence)
-                          ? ARCADE_ROUTE_PILL
-                          : INTERNAL_ROUTE_PILL
-                      }
+                      className={INTERNAL_ROUTE_PILL}
                       href={evidence.href}
                     >
                       <span>{evidence.label}</span>
                       <span aria-hidden="true">→</span>
                     </IntentLink>
-                  ) : evidence.kind === "planned" ? (
-                    <span className={PLANNED_STATUS_BADGE}>
-                      {evidence.label}
-                    </span>
                   ) : (
                     <a
                       className={EXTERNAL_LINK_PILL}
@@ -219,8 +173,8 @@ export default function PlatformPage() {
           ))}
         </ol>
         <p className="mt-4 border-l-2 border-emerald-500 pl-4 text-sm leading-relaxed text-slate-300">
-          Governance, quality, lineage and validation evidence span every layer.
-          The gold layer&apos;s <GlossaryTerm term="sdtm" /> and{" "}
+          Governance, quality and lineage span every layer. The gold
+          layer&apos;s <GlossaryTerm term="sdtm" /> and{" "}
           <GlossaryTerm term="adam" /> come from the{" "}
           <IntentLink
             href="/study-data"
@@ -246,44 +200,10 @@ export default function PlatformPage() {
           Capability map
         </h2>
         <p className="mt-3 max-w-3xl text-sm leading-relaxed text-slate-300">
-          Live links open internal demonstrations on this site (→). Reference
-          notes open architecture decisions in a new tab (↗), and upcoming items
-          are labeled as planned.
+          Every capability here is live. Links open demonstrations on this site
+          (→) or architecture decisions in a new tab (↗).
         </p>
-        <div className="mt-8 space-y-10">
-          <section aria-labelledby="live-capabilities-title">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h3
-                id="live-capabilities-title"
-                className="font-mono text-xs uppercase tracking-[0.18em] text-emerald-300"
-              >
-                Live capabilities ({LIVE_CAPABILITIES.length})
-              </h3>
-              <p className="text-xs text-slate-400">
-                Interactive workbenches and pipelines available now
-              </p>
-            </div>
-            <CapabilityList capabilities={LIVE_CAPABILITIES} startIndex={0} />
-          </section>
-
-          <section aria-labelledby="planned-capabilities-title">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h3
-                id="planned-capabilities-title"
-                className="font-mono text-xs uppercase tracking-[0.18em] text-slate-300"
-              >
-                Planned capabilities ({PLANNED_CAPABILITIES.length})
-              </h3>
-              <p className="text-xs text-slate-400">
-                Upcoming capabilities in active design
-              </p>
-            </div>
-            <CapabilityList
-              capabilities={PLANNED_CAPABILITIES}
-              startIndex={LIVE_CAPABILITIES.length}
-            />
-          </section>
-        </div>
+        <CapabilityList />
       </section>
 
       <aside

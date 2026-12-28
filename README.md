@@ -240,14 +240,15 @@ critical journeys on production every day.
 ## Status and roadmap
 
 The site ships weekly and the latest version is on the
-[Releases](https://github.com/fderuiter/deruiter.dev/releases) page. Work in
-progress is tracked in the open:
+[Releases](https://github.com/fderuiter/deruiter.dev/releases) page. The clinical tools
+are at their intended scope
+([ADR 0076](adr/0076-backlog-decisions-and-scope-freeze.md)):
 
-| Track                                                      | Where it stands                                                                                                                                                                                             |
-| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Clinical Study Studio](https://deruiter.dev/study-studio) | Live and marked in development. Designs a USDM study and its randomization ([#3071](https://github.com/fderuiter/deruiter.dev/issues/3071), [#3997](https://github.com/fderuiter/deruiter.dev/issues/3997)) |
-| CDISC CORE coverage                                        | Findings show on the standards page; checking every artifact against official sources continues ([#2992](https://github.com/fderuiter/deruiter.dev/issues/2992))                                            |
-| Clinical systems and AI                                    | The [AI governance](https://deruiter.dev/clinical/ai-governance) page is live; review queues and evaluation sets are next ([#3559](https://github.com/fderuiter/deruiter.dev/issues/3559))                  |
+| Track                                                      | Where it stands                                                                                                                       |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| [Clinical Study Studio](https://deruiter.dev/study-studio) | Live and marked in development. Designs a USDM study, its schedule and its randomization                                              |
+| CDISC CORE coverage                                        | Findings show on the [standards page](https://deruiter.dev/clinical/standards), beside the pinned and newest version of each standard |
+| Clinical systems and AI                                    | The [AI governance](https://deruiter.dev/clinical/ai-governance) page and the mapping review queue with its decision log are live     |
 
 Some limits are on purpose. It's a one-person project, so the clinical tools
 model one sponsor's view of eight synthetic studies, not a multi-tenant

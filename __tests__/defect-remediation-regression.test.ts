@@ -145,6 +145,7 @@ import {
   BATHTUB_BOUNDS,
   endlessPace,
   type WorkingWithDuckState,
+  scrubBelly,
 } from "@/lib/working-with-duck";
 import { sanitizeError, sanitizeString } from "@/lib/error-sanitization";
 import { evaluateCanaryRollout } from "@/scripts/canary-analyzer";
@@ -4401,5 +4402,20 @@ describe("Working With Duck bathtub geometry, phase order, and completion reward
     expect(exitedEarly.isMuddy).toBe(true);
     expect(exitedEarly.excitement).toBe(37);
     expect(exitedEarly.bladder).toBe(17);
+  });
+});
+
+describe("Working With Duck belly rub aim (#3911)", () => {
+  it("counts a rub aimed at Duck's own position and ignores the old fixed point", () => {
+    const start = createInitialDuckGameState(1, "campaign");
+    const flopped = {
+      ...start,
+      status: "running" as const,
+      duck: { ...start.duck, state: "THE_FLOP" as const, x: 600, y: 300 },
+    };
+    expect(scrubBelly(flopped, 400, 250)).toBe(flopped);
+    expect(
+      scrubBelly(flopped, flopped.duck.x, flopped.duck.y).bellyRubProgress
+    ).toBeGreaterThan(0);
   });
 });

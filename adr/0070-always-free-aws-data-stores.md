@@ -41,3 +41,17 @@ The DSQL schema cannot use temporary tables, triggers or PL/pgSQL, and allows on
 - **Query DSQL live from `/platform/sql`.** It would show a real distributed database answering, but every query would be a function invocation against a nearly exhausted compute budget. The DuckDB workbench stays in the browser.
 - **Replace Upstash and Neon for visitor counters with DynamoDB.** Compute-neutral and plausibly simpler, but it changes ADR 0036's governed design. Deferred until the two uses above have run a month at $0.
 - **Keep nothing deployed (ADR 0066 as written).** Cheaper in attention, but it leaves the AWS story unproven when a free, credential-less path now exists.
+
+## Amendment 2026-12-28: nothing further is built on AWS or a second Neon project
+
+The owner chose a separate Neon project over AWS (#3207), and
+`.github/workflows/dsql-load.yml` was retargeted to it (#3208). That project was
+never created, and [#3778](https://github.com/fderuiter/deruiter.dev/issues/3778), [#3249](https://github.com/fderuiter/deruiter.dev/issues/3249) and [#3252](https://github.com/fderuiter/deruiter.dev/issues/3252) closed as not planned
+([ADR 0076](0076-backlog-decisions-and-scope-freeze.md)). So:
+
+- no page reads a load manifest or run ledger, at build time or per request;
+- the manual loader stays in the repository and does nothing until
+  `WAREHOUSE_DATABASE_URL` is set;
+- the AWS account closes itself about 2027-04-26. Before then, [#3036](https://github.com/fderuiter/deruiter.dev/issues/3036) tracks
+  removing the integration, `infra/aws/`, the loader's `dsql` target and the two
+  AWS resources drawn on `/platform/architecture`.

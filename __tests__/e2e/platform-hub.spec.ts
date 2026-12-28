@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { PLATFORM_CAPABILITIES } from "../../app/platform/capabilities";
 import { WCAG_22_AA_TAGS } from "./helpers/axe-audit";
 import { settleFooterTicker } from "./helpers/footer-ticker";
 
@@ -16,7 +17,9 @@ for (const width of [320, 375, 768, 1440]) {
     await expect(
       page.getByRole("heading", { name: "Capability map" })
     ).toBeVisible();
-    await expect(page.locator("article")).toHaveCount(13);
+    await expect(page.locator("article")).toHaveCount(
+      PLATFORM_CAPABILITIES.length
+    );
 
     const overflowing = await page.evaluate(() => {
       const viewportWidth = document.documentElement.clientWidth;

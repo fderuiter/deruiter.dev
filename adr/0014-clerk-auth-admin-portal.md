@@ -32,3 +32,19 @@ We adopt `@clerk/nextjs` configured with an **Edge Middleware Chaining & Environ
 - Public routes remain 100% static, fast, and accessible without auth friction.
 - Edge security headers and anonymous telemetry fingerprinting are preserved without conflict.
 - The build, quality verification, and CI pipelines continue to run cleanly offline.
+
+## Amendment 2026-12-28: admin access policy
+
+Moved here from [#3474](https://github.com/fderuiter/deruiter.dev/issues/3474) when it closed into [#3036](https://github.com/fderuiter/deruiter.dev/issues/3036) ([ADR 0076](0076-backlog-decisions-and-scope-freeze.md)). This is the
+policy, not a record that the live settings were checked.
+
+- The admin app is invite-only. Public pages and the clinical tools need no
+  sign-in.
+- Production and Preview use separate Clerk instances, and Preview uses
+  development keys.
+- `ADMIN_USER_IDS`, set server-side, is the authority. `ADMIN_EMAILS` stays
+  unset once the IDs are enrolled and tested.
+- The owner's identity-provider and hosting accounts use strong MFA, with
+  recovery codes kept offline. No paid Clerk add-on is bought for MFA.
+- Recovery means restoring an approved ID through the Clerk console and the
+  protected deployment settings, then revoking old sessions.

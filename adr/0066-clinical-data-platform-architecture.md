@@ -355,3 +355,12 @@ both inside AWS's permanent monthly free quotas. GitHub Actions writes to
 them and production builds read them; public pages still read nothing at
 request time. The rest of the reference architecture stays synthesized,
 never deployed.
+
+## Amendment 2026-12-28: the shipped scope is final
+
+These parts of the capability map were declined ([ADR 0076](0076-backlog-decisions-and-scope-freeze.md)): the migration lab and
+interoperability adapters (row 5, #2643, #2644), the validation package and
+controls matrix (rows 6 and 11, #2639, #2640), vendor oversight (#2646), the
+dbt, SQL Server and Power BI projects (row 10, #2627, #2628, #2629), the CDK app
+(row 4, #2642), and the case study and operating model (rows 9 and 12, #2647).
+`/platform` lists only capabilities a visitor can open.

@@ -617,4 +617,245 @@ describe("study design grid", () => {
     ).toBe("DEMO-301");
     repo.dispose();
   });
+
+  it("renders a layout-reserving aria-busy skeleton while the study session is opening", () => {
+    const repo = createStudyRepositoryClient();
+    vi.spyOn(repo, "initialize").mockImplementation(
+      () => new Promise(() => {})
+    );
+
+    const { container } = render(<StudyDesignGrid repository={repo} />);
+    const status = screen.getByRole("status");
+    expect(status.getAttribute("aria-busy")).toBe("true");
+    expect(status.textContent).toContain("Opening the study…");
+    expect(
+      container.querySelectorAll(".motion-safe\\:animate-pulse").length
+    ).toBeGreaterThan(0);
+    repo.dispose();
+  });
+
+  it("surfaces QuotaExceededError with Retry save, retries cleanly, and clears generic save errors on study switch", async () => {
+    const idb = new IDBFactory();
+    const repo = createStudyRepositoryClient({ indexedDB: idb });
+    const baseSave = repo.saveWorkspace.bind(repo);
+    let failMode: "quota" | "generic" | null = "quota";
+    const saveSpy = vi
+      .spyOn(repo, "saveWorkspace")
+      .mockImplementation((...args) => {
+        if (failMode === "quota") {
+          const err = new Error("The quota has been exceeded.");
+          err.name = "QuotaExceededError";
+          return Promise.reject(err);
+        }
+        if (failMode === "generic") {
+          return Promise.reject(
+            new TypeError(
+              "Cannot read properties of undefined\n    at IDBTransaction (https://deruiter.dev/chunk.js:1:2)"
+            )
+          );
+        }
+        return baseSave(...args);
+      });
+
+    render(<StudyDesignGrid repository={repo} />);
+    await screen.findByRole("table");
+
+    // Trigger a save that rejects with QuotaExceededError.
+    renameFirstArm("Quota Test Arm");
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/Browser storage is full/i);
+    const retryBtn = screen.getByRole("button", { name: "Retry save" });
+    expect(retryBtn.className).toContain("min-h-12");
+
+    // Clear simulated failure and click Retry save -> persists and clears banner.
+    failMode = null;
+    fireEvent.click(retryBtn);
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Retry save" })).toBeNull();
+    });
+    expect(saveSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
+
+    // Trigger a generic error with raw stack trace -> sanitized, then cleared on study switch.
+    failMode = "generic";
+    renameFirstArm("Generic Error Arm");
+    const genericAlert = await screen.findByRole("alert");
+    expect(genericAlert.textContent).not.toMatch(/TypeError|https?:\/\//);
+    expect(genericAlert.textContent).toMatch(/could not be saved/i);
+
+    failMode = null;
+    const studySelect = screen.getByRole("combobox", { name: "Active study" });
+    const options = within(studySelect).getAllByRole(
+      "option"
+    ) as HTMLOptionElement[];
+    const otherStudy = options.find((opt) => opt.value !== "DEMO-301");
+    if (otherStudy) {
+      fireEvent.change(studySelect, { target: { value: otherStudy.value } });
+      await waitFor(() => {
+        expect(screen.queryByRole("button", { name: "Retry save" })).toBeNull();
+      });
+    }
+
+    repo.dispose();
+  });
+
+  it("surfaces errors from conflict force-save and branch actions with Retry save", async () => {
+    const idb = new IDBFactory();
+    const repo = createStudyRepositoryClient({ indexedDB: idb });
+    const baseSave = repo.saveWorkspace.bind(repo);
+    const baseBranch = repo.branchConflictToNewStudy.bind(repo);
+
+    let mode: "conflict" | "fail-force" | "fail-branch" | "ok" = "conflict";
+    vi.spyOn(repo, "saveWorkspace").mockImplementation(async (...args) => {
+      const [studyId, , options] = args;
+      if (mode === "conflict" && !options?.force) {
+        const latest = await repo.getRecord(studyId);
+        return {
+          status: "conflict",
+          expectedRevisionId: options?.expectedRevisionId ?? "R1",
+          currentRevisionId: "R99",
+          latestRecord: latest,
+        };
+      }
+      if (mode === "fail-force" && options?.force) {
+        throw new Error("Force overwrite failed.");
+      }
+      return baseSave(...args);
+    });
+    vi.spyOn(repo, "branchConflictToNewStudy").mockImplementation((...args) => {
+      if (mode === "fail-branch") {
+        const err = new Error("Quota exceeded while branching");
+        err.name = "QuotaExceededError";
+        return Promise.reject(err);
+      }
+      return baseBranch(...args);
+    });
+
+    render(<StudyDesignGrid repository={repo} />);
+    await screen.findByRole("table");
+
+    // 1. Trigger conflict -> click Overwrite -> fails -> Retry save succeeds.
+    renameFirstArm("Conflict Arm 1");
+    const overwriteBtn = await screen.findByRole("button", {
+      name: /Overwrite with this tab/i,
+    });
+    mode = "fail-force";
+    fireEvent.click(overwriteBtn);
+
+    const forceAlert = await screen.findByRole("alert");
+    expect(forceAlert.textContent).toContain("Force overwrite failed.");
+    mode = "ok";
+    fireEvent.click(screen.getByRole("button", { name: "Retry save" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Retry save" })).toBeNull();
+    });
+
+    // 2. Trigger conflict -> click Save as branch -> fails -> Retry save succeeds.
+    mode = "conflict";
+    renameFirstArm("Conflict Arm 2");
+    const branchBtn = await screen.findByRole("button", {
+      name: /Save as branch/i,
+    });
+    mode = "fail-branch";
+    fireEvent.click(branchBtn);
+
+    const branchAlert = await screen.findByRole("alert");
+    expect(branchAlert.textContent).toMatch(/Browser storage is full/i);
+    mode = "ok";
+    fireEvent.click(screen.getByRole("button", { name: "Retry save" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Retry save" })).toBeNull();
+    });
+
+    repo.dispose();
+  });
+
+  it("supports Cmd/Ctrl+Z undo and Cmd/Ctrl+Shift+Z or Ctrl+Y redo shortcuts while respecting inputs and conflict dialogs", async () => {
+    const repo = createStudyRepositoryClient();
+    const baseSave = repo.saveWorkspace.bind(repo);
+    let returnConflict = false;
+    vi.spyOn(repo, "saveWorkspace").mockImplementation(async (...args) => {
+      if (returnConflict) {
+        const latest = await repo.getRecord(args[0]);
+        return {
+          status: "conflict",
+          expectedRevisionId: "R1",
+          currentRevisionId: "R99",
+          latestRecord: latest,
+        };
+      }
+      return baseSave(...args);
+    });
+
+    render(<StudyDesignGrid repository={repo} />);
+    await screen.findByRole("table");
+
+    const undoBtn = screen.getByRole("button", { name: "Undo" });
+    const redoBtn = screen.getByRole("button", { name: "Redo" });
+    expect(undoBtn.getAttribute("aria-keyshortcuts")).toBe("Control+Z Meta+Z");
+    expect(redoBtn.getAttribute("aria-keyshortcuts")).toBe(
+      "Control+Shift+Z Meta+Shift+Z Control+Y"
+    );
+
+    renameFirstArm("Keyboard Shortcut Arm");
+    expect(within(table()).getAllByRole("rowheader")[0].textContent).toContain(
+      "Keyboard Shortcut Arm"
+    );
+
+    // Focus an input and press Ctrl+Z -> must NOT undo the study edit.
+    const armNameInput = within(
+      screen.getByRole("region", { name: /^Edit arm / })
+    ).getByRole("textbox", { name: "Arm name" });
+    armNameInput.focus();
+    fireEvent.keyDown(armNameInput, { key: "z", ctrlKey: true });
+    expect(within(table()).getAllByRole("rowheader")[0].textContent).toContain(
+      "Keyboard Shortcut Arm"
+    );
+
+    // Focus a contenteditable element and press Meta+Z -> must NOT undo.
+    const editable = document.createElement("div");
+    editable.setAttribute("contenteditable", "true");
+    document.body.appendChild(editable);
+    fireEvent.keyDown(editable, { key: "z", metaKey: true });
+    expect(within(table()).getAllByRole("rowheader")[0].textContent).toContain(
+      "Keyboard Shortcut Arm"
+    );
+    editable.remove();
+
+    // Blur back to document body -> Ctrl+Z undoes and announces via live region.
+    armNameInput.blur();
+    fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+    expect(within(table()).getAllByRole("rowheader")[0].textContent).toContain(
+      "Placebo"
+    );
+    expect(screen.getByRole("status").textContent).toMatch(/^Undid:/);
+
+    // Ctrl+Y redoes.
+    fireEvent.keyDown(window, { key: "y", ctrlKey: true });
+    expect(within(table()).getAllByRole("rowheader")[0].textContent).toContain(
+      "Keyboard Shortcut Arm"
+    );
+    expect(screen.getByRole("status").textContent).toMatch(/^Redid:/);
+
+    // Meta+Z undoes, Meta+Shift+Z redoes.
+    fireEvent.keyDown(window, { key: "z", metaKey: true });
+    expect(within(table()).getAllByRole("rowheader")[0].textContent).toContain(
+      "Placebo"
+    );
+    fireEvent.keyDown(window, { key: "z", metaKey: true, shiftKey: true });
+    expect(within(table()).getAllByRole("rowheader")[0].textContent).toContain(
+      "Keyboard Shortcut Arm"
+    );
+
+    // When conflictPrompt is open, Ctrl+Z must NOT undo.
+    returnConflict = true;
+    renameFirstArm("Conflict Guard Arm");
+    await screen.findByRole("button", { name: /Overwrite with this tab/i });
+    fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+    expect(within(table()).getAllByRole("rowheader")[0].textContent).toContain(
+      "Conflict Guard Arm"
+    );
+
+    repo.dispose();
+  });
 });

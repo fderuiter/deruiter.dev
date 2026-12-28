@@ -47,12 +47,16 @@ export function StudyNarrativePanel({
   apply,
   pipelineLineage = null,
   pipelineLineageLoading = false,
+  pipelineLineageError = null,
+  onRetryPipelineLineage,
 }: {
   readonly studyId?: string;
   readonly workspace: StudyWorkspace;
   readonly apply: StudyApplyFn;
   readonly pipelineLineage?: StudyPipelineLineage | null;
   readonly pipelineLineageLoading?: boolean;
+  readonly pipelineLineageError?: string | null;
+  readonly onRetryPipelineLineage?: () => void;
 }) {
   const narrative = projectStudyNarrative(workspace);
   const effectiveStudyId =
@@ -115,6 +119,8 @@ export function StudyNarrativePanel({
                   studyId={effectiveStudyId}
                   pipelineLineage={pipelineLineage}
                   pipelineLineageLoading={pipelineLineageLoading}
+                  pipelineLineageError={pipelineLineageError}
+                  onRetryPipelineLineage={onRetryPipelineLineage}
                 />
               </li>
             ))}
@@ -184,6 +190,8 @@ function ObjectiveCard({
   studyId,
   pipelineLineage,
   pipelineLineageLoading,
+  pipelineLineageError,
+  onRetryPipelineLineage,
 }: {
   readonly objective: StudyObjectiveView;
   readonly index: number;
@@ -192,6 +200,8 @@ function ObjectiveCard({
   readonly studyId: string;
   readonly pipelineLineage: StudyPipelineLineage | null;
   readonly pipelineLineageLoading: boolean;
+  readonly pipelineLineageError: string | null;
+  readonly onRetryPipelineLineage?: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [addingEndpoint, setAddingEndpoint] = useState(false);
@@ -386,6 +396,8 @@ function ObjectiveCard({
                   studyId={studyId}
                   pipelineLineage={pipelineLineage}
                   pipelineLineageLoading={pipelineLineageLoading}
+                  pipelineLineageError={pipelineLineageError}
+                  onRetryPipelineLineage={onRetryPipelineLineage}
                 />
               </li>
             ))}
@@ -412,6 +424,8 @@ function EndpointCard({
   studyId,
   pipelineLineage,
   pipelineLineageLoading,
+  pipelineLineageError,
+  onRetryPipelineLineage,
 }: {
   readonly endpoint: StudyEndpointView;
   readonly index: number;
@@ -420,6 +434,8 @@ function EndpointCard({
   readonly studyId: string;
   readonly pipelineLineage: StudyPipelineLineage | null;
   readonly pipelineLineageLoading: boolean;
+  readonly pipelineLineageError: string | null;
+  readonly onRetryPipelineLineage?: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(endpoint.name);
@@ -560,6 +576,8 @@ function EndpointCard({
         studyId={studyId}
         lineage={pipelineLineage}
         loading={pipelineLineageLoading}
+        error={pipelineLineageError}
+        onRetry={onRetryPipelineLineage}
       />
 
       {editing && (

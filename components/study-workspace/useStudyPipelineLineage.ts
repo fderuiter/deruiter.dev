@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   projectStudyAnalysisIntent,
   projectStudyNarrative,
   type StudyWorkspace,
 } from "@/lib/study-workspace";
+import { formatWorkbenchError } from "@/components/clinical/workbench-error";
 import {
   STUDY_LINEAGE_PROTOCOL_VERSION,
   type EndpointLineageContext,
@@ -30,6 +31,8 @@ interface UseStudyPipelineLineageOptions {
 interface UseStudyPipelineLineageResult {
   readonly lineage: StudyPipelineLineage | null;
   readonly loading: boolean;
+  readonly error: string | null;
+  readonly retry: () => void;
 }
 
 function collectEndpointTargets(
@@ -90,6 +93,10 @@ export function useStudyPipelineLineage({
   const [resolvedByKey, setResolvedByKey] = useState<
     Readonly<Record<string, ResolvedStudyLineage>>
   >({});
+  const [errorByKey, setErrorByKey] = useState<
+    Readonly<Record<string, string>>
+  >({});
+  const [retryNonce, setRetryNonce] = useState(0);
 
   const workerRef = useRef<Worker | null>(null);
   const workerUnavailableRef = useRef(false);
@@ -105,11 +112,24 @@ export function useStudyPipelineLineage({
   const mountedRef = useRef(true);
 
   const cachedLineage = resolvedByKey[cacheKey];
+  const currentError = errorByKey[cacheKey] ?? null;
+
+  const retry = useCallback(() => {
+    setErrorByKey((prev) => {
+      if (!(cacheKey in prev)) return prev;
+      const next = { ...prev };
+      delete next[cacheKey];
+      return next;
+    });
+    setRetryNonce((n) => n + 1);
+  }, [cacheKey]);
 
   const endpoints = useMemo(
     () =>
-      shouldDerive && !cachedLineage ? collectEndpointTargets(workspace) : [],
-    [shouldDerive, cachedLineage, workspace]
+      shouldDerive && !cachedLineage && !currentError
+        ? collectEndpointTargets(workspace)
+        : [],
+    [shouldDerive, cachedLineage, currentError, workspace]
   );
 
   useEffect(() => {
@@ -136,7 +156,7 @@ export function useStudyPipelineLineage({
   }, []);
 
   useEffect(() => {
-    if (!shouldDerive || cachedLineage) return;
+    if (!shouldDerive || cachedLineage || currentError) return;
 
     const sequenceId = nextSequenceIdRef.current++;
     activeSequenceIdRef.current = sequenceId;
@@ -155,25 +175,33 @@ export function useStudyPipelineLineage({
 
     const handleResponse = (
       response: StudyLineageResponse,
-      expectedKey: string,
-      fallbackStudyId: string,
-      fallbackRevisionId: string
+      expectedKey: string
     ) => {
       if (!mountedRef.current) return;
       if (response.sequenceId !== activeSequenceIdRef.current) return;
       if (response.kind === "canceled") return;
 
-      const resolved: ResolvedStudyLineage =
-        response.kind === "result"
-          ? response.lineage
-          : {
-              studyId: fallbackStudyId,
-              revisionId: fallbackRevisionId,
-              status: "no-run",
-              chains: {},
-            };
-
       pendingCommandRef.current = null;
+      if (response.kind === "error") {
+        const formatted = formatWorkbenchError(response.message, {
+          fallback:
+            "Pipeline lineage could not be derived right now. Select Retry to try again.",
+        });
+        setErrorByKey((prev) =>
+          prev[expectedKey] === formatted
+            ? prev
+            : { ...prev, [expectedKey]: formatted }
+        );
+        return;
+      }
+
+      const resolved = response.lineage;
+      setErrorByKey((prev) => {
+        if (!(expectedKey in prev)) return prev;
+        const next = { ...prev };
+        delete next[expectedKey];
+        return next;
+      });
       setResolvedByKey((prev) =>
         prev[expectedKey] === resolved
           ? prev
@@ -209,12 +237,7 @@ export function useStudyPipelineLineage({
               inThreadHostRef.current = createStudyLineageHost((response) => {
                 const pending = pendingCommandRef.current;
                 if (!pending) return;
-                handleResponse(
-                  response,
-                  pending.key,
-                  pending.command.studyId,
-                  pending.command.revisionId
-                );
+                handleResponse(response, pending.key);
               });
             }
             inThreadHostRef.current.receive(targetCommand);
@@ -227,9 +250,7 @@ export function useStudyPipelineLineage({
                 sequenceId: targetCommand.sequenceId,
                 message: "Lineage host failed to load.",
               },
-              targetKey,
-              targetCommand.studyId,
-              targetCommand.revisionId
+              targetKey
             );
           });
       }, 0);
@@ -261,12 +282,7 @@ export function useStudyPipelineLineage({
         workerRespondedRef.current = true;
         const pending = pendingCommandRef.current;
         if (!pending) return;
-        handleResponse(
-          event.data,
-          pending.key,
-          pending.command.studyId,
-          pending.command.revisionId
-        );
+        handleResponse(event.data, pending.key);
       };
 
       created.onerror = (event) => {
@@ -292,9 +308,7 @@ export function useStudyPipelineLineage({
               sequenceId: pending.command.sequenceId,
               message: event.message || "The lineage worker failed.",
             },
-            pending.key,
-            pending.command.studyId,
-            pending.command.revisionId
+            pending.key
           );
         }
       };
@@ -342,6 +356,8 @@ export function useStudyPipelineLineage({
   }, [
     shouldDerive,
     cachedLineage,
+    currentError,
+    retryNonce,
     cacheKey,
     studyId,
     revisionId,
@@ -351,16 +367,20 @@ export function useStudyPipelineLineage({
   ]);
 
   if (explicitLineage !== undefined) {
-    return { lineage: explicitLineage, loading: false };
+    return { lineage: explicitLineage, loading: false, error: null, retry };
   }
 
   if (!enabled) {
-    return { lineage: null, loading: false };
+    return { lineage: null, loading: false, error: null, retry };
   }
 
   if (cachedLineage) {
-    return { lineage: cachedLineage, loading: false };
+    return { lineage: cachedLineage, loading: false, error: null, retry };
   }
 
-  return { lineage: null, loading: true };
+  if (currentError) {
+    return { lineage: null, loading: false, error: currentError, retry };
+  }
+
+  return { lineage: null, loading: true, error: null, retry };
 }

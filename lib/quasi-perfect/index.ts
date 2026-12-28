@@ -1,5 +1,6 @@
 export * from "./types";
 export * from "./engine";
+export * from "./linear-arithmetic";
 export * from "./tactics";
 export * from "./levels";
 export * from "./ram";

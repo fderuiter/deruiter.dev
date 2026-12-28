@@ -20,6 +20,7 @@ import {
   substituteVariable,
 } from "./engine";
 import { parseFormulaWithError } from "./compiler";
+import { verifyLinearEntailment } from "./linear-arithmetic";
 
 /**
  * Unfolds the Nat definitions Lean's `rfl` sees through: addition and
@@ -676,23 +677,34 @@ export const tacticDefs: Record<TacticId, TacticDef> = {
       "Solve linear integer arithmetic inequalities over Presburger arithmetic.",
     baseRamCost: 10,
     failureCost: 1,
-    execute: (targetNode, globalAST) => {
+    execute: (targetNode, globalAST, hypotheses = []) => {
       const nodeToTest =
         targetNode.type === "Inequality" || targetNode.type === "Equality"
           ? targetNode
           : globalAST;
 
-      const rendered = renderASTString(nodeToTest);
-      if (
-        rendered.includes("σ") ||
-        rendered.includes("^") ||
-        rendered.includes("x * x")
-      ) {
+      const verification = verifyLinearEntailment(nodeToTest, hypotheses, {
+        integerMode: true,
+        allowOpaqueFunctions: false,
+      });
+
+      if (!verification.entailed) {
+        let message =
+          "error: tactic 'omega' failed: goal is not entailed by active linear integer hypotheses.";
+        if (verification.reason === "non_relational") {
+          message =
+            "error: tactic 'omega' failed: target must be a linear equality or inequality.";
+        } else if (verification.reason === "nonlinear") {
+          message =
+            "error: omega cannot evaluate non-linear arithmetic or function terms (e.g. x * x or σ(n)). Presburger arithmetic is strictly linear.";
+        } else if (verification.reason === "limit_exceeded") {
+          message =
+            "error: tactic 'omega' failed: linear arithmetic system exceeded solver constraint limit.";
+        }
         return {
           success: false,
           ramConsumed: tacticDefs.omega.failureCost,
-          message:
-            "error: omega cannot evaluate non-linear arithmetic (e.g. x * x or σ(n)). Presburger arithmetic is strictly linear.",
+          message,
         };
       }
 
@@ -722,11 +734,37 @@ export const tacticDefs: Record<TacticId, TacticDef> = {
       "Linear arithmetic solver for linear combinations of hypotheses.",
     baseRamCost: 8,
     failureCost: 1,
-    execute: (targetNode, globalAST) => {
+    execute: (targetNode, globalAST, hypotheses = []) => {
       const nodeToTest =
         targetNode.type === "Inequality" || targetNode.type === "Equality"
           ? targetNode
           : globalAST;
+
+      const verification = verifyLinearEntailment(nodeToTest, hypotheses, {
+        integerMode: false,
+        allowOpaqueFunctions: true,
+      });
+
+      if (!verification.entailed) {
+        let message =
+          "error: tactic 'linarith' failed: goal is not entailed by active linear hypotheses.";
+        if (verification.reason === "non_relational") {
+          message =
+            "error: tactic 'linarith' failed: target must be a linear equality or inequality.";
+        } else if (verification.reason === "nonlinear") {
+          message =
+            "error: tactic 'linarith' failed: target contains non-linear arithmetic.";
+        } else if (verification.reason === "limit_exceeded") {
+          message =
+            "error: tactic 'linarith' failed: linear arithmetic system exceeded solver constraint limit.";
+        }
+        return {
+          success: false,
+          ramConsumed: tacticDefs.linarith.failureCost,
+          message,
+        };
+      }
+
       const trueNode: ASTNode = {
         id: `linarith-${Date.now()}`,
         type: "Boolean",

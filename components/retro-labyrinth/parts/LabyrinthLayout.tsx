@@ -830,7 +830,10 @@ export function LabyrinthLayout({
           <div className="flex items-center gap-1 bg-neutral-900 p-0.5 rounded-lg text-xs">
             <button
               type="button"
-              onClick={() => intents.selectRunMode("full")}
+              onClick={() => {
+                if (touchCabinet) setOptionsOpen(false);
+                intents.selectRunMode("full");
+              }}
               aria-pressed={gameMode === "roguelike" && runMode === "full"}
               className={`px-2 py-0.5 rounded cursor-pointer transition-colors [@media(pointer:coarse)]:min-h-11 ${
                 gameMode === "roguelike" && runMode === "full"
@@ -842,7 +845,10 @@ export function LabyrinthLayout({
             </button>
             <button
               type="button"
-              onClick={() => intents.selectRunMode("quick")}
+              onClick={() => {
+                if (touchCabinet) setOptionsOpen(false);
+                intents.selectRunMode("quick");
+              }}
               aria-pressed={gameMode === "roguelike" && runMode === "quick"}
               className={`px-2 py-0.5 rounded cursor-pointer transition-colors [@media(pointer:coarse)]:min-h-11 ${
                 gameMode === "roguelike" && runMode === "quick"
@@ -853,7 +859,10 @@ export function LabyrinthLayout({
               Quick Run
             </button>
             <button
-              onClick={() => intents.playClassic(1)}
+              onClick={() => {
+                if (touchCabinet) setOptionsOpen(false);
+                intents.playClassic(1);
+              }}
               className={`px-2 py-0.5 rounded cursor-pointer transition-colors [@media(pointer:coarse)]:min-h-11 ${
                 gameMode === "classic" && stage === 1
                   ? "bg-amber-500 text-black font-bold"
@@ -863,7 +872,10 @@ export function LabyrinthLayout({
               Subnet 01
             </button>
             <button
-              onClick={() => intents.playClassic(2)}
+              onClick={() => {
+                if (touchCabinet) setOptionsOpen(false);
+                intents.playClassic(2);
+              }}
               className={`px-2 py-0.5 rounded cursor-pointer transition-colors [@media(pointer:coarse)]:min-h-11 ${
                 gameMode === "classic" && stage === 2
                   ? "bg-amber-500 text-black font-bold"

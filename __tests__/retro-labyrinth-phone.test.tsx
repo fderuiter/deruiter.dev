@@ -17,6 +17,7 @@ import {
   useLabyrinthSession,
 } from "@/components/retro-labyrinth/RetroLabyrinthSession";
 import { PhoneView } from "@/components/retro-labyrinth/views/PhoneView";
+import { TabletView } from "@/components/retro-labyrinth/views/TabletView";
 import {
   PhoneDeathCard,
   PhoneHexTerminal,
@@ -96,10 +97,11 @@ function stubPointer(coarse: boolean) {
   })) as unknown as typeof window.matchMedia;
 }
 
-function renderGame(options: { touch: boolean }) {
+function renderGame(options: { touch: boolean; view?: "phone" | "tablet" }) {
   // The cabinet's pause service (#2357): an auto-pause is a pause with an
   // automatic reason, such as a hidden tab.
   const controller = createPauseController();
+  const touchView = options.view ?? "phone";
   const view = render(
     <CabinetTouchContext.Provider value={options.touch}>
       <CabinetPauseProvider controller={controller}>
@@ -107,7 +109,11 @@ function renderGame(options: { touch: boolean }) {
             out; the desktop view reads no device (#2966). */}
         {options.touch ? (
           <RetroLabyrinthSessionProvider active>
-            <PhoneView isMounted />
+            {touchView === "tablet" ? (
+              <TabletView isMounted />
+            ) : (
+              <PhoneView isMounted />
+            )}
           </RetroLabyrinthSessionProvider>
         ) : (
           <RetroLabyrinth isMounted />
@@ -117,6 +123,7 @@ function renderGame(options: { touch: boolean }) {
   );
   return {
     ...view,
+    controller,
     autoPause: () => controller.pause("hidden"),
   };
 }
@@ -632,10 +639,10 @@ describe("RetroLabyrinth phone non-maze screens (#2380)", () => {
     const { container } = renderGame({ touch: true });
     const mazeFrame = container.querySelector(".arcade-labyrinth-canvas")!;
 
-    // Switch to Subnet 01 where Market is open
+    // Switch to Subnet 01 where Market is open; switching modes closes Options
     fireEvent.click(screen.getByRole("button", { name: "Options" }));
     fireEvent.click(screen.getByRole("button", { name: "Subnet 01" }));
-    fireEvent.click(screen.getByRole("button", { name: "Close Options" }));
+    expect(screen.queryByTestId("labyrinth-options-sheet")).toBeNull();
 
     // Open More -> Market
     fireEvent.click(screen.getByRole("button", { name: "More" }));
@@ -909,5 +916,142 @@ describe("RetroLabyrinth phone non-maze screens (#2380)", () => {
     expect(screen.getByTestId("labyrinth-run-rooms").textContent).toContain(
       "R01 DMZ 10"
     );
+  });
+});
+
+describe("RetroLabyrinth touch Options mode switch and sheet pause regression", () => {
+  beforeEach(() => {
+    stubCanvas();
+    stubPointer(true);
+    window.localStorage.clear();
+    setCoachMarksSeen("retro-labyrinth", true);
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("closes the Options sheet on PhoneView when switching to Quick Run and Subnet 01", () => {
+    const { container, controller } = renderGame({
+      touch: true,
+      view: "phone",
+    });
+    const optionsBtn = screen.getByRole("button", { name: "Options" });
+
+    // Open Options and switch to Quick Run
+    fireEvent.click(optionsBtn);
+    expect(screen.getByTestId("labyrinth-options-sheet")).toBeTruthy();
+    expect(controller.getState().reasons.has("sheet")).toBe(true);
+    expect(container.textContent).toContain("Game Status: paused");
+
+    fireEvent.click(screen.getByRole("button", { name: "Quick Run" }));
+    expect(screen.queryByTestId("labyrinth-options-sheet")).toBeNull();
+    expect(optionsBtn.getAttribute("aria-expanded")).toBe("false");
+    expect(controller.getState().paused).toBe(false);
+    expect(container.textContent).toContain("Game Status: playing");
+
+    // Reopen Options to confirm Quick Run is active, then switch to Subnet 01
+    fireEvent.click(optionsBtn);
+    expect(
+      screen
+        .getByRole("button", { name: "Quick Run" })
+        .getAttribute("aria-pressed")
+    ).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Subnet 01" }));
+    expect(screen.queryByTestId("labyrinth-options-sheet")).toBeNull();
+    expect(screen.getByTestId("labyrinth-phone-floor").textContent).toBe(
+      "01Subnet"
+    );
+    expect(controller.getState().paused).toBe(false);
+    expect(container.textContent).toContain("Game Status: playing");
+  });
+
+  it("closes the Options sheet on TabletView when switching to Quick Run and Subnet 01", () => {
+    const { container, controller } = renderGame({
+      touch: true,
+      view: "tablet",
+    });
+    const optionsBtn = screen.getByRole("button", { name: "Options" });
+
+    // Open Options and switch to Quick Run
+    fireEvent.click(optionsBtn);
+    expect(screen.getByTestId("labyrinth-options-sheet")).toBeTruthy();
+    expect(controller.getState().reasons.has("sheet")).toBe(true);
+    expect(container.textContent).toContain("Game Status: paused");
+
+    fireEvent.click(screen.getByRole("button", { name: "Quick Run" }));
+    expect(screen.queryByTestId("labyrinth-options-sheet")).toBeNull();
+    expect(optionsBtn.getAttribute("aria-expanded")).toBe("false");
+    expect(controller.getState().paused).toBe(false);
+    expect(container.textContent).toContain("Game Status: playing");
+
+    // Reopen Options to confirm Quick Run is active, then switch to Subnet 01
+    fireEvent.click(optionsBtn);
+    expect(
+      screen
+        .getByRole("button", { name: "Quick Run" })
+        .getAttribute("aria-pressed")
+    ).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Subnet 01" }));
+    expect(screen.queryByTestId("labyrinth-options-sheet")).toBeNull();
+    expect(screen.getByTestId("labyrinth-phone-floor").textContent).toBe(
+      "SUBNET 01"
+    );
+    expect(controller.getState().paused).toBe(false);
+    expect(container.textContent).toContain("Game Status: playing");
+  });
+
+  it("preserves an existing user or hidden pause when switching modes from touch Options", () => {
+    const { container, controller } = renderGame({
+      touch: true,
+      view: "phone",
+    });
+
+    act(() => {
+      controller.pause("user");
+    });
+    expect(container.textContent).toContain("Game Status: paused");
+
+    fireEvent.click(screen.getByRole("button", { name: "Options" }));
+    expect(controller.getState().reasons.has("sheet")).toBe(true);
+    expect(controller.getState().reasons.has("user")).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Subnet 01" }));
+    expect(screen.queryByTestId("labyrinth-options-sheet")).toBeNull();
+    expect(controller.getState().reasons.has("sheet")).toBe(false);
+    expect(controller.getState().reasons.has("user")).toBe(true);
+    expect(container.textContent).toContain("Game Status: paused");
+  });
+
+  it("keeps simulation paused while a setup or sheet pause remains active during mode switch", () => {
+    const { container, controller } = renderGame({
+      touch: true,
+      view: "tablet",
+    });
+
+    // Hold a setup pause in pauseService while switching modes
+    act(() => {
+      controller.pause("setup");
+    });
+    expect(container.textContent).toContain("Game Status: paused");
+
+    fireEvent.click(screen.getByRole("button", { name: "Options" }));
+    fireEvent.click(screen.getByRole("button", { name: "Subnet 01" }));
+
+    // Options closed, releasing "sheet", but "setup" is still held so simulation stays paused
+    expect(screen.queryByTestId("labyrinth-options-sheet")).toBeNull();
+    expect(screen.getByTestId("labyrinth-phone-floor").textContent).toBe(
+      "SUBNET 01"
+    );
+    expect(controller.getState().reasons.has("setup")).toBe(true);
+    expect(container.textContent).toContain("Game Status: paused");
+
+    // Releasing "setup" resumes the loaded room cleanly via onResume
+    act(() => {
+      controller.resume("setup");
+    });
+    expect(controller.getState().paused).toBe(false);
+    expect(container.textContent).toContain("Game Status: playing");
   });
 });

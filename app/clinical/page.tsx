@@ -6,7 +6,6 @@ import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
 import {
   CLINICAL_JOURNEY,
   JOURNEY_EVIDENCE_LABELS,
-  PLANNED_JOURNEY_ITEMS,
   RELATED_CASE_STUDIES,
   RELATED_GAMES,
   RELATED_GAME_LABEL,
@@ -94,9 +93,6 @@ export default function ClinicalPage() {
               (study) => study.step === step.id
             );
             const games = RELATED_GAMES.filter((game) => game.step === step.id);
-            const planned = PLANNED_JOURNEY_ITEMS.filter(
-              (item) => item.step === step.id
-            );
             return (
               <li
                 key={step.id}
@@ -141,7 +137,7 @@ export default function ClinicalPage() {
                     ))}
                   </ul>
                 ) : null}
-                {related.length + games.length + planned.length > 0 ? (
+                {related.length + games.length > 0 ? (
                   <ul className="mt-4 grid min-w-0 gap-2 border-t border-white/[0.08] pt-4 text-sm text-slate-300">
                     {related.map((study) => (
                       <li key={study.slug} className="break-words">
@@ -164,12 +160,6 @@ export default function ClinicalPage() {
                         <span className="text-slate-400">
                           ({RELATED_GAME_LABEL}): {game.relation}
                         </span>
-                      </li>
-                    ))}
-                    {planned.map((item) => (
-                      <li key={item.title} className="break-words">
-                        <span>{item.title}</span>{" "}
-                        <span className="text-slate-400">(Planned)</span>
                       </li>
                     ))}
                   </ul>

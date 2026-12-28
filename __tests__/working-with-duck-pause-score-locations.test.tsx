@@ -77,6 +77,7 @@ vi.mock("@/hooks/useTelemetry", () => ({
 }));
 
 import { WorkingWithDuck } from "@/components/WorkingWithDuck";
+import { liveAnnouncer } from "@/lib/a11y/announcer";
 import {
   createInitialDuckGameState,
   enterDogPark,
@@ -195,6 +196,60 @@ describe("Working With Duck: pause, score and per-scene tips (#1645, #1646, #164
       ts += FRAME_MS;
     }
   }
+
+  describe("semantic actions report what happened (#3911)", () => {
+    async function press(name: string) {
+      const button = Array.from(
+        container.querySelectorAll<HTMLButtonElement>(
+          '[aria-label="Duck Companion Interactive Actions"] button'
+        )
+      ).find((b) => b.textContent?.trim() === name);
+      expect(button, name).toBeDefined();
+      const announce = vi.spyOn(liveAnnouncer, "announce");
+      await act(async () => {
+        button!.click();
+      });
+      const messages = announce.mock.calls.map(([message]) => message);
+      announce.mockRestore();
+      return messages;
+    }
+
+    it("rubs Duck's belly wherever Duck flopped", async () => {
+      const state = runningState();
+      await render({
+        ...state,
+        duck: { ...state.duck, state: "THE_FLOP", x: 600, y: 300 },
+      });
+      expect(await press("Scratch Belly Rub")).toEqual([
+        "Gave duck a belly rub.",
+      ]);
+    });
+
+    it("does not claim a belly rub while Duck is up", async () => {
+      const state = runningState();
+      await render({ ...state, duck: { ...state.duck, state: "IDLE_ROAM" } });
+      expect(await press("Scratch Belly Rub")).toEqual([
+        "Duck is not flopped over for a belly rub.",
+      ]);
+    });
+
+    it("does not claim a scrub once the lather is full", async () => {
+      const bath = enterBathtub(runningState());
+      await render(bath);
+      expect(await press("Scrub Duck")).toEqual([
+        "Scrubbed duck with soapy bubbles.",
+      ]);
+      await act(async () => root.unmount());
+      root = createRoot(container);
+      await render({
+        ...bath,
+        bathtubState: { ...bath.bathtubState, soapLather: 100 },
+      });
+      expect(await press("Scrub Duck")).toEqual([
+        "Duck is fully lathered. Rinse next.",
+      ]);
+    });
+  });
 
   describe("#1645 pause freezes play", () => {
     it("ignores treat, trick, toy and arrow keys while paused, and P resumes", async () => {

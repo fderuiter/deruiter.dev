@@ -1,15 +1,13 @@
 // @vitest-environment node
 /**
  * The clinical data journey map (#2689). Every step must open a page that
- * exists today, related case studies must be published, and planned work
- * must stay an issue rather than a route.
+ * exists today, and related case studies must be published.
  */
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   CLINICAL_JOURNEY,
-  PLANNED_JOURNEY_ITEMS,
   RELATED_CASE_STUDIES,
   RELATED_GAMES,
   RELATED_GAME_LABEL,
@@ -85,20 +83,6 @@ describe("clinical data journey map", () => {
         game.href
       );
     }
-  });
-
-  it("keeps planned work out of live routes", () => {
-    const hrefs = new Set(CLINICAL_JOURNEY.map((step) => step.href));
-    for (const item of PLANNED_JOURNEY_ITEMS) {
-      expect(item.title.length).toBeGreaterThan(0);
-      expect([...hrefs].some((href) => href.includes(String(item.issue)))).toBe(
-        false
-      );
-    }
-    const modernization = PLANNED_JOURNEY_ITEMS.find(
-      (item) => item.issue === 2647
-    )!;
-    expect(modernization.evidence).toEqual(["verified-experience"]);
   });
 
   it("places pages on the journey, and leaves other pages off it", () => {

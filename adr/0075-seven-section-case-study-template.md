@@ -86,3 +86,8 @@ __tests__/case-study-content-integrity.test.tsx`, `npm run lint:boundaries`,
   and studies still on the editorial and narrative fields.
 - Section content edited in the database is not supported; it ships through a
   pull request like the rest of the static dataset.
+
+## Amendment 2026-12-28: existing studies are not converted
+
+[#3561](https://github.com/fderuiter/deruiter.dev/issues/3561) closed as not planned ([ADR 0076](0076-backlog-decisions-and-scope-freeze.md)). Existing studies keep the editorial and
+narrative fields for good, and new ones can use the template.

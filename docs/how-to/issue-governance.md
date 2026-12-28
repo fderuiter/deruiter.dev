@@ -12,8 +12,8 @@ Work nests in this order:
 
 | Level | Purpose | Native type | Example |
 |---|---|---|---|
-| Portfolio | Groups several initiatives toward a strategic scope. Not used for routine work. | Task | #3172 |
-| Initiative | A significant outcome that spans several epics, with a stated success measure. | Task, label `type:initiative` | #3173 to #3177 |
+| Portfolio | Groups several initiatives toward a strategic scope. Not used for routine work. | Task | #3172 (closed) |
+| Initiative | A significant outcome that spans several epics, with a stated success measure. | Task, label `type:initiative` | #3173 to #3177 (closed) |
 | Epic | A coherent deliverable made of features or tasks. Has an objective and a checklist. | Task, label `type:epic` | #3140 |
 | Feature | A user-visible behavior that one or more tasks deliver. | Feature | |
 | Task | One pull request's worth of work. | Task | |
@@ -116,6 +116,11 @@ Work this section every time you handle an issue.
 3. **Execute.** Follow section 5.
 4. **Close.** Close with the right `state_reason`: `completed` when the PR merged, `not_planned` for declined work, `duplicate` with a link to the original. Confirm the parent checklist is ticked.
 5. **Record.** When a decision changes an issue's direction, comment with the decision and a link to the record.
+
+The owner closed the 2026 initiatives and most of the backlog on 2026-12-28.
+[ADR 0076](../../adr/0076-backlog-decisions-and-scope-freeze.md) lists what was
+declined and why. Read it before you file or reopen an issue in one of those
+areas, and keep the open list to work someone will do.
 
 Do not close an issue because it is old. Do not move a `needs-decision` or `status:on-hold` item without the person who set it.
 

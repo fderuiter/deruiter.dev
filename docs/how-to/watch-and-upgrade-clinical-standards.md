@@ -115,3 +115,9 @@ Moving a pin is a controlled upgrade (ADR 0065), in its own pull request:
 
 To stay on an older version on purpose, add a `hold` to the standard's
 entry in `bom.ts` saying why.
+
+Two pins stay behind by decision
+([ADR 0076](../../adr/0076-backlog-decisions-and-scope-freeze.md)): CDASHIG 2.2
+and ADaM OCCDS 1.0. The newer guides need a CDISC sign-in to download. Upgrade
+only from CDISC's own release package, never from an unofficial mirror or a
+release summary.

@@ -5,7 +5,6 @@ import { IntentLink } from "@/components/ui/IntentLink";
 import {
   CLINICAL_JOURNEY,
   JOURNEY_EVIDENCE_LABELS,
-  PLANNED_JOURNEY_ITEMS,
   RELATED_CASE_STUDIES,
   RELATED_GAMES,
   RELATED_GAME_LABEL,
@@ -33,7 +32,7 @@ const LINK =
 /**
  * Where a page sits in the clinical data journey: every step in order, the
  * previous and next step, what the page's evidence is drawn from, and the
- * related or planned work around it. Renders nothing off the journey.
+ * related work around it. Renders nothing off the journey.
  */
 export function ClinicalJourneyNav({
   path,
@@ -56,7 +55,6 @@ export function ClinicalJourneyNav({
   const games = isStep
     ? RELATED_GAMES.filter((game) => game.step === step.id)
     : [];
-  const planned = PLANNED_JOURNEY_ITEMS.filter((item) => item.step === step.id);
   const compact = variant === "compact";
 
   // One set of elements serves every width; classes decide what a folded
@@ -174,7 +172,7 @@ export function ClinicalJourneyNav({
             </>
           )}
         </p>
-        {(related.length > 0 || games.length > 0 || planned.length > 0) && (
+        {(related.length > 0 || games.length > 0) && (
           <ul className="mt-3 space-y-1 break-words">
             {related.map((study) => (
               <li key={study.slug}>
@@ -200,11 +198,6 @@ export function ClinicalJourneyNav({
                 <span className="text-slate-400">
                   ({RELATED_GAME_LABEL}): {game.relation}
                 </span>
-              </li>
-            ))}
-            {planned.map((item) => (
-              <li key={item.title}>
-                <span className="text-slate-100">Planned: {item.title}</span>
               </li>
             ))}
           </ul>

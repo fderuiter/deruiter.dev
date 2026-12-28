@@ -678,7 +678,9 @@ describe("study data package", () => {
         )
       ).generatedAt
     ).toBe("2027-01-01T08:30:00+01:00");
-  });
+    // Three full package builds take about 5 s with coverage on an idle machine,
+    // so a busy CI runner can pass the default 15 s limit.
+  }, 120_000);
 
   it("changes dataset hashes when the seed changes", async () => {
     const other = await buildStudyDataPackage(

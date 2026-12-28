@@ -10,14 +10,19 @@ import {
   ARCADE_TUTORIALS_KEY,
   arcadeCoreSlice,
   arcadeDailySlice,
+  garminBadgesSlice,
+  garminBestSplitsSlice,
+  garminRaceBoardsSlice,
   laserLoonStarsSlice,
   protocolDriftEfficiencyBestsSlice,
+  quasiPuzzlerSandboxSlice,
   read,
   retroLabyrinthProfileSlice,
   setCoachMarksSeen,
   setDeviceSettings,
   setTutorialOutcome,
   studyDirectorCareerSlice,
+  trialAndErrorCodexSlice,
   workingWithDuckAccessoriesSlice,
   workingWithDuckUnlockedFactsSlice,
   write,
@@ -811,6 +816,326 @@ describe("Arcade backup, restore, and reset (#2549)", () => {
       } finally {
         window.removeEventListener(ARCADE_PROGRESS_CHANGED_EVENT, onChanged);
       }
+    });
+  });
+
+  describe("older-backup restore preserves nested local progress across all four games", () => {
+    it("exports an older backup and monotonically merges it with newer local progress without overwriting nested data", async () => {
+      // 1. Seed older progress across all four affected games and export a backup.
+      write(quasiPuzzlerSandboxSlice, {
+        binomial: { verified: true, bestRamUsed: 6 },
+        decidable: { verified: true, bestRamUsed: 3 },
+      });
+      write(garminBadgesSlice, {
+        v: 1,
+        badges: { first5k: "2026-10-01", negsplit: "2026-10-02" },
+        runs: [
+          {
+            day: "2026-10-02",
+            mode: "training",
+            finished: true,
+            timeMs: 330_000,
+            meters: 5000,
+            te: 3.4,
+            kudos: 8,
+          },
+        ],
+        streak: { lastDay: "2026-10-02", days: 2 },
+        lastDnfDay: "2026-10-01",
+      });
+      write(garminBestSplitsSlice, {
+        fenix: { totalMs: 265_000, splits: [53_000, 47_000, 52_000] },
+        instinct: { totalMs: 270_000, splits: [54_000] },
+      });
+      write(garminRaceBoardsSlice, {
+        "saturday5k:any": [
+          {
+            timeMs: 295_000,
+            at: "2026-10-02T09:00:00.000Z",
+            seed: 101,
+            version: 2,
+          },
+        ],
+      });
+      write(trialAndErrorCodexSlice, {
+        version: 2,
+        discovered: {
+          RELIC: {
+            r_old: {
+              firstSeen: { actId: "act-1", seed: "S-OLD" },
+              via: "SHOP",
+            },
+          },
+        },
+        unlocks: { VIRTUAL_BIOTECH: 1, GLOBAL_PHARMA: 1 },
+        history: [
+          {
+            actId: "biostat-ops-campaign",
+            seed: "S-CONT",
+            sponsorId: "VIRTUAL_BIOTECH",
+            stake: 1,
+            reached: {
+              actIndex: 2,
+              actTitle: "Phase III",
+              blindIndex: 2,
+              blindTitle: "NDA",
+              round: null,
+            },
+            bestHand: { handType: "FLUSH", score: 900 },
+            result: "WON",
+            campaignWon: true,
+            continued: true,
+            moves: 28,
+            endedOn: "2026-10-05",
+          },
+        ],
+      });
+      write(studyDirectorCareerSlice, {
+        version: 1,
+        started: 3,
+        finished: 2,
+        bestGrade: "C",
+        bestStars: 3,
+        bests: {
+          standard: { grade: "C", stars: 5 },
+          easy: { grade: "B", stars: 4 },
+        },
+        titles: {
+          scientist: { title: "The Scientist", count: 1 },
+          firefighter: { title: "The Firefighter", count: 2 },
+        },
+        history: [
+          {
+            seed: "2026-10-01-old",
+            grade: "C",
+            stars: 3,
+            profile: "firefighter",
+            headline: "Older study",
+            difficulty: "standard",
+          },
+        ],
+      });
+
+      const olderBackup = await exportArcadeBackup({
+        now: new Date("2026-10-05T12:00:00.000Z"),
+      });
+      const serializedOlder = serializeArcadeBackup(olderBackup);
+
+      // 2. Advance local progress across all six slices.
+      write(quasiPuzzlerSandboxSlice, {
+        binomial: { verified: true, bestRamUsed: 3 },
+        tautology: { verified: true, bestRamUsed: 2 },
+      });
+      write(garminBadgesSlice, {
+        v: 1,
+        badges: { first5k: "2026-10-10", sub5: "2026-10-12" },
+        runs: [
+          {
+            day: "2026-10-12",
+            mode: "race",
+            finished: true,
+            timeMs: 285_000,
+            meters: 5000,
+            te: 4.5,
+            kudos: 15,
+          },
+        ],
+        streak: { lastDay: "2026-10-12", days: 5 },
+        lastDnfDay: "2026-10-11",
+      });
+      write(garminBestSplitsSlice, {
+        fenix: { totalMs: 245_000, splits: [49_000, 49_500, 48_000, 47_500] },
+      });
+      write(garminRaceBoardsSlice, {
+        "saturday5k:any": [
+          {
+            timeMs: 278_000,
+            at: "2026-10-12T10:00:00.000Z",
+            seed: 101,
+            version: 2,
+          },
+        ],
+      });
+      write(trialAndErrorCodexSlice, {
+        version: 2,
+        discovered: {
+          RELIC: {
+            r_new: {
+              firstSeen: { actId: "act-2", seed: "S-NEW" },
+              via: "PACK",
+            },
+          },
+        },
+        unlocks: { VIRTUAL_BIOTECH: 3, ACADEMIC_CONSORTIUM: 2 },
+        history: [
+          {
+            actId: "biostat-ops-campaign",
+            seed: "S-CONT",
+            sponsorId: "VIRTUAL_BIOTECH",
+            stake: 1,
+            reached: {
+              actIndex: 2,
+              actTitle: "Phase III",
+              blindIndex: 2,
+              blindTitle: "Post-Marketing",
+              round: 4,
+            },
+            bestHand: { handType: "FULL_HOUSE", score: 2400 },
+            result: "FAILED",
+            campaignWon: true,
+            moves: 42,
+            endedOn: "2026-10-05",
+          },
+        ],
+      });
+      write(studyDirectorCareerSlice, {
+        version: 1,
+        started: 9,
+        finished: 7,
+        bestGrade: "A",
+        bestStars: 5,
+        bests: {
+          standard: { grade: "A", stars: 4 },
+          hard: { grade: "B", stars: 3 },
+        },
+        titles: {
+          scientist: { title: "The Scientist", count: 4 },
+        },
+        history: [
+          {
+            seed: "2026-10-12-new",
+            grade: "A",
+            stars: 5,
+            profile: "scientist",
+            headline: "Newer study",
+            difficulty: "standard",
+          },
+        ],
+      });
+
+      // 3. Parse, preview, and apply the older backup.
+      const parsed = parseArcadeBackup(serializedOlder);
+      expect(parsed.ok).toBe(true);
+      if (!parsed.ok) return;
+
+      const preview = await previewArcadeBackupRestore(parsed.backup);
+      expect(preview.hasChanges).toBe(true);
+      expect(preview.profileSliceChanges.map((c) => c.sliceId)).toEqual(
+        expect.arrayContaining([
+          "quasi-puzzler.sandbox",
+          "garmin-watch.badges",
+          "garmin-watch.best-splits",
+          "garmin-watch.race-boards",
+          "trial-and-error.codex",
+          "study-director.career",
+        ])
+      );
+
+      const applied = await applyArcadeBackupRestore(parsed.backup);
+      expect(applied.appliedProfileSlices).toBeGreaterThanOrEqual(6);
+
+      // 4. Verify newer local progress was preserved alongside additive backup entries.
+      expect(read(quasiPuzzlerSandboxSlice)).toEqual({
+        binomial: { verified: true, bestRamUsed: 3 },
+        decidable: { verified: true, bestRamUsed: 3 },
+        tautology: { verified: true, bestRamUsed: 2 },
+      });
+
+      const badges = read(garminBadgesSlice);
+      expect(badges.badges).toEqual({
+        first5k: "2026-10-01",
+        negsplit: "2026-10-02",
+        sub5: "2026-10-12",
+      });
+      expect(badges.runs).toHaveLength(2);
+      expect(badges.streak).toEqual({ lastDay: "2026-10-12", days: 5 });
+      expect(badges.lastDnfDay).toBe("2026-10-11");
+
+      expect(read(garminBestSplitsSlice)).toEqual({
+        fenix: {
+          totalMs: 245_000,
+          splits: [49_000, 47_000, 48_000, 47_500],
+        },
+        instinct: { totalMs: 270_000, splits: [54_000] },
+      });
+
+      expect(read(garminRaceBoardsSlice)).toEqual({
+        "saturday5k:any": [
+          {
+            timeMs: 278_000,
+            at: "2026-10-12T10:00:00.000Z",
+            seed: 101,
+            version: 2,
+          },
+          {
+            timeMs: 295_000,
+            at: "2026-10-02T09:00:00.000Z",
+            seed: 101,
+            version: 2,
+          },
+        ],
+      });
+
+      const codex = read(trialAndErrorCodexSlice);
+      expect(codex?.discovered).toEqual({
+        RELIC: {
+          r_new: { firstSeen: { actId: "act-2", seed: "S-NEW" }, via: "PACK" },
+          r_old: { firstSeen: { actId: "act-1", seed: "S-OLD" }, via: "SHOP" },
+        },
+      });
+      expect(codex?.unlocks).toEqual({
+        ACADEMIC_CONSORTIUM: 2,
+        GLOBAL_PHARMA: 1,
+        VIRTUAL_BIOTECH: 3,
+      });
+      expect(codex?.history).toHaveLength(1);
+      expect(
+        (codex?.history as Array<{ moves: number; continued?: boolean }>)[0]
+          .moves
+      ).toBe(42);
+      expect(
+        (codex?.history as Array<{ moves: number; continued?: boolean }>)[0]
+          .continued
+      ).toBeUndefined();
+
+      expect(read(studyDirectorCareerSlice)).toEqual({
+        version: 1,
+        started: 9,
+        finished: 7,
+        bestGrade: "A",
+        bestStars: 5,
+        bests: {
+          easy: { grade: "B", stars: 4 },
+          hard: { grade: "B", stars: 3 },
+          standard: { grade: "A", stars: 5 },
+        },
+        titles: {
+          firefighter: { title: "The Firefighter", count: 2 },
+          scientist: { title: "The Scientist", count: 4 },
+        },
+        history: [
+          {
+            seed: "2026-10-12-new",
+            grade: "A",
+            stars: 5,
+            profile: "scientist",
+            headline: "Newer study",
+            difficulty: "standard",
+          },
+          {
+            seed: "2026-10-01-old",
+            grade: "C",
+            stars: 3,
+            profile: "firefighter",
+            headline: "Older study",
+            difficulty: "standard",
+          },
+        ],
+      });
+
+      // 5. Re-previewing the same older backup is now a no-op (idempotent).
+      const secondPreview = await previewArcadeBackupRestore(parsed.backup);
+      expect(secondPreview.hasChanges).toBe(false);
     });
   });
 });

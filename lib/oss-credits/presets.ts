@@ -418,6 +418,8 @@ export const LICENSE_HOLDER_OVERRIDES: Record<string, string> = {
   "@duckdb/duckdb-wasm": "2018-2025 Stichting DuckDB Foundation",
   "client-only":
     "client-only package authors (the package publishes no copyright line)",
+  // The copyright line at the top of the package's own source files.
+  "react-compiler-runtime": "Meta Platforms, Inc. and affiliates",
   "server-only":
     "server-only package authors (the package publishes no copyright line)",
 };

@@ -6,13 +6,11 @@ import {
   ReactFlow,
   ReactFlowProvider,
   ViewportPortal,
-  applyEdgeChanges,
-  applyNodeChanges,
   useReactFlow,
   type Connection,
-  type EdgeChange,
+  type EdgeChangeset,
   type FinalConnectionState,
-  type NodeChange,
+  type NodeChangeset,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import {
@@ -39,6 +37,7 @@ import { TouchWireControls } from "./TouchWireControls";
 import { canRewire, resolveTouchWire } from "./touch-wire";
 import { useChipPickContext } from "./chip-pick";
 import {
+  FIT_PADDING,
   WORLD_WIDTH,
   frameAfterAdd,
   frameChips,
@@ -211,24 +210,21 @@ function CanvasInner() {
   }, [chipCount, flow, touch]);
 
   const onNodesChange = useCallback(
-    (changes: NodeChange<ChipNode>[]) => {
-      const next = applyNodeChanges(
-        changes,
-        useProtocolDriftStore.getState().nodes
-      ).map((node) => ({
-        ...node,
-        position: clampChip(node.data.kind, node.position),
-      }));
+    (changes: NodeChangeset<ChipNode>) => {
+      const next = changes
+        .applyTo(useProtocolDriftStore.getState().nodes)
+        .map((node) => ({
+          ...node,
+          position: clampChip(node.data.kind, node.position),
+        }));
       setNodes(next);
     },
     [setNodes]
   );
 
   const onEdgesChange = useCallback(
-    (changes: EdgeChange<WireEdge>[]) => {
-      setEdges(
-        applyEdgeChanges(changes, useProtocolDriftStore.getState().edges)
-      );
+    (changes: EdgeChangeset<WireEdge>) => {
+      setEdges(changes.applyTo(useProtocolDriftStore.getState().edges));
     },
     [setEdges]
   );
@@ -415,7 +411,7 @@ function CanvasInner() {
         preventScrolling={false}
         connectionRadius={36}
         proOptions={{ hideAttribution: true }}
-        colorMode="dark"
+        forceColorMode="dark"
         aria-label="Pipeline canvas"
         className="!bg-[#0d0e11]"
       >
@@ -424,7 +420,7 @@ function CanvasInner() {
           <Controls
             showInteractive={false}
             position="bottom-right"
-            fitViewOptions={{ padding: 0.06, maxZoom: 1 }}
+            fitViewOptions={{ padding: FIT_PADDING, maxZoom: 1 }}
           />
         )}
       </ReactFlow>

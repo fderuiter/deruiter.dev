@@ -1,3 +1,6 @@
+/* React Flow puts its styles in the `xyflow` layer. Placing it here keeps it
+   above the reset and below components and utilities, whichever loads first. */
+@layer theme, base, xyflow, components, utilities;
 @import "tailwindcss";
 
 :root {

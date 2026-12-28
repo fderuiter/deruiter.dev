@@ -17,6 +17,8 @@ import {
 export const WORLD_WIDTH = 1340;
 /** Screen margin kept around framed chips. */
 const PAD = 24;
+/** Margin per side when fitting the view, as a share of the canvas. */
+export const FIT_PADDING = "2.83%";
 /** Screen space kept clear under the touch canvas for the wire bar. */
 const BOTTOM_PAD = 64;
 /**
@@ -45,7 +47,7 @@ interface FrameSize {
 export interface FrameFlow {
   fitView(options: {
     nodes?: { id: string }[];
-    padding?: number;
+    padding?: typeof FIT_PADDING;
     duration?: number;
     minZoom?: number;
     maxZoom?: number;
@@ -113,7 +115,7 @@ export function frameChips(
   if (nodes.length === 0) return;
   flow.fitView({
     nodes: nodes.map((node) => ({ id: node.id })),
-    padding: 0.06,
+    padding: FIT_PADDING,
     duration: 0,
     minZoom: frameFloor(touch),
     maxZoom: 1,

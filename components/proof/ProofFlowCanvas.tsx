@@ -48,6 +48,8 @@ import { IconFocus2 } from "@tabler/icons-react";
 const nodeTypes = { proofNode: ProofNodeCard };
 const edgeTypes = { proofRule: ProofRuleEdge };
 
+/** Margin per side when fitting the view, as a share of the canvas. */
+const FIT_PADDING = "3.27%";
 const PAN_STEP_PX = 80;
 const NODE_NUDGE_STEP_PX = 20;
 
@@ -142,7 +144,7 @@ function ProofFlowCanvasInner({
     if (activeTheorem.nodes.length === 0) return;
     try {
       void flow.fitView({
-        padding: 0.07,
+        padding: FIT_PADDING,
         minZoom: 0.85,
         maxZoom: 1,
         duration: 0,
@@ -543,7 +545,7 @@ function ProofFlowCanvasInner({
         maxZoom={1.5}
         connectionRadius={48}
         proOptions={{ hideAttribution: true }}
-        colorMode="dark"
+        forceColorMode="dark"
         className="!bg-transparent [&_.react-flow__controls]:!shadow-xl [&_.react-flow__controls-button]:!bg-slate-900 [&_.react-flow__controls-button]:!border-slate-700 [&_.react-flow__controls-button]:!text-slate-200 hover:[&_.react-flow__controls-button]:!bg-slate-800 [&_.react-flow__controls-button_svg]:!fill-current"
       >
         <Background
@@ -555,7 +557,7 @@ function ProofFlowCanvasInner({
         <Controls
           showInteractive={false}
           position="bottom-right"
-          fitViewOptions={{ padding: 0.07, minZoom: 0.85, maxZoom: 1 }}
+          fitViewOptions={{ padding: FIT_PADDING, minZoom: 0.85, maxZoom: 1 }}
         />
       </ReactFlow>
 

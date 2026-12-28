@@ -23,8 +23,6 @@ vi.mock("@xyflow/react", () => ({
   Controls: () => null,
   Handle: () => null,
   Position: { Left: "left", Right: "right" },
-  applyEdgeChanges: (_changes: unknown, edges: unknown) => edges,
-  applyNodeChanges: (_changes: unknown, nodes: unknown) => nodes,
   useReactFlow: () => ({
     setViewport: vi.fn(),
     screenToFlowPosition: (p: { x: number; y: number }) => p,

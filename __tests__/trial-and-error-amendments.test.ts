@@ -141,8 +141,8 @@ describe("amendRulebook", () => {
     expect(amendRulebook(noRounding, [ROUNDING])).toBe(noRounding);
   });
 
-  it("never amends a fatal rule", () => {
-    fc.assert(
+  it("never amends a fatal rule", async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.constantFrom(ROUNDING, PRECISION), { maxLength: 6 }),
         (amendments) => {
@@ -304,8 +304,8 @@ describe("USE_AMENDMENT", () => {
     expect(view.hand.every((h) => h.staleAlert === null)).toBe(true);
   });
 
-  it("never stales an output already compiled under an earlier rulebook", () => {
-    fc.assert(
+  it("never stales an output already compiled under an earlier rulebook", async () => {
+    await fc.assert(
       fc.property(fc.subarray(DRAFTS), (recompile) => {
         const first = run(
           [

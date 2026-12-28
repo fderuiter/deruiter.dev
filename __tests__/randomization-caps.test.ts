@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   MT19937_BLOCK_ALGORITHM_ID,
   allocateLargestRemainder,
@@ -145,8 +145,8 @@ describe("proportional caps (RND-CAPS-003 to -005)", () => {
     expect(result).toEqual({ ok: true, counts: [5, 2] });
   });
 
-  it("always sums to N for any valid percentages", () => {
-    fc.assert(
+  it("always sums to N for any valid percentages", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 5000 }),
         fc.integer({ min: 0, max: 100 }),

@@ -475,8 +475,8 @@ describe("buildWarehouse: integrity", () => {
     ]);
   });
 
-  it("passes every schema check for other seeds", () => {
-    fc.assert(
+  it("passes every schema check for other seeds", async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 0, max: 0xffffffff }), (seed) => {
         const w = buildWarehouse(generatePortfolio({ seed }));
         expect(checkWarehouse(WAREHOUSE_SCHEMA, w)).toEqual([]);

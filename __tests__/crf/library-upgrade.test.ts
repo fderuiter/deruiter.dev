@@ -2,7 +2,7 @@
 import { fromAny } from "@total-typescript/shoehorn";
 import { describe, it, expect, beforeEach } from "vitest";
 import { MockStorage } from "../helpers/storage-mock";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   captureLibraryEntry,
   updateLibraryEntry,
@@ -1316,8 +1316,8 @@ describe("[#681] Personal-library three-way upgrade", () => {
       nil: undefined,
     });
 
-    it("resolves every field label by the three-way rule", () => {
-      fc.assert(
+    it("resolves every field label by the three-way rule", async () => {
+      await fc.assert(
         fc.property(
           fc.array(fc.tuple(labelEdit, labelEdit), {
             minLength: 3,

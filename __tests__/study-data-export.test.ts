@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import {
@@ -140,8 +140,8 @@ describe("IBM floating point", () => {
     }
   );
 
-  it("round-trips every double inside the IBM range exactly", () => {
-    fc.assert(
+  it("round-trips every double inside the IBM range exactly", async () => {
+    await fc.assert(
       fc.property(
         fc.double({ noNaN: true, noDefaultInfinity: true }),
         (value) => {

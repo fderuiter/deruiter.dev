@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   IDLE_INPUT,
   MAX_RUN_CODE_LENGTH,
@@ -134,8 +134,8 @@ function scriptedRun(): SharedRun {
 }
 
 describe("For Better or Bulk run codes", () => {
-  it("round-trips any valid setup, frame stream and result exactly", () => {
-    fc.assert(
+  it("round-trips any valid setup, frame stream and result exactly", async () => {
+    await fc.assert(
       fc.property(setup, frameStream, result, (s, frames, outcome) => {
         const run: SharedRun = { setup: s, frames, result: outcome };
         expect(decodeRunCode(encodeRunCode(run))).toEqual({ ok: true, run });
@@ -144,8 +144,8 @@ describe("For Better or Bulk run codes", () => {
     );
   });
 
-  it("decodes any arbitrary string to a refusal and never throws", () => {
-    fc.assert(
+  it("decodes any arbitrary string to a refusal and never throws", async () => {
+    await fc.assert(
       fc.property(
         fc.oneof(
           fc.string({ maxLength: 300 }),
@@ -173,11 +173,11 @@ describe("For Better or Bulk run codes", () => {
     }
   });
 
-  it("refuses a code with any single character flipped", () => {
+  it("refuses a code with any single character flipped", async () => {
     const code = encodeRunCode(scriptedRun());
     const alphabet =
       "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.integer({ min: RUN_CODE_PREFIX.length, max: code.length - 1 }),
         fc.integer({ min: 1, max: alphabet.length - 1 }),
@@ -435,8 +435,8 @@ describe("For Better or Bulk run code canonical form", () => {
     expect(recordedFrame(state, idle)).toBe(idle);
   });
 
-  it("decodes a code and re-encodes it to the same string, for any run", () => {
-    fc.assert(
+  it("decodes a code and re-encodes it to the same string, for any run", async () => {
+    await fc.assert(
       fc.property(setup, frameStream, result, (s, frames, outcome) => {
         const code = encodeRunCode({ setup: s, frames, result: outcome });
         const decoded = decodeRunCode(code);
@@ -448,8 +448,8 @@ describe("For Better or Bulk run code canonical form", () => {
     );
   });
 
-  it("refuses a run count padded to a longer varint, for any run", () => {
-    fc.assert(
+  it("refuses a run count padded to a longer varint, for any run", async () => {
+    await fc.assert(
       fc.property(setup, frameStream, result, (s, frames, outcome) => {
         const code = encodeRunCode({ setup: s, frames, result: outcome });
         const body = bodyOf(code);

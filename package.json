@@ -194,7 +194,7 @@
     "eslint-plugin-jsx-a11y": "^6.10.2",
     "eslint-plugin-react-hooks": "^7.1.1",
     "fake-indexeddb": "6.2.9",
-    "fast-check": "^4.11.1",
+    "fast-check": "^5.0.1",
     "husky": "^9.1.7",
     "jsdom": "26.1.0",
     "lint-staged": "^17.7.1",

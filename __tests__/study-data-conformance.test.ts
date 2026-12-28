@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { fromAny } from "@total-typescript/shoehorn";
 import { describe, expect, it } from "vitest";
 import {
@@ -393,8 +393,8 @@ describe("versioned dataset conformance", () => {
     ]);
   });
 
-  it("never throws on malformed dataset structures", () => {
-    fc.assert(
+  it("never throws on malformed dataset structures", async () => {
+    await fc.assert(
       fc.property(fc.array(fc.jsonValue(), { maxLength: 5 }), (items) => {
         const malformed = items.map((item) => ({
           name: "AE",

@@ -115,8 +115,8 @@ describe("the seeded draw", () => {
     expect(uniformAt("a", 3)).not.toBe(uniformAt("b", 3));
   });
 
-  it("stays in range for any seed, index and bound", () => {
-    fc.assert(
+  it("stays in range for any seed, index and bound", async () => {
+    await fc.assert(
       fc.property(
         fc.string({ maxLength: 40 }),
         fc.nat({ max: 10_000 }),
@@ -196,10 +196,10 @@ describe("boss pools", () => {
     expect(seen).toEqual(new Set([BOSS.id, other.id]));
   });
 
-  it("selects the same Boss for the same seed, for any seed", () => {
+  it("selects the same Boss for the same seed, for any seed", async () => {
     const pool = [0, 1, 2].map((i) => ({ ...BOSS, id: `boss-${i}` }));
     const act: Act = { ...ACT_I, bossPool: pool };
-    fc.assert(
+    await fc.assert(
       fc.property(fc.string({ maxLength: 24 }), (seed) => {
         const a = createRunState(act, seed);
         expect(createRunState(act, seed)).toEqual(a);
@@ -273,7 +273,7 @@ describe("crisis draws", () => {
     expect(run.drawIndex).toBe(1);
   });
 
-  it("replays any seed and move sequence identically, and restarts on the same seed", () => {
+  it("replays any seed and move sequence identically, and restarts on the same seed", async () => {
     type Move =
       RunAction | { kind: "select"; i: number } | { kind: "answer"; i: number };
     const moves = fc.array<Move>(
@@ -305,7 +305,7 @@ describe("crisis draws", () => {
       }
       return r;
     };
-    fc.assert(
+    await fc.assert(
       fc.property(fc.string({ maxLength: 16 }), moves, (seed, script) => {
         const once = run(seed, script);
         expect(run(seed, script)).toEqual(once);

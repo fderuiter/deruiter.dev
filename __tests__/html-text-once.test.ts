@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   decodeHtmlEntities,
   htmlToText,
@@ -41,8 +41,8 @@ describe("htmlToText", () => {
     expect(htmlToText(html)).toBe(text);
   });
 
-  it("never returns a tag that was escaped in the input", () => {
-    fc.assert(
+  it("never returns a tag that was escaped in the input", async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 40 }), (raw) => {
         const escaped = raw
           .replace(/&/g, "&amp;")

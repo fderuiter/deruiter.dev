@@ -8,7 +8,7 @@
  * reusing pipeline code, and compared row for row with the pipeline output
  * across many seeds.
  */
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   DEMO_301_STUDY,
@@ -914,7 +914,7 @@ describe("independent QC of the study-data derivations (#2596)", () => {
     expect(qc(run)).toEqual([]);
   });
 
-  it(`agrees with the pipeline row for row on ${QC_SEEDS} seeds`, () => {
+  it(`agrees with the pipeline row for row on ${QC_SEEDS} seeds`, async () => {
     // Tally the cases the comparison reached, so a generator change that
     // stops producing them cannot leave the QC passing vacuously. The
     // generator writes no partial AE end dates and no discontinuation for a
@@ -930,7 +930,7 @@ describe("independent QC of the study-data derivations (#2596)", () => {
       locf: 0,
       sameDayBaseline: 0,
     };
-    fc.assert(
+    await fc.assert(
       fc.property(fc.integer({ min: 0, max: 0xffff_ffff }), (seed) => {
         const run = runPipeline(DEMO_301_STUDY, {
           seed,
@@ -970,8 +970,8 @@ describe("independent QC of the study-data derivations (#2596)", () => {
     }
   }, 120_000);
 
-  it("gives identical runs and table outputs for the same seed", () => {
-    fc.assert(
+  it("gives identical runs and table outputs for the same seed", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 0xffff_ffff }),
         fc.integer({ min: 1, max: 40 }),

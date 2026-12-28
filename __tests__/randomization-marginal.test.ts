@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   MT19937_BLOCK_ALGORITHM_ID,
   buildImmutableArtifact,
@@ -372,8 +372,8 @@ describe("marginal block schedules (RND-CAPS-007, -009)", () => {
     });
   });
 
-  it("never lets a level pass its cap, for any caps, sites and scope", () => {
-    fc.assert(
+  it("never lets a level pass its cap, for any caps, sites and scope", async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.integer({ min: 0, max: 6 }), {
           minLength: 2,

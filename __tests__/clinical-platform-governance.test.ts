@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import * as platform from "@/lib/clinical-platform";
 import {
@@ -333,7 +333,7 @@ describe("business glossary", () => {
     expect(keys("no such word")).toEqual([]);
   });
 
-  it("never wraps a business term in the site's prose", () => {
+  it("never wraps a business term in the site's prose", async () => {
     const linked = CANONICAL_GLOSSARY.filter((t) => t.autoLink !== false);
     const platformOnly = CANONICAL_GLOSSARY.filter((t) => t.autoLink === false);
     expect(platformOnly.map((t) => t.key)).toEqual([
@@ -363,7 +363,7 @@ describe("business glossary", () => {
       ...(t.aliases ?? []),
     ]);
     const others = linked.flatMap((t) => [t.canonical, ...(t.aliases ?? [])]);
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(
           fc.oneof(

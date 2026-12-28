@@ -196,8 +196,8 @@ describe("the Poisson-gamma prior (#2632)", () => {
     expect(prior.shape / prior.rate).toBeCloseTo(0.02, 6);
   });
 
-  it("finds a maximum for any spread of sites (property)", () => {
-    fc.assert(
+  it("finds a maximum for any spread of sites (property)", async () => {
+    await fc.assert(
       fc.property(
         fc.array(
           fc.record({

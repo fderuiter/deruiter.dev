@@ -159,7 +159,7 @@ describe("run saves", () => {
     ).toThrow();
   });
 
-  it("replays any logged run identically after a round trip", () => {
+  it("replays any logged run identically after a round trip", async () => {
     /** Every move worth trying from `run`, so each draw is meaningful. */
     const candidates = (
       run: RunState
@@ -187,7 +187,7 @@ describe("run saves", () => {
           )
         : []),
     ];
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.stringMatching(/^[a-z0-9-]{1,12}$/),
         fc.array(fc.nat(), { maxLength: 24 }),

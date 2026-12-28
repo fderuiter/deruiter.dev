@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   ARS_REPORTING_EVENT_PATH,
@@ -210,8 +210,8 @@ describe("descriptive statistics", () => {
     })
     .map((integers) => integers.map((value) => value / 10));
 
-  it("keeps the mean and median between the minimum and maximum", () => {
-    fc.assert(
+  it("keeps the mean and median between the minimum and maximum", async () => {
+    await fc.assert(
       fc.property(decimalValues, (values) => {
         const stats = descriptiveStatistics(values, 1);
         expect(stats.n).toBe(values.length);
@@ -225,8 +225,8 @@ describe("descriptive statistics", () => {
     );
   });
 
-  it("gives a non-negative SD that does not depend on order or a shift", () => {
-    fc.assert(
+  it("gives a non-negative SD that does not depend on order or a shift", async () => {
+    await fc.assert(
       fc.property(
         decimalValues,
         fc.integer({ min: -1000, max: 1000 }),
@@ -250,8 +250,8 @@ describe("descriptive statistics", () => {
     );
   });
 
-  it("is zero for identical values", () => {
-    fc.assert(
+  it("is zero for identical values", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: -10_000, max: 10_000 }),
         fc.integer({ min: 2, max: 30 }),

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import {
@@ -411,7 +411,7 @@ describe("seeded events", () => {
     );
   });
 
-  it("keeps the same final state for the same seed and frames", () => {
+  it("keeps the same final state for the same seed and frames", async () => {
     const inputArb = fc.record({
       moveX: fc.constantFrom(-1, 0, 1),
       moveY: fc.constantFrom(-1, 0, 1),
@@ -427,7 +427,7 @@ describe("seeded events", () => {
       .map(({ inputs, decide }) =>
         decide ? { inputs, decision: STAY } : { inputs }
       );
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 9999 }),
         fc.array(frameArb, { minLength: 1300, maxLength: 3000 }),

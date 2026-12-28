@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   ASSIST_LINE,
   DEFAULT_SETUP,
@@ -607,8 +607,8 @@ const frameArb: fc.Arbitrary<Frame> = fc
   });
 
 describe("assisted runs replay exactly (property)", () => {
-  it("two replays of the same assisted run give the same receipt", () => {
-    fc.assert(
+  it("two replays of the same assisted run give the same receipt", async () => {
+    await fc.assert(
       fc.property(
         setupArb,
         fc.array(frameArb, { maxLength: 900 }),
@@ -626,8 +626,8 @@ describe("assisted runs replay exactly (property)", () => {
     );
   });
 
-  it("a lenient run with the dropped decisions removed replays strictly to the same receipt", () => {
-    fc.assert(
+  it("a lenient run with the dropped decisions removed replays strictly to the same receipt", async () => {
+    await fc.assert(
       fc.property(
         setupArb,
         fc.array(frameArb, { maxLength: 900 }),

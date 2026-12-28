@@ -274,11 +274,11 @@ describe("only valid combinations can be built", () => {
 });
 
 describe("results", () => {
-  it("equal the governed metric's own values for a seeded sample of combinations", () => {
+  it("equal the governed metric's own values for a seeded sample of combinations", async () => {
     const combos = METRIC_REGISTRY.flatMap((m) =>
       offered(m).map((dims) => ({ m, dims }))
     );
-    const sample = fc.sample(fc.constantFrom(...combos), {
+    const sample = await fc.sample(fc.constantFrom(...combos), {
       numRuns: 40,
       seed: 2634,
     });
@@ -530,7 +530,7 @@ describe("saved in the URL hash", () => {
     );
   });
 
-  it("reads back every exploration it writes", () => {
+  it("reads back every exploration it writes", async () => {
     const values = (id: MetricDimensionId) =>
       runExploration(warehouse, startExploration("subjects_enrolled"))
         .filterValues[id] ?? [];
@@ -581,7 +581,7 @@ describe("saved in the URL hash", () => {
           visual: visual ? visuals[visuals.length - 1] : null,
         };
       });
-    fc.assert(
+    await fc.assert(
       fc.property(exploration, (e) => {
         const decoded = decodeExploration(`#${encodeExploration(e)}`);
         expect(decoded).toEqual({

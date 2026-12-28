@@ -139,8 +139,8 @@ describe("RBQM statistics, properties (#2631)", () => {
   const options = { seed: 2631, numRuns: 200 };
   const probability = fc.double({ min: 0, max: 1, noNaN: true });
 
-  it("keeps adjusted p-values in order, at or above the raw value and at most 1", () => {
-    fc.assert(
+  it("keeps adjusted p-values in order, at or above the raw value and at most 1", async () => {
+    await fc.assert(
       fc.property(fc.array(probability, { maxLength: 40 }), (p) => {
         const q = benjaminiHochberg(p);
         const byP = p.map((v, i) => [v, q[i]]).sort((a, b) => a[0] - b[0]);
@@ -153,8 +153,8 @@ describe("RBQM statistics, properties (#2631)", () => {
     );
   });
 
-  it("gives a Poisson CDF that rises with k and stays in [0, 1]", () => {
-    fc.assert(
+  it("gives a Poisson CDF that rises with k and stays in [0, 1]", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 200 }),
         fc.double({ min: 0, max: 150, noNaN: true }),
@@ -168,8 +168,8 @@ describe("RBQM statistics, properties (#2631)", () => {
     );
   });
 
-  it("satisfies the incomplete beta symmetry I_x(a, b) = 1 − I_(1−x)(b, a)", () => {
-    fc.assert(
+  it("satisfies the incomplete beta symmetry I_x(a, b) = 1 − I_(1−x)(b, a)", async () => {
+    await fc.assert(
       fc.property(
         fc.double({ min: 0.001, max: 0.999, noNaN: true }),
         fc.double({ min: 0.2, max: 40, noNaN: true }),

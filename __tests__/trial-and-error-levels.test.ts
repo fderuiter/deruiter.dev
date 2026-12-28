@@ -140,7 +140,7 @@ describe("hand levels", () => {
     ).toEqual(flat);
   });
 
-  it("never lowers a fixed hand's score as its level rises", () => {
+  it("never lowers a fixed hand's score as its level rises", async () => {
     const scored = fc.record({
       id: fc.string({ minLength: 1, maxLength: 8 }),
       chips: fc.nat({ max: 200 }),
@@ -163,7 +163,7 @@ describe("hand levels", () => {
       plusMult: fc.integer({ min: -5, max: 5 }),
       xMult: fc.constantFrom(0.5, 1, 1.5, 2),
     });
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.constantFrom(...HandTypeSchema.options),
         fc.array(scored, { minLength: 1, maxLength: 5 }),

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   DAY_ONE_OPENERS,
   DECK_KEEP_SHARE,
@@ -160,7 +160,7 @@ describe("the event deck", () => {
 });
 
 describe("follow-up chains under the deck", () => {
-  it("never shows a follow-up before its parent, nor without one", () => {
+  it("never shows a follow-up before its parent, nor without one", async () => {
     const scheduledBy = new Map<string, Array<[string, string]>>();
     for (const event of STUDY_EVENTS)
       for (const option of event.options)
@@ -169,7 +169,7 @@ describe("follow-up chains under the deck", () => {
             ...(scheduledBy.get(s.eventId) ?? []),
             [event.id, option.id],
           ]);
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.string({ minLength: 1, maxLength: 12 }),
         fc.string({ minLength: 1, maxLength: 6 }),

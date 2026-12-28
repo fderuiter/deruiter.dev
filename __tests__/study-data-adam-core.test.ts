@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   ADAM_METHODS,
@@ -143,8 +143,8 @@ describe("ADSL, ADVS, ADLB and ADEG", () => {
     }
   });
 
-  it("maintains arithmetic and uniqueness properties across seeds", () => {
-    fc.assert(
+  it("maintains arithmetic and uniqueness properties across seeds", async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 0, max: 10_000 }), (seed) => {
         const { get } = analysis(seed, 24);
         for (const domain of ["ADVS", "ADLB"]) {

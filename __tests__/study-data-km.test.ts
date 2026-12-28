@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { findClinicalClaims } from "@/lib/clinical-platform";
 import {
@@ -304,8 +304,8 @@ describe("chi-square tail probability", () => {
     expect(chiSquareSurvival(x, df)).toBeCloseTo(p, 10);
   });
 
-  it("is exp(-x / 2) on 2 degrees of freedom and decreases in x", () => {
-    fc.assert(
+  it("is exp(-x / 2) on 2 degrees of freedom and decreases in x", async () => {
+    await fc.assert(
       fc.property(
         fc.double({ min: 0, max: 200, noNaN: true }),
         fc.double({ min: 0, max: 50, noNaN: true }),
@@ -429,8 +429,8 @@ describe("boundary defences", () => {
     );
   });
 
-  it("keeps estimates and limits inside [0, 1] and the estimate non-increasing", () => {
-    fc.assert(
+  it("keeps estimates and limits inside [0, 1] and the estimate non-increasing", async () => {
+    await fc.assert(
       fc.property(
         fc.array(
           fc.record({

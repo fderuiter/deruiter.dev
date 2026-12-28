@@ -308,8 +308,8 @@ describe("classifyHand restricted to a stage's hands", () => {
     minLength: 1,
   });
 
-  it("returns an allowed hand, or exactly the unrestricted one", () => {
-    fc.assert(
+  it("returns an allowed hand, or exactly the unrestricted one", async () => {
+    await fc.assert(
       fc.property(selectionArb, allowedArb, (cards, allowed) => {
         const restricted = classifyHand(cards, allowed);
         const unrestricted = classifyHand(cards);
@@ -321,8 +321,8 @@ describe("classifyHand restricted to a stage's hands", () => {
     );
   });
 
-  it("is unchanged when every hand is allowed", () => {
-    fc.assert(
+  it("is unchanged when every hand is allowed", async () => {
+    await fc.assert(
       fc.property(selectionArb, (cards) => {
         expect(classifyHand(cards, HandTypeSchema.options)).toEqual(
           classifyHand(cards)

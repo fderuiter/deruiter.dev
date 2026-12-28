@@ -4,6 +4,7 @@
 
 import React from "react";
 import {
+  act,
   cleanup,
   createEvent,
   fireEvent,
@@ -19,8 +20,11 @@ import {
   DEFAULT_PORTFOLIO_SEED,
   REPORT_PACK,
   SYNTHETIC_DATA_NOTICE,
+  WORKBENCH_HASH_MAX_LENGTH,
   buildReport,
   buildWarehouse,
+  decodeWorkbenchPermalink,
+  explorationCsv,
   generatePortfolio,
   reportCatalog,
   type ReportData,
@@ -57,6 +61,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("ReportView (#2625)", () => {
@@ -169,6 +174,334 @@ describe("ReportView (#2625)", () => {
     expect(onView.mock.calls.at(-1)).toEqual([
       "platform-report-site-performance",
     ]);
+  });
+
+  it("cycles dimension column sorting through ascending, descending, and default while updating aria-sort", () => {
+    const data = report("study-status");
+    render(<ReportView report={data} />);
+
+    const table = screen.getByRole("table");
+    const dimensionLabel = data.dimensionLabels[0];
+    const headerButton = within(table).getByRole("button", {
+      name: dimensionLabel,
+    });
+    const headerCell = headerButton.closest("th")!;
+    const rowLabels = () =>
+      within(table)
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => within(row).getByRole("rowheader").textContent);
+
+    const defaultOrder = data.rows.map((row) => row.labels[0]);
+    const ascendingOrder = [...defaultOrder].sort((a, b) =>
+      a.localeCompare(b, "en")
+    );
+    const descendingOrder = [...ascendingOrder].reverse();
+
+    expect(headerCell.getAttribute("aria-sort")).toBe("none");
+    expect(rowLabels()).toEqual(defaultOrder);
+
+    fireEvent.click(headerButton);
+    expect(headerCell.getAttribute("aria-sort")).toBe("ascending");
+    expect(rowLabels()).toEqual(ascendingOrder);
+
+    fireEvent.click(headerButton);
+    expect(headerCell.getAttribute("aria-sort")).toBe("descending");
+    expect(rowLabels()).toEqual(descendingOrder);
+
+    fireEvent.click(headerButton);
+    expect(headerCell.getAttribute("aria-sort")).toBe("none");
+    expect(rowLabels()).toEqual(defaultOrder);
+  });
+
+  it("sorts metric columns numerically and keeps null values last in both directions", () => {
+    const base = report("study-status");
+    const withNulls: ReportData = {
+      ...base,
+      spec: { ...base.spec, id: "study-status-nulls" },
+      rows: [
+        {
+          key: "r-10",
+          labels: ["STUDY-B"],
+          cells: [
+            { value: 10, text: "10" },
+            { value: 5, text: "5" },
+          ],
+        },
+        {
+          key: "r-null-1",
+          labels: ["STUDY-N1"],
+          cells: [
+            { value: null, text: "—" },
+            { value: 1, text: "1" },
+          ],
+        },
+        {
+          key: "r-2",
+          labels: ["STUDY-A"],
+          cells: [
+            { value: 2, text: "2" },
+            { value: 2, text: "2" },
+          ],
+        },
+        {
+          key: "r-100",
+          labels: ["STUDY-C"],
+          cells: [
+            { value: 100, text: "100" },
+            { value: 9, text: "9" },
+          ],
+        },
+        {
+          key: "r-null-2",
+          labels: ["STUDY-N2"],
+          cells: [
+            { value: null, text: "—" },
+            { value: 4, text: "4" },
+          ],
+        },
+      ],
+    };
+
+    render(<ReportView report={withNulls} />);
+    const table = screen.getByRole("table");
+    const metricButton = within(table).getByRole("button", {
+      name: new RegExp(base.columns[0].name),
+    });
+    const metricHeader = metricButton.closest("th")!;
+    const rowLabels = () =>
+      within(table)
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => within(row).getByRole("rowheader").textContent);
+
+    fireEvent.click(metricButton);
+    expect(metricHeader.getAttribute("aria-sort")).toBe("ascending");
+    expect(rowLabels()).toEqual([
+      "STUDY-A",
+      "STUDY-B",
+      "STUDY-C",
+      "STUDY-N1",
+      "STUDY-N2",
+    ]);
+
+    fireEvent.click(metricButton);
+    expect(metricHeader.getAttribute("aria-sort")).toBe("descending");
+    expect(rowLabels()).toEqual([
+      "STUDY-C",
+      "STUDY-B",
+      "STUDY-A",
+      "STUDY-N1",
+      "STUDY-N2",
+    ]);
+
+    fireEvent.click(metricButton);
+    expect(metricHeader.getAttribute("aria-sort")).toBe("none");
+    expect(rowLabels()).toEqual([
+      "STUDY-B",
+      "STUDY-N1",
+      "STUDY-A",
+      "STUDY-C",
+      "STUDY-N2",
+    ]);
+  });
+
+  it("resets active sort state automatically when report.spec.id changes", () => {
+    const firstReport = report("study-status");
+    const secondReport = report("site-performance");
+    const { rerender } = render(<ReportView report={firstReport} />);
+
+    const firstHeader = within(screen.getByRole("table"))
+      .getByRole("button", { name: new RegExp(firstReport.columns[0].name) })
+      .closest("th")!;
+    fireEvent.click(within(firstHeader).getByRole("button"));
+    expect(firstHeader.getAttribute("aria-sort")).toBe("ascending");
+
+    rerender(<ReportView report={secondReport} />);
+    for (const th of screen
+      .getByRole("table")
+      .querySelectorAll("thead th[scope='col']")) {
+      expect(th.getAttribute("aria-sort")).toBe("none");
+    }
+
+    rerender(<ReportView report={firstReport} />);
+    for (const th of screen
+      .getByRole("table")
+      .querySelectorAll("thead th[scope='col']")) {
+      expect(th.getAttribute("aria-sort")).toBe("none");
+    }
+  });
+
+  it("downloads the displayed sorted rows as CSV with a sanitized filename", async () => {
+    const blobs: Blob[] = [];
+    vi.stubGlobal(
+      "URL",
+      Object.assign(URL, {
+        createObjectURL: (blob: Blob) => {
+          blobs.push(blob);
+          return "blob:report-csv";
+        },
+        revokeObjectURL: () => {},
+      })
+    );
+    const downloadedNames: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement
+    ) {
+      downloadedNames.push(this.download);
+    });
+
+    const base = report("study-status");
+    const customReport: ReportData = {
+      ...base,
+      spec: { ...base.spec, id: "study status / Q1:2026" },
+    };
+
+    render(<ReportView report={customReport} />);
+    const table = screen.getByRole("table");
+    const dimButton = within(table).getByRole("button", {
+      name: customReport.dimensionLabels[0],
+    });
+    // Sort descending: click twice (ascending -> descending).
+    fireEvent.click(dimButton);
+    fireEvent.click(dimButton);
+
+    fireEvent.click(screen.getByRole("button", { name: "Download CSV" }));
+
+    expect(downloadedNames).toEqual(["study_status_Q1_2026.csv"]);
+    const expectedRows = [...customReport.rows].sort((a, b) =>
+      b.labels[0].localeCompare(a.labels[0], "en")
+    );
+    const csvText = await blobs[0].text();
+    expect(csvText).toBe(
+      explorationCsv({ ...customReport, rows: expectedRows })
+    );
+  });
+
+  it("copies metric SQL with aria-live feedback and handles clipboard failure", async () => {
+    const data = report("study-status");
+    const calc = data.calculations[0];
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+
+    render(<ReportView report={data} />);
+    const panel = screen
+      .getByText(`How “${calc.name}” is calculated`)
+      .closest("details")!;
+    const copyButton = within(panel).getByRole("button", { name: "Copy SQL" });
+
+    await act(async () => {
+      fireEvent.click(copyButton);
+    });
+
+    expect(writeText).toHaveBeenCalledWith(calc.sql);
+    const status = panel.querySelector('[aria-live="polite"]')!;
+    expect(status).not.toBeNull();
+    expect(status.textContent).toContain(`Copied SQL for ${calc.name}.`);
+
+    // Simulate clipboard failure (both modern API and execCommand fallback).
+    writeText.mockRejectedValueOnce(new Error("denied"));
+    Object.defineProperty(document, "execCommand", {
+      configurable: true,
+      value: vi.fn(() => false),
+    });
+
+    await act(async () => {
+      fireEvent.click(copyButton);
+    });
+    expect(status.textContent).toContain(
+      `Could not copy SQL for ${calc.name} to clipboard.`
+    );
+  });
+
+  it("links each valid metric SQL panel to SQL Workbench with a decodable permalink", () => {
+    const data = report("study-status");
+    render(<ReportView report={data} />);
+
+    for (const calc of data.calculations) {
+      const panel = screen
+        .getByText(`How “${calc.name}” is calculated`)
+        .closest("details")!;
+      const link = within(panel).getByRole("link", {
+        name: "Open in SQL Workbench",
+      }) as HTMLAnchorElement;
+      const href = link.getAttribute("href")!;
+      expect(href.startsWith("/platform/sql#")).toBe(true);
+      const hash = href.slice("/platform/sql#".length);
+      expect(hash.length).toBeLessThanOrEqual(WORKBENCH_HASH_MAX_LENGTH);
+      const decoded = decodeWorkbenchPermalink(hash);
+      expect(decoded).toEqual({
+        ok: true,
+        permalink: { sql: calc.sql, title: calc.name },
+      });
+    }
+  });
+
+  it("handles oversized and invalid SQL permalinks gracefully while keeping Copy SQL functional", async () => {
+    const base = report("study-status");
+    const oversizedSql = `SELECT '${"x".repeat(WORKBENCH_HASH_MAX_LENGTH + 200)}' AS note`;
+    const invalidSql = "DROP TABLE gold.fct_subject";
+    const customReport: ReportData = {
+      ...base,
+      spec: { ...base.spec, id: "study-status-sql-edge-cases" },
+      calculations: [
+        {
+          ...base.calculations[0],
+          metricId: "oversized_metric",
+          name: "Oversized metric",
+          sql: oversizedSql,
+        },
+        {
+          ...base.calculations[1],
+          metricId: "invalid_metric",
+          name: "Invalid metric",
+          sql: invalidSql,
+        },
+      ],
+    };
+
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+
+    render(<ReportView report={customReport} />);
+
+    const oversizedPanel = screen
+      .getByText("How “Oversized metric” is calculated")
+      .closest("details")!;
+    expect(
+      within(oversizedPanel).queryByRole("link", {
+        name: "Open in SQL Workbench",
+      })
+    ).toBeNull();
+    expect(oversizedPanel.textContent).toContain(
+      "exceeds the SQL Workbench URL"
+    );
+
+    await act(async () => {
+      fireEvent.click(
+        within(oversizedPanel).getByRole("button", { name: "Copy SQL" })
+      );
+    });
+    expect(writeText).toHaveBeenCalledWith(oversizedSql);
+
+    const invalidPanel = screen
+      .getByText("How “Invalid metric” is calculated")
+      .closest("details")!;
+    expect(
+      within(invalidPanel).queryByRole("link", {
+        name: "Open in SQL Workbench",
+      })
+    ).toBeNull();
+    expect(invalidPanel.textContent).toContain(
+      "cannot be opened in SQL Workbench"
+    );
+
+    await act(async () => {
+      fireEvent.click(
+        within(invalidPanel).getByRole("button", { name: "Copy SQL" })
+      );
+    });
+    expect(writeText).toHaveBeenCalledWith(invalidSql);
   });
 });
 

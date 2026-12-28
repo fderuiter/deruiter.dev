@@ -2,13 +2,11 @@
 
 import { useEffect, useId, useState } from "react";
 import { copyToClipboard, getActiveHostUrl } from "@/lib/clipboard";
-import { downloadFile } from "@/lib/download";
 import {
   EXPLORER_MAX_DIMENSIONS,
   METRIC_DIMENSIONS,
   checkExploration,
   explorationChoices,
-  explorationCsv,
   explorerMetrics,
   promotionSteps,
   startExploration,
@@ -628,7 +626,7 @@ export function ExplorerView({
         >
           <ReportView report={result.report} />
           <section
-            aria-label="Share and download"
+            aria-label="Share"
             className="flex min-w-0 flex-wrap items-center gap-3"
           >
             <button
@@ -644,19 +642,6 @@ export function ExplorerView({
               }}
             >
               Copy a link to this exploration
-            </button>
-            <button
-              type="button"
-              className={`${button} min-h-12`}
-              onClick={() =>
-                downloadFile(
-                  explorationCsv(result.report),
-                  `${result.spec.id}.csv`,
-                  { mimeType: "text/csv;charset=utf-8" }
-                )
-              }
-            >
-              Download the data as CSV
             </button>
             <p role="status" className="text-sm text-slate-300">
               {copied === "done"

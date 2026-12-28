@@ -358,7 +358,7 @@ describe("ExplorerView (#2634)", () => {
     expect(encodeExploration(latest())).not.toContain("visual");
   });
 
-  it("downloads the result as CSV", () => {
+  it("downloads the result as CSV via the single ReportView control", () => {
     const blobs: Blob[] = [];
     vi.stubGlobal(
       "URL",
@@ -377,9 +377,10 @@ describe("ExplorerView (#2634)", () => {
       names.push(this.download);
     });
     render(<Harness initial={START} />);
-    fireEvent.click(
-      screen.getByRole("button", { name: "Download the data as CSV" })
-    );
+    const csvButtons = screen.getAllByRole("button", { name: /CSV/i });
+    expect(csvButtons).toHaveLength(1);
+    expect(csvButtons[0].textContent).toBe("Download CSV");
+    fireEvent.click(csvButtons[0]);
     const result = run(START);
     expect(names).toEqual([`${result.spec.id}.csv`]);
     return blobs[0].text().then((text) => {

@@ -18,6 +18,9 @@ export type ActiveCanvasGesture =
       pointerId: number;
       source: CanvasInputSource;
       mode: "drag-duck";
+      /** Where the pointer went down, and whether it has left that spot. */
+      from: CanvasPoint;
+      moved: boolean;
     }
   | {
       pointerId: number;

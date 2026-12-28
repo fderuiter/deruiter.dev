@@ -35,8 +35,8 @@ function labelOf(command: Exclude<DuckCommand, "auto-pause">): string {
  * to an action of `DUCK_ACTIONS` and sends it, through the bridge, to the same
  * runner its key reaches, so a tap and a key cannot disagree (#2356). Only the
  * controls that do something in the current scene are drawn: the office has
- * toys, tricks and the work sprint; the park has the steer pad and jump; the
- * bathtub has the treat. Pause is always there. While the sprint is paused
+ * toys, tricks and the work sprint; the park has the steer pad, jump and
+ * whistle; the bathtub has one button that scrubs, then rinses, then finishes. Pause is always there. While the sprint is paused
  * every other control is disabled, as the keys are. Pause reads Resume only
  * when the player paused it. A pause for a scrapbook, wardrobe, manual or
  * hidden tab offers neither Resume nor a pause, since the game cannot resume
@@ -49,7 +49,8 @@ function labelOf(command: Exclude<DuckCommand, "auto-pause">): string {
  */
 export function DuckControlDock() {
   const bridge = useDuckTouchBridge();
-  const { scene, aiming, paused, manualPause } = useDuckTouchSnapshot(bridge);
+  const { scene, aiming, parkDone, bathPhase, paused, manualPause } =
+    useDuckTouchSnapshot(bridge);
   if (!bridge) return null;
 
   const keyButton = (
@@ -105,6 +106,7 @@ export function DuckControlDock() {
       inDogPark: true,
       inBathtub: false,
       parkAiming: aiming,
+      parkDone,
     });
     return root(
       "park",
@@ -133,7 +135,7 @@ export function DuckControlDock() {
           >
             {spaceCopy.shortLabel}
           </TouchButton>
-          {keyButton("treat")}
+          {keyButton("park-whistle")}
           {pause}
         </div>
       </DockFrame>
@@ -141,11 +143,26 @@ export function DuckControlDock() {
   }
 
   if (scene === "bath") {
+    const spaceCopy = resolveDuckSpaceLabel({
+      inDogPark: false,
+      inBathtub: true,
+      parkAiming: false,
+      bathPhase,
+    });
     return root(
       "bath",
-      "grid grid-cols-2 gap-2",
+      "grid grid-cols-[repeat(2,minmax(9rem,1fr))] gap-2",
       <>
-        {keyButton("treat")}
+        <TouchButton
+          key="bath-space"
+          label={spaceCopy.shortLabel}
+          data-intent={spaceCopy.intent}
+          disabled={paused}
+          action="space"
+          className={KEY}
+        >
+          {spaceCopy.shortLabel}
+        </TouchButton>
         {pause}
       </>
     );

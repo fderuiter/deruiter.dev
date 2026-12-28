@@ -166,6 +166,8 @@ describe("Working With Duck touch bridge (ADR 0061)", () => {
     expect(bridge.getSnapshot()).toEqual({
       scene: "office",
       aiming: false,
+      parkDone: false,
+      bathPhase: "soap",
       paused: false,
       manualPause: false,
     });
@@ -485,11 +487,11 @@ describe("Working With Duck: keys and touch run the same game (#2039 round 2)", 
     });
 
     const canvas = container.querySelector("canvas")!;
-    const treatBtn = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Treat"]'
+    const whistleBtn = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Whistle"]'
     )!;
     expect(canvas).not.toBeNull();
-    expect(treatBtn).not.toBeNull();
+    expect(whistleBtn).not.toBeNull();
 
     // Start aiming on canvas with pointer 30
     await act(async () => {
@@ -503,8 +505,11 @@ describe("Working With Duck: keys and touch run the same game (#2039 round 2)", 
         })
       );
       // Tap and release Treat dock button with pointer 31
-      fireEvent.pointerDown(treatBtn, { pointerId: 31, pointerType: "touch" });
-      fireEvent.pointerUp(treatBtn, { pointerId: 31, pointerType: "touch" });
+      fireEvent.pointerDown(whistleBtn, {
+        pointerId: 31,
+        pointerType: "touch",
+      });
+      fireEvent.pointerUp(whistleBtn, { pointerId: 31, pointerType: "touch" });
     });
 
     // Still aiming (ball not prematurely thrown by dock button release)

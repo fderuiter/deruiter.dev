@@ -111,29 +111,36 @@ describe("DuckControlDock wiring (ADR 0061)", () => {
       expect(run).toHaveBeenLastCalledWith("space");
     });
 
-    it("keeps treat and pause, and drops the office toys and tricks", () => {
+    it("offers the whistle and pause, and drops the office toys and tricks", () => {
       const { run } = renderDock(PARK);
       expect(screen.queryByRole("button", { name: "Kong" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Spin" })).toBeNull();
-      tap("Treat");
-      expect(run).toHaveBeenLastCalledWith("treat");
+      expect(screen.queryByRole("button", { name: "Treat" })).toBeNull();
+      tap("Whistle");
+      expect(run).toHaveBeenLastCalledWith("park-whistle");
       tap("Pause");
       expect(run).toHaveBeenLastCalledWith("pause");
     });
   });
 
   describe("bathtub scene", () => {
-    it("offers the treat and pause only", () => {
-      const { run } = renderDock({
+    it("offers one button that scrubs, rinses, then finishes", () => {
+      const BATH: DuckTouchSnapshot = {
         scene: "bath",
         aiming: false,
         paused: false,
         manualPause: false,
-      });
+        bathPhase: "soap",
+      };
+      const { run, bridge } = renderDock(BATH);
       expect(screen.queryByRole("button", { name: "Work Sprint" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Kong" })).toBeNull();
-      tap("Treat");
-      expect(run).toHaveBeenLastCalledWith("treat");
+      tap("Scrub");
+      expect(run).toHaveBeenLastCalledWith("space");
+      act(() => bridge.publish({ ...BATH, bathPhase: "rinse" }));
+      expect(screen.getByRole("button", { name: "Rinse" })).toBeTruthy();
+      act(() => bridge.publish({ ...BATH, bathPhase: "clean" }));
+      expect(screen.getByRole("button", { name: "Finish" })).toBeTruthy();
     });
   });
 

@@ -382,6 +382,31 @@ export const WORK_UNIT_POINTS = 25;
 export const PAR_POINTS_PER_SECOND = 150;
 /** Minimum ticks between two code bursts (60 ticks = 1 s, so 6 per second). */
 const CODE_BURST_MIN_TICKS = 10;
+/** Ticks between throws, so fetch is a break and not a stun lock. */
+export const BALL_COOLDOWN_TICKS = 480;
+/** Ticks between treats handed out for no reason. A trade is never held. */
+const TREAT_COOLDOWN_TICKS = 180;
+/** Hunger one treat takes away; under this Duck is full and earns nothing. */
+const TREAT_HUNGER = 25;
+/** How long a nap in Duck's bed lasts, and the wait before the next one. */
+export const NAP_TICKS = 360;
+const NAP_COOLDOWN_TICKS = 1800;
+/** Bladder at which a trip to the Back Door is worth the full reward. */
+const POTTY_REWARD_BLADDER = 40;
+/** Good Boy lost per tick while Duck wants a bowl that is empty. */
+const EMPTY_BOWL_DRAIN_PER_TICK = 0.02;
+/** The level at or under which a bowl counts as empty. */
+export const EMPTY_BOWL_LEVEL = 10;
+/** The most a combo multiplies a score bonus by. */
+const MAX_COMBO_SCORE = 3;
+/** Pixels a tick Duck moves up or down when steered in the park. */
+const PARK_STEER_SPEED = 5;
+/** Where steering ends and Duck turns for home. */
+const PARK_HOME_STRETCH_X = 200;
+/** Ticks Duck sprints home after a whistle. */
+const PARK_RECALL_TICKS = 60;
+/** Ticks on the ground before Duck can jump again. */
+const PARK_JUMP_REST_TICKS = 20;
 
 export const SPRINTS: GameSprint[] = [
   {
@@ -694,8 +719,8 @@ export const INITIAL_HAZARDS: PortfolioHazard[] = [
   {
     id: "power-cable",
     name: "Main Power & Network Strip",
-    x: 130,
-    y: 380,
+    x: 335,
+    y: 415,
     radius: 26,
     skillBadge: "Online!",
     saveTooltip: "Office connectivity and power protected from disconnection.",
@@ -857,6 +882,23 @@ export interface WorkingWithDuckState {
   squeakyReadyAtTick?: number;
   /** Sprint tick from which the Kong toy can be used again. */
   kongReadyAtTick?: number;
+  /** Sprint tick from which the ball can be thrown again. */
+  ballReadyAtTick?: number;
+  /** Sprint tick from which a treat can be given for no reason again. */
+  treatReadyAtTick?: number;
+  /** Sprint tick from which Duck will nap in his bed again. */
+  napReadyAtTick?: number;
+  /**
+   * What Duck was doing when he was picked up. Carrying him does not end an
+   * emergency: its timer keeps running, and it resumes if he is put down
+   * anywhere that does not solve it.
+   */
+  carriedFrom?: {
+    state: DuckBehaviorState;
+    stateTimer: number;
+  } | null;
+  /** Sprint tick of the last rub, lather or mop stroke. */
+  lastRubTick?: number;
   lastImpulseTick: number;
   bellyRubScrubCount: number;
   bellyRubProgress: number; // 0 to 100%
@@ -963,6 +1005,12 @@ export interface WorkingWithDuckState {
     friends: ParkFriend[];
     whistleTaps: number;
     timer: number;
+    /** The height the player is steering for, until Duck turns for home. */
+    steerY?: number;
+    /** Ticks left of the sprint home that a whistle starts. */
+    recallTicks?: number;
+    /** Ticks until Duck can jump again after landing. */
+    jumpRest?: number;
   };
 
   unlockedFacts: number[];
@@ -1088,7 +1136,7 @@ export function createInitialDuckGameState(
     excitement: 15,
     bladder: 10,
     thirst: 20,
-    hunger: 15,
+    hunger: 40,
     naughtyVsGood: 15,
     multiplier: 1.2,
     ticks: 0,
@@ -1242,6 +1290,42 @@ export function calculateGoodBoyMultiplier(naughtyVsGood: number): number {
   return 0.7; // Slow progress when very naughty
 }
 
+/** The points a stretch of work pays, exact however small its steps are. */
+function workPoints(before: number, after: number): number {
+  return (
+    Math.round(after * WORK_UNIT_POINTS) - Math.round(before * WORK_UNIT_POINTS)
+  );
+}
+
+/** A combo's score multiplier: the streak, from one to three. */
+function comboScore(streak: number): number {
+  return clamp(streak, 1, MAX_COMBO_SCORE);
+}
+
+/** Shows a hint over Duck once, instead of a copy for every press. */
+function withDuckHint(
+  state: WorkingWithDuckState,
+  text: string
+): WorkingWithDuckState {
+  if (state.floatingAlerts.some((alert) => alert.text === text)) return state;
+  return {
+    ...state,
+    nextAlertId: state.nextAlertId + 1,
+    floatingAlerts: [
+      ...state.floatingAlerts,
+      {
+        id: state.nextAlertId,
+        x: state.duck.x,
+        y: state.duck.y - 25,
+        text,
+        color: "#f59e0b",
+        alpha: 1,
+        vy: -1.2,
+      },
+    ],
+  };
+}
+
 /**
  * Decide whether a stepped state should be flushed to React UI state.
  *
@@ -1346,14 +1430,17 @@ export function stepDuckGame(
   // he performs a trick, so a trick costs about a second of coding.
   const isTraining = state.duck.state === "PERFORMING_TRICK";
 
-  if (!isEmergency && !isTraining && state.duck.state !== "NAP_TIME") {
+  // Carrying Duck takes both hands. A nap is the quietest time to work.
+  const isCarrying = state.duck.state === "DRAGGED";
+
+  if (!isEmergency && !isTraining && !isCarrying) {
     const workIncrement =
       0.04 * effectiveMultiplier * puddlePenalty * mudPenalty;
     nextWorkProgress = Math.min(
       state.targetWorkProgress,
       state.workProgress + workIncrement
     );
-    nextScore += Math.round(workIncrement * WORK_UNIT_POINTS);
+    nextScore += workPoints(state.workProgress, nextWorkProgress);
   }
 
   // Endless waves (#2051): every ENDLESS_QUARTER_WORK work units a new
@@ -1372,10 +1459,7 @@ export function stepDuckGame(
   }
 
   // Win condition check
-  if (
-    nextWorkProgress >= state.targetWorkProgress &&
-    state.duck.state !== "NAP_TIME"
-  ) {
+  if (nextWorkProgress >= state.targetWorkProgress) {
     return handleLevelVictory(state, soundCues);
   }
 
@@ -1418,6 +1502,17 @@ export function stepDuckGame(
   let nextNaughtyVsGood = isEmergency
     ? Math.max(-100, state.naughtyVsGood - neglectDrain)
     : state.naughtyVsGood;
+  // Duck forgives an empty bowl until he wants it.
+  const wantsWater =
+    nextThirst >= 85 && state.officeStations.waterLevel <= EMPTY_BOWL_LEVEL;
+  const wantsFood =
+    nextHunger >= 85 && state.officeStations.foodLevel <= EMPTY_BOWL_LEVEL;
+  if (wantsWater || wantsFood) {
+    nextNaughtyVsGood = Math.max(
+      -100,
+      nextNaughtyVsGood - EMPTY_BOWL_DRAIN_PER_TICK
+    );
+  }
   let nextLastImpulseTick = state.lastImpulseTick;
   const nextIndoorPuddles = state.indoorPuddles ? [...state.indoorPuddles] : [];
   let nextPuddleId = state.nextPuddleId || nextIndoorPuddles.length + 1;
@@ -1497,10 +1592,29 @@ export function stepDuckGame(
   let activeHazardTarget = state.activeHazardTarget;
   const hazards = state.hazards.map((h) => ({ ...h }));
   const stations = { ...state.officeStations };
+  let ball = state.ball;
 
   // Tail wag physics
   const tailSpeedMultiplier = Math.max(0.1, (nextNaughtyVsGood + 100) / 100);
   duck.tailWagAngle = Math.sin(nextTicks * 0.35 * tailSpeedMultiplier) * 0.45;
+
+  let carriedFrom = state.carriedFrom ?? null;
+
+  if ((wantsWater || wantsFood) && nextTicks % 240 === 0) {
+    const bowl = wantsWater ? WATER_BOWL_BOUNDS : FOOD_BOWL_BOUNDS;
+    alerts.push({
+      id: state.nextAlertId + 93,
+      x: bowl.x + 40,
+      y: bowl.y - 15,
+      text: wantsWater
+        ? "💧 Water bowl is empty! Refill it"
+        : "🍖 Food bowl is empty! Refill it",
+      color: "#f59e0b",
+      alpha: 1,
+      vy: -1,
+    });
+    soundCues.push("bark");
+  }
 
   if (hiccupsEnded) {
     alerts.push({
@@ -1664,7 +1778,6 @@ export function stepDuckGame(
     nextBladder >= 99 &&
     duck.state !== "SNIFFING_POTTY" &&
     duck.state !== "DRAGGED" &&
-    duck.state !== "NAP_TIME" &&
     duck.state !== "PERFORMING_TRICK"
   ) {
     duck.state = "SNIFFING_POTTY";
@@ -1741,6 +1854,33 @@ export function stepDuckGame(
       });
     }
   }
+
+  const haveAccident = () => {
+    // Accidental indoor puddle!
+    nextNaughtyVsGood = Math.max(-100, nextNaughtyVsGood - 30);
+    nextBladder = 0;
+    soundCues.push("fail");
+
+    const newPuddle: IndoorPuddle = {
+      id: nextPuddleId++,
+      x: Math.round(duck.x),
+      y: Math.round(duck.y),
+      radius: 28,
+      mopProgress: 0,
+    };
+    nextIndoorPuddles.push(newPuddle);
+    nextSprintAccidents += 1;
+
+    alerts.push({
+      id: state.nextAlertId + 3,
+      x: duck.x,
+      y: duck.y - 25,
+      text: "💦 Pee on the rug! Mop it up! (-30 pts)",
+      color: "#ef4444",
+      alpha: 1,
+      vy: -1.5,
+    });
+  };
 
   // Behavior State Machine Logic
   switch (duck.state) {
@@ -1875,6 +2015,8 @@ export function stepDuckGame(
         duck.vy = 0;
         duck.stateTimer -= 1;
         stations.waterLevel = Math.max(0, stations.waterLevel - 0.15);
+        // What goes in comes out.
+        nextBladder = Math.min(100, nextBladder + 0.05);
         nextThirst = Math.max(0, nextThirst - 0.4);
 
         if (nextTicks % 20 === 0) {
@@ -1988,33 +2130,10 @@ export function stepDuckGame(
       duck.angle = duck.circleAngle;
 
       if (duck.sniffCountdown <= 0) {
-        // Accidental indoor puddle!
-        nextNaughtyVsGood = Math.max(-100, nextNaughtyVsGood - 30);
-        nextBladder = 0;
+        haveAccident();
         duck.state = "IDLE_ROAM";
         duck.stateTimer = 90;
         duck.maxStateTimer = 90;
-        soundCues.push("fail");
-
-        const newPuddle: IndoorPuddle = {
-          id: nextPuddleId++,
-          x: Math.round(duck.x),
-          y: Math.round(duck.y),
-          radius: 28,
-          mopProgress: 0,
-        };
-        nextIndoorPuddles.push(newPuddle);
-        nextSprintAccidents += 1;
-
-        alerts.push({
-          id: state.nextAlertId + 3,
-          x: duck.x,
-          y: duck.y - 25,
-          text: "💦 Pee on the rug! Mop it up! (-30 pts)",
-          color: "#ef4444",
-          alpha: 1,
-          vy: -1.5,
-        });
       }
       break;
     }
@@ -2253,6 +2372,7 @@ export function stepDuckGame(
           duck.angle = Math.atan2(dy, dx);
         } else {
           duck.isCarryingBall = true;
+          ball = null;
           duck.state = "NO_TAKE_THROW";
           duck.stateTimer = 480;
           duck.maxStateTimer = 480;
@@ -2278,6 +2398,28 @@ export function stepDuckGame(
     }
 
     case "DRAGGED": {
+      // Picking Duck up buys time, not a cure. He holds on for longer in
+      // your arms, so a potty countdown runs at half speed.
+      if (carriedFrom?.state !== "SNIFFING_POTTY" && nextBladder >= 99) {
+        carriedFrom = { state: "SNIFFING_POTTY", stateTimer: 0 };
+        duck.sniffCountdown = 210;
+        soundCues.push("bark");
+      }
+      if (carriedFrom?.state === "SNIFFING_POTTY") {
+        duck.sniffCountdown -= 0.5;
+        if (duck.sniffCountdown <= 0) {
+          haveAccident();
+          carriedFrom = null;
+        }
+      } else if (carriedFrom && carriedFrom.stateTimer > 0) {
+        carriedFrom = {
+          ...carriedFrom,
+          stateTimer: carriedFrom.stateTimer - 1,
+        };
+        if (carriedFrom.state === "ZOOMIES" && carriedFrom.stateTimer <= 0) {
+          nextExcitement = 40;
+        }
+      }
       break;
     }
 
@@ -2286,6 +2428,16 @@ export function stepDuckGame(
       duck.y = DOG_BED_BOUNDS.y + DOG_BED_BOUNDS.height / 2;
       duck.vx = 0;
       duck.vy = 0;
+      nextExcitement = Math.max(0, nextExcitement - 0.3);
+      duck.stateTimer -= 1;
+      if (duck.stateTimer <= 0) {
+        duck.state = "IDLE_ROAM";
+        duck.stateTimer = 100;
+        duck.maxStateTimer = 100;
+        duck.targetX = 430;
+        duck.targetY = 240;
+        nextNaughtyVsGood = Math.min(100, nextNaughtyVsGood + 5);
+      }
       if (nextTicks % 60 === 0) {
         soundCues.push("snore");
         particles.push({
@@ -2397,6 +2549,8 @@ export function stepDuckGame(
     standup: nextStandup,
     activeTrick,
     officeStations: stations,
+    ball,
+    carriedFrom: duck.state === "DRAGGED" ? carriedFrom : null,
     duck,
     hazards,
     activeHazardTarget,
@@ -2778,6 +2932,9 @@ export function activeCodeBurst(
   ) {
     return state;
   }
+  if (state.duck.state === "DRAGGED") {
+    return withDuckHint(state, "✋ Hands full! Put Duck down to work");
+  }
 
   const effectiveMultiplier = state.multiplier;
   // Mud Storm (#2161): muddy paws slow bursts too, until a bath.
@@ -2791,9 +2948,7 @@ export function activeCodeBurst(
     state.workProgress + progressBoost
   );
   // A burst pays the same per work unit as passive work (#2159).
-  const nextScore =
-    state.totalScore +
-    Math.round((nextWork - state.workProgress) * WORK_UNIT_POINTS);
+  const nextScore = state.totalScore + workPoints(state.workProgress, nextWork);
   const soundCues: Array<SoundCue> = ["code-type"];
 
   const particles = [
@@ -2823,6 +2978,57 @@ export function activeCodeBurst(
     lastCodeTick: state.ticks,
     particles,
     soundCueQueue: [...state.soundCueQueue, ...soundCues],
+  };
+}
+
+/**
+ * Player Action: settle Duck in his bed. A calm Duck naps for a few seconds:
+ * work goes on, his excitement falls and no mischief starts. He does not nap
+ * through an emergency, and he needs a while awake between naps.
+ */
+export function putDuckToBed(
+  state: WorkingWithDuckState
+): WorkingWithDuckState {
+  if (isSprintPaused(state) || state.inDogPark || state.inBathtub) return state;
+  const doing =
+    state.duck.state === "DRAGGED"
+      ? (state.carriedFrom?.state ?? "IDLE_ROAM")
+      : state.duck.state;
+  if (doing === "NAP_TIME") return state;
+  if (doing === "SNIFFING_POTTY") {
+    return withDuckHint(state, "🚽 Duck needs the Back Door, not a nap!");
+  }
+  if (
+    doing === "SNEAKY_CHEW" ||
+    doing === "ZOOMIES" ||
+    doing === "NO_TAKE_THROW" ||
+    doing === "FETCHING_BALL" ||
+    doing === "PERFORMING_TRICK" ||
+    (state.excitement > 30 && state.calmBuffTimer <= 0)
+  ) {
+    return withDuckHint(
+      state,
+      "🐾 Duck is too excited to sleep! Calm him down first."
+    );
+  }
+  if (state.ticks < (state.napReadyAtTick ?? 0)) {
+    return withDuckHint(state, "🐾 Duck just woke up. He isn't sleepy yet.");
+  }
+  return {
+    ...state,
+    carriedFrom: null,
+    napReadyAtTick: state.ticks + NAP_TICKS + NAP_COOLDOWN_TICKS,
+    duck: {
+      ...state.duck,
+      state: "NAP_TIME",
+      stateTimer: NAP_TICKS,
+      maxStateTimer: NAP_TICKS,
+      x: DOG_BED_BOUNDS.x + DOG_BED_BOUNDS.width / 2,
+      y: DOG_BED_BOUNDS.y + DOG_BED_BOUNDS.height / 2,
+      vx: 0,
+      vy: 0,
+    },
+    soundCueQueue: [...state.soundCueQueue, "snore"],
   };
 }
 
@@ -2863,31 +3069,7 @@ export function interactStation(
       vy: -1.2,
     });
   } else if (stationId === "bed") {
-    if (state.excitement <= 30 || state.calmBuffTimer > 0) {
-      soundCues.push("snore");
-      return {
-        ...state,
-        duck: {
-          ...state.duck,
-          state: "NAP_TIME",
-          x: DOG_BED_BOUNDS.x + DOG_BED_BOUNDS.width / 2,
-          y: DOG_BED_BOUNDS.y + DOG_BED_BOUNDS.height / 2,
-          vx: 0,
-          vy: 0,
-        },
-        soundCueQueue: [...state.soundCueQueue, ...soundCues],
-      };
-    } else {
-      alerts.push({
-        id: state.nextAlertId,
-        x: DOG_BED_BOUNDS.x + 60,
-        y: DOG_BED_BOUNDS.y - 15,
-        text: "🐾 Duck is too excited to sleep! Wear him out first.",
-        color: "#f59e0b",
-        alpha: 1,
-        vy: -1.2,
-      });
-    }
+    return putDuckToBed(state);
   } else if (stationId === "bath") {
     return enterBathtub(state);
   }
@@ -2907,8 +3089,15 @@ export function enterBathtub(
   state: WorkingWithDuckState
 ): WorkingWithDuckState {
   if (state.status !== "running" || state.inBathtub) return state;
+  if (
+    state.duck.state === "SNIFFING_POTTY" ||
+    state.carriedFrom?.state === "SNIFFING_POTTY"
+  ) {
+    return withDuckHint(state, "🚽 Back Door first, then the bath!");
+  }
   return {
     ...state,
+    carriedFrom: null,
     inBathtub: true,
     bathtubState: {
       status: "soap",
@@ -3176,11 +3365,33 @@ export function throwBall(
   if (isSprintPaused(state)) return state;
   if (state.duck.state === "NAP_TIME" || state.inDogPark || state.inBathtub)
     return state;
+  // The ball is a game for a Duck who can play. It is not a way out of an
+  // emergency, and he has to bring one back before the next.
+  if (
+    state.duck.state === "DRAGGED" ||
+    state.duck.state === "PERFORMING_TRICK" ||
+    state.duck.state === "FETCHING_BALL"
+  ) {
+    return state;
+  }
+  if (state.duck.state === "SNIFFING_POTTY") {
+    return withDuckHint(state, "🚽 Duck needs the Back Door, not a ball!");
+  }
+  if (state.duck.state === "SNEAKY_CHEW") {
+    return withDuckHint(state, "🦴 His mouth is full! Try 'Drop It' (E)");
+  }
+  if (state.duck.state === "NO_TAKE_THROW") {
+    return withDuckHint(state, "🎾 Duck has the ball! Trade a treat (4)");
+  }
+  if (state.ticks < (state.ballReadyAtTick ?? 0)) {
+    return withDuckHint(state, "🎾 Duck is catching his breath");
+  }
 
   const clampedTarget = clampBounds(targetX, targetY);
 
   return {
     ...state,
+    ballReadyAtTick: state.ticks + BALL_COOLDOWN_TICKS,
     ball: {
       x: clampedTarget.x,
       y: clampedTarget.y,
@@ -3246,7 +3457,7 @@ export function applySqueakyToy(
       nextNaughtyVsGood = Math.min(100, nextNaughtyVsGood + 30);
       comboStreak += 1;
       nextComboTimer = 180;
-      nextScore += 50 * comboStreak;
+      nextScore += 50 * comboScore(comboStreak);
       if (comboStreak >= 3) {
         soundCues.push("combo-fanfare");
       }
@@ -3294,6 +3505,7 @@ export function applyKongToy(
   const clamped = clampBounds(x, y);
   let activeHazard = state.activeHazardTarget;
   let activeToast = state.activeSkillToast;
+  let comboStreak = state.comboStreak;
   let nextComboTimer = state.comboTimer;
   let nextScore = state.totalScore;
   let nextNaughty = Math.min(100, state.naughtyVsGood + 20);
@@ -3306,8 +3518,9 @@ export function applyKongToy(
         h.id === activeHazard ? { ...h, isChewed: false } : h
       );
       nextNaughty = Math.min(100, nextNaughty + 25);
+      comboStreak += 1;
       nextComboTimer = 180;
-      nextScore += 60;
+      nextScore += 60 * comboScore(comboStreak);
       activeToast = {
         badge: savedHazard.skillBadge,
         text: savedHazard.saveTooltip,
@@ -3322,6 +3535,7 @@ export function applyKongToy(
     totalScore: nextScore,
     excitement: Math.max(0, state.excitement - 25),
     naughtyVsGood: nextNaughty,
+    comboStreak,
     comboTimer: nextComboTimer,
     kongReadyAtTick: state.ticks + KONG_COOLDOWN_TICKS,
     hazards: nextHazards,
@@ -3346,6 +3560,7 @@ export function giveTreat(state: WorkingWithDuckState): WorkingWithDuckState {
   if (isSprintPaused(state)) return state;
   if (state.duck.state === "NO_TAKE_THROW") {
     const comboStreak = state.comboStreak + 1;
+    const points = 35 * comboScore(comboStreak);
     const soundCues: Array<SoundCue> = ["ding"];
     if (comboStreak >= 3) {
       soundCues.push("combo-fanfare");
@@ -3357,7 +3572,7 @@ export function giveTreat(state: WorkingWithDuckState): WorkingWithDuckState {
       comboTimer: 180,
       naughtyVsGood: Math.min(100, state.naughtyVsGood + 25),
       excitement: Math.max(0, state.excitement - 10),
-      totalScore: state.totalScore + 35 * comboStreak,
+      totalScore: state.totalScore + points,
       duck: {
         ...state.duck,
         isCarryingBall: false,
@@ -3371,7 +3586,7 @@ export function giveTreat(state: WorkingWithDuckState): WorkingWithDuckState {
           id: state.nextAlertId,
           x: state.duck.x,
           y: state.duck.y - 25,
-          text: `🍖 Ball Traded! (${comboStreak > 1 ? comboStreak + "× Combo! " : ""}+${35 * comboStreak} pts)`,
+          text: `🍖 Ball Traded! (${comboStreak > 1 ? comboStreak + "× Combo! " : ""}+${points} pts)`,
           color: "#22c55e",
           alpha: 1,
           vy: -1.2,
@@ -3381,9 +3596,28 @@ export function giveTreat(state: WorkingWithDuckState): WorkingWithDuckState {
     };
   }
 
-  // Regular treat gives gentle excitement drop & Good Boy points
+  // A treat rewards good behaviour. It is no answer to an emergency, and a
+  // full Duck does not work for food.
+  if (state.duck.state === "DRAGGED" || state.duck.state === "NAP_TIME") {
+    return state;
+  }
+  if (state.duck.state === "SNIFFING_POTTY") {
+    return withDuckHint(state, "🚽 Duck needs the Back Door, not a treat!");
+  }
+  if (state.duck.state === "SNEAKY_CHEW") {
+    return withDuckHint(state, "🦴 Don't reward that! Try 'Drop It' (E)");
+  }
+  if (state.duck.state === "ZOOMIES") {
+    return withDuckHint(state, "⚡ Only 'Sit' (Q) settles the zoomies!");
+  }
+  if (state.ticks < (state.treatReadyAtTick ?? 0)) return state;
+  if (state.hunger < TREAT_HUNGER) {
+    return withDuckHint(state, "🍖 Duck is full. Save the treats for later");
+  }
   return {
     ...state,
+    hunger: state.hunger - TREAT_HUNGER,
+    treatReadyAtTick: state.ticks + TREAT_COOLDOWN_TICKS,
     excitement: Math.max(0, state.excitement - 8),
     naughtyVsGood: Math.min(100, state.naughtyVsGood + 10),
     soundCueQueue: [...state.soundCueQueue, "ding"],
@@ -3557,6 +3791,78 @@ export function mopIndoorPuddle(
   };
 }
 
+/** The least ticks between two rub strokes that count. */
+const RUB_MIN_TICKS = 5;
+
+/**
+ * Runs one stroke of a rub, lather or mop, at most one every few ticks. A
+ * pointer sends moves as fast as its hardware does, and a held key repeats at
+ * its own rate, so without this the same rub takes a different time on every
+ * device.
+ *
+ * @param state - The game state.
+ * @param stroke - The stroke to run.
+ * @returns The state after the stroke, or the same state if it came too soon.
+ */
+export function paceRub(
+  state: WorkingWithDuckState,
+  stroke: (state: WorkingWithDuckState) => WorkingWithDuckState
+): WorkingWithDuckState {
+  if (
+    state.lastRubTick !== undefined &&
+    state.ticks - state.lastRubTick < RUB_MIN_TICKS
+  ) {
+    return state;
+  }
+  const next = stroke(state);
+  return next === state ? state : { ...next, lastRubTick: state.ticks };
+}
+
+/** Something in the office that wants the player's hands. */
+export type DuckCareNeed = "belly" | "mop" | "water" | "food";
+
+/** The bowl level under which topping it up is worth a trip. */
+const LOW_BOWL_LEVEL = 40;
+
+/**
+ * What needs the player's hands most: a belly rub while Duck is flopped, then
+ * a puddle, then the lower bowl.
+ *
+ * @param state - The game state.
+ * @returns The most pressing need, or null when nothing needs doing.
+ */
+export function duckCareNeed(state: WorkingWithDuckState): DuckCareNeed | null {
+  if (state.inDogPark || state.inBathtub) return null;
+  if (state.duck.state === "THE_FLOP") return "belly";
+  if (state.indoorPuddles.length > 0) return "mop";
+  const { waterLevel, foodLevel } = state.officeStations;
+  if (Math.min(waterLevel, foodLevel) >= LOW_BOWL_LEVEL) return null;
+  return waterLevel <= foodLevel ? "water" : "food";
+}
+
+/**
+ * Player Action: see to the most pressing need, without aiming a pointer.
+ */
+export function careForDuck(
+  state: WorkingWithDuckState,
+  cosmeticRng?: DuckRng
+): WorkingWithDuckState {
+  if (isSprintPaused(state)) return state;
+  const need = duckCareNeed(state);
+  if (need === "belly") {
+    return paceRub(state, (s) =>
+      scrubBelly(s, s.duck.x, s.duck.y, cosmeticRng)
+    );
+  }
+  if (need === "mop") {
+    const [puddle] = state.indoorPuddles;
+    return paceRub(state, (s) =>
+      mopIndoorPuddle(s, puddle.x, puddle.y, cosmeticRng)
+    );
+  }
+  return need ? interactStation(state, need) : state;
+}
+
 /**
  * Player Action: Start dragging Duck
  */
@@ -3564,9 +3870,21 @@ export function startDraggingDuck(
   state: WorkingWithDuckState
 ): WorkingWithDuckState {
   if (isSprintPaused(state)) return state;
-  if (state.duck.state === "NAP_TIME" || state.inBathtub) return state;
+  if (
+    state.duck.state === "NAP_TIME" ||
+    state.duck.state === "DRAGGED" ||
+    state.inBathtub ||
+    state.inDogPark
+  ) {
+    return state;
+  }
   return {
     ...state,
+    carriedFrom: {
+      state: state.duck.state,
+      stateTimer: state.duck.stateTimer,
+    },
+    activeTrick: null,
     duck: {
       ...state.duck,
       state: "DRAGGED",
@@ -3582,7 +3900,7 @@ export function dragDuckTo(
   x: number,
   y: number
 ): WorkingWithDuckState {
-  if (isSprintPaused(state)) return state;
+  if (isSprintPaused(state) || state.duck.state !== "DRAGGED") return state;
   const clamped = clampBounds(x, y);
   return {
     ...state,
@@ -3609,6 +3927,10 @@ export function releaseDuck(state: WorkingWithDuckState): WorkingWithDuckState {
     state.duck.y >= BACK_DOOR_BOUNDS.y &&
     state.duck.y <= BACK_DOOR_BOUNDS.y + BACK_DOOR_BOUNDS.height
   ) {
+    // A trip Duck did not need still empties him, but it earns nothing.
+    const neededToGo =
+      state.bladder >= POTTY_REWARD_BLADDER ||
+      state.carriedFrom?.state === "SNIFFING_POTTY";
     // Endless mud hazard (#2051): Duck comes back in with muddy paws.
     const tracksMud = hasEndlessHazard(state, "mud");
     const mudAlerts: FloatingAlert[] = tracksMud
@@ -3628,8 +3950,12 @@ export function releaseDuck(state: WorkingWithDuckState): WorkingWithDuckState {
       ...state,
       bladder: 0,
       isMuddy: state.isMuddy || tracksMud,
-      naughtyVsGood: Math.min(100, state.naughtyVsGood + 35),
-      totalScore: state.totalScore + 75,
+      carriedFrom: null,
+      activeHazardTarget: null,
+      naughtyVsGood: neededToGo
+        ? Math.min(100, state.naughtyVsGood + 35)
+        : state.naughtyVsGood,
+      totalScore: state.totalScore + (neededToGo ? 75 : 0),
       duck: {
         ...state.duck,
         state: "IDLE_ROAM",
@@ -3646,8 +3972,10 @@ export function releaseDuck(state: WorkingWithDuckState): WorkingWithDuckState {
           id: state.nextAlertId,
           x: BACK_DOOR_BOUNDS.x,
           y: BACK_DOOR_BOUNDS.y - 10,
-          text: "🌟 Good Boy! Potty Outside! (+75 pts)",
-          color: "#22c55e",
+          text: neededToGo
+            ? "🌟 Good Boy! Potty Outside! (+75 pts)"
+            : "🚪 A quick look outside. Duck didn't need to go",
+          color: neededToGo ? "#22c55e" : "#94a3b8",
           alpha: 1,
           vy: -1.5,
         },
@@ -3664,18 +3992,64 @@ export function releaseDuck(state: WorkingWithDuckState): WorkingWithDuckState {
     state.duck.y >= BATHTUB_BOUNDS.y &&
     state.duck.y <= BATHTUB_BOUNDS.y + BATHTUB_BOUNDS.height
   ) {
-    return enterBathtub(state);
+    const bathing = enterBathtub(state);
+    if (bathing.inBathtub) return bathing;
+    return { ...putDuckDown(state), floatingAlerts: bathing.floatingAlerts };
   }
 
+  // Dropped on his bed
+  if (
+    state.duck.x >= DOG_BED_BOUNDS.x &&
+    state.duck.x <= DOG_BED_BOUNDS.x + DOG_BED_BOUNDS.width &&
+    state.duck.y >= DOG_BED_BOUNDS.y &&
+    state.duck.y <= DOG_BED_BOUNDS.y + DOG_BED_BOUNDS.height
+  ) {
+    const resting = putDuckToBed(state);
+    if (resting.duck.state === "NAP_TIME") return resting;
+    return { ...putDuckDown(state), floatingAlerts: resting.floatingAlerts };
+  }
+
+  return putDuckDown(state);
+}
+
+/** How near a prop Duck has to be put down to go back to chewing it. */
+const CHEW_RESUME_DISTANCE = 60;
+
+/**
+ * Sets a carried Duck down where he is. He picks up what he was doing, so
+ * lifting and dropping him on the spot never ends an emergency; carrying him
+ * away from the prop he was chewing does.
+ */
+function putDuckDown(state: WorkingWithDuckState): WorkingWithDuckState {
+  const from = state.carriedFrom ?? null;
+  const target = state.hazards.find((h) => h.id === state.activeHazardTarget);
+  const backToChewing =
+    from?.state === "SNEAKY_CHEW" &&
+    target !== undefined &&
+    Math.hypot(target.x - state.duck.x, target.y - state.duck.y) <=
+      CHEW_RESUME_DISTANCE;
+  const resumes =
+    from !== null &&
+    (from.state === "SNIFFING_POTTY" ||
+      backToChewing ||
+      ((from.state === "ZOOMIES" || from.state === "NO_TAKE_THROW") &&
+        from.stateTimer > 0));
   return {
     ...state,
+    carriedFrom: null,
+    activeHazardTarget: backToChewing ? state.activeHazardTarget : null,
     duck: {
       ...state.duck,
-      state: "IDLE_ROAM",
-      targetX: state.duck.x,
-      targetY: state.duck.y,
-      stateTimer: 90,
-      maxStateTimer: 90,
+      isCarryingBall: resumes ? state.duck.isCarryingBall : false,
+      ...(resumes
+        ? { state: from.state, stateTimer: from.stateTimer }
+        : {
+            state: "IDLE_ROAM" as const,
+            targetX: state.duck.x,
+            targetY: state.duck.y,
+            stateTimer: 90,
+            maxStateTimer: 90,
+          }),
     },
   };
 }
@@ -3683,29 +4057,18 @@ export function releaseDuck(state: WorkingWithDuckState): WorkingWithDuckState {
 /**
  * Player Action: Cancel dragging Duck without committing drop destinations.
  *
- * Returns a dragged Duck to `"IDLE_ROAM"` at its current coordinates without
- * triggering back-door potty scoring or bathtub entry.
+ * Puts a dragged Duck down at its current coordinates, back to what it was
+ * doing, without triggering back-door potty scoring, a nap or bathtub entry.
  *
  * @param state - Current Working With Duck engine state.
- * @returns Updated state with Duck back in `"IDLE_ROAM"`, or unchanged state if paused or not dragged.
+ * @returns Updated state with Duck put down, or unchanged state if paused or not dragged.
  */
 export function cancelDraggingDuck(
   state: WorkingWithDuckState
 ): WorkingWithDuckState {
   if (isSprintPaused(state)) return state;
   if (state.duck.state !== "DRAGGED") return state;
-
-  return {
-    ...state,
-    duck: {
-      ...state.duck,
-      state: "IDLE_ROAM",
-      targetX: state.duck.x,
-      targetY: state.duck.y,
-      stateTimer: 90,
-      maxStateTimer: 90,
-    },
-  };
+  return putDuckDown(state);
 }
 
 /**
@@ -3825,7 +4188,9 @@ export function jumpParkHurdle(
 ): WorkingWithDuckState {
   if (isSprintPaused(state)) return state;
   if (!state.inDogPark) return state;
-  if (state.parkState.duckIsJumping) return state;
+  if (state.parkState.duckIsJumping || (state.parkState.jumpRest ?? 0) > 0) {
+    return state;
+  }
 
   return {
     ...state,
@@ -3838,6 +4203,10 @@ export function jumpParkHurdle(
   };
 }
 
+/**
+ * Player Action: steer Duck up or down the field on his way back. He runs
+ * toward the height given; he does not jump to it.
+ */
 export function steerParkDuck(
   state: WorkingWithDuckState,
   targetY: number
@@ -3850,11 +4219,15 @@ export function steerParkDuck(
     ...state,
     parkState: {
       ...state.parkState,
-      duckY: clampedY,
+      steerY: clampedY,
     },
   };
 }
 
+/**
+ * Player Action: whistle Duck home. He drops his line and sprints straight
+ * for the start, which is quick but ignores whatever is in the way.
+ */
 export function tapParkWhistle(
   state: WorkingWithDuckState
 ): WorkingWithDuckState {
@@ -3862,14 +4235,16 @@ export function tapParkWhistle(
   if (!state.inDogPark) return state;
 
   const park = state.parkState;
-  const newY = Math.max(60, park.duckY - 35);
+  // Duck only comes when he has the ball to bring back.
+  if (park.status !== "retrieving" || (park.recallTicks ?? 0) > 0) return state;
 
   return {
     ...state,
     parkState: {
       ...park,
       whistleTaps: park.whistleTaps + 1,
-      duckY: newY,
+      steerY: undefined,
+      recallTicks: PARK_RECALL_TICKS,
     },
     soundCueQueue: [...state.soundCueQueue, "whistle"],
   };
@@ -3894,8 +4269,29 @@ export function stepParkGame(
     park.jumpHeight = Math.max(0, park.jumpHeight - 1.2);
     if (park.jumpHeight <= 0) {
       park.duckIsJumping = false;
+      park.jumpRest = PARK_JUMP_REST_TICKS;
     }
+  } else if ((park.jumpRest ?? 0) > 0) {
+    park.jumpRest = (park.jumpRest ?? 0) - 1;
   }
+
+  // A hurdle counts whichever way Duck is running.
+  const clearHurdles = () => {
+    for (const hurdle of hurdles) {
+      const reach = Math.hypot(park.duckX - hurdle.x, park.duckY - hurdle.y);
+      if (
+        !hurdle.cleared &&
+        reach < 35 &&
+        park.duckIsJumping &&
+        park.jumpHeight > 10
+      ) {
+        hurdle.cleared = true;
+        hurdlesCleared += 1;
+        nextScore += 60;
+        soundCues.push("ding");
+      }
+    }
+  };
 
   if (park.status === "thrown") {
     park.ballX += park.ballVx;
@@ -3915,21 +4311,7 @@ export function stepParkGame(
       park.duckY += (dy / dist) * 7.5;
       park.duckAngle = Math.atan2(dy, dx);
 
-      // Check hurdle clearing
-      for (const hurdle of hurdles) {
-        if (!hurdle.cleared) {
-          const hDist = Math.hypot(
-            park.duckX - hurdle.x,
-            park.duckY - hurdle.y
-          );
-          if (hDist < 35 && park.duckIsJumping && park.jumpHeight > 10) {
-            hurdle.cleared = true;
-            hurdlesCleared += 1;
-            nextScore += 60;
-            soundCues.push("ding");
-          }
-        }
-      }
+      clearHurdles();
     } else {
       park.status = "retrieving";
       soundCues.push("bark");
@@ -3942,9 +4324,25 @@ export function stepParkGame(
     const dist = Math.hypot(dx, dy);
 
     if (dist > 15) {
-      park.duckX += (dx / dist) * 4.8;
-      park.duckY += (dy / dist) * 2.4;
-      park.duckAngle = Math.atan2(dy, dx);
+      const recall = (park.recallTicks ?? 0) > 0;
+      if (recall) park.recallTicks = (park.recallTicks ?? 0) - 1;
+      const pace = recall ? 1.6 : 1;
+      if (park.steerY !== undefined && park.duckX > PARK_HOME_STRETCH_X) {
+        // Steered: hold the player's line until the home stretch.
+        const climb = clamp(
+          park.steerY - park.duckY,
+          -PARK_STEER_SPEED,
+          PARK_STEER_SPEED
+        );
+        park.duckX -= 4.2;
+        park.duckY += climb;
+        park.duckAngle = Math.atan2(climb, -4.2);
+      } else {
+        park.duckX += (dx / dist) * 4.8 * pace;
+        park.duckY += (dy / dist) * (recall ? 4.8 * pace : 2.4);
+        park.duckAngle = Math.atan2(dy, dx);
+      }
+      clearHurdles();
 
       // Bone collections (Blue Cone funnels a wider pickup scoop radius!)
       const boneRadius = state.activeAccessory === "blue-cone" ? 52 : 30;
@@ -4006,6 +4404,9 @@ export function stepParkGame(
       soundCues.push("combo-fanfare");
     }
   }
+
+  // How long the trip has been over, so a late jump does not end it unread.
+  if (park.status === "success" || park.status === "muddy") park.timer += 1;
 
   park.duckX = clamp(park.duckX, 50, CANVAS_WIDTH - 50);
   park.duckY = clamp(park.duckY, 50, CANVAS_HEIGHT - 50);

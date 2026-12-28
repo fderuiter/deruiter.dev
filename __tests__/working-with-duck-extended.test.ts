@@ -136,7 +136,12 @@ describe("Working With Duck Extended: Engine State & Mini-Game Suite", () => {
 
       // Steer duck and tap whistle
       state = steerParkDuck(state, 200);
-      state = tapParkWhistle(state);
+      // There is nothing to call him back with until he has the ball.
+      expect(tapParkWhistle(state)).toBe(state);
+      state = tapParkWhistle({
+        ...state,
+        parkState: { ...state.parkState, status: "retrieving" },
+      });
       expect(state.parkState.whistleTaps).toBe(1);
 
       // Step park game through ticks

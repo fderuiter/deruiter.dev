@@ -594,7 +594,7 @@ function paintBubbles(ctx: Ctx, state: WorkingWithDuckState, calm: boolean) {
   }
 }
 
-function paintHud(ctx: Ctx, bath: BathtubState) {
+function paintHud(ctx: Ctx, bath: BathtubState, touchHints: boolean) {
   const lather = bath.soapLather;
   const rinse = bath.rinseLevel;
   const phase = getBathtubPhase(bath);
@@ -637,21 +637,25 @@ function paintHud(ctx: Ctx, bath: BathtubState) {
   if (phase === "soap" || phase === "scrub") {
     ctx.fillStyle = "#e0f2fe";
     ctx.fillText(
-      "Scrub Duck with the cursor to lather",
+      touchHints
+        ? "Rub Duck or tap Scrub to lather"
+        : "Rub Duck, or hold Space, to lather",
       CANVAS_WIDTH / 2,
       y + 66
     );
   } else if (phase === "rinse") {
     ctx.fillStyle = "#e0f2fe";
     ctx.fillText(
-      "Click 'Rinse Spray' below to rinse",
+      touchHints ? "Tap Rinse to rinse" : "Press Space or V to rinse",
       CANVAS_WIDTH / 2,
       y + 66
     );
   } else {
     ctx.fillStyle = "#4ade80";
     ctx.fillText(
-      "All clean! Click 'Finish Bath' to head back",
+      touchHints
+        ? "All clean! Tap Finish to head back"
+        : "All clean! Press Space to head back",
       CANVAS_WIDTH / 2,
       y + 66
     );
@@ -729,7 +733,8 @@ export function drawBathtubScene(
   state: WorkingWithDuckState,
   scale = 1,
   reducedEffects = false,
-  rig?: DuckSceneRig
+  rig?: DuckSceneRig,
+  touchHints = false
 ) {
   const calm = resolveReducedEffectsPolicy({ reducedEffects }).reduced;
   const bath = state.bathtubState;
@@ -763,5 +768,5 @@ export function drawBathtubScene(
   paintSprayer(ctx, phase === "rinse" && bath.rinseLevel > 0);
   paintBubbles(ctx, state, calm);
   drawParticles(ctx, state.particles, { reduced: calm });
-  paintHud(ctx, bath);
+  paintHud(ctx, bath, touchHints);
 }

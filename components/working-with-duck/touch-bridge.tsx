@@ -7,7 +7,11 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import { ActionSinkProvider, type ActionInput } from "@/lib/arcade";
-import { DUCK_ACTIONS, type DuckActionName } from "@/lib/working-with-duck";
+import {
+  DUCK_ACTIONS,
+  type BathtubPhase,
+  type DuckActionName,
+} from "@/lib/working-with-duck";
 
 /** Duck actions that carry or drop Duck, or pause on Escape: keyboard and gamepad only. */
 type DuckKeyOnlyAction =
@@ -49,6 +53,10 @@ export interface DuckTouchSnapshot {
   scene: "office" | "park" | "bath";
   /** True while the park throw is being aimed, so Space throws. */
   aiming: boolean;
+  /** True once the fetch is over, so Space goes back to the office. */
+  parkDone?: boolean;
+  /** How far the bath has got, which decides what Space does in it. */
+  bathPhase?: BathtubPhase;
   /** True while the sprint is paused at all, for any reason. */
   paused: boolean;
   /**
@@ -100,6 +108,8 @@ export function createDuckTouchBridge(): DuckTouchBridge {
       if (
         next.scene === snapshot.scene &&
         next.aiming === snapshot.aiming &&
+        next.parkDone === snapshot.parkDone &&
+        next.bathPhase === snapshot.bathPhase &&
         next.paused === snapshot.paused &&
         next.manualPause === snapshot.manualPause
       ) {

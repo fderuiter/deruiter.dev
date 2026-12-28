@@ -47,7 +47,7 @@ below can come back as a new issue when there is a reason to build it.
 | Platform capabilities                                 | dbt, SQL Server in CI, Power BI, the migration lab, interoperability adapters, the controls matrix, the validation package and vendor oversight are not planned. `/platform` lists only what shipped. | [#2620](https://github.com/fderuiter/deruiter.dev/issues/2620)                                                                                                                                 |
 | Warehouse database                                    | No separate Neon warehouse and no build-time reads of a load manifest or run history. The manual loader stays.                                                                                        | [#2974](https://github.com/fderuiter/deruiter.dev/issues/2974), [#3778](https://github.com/fderuiter/deruiter.dev/issues/3778)                                                                 |
 | CRF Studio user sessions                              | No recruited sessions. The gate still holds the AI beta (see ADR 0067).                                                                                                                               | [#2681](https://github.com/fderuiter/deruiter.dev/issues/2681)                                                                                                                                 |
-| Working With Duck                                     | The current controls stay. No scene-object control redesign.                                                                                                                                          | [#3902](https://github.com/fderuiter/deruiter.dev/issues/3902)                                                                                                                                 |
+| Working With Duck                                     | Reopened the same day; see the amendment below.                                                                                                                                                       | [#3902](https://github.com/fderuiter/deruiter.dev/issues/3902)                                                                                                                                 |
 | Retro Labyrinth touch tuning and per-view telemetry   | Boss timing stays. Nothing counts launches or completions by view.                                                                                                                                    | [#2383](https://github.com/fderuiter/deruiter.dev/issues/2383), [#2372](https://github.com/fderuiter/deruiter.dev/issues/2372)                                                                 |
 | Newsletter                                            | One email per confirmed subscriber stays. No Resend broadcast, and no full-access Resend key.                                                                                                         | [#3203](https://github.com/fderuiter/deruiter.dev/issues/3203)                                                                                                                                 |
 | Case-study sections                                   | Existing studies keep their format. New ones can use the ADR 0075 template.                                                                                                                           | [#3561](https://github.com/fderuiter/deruiter.dev/issues/3561)                                                                                                                                 |
@@ -77,3 +77,22 @@ below can come back as a new issue when there is a reason to build it.
 - Detailed specifications sit in closed issues. The links above lead to them.
 - The site shows older CDASHIG and OCCDS versions than the newest published.
   The standards page already states both versions.
+
+## Amendment 2026-12-28: Working With Duck
+
+The owner reopened Working With Duck after this record was accepted. A review
+of the game found that it could be won without playing it, so the change covers
+the rules as well as the controls.
+
+- **Rules**: a sprint is won by answering what Duck needs. Holding him,
+  mashing treats and throwing the ball no longer cancel an emergency or stand
+  in for work. Picking him up slows a potty countdown but never resets it.
+  `__tests__/working-with-duck-fair-play.test.ts` simulates each of those
+  strategies, and a player who looks after Duck, in every sprint.
+- **Controls**: every place and action has a key, and the park, the whistle
+  and leaving the bath have a gamepad button. One key (C) covers belly rubs, mopping and refilling
+  bowls, and Space does the next useful thing in the park and the bath. A tap
+  on Duck calls Sit or Drop It, and a drag carries him.
+- **Not taken up**: a toy tray and draggable props from
+  [#3902](https://github.com/fderuiter/deruiter.dev/issues/3902). The game is
+  still not phone-ready, since no real-device check has been made.

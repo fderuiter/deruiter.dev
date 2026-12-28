@@ -1,6 +1,13 @@
 import { clamp } from "@/lib/game-utils";
 import {
   activeCodeBurst,
+  BATHTUB_SCENE_GEOMETRY,
+  careForDuck,
+  duckCareNeed,
+  paceRub,
+  putDuckToBed,
+  scrubBathtub,
+  type DuckCareNeed,
   BACK_DOOR_BOUNDS,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
@@ -14,6 +21,7 @@ import {
   steerParkDuck,
   tapParkWhistle,
   throwParkBall,
+  type BathtubPhase,
   type InventoryItem,
   type WorkingWithDuckState,
 } from "@/lib/working-with-duck/engine";
@@ -37,7 +45,7 @@ export interface DuckActionResult {
 interface DuckSpaceActionCopy {
   readonly label: string;
   readonly shortLabel: string;
-  readonly intent: "work" | "throw" | "jump" | "none";
+  readonly intent: "work" | "throw" | "jump" | "leave" | "scrub" | "rinse";
 }
 
 type DuckCommandService = ReturnType<typeof useDuckService>;
@@ -88,6 +96,9 @@ export function resolveDuckSpaceLabel(state: {
   inDogPark: boolean;
   inBathtub: boolean;
   parkAiming: boolean;
+  /** The fetch is over, so Space heads back to the office. */
+  parkDone?: boolean;
+  bathPhase?: BathtubPhase;
 }): DuckSpaceActionCopy {
   if (state.inDogPark) {
     if (state.parkAiming) {
@@ -97,6 +108,13 @@ export function resolveDuckSpaceLabel(state: {
         intent: "throw",
       };
     }
+    if (state.parkDone) {
+      return {
+        label: "Return to Office",
+        shortLabel: "Go back",
+        intent: "leave",
+      };
+    }
     return {
       label: "Jump Hurdle",
       shortLabel: "Jump",
@@ -104,11 +122,13 @@ export function resolveDuckSpaceLabel(state: {
     };
   }
   if (state.inBathtub) {
-    return {
-      label: "Work Sprint",
-      shortLabel: "Work Sprint",
-      intent: "none",
-    };
+    if (state.bathPhase === "clean") {
+      return { label: "Finish Bath", shortLabel: "Finish", intent: "leave" };
+    }
+    if (state.bathPhase === "rinse") {
+      return { label: "Rinse Spray", shortLabel: "Rinse", intent: "rinse" };
+    }
+    return { label: "Scrub Duck", shortLabel: "Scrub", intent: "scrub" };
   }
   return {
     label: "Focus Work Sprint",
@@ -116,6 +136,58 @@ export function resolveDuckSpaceLabel(state: {
     intent: "work",
   };
 }
+
+/** Ticks a finished fetch stays up before Space leaves the park. */
+const PARK_RESULT_TICKS = 30;
+
+/** Whether the park trip is over and Space can take Duck home. */
+export function isParkTripOver(state: WorkingWithDuckState): boolean {
+  const { status, timer } = state.parkState;
+  return (
+    state.inDogPark &&
+    (status === "success" || status === "muddy") &&
+    timer >= PARK_RESULT_TICKS
+  );
+}
+
+/**
+ * Whether a transition did what was asked. The engine answers an action that
+ * cannot work with a hint over Duck, which changes the state without doing
+ * the action, so callers must not announce it as done.
+ */
+export function didDuckAct(
+  before: WorkingWithDuckState,
+  after: WorkingWithDuckState
+): boolean {
+  if (after === before) return false;
+  return (Object.keys(after) as (keyof WorkingWithDuckState)[]).some(
+    (key) =>
+      key !== "floatingAlerts" &&
+      key !== "nextAlertId" &&
+      after[key] !== before[key]
+  );
+}
+
+/** The spoken version of a hint: its words, without the leading emoji. */
+function hintText(
+  before: WorkingWithDuckState,
+  after: WorkingWithDuckState
+): string | null {
+  if (after.floatingAlerts.length <= before.floatingAlerts.length) return null;
+  const text = after.floatingAlerts.at(-1)?.text;
+  return text ? text.replace(/^[^A-Za-z']+/, "") : null;
+}
+
+/** What each kind of care is called on its button and when announced. */
+export const DUCK_CARE_COPY: Record<
+  DuckCareNeed,
+  { readonly label: string; readonly done: string }
+> = {
+  belly: { label: "Rub belly", done: "Rubbed Duck's belly." },
+  mop: { label: "Mop up", done: "Mopping the puddle." },
+  water: { label: "Refill water", done: "Refilled the water bowl." },
+  food: { label: "Refill food", done: "Refilled the food bowl." },
+};
 
 /**
  * Uses the selected hotbar item at a point on the office floor: the canvas
@@ -220,6 +292,25 @@ export function executeDuckCommand(
 ): DuckActionResult {
   const state = ctx.getState();
 
+  // Runs a transition and reports whether it took. A hint is spoken too, so
+  // a player who cannot see it over Duck still learns why nothing happened.
+  const attempt = (
+    updater: (state: WorkingWithDuckState) => WorkingWithDuckState,
+    fallbackReason: string,
+    announcement?: string
+  ): DuckActionResult => {
+    const before = ctx.getState();
+    const after = ctx.applyTransition(updater);
+    if (!didDuckAct(before, after)) {
+      const hint = hintText(before, after);
+      if (hint) ctx.announce?.(hint);
+      return { status: "blocked", reason: hint ?? fallbackReason };
+    }
+    if (!announcement) return { status: "applied" };
+    ctx.announce?.(announcement);
+    return { status: "applied", announcement };
+  };
+
   if (command === "pause") {
     if (state.status === "running" || state.status === "paused") {
       ctx.toggleManualPause();
@@ -273,42 +364,58 @@ export function executeDuckCommand(
     }
     const item = TOY_BY_COMMAND[command];
     if (state.selectedItem === item) {
-      const before = ctx.getState();
-      const after = ctx.applyTransition((current) => {
-        const { x, y } = keyboardToyTarget(current);
-        return applySelectedItemAt(ctx.duckService, current, x, y);
-      });
-      if (after === before) {
-        return {
-          status: "blocked",
-          reason: `Cannot use the ${TOY_LABEL[item]} right now.`,
-        };
-      }
-      ctx.onToyUsed?.();
-      const announcement = `Used the ${TOY_LABEL[item]} near Duck.`;
-      ctx.announce?.(announcement);
-      return { status: "applied", announcement };
+      const result = attempt(
+        (current) => {
+          const { x, y } = keyboardToyTarget(current);
+          return applySelectedItemAt(ctx.duckService, current, x, y);
+        },
+        `Cannot use the ${TOY_LABEL[item]} right now.`,
+        `Used the ${TOY_LABEL[item]} near Duck.`
+      );
+      if (result.status === "applied") ctx.onToyUsed?.();
+      return result;
     }
     ctx.applyTransition((current) => ({ ...current, selectedItem: item }));
     return { status: "applied" };
   }
 
   if (command === "treat") {
-    const before = ctx.getState();
-    const after = ctx.applyTransition((current) => {
+    if (state.inDogPark || state.inBathtub) {
+      return {
+        status: "blocked",
+        reason: "Treats are for the office.",
+      };
+    }
+    return attempt((current) => {
       const res = ctx.duckService.dispatchCommand({
         type: "treat",
         state: current,
       });
       return res.success ? res.data.state : current;
-    });
-    if (after === before) {
-      return {
-        status: "blocked",
-        reason: "Cannot give a treat right now.",
-      };
+    }, "Cannot give a treat right now.");
+  }
+
+  if (command === "care") {
+    const need = duckCareNeed(state);
+    if (!need) {
+      return { status: "blocked", reason: "Nothing needs doing right now." };
     }
-    return { status: "applied" };
+    return attempt(
+      (current) => careForDuck(current),
+      "Cannot do that right now.",
+      // A rub takes many strokes, so only its first is spoken.
+      need === "belly" && state.bellyRubProgress > 0
+        ? undefined
+        : DUCK_CARE_COPY[need].done
+    );
+  }
+
+  if (command === "nap") {
+    return attempt(
+      putDuckToBed,
+      "Duck cannot nap right now.",
+      "Duck settled down for a nap."
+    );
   }
 
   if (
@@ -324,22 +431,14 @@ export function executeDuckCommand(
       };
     }
     const trick = TRICK_BY_COMMAND[command];
-    const before = ctx.getState();
-    const after = ctx.applyTransition((current) => {
+    return attempt((current) => {
       const res = ctx.duckService.dispatchCommand({
         type: "trick",
         state: current,
         trick,
       });
       return res.success ? res.data.state : current;
-    });
-    if (after === before) {
-      return {
-        status: "blocked",
-        reason: "Cannot perform that trick right now.",
-      };
-    }
-    return { status: "applied" };
+    }, "Cannot perform that trick right now.");
   }
 
   if (command === "package") {
@@ -377,7 +476,10 @@ export function executeDuckCommand(
     }
     const before = ctx.getState();
     const after = ctx.applyTransition((current) =>
-      steerParkDuck(current, current.parkState.duckY - 25)
+      steerParkDuck(
+        current,
+        (current.parkState.steerY ?? current.parkState.duckY) - 45
+      )
     );
     if (after === before) {
       return {
@@ -397,7 +499,10 @@ export function executeDuckCommand(
     }
     const before = ctx.getState();
     const after = ctx.applyTransition((current) =>
-      steerParkDuck(current, current.parkState.duckY + 25)
+      steerParkDuck(
+        current,
+        (current.parkState.steerY ?? current.parkState.duckY) + 45
+      )
     );
     if (after === before) {
       return {
@@ -423,6 +528,7 @@ export function executeDuckCommand(
         }
         return { status: "applied" };
       }
+      if (isParkTripOver(state)) return executeDuckCommand("exit-park", ctx);
       const before = ctx.getState();
       const after = ctx.applyTransition((current) => jumpParkHurdle(current));
       if (after === before) {
@@ -434,20 +540,25 @@ export function executeDuckCommand(
       return { status: "applied" };
     }
     if (state.inBathtub) {
-      return {
-        status: "blocked",
-        reason: "Work Sprint is not available in the bathtub.",
-      };
+      const phase = getBathtubPhase(state.bathtubState);
+      if (phase === "clean") return executeDuckCommand("exit-bath", ctx);
+      if (phase === "rinse") return executeDuckCommand("bath-rinse", ctx);
+      return attempt(
+        (current) =>
+          paceRub(current, (s) =>
+            scrubBathtub(
+              s,
+              BATHTUB_SCENE_GEOMETRY.duck.x,
+              BATHTUB_SCENE_GEOMETRY.duck.y
+            )
+          ),
+        "Cannot scrub Duck right now."
+      );
     }
-    const before = ctx.getState();
-    const after = ctx.applyTransition((current) => activeCodeBurst(current));
-    if (after === before) {
-      return {
-        status: "blocked",
-        reason: "Work Sprint is only available while running in the office.",
-      };
-    }
-    return { status: "applied" };
+    return attempt(
+      (current) => activeCodeBurst(current),
+      "Work Sprint is only available while running in the office."
+    );
   }
 
   if (command === "enter-park") {
@@ -512,15 +623,10 @@ export function executeDuckCommand(
         reason: "Bathtub can only be entered from the office.",
       };
     }
-    const before = ctx.getState();
-    const after = ctx.applyTransition((current) => enterBathtub(current));
-    if (after === before) {
-      return {
-        status: "blocked",
-        reason: "Cannot enter the bathtub right now.",
-      };
-    }
-    return { status: "applied" };
+    return attempt(
+      (current) => enterBathtub(current),
+      "Cannot enter the bathtub right now."
+    );
   }
 
   if (command === "bath-rinse") {

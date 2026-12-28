@@ -16,7 +16,6 @@ const MERMAID_CONFIG = {
   startOnLoad: false,
   securityLevel: "strict",
   theme: "base",
-  fontFamily: "var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace",
   themeVariables: {
     background: "#13151a",
     primaryColor: "#181b22",
@@ -33,6 +32,19 @@ const MERMAID_CONFIG = {
   },
 } satisfies MermaidConfig;
 
+const MONO_FALLBACK = "ui-monospace, SFMono-Regular, monospace";
+
+/**
+ * Mermaid ignores a font list that contains `var()` and uses Arial instead, so
+ * it gets the family names behind the site's font variable.
+ */
+function resolveFontFamily() {
+  const geistMono = getComputedStyle(document.documentElement)
+    .getPropertyValue("--font-geist-mono")
+    .trim();
+  return geistMono ? `${geistMono}, ${MONO_FALLBACK}` : MONO_FALLBACK;
+}
+
 let mermaidModulePromise: Promise<MermaidModule> | undefined;
 let configuredMermaid: MermaidModule["default"] | undefined;
 let mermaidRenderQueue: Promise<void> = Promise.resolve();
@@ -43,7 +55,10 @@ async function getMermaid() {
   const mermaidPackage = await mermaidModulePromise;
 
   if (configuredMermaid !== mermaidPackage.default) {
-    mermaidPackage.default.initialize(MERMAID_CONFIG);
+    mermaidPackage.default.initialize({
+      ...MERMAID_CONFIG,
+      fontFamily: resolveFontFamily(),
+    });
     configuredMermaid = mermaidPackage.default;
   }
 

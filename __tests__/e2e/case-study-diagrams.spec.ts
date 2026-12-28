@@ -25,6 +25,13 @@ test.describe("Case-study architecture diagrams", () => {
     // SVG <tspan> elements whose textContent joins across line breaks without spaces.
     await expect(diagram.locator("svg")).toContainText(/Streaming\s*SAX Lexer/);
 
+    // Mermaid falls back to Arial without an error when it rejects the font.
+    const labelFont = await diagram
+      .locator("svg text")
+      .first()
+      .evaluate((label) => getComputedStyle(label).fontFamily);
+    expect(labelFont).toMatch(/Geist Mono/);
+
     // Accessibility & container layout checks
     const srDescription = diagram.locator(".sr-only");
     await expect(srDescription).toBeAttached();

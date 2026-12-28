@@ -1886,7 +1886,7 @@ export function advanceRun(
           run.table.lastEvent,
           "RESET",
           `Run restarted. ${first.blind.name}.`,
-          null,
+          fresh.table.opening.deviation ?? null,
           deckOrderFor(fresh, first, 0, 0)
         ),
       };

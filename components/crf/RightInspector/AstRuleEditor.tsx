@@ -366,7 +366,7 @@ export const AstRuleEditor: React.FC<AstRuleEditorProps> = ({
           <TooltipButton
             type="button"
             onClick={() => setShowFunctionsGuide(!showFunctionsGuide)}
-            className="p-1 rounded studio-surface-card studio-hover-surface border studio-border-strong studio-fg-muted studio-hover-fg-primary transition-colors"
+            className="inline-flex items-center justify-center min-h-6 min-w-6 pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1 rounded studio-surface-card studio-hover-surface border studio-border-strong studio-fg-muted studio-hover-fg-primary transition-colors"
             tooltip="Formula Reference Guide"
             aria-label="Formula Reference Guide"
           >

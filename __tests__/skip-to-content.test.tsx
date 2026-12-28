@@ -38,4 +38,21 @@ describe("SkipToContent Component & Bypass Blocks", () => {
 
     document.body.removeChild(mainEl);
   });
+
+  it("anchors both focus controls at left-4 with viewport-clamped max width and no left-56 offset", () => {
+    render(
+      <SkipToContent targetId="main-content" label="Skip to main content" />
+    );
+
+    const dyslexiaBtn = screen.getByRole("button", {
+      name: /Dyslexia Font/i,
+    });
+    const skipLink = screen.getByRole("link", { name: "Skip to main content" });
+
+    for (const control of [dyslexiaBtn, skipLink]) {
+      expect(control.className).toContain("focus:left-4");
+      expect(control.className).toContain("focus:max-w-[calc(100vw-2rem)]");
+      expect(control.className).not.toContain("focus:left-56");
+    }
+  });
 });

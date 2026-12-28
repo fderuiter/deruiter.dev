@@ -12,6 +12,8 @@ import { FieldRenderer } from "@/components/crf/CenterCanvas/FieldRenderer";
 import { StudySpine } from "@/components/crf/LeftSidebar/StudySpine";
 import { ActiveFormGrid } from "@/components/crf/Modes/ActiveFormGrid";
 import { VisitMatrixEditor } from "@/components/crf/Modes/VisitMatrixEditor";
+import { AstRuleEditor } from "@/components/crf/RightInspector/AstRuleEditor";
+import { LogicRulesTab } from "@/components/crf/RightInspector/LogicRulesTab";
 import { TABLE_SCROLL } from "@/components/study-data/ui";
 import { buildFormCatalog } from "@/lib/crf";
 import { getOncologyPresetSync } from "@/lib/crf/presets";
@@ -285,5 +287,60 @@ describe("WCAG 2.2 toolbar wrapping, target minimums, focus reveal, and scroll p
     const rowHeader = matrixTable?.querySelector("tbody th");
     expect(rowHeader?.className).toContain("sm:sticky");
     expect(rowHeader?.className).not.toMatch(/(?:^|\s)sticky(?:\s|$)/);
+  });
+
+  it("enforces 24px fine-pointer and 44px coarse-pointer minimums on AstRuleEditor and LogicRulesTab icon buttons", async () => {
+    const formWithRule: CRFForm = {
+      ...sampleForm,
+      rules: [
+        {
+          id: "rule_age_check",
+          name: "Birth year range check",
+          description: "Validate year of birth",
+          triggerFieldIds: ["f_brthyr"],
+          actionType: "raise_query",
+          targetFieldId: "f_brthyr",
+          conditions: [{ fieldId: "f_brthyr", operator: "lt", value: 1900 }],
+          logicalOperator: "AND",
+          querySeverity: "warning",
+          queryMessage: "Confirm year of birth",
+        },
+      ],
+    };
+
+    await act(async () => {
+      root.render(
+        <div>
+          <AstRuleEditor
+            formula="BRTHYR + 1"
+            onChange={vi.fn()}
+            fields={sampleForm.sections.flatMap((s) => s.fields)}
+          />
+          <LogicRulesTab
+            form={formWithRule}
+            selectedField={null}
+            onUpdateRules={vi.fn()}
+          />
+        </div>
+      );
+    });
+
+    const guideBtn = container.querySelector(
+      'button[aria-label="Formula Reference Guide"]'
+    );
+    const deleteRuleBtn = container.querySelector(
+      'button[aria-label="Delete Rule"]'
+    );
+
+    for (const btn of [guideBtn, deleteRuleBtn]) {
+      expect(btn).not.toBeNull();
+      expect(btn?.className).toContain("inline-flex");
+      expect(btn?.className).toContain("items-center");
+      expect(btn?.className).toContain("justify-center");
+      expect(btn?.className).toContain("min-h-6");
+      expect(btn?.className).toContain("min-w-6");
+      expect(btn?.className).toContain("pointer-coarse:min-h-11");
+      expect(btn?.className).toContain("pointer-coarse:min-w-11");
+    }
   });
 });

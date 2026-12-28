@@ -226,6 +226,15 @@ describe("BlogDispatchIndex client filtering and metadata", () => {
     expect(screen.getByText("Clinical Trial Data Pipelines")).toBeDefined();
     expect(screen.queryByText("Verified Rust Solvers")).toBeNull();
 
+    const clearTagBtn = screen.getByRole("button", {
+      name: "Clear tag filter cdisc",
+    });
+    expect(clearTagBtn.className).toContain("items-center");
+    expect(clearTagBtn.className).toContain("min-h-6");
+    expect(clearTagBtn.className).toContain("min-w-6");
+    expect(clearTagBtn.className).toContain("pointer-coarse:min-h-11");
+    expect(clearTagBtn.className).toContain("pointer-coarse:min-w-11");
+
     // Combine with non-matching pillar -> zero-match empty state
     const pillarGroup = screen.getByRole("group", {
       name: "Filter dispatches by topic pillar",

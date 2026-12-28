@@ -150,7 +150,7 @@ export function ProofNodeCard({ data }: NodeProps<ProofFlowNode>) {
         type="target"
         position={Position.Left}
         isConnectableStart={false}
-        className="!w-5 !h-5 !-left-2.5 !bg-transparent !border-0 flex items-center justify-center"
+        className="!w-6 !h-6 !-left-3 pointer-coarse:!w-11 pointer-coarse:!h-11 pointer-coarse:!-left-[22px] !bg-transparent !border-0 flex items-center justify-center"
       >
         <span className="pointer-events-none w-3 h-3 rounded-full bg-slate-950 border-2 border-slate-400" />
       </Handle>

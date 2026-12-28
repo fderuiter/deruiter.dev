@@ -8,14 +8,19 @@ import {
 } from "@/components/trial-and-error/useTrialAndErrorSession";
 import { fromPartial } from "@total-typescript/shoehorn";
 import {
+  ACT_II,
+  ACT_III,
   BIOSTAT_OPS_CAMPAIGN,
   DEMOGRAPHICS_SCENARIO,
   RUN_SAVE_VERSION,
+  createRunState,
   dailySeed,
   defaultUnlocks,
   getAllCodexCards,
+  replayRun,
   type CustomScenarioSpec,
   type LevelUp,
+  type RunPlan,
 } from "@/lib/trial-and-error";
 import * as dailyStore from "@/lib/arcade/daily-store";
 import { safeClear, safeGetRawItem } from "@/lib/safe-storage";
@@ -402,5 +407,225 @@ describe("useTrialAndErrorSession custom scenarios", () => {
     expect(dailySpy).not.toHaveBeenCalled();
 
     dailySpy.mockRestore();
+  });
+});
+
+/** Discards cards until Blind 1 exhausts CPU/deck and the run finishes (RUN_FAILED). */
+function finishFirstBlindByExhaustion(
+  getSession: () => ReturnType<typeof useTrialAndErrorSession>
+) {
+  for (let i = 0; i < 40; i++) {
+    const current = getSession();
+    if (current.runOver) break;
+    const card = current.view.hand[0]?.card;
+    if (!card) break;
+    act(() => current.dispatch({ type: "TOGGLE_SELECT", cardId: card.id }));
+    act(() => current.dispatch({ type: "DISCARD" }));
+  }
+}
+
+/** Finds a deterministic seed that draws a Blind 1 deviation for the given act. */
+function seedWithBlind1Deviation(actPlan: RunPlan): string {
+  const seed = Array.from({ length: 50 }, (_, i) => `session-dev-${i}`).find(
+    (candidate) =>
+      createRunState(actPlan, candidate).table.opening.deviation != null
+  );
+  if (!seed) {
+    throw new Error(`No Blind 1 deviation seed found for ${actPlan.id}`);
+  }
+  return seed;
+}
+
+describe("useTrialAndErrorSession restart regressions", () => {
+  it("preserves SEEDED and DAILY origins on same-seed RESTART_RUN and records Daily results", () => {
+    const dailySpy = vi.spyOn(dailyStore, "recordArcadeDailyResult");
+    const today = "2026-10-01";
+    const { result } = renderHook(() =>
+      useTrialAndErrorSession({
+        act: BIOSTAT_OPS_CAMPAIGN,
+        seed: "bravo",
+        persist: true,
+      })
+    );
+
+    // Seeded run keeps SEEDED origin on RESTART_RUN without a new seed.
+    act(() =>
+      result.current.dispatch({
+        type: "NEW_RUN",
+        seed: "seeded-restart",
+        origin: { kind: "SEEDED" },
+        choice: result.current.runView.choice,
+      })
+    );
+    expect(result.current.log.origin).toEqual({ kind: "SEEDED" });
+
+    act(() => result.current.dispatch({ type: "RESTART_RUN" }));
+    expect(result.current.log.seed).toBe("seeded-restart");
+    expect(result.current.log.origin).toEqual({ kind: "SEEDED" });
+
+    // Daily Protocol run keeps DAILY origin on RESTART_RUN without a new seed
+    // and records its Arcade Daily result upon completion.
+    const todaySeed = dailySeed(today);
+    act(() =>
+      result.current.dispatch({
+        type: "NEW_RUN",
+        seed: todaySeed,
+        origin: { kind: "DAILY", date: today },
+        choice: result.current.runView.choice,
+      })
+    );
+    expect(result.current.log.origin).toEqual({ kind: "DAILY", date: today });
+
+    act(() => result.current.dispatch({ type: "RESTART_RUN" }));
+    expect(result.current.log.seed).toBe(todaySeed);
+    expect(result.current.log.origin).toEqual({ kind: "DAILY", date: today });
+
+    finishFirstBlindByExhaustion(() => result.current);
+
+    expect(result.current.runOver).toBe(true);
+    expect(result.current.codex.history).toHaveLength(1);
+    expect(result.current.codex.history[0].origin).toEqual({
+      kind: "DAILY",
+      date: today,
+    });
+    expect(dailySpy).toHaveBeenCalledTimes(1);
+    expect(dailySpy).toHaveBeenCalledWith(
+      "trial-and-error",
+      today,
+      expect.objectContaining({ score: expect.any(Number) })
+    );
+
+    dailySpy.mockRestore();
+  });
+
+  it("drops a prior DAILY origin when RESTART_RUN supplies a different seed", () => {
+    const dailySpy = vi.spyOn(dailyStore, "recordArcadeDailyResult");
+    const today = "2026-10-02";
+    const { result } = renderHook(() =>
+      useTrialAndErrorSession({
+        act: BIOSTAT_OPS_CAMPAIGN,
+        seed: "bravo",
+        persist: true,
+      })
+    );
+
+    act(() =>
+      result.current.dispatch({
+        type: "NEW_RUN",
+        seed: dailySeed(today),
+        origin: { kind: "DAILY", date: today },
+        choice: result.current.runView.choice,
+      })
+    );
+    expect(result.current.log.origin).toEqual({ kind: "DAILY", date: today });
+
+    act(() =>
+      result.current.dispatch({ type: "RESTART_RUN", seed: "custom-new-seed" })
+    );
+    expect(result.current.log.seed).toBe("custom-new-seed");
+    expect(result.current.log.origin).toBeUndefined();
+
+    finishFirstBlindByExhaustion(() => result.current);
+
+    expect(result.current.runOver).toBe(true);
+    expect(result.current.codex.history).toHaveLength(1);
+    expect(result.current.codex.history[0].origin).toBeUndefined();
+    expect(dailySpy).not.toHaveBeenCalled();
+
+    dailySpy.mockRestore();
+  });
+
+  it("preserves Blind 1 opening deviation on NEW_RUN and RESTART_RUN for Act II and Act III and matches replayRun after reload", () => {
+    for (const actPlan of [ACT_II, ACT_III]) {
+      safeClear();
+      const seed = seedWithBlind1Deviation(actPlan);
+      const expectedDeviation = createRunState(actPlan, seed).table.opening
+        .deviation!;
+
+      const firstMount = renderHook(() =>
+        useTrialAndErrorSession({
+          act: actPlan,
+          seed: "initial-seed",
+          persist: true,
+        })
+      );
+
+      // NEW_RUN preserves opening deviation.
+      act(() =>
+        firstMount.result.current.dispatch({
+          type: "NEW_RUN",
+          seed,
+          origin: { kind: "SEEDED" },
+          choice: firstMount.result.current.runView.choice,
+        })
+      );
+      expect(firstMount.result.current.tableState.opening.deviation).toEqual(
+        expectedDeviation
+      );
+      expect(firstMount.result.current.tableState.deviation).toEqual(
+        expectedDeviation
+      );
+
+      // RESTART_RUN preserves opening deviation.
+      act(() => firstMount.result.current.dispatch({ type: "RESTART_RUN" }));
+      expect(firstMount.result.current.tableState.opening.deviation).toEqual(
+        expectedDeviation
+      );
+      expect(firstMount.result.current.tableState.deviation).toEqual(
+        expectedDeviation
+      );
+
+      // Play a hand, persist, and verify live state matches replayRun and reloaded save.
+      const card = firstMount.result.current.view.hand[0].card;
+      act(() =>
+        firstMount.result.current.dispatch({
+          type: "TOGGLE_SELECT",
+          cardId: card.id,
+        })
+      );
+      act(() => firstMount.result.current.dispatch({ type: "PLAY_HAND" }));
+
+      const liveLog = firstMount.result.current.log;
+      const liveTable = firstMount.result.current.tableState;
+      const replayed = replayRun(actPlan, liveLog);
+      expect(liveTable.opening.deviation).toEqual(
+        replayed.table.opening.deviation
+      );
+      expect(liveTable.deviation).toEqual(replayed.table.deviation);
+      expect(liveTable.snapshots).toEqual(replayed.table.snapshots);
+      expect(liveTable.invalidations).toEqual(replayed.table.invalidations);
+
+      firstMount.unmount();
+
+      const reloaded = renderHook(() =>
+        useTrialAndErrorSession({
+          act: actPlan,
+          seed: "other-seed",
+          persist: true,
+        })
+      );
+      expect(reloaded.result.current.saved).not.toBeNull();
+      act(() => {
+        reloaded.result.current.setResumeChoice("DONE");
+        reloaded.result.current.dispatch({
+          type: "LOAD_SAVED",
+          saved: reloaded.result.current.saved!,
+        });
+      });
+
+      expect(reloaded.result.current.tableState.opening.deviation).toEqual(
+        liveTable.opening.deviation
+      );
+      expect(reloaded.result.current.tableState.deviation).toEqual(
+        liveTable.deviation
+      );
+      expect(reloaded.result.current.tableState.snapshots).toEqual(
+        liveTable.snapshots
+      );
+      expect(reloaded.result.current.tableState.invalidations).toEqual(
+        liveTable.invalidations
+      );
+      reloaded.unmount();
+    }
   });
 });

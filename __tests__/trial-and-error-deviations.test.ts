@@ -346,4 +346,62 @@ describe("a deviation landing mid-Blind", () => {
       r
     );
   });
+
+  it("preserves Blind 1 opening deviation on RESTART_RUN and NEW_RUN for Act II and Act III and matches replayRun", () => {
+    for (const act of [ACT_II, ACT_III]) {
+      const seed = Array.from({ length: 50 }, (_, i) => `dev-${i}`).find(
+        (candidate) =>
+          createRunState(act, candidate).table.opening.deviation != null
+      );
+      expect(seed).toBeDefined();
+
+      const initial = createRunState(act, seed!);
+      const expectedDeviation = initial.table.opening.deviation!;
+      expect(expectedDeviation).not.toBeNull();
+
+      // Simulate NEW_RUN path: createRunState followed by RESTART_RUN with the same seed.
+      const afterNewRun = advanceRun(act, initial, {
+        type: "RESTART_RUN",
+        seed: seed!,
+      });
+      expect(afterNewRun.table.opening.deviation).toEqual(expectedDeviation);
+      expect(afterNewRun.table.deviation).toEqual(expectedDeviation);
+
+      // Play a hand, then dispatch direct RESTART_RUN (without a new seed).
+      let live = afterNewRun;
+      const blind = runBlinds(act, live)[live.blindIndex];
+      for (const action of firstHand(blind, live.table)) {
+        if (action.type === "RESET") continue;
+        live = advanceRun(act, live, action);
+      }
+
+      let restarted = advanceRun(act, live, { type: "RESTART_RUN" });
+      expect(restarted.table.opening.deviation).toEqual(expectedDeviation);
+      expect(restarted.table.deviation).toEqual(expectedDeviation);
+
+      // Play through Blind 1 after restart and verify live state matches replayRun.
+      const actions: LoggedAction[] = [];
+      const restartedBlind = runBlinds(act, restarted)[restarted.blindIndex];
+      for (const action of firstHand(restartedBlind, restarted.table)) {
+        if (action.type === "RESET") continue;
+        restarted = advanceRun(act, restarted, action);
+        actions.push(action);
+      }
+
+      const replayed = replayRun(act, {
+        actId: act.id,
+        seed: seed!,
+        actions,
+      });
+      expect(restarted.table.opening.deviation).toEqual(
+        replayed.table.opening.deviation
+      );
+      expect(restarted.table.deviation).toEqual(replayed.table.deviation);
+      expect(restarted.table.snapshots).toEqual(replayed.table.snapshots);
+      expect(restarted.table.invalidations).toEqual(
+        replayed.table.invalidations
+      );
+      expect(restarted.table.roundScore).toBe(replayed.table.roundScore);
+    }
+  });
 });

@@ -32,7 +32,7 @@ describe("RichNarrative Mermaid diagrams", () => {
     }));
   });
 
-  it("initializes Mermaid with strict securityLevel and htmlLabels disabled", async () => {
+  it("initializes Mermaid with the strict securityLevel", async () => {
     render(<RichNarrative html={mermaidNarrative} />);
 
     await waitFor(() => {
@@ -42,8 +42,7 @@ describe("RichNarrative Mermaid diagrams", () => {
     expect(mockInitialize.mock.calls[0][0]).toEqual(
       expect.objectContaining({
         securityLevel: "strict",
-        htmlLabels: false,
-        flowchart: expect.objectContaining({ htmlLabels: false }),
+        startOnLoad: false,
       })
     );
   });

@@ -21,7 +21,7 @@ test.describe("Case-study architecture diagrams", () => {
     }).toPass({ timeout: 15000 });
 
     await expect(page.locator("code.language-mermaid")).toHaveCount(0);
-    // With htmlLabels: false (#4070), Mermaid wraps node labels into adjacent
+    // Labels are SVG text (#4070), and Mermaid wraps node labels into adjacent
     // SVG <tspan> elements whose textContent joins across line breaks without spaces.
     await expect(diagram.locator("svg")).toContainText(/Streaming\s*SAX Lexer/);
 

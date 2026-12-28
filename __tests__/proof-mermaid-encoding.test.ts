@@ -12,31 +12,28 @@ interface ParsedFlowchart {
 }
 
 /**
- * Mermaid keeps entity codes as placeholders until it renders. Turn them
- * back into characters so a test can compare the label a reader would see.
+ * Mermaid's parsed model keeps HTML entities until it renders. Decode them so
+ * a test can compare the label a reader would see.
  */
-function decodeMermaidPlaceholders(text: string): string {
-  return text
-    .replace(/ﬂ°°(\d+)¶ß/g, (_, code) => String.fromCharCode(Number(code)))
-    .replace(/ﬂ°quot¶ß/g, '"');
+function decodeEntities(text: string): string {
+  const field = document.createElement("textarea");
+  field.innerHTML = text;
+  return field.value;
 }
 
 /** Parses a flowchart with the installed Mermaid and reads back its graph. */
 async function parseFlowchart(source: string): Promise<ParsedFlowchart> {
   await mermaid.parse(source);
-  const diagram = await mermaid.mermaidAPI.getDiagramFromText(source);
-  const db = diagram.db as unknown as {
-    getVertices: () => Map<string, { id: string; text: string }>;
-    getEdges: () => Array<{ start: string; end: string }>;
+  const { parse } = await mermaid.prepare(source);
+  const model = parse.model as {
+    vertices: Array<{ id: string; text: string }>;
+    edges: Array<{ start: string; end: string }>;
   };
   return {
     vertices: new Map(
-      [...db.getVertices().values()].map((v) => [
-        v.id,
-        decodeMermaidPlaceholders(v.text),
-      ])
+      model.vertices.map((v) => [v.id, decodeEntities(v.text)])
     ),
-    edges: db.getEdges().map((e) => [e.start, e.end]),
+    edges: model.edges.map((e) => [e.start, e.end]),
   };
 }
 
@@ -52,11 +49,7 @@ const premise = THEOREMS["modus-ponens"].nodes[0];
 // CodeQL alert 8: labels and ids reach Mermaid syntax from a theorem object.
 describe("exportProofToMermaid encoding", () => {
   beforeAll(() => {
-    mermaid.initialize({
-      startOnLoad: false,
-      securityLevel: "strict",
-      flowchart: { htmlLabels: false },
-    });
+    mermaid.initialize({ startOnLoad: false, securityLevel: "strict" });
   });
 
   it("parses every built-in theorem export with its original labels", async () => {

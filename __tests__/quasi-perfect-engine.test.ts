@@ -15,6 +15,9 @@ import {
 } from "../lib/quasi-perfect/engine";
 import { tacticDefs } from "../lib/quasi-perfect/tactics";
 import { puzzleLevels } from "../lib/quasi-perfect/levels";
+import { parseFormula } from "../lib/quasi-perfect/compiler";
+import { SANDBOX_PRESETS } from "../lib/quasi-perfect/sandbox";
+import { verifyLinearEntailment } from "../lib/quasi-perfect/linear-arithmetic";
 import { ASTNode, SubGoal } from "../lib/quasi-perfect/types";
 
 describe("Quasi-Perfect Puzzler Engine Core", () => {
@@ -1113,6 +1116,225 @@ describe("Quasi-Perfect Puzzler Granular 18-Level Step-by-Step Solvability", () 
       expect(result.newSubGoals?.length).toBe(2);
       expect(result.newSubGoals![0].label).toContain("Case 1: X");
       expect(result.newSubGoals![1].label).toContain("Case 2: Y");
+    });
+  });
+
+  describe("Linear Arithmetic Entailment (omega & linarith)", () => {
+    it("rejects false goals (0 = 1, x = x + 1, x <= y without hypotheses)", () => {
+      const falseGoals = [
+        parseFormula("0 = 1"),
+        parseFormula("x = x + 1"),
+        parseFormula("x <= y"),
+      ];
+
+      for (const goal of falseGoals) {
+        const resOmega = tacticDefs.omega.execute(goal, goal, []);
+        expect(resOmega.success).toBe(false);
+        expect(resOmega.ramConsumed).toBe(tacticDefs.omega.failureCost);
+        expect(resOmega.message).toContain("not entailed");
+
+        const resLinarith = tacticDefs.linarith.execute(goal, goal, []);
+        expect(resLinarith.success).toBe(false);
+        expect(resLinarith.ramConsumed).toBe(tacticDefs.linarith.failureCost);
+        expect(resLinarith.message).toContain("not entailed");
+      }
+    });
+
+    it("rejects nonlinear goals in both omega and linarith", () => {
+      const nonlinearGoals = [
+        parseFormula("y * y = y"),
+        parseFormula("(a + b)^2 = a^2 + 2 * a * b + b^2"),
+        parseFormula("x ^ y = 1"),
+      ];
+
+      for (const goal of nonlinearGoals) {
+        const resOmega = tacticDefs.omega.execute(goal, goal, []);
+        expect(resOmega.success).toBe(false);
+        expect(resOmega.ramConsumed).toBe(tacticDefs.omega.failureCost);
+        expect(resOmega.message).toContain("non-linear");
+
+        const resLinarith = tacticDefs.linarith.execute(goal, goal, []);
+        expect(resLinarith.success).toBe(false);
+        expect(resLinarith.ramConsumed).toBe(tacticDefs.linarith.failureCost);
+        expect(resLinarith.message).toContain("non-linear");
+      }
+    });
+
+    it("rejects propositional and non-relational goals in omega and linarith", () => {
+      const propGoal = parseFormula("P -> P");
+      const conjGoal = parseFormula("x <= x + 1 /\\ y <= y + 1");
+
+      for (const goal of [propGoal, conjGoal]) {
+        const resOmega = tacticDefs.omega.execute(goal, goal, []);
+        expect(resOmega.success).toBe(false);
+        expect(resOmega.ramConsumed).toBe(tacticDefs.omega.failureCost);
+        expect(resOmega.message).toContain("equality or inequality");
+
+        const resLinarith = tacticDefs.linarith.execute(goal, goal, []);
+        expect(resLinarith.success).toBe(false);
+        expect(resLinarith.ramConsumed).toBe(tacticDefs.linarith.failureCost);
+        expect(resLinarith.message).toContain("equality or inequality");
+      }
+    });
+
+    it("prevents omega and linarith from closing invalid Sandbox presets", () => {
+      const binomial = SANDBOX_PRESETS.find((p) => p.id === "binomial");
+      const tautology = SANDBOX_PRESETS.find((p) => p.id === "tautology");
+      expect(binomial).toBeDefined();
+      expect(tautology).toBeDefined();
+
+      for (const preset of [binomial!, tautology!]) {
+        expect(
+          tacticDefs.omega.execute(preset.goal, preset.goal, preset.hypotheses)
+            .success
+        ).toBe(false);
+        expect(
+          tacticDefs.linarith.execute(
+            preset.goal,
+            preset.goal,
+            preset.hypotheses
+          ).success
+        ).toBe(false);
+      }
+    });
+
+    it("proves valid linear goals with and without hypotheses", () => {
+      const tautologyIneq = parseFormula("x <= x + 1");
+      expect(
+        tacticDefs.omega.execute(tautologyIneq, tautologyIneq, []).success
+      ).toBe(true);
+      expect(
+        tacticDefs.linarith.execute(tautologyIneq, tautologyIneq, []).success
+      ).toBe(true);
+
+      const eqGoal = parseFormula("a = c");
+      const eqHyps = [parseFormula("a = b"), parseFormula("b = c")];
+      expect(tacticDefs.omega.execute(eqGoal, eqGoal, eqHyps).success).toBe(
+        true
+      );
+      expect(tacticDefs.linarith.execute(eqGoal, eqGoal, eqHyps).success).toBe(
+        true
+      );
+
+      // One-sided inequality must not entail equality.
+      const oneSidedHyps = [parseFormula("a <= b")];
+      const abEq = parseFormula("a = b");
+      expect(tacticDefs.omega.execute(abEq, abEq, oneSidedHyps).success).toBe(
+        false
+      );
+      expect(
+        tacticDefs.linarith.execute(abEq, abEq, oneSidedHyps).success
+      ).toBe(false);
+    });
+
+    it("supports opaque Function atoms in linarith (Level 16 No rw) while rejecting them in omega", () => {
+      const hDef = parseFormula("σ(n) = 2 * n + 1");
+      const goal = parseFormula("σ(n) > 2 * n");
+
+      const resLinarith = tacticDefs.linarith.execute(goal, goal, [hDef]);
+      expect(resLinarith.success).toBe(true);
+      expect(resLinarith.isProofComplete).toBe(true);
+
+      const resOmega = tacticDefs.omega.execute(goal, goal, [hDef]);
+      expect(resOmega.success).toBe(false);
+      expect(resOmega.ramConsumed).toBe(tacticDefs.omega.failureCost);
+      expect(resOmega.message).toContain("non-linear");
+    });
+
+    it("applies integer strict-inequality tightening in omega", () => {
+      const hyps = [parseFormula("0 < x"), parseFormula("x < 2")];
+      const goal = parseFormula("x = 1");
+
+      const resOmega = tacticDefs.omega.execute(goal, goal, hyps);
+      expect(resOmega.success).toBe(true);
+      expect(resOmega.isProofComplete).toBe(true);
+
+      // Over rationals/reals, 0 < x < 2 does not entail x = 1.
+      const resLinarith = tacticDefs.linarith.execute(goal, goal, hyps);
+      expect(resLinarith.success).toBe(false);
+
+      const strictStepGoal = parseFormula("x + 1 <= y");
+      const strictStepHyp = [parseFormula("x < y")];
+      expect(
+        tacticDefs.omega.execute(strictStepGoal, strictStepGoal, strictStepHyp)
+          .success
+      ).toBe(true);
+    });
+
+    it("ignores non-linear and quantified hypotheses when a linear subset entails the goal", () => {
+      const goal = parseFormula("a <= c");
+      const hyps = [
+        parseFormula("forall k, k + 0 = k"),
+        parseFormula("z * z = 4"),
+        parseFormula("P -> Q"),
+        parseFormula("a <= b"),
+        parseFormula("b <= c"),
+      ];
+
+      expect(tacticDefs.omega.execute(goal, goal, hyps).success).toBe(true);
+      expect(tacticDefs.linarith.execute(goal, goal, hyps).success).toBe(true);
+    });
+
+    it("fails safely when Fourier-Motzkin exceeds the constraint cap", () => {
+      // Build a satisfiable 5-variable system where every variable appears
+      // positively 17 times and negatively 17 times, so eliminating any pivot
+      // generates 17 * 17 = 289 > 256 constraints.
+      const hyps: ASTNode[] = [];
+      const vars = ["v0", "v1", "v2", "v3", "v4"];
+      for (let mask = 0; mask < 32; mask++) {
+        const terms = vars.map((v, idx) =>
+          (mask & (1 << idx)) !== 0 ? v : `-1 * ${v}`
+        );
+        hyps.push(parseFormula(`${terms.join(" + ")} <= 100`));
+      }
+      hyps.push(
+        parseFormula("2 * v0 + 2 * v1 + 2 * v2 + 2 * v3 + 2 * v4 <= 100")
+      );
+      hyps.push(
+        parseFormula("-2 * v0 + -2 * v1 + -2 * v2 + -2 * v3 + -2 * v4 <= 100")
+      );
+      const goal = parseFormula("v0 <= -1000");
+
+      const direct = verifyLinearEntailment(goal, hyps, {
+        integerMode: false,
+        allowOpaqueFunctions: true,
+      });
+      expect(direct).toEqual({ entailed: false, reason: "limit_exceeded" });
+
+      const resLinarith = tacticDefs.linarith.execute(goal, goal, hyps);
+      expect(resLinarith.success).toBe(false);
+      expect(resLinarith.ramConsumed).toBe(tacticDefs.linarith.failureCost);
+      expect(resLinarith.message).toContain("constraint limit");
+
+      const resOmega = tacticDefs.omega.execute(goal, goal, hyps);
+      expect(resOmega.success).toBe(false);
+      expect(resOmega.ramConsumed).toBe(tacticDefs.omega.failureCost);
+      expect(resOmega.message).toContain("constraint limit");
+    });
+
+    it("guards safely against cyclic ASTs", () => {
+      const cyclicExpr: ASTNode = {
+        id: "cyc",
+        type: "Operator",
+        value: "+",
+        children: [],
+      };
+      cyclicExpr.children = [
+        cyclicExpr,
+        { id: "c1", type: "Constant", value: 1 },
+      ];
+      const cyclicGoal: ASTNode = {
+        id: "cyc-goal",
+        type: "Equality",
+        value: "=",
+        children: [cyclicExpr, { id: "c0", type: "Constant", value: 0 }],
+      };
+
+      const res = verifyLinearEntailment(cyclicGoal, [], {
+        integerMode: true,
+        allowOpaqueFunctions: false,
+      });
+      expect(res).toEqual({ entailed: false, reason: "nonlinear" });
     });
   });
 });

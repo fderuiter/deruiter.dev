@@ -4,7 +4,7 @@
  * keyed to TI. Each failed criterion is visible in the subject's own
  * screening data, and an enrolled subject has no IE record.
  */
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   DEMO_301_STUDY,
@@ -138,8 +138,8 @@ describe("SDTM IE (#2964)", () => {
     }
   });
 
-  it("meets eligibility for randomized subjects across seeds and cohort sizes (#3019)", () => {
-    fc.assert(
+  it("meets eligibility for randomized subjects across seeds and cohort sizes (#3019)", async () => {
+    await fc.assert(
       fc.property(
         fc.nat(0xffffffff),
         fc.integer({ min: 1, max: 90 }),

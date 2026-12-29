@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   createCustomTheorem,
   createSandboxTheorem,
@@ -82,7 +82,7 @@ describe("Custom Proof LaTeX encoding boundary", () => {
     expect(theorem.latexCode).toContain("\\leftrightarrow");
   });
 
-  it("emits only known commands for any accepted identifiers", () => {
+  it("emits only known commands for any accepted identifiers", async () => {
     const allowed = new Set([
       "\\begin",
       "\\end",
@@ -100,7 +100,7 @@ describe("Custom Proof LaTeX encoding boundary", () => {
       "\\_",
     ]);
     const ident = fc.stringMatching(/^[A-Za-z][A-Za-z0-9_]{0,8}$/);
-    fc.assert(
+    await fc.assert(
       fc.property(ident, ident, ident, (a, b, c) => {
         fc.pre(new Set([a, b, c]).size === 3 && ![a, b, c].includes("false"));
         const theorem = createCustomTheorem(

@@ -558,8 +558,8 @@ describe("generatePortfolio: DEMO-301 from the Study Data Pipeline", () => {
     expect(actual).toEqual(expected);
   });
 
-  it("follows the pipeline for any seed", () => {
-    fc.assert(
+  it("follows the pipeline for any seed", async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 0, max: 0xffffffff }), (seed) => {
         const p = portfolioFor(seed);
         const dm = collected(
@@ -900,8 +900,8 @@ describe("generatePortfolio: site calendar (#2958)", () => {
     ).toBeGreaterThan(0);
   });
 
-  it("holds on other seeds too", () => {
-    fc.assert(
+  it("holds on other seeds too", async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 0, max: 0xffffffff }), (seed) => {
         expect(closedDays(portfolioFor(seed))).toEqual([]);
       }),
@@ -916,8 +916,8 @@ describe("generatePortfolio: properties over seeds", () => {
   // seeds and share the generated portfolios.
   const options = { numRuns: 8, seed: 2622 };
 
-  it("never dates a milestone or site activation before its study's start", () => {
-    fc.assert(
+  it("never dates a milestone or site activation before its study's start", async () => {
+    await fc.assert(
       fc.property(seeds, (seed) => {
         const p = portfolioFor(seed);
         const start = new Map(p.studies.map((s) => [s.id, s.startOn]));
@@ -941,8 +941,8 @@ describe("generatePortfolio: properties over seeds", () => {
     );
   }, 60_000);
 
-  it("never enrolls more subjects than were screened, at any site or study", () => {
-    fc.assert(
+  it("never enrolls more subjects than were screened, at any site or study", async () => {
+    await fc.assert(
       fc.property(seeds, (seed) => {
         const p = portfolioFor(seed);
         const screened = new Map<string, number>();
@@ -970,8 +970,8 @@ describe("generatePortfolio: properties over seeds", () => {
     );
   }, 60_000);
 
-  it("takes every site through start-up in order, after protocol finalisation and by the data cut (#2880)", () => {
-    fc.assert(
+  it("takes every site through start-up in order, after protocol finalisation and by the data cut (#2880)", async () => {
+    await fc.assert(
       fc.property(seeds, (seed) => {
         const p = portfolioFor(seed);
         const start = new Map(p.studies.map((s) => [s.id, s.startOn]));
@@ -999,8 +999,8 @@ describe("generatePortfolio: properties over seeds", () => {
     );
   }, 60_000);
 
-  it("gives a screen failure reason to exactly the subjects who failed screening (#2879)", () => {
-    fc.assert(
+  it("gives a screen failure reason to exactly the subjects who failed screening (#2879)", async () => {
+    await fc.assert(
       fc.property(seeds, (seed) =>
         portfolioFor(seed).feeds.edc.subjects.every((subject) =>
           subject.status === "screen-failed"
@@ -1012,8 +1012,8 @@ describe("generatePortfolio: properties over seeds", () => {
     );
   }, 60_000);
 
-  it("never closes or answers a query before it was opened", () => {
-    fc.assert(
+  it("never closes or answers a query before it was opened", async () => {
+    await fc.assert(
       fc.property(seeds, (seed) => {
         const p = portfolioFor(seed);
         return p.feeds.edc.queries.every(
@@ -1028,8 +1028,8 @@ describe("generatePortfolio: properties over seeds", () => {
     );
   }, 60_000);
 
-  it("never reports an adverse event before it began, or after the data cut (#2956)", () => {
-    fc.assert(
+  it("never reports an adverse event before it began, or after the data cut (#2956)", async () => {
+    await fc.assert(
       fc.property(seeds, (seed) => {
         const p = portfolioFor(seed);
         return p.feeds.edc.adverseEvents.every(
@@ -1040,8 +1040,8 @@ describe("generatePortfolio: properties over seeds", () => {
     );
   }, 60_000);
 
-  it("takes every vital sign at an entered visit, on its date (#2957)", () => {
-    fc.assert(
+  it("takes every vital sign at an entered visit, on its date (#2957)", async () => {
+    await fc.assert(
       fc.property(seeds, (seed) => {
         const p = portfolioFor(seed);
         const visits = new Map(p.feeds.edc.visits.map((v) => [v.visitId, v]));
@@ -1058,8 +1058,8 @@ describe("generatePortfolio: properties over seeds", () => {
     );
   }, 60_000);
 
-  it("never records a visit, subject event or deviation after the data cut", () => {
-    fc.assert(
+  it("never records a visit, subject event or deviation after the data cut", async () => {
+    await fc.assert(
       fc.property(seeds, (seed) => {
         const p = portfolioFor(seed);
         const { edc, ctms, irt } = p.feeds;

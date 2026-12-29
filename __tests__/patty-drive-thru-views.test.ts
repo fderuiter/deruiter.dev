@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   BOOTH_CREW,
   CLOSING_NOTE,
@@ -292,13 +292,13 @@ describe("Patty's Drive-Thru head (look)", () => {
     expect(isLookSettled(aimed)).toBe(false);
   });
 
-  it("never leaves the booth's half turn, whatever the input (property)", () => {
+  it("never leaves the booth's half turn, whatever the input (property)", async () => {
     const input = fc.record({
       turn: fc.double({ noNaN: false }),
       dragYaw: fc.double({ noNaN: false }),
       dragPitch: fc.double({ noNaN: false }),
     });
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(fc.tuple(input, fc.double())), (steps) => {
         let look: LookState = createLook();
         for (const [frame, dt] of steps) look = stepLook(look, frame, dt);

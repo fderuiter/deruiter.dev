@@ -122,12 +122,12 @@ function ranStudy(): StudyProtocol {
 }
 
 describe("[#679] scenario impact properties", () => {
-  it("wording-only edits never change freshness or fingerprints", () => {
+  it("wording-only edits never change freshness or fingerprints", async () => {
     const base = ranStudy();
     const scenario = base.testScenarios![0];
     const baseline = fingerprintScenarioDependencies(scenario, base);
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.record({
           fieldLabel: fc.string(),
@@ -167,11 +167,11 @@ describe("[#679] scenario impact properties", () => {
     );
   });
 
-  it("any change to a read formula always marks the evidence stale", () => {
+  it("any change to a read formula always marks the evidence stale", async () => {
     const base = ranStudy();
     const scenario = base.testScenarios![0];
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.string({ minLength: 1 }).filter((s) => s !== "A + B"),
         (formula) => {
@@ -193,9 +193,9 @@ describe("[#679] scenario impact properties", () => {
     );
   });
 
-  it("never throws and never reports passing for arbitrary snapshot corruption", () => {
+  it("never throws and never reports passing for arbitrary snapshot corruption", async () => {
     const base = ranStudy();
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.dictionary(fc.string(), fc.string()),
         fc.integer(),

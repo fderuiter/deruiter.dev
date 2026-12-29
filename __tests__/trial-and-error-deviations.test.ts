@@ -132,8 +132,8 @@ describe("deviations as data", () => {
 });
 
 describe("the seeded deviation draw", () => {
-  it("schedules the same deviation, after the same hand, for the same seed", () => {
-    fc.assert(
+  it("schedules the same deviation, after the same hand, for the same seed", async () => {
+    await fc.assert(
       fc.property(fc.string({ minLength: 1, maxLength: 12 }), (seed) => {
         const first = createRunState(CERTAIN, seed);
         expect(createRunState(CERTAIN, seed)).toEqual(first);

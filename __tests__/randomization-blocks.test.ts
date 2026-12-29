@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { fromAny } from "@total-typescript/shoehorn";
 import {
   MT19937_BLOCK_ALGORITHM_ID,
@@ -135,8 +135,8 @@ describe("block composition and shuffle (RND-BLOCK-001, -002, -009, -010)", () =
     ).toThrow(RangeError);
   });
 
-  it("keeps exact composition in every complete block for any stream", () => {
-    fc.assert(
+  it("keeps exact composition in every complete block for any stream", async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.integer({ min: 1, max: 4 }), {
           minLength: 1,
@@ -349,8 +349,8 @@ describe("standard schedule traversal and caps (RND-BLOCK-011, -012, RND-CAPS-00
     ]);
   });
 
-  it("keeps every total equal to the summed caps and never overruns a cap", () => {
-    fc.assert(
+  it("keeps every total equal to the summed caps and never overruns a cap", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 40 }),
         fc.integer({ min: 0, max: 40 }),

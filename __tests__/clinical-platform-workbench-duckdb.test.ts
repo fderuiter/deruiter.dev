@@ -374,7 +374,7 @@ describe("Parquet export writer and locked engine COPY check", () => {
 
       // Property-based round-trip of arbitrary rows through DuckDB read_parquet.
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.array(
             fc.tuple(
               fc.option(fc.string({ maxLength: 24 }), { nil: null }),

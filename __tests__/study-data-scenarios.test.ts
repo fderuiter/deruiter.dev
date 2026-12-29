@@ -6,7 +6,7 @@
  * scenarios must run, build outputs and keep every row traceable.
  */
 import { fromAny } from "@total-typescript/shoehorn";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   CONFORMANCE_RULES,
@@ -692,8 +692,8 @@ describe("messy-data scenarios: reviewer guides", () => {
 describe("messy-data scenarios: composition", () => {
   const ids = MESSY_DATA_SCENARIOS.map((item) => item.id);
 
-  it("never throws and never produces an untraceable row", () => {
-    fc.assert(
+  it("never throws and never produces an untraceable row", async () => {
+    await fc.assert(
       fc.property(
         fc.subarray(ids),
         fc.integer({ min: 0, max: 0xffffffff }),

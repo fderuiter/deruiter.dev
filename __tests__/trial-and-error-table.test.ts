@@ -436,7 +436,7 @@ describe("play blocker (#1078)", () => {
     });
   });
 
-  it("matches PLAY_HAND's refusal in every state random play reaches", () => {
+  it("matches PLAY_HAND's refusal in every state random play reaches", async () => {
     const scenarios = [
       DEMOGRAPHICS_SCENARIO,
       SPONSOR_SAFETY_SCENARIO,
@@ -472,7 +472,7 @@ describe("play blocker (#1078)", () => {
           }))
         : []),
     ];
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: scenarios.length - 1 }),
         fc.boolean(),
@@ -605,7 +605,7 @@ describe("score log (#1082)", () => {
     ).toEqual([]);
   });
 
-  it("agrees with each hand's score timeline in every state random play reaches", () => {
+  it("agrees with each hand's score timeline in every state random play reaches", async () => {
     const scenarios = [
       DEMOGRAPHICS_SCENARIO,
       SPONSOR_SAFETY_SCENARIO,
@@ -684,7 +684,7 @@ describe("score log (#1082)", () => {
         expect(last.fired.map((e) => e.kind)).toEqual(kinds);
       }
     };
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: scenarios.length - 1 }),
         fc.boolean(),

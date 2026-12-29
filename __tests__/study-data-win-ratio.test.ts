@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   NORMAL_QUANTILE_975,
@@ -408,8 +408,8 @@ function swapGroups(subjects: readonly WinRatioSubject[]): WinRatioSubject[] {
 describe("winStatistics properties", () => {
   const components = [DEATH, QOL];
 
-  it("adds up: wins, losses and ties make the pairs, components make the wins", () => {
-    fc.assert(
+  it("adds up: wins, losses and ties make the pairs, components make the wins", async () => {
+    await fc.assert(
       fc.property(
         datasetArbitrary,
         weightingArbitrary,
@@ -430,8 +430,8 @@ describe("winStatistics properties", () => {
     );
   });
 
-  it("inverts when the groups are swapped", () => {
-    fc.assert(
+  it("inverts when the groups are swapped", async () => {
+    await fc.assert(
       fc.property(
         datasetArbitrary,
         weightingArbitrary,
@@ -465,8 +465,8 @@ describe("winStatistics properties", () => {
     );
   });
 
-  it("does not depend on the order of the subjects", () => {
-    fc.assert(
+  it("does not depend on the order of the subjects", async () => {
+    await fc.assert(
       fc.property(
         datasetArbitrary,
         weightingArbitrary,
@@ -582,14 +582,14 @@ describe("winStatistics properties", () => {
     expect(reversed.winRatio.standardError).toBeNull();
   });
 
-  it("is unchanged by a component on which every pair ties", () => {
+  it("is unchanged by a component on which every pair ties", async () => {
     const flat: WinRatioComponent = {
       id: "FLAT",
       label: "Always the same",
       kind: "binary",
       better: "higher",
     };
-    fc.assert(
+    await fc.assert(
       fc.property(datasetArbitrary, (subjects) => {
         const a = winStatistics(subjects, { components });
         const padded = subjects.map((s) => ({
@@ -604,8 +604,8 @@ describe("winStatistics properties", () => {
     );
   });
 
-  it("equals the treatment-control win difference in the Finkelstein-Schoenfeld total", () => {
-    fc.assert(
+  it("equals the treatment-control win difference in the Finkelstein-Schoenfeld total", async () => {
+    await fc.assert(
       fc.property(datasetArbitrary, (subjects) => {
         const r = winStatistics(subjects, { components });
         expect(r.finkelsteinSchoenfeld.statistic).toBe(r.wins - r.losses);
@@ -613,8 +613,8 @@ describe("winStatistics properties", () => {
     );
   });
 
-  it("keeps small-n net benefit confidence intervals within [-1, 1]", () => {
-    fc.assert(
+  it("keeps small-n net benefit confidence intervals within [-1, 1]", async () => {
+    await fc.assert(
       fc.property(
         smallNDatasetArbitrary,
         weightingArbitrary,

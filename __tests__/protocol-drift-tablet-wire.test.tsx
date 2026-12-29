@@ -251,7 +251,8 @@ describe("Protocol Drift tap-to-wire on the touch cabinet (#2045)", () => {
       minZoom: touchZoomFloor(),
       maxZoom: 1,
     });
-    expect(flow.fitView.mock.calls[0][0].padding).toBeGreaterThan(0);
+    // React Flow reads a bare number as pixels, so the margin is a percentage.
+    expect(flow.fitView.mock.calls[0][0].padding).toMatch(/^[1-9][\d.]*%$/);
     expect(flow.fitView.mock.calls[0][0].nodes).toEqual(
       expect.arrayContaining([{ id: ingest }])
     );

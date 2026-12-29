@@ -45,9 +45,11 @@ describe("39-source Mermaid corpus validation", () => {
         mermaid.initialize({
           startOnLoad: false,
           securityLevel: "strict",
-          htmlLabels: false,
-          flowchart: { htmlLabels: false },
         });
+        let alerted = false;
+        window.alert = () => {
+          alerted = true;
+        };
         const host = document.createElement("div");
         document.body.append(host);
         const { svg } = await mermaid.render(
@@ -56,7 +58,10 @@ describe("39-source Mermaid corpus validation", () => {
           host
         );
         host.innerHTML = svg;
+        // Give an injected image time to fail and fire its handler.
+        await new Promise((resolve) => setTimeout(resolve, 250));
         return {
+          alerted,
           hasImg: host.querySelector("img") !== null,
           hasForeignObject: host.querySelector("foreignObject") !== null,
           hasOnerror: host.querySelector("[onerror]") !== null,
@@ -67,8 +72,11 @@ describe("39-source Mermaid corpus validation", () => {
       expect(check.hasImg).toBe(false);
       expect(check.hasForeignObject).toBe(false);
       expect(check.hasOnerror).toBe(false);
-      expect(check.svgText).toContain('<img src="x">');
-      expect(check.svgText).not.toContain("alert(1)");
+      expect(check.alerted).toBe(false);
+      // The label is drawn literally, wrapped across SVG text lines.
+      expect(check.svgText.replace(/\s/g, "")).toContain(
+        "<imgsrc=xonerror=alert(1)>"
+      );
     } finally {
       await browser.close();
     }

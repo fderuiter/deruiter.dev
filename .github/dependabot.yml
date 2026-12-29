@@ -10,6 +10,10 @@ updates:
       day: "monday"
       time: "13:00"
       timezone: "America/Chicago"
+    open-pull-requests-limit: 10
+    labels:
+      - "dependencies"
+      - "github_actions"
     commit-message:
       prefix: "ci"
     # A release has to be a week old before it is proposed, so a tag that is
@@ -31,6 +35,10 @@ updates:
       day: "monday"
       time: "13:00"
       timezone: "America/Chicago"
+    open-pull-requests-limit: 10
+    labels:
+      - "dependencies"
+      - "docker"
     commit-message:
       prefix: "ci"
     cooldown:
@@ -59,6 +67,9 @@ updates:
       day: "monday"
       time: "13:00"
       timezone: "America/Chicago"
+    labels:
+      - "dependencies"
+      - "python"
     commit-message:
       prefix: "build"
       include: "scope"
@@ -67,7 +78,10 @@ updates:
       semver-patch-days: 3
       semver-minor-days: 7
     groups:
+      # Version updates are off, so this group has to name security updates or
+      # it never applies.
       python-study-data-core:
+        applies-to: security-updates
         patterns:
           - "*"
 
@@ -91,7 +105,12 @@ updates:
       day: "monday"
       time: "13:00"
       timezone: "America/Chicago"
-    open-pull-requests-limit: 5
+    # High enough that waiting version PRs never block the next one. Security
+    # PRs have their own limit.
+    open-pull-requests-limit: 10
+    labels:
+      - "dependencies"
+      - "javascript"
     commit-message:
       prefix: "build"
       include: "scope"
@@ -135,6 +154,12 @@ updates:
       duckdb-wasm:
         patterns:
           - "@duckdb/duckdb-wasm"
+      # three is still 0.x, so its "minor" releases can change how a scene is
+      # lit. A PR of its own gets the before-and-after look it needs.
+      three:
+        patterns:
+          - "three"
+          - "@types/three"
       npm-minor-and-patch:
         update-types:
           - "minor"

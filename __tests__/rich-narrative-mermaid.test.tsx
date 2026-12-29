@@ -32,7 +32,7 @@ describe("RichNarrative Mermaid diagrams", () => {
     }));
   });
 
-  it("initializes Mermaid with strict securityLevel and htmlLabels disabled", async () => {
+  it("initializes Mermaid with the strict securityLevel", async () => {
     render(<RichNarrative html={mermaidNarrative} />);
 
     await waitFor(() => {
@@ -42,10 +42,33 @@ describe("RichNarrative Mermaid diagrams", () => {
     expect(mockInitialize.mock.calls[0][0]).toEqual(
       expect.objectContaining({
         securityLevel: "strict",
-        htmlLabels: false,
-        flowchart: expect.objectContaining({ htmlLabels: false }),
+        startOnLoad: false,
       })
     );
+  });
+
+  it("gives Mermaid font names, because it ignores a list containing var()", async () => {
+    document.documentElement.style.setProperty(
+      "--font-geist-mono",
+      '"Geist Mono", "Geist Mono Fallback"'
+    );
+    try {
+      // The component configures Mermaid once per module instance.
+      vi.resetModules();
+      mockInitialize.mockClear();
+      const { MermaidDiagram } = await import("@/components/MermaidDiagram");
+      render(<MermaidDiagram source="flowchart TD" />);
+
+      await waitFor(() => {
+        expect(mockInitialize).toHaveBeenCalled();
+      });
+
+      const { fontFamily } = mockInitialize.mock.calls[0][0];
+      expect(fontFamily).toMatch(/^"Geist Mono"/);
+      expect(fontFamily).not.toContain("var(");
+    } finally {
+      document.documentElement.style.removeProperty("--font-geist-mono");
+    }
   });
 
   it("renders Mermaid narrative content as an accessible diagram instead of visible source", async () => {

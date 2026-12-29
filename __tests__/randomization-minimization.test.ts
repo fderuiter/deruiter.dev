@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   MT19937_MINIMIZATION_ALGORITHM_ID,
   createMinimizationSession,
@@ -335,8 +335,8 @@ describe("minimization virtual cohorts (RND-MINIM-001, -003, -004, -008, -009)",
     expect(result.summary.stopReason).toBe("CAPACITY_EXHAUSTED");
   });
 
-  it("never lets a capped level or intersection go past its cap", () => {
-    fc.assert(
+  it("never lets a capped level or intersection go past its cap", async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.integer({ min: 0, max: 5 }), {
           minLength: 4,

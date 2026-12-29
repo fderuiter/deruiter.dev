@@ -366,7 +366,7 @@ describe("golden values on the default seed", () => {
     }
   });
 
-  it("sums a count over any set of studies to the count filtered to them", () => {
+  it("sums a count over any set of studies to the count filtered to them", async () => {
     const m = metric("subjects_enrolled");
     const byStudy = new Map(
       evaluateMetric(warehouse, m, { dimensions: ["study"] }).rows.map((r) => [
@@ -374,7 +374,7 @@ describe("golden values on the default seed", () => {
         Number(r.value),
       ])
     );
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.subarray([...byStudy.keys()], { minLength: 1 }),
         (studies) => {

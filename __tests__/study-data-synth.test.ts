@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { DEMO_301_STUDY, runPipeline, type Dataset } from "@/lib/study-data";
 
@@ -165,8 +165,8 @@ describe("seeded synthetic collection", () => {
     }
   });
 
-  it("keeps visits after consent and exposure restricted to randomized subjects for arbitrary seeds", () => {
-    fc.assert(
+  it("keeps visits after consent and exposure restricted to randomized subjects for arbitrary seeds", async () => {
+    await fc.assert(
       fc.property(
         fc.nat(0xffffffff),
         fc.integer({ min: 1, max: 40 }),

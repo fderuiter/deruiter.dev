@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   MAX_CANVAS_DPR,
   capStageDpr,
@@ -51,8 +51,8 @@ describe("computeStageFit: Labyrinth on wide screens (#2842)", () => {
     expect(fit.cssHeight * dpr).toBe(fit.backingHeight);
   });
 
-  it("always takes the largest whole step that fits, never a fraction", () => {
-    fc.assert(
+  it("always takes the largest whole step that fits, never a fraction", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 240, max: 4000 }),
         fc.integer({ min: 144, max: 2400 }),
@@ -251,8 +251,8 @@ describe("pointer mapping", () => {
     expect(mapped?.y).toBe(direct.y);
   });
 
-  it("round-trips game points through client pixels", () => {
-    fc.assert(
+  it("round-trips game points through client pixels", async () => {
+    await fc.assert(
       fc.property(
         fc.double({ min: 0, max: 240, noNaN: true }),
         fc.double({ min: 0, max: 144, noNaN: true }),
@@ -292,8 +292,8 @@ describe("computeStageFit properties", () => {
     }),
   });
 
-  it("never exceeds the slot and never returns NaN", () => {
-    fc.assert(
+  it("never exceeds the slot and never returns NaN", async () => {
+    await fc.assert(
       fc.property(slotSide, slotSide, dprValue, options, (w, h, dpr, opts) => {
         const fit = computeStageFit({ width: w, height: h }, dpr, opts);
         for (const value of Object.values(fit)) {
@@ -309,8 +309,8 @@ describe("computeStageFit properties", () => {
     );
   });
 
-  it("keeps the aspect within rounding", () => {
-    fc.assert(
+  it("keeps the aspect within rounding", async () => {
+    await fc.assert(
       fc.property(
         fc.double({ min: 50, max: 5000, noNaN: true }),
         fc.double({ min: 50, max: 5000, noNaN: true }),
@@ -336,8 +336,8 @@ describe("computeStageFit properties", () => {
     );
   });
 
-  it("snaps the integer scale to a whole multiple of the game", () => {
-    fc.assert(
+  it("snaps the integer scale to a whole multiple of the game", async () => {
+    await fc.assert(
       fc.property(slotSide, slotSide, dprValue, options, (w, h, dpr, opts) => {
         const fit = computeStageFit({ width: w, height: h }, dpr, {
           ...opts,
@@ -351,8 +351,8 @@ describe("computeStageFit properties", () => {
     );
   });
 
-  it("snaps the fractional width to its step", () => {
-    fc.assert(
+  it("snaps the fractional width to its step", async () => {
+    await fc.assert(
       fc.property(slotSide, slotSide, dprValue, options, (w, h, dpr, opts) => {
         const fit = computeStageFit({ width: w, height: h }, dpr, {
           ...opts,
@@ -364,8 +364,8 @@ describe("computeStageFit properties", () => {
     );
   });
 
-  it("never sizes the backing store past the capped ratio", () => {
-    fc.assert(
+  it("never sizes the backing store past the capped ratio", async () => {
+    await fc.assert(
       fc.property(
         fc.double({ min: 50, max: 5000, noNaN: true }),
         fc.double({ min: 50, max: 5000, noNaN: true }),

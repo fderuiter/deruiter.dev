@@ -310,8 +310,8 @@ describe("statement check", () => {
     ]);
   });
 
-  it("never mistakes text inside a string or quoted name for SQL", () => {
-    fc.assert(
+  it("never mistakes text inside a string or quoted name for SQL", async () => {
+    await fc.assert(
       fc.property(fc.string(), (text) => {
         const literal = `'${text.replaceAll("'", "''")}'`;
         const name = `"${text.replaceAll('"', '""')}"`;
@@ -436,8 +436,8 @@ describe("result exports (CSV, JSON, Parquet)", () => {
     expect(JSON.parse(workbenchResultJson(empty))).toEqual([]);
   });
 
-  it("produces valid PAR1 framing for arbitrary result rows", () => {
-    fc.assert(
+  it("produces valid PAR1 framing for arbitrary result rows", async () => {
+    await fc.assert(
       fc.property(
         fc.array(
           fc.tuple(

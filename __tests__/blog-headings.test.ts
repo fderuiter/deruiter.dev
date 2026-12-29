@@ -1,5 +1,5 @@
 // @vitest-environment node
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, it, expect } from "vitest";
 import { extractAndInjectHeadings, slugifyHeading } from "@/lib/blog/headings";
 
@@ -122,8 +122,8 @@ describe("Blog Headings Extractor & Injector (Ticket #1058)", () => {
 });
 
 describe("slugifyHeading plain-text contract (#3837, CodeQL alert 22)", () => {
-  it("keeps only lowercase word characters and single dashes", () => {
-    fc.assert(
+  it("keeps only lowercase word characters and single dashes", async () => {
+    await fc.assert(
       fc.property(fc.string(), (text) => {
         expect(slugifyHeading(text)).toMatch(/^[a-z0-9_-]+$/);
         expect(slugifyHeading(text)).not.toMatch(/[<>"'&\s]/);
@@ -132,8 +132,8 @@ describe("slugifyHeading plain-text contract (#3837, CodeQL alert 22)", () => {
     );
   });
 
-  it("is deterministic and ignores surrounding and repeated whitespace", () => {
-    fc.assert(
+  it("is deterministic and ignores surrounding and repeated whitespace", async () => {
+    await fc.assert(
       fc.property(fc.string(), (text) => {
         expect(slugifyHeading(`  ${text}  `)).toBe(slugifyHeading(text));
         expect(slugifyHeading(text)).toBe(slugifyHeading(text));

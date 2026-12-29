@@ -54,10 +54,10 @@ describe("findChipSpot", () => {
 
   for (const mode of ["touch", "desktop"] as const) {
     for (const lane of lanes) {
-      it(`never clashes for 0-20 chips in the ${lane} lane (${mode})`, () => {
+      it(`never clashes for 0-20 chips in the ${lane} lane (${mode})`, async () => {
         const kinds = kindsByLane(lane);
         expect(kinds.length).toBeGreaterThan(0);
-        fc.assert(
+        await fc.assert(
           fc.property(fc.integer({ min: 0, max: 20 }), (count) => {
             const nodes = placeAll(kinds, count, mode);
             for (let i = 0; i < nodes.length; i++) {

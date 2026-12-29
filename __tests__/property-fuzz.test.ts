@@ -311,8 +311,8 @@ const vitalsArbitrary: fc.Arbitrary<VitalsData> = fc.record({
 
 describe("Shift-Left Fuzz & Property-Based Verification", () => {
   describe("Formal Logic AST & Proof Engine Invariants", () => {
-    it("never throws unhandled exceptions when parsing arbitrary fuzzed string inputs", () => {
-      fc.assert(
+    it("never throws unhandled exceptions when parsing arbitrary fuzzed string inputs", async () => {
+      await fc.assert(
         fc.property(fc.string({ maxLength: 200 }), (rawString) => {
           expect(() => {
             const ast = parseFormula(rawString);
@@ -326,8 +326,8 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
       );
     });
 
-    it("satisfies double-negation evaluation equivalence for any generated AST and valuation", () => {
-      fc.assert(
+    it("satisfies double-negation evaluation equivalence for any generated AST and valuation", async () => {
+      await fc.assert(
         fc.property(
           astArbitrary,
           fc.dictionary(fc.constantFrom(...varNames), fc.boolean()),
@@ -349,8 +349,8 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
       );
     });
 
-    it("satisfies De Morgan's Law: not(A and B) <=> (not A or not B)", () => {
-      fc.assert(
+    it("satisfies De Morgan's Law: not(A and B) <=> (not A or not B)", async () => {
+      await fc.assert(
         fc.property(
           astArbitrary,
           astArbitrary,
@@ -375,8 +375,8 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
       );
     });
 
-    it("extractVariables returns a unique list of variable names", () => {
-      fc.assert(
+    it("extractVariables returns a unique list of variable names", async () => {
+      await fc.assert(
         fc.property(astArbitrary, (ast) => {
           const vars = extractVariables(ast);
           const uniqueSet = new Set(vars);
@@ -386,8 +386,8 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
       );
     });
 
-    it("areAstsEqual is reflexive and symmetric", () => {
-      fc.assert(
+    it("areAstsEqual is reflexive and symmetric", async () => {
+      await fc.assert(
         fc.property(astArbitrary, astArbitrary, (ast1, ast2) => {
           expect(areAstsEqual(ast1, ast1)).toBe(true);
           expect(areAstsEqual(ast1, ast2)).toBe(areAstsEqual(ast2, ast1));
@@ -401,8 +401,8 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
     const breakpoints = { MD: 768, LG: 1024 };
     const cols = { SM: 1, MD: 2, LG: 3 };
 
-    it("calculateColumnCount is monotonic with container width", () => {
-      fc.assert(
+    it("calculateColumnCount is monotonic with container width", async () => {
+      await fc.assert(
         fc.property(
           fc.integer({ min: 100, max: 3000 }),
           fc.integer({ min: 100, max: 3000 }),
@@ -422,8 +422,8 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
       );
     });
 
-    it("calculateColumnWidth preserves exact total container width across gaps", () => {
-      fc.assert(
+    it("calculateColumnWidth preserves exact total container width across gaps", async () => {
+      await fc.assert(
         fc.property(
           fc.integer({ min: 400, max: 2500 }),
           fc.integer({ min: 1, max: 4 }),
@@ -442,8 +442,8 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
       );
     });
 
-    it("distributeItemsGreedily places every item into columns with non-negative heights", () => {
-      fc.assert(
+    it("distributeItemsGreedily places every item into columns with non-negative heights", async () => {
+      await fc.assert(
         fc.property(
           fc.array(
             fc.record({
@@ -481,8 +481,8 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
   });
 
   describe("Arcade Utility Invariants", () => {
-    it("clamp always returns a value inside the ordered bounds", () => {
-      fc.assert(
+    it("clamp always returns a value inside the ordered bounds", async () => {
+      await fc.assert(
         fc.property(
           fc.integer({ min: -100_000, max: 100_000 }),
           fc.integer({ min: -1_000, max: 1_000 }),
@@ -503,8 +503,8 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
       );
     });
 
-    it("lerp stays between its endpoints and returns exact endpoints outside the unit interval", () => {
-      fc.assert(
+    it("lerp stays between its endpoints and returns exact endpoints outside the unit interval", async () => {
+      await fc.assert(
         fc.property(
           fc.integer({ min: -10_000, max: 10_000 }),
           fc.integer({ min: -10_000, max: 10_000 }),
@@ -525,8 +525,8 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
       );
     });
 
-    it("AABB overlap is symmetric and rectangles touching only at an edge do not collide", () => {
-      fc.assert(
+    it("AABB overlap is symmetric and rectangles touching only at an edge do not collide", async () => {
+      await fc.assert(
         fc.property(rectArbitrary, rectArbitrary, (first, second) => {
           expect(boundingBoxOverlap(first, second)).toBe(
             boundingBoxOverlap(second, first)
@@ -544,8 +544,8 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
       );
     });
 
-    it("seeded random streams are repeatable and stay in the half-open unit interval", () => {
-      fc.assert(
+    it("seeded random streams are repeatable and stay in the half-open unit interval", async () => {
+      await fc.assert(
         fc.property(fc.integer({ min: -2_000_000, max: 2_000_000 }), (seed) => {
           const firstRandom = createSeededRandom(seed);
           const secondRandom = createSeededRandom(seed);
@@ -561,8 +561,8 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
       );
     });
 
-    it("session rng streams are repeatable, bounded and resume from any saved state (#2544)", () => {
-      fc.assert(
+    it("session rng streams are repeatable, bounded and resume from any saved state (#2544)", async () => {
+      await fc.assert(
         fc.property(
           fc.oneof(
             fc.integer({ min: -(2 ** 33), max: 2 ** 33 }),
@@ -600,8 +600,8 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
       );
     });
 
-    it("combo multipliers increase monotonically and stay within their configured cap", () => {
-      fc.assert(
+    it("combo multipliers increase monotonically and stay within their configured cap", async () => {
+      await fc.assert(
         fc.property(
           fc.integer({ min: 0, max: 10 }),
           fc.integer({ min: 0, max: 10 }),
@@ -633,8 +633,8 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
       );
     });
 
-    it("scaled scores preserve component-wise monotonicity for non-negative inputs", () => {
-      fc.assert(
+    it("scaled scores preserve component-wise monotonicity for non-negative inputs", async () => {
+      await fc.assert(
         fc.property(
           fc.integer({ min: 0, max: 10_000 }),
           fc.integer({ min: 0, max: 10_000 }),
@@ -668,8 +668,8 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
   });
 
   describe("Dungeon Field-of-View Invariants", () => {
-    it("preserves explored cells on dimensionally valid maps", () => {
-      fc.assert(
+    it("preserves explored cells on dimensionally valid maps", async () => {
+      await fc.assert(
         fc.property(
           fc.array(fc.boolean(), { minLength: 64, maxLength: 64 }),
           fc.integer({ min: 0, max: 7 }),
@@ -697,8 +697,8 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
       );
     });
 
-    it("rejects adjacent line-of-sight targets just beyond each map edge", () => {
-      fc.assert(
+    it("rejects adjacent line-of-sight targets just beyond each map edge", async () => {
+      await fc.assert(
         fc.property(
           fc.integer({ min: 1, max: 12 }),
           fc.integer({ min: 1, max: 12 }),
@@ -746,13 +746,13 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
   });
 
   describe("Patrol Events, OET & Debrief Invariants", () => {
-    it("event filters retain only matching records, and timestamp sorting preserves the input", () => {
+    it("event filters retain only matching records, and timestamp sorting preserves the input", async () => {
       const eventsArbitrary = fc.uniqueArray(patrolEventArbitrary, {
         maxLength: 40,
         selector: (event) => event.id,
       });
 
-      fc.assert(
+      await fc.assert(
         fc.property(
           eventsArbitrary,
           fc.constantFrom(
@@ -812,8 +812,8 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
       );
     });
 
-    it("OET initialization is repeatable and keeps the sled and gates within the selected course", () => {
-      fc.assert(
+    it("OET initialization is repeatable and keeps the sled and gates within the selected course", async () => {
+      await fc.assert(
         fc.property(
           fc.boolean(),
           fc.boolean(),
@@ -859,8 +859,8 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
       );
     });
 
-    it("injury assessment and transport assignments remain bounded and internally consistent", () => {
-      fc.assert(
+    it("injury assessment and transport assignments remain bounded and internally consistent", async () => {
+      await fc.assert(
         fc.property(
           fc.constantFrom(
             "wrist pain",
@@ -927,7 +927,7 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
       );
     });
 
-    it("OET compliance evaluates live scores without mutating scenario rules", () => {
+    it("OET compliance evaluates live scores without mutating scenario rules", async () => {
       const scenario: PatrolScenario = {
         id: "oet-property-scenario",
         title: "OET property scenario",
@@ -952,7 +952,7 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
         ],
       };
 
-      fc.assert(
+      await fc.assert(
         fc.property(fc.integer({ min: 0, max: 100 }), (judgmentScore) => {
           const originalRules = scenario.debriefRules.map((rule) => ({
             ...rule,
@@ -979,8 +979,8 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
       );
     });
 
-    it("debrief grades are capped, while incident summaries ignore input ordering", () => {
-      fc.assert(
+    it("debrief grades are capped, while incident summaries ignore input ordering", async () => {
+      await fc.assert(
         fc.property(fc.integer({ min: -100, max: 200 }), (rawScore) => {
           const score = Math.max(0, Math.min(100, rawScore));
           const result = calculateDebriefScore({ rawScore });
@@ -1003,7 +1003,7 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
         { numRuns: 80 }
       );
 
-      fc.assert(
+      await fc.assert(
         fc.property(
           debriefHistoryArbitrary,
           oetMetricsArbitrary,
@@ -1059,8 +1059,8 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
   });
 
   describe("Security & Error Sanitization Invariants", () => {
-    it("scrubs any arbitrary system paths in strings without throwing", () => {
-      fc.assert(
+    it("scrubs any arbitrary system paths in strings without throwing", async () => {
+      await fc.assert(
         fc.property(
           fc.string(),
           fc.constantFrom(
@@ -1078,13 +1078,13 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
       );
     });
 
-    it("sanitizeError is idempotent in production", () => {
+    it("sanitizeError is idempotent in production", async () => {
       const originalEnv = process.env.NODE_ENV;
       try {
         (process.env as Record<string, string | undefined>).NODE_ENV =
           "production";
 
-        fc.assert(
+        await fc.assert(
           fc.property(fc.string({ minLength: 1 }), (msg) => {
             const err = new Error(`/Users/admin/app/file.ts: ${msg}`);
             const pass1 = sanitizeError(err) as Error;
@@ -1101,7 +1101,7 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
       }
     });
 
-    it("validateSyncRequest strictly fails closed on mismatched authorization headers", () => {
+    it("validateSyncRequest strictly fails closed on mismatched authorization headers", async () => {
       const originalEnv = process.env.NODE_ENV;
       const originalSecret = process.env.CRON_SECRET;
       try {
@@ -1109,7 +1109,7 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
           "production";
         process.env.CRON_SECRET = "production-super-secret-token";
 
-        fc.assert(
+        await fc.assert(
           fc.property(
             fc
               .string()
@@ -1143,8 +1143,8 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
       "TRUNCATE"
     );
 
-    it("rounds every ratio to within one unit of the last displayed place", () => {
-      fc.assert(
+    it("rounds every ratio to within one unit of the last displayed place", async () => {
+      await fc.assert(
         fc.property(
           fc.integer({ min: -1_000_000, max: 1_000_000 }),
           fc.integer({ min: 1, max: 10_000 }),
@@ -1165,7 +1165,7 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
       );
     });
 
-    it("never scores a hand below zero, and zeroes any hand carrying a ×0 rule", () => {
+    it("never scores a hand below zero, and zeroes any hand carrying a ×0 rule", async () => {
       const ruleArbitrary = fc.record({
         ruleId: fc.constantFrom("R1", "R2", "R3"),
         passed: fc.boolean(),
@@ -1176,7 +1176,7 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
         }),
         evidence: fc.constant("fuzz"),
       });
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc.array(
             fc.record({
@@ -1209,7 +1209,7 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
       );
     });
 
-    it("replays any QC Desk move sequence to an identical state with conserved CPU", () => {
+    it("replays any QC Desk move sequence to an identical state with conserved CPU", async () => {
       const actionArbitrary: fc.Arbitrary<DeskAction> = fc.oneof(
         fc.record({
           type: fc.constant("INSPECT_CELL" as const),
@@ -1229,7 +1229,7 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
         fc.constant<DeskAction>({ type: "PLAY_HAND" }),
         fc.constant<DeskAction>({ type: "DISCARD" })
       );
-      fc.assert(
+      await fc.assert(
         fc.property(fc.array(actionArbitrary, { maxLength: 40 }), (actions) => {
           const replay = () =>
             actions.reduce(
@@ -1248,7 +1248,7 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
       );
     });
 
-    it("replays any Card Table move sequence identically, conserving CPU and bounding hand and selection", () => {
+    it("replays any Card Table move sequence identically, conserving CPU and bounding hand and selection", async () => {
       const cardIds = DEMOGRAPHICS_SCENARIO.deck.map((card) => card.id);
       const tableAction: fc.Arbitrary<TableAction> = fc.oneof(
         fc.record({
@@ -1284,7 +1284,7 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
         fc.constant<TableAction>({ type: "DISCARD" })
       );
       const { table } = DEMOGRAPHICS_SCENARIO;
-      fc.assert(
+      await fc.assert(
         fc.property(fc.array(tableAction, { maxLength: 60 }), (actions) => {
           const replay = () =>
             actions.reduce(
@@ -1312,7 +1312,7 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
       );
     });
 
-    it("replays any seeded run, crisis draws included, identically", () => {
+    it("replays any seeded run, crisis draws included, identically", async () => {
       const cardIds = [
         ...new Set(
           [...ACT_I.blinds, ...(ACT_I.bossPool ?? [])].flatMap((b) =>
@@ -1336,7 +1336,7 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
         fc.constant<RunAction>({ type: "DISCARD" }),
         fc.constant<RunAction>({ type: "NEXT_BLIND" })
       );
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc.stringMatching(/^[A-Za-z0-9-]{1,32}$/),
           fc.array(runAction, { maxLength: 80 }),
@@ -1365,7 +1365,7 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
       );
     });
 
-    it("sums every score timeline back to evaluateHand exactly", () => {
+    it("sums every score timeline back to evaluateHand exactly", async () => {
       const rule = fc.record({
         ruleId: fc.constantFrom("R1", "R2", "R3"),
         passed: fc.boolean(),
@@ -1383,7 +1383,7 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
         plusMult: fc.integer({ min: 0, max: 5 }),
         xMult: fc.constantFrom(1, 1.5, 2),
       });
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc.constantFrom(
             "HIGH_TABLE" as const,
@@ -1444,8 +1444,8 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
       );
     });
 
-    it("keeps GCP-audit stakes cumulative: stake N's rules contain stake N-1's", () => {
-      fc.assert(
+    it("keeps GCP-audit stakes cumulative: stake N's rules contain stake N-1's", async () => {
+      await fc.assert(
         fc.property(fc.integer({ min: 2, max: MAX_STAKE }), (stake) => {
           const lower = stakeLevels(stake - 1).map((l) => l.id);
           const higher = stakeLevels(stake).map((l) => l.id);
@@ -1465,8 +1465,8 @@ describe("Shift-Left Fuzz & Property-Based Verification", () => {
 });
 
 describe("Custom Proof session fuzzing", () => {
-  it("preserves entailment when every visitor proposition is renamed", () => {
-    fc.assert(
+  it("preserves entailment when every visitor proposition is renamed", async () => {
+    await fc.assert(
       fc.property(fc.nat(100000), (suffix) => {
         const [a, b, c] = [
           `Source_${suffix}`,
@@ -1497,8 +1497,8 @@ describe("Custom Proof session fuzzing", () => {
 });
 
 describe("Clinical Data Engine - Fast-Check Property Fuzzing", () => {
-  it("serializes randomized study protocols with reserved characters without XML errors across 1,000 iterations", () => {
-    fc.assert(
+  it("serializes randomized study protocols with reserved characters without XML errors across 1,000 iterations", async () => {
+    await fc.assert(
       fc.property(
         studyProtocolArbitrary,
         malformedXmlStringArbitrary,
@@ -1546,8 +1546,8 @@ describe("Clinical Data Engine - Fast-Check Property Fuzzing", () => {
     );
   });
 
-  it("performs 100% lossless roundtrip conversion on randomized valid study protocols across 1,000 iterations", () => {
-    fc.assert(
+  it("performs 100% lossless roundtrip conversion on randomized valid study protocols across 1,000 iterations", async () => {
+    await fc.assert(
       fc.property(studyProtocolArbitrary, (study) => {
         const usdmJson = exportStudyToUsdm(study);
         expect(typeof usdmJson).toBe("string");
@@ -1572,8 +1572,8 @@ describe("Clinical Data Engine - Fast-Check Property Fuzzing", () => {
     );
   });
 
-  it("extracts codelists safely without unhandled exceptions across 1,000 malformed inputs", () => {
-    fc.assert(
+  it("extracts codelists safely without unhandled exceptions across 1,000 malformed inputs", async () => {
+    await fc.assert(
       fc.property(malformedCodelistArbitrary, (rawInput) => {
         const result = extractCodelistFromUsdmObject(rawInput);
         if (result !== null) {
@@ -1586,8 +1586,8 @@ describe("Clinical Data Engine - Fast-Check Property Fuzzing", () => {
     );
   });
 
-  it("imports malformed or partial USDM JSON graphs safely without crashing across 1,000 iterations", () => {
-    fc.assert(
+  it("imports malformed or partial USDM JSON graphs safely without crashing across 1,000 iterations", async () => {
+    await fc.assert(
       fc.property(malformedUsdmDocArbitrary, (rawDoc) => {
         try {
           const imported = importStudyFromUsdm(
@@ -1610,8 +1610,8 @@ describe("Clinical Data Engine - Fast-Check Property Fuzzing", () => {
 describe("Trial & Error run seeds (#1528)", () => {
   const bytes = fc.uint8Array({ minLength: 5, maxLength: 5 });
 
-  it("reads back every seed it writes, however the player types it", () => {
-    fc.assert(
+  it("reads back every seed it writes, however the player types it", async () => {
+    await fc.assert(
       fc.property(bytes, fc.boolean(), fc.boolean(), (raw, lower, spaced) => {
         const seed = seedFromBytes(raw);
         expect(seed).toMatch(/^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/);
@@ -1623,8 +1623,8 @@ describe("Trial & Error run seeds (#1528)", () => {
     );
   });
 
-  it("never throws on an arbitrary hash, and only returns valid seeds", () => {
-    fc.assert(
+  it("never throws on an arbitrary hash, and only returns valid seeds", async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 80 }), (hash) => {
         const challenge = parseChallengeHash(hash);
         if (challenge) {
@@ -1638,8 +1638,8 @@ describe("Trial & Error run seeds (#1528)", () => {
     );
   });
 
-  it("round-trips a Daily Protocol challenge link for any date", () => {
-    fc.assert(
+  it("round-trips a Daily Protocol challenge link for any date", async () => {
+    await fc.assert(
       fc.property(
         fc.date({
           min: new Date("2000-01-01T00:00:00Z"),
@@ -1658,13 +1658,13 @@ describe("Trial & Error run seeds (#1528)", () => {
     );
   });
 
-  it("never throws on a hash with arbitrary sponsor and stake values, and only returns valid ones (#950)", () => {
+  it("never throws on a hash with arbitrary sponsor and stake values, and only returns valid ones (#950)", async () => {
     const value = fc.oneof(
       fc.string({ maxLength: 24 }),
       fc.constantFrom(...SPONSOR_ORDER),
       fc.integer({ min: -2, max: 9 }).map(String)
     );
-    fc.assert(
+    await fc.assert(
       fc.property(value, value, fc.string({ maxLength: 40 }), (s, k, rest) => {
         const hash = `#seed=7K3M-Q9PX&sponsor=${encodeURIComponent(s)}&stake=${encodeURIComponent(k)}&${rest}`;
         const challenge = parseChallengeHash(hash);
@@ -1679,8 +1679,8 @@ describe("Trial & Error run seeds (#1528)", () => {
     );
   });
 
-  it("round-trips any valid seed, sponsor and stake through a challenge link (#950)", () => {
-    fc.assert(
+  it("round-trips any valid seed, sponsor and stake through a challenge link (#950)", async () => {
+    await fc.assert(
       fc.property(
         fc.uint8Array({ minLength: 5, maxLength: 5 }),
         fc.constantFrom(...SPONSOR_ORDER),
@@ -1699,12 +1699,12 @@ describe("Trial & Error run seeds (#1528)", () => {
     );
   });
 
-  it("only ever grows unlocks, and a won choice stays open (#950)", () => {
+  it("only ever grows unlocks, and a won choice stays open (#950)", async () => {
     const win = fc.record({
       sponsorId: fc.constantFrom(...SPONSOR_ORDER),
       stake: fc.integer({ min: 1, max: MAX_STAKE }),
     });
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(win, { maxLength: 30 }), (wins) => {
         let unlocks = defaultUnlocks();
         for (const choice of wins) {
@@ -1742,8 +1742,8 @@ describe("Trial & Error first-Blind openers (#2413)", () => {
     stake: fc.integer({ min: 1, max: MAX_STAKE }),
   });
 
-  it("picks the same opener for the same seed, every time", () => {
-    fc.assert(
+  it("picks the same opener for the same seed, every time", async () => {
+    await fc.assert(
       fc.property(seed, fc.integer({ min: 1, max: 12 }), (s, size) => {
         const index = openerIndex(s, size);
         expect(Number.isInteger(index)).toBe(true);
@@ -1755,8 +1755,8 @@ describe("Trial & Error first-Blind openers (#2413)", () => {
     );
   });
 
-  it("opens a run on its seed's opener, and the same seed deals the same opening hand", () => {
-    fc.assert(
+  it("opens a run on its seed's opener, and the same seed deals the same opening hand", async () => {
+    await fc.assert(
       fc.property(seed, choice, (s, c) => {
         const run = createRunState(BIOSTAT_OPS_CAMPAIGN, s, c);
         const blind = deriveRunView(BIOSTAT_OPS_CAMPAIGN, run).blind;
@@ -1774,8 +1774,8 @@ describe("Trial & Error first-Blind openers (#2413)", () => {
     );
   });
 
-  it("deals every opener as a legal setup of the first Blind, under any sponsor and stake", () => {
-    fc.assert(
+  it("deals every opener as a legal setup of the first Blind, under any sponsor and stake", async () => {
+    await fc.assert(
       fc.property(seed, choice, (s, c) => {
         const run = createRunState(BIOSTAT_OPS_CAMPAIGN, s, c);
         const blind = deriveRunView(BIOSTAT_OPS_CAMPAIGN, run).blind;
@@ -1804,7 +1804,7 @@ describe("Trial & Error first-Blind openers (#2413)", () => {
     );
   });
 
-  it("keeps the fixed openers for the tutorial and for named seeds", () => {
+  it("keeps the fixed openers for the tutorial and for named seeds", async () => {
     expect(openerPool(GUIDED_BLIND_SCENARIO)).toEqual([
       GUIDED_BLIND_SCENARIO.pinned,
     ]);
@@ -1818,7 +1818,7 @@ describe("Trial & Error first-Blind openers (#2413)", () => {
       [wholeDeck]
     );
     const named = fc.stringMatching(/^[a-z]{1,5}-[0-9]{1,2}$/);
-    fc.assert(
+    await fc.assert(
       fc.property(named, (s) => {
         expect(openerIndex(s, openerPool(DEMOGRAPHICS_SCENARIO).length)).toBe(
           0
@@ -1830,8 +1830,8 @@ describe("Trial & Error first-Blind openers (#2413)", () => {
 });
 
 describe("Trial & Error Codex document (#1529)", () => {
-  it("reads any string or JSON value without throwing, always as a valid Codex", () => {
-    fc.assert(
+  it("reads any string or JSON value without throwing, always as a valid Codex", async () => {
+    await fc.assert(
       fc.property(
         fc.oneof(
           fc.string(),
@@ -1849,8 +1849,8 @@ describe("Trial & Error Codex document (#1529)", () => {
     );
   });
 
-  it("keeps at most ten runs, newest first, however many are recorded", () => {
-    fc.assert(
+  it("keeps at most ten runs, newest first, however many are recorded", async () => {
+    await fc.assert(
       fc.property(fc.array(fc.nat({ max: 50 }), { maxLength: 40 }), (moves) => {
         const codex = moves.reduce(
           (c, n, i) =>
@@ -1939,8 +1939,8 @@ describe("Patty's Drive-Thru shift engine (#1812)", () => {
     return seen;
   }
 
-  it("keeps meters, clock and open orders in bounds for any play", () => {
-    fc.assert(
+  it("keeps meters, clock and open orders in bounds for any play", async () => {
+    await fc.assert(
       fc.property(
         fc.string(),
         fc.array(stepArb, { maxLength: 300 }),
@@ -1968,8 +1968,8 @@ describe("Patty's Drive-Thru shift engine (#1812)", () => {
     );
   });
 
-  it("replays to the same shift from the same seed and inputs", () => {
-    fc.assert(
+  it("replays to the same shift from the same seed and inputs", async () => {
+    await fc.assert(
       fc.property(
         fc.string(),
         fc.array(stepArb, { maxLength: 200 }),
@@ -1991,8 +1991,8 @@ describe("Clinical Trial Chaos procedural observations - property fuzzing", () =
     getProceduralErrorKinds(field).map((kind) => ({ field, kind }))
   );
 
-  it("accepts exactly one choice for every field, kind and seed", () => {
-    fc.assert(
+  it("accepts exactly one choice for every field, kind and seed", async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(...cases),
         fc.integer({ min: 0, max: 0xffffffff }),
@@ -2019,8 +2019,8 @@ describe("Clinical Trial Chaos procedural observations - property fuzzing", () =
     );
   });
 
-  it("keeps every flagged field of a seeded subject solvable", () => {
-    fc.assert(
+  it("keeps every flagged field of a seeded subject solvable", async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 0, max: 0xffffffff }), (seed) => {
         const subject = generateClinicalSubject(
           1,
@@ -2087,8 +2087,8 @@ describe("Arcade progress merge laws", () => {
     // or undefined fields.
     .map(({ bestTags, migratedAt, ...p }) => {
       const kept = Object.fromEntries(
-        Object.entries(bestTags ?? {}).filter(
-          ([game]) => p.highScores[game] !== undefined
+        Object.entries(bestTags ?? {}).filter(([game]) =>
+          Object.hasOwn(p.highScores, game)
         )
       );
       return {
@@ -2130,15 +2130,15 @@ describe("Arcade progress merge laws", () => {
     merge: (a: T, b: T) => T,
     normalize: (value: T) => unknown
   ) => {
-    it(`${name} merge is commutative`, () => {
-      fc.assert(
+    it(`${name} merge is commutative`, async () => {
+      await fc.assert(
         fc.property(arb, arb, (a, b) => {
           expect(normalize(merge(a, b))).toEqual(normalize(merge(b, a)));
         })
       );
     });
-    it(`${name} merge is associative`, () => {
-      fc.assert(
+    it(`${name} merge is associative`, async () => {
+      await fc.assert(
         fc.property(arb, arb, arb, (a, b, c) => {
           expect(normalize(merge(merge(a, b), c))).toEqual(
             normalize(merge(a, merge(b, c)))
@@ -2146,8 +2146,8 @@ describe("Arcade progress merge laws", () => {
         })
       );
     });
-    it(`${name} merge is idempotent`, () => {
-      fc.assert(
+    it(`${name} merge is idempotent`, async () => {
+      await fc.assert(
         fc.property(arb, arb, (a, b) => {
           const ab = merge(a, b);
           expect(normalize(merge(ab, ab))).toEqual(normalize(ab));
@@ -2186,16 +2186,16 @@ describe("Arcade progress merge laws", () => {
   laws("arcade.core", coreArb, arcadeCoreSlice.merge, sortedCore);
   laws("arcade.daily", dailyArb, arcadeDailySlice.merge, sortedDaily);
 
-  it("arcade.core merge of a copy with itself is that copy", () => {
-    fc.assert(
+  it("arcade.core merge of a copy with itself is that copy", async () => {
+    await fc.assert(
       fc.property(coreArb, (a) => {
         expect(sortedCore(arcadeCoreSlice.merge(a, a))).toEqual(sortedCore(a));
       })
     );
   });
 
-  it("arcade.core merge never lowers a local best or loses a trophy", () => {
-    fc.assert(
+  it("arcade.core merge never lowers a local best or loses a trophy", async () => {
+    await fc.assert(
       fc.property(coreArb, coreArb, (local, other) => {
         const merged = arcadeCoreSlice.merge(local, other);
         for (const [game, best] of Object.entries(local.highScores)) {
@@ -2208,8 +2208,8 @@ describe("Arcade progress merge laws", () => {
     );
   });
 
-  it("arcade.daily merge never lowers a local best, played day or streak", () => {
-    fc.assert(
+  it("arcade.daily merge never lowers a local best, played day or streak", async () => {
+    await fc.assert(
       fc.property(dailyArb, dailyArb, (local, other) => {
         const merged = arcadeDailySlice.merge(local, other);
         for (const [game, days] of Object.entries(local.bests)) {
@@ -2267,8 +2267,8 @@ describe("Arcade run tags", () => {
       tags.assists[assist] ?? policy.levels[assist][0]
     );
 
-  it("round-trips through the run snapshot envelope", () => {
-    fc.assert(
+  it("round-trips through the run snapshot envelope", async () => {
+    await fc.assert(
       fc.property(tagsArb, (tags) => {
         const data = new Map<string, string>();
         const storage: RunSnapshotStorage = {
@@ -2294,12 +2294,12 @@ describe("Arcade run tags", () => {
     );
   });
 
-  it("never lowers an assist, and a view swap never changes one", () => {
+  it("never lowers an assist, and a view swap never changes one", async () => {
     const step = fc.oneof(
       view.map((v) => ({ kind: "view" as const, v })),
       input.map((v) => ({ kind: "input" as const, v }))
     );
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(step, { maxLength: 20 }), (steps) => {
         let tags = EMPTY_RUN_TAGS;
         for (const next of steps) {
@@ -2336,8 +2336,8 @@ describe("study baseline diff properties (#3485)", () => {
       .map((entry) => `${entry.category}:${entry.id}`)
       .sort();
 
-  it("finds nothing between a study and itself", () => {
-    fc.assert(
+  it("finds nothing between a study and itself", async () => {
+    await fc.assert(
       fc.property(studyProtocolArbitrary, (study) => {
         const result = compareStudyToBaseline(
           study,
@@ -2351,8 +2351,8 @@ describe("study baseline diff properties (#3485)", () => {
     );
   });
 
-  it("mirrors additions and removals when the two studies swap", () => {
-    fc.assert(
+  it("mirrors additions and removals when the two studies swap", async () => {
+    await fc.assert(
       fc.property(
         studyProtocolArbitrary,
         studyProtocolArbitrary,
@@ -2736,8 +2736,8 @@ describe("CRF XML & YAML parser and codec properties (#4154)", () => {
       .map((tokens) => tokens.join(""))
   );
 
-  it("encode then decode round-trips a generated CanonicalCrfDocument through OdmXml132Codec", () => {
-    fc.assert(
+  it("encode then decode round-trips a generated CanonicalCrfDocument through OdmXml132Codec", async () => {
+    await fc.assert(
       fc.property(canonicalCrfDocumentArbitrary, (doc) => {
         const xml = OdmXml132Codec.encode(doc);
         expect(OdmXml132Codec.canDecode({ raw: xml })).toBe(true);
@@ -2794,8 +2794,8 @@ describe("CRF XML & YAML parser and codec properties (#4154)", () => {
     );
   });
 
-  it("encode then decode round-trips a generated CanonicalCrfDocument through UniversalYamlCodec", () => {
-    fc.assert(
+  it("encode then decode round-trips a generated CanonicalCrfDocument through UniversalYamlCodec", async () => {
+    await fc.assert(
       fc.property(canonicalCrfDocumentArbitrary, (doc) => {
         const yaml = UniversalYamlCodec.encode(doc);
         expect(
@@ -2837,8 +2837,8 @@ describe("CRF XML & YAML parser and codec properties (#4154)", () => {
     );
   });
 
-  it("arbitrary XML strings never hang and never throw anything other than typed parse errors", () => {
-    fc.assert(
+  it("arbitrary XML strings never hang and never throw anything other than typed parse errors", async () => {
+    await fc.assert(
       fc.property(adversarialXmlArbitrary, (raw) => {
         const startXml = performance.now();
         let parsedXml: ReturnType<typeof parseXmlDocument> | undefined;
@@ -2874,8 +2874,8 @@ describe("CRF XML & YAML parser and codec properties (#4154)", () => {
     );
   });
 
-  it("arbitrary YAML strings never hang and never throw anything other than typed parse errors", () => {
-    fc.assert(
+  it("arbitrary YAML strings never hang and never throw anything other than typed parse errors", async () => {
+    await fc.assert(
       fc.property(adversarialYamlArbitrary, (raw) => {
         const startAst = performance.now();
         let parsedAst: ReturnType<typeof parseYamlAst> | undefined;
@@ -2912,7 +2912,7 @@ describe("CRF XML & YAML parser and codec properties (#4154)", () => {
     );
   });
 
-  it("accepts XML nesting up to MAX_XML_DEPTH and rejects deep nesting at MAX_XML_DEPTH", () => {
+  it("accepts XML nesting up to MAX_XML_DEPTH and rejects deep nesting at MAX_XML_DEPTH", async () => {
     const buildNestedXml = (
       tags: readonly string[],
       selfClosingLeaf: boolean
@@ -2935,7 +2935,7 @@ describe("CRF XML & YAML parser and codec properties (#4154)", () => {
       return `${open}ok${close}`;
     };
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(xmlNameArbitrary, {
           minLength: 1,
@@ -2951,7 +2951,7 @@ describe("CRF XML & YAML parser and codec properties (#4154)", () => {
       { seed: CODEC_PROPERTY_SEED, numRuns: 50 }
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(xmlNameArbitrary, {
           minLength: MAX_XML_DEPTH + 1,
@@ -2988,7 +2988,7 @@ describe("CRF XML & YAML parser and codec properties (#4154)", () => {
     );
 
     // Also verify deep YAML block/flow nesting is rejected at MAX_YAML_NESTING_DEPTH
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.integer({
           min: MAX_YAML_NESTING_DEPTH + 2,
@@ -3040,11 +3040,11 @@ describe("clinical RFC 4180 CSV formula guard & round-trip bijection (#4147)", (
       .map((chars) => chars.join(""))
   );
 
-  it("neutralizes non-numeric leading formula triggers and round-trips arbitrary non-empty rows losslessly", () => {
+  it("neutralizes non-numeric leading formula triggers and round-trips arbitrary non-empty rows losslessly", async () => {
     const strictNumericRe = /^-?\d+(\.\d+)?$/;
     const rawTriggerRe = /^[=+\-@\t\r]/;
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(csvCellTokenArb, { minLength: 1, maxLength: 8 }),
         (cells) => {
@@ -3112,8 +3112,8 @@ describe("CRF repeat-keys encode and decode round-trip bijection (#4212)", () =>
       .filter((s) => s.length > 0 && s !== "0")
   );
 
-  it("round-trips arbitrary non-empty IDs and repeat keys >= 1 without ::rk: delimiter collisions", () => {
-    fc.assert(
+  it("round-trips arbitrary non-empty IDs and repeat keys >= 1 without ::rk: delimiter collisions", async () => {
+    await fc.assert(
       fc.property(
         idSegmentArb,
         idSegmentArb,

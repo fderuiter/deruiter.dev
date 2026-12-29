@@ -73,8 +73,8 @@ describe("cash-out", () => {
     expect(cashOut("SMALL_BLIND", -4, -20).total).toBe(3);
   });
 
-  it("is exact and never negative for any CPU and budget", () => {
-    fc.assert(
+  it("is exact and never negative for any CPU and budget", async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom("SMALL_BLIND", "BIG_BLIND", "BOSS_BLIND" as const),
         fc.integer({ min: -10, max: 40 }),
@@ -495,8 +495,8 @@ describe("seeded replay", () => {
   const startFor = (seed: string, budget: number) =>
     (START[`${seed}:${budget}`] ??= inShop(seed, budget));
 
-  it("reproduces identical inventories, rerolls and packs, and never goes negative", () => {
-    fc.assert(
+  it("reproduces identical inventories, rerolls and packs, and never goes negative", async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom("fold-change", "alpha", "bravo"),
         fc.integer({ min: 0, max: 40 }),

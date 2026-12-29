@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   BIN_HOLD_SECONDS,
   BREAK_SECONDS,
@@ -1193,8 +1193,8 @@ describe("replay", () => {
     return frames;
   }
 
-  it("rebuilds the same level from the same frames, with nobody in a wall", () => {
-    fc.assert(
+  it("rebuilds the same level from the same frames, with nobody in a wall", async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.tuple(frameArb, fc.integer({ min: 1, max: 60 })), {
           minLength: 1,
@@ -3366,7 +3366,7 @@ describe("a refused press says why (round 9, task 1)", () => {
     expect(getPrompt(at, "fred").interact).toBeNull();
   });
 
-  it("gives a reason for every press that does nothing across all faced tiles, and a prompt for every press that lands", () => {
+  it("gives a reason for every press that does nothing across all faced tiles, and a prompt for every press that lands", async () => {
     const cells: { x: number; y: number }[] = [];
     VENUE_MAP.forEach((row, y) =>
       [...row].forEach((char, x) => {
@@ -3411,7 +3411,7 @@ describe("a refused press says why (round 9, task 1)", () => {
       }
       return tiles;
     };
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.constantFrom(...cells),
         fc.constantFrom(...facings),

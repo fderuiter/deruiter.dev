@@ -124,6 +124,18 @@ test.describe("SEO & Navigation Full-Spectrum Suite", () => {
         content:
           "*, *::before, *::after { transition: none !important; animation: none !important; }",
       });
+      // Scroll-reveal cards rest at opacity 0.001 until they enter the
+      // viewport. Walk the page so axe scans them at full opacity.
+      await page.evaluate(async () => {
+        const step = Math.max(1, Math.floor(window.innerHeight / 2));
+        for (let y = 0; y < document.body.scrollHeight; y += step) {
+          window.scrollTo(0, y);
+          await new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve))
+          );
+        }
+        window.scrollTo(0, 0);
+      });
       // Framer entrance fades run as JS or Web Animations, which the style
       // tag can't stop: wait for every finite animation to finish, then for
       // no animated element to sit between hidden and fully shown.

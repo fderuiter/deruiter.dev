@@ -91,6 +91,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
 });
 
@@ -147,6 +148,117 @@ describe("pause and keys (#1938)", () => {
     expect(screen.getByTestId("pdt-paused")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Resume shift" }));
     expect(screen.queryByTestId("pdt-paused")).toBeNull();
+  });
+
+  it("renders desktop pause as a modal dialog, marks shift body inert and traps Tab on Resume shift", () => {
+    vi.useFakeTimers();
+    render(
+      <PattyDriveThruGame config={{ seed: "e2e-4" }} initialView="flat" />
+    );
+    clockIn();
+    advance(2.5);
+
+    press("p");
+
+    const dialog = screen.getByRole("dialog", { name: /Shift paused/i });
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    const register = screen.getByTestId("pdt-register");
+    expect(register.closest("[inert]")).not.toBeNull();
+
+    act(() => {
+      vi.advanceTimersByTime(60);
+    });
+    const resumeButton = screen.getByRole("button", { name: "Resume shift" });
+    expect(document.activeElement).toBe(resumeButton);
+
+    fireEvent.keyDown(window, { key: "Tab" });
+    expect(document.activeElement).toBe(resumeButton);
+    fireEvent.keyDown(window, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(resumeButton);
+
+    fireEvent.click(resumeButton);
+    expect(screen.queryByRole("dialog", { name: /Shift paused/i })).toBeNull();
+    expect(register.closest("[inert]")).toBeNull();
+  });
+
+  it("blocks Register, ShiftHud and DilemmaPrompt clicks while paused on desktop", () => {
+    render(
+      <PattyDriveThruGame config={{ seed: "e2e-4" }} initialView="flat" />
+    );
+    clockIn();
+    // Keep wiping while advancing so the manager never ends the shift before a dilemma opens.
+    for (let i = 0; i < 60 && !screen.queryByTestId("pdt-dilemma"); i++) {
+      advance(1);
+      if (i % 5 === 0) press("w");
+    }
+    expect(screen.getByTestId("pdt-dilemma")).toBeTruthy();
+    // Ensure Wipe counter cooldown has cleared so the button is enabled before pausing.
+    const wipeButton = screen.getByRole("button", { name: "Wipe counter" });
+    for (let i = 0; i < 10 && wipeButton.hasAttribute("disabled"); i++) {
+      advance(0.5);
+    }
+    expect(wipeButton.hasAttribute("disabled")).toBe(false);
+
+    press("p");
+    expect(screen.getByRole("dialog", { name: /Shift paused/i })).toBeTruthy();
+
+    // Register order selection and menu tap are ignored while paused.
+    const orderButton = screen.getAllByRole("button", {
+      name: /#\d+, order/,
+    })[0];
+    expect(orderButton.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(orderButton);
+    expect(orderButton.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(screen.getByRole("button", { name: /^Sides/ }));
+    expect(screen.queryByRole("button", { name: "Fries" })).toBeNull();
+
+    // ShiftHud Wipe counter click is ignored while paused.
+    const captionBeforeWipe = screen.getByTestId("pdt-caption").textContent;
+    fireEvent.click(wipeButton);
+    expect(screen.getByTestId("pdt-caption").textContent).toBe(
+      captionBeforeWipe
+    );
+
+    // DilemmaPrompt option click is ignored while paused.
+    const dilemmaSection = screen.getByTestId("pdt-dilemma");
+    const dilemmaButtons = dilemmaSection.querySelectorAll("button");
+    expect(dilemmaButtons.length).toBeGreaterThan(0);
+    fireEvent.click(dilemmaButtons[0]);
+    expect(screen.getByTestId("pdt-dilemma")).toBeTruthy();
+
+    // Resuming re-enables shift interactions.
+    fireEvent.click(screen.getByRole("button", { name: "Resume shift" }));
+    fireEvent.click(dilemmaButtons[0]);
+    expect(screen.queryByTestId("pdt-dilemma")).toBeNull();
+    fireEvent.click(wipeButton);
+    expect(screen.getByTestId("pdt-caption").textContent).toContain(
+      EVENT_CAPTIONS.wiped
+    );
+  });
+
+  it("resumes on Escape in 3D view without closing an open register", () => {
+    render(<PattyDriveThruGame config={{ seed: "e2e-4" }} initialView="3d" />);
+    clockIn();
+    game().focus();
+    fireEvent.keyDown(game(), { key: "Enter" });
+    expect(screen.getByTestId("pdt-register")).toBeTruthy();
+
+    // Pause while the 3D register is open.
+    press("p");
+    expect(screen.getByRole("dialog", { name: /Shift paused/i })).toBeTruthy();
+
+    // Escape from inside the register or on the booth must resume, not close the register.
+    const register = screen.getByTestId("pdt-register");
+    fireEvent.keyDown(register, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: /Shift paused/i })).toBeNull();
+    expect(screen.getByTestId("pdt-register")).toBeTruthy();
+
+    // Pause again and verify Escape on the booth also resumes with register intact.
+    press("p");
+    expect(screen.getByRole("dialog", { name: /Shift paused/i })).toBeTruthy();
+    press("Escape");
+    expect(screen.queryByRole("dialog", { name: /Shift paused/i })).toBeNull();
+    expect(screen.getByTestId("pdt-register")).toBeTruthy();
   });
 
   it("shows the register's keys and a key legend in flat view", () => {

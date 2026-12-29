@@ -59,6 +59,8 @@ export interface BoothState {
   readonly look: LookState;
   /** True while the register is zoomed in and has the keyboard. */
   readonly registerOpen: boolean;
+  /** True while the shift is paused by the player or the Setup Wizard. */
+  readonly paused: boolean;
   readonly caption: BoothCaption | null;
   /** The latest screen-reader announcement. */
   readonly announcement: string;
@@ -111,6 +113,8 @@ export interface BoothActions {
   aim: (preset: LookPreset) => void;
   /** Zooms into the register, or back out to the booth. */
   setRegisterOpen: (open: boolean) => void;
+  /** Pauses or resumes shift actions while timers are frozen. */
+  setPaused: (paused: boolean) => void;
   /** Listens for every one-shot shift event; returns an unsubscribe. */
   onEvents: (listener: (events: readonly ShiftEvent[]) => void) => () => void;
 }
@@ -355,6 +359,7 @@ export function createBoothStore(
       shift: createShift(baseConfig),
       look: createLook(),
       registerOpen: false,
+      paused: false,
       caption: null,
       announcement: "",
       yells: 0,
@@ -371,6 +376,7 @@ export function createBoothStore(
           shift: createShift(baseConfig),
           look: createLook(),
           registerOpen: false,
+          paused: false,
           caption: null,
           announcement: "Clocked in. The headset is on.",
           yells: 0,
@@ -402,6 +408,7 @@ export function createBoothStore(
           ),
           look: createLook(),
           registerOpen: false,
+          paused: false,
           caption: null,
           announcement: `Clocked in. ${day.label}: ${day.title}. The headset is on.`,
           yells: 0,
@@ -417,6 +424,7 @@ export function createBoothStore(
           shift: createShift(practice),
           look: createLook(),
           registerOpen: false,
+          paused: false,
           caption: null,
           announcement:
             "Clocked in for a practice shift. The clock is stopped.",
@@ -426,7 +434,8 @@ export function createBoothStore(
         });
       },
 
-      backToIntro: () => set({ phase: "intro", registerOpen: false }),
+      backToIntro: () =>
+        set({ phase: "intro", registerOpen: false, paused: false }),
 
       tick: (dtSec) => {
         const state = get();
@@ -438,7 +447,7 @@ export function createBoothStore(
 
       act: (action) => {
         const state = get();
-        if (state.phase !== "shift") return;
+        if (state.phase !== "shift" || state.paused) return;
         const result = applyAction(state.shift, action);
         if (result.state === state.shift) return;
         if (action.type === "flagCoworker") {
@@ -489,6 +498,11 @@ export function createBoothStore(
             open ? LOOK_PRESETS.register : LOOK_PRESETS.counter
           ),
         });
+      },
+
+      setPaused: (paused) => {
+        if (get().paused === paused) return;
+        set({ paused });
       },
 
       onEvents: (listener) => {

@@ -5,6 +5,8 @@ import {
   HEADSET_LINES,
   LOOK_PRESETS,
   MANAGER_LINES,
+  PATTY_TUTORIAL_DILEMMA,
+  getDilemma,
   type ShiftEvent,
 } from "@/lib/patty-drive-thru";
 import {
@@ -182,5 +184,60 @@ describe("Patty's Drive-Thru booth store (#1813)", () => {
 
     store.getState().aim(LOOK_PRESETS.window);
     expect(store.getState().look.targetYaw).toBe(LOOK_PRESETS.window.yaw);
+  });
+
+  it("blocks order, POS, wipe and dilemma actions while paused and resumes after setPaused(false)", () => {
+    const store = clockedIn();
+    run(store, 2.5);
+    store.getState().offerDilemma(PATTY_TUTORIAL_DILEMMA);
+    expect(store.getState().shift.dilemma).not.toBeNull();
+    const firstOptionId = getDilemma(PATTY_TUTORIAL_DILEMMA).options[0].id;
+
+    store.getState().setPaused(true);
+    expect(store.getState().paused).toBe(true);
+    const frozen = store.getState();
+
+    // No-op when setting the same paused value.
+    store.getState().setPaused(true);
+    expect(store.getState()).toBe(frozen);
+
+    // Order, POS, wipe and dilemma actions are all ignored while paused.
+    const { act } = store.getState();
+    act({ type: "selectOrder", orderId: 1 });
+    act({ type: "posTap", nodeId: "sides" });
+    act({ type: "posBack" });
+    act({ type: "posHome" });
+    act({ type: "bump", orderId: 1 });
+    act({ type: "wipe" });
+    act({ type: "chooseDilemma", optionId: firstOptionId });
+    expect(store.getState().shift).toBe(frozen.shift);
+    expect(store.getState().caption).toBe(frozen.caption);
+
+    // Resuming restores normal action handling.
+    store.getState().setPaused(false);
+    expect(store.getState().paused).toBe(false);
+    act({ type: "selectOrder", orderId: 1 });
+    act({ type: "posTap", nodeId: "sides" });
+    act({ type: "posTap", nodeId: "fries" });
+    act({ type: "bump", orderId: 1 });
+    act({ type: "wipe" });
+    act({ type: "chooseDilemma", optionId: firstOptionId });
+    expect(store.getState().shift.tallies.served).toBe(1);
+    expect(store.getState().shift.dilemma).toBeNull();
+    expect(store.getState().caption?.text).toBe(EVENT_CAPTIONS.wiped);
+
+    // Clock-in and backToIntro reset paused to false.
+    store.getState().setPaused(true);
+    store.getState().clockIn();
+    expect(store.getState().paused).toBe(false);
+    store.getState().setPaused(true);
+    store.getState().clockInWeek({ seed: SEED });
+    expect(store.getState().paused).toBe(false);
+    store.getState().setPaused(true);
+    store.getState().clockInPractice({ seed: SEED });
+    expect(store.getState().paused).toBe(false);
+    store.getState().setPaused(true);
+    store.getState().backToIntro();
+    expect(store.getState().paused).toBe(false);
   });
 });

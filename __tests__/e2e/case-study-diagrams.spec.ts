@@ -88,9 +88,17 @@ test.describe("Case-study architecture diagrams", () => {
       await expect(diagrams.nth(1).locator("svg")).toBeVisible();
     }).toPass({ timeout: 15000 });
 
-    const svg0 = await diagrams.nth(0).locator("svg").innerHTML();
-    const svg1 = await diagrams.nth(1).locator("svg").innerHTML();
-    expect(svg0).not.toEqual(svg1);
+    // Both diagrams share one source, so their markup matches apart from ids.
+    const svgIds = await diagrams
+      .locator("svg")
+      .evaluateAll((svgs) => svgs.map((svg) => svg.id));
+    expect(svgIds.every(Boolean)).toBe(true);
+    expect(new Set(svgIds).size).toBe(2);
+
+    const allIds = await page
+      .locator("[id]")
+      .evaluateAll((elements) => elements.map((element) => element.id));
+    expect(allIds.filter((id, i) => allIds.indexOf(id) !== i)).toEqual([]);
   });
 
   test("pages without Mermaid diagrams do not render raw code or error blocks", async ({

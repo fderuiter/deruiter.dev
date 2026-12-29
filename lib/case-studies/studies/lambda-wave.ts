@@ -123,19 +123,6 @@ assertBeamHoldHardwareInterlock = do
     -- Write direct GPIO pin register to halt LINAC beam immediately
 </code></pre>
 
-<h3>System design and data flow</h3>
-<pre><code class="language-mermaid">
-flowchart LR
-    A[TI IWR6843ISK mmWave Radar] -->|UART Raw Chirps| B[C++ Lock-Free RingBuffer]
-    B -->|Haskell FFI| C[FMCW Range-Doppler DSP]
-    C --> D[Kalman Kinematic Filter]
-    D --> E[Surface Mesher & Displacement Engine]
-    E --> F{Gating Logic & Safety Watchdog}
-    F -->|Within Gate| G[Beam Enable State]
-    F -->|Excursion / Failure| H[LINAC Beam Hold GPIO Interlock]
-    D -->|FFI Bridge| I[C++ / OpenGL ImGui HUD Visualizer]
-</code></pre>
-
 <h3>Tradeoffs and lessons</h3>
 <ul>
   <li>Hard real-time DSP in Haskell means keeping heap allocation out of the main loop: ForeignPtr buffers are reused, and the build uses <code>-threaded -rtsopts -with-rtsopts=-A32m</code>.</li>

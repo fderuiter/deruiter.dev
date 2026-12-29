@@ -97,9 +97,16 @@ describe("RichNarrative Mermaid diagrams", () => {
 
     await waitFor(() => {
       expect(
-        screen.getAllByRole("img", { name: /architecture diagram/i })
+        document.querySelectorAll("[data-mermaid-diagram] svg")
       ).toHaveLength(2);
     });
+    expect(
+      screen.getAllByRole("img", { name: /architecture diagram/i })
+    ).toHaveLength(2);
+
+    // No page has two diagrams, so the id check for that case lives here.
+    const renderIds = mockRender.mock.calls.map(([id]) => id);
+    expect(new Set(renderIds).size).toBe(renderIds.length);
   });
 
   it("uses a fresh Mermaid SVG id for every strict-mode render invocation", async () => {

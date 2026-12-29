@@ -424,7 +424,11 @@ export const StudyDirectorWorld: React.FC<{
         description={description}
         reducedMotion={reducedMotion}
         hitStopClock={hitStopClock}
-        onTap={touch && !away && !team.blocking ? tapFloor : undefined}
+        onTap={
+          touch && !away && !team.blocking && !world.meeting
+            ? tapFloor
+            : undefined
+        }
         overlay={
           <>
             <StageLabels

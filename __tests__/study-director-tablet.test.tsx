@@ -20,9 +20,17 @@ import { StudyDirectorWorld } from "@/components/study-director-world/StudyDirec
 import { StudyDirectorGame } from "@/components/study-director/StudyDirectorGame";
 import { followCamera } from "@/components/study-director-world/camera";
 import {
+  CRO_FLOOR,
   WORLD_SAVE_KEY,
   currentMap,
+  getRoom,
+  isWalkable,
+  newWorld,
   parseWorld,
+  roomAt,
+  serializeWorld,
+  startDay,
+  startMeeting,
 } from "@/lib/study-director-world";
 
 const INTRO_KEY = "study_director_world_intro_seen";
@@ -180,6 +188,93 @@ describe("Study Director office on the touch cabinet (#2076)", () => {
       vi.advanceTimersByTime(110 * 4);
     });
     expect(savedWorld().minute).toBeGreaterThan(before);
+  });
+
+  it("tapping outside the conference room during an active meeting keeps the player in conference with MeetingSection mounted", () => {
+    vi.useFakeTimers();
+    const base = startDay(newWorld("touch-meeting-lock", "standard")).world;
+    const conf = getRoom(CRO_FLOOR, "conference");
+    if (!conf) throw new Error("no conference room");
+    let tile: { x: number; y: number } | null = null;
+    for (
+      let y = conf.bounds.y;
+      y < conf.bounds.y + conf.bounds.height && !tile;
+      y++
+    ) {
+      for (
+        let x = conf.bounds.x;
+        x < conf.bounds.x + conf.bounds.width && !tile;
+        x++
+      ) {
+        if (isWalkable(CRO_FLOOR, x, y)) tile = { x, y };
+      }
+    }
+    if (!tile) throw new Error("no walkable conference tile");
+    const started = startMeeting(
+      {
+        ...base,
+        player: { x: tile.x, y: tile.y, facing: "down" },
+        location: "conference",
+      },
+      "sponsor",
+      []
+    );
+    if (!started.ok) throw new Error(started.reason);
+    globalThis.localStorage.setItem(
+      WORLD_SAVE_KEY,
+      serializeWorld(started.world)
+    );
+
+    renderTouchWorld();
+    expect(screen.getByTestId("world-meeting")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "End the meeting" })
+    ).toBeTruthy();
+
+    const world = savedWorld();
+    const map = currentMap(world);
+    const view = followCamera(world.player, map);
+    const outsideStation = map.stations.find(
+      (s) =>
+        s.x >= view.x &&
+        s.x < view.x + view.w &&
+        s.y >= view.y &&
+        s.y < view.y + view.h &&
+        roomAt(map, s.x, s.y)?.id !== "conference"
+    );
+    expect(outsideStation).toBeDefined();
+
+    const canvas = screen.getByTestId("world-canvas");
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 1100,
+      bottom: 650,
+      width: 1100,
+      height: 650,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    fireEvent.click(canvas, {
+      clientX: ((outsideStation!.x + 0.5 - view.x) / view.w) * 1100,
+      clientY: ((outsideStation!.y + 0.5 - view.y) / view.h) * 650,
+    });
+    act(() => {
+      vi.advanceTimersByTime(110 * 10);
+    });
+
+    const after = savedWorld();
+    expect(after.player.x).toBe(tile.x);
+    expect(after.player.y).toBe(tile.y);
+    expect(roomAt(CRO_FLOOR, after.player.x, after.player.y)?.id).toBe(
+      "conference"
+    );
+    expect(after.meeting?.kind).toBe("sponsor");
+    expect(screen.getByTestId("world-meeting")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "End the meeting" })
+    ).toBeTruthy();
   });
 
   it("a tap on a wall says there is no way, and walks nowhere", () => {

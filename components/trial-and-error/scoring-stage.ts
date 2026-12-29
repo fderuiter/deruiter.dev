@@ -1,4 +1,8 @@
 import type { TimelineStep } from "@/lib/trial-and-error";
+import {
+  resolveReducedEffectsPolicy,
+  type ReducedEffectsEvaluateOptions,
+} from "@/lib/arcade/polish";
 import { clamp } from "@/lib/game-utils";
 
 /**
@@ -123,4 +127,23 @@ export function scoredChips(
     chips.set(step.cardId, (chips.get(step.cardId) ?? 0) + step.chips);
   }
   return chips;
+}
+
+/**
+ * Resolves how hard a scoring timeline step shakes the stage, in CSS pixels,
+ * gated through the shared arcade reduced-effects policy.
+ *
+ * @param step - The timeline step that just landed, if any.
+ * @param policyOverrides - Optional explicit reduced-effects overrides.
+ * @returns Shake displacement in pixels (`0` for calm steps or reduced effects).
+ */
+export function resolveStepShakeIntensity(
+  step: TimelineStep | undefined,
+  policyOverrides: ReducedEffectsEvaluateOptions = {}
+): number {
+  const policy = resolveReducedEffectsPolicy(policyOverrides);
+  if (!policy.allowShake) return 0;
+  if (step?.kind === "ZERO_RULE") return 6;
+  if (step?.kind === "X_MULT" && step.factor !== 1) return 2 + step.factor;
+  return 0;
 }

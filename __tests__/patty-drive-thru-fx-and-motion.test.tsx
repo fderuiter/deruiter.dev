@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { fromAny } from "@total-typescript/shoehorn";
 import ReactThreeTestRenderer from "@react-three/test-renderer";
 import type { Group, Mesh } from "three";
+import { HitStopClock } from "@/lib/arcade/polish";
 import { PattyDriveThruGame } from "@/components/patty-drive-thru/PattyDriveThruGame";
 import {
   BOOTH_CAMERA,
@@ -186,5 +187,38 @@ describe("Patty's Drive-Thru useArcadeFx and 3D booth motion", () => {
     const initialSteamY = steamMesh.position.y;
     await renderer.advanceFrames(4, 0.05);
     expect(steamMesh.position.y).toBeCloseTo(initialSteamY, 5);
+  });
+
+  it("resets its HitStopClock on shift start, pause, resume, and unmount", () => {
+    const resetSpy = vi.spyOn(HitStopClock.prototype, "reset");
+
+    const { unmount } = render(
+      <PattyDriveThruGame
+        initialView="flat"
+        config={{ seed: "hitstop-reset-1", durationSec: 120 }}
+      />
+    );
+    const afterMount = resetSpy.mock.calls.length;
+    expect(afterMount).toBeGreaterThanOrEqual(1);
+
+    // Clock in transitions phase intro -> shift
+    fireEvent.click(screen.getByRole("button", { name: /clock in/i }));
+    const afterClockIn = resetSpy.mock.calls.length;
+    expect(afterClockIn).toBeGreaterThan(afterMount);
+
+    // Pause transition via P key
+    const game = screen.getByTestId("pdt-game");
+    fireEvent.keyDown(game, { key: "p", code: "KeyP" });
+    const afterPause = resetSpy.mock.calls.length;
+    expect(afterPause).toBeGreaterThan(afterClockIn);
+
+    // Resume transition via Resume shift button
+    fireEvent.click(screen.getByRole("button", { name: /resume shift/i }));
+    const afterResume = resetSpy.mock.calls.length;
+    expect(afterResume).toBeGreaterThan(afterPause);
+
+    // Unmount cleanup
+    unmount();
+    expect(resetSpy.mock.calls.length).toBeGreaterThan(afterResume);
   });
 });

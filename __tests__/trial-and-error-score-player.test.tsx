@@ -11,7 +11,11 @@ import {
   within,
 } from "@testing-library/react";
 import { CardTable } from "@/components/trial-and-error/CardTable";
-import { useScorePlayback } from "@/components/trial-and-error/ScorePlayer";
+import {
+  ScorePlayer,
+  useScorePlayback,
+} from "@/components/trial-and-error/ScorePlayer";
+import { HitStopClock } from "@/lib/arcade/polish";
 import {
   DEMOGRAPHICS_SCENARIO,
   advanceTable,
@@ -356,5 +360,67 @@ describe("useScorePlayback", () => {
     );
     expect(result.current).toMatchObject({ playing: false, shown: 3 });
     expect(onStep).not.toHaveBeenCalled();
+  });
+
+  it("resets ScorePlayer HitStopClock when playback resets, steps change, or loud effects disable", () => {
+    const resetSpy = vi.spyOn(HitStopClock.prototype, "reset");
+    const firstSteps = longTimeline(2);
+    const secondSteps = longTimeline(3);
+    const cards = [{ id: "c-1", number: "T14.1.1" }];
+
+    const { rerender, unmount } = render(
+      <ScorePlayer
+        steps={firstSteps}
+        shown={1}
+        cards={cards}
+        loudEffectsEnabled={true}
+        onSkip={vi.fn()}
+      />
+    );
+    const afterMount = resetSpy.mock.calls.length;
+    expect(afterMount).toBeGreaterThanOrEqual(1);
+
+    // Resetting playback to shown=0 resets the clock
+    rerender(
+      <ScorePlayer
+        steps={firstSteps}
+        shown={0}
+        cards={cards}
+        loudEffectsEnabled={true}
+        onSkip={vi.fn()}
+      />
+    );
+    const afterShownReset = resetSpy.mock.calls.length;
+    expect(afterShownReset).toBeGreaterThan(afterMount);
+
+    // Starting a new hand timeline resets the clock
+    rerender(
+      <ScorePlayer
+        steps={secondSteps}
+        shown={1}
+        cards={cards}
+        loudEffectsEnabled={true}
+        onSkip={vi.fn()}
+      />
+    );
+    const afterNewSteps = resetSpy.mock.calls.length;
+    expect(afterNewSteps).toBeGreaterThan(afterShownReset);
+
+    // Disabling loud effects resets the clock
+    rerender(
+      <ScorePlayer
+        steps={secondSteps}
+        shown={1}
+        cards={cards}
+        loudEffectsEnabled={false}
+        onSkip={vi.fn()}
+      />
+    );
+    const afterDisable = resetSpy.mock.calls.length;
+    expect(afterDisable).toBeGreaterThan(afterNewSteps);
+
+    unmount();
+    expect(resetSpy.mock.calls.length).toBeGreaterThan(afterDisable);
+    resetSpy.mockRestore();
   });
 });

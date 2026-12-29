@@ -35,6 +35,7 @@ import { TheoryBriefingModal } from "./TheoryBriefingModal";
 import { LevelMap } from "./LevelMap";
 import { VariantPicker } from "./VariantPicker";
 import { useArcadeFx } from "@/hooks/useArcadeFx";
+import { HitStopClock } from "@/lib/arcade/polish";
 import { FieldManualButton } from "@/components/FieldManualButton";
 import { FullscreenButton } from "@/components/arcade/FullscreenButton";
 import { DynamicTabletOrientationHint as TabletOrientationHint } from "@/components/arcade/DynamicTabletOrientationHint";
@@ -66,7 +67,8 @@ export const QuasiPerfectPuzzler: React.FC = () => {
   // Event-only board feedback: a small shake on a failed tactic, an emerald
   // flash when a goal closes. Off under reduced motion, below 768px and when
   // the cabinet's Setup Wizard turns screen shake off.
-  const fx = useArcadeFx();
+  const [hitStopClock] = useState(() => new HitStopClock());
+  const fx = useArcadeFx({ hitStopClock });
   const { stageRef: fxStageRef, flashRef: fxFlashRef } = fx;
 
   // The cabinet's guided tutorial (#3454): it plays Level 1 as practice, so
@@ -157,9 +159,31 @@ export const QuasiPerfectPuzzler: React.FC = () => {
     handleUndo();
   }, [canUndo, handleUndo, signalTutorial]);
   const resetLevel = useCallback(() => {
+    hitStopClock.reset();
     signalTutorial(QUASI_TUTORIAL_SIGNALS.reset);
     handleResetLevel();
-  }, [handleResetLevel, signalTutorial]);
+  }, [handleResetLevel, hitStopClock, signalTutorial]);
+
+  // Clear any active hit-stop freeze on level change, mode/variant/tab switches,
+  // proof reset, or calm-motion transitions.
+  useEffect(() => {
+    hitStopClock.reset();
+  }, [
+    currentLevelIndex,
+    activeVariant,
+    activeTab,
+    gameMode,
+    fx.calmMotion,
+    hitStopClock,
+  ]);
+
+  useEffect(() => {
+    if (proofSteps.length === 0) {
+      hitStopClock.reset();
+    }
+  }, [proofSteps.length, hitStopClock]);
+
+  useEffect(() => () => hitStopClock.reset(), [hitStopClock]);
 
   // Opening the hints and picking a card are practice steps.
   useEffect(() => {

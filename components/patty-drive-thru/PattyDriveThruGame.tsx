@@ -26,6 +26,7 @@ import {
   type ShiftConfig,
 } from "@/lib/patty-drive-thru";
 import { codeForKeyEvent } from "@/lib/arcade";
+import { HitStopClock } from "@/lib/arcade/polish";
 import { getSoundEngine } from "@/lib/audio/sound-engine";
 import { useArcadeFx } from "@/hooks/useArcadeFx";
 import { useAnimationFrame } from "@/hooks/useAnimationFrame";
@@ -104,7 +105,8 @@ export function PattyDriveThruGame({
   initialView = "auto",
 }: PattyDriveThruGameProps) {
   const webgl = useWebglSupport();
-  const fx = useArcadeFx();
+  const [hitStopClock] = useState(() => new HitStopClock());
+  const fx = useArcadeFx({ hitStopClock });
   const { stageRef: fxStageRef, flashRef: fxFlashRef } = fx;
   const reducedMotion = fx.calmMotion;
   const [viewChoice, setViewChoice] = useState<ViewChoice>(initialView);
@@ -234,10 +236,18 @@ export function PattyDriveThruGame({
     store.getState().setRegisterOpen(false);
   }, [store]);
 
+  // Reset any pending hit-stop freeze on shift start, end, pause, or calm-motion transitions.
+  useEffect(() => {
+    hitStopClock.reset();
+  }, [phase, paused, reducedMotion, tutorialActive, hitStopClock]);
+
+  useEffect(() => () => hitStopClock.reset(), [hitStopClock]);
+
   // The shift clock and the head both advance once per animation frame.
   useAnimationFrame(
     (deltaMs) => {
       const dt = deltaMs / 1000;
+      if (hitStopClock.step(dt)) return;
       const state = store.getState();
       // A practice shift holds its clock once its one car has arrived.
       if (!(practiceRef.current && state.shift.nextOrderId > 1)) {

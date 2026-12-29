@@ -77,7 +77,7 @@ export const Register = React.forwardRef<HTMLDivElement, RegisterProps>(
         tabIndex={undefined}
         aria-label="Register"
         onKeyDown={(event) => {
-          if (event.key === "Escape" && onLeave) {
+          if (event.key === "Escape" && onLeave && !store.getState().paused) {
             event.preventDefault();
             onLeave();
           }

@@ -312,16 +312,16 @@ export function PattyDriveThruGame({
     };
   }, [store, fx]);
 
-  // Dialogs in the touch cabinet trap focus, close on Escape and hand focus
-  // back to the booth. The booth's own key handler still sees their keys, so
-  // the shift shortcuts keep working beside them.
+  // The pause dialog traps focus on both desktop and touch cabinets, closes on
+  // Escape and hands focus back without scrolling the page.
   const resumeRef = useRef<HTMLButtonElement>(null);
   const pauseDialogRef = useFocusTrap<HTMLDivElement>(
-    touchCabinet && phase === "shift" && userPaused,
+    phase === "shift" && userPaused,
     {
       initialFocusRef: resumeRef,
       onEscape: () => setPaused(false),
       returnFocusTo: boundaryRef,
+      preventScroll: true,
     }
   );
   const registerSheetOpen =
@@ -360,8 +360,10 @@ export function PattyDriveThruGame({
     }
 
     // In the 3D booth Escape first leaves the register, whose own handler
-    // may already have closed it by the time the key reaches the booth.
+    // may already have closed it by the time the key reaches the booth. While
+    // paused, Escape always resumes the shift instead of closing the register.
     const closesRegister =
+      !userPausedRef.current &&
       action === "step-back" &&
       view === "3d" &&
       (state.registerOpen || !onBoundary);
@@ -736,7 +738,12 @@ export function PattyDriveThruGame({
       >
         {announcement}
       </div>
-      {body}
+      <div
+        inert={phase === "shift" && userPaused}
+        className="flex min-h-0 w-full min-w-0 flex-1 flex-col"
+      >
+        {body}
+      </div>
       {touchCabinet && phase === "shift" ? (
         // In the flat view there is nothing to turn to or open, so the dock
         // keeps only the wipe and the pause.
@@ -756,17 +763,13 @@ export function PattyDriveThruGame({
         >
           <div
             ref={pauseDialogRef}
-            {...(touchCabinet
-              ? {
-                  role: "dialog",
-                  "aria-modal": true,
-                  "aria-labelledby": "pdt-paused-title",
-                }
-              : {})}
+            role="dialog"
+            aria-modal={true}
+            aria-labelledby="pdt-paused-title"
             className="flex flex-col items-center gap-3 rounded border border-[var(--pdt-hud-rule)] bg-[var(--pdt-stage)] p-5 text-center"
           >
             <p
-              id={touchCabinet ? "pdt-paused-title" : undefined}
+              id="pdt-paused-title"
               className="font-mono text-sm font-bold uppercase tracking-wide"
             >
               Shift paused

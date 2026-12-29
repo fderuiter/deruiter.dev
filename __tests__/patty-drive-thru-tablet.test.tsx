@@ -162,7 +162,7 @@ describe("Patty's Drive-Thru on the desktop cabinet (#2116)", () => {
     expect(screen.queryByTestId("pdt-register-sheet")).toBeNull();
     fireEvent.keyDown(game(), { key: "p" });
     expect(screen.getByTestId("pdt-paused")).toBeDefined();
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("dialog", { name: /Shift paused/i })).toBeDefined();
   });
 });
 

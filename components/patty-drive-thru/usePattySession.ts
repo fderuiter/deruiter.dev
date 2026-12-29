@@ -100,16 +100,24 @@ export function usePattySession(options: PattySessionOptions) {
   // shift is already in does nothing instead of flipping it back.
   const userPausedRef = useRef(false);
   const heldKeys = useRef(new Set<string>());
-  const setPaused = useCallback((next: boolean) => {
-    if (userPausedRef.current === next) return;
-    userPausedRef.current = next;
-    if (next) heldKeys.current.clear();
-    setUserPaused(next);
-  }, []);
+  const isSetupOpen = setup?.isSetupOpen ?? false;
+  const setPaused = useCallback(
+    (next: boolean) => {
+      if (userPausedRef.current === next) return;
+      userPausedRef.current = next;
+      if (next) heldKeys.current.clear();
+      store.getState().setPaused(isSetupOpen || next);
+      setUserPaused(next);
+    },
+    [store, isSetupOpen]
+  );
   const [previousBest, setPreviousBest] = useState<number | null>(null);
   // The best week total before the one just finished (#2086).
   const [previousWeekBest, setPreviousWeekBest] = useState<number | null>(null);
-  const paused = (setup?.isSetupOpen ?? false) || userPaused;
+  const paused = isSetupOpen || userPaused;
+  useEffect(() => {
+    store.getState().setPaused(paused);
+  }, [store, paused]);
 
   // The scenario last picked, so "Work another shift" plays the same one.
   const scenario = useRef<ScenarioId>("standard");

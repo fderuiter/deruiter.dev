@@ -389,14 +389,17 @@ describe("For Better or Bulk cabinet (#1906)", () => {
     expect(frame.active).toBe(false);
   });
 
-  it("keeps focus on the boundary after a mouse pause and resume (#1914)", () => {
+  it("moves focus to Resume on mouse pause and restores focus to the boundary on resume (#1914)", () => {
     render(<ForBetterOrBulkGame />);
     start();
     screen.getByRole("button", { name: "Pause" }).focus();
     fireEvent.click(screen.getByRole("button", { name: "Pause" }));
-    expect(document.activeElement).toBe(game());
-    expect(screen.getByRole("region", { name: /^Paused at/ })).toBeTruthy();
-    fireEvent.click(screen.getAllByRole("button", { name: "Resume" })[0]);
+    const dialog = screen.getByRole("dialog", { name: /^Paused at/ });
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    expect(document.activeElement).toBe(
+      within(dialog).getByRole("button", { name: "Resume" })
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Resume" }));
     expect(document.activeElement).toBe(game());
     expect(frame.active).toBe(true);
   });
@@ -557,6 +560,81 @@ describe("For Better or Bulk cabinet (#1906)", () => {
     fireEvent.blur(game(), { relatedTarget: document.body });
     expect(frame.active).toBe(false);
     expect(screen.getByText(/^Paused at/)).toBeTruthy();
+  });
+
+  it("does not steal focus from an external control on blur-triggered pause", async () => {
+    render(
+      <>
+        <button type="button">Field Manual</button>
+        <ForBetterOrBulkGame />
+      </>
+    );
+    start();
+    // Start moves focus to the cabinet on the next frame; let that land first.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(document.activeElement).toBe(game());
+
+    const external = screen.getByRole("button", { name: "Field Manual" });
+    external.focus();
+    fireEvent.blur(game(), { relatedTarget: external });
+    expect(screen.getByRole("dialog", { name: /^Paused at/ })).toBeTruthy();
+    expect(document.activeElement).toBe(external);
+    // Wait past useFocusTrap's 50 ms initial-focus timer to confirm focus stays outside.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+    expect(document.activeElement).toBe(external);
+  });
+
+  it("traps Tab and Shift+Tab inside the pause overlay on explicit pause and restores focus on Escape", () => {
+    render(<ForBetterOrBulkGame />);
+    start();
+    game().focus();
+    fireEvent.keyDown(game(), { key: "Escape" });
+
+    const dialog = screen.getByRole("dialog", { name: /^Paused at/ });
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    const resumeBtn = within(dialog).getByRole("button", { name: "Resume" });
+    const planBtn = within(dialog).getByRole("button", {
+      name: "Back to the plan",
+    });
+    expect(document.activeElement).toBe(resumeBtn);
+
+    // Shift+Tab on first button wraps to last button.
+    fireEvent.keyDown(window, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(planBtn);
+
+    // Tab on last button wraps to first button.
+    fireEvent.keyDown(window, { key: "Tab" });
+    expect(document.activeElement).toBe(resumeBtn);
+
+    // Escape resumes and restores focus to the game boundary.
+    fireEvent.keyDown(resumeBtn, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: /^Paused at/ })).toBeNull();
+    expect(document.activeElement).toBe(game());
+    expect(frame.active).toBe(true);
+  });
+
+  it("does not pause over BrothersDialog on cabinet blur or HUD Pause, keeping choices working", () => {
+    render(<ForBetterOrBulkGame />);
+    start();
+    runToStop("fbb-brothers");
+    expect(screen.getByTestId("fbb-brothers")).toBeTruthy();
+
+    // Blurring the cabinet during BrothersDialog must not open the pause overlay.
+    fireEvent.blur(game(), { relatedTarget: document.body });
+    expect(screen.queryByText(/^Paused at/)).toBeNull();
+
+    // Clicking the HUD Pause button during BrothersDialog must not pause either.
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    expect(screen.queryByText(/^Paused at/)).toBeNull();
+
+    // Dialog choices remain unobstructed and resolve the brothers' text.
+    fireEvent.click(screen.getByRole("button", { name: /Stay and help/ }));
+    expect(screen.queryByTestId("fbb-brothers")).toBeNull();
+    expect(frame.active).toBe(true);
   });
 
   it("says what Abbi carries and how Fred is, from the level (#1914)", () => {

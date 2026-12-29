@@ -14,6 +14,7 @@ import {
 } from "@testing-library/react";
 import { FLAG_MUSEUM } from "@/lib/laser-loon";
 import { GAME_MANUALS } from "@/lib/game-manuals";
+import { CabinetTouchContext } from "@/components/arcade/mobile";
 import { LaserLoon } from "@/components/LaserLoon";
 
 vi.mock("@/components/providers/AudioProvider", () => ({
@@ -95,5 +96,109 @@ describe("Laser Loon credits (#2142)", () => {
       "utf8"
     );
     expect(pause).toContain("Click / Space: Fire");
+  });
+});
+
+describe("Laser Loon halt and play-state guards", () => {
+  beforeEach(() => {
+    globalThis.localStorage?.clear?.();
+  });
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("disables desktop HUD and accessible Tremolo buttons when non-playing, paused, or in Field Manual, and keeps Spacebar resume working", async () => {
+    const { container } = render(<LaserLoon />);
+    const arena = container.querySelector<HTMLElement>(
+      '[data-keyboard-boundary="true"]'
+    );
+    expect(arena).not.toBeNull();
+
+    // Non-playing overlay: accessible Tremolo button is disabled
+    const accessibleTremolo = screen.getByRole("button", {
+      name: "Trigger Loon Tremolo",
+    });
+    expect((accessibleTremolo as HTMLButtonElement).disabled).toBe(true);
+
+    // Switch to Sandbox Mode -> active playing state with full Tremolo
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Sandbox Mode" }));
+    });
+
+    const hudTremolo = screen.getByRole("button", { name: /^Tremolo:/i });
+    expect((hudTremolo as HTMLButtonElement).disabled).toBe(false);
+    expect((accessibleTremolo as HTMLButtonElement).disabled).toBe(false);
+
+    // Pause via keyboard hotkey P -> both Tremolo controls disable
+    await act(async () => {
+      if (arena) fireEvent.keyDown(arena, { key: "p", code: "KeyP" });
+    });
+    expect((hudTremolo as HTMLButtonElement).disabled).toBe(true);
+    expect((accessibleTremolo as HTMLButtonElement).disabled).toBe(true);
+
+    // Spacebar resumes from pause -> both Tremolo controls re-enable
+    await act(async () => {
+      if (arena) fireEvent.keyDown(arena, { key: " ", code: "Space" });
+    });
+    expect((hudTremolo as HTMLButtonElement).disabled).toBe(false);
+    expect((accessibleTremolo as HTMLButtonElement).disabled).toBe(false);
+
+    // Open Field Manual -> Tremolo controls disable and gameplay hotkeys are blocked
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Manual/i }));
+    });
+    expect((hudTremolo as HTMLButtonElement).disabled).toBe(true);
+    expect((accessibleTremolo as HTMLButtonElement).disabled).toBe(true);
+
+    const pulseOptic = screen.getByRole("button", {
+      name: "Optics: Cyan Pulse",
+    });
+    expect(pulseOptic.getAttribute("aria-pressed")).toBe("false");
+
+    await act(async () => {
+      if (arena) {
+        fireEvent.keyDown(arena, { key: "2", code: "Digit2" });
+        fireEvent.keyDown(arena, { key: "p", code: "KeyP" });
+      }
+    });
+    expect(pulseOptic.getAttribute("aria-pressed")).toBe("false");
+    expect(screen.queryByRole("button", { name: /Resume/i })).toBeNull();
+  });
+
+  it("disables touch Tremolo button while non-playing or paused and enables it during active Sandbox play", async () => {
+    render(
+      <CabinetTouchContext.Provider value={true}>
+        <LaserLoon />
+      </CabinetTouchContext.Provider>
+    );
+
+    // Ensure touch input mode is active so TouchControlsGate renders the dock
+    await act(async () => {
+      window.dispatchEvent(
+        new PointerEvent("pointerdown", { pointerType: "touch" })
+      );
+    });
+
+    // Non-playing initial screen: touch Tremolo button is disabled
+    const initialTouchTremolo = screen.getByRole("button", {
+      name: /^Loon Tremolo/i,
+    });
+    expect((initialTouchTremolo as HTMLButtonElement).disabled).toBe(true);
+
+    // Switch to Sandbox Mode via the accessible mode button
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Sandbox Mode" }));
+    });
+
+    const liveTouchTremolo = screen.getByRole("button", {
+      name: /^Loon Tremolo/i,
+    });
+    expect((liveTouchTremolo as HTMLButtonElement).disabled).toBe(false);
+
+    // Pause via HUD Pause button -> touch Tremolo button disables
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Pause Game" }));
+    });
+    expect((liveTouchTremolo as HTMLButtonElement).disabled).toBe(true);
   });
 });

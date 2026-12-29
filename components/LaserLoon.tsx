@@ -173,6 +173,7 @@ export const LaserLoon: React.FC = () => {
     setSelectedFlagIndex,
     isPaused,
     setIsPaused,
+    isHalted,
     setIsManualOpen,
     showMenu,
     setShowMenu,
@@ -222,6 +223,10 @@ export const LaserLoon: React.FC = () => {
   // Neither the desktop nor touch launched cabinet has an h2/h3 above the
   // story, so use h2 to avoid skipping heading levels after the page h1 (#2081).
   const HeadlineTag = "h2";
+  const tremoloReady =
+    !isHalted &&
+    gameState === "playing" &&
+    (ultimateMeter >= 100 || mode === "sandbox");
 
   if (!isMounted) {
     return (
@@ -490,7 +495,7 @@ export const LaserLoon: React.FC = () => {
               ? {
                   label: "Tremolo",
                   percent: mode === "sandbox" ? 100 : ultimateMeter,
-                  ready: ultimateMeter >= 100 || mode === "sandbox",
+                  ready: tremoloReady,
                   onActivate: fireUltimateTremolo,
                   hotkey: "U",
                 }
@@ -806,7 +811,7 @@ export const LaserLoon: React.FC = () => {
               <button
                 type="button"
                 onClick={fireUltimateTremolo}
-                disabled={ultimateMeter < 100 && mode !== "sandbox"}
+                disabled={!tremoloReady}
               >
                 Trigger Loon Tremolo
               </button>
@@ -1315,7 +1320,7 @@ export const LaserLoon: React.FC = () => {
             <LoonTouchControls
               laserType={laserType}
               energyPercent={mode === "sandbox" ? 100 : ultimateMeter}
-              tremoloReady={ultimateMeter >= 100 || mode === "sandbox"}
+              tremoloReady={tremoloReady}
               live={gameState === "playing" || mode === "sandbox"}
             />
           </div>

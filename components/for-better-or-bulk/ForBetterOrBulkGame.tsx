@@ -36,6 +36,7 @@ import {
 import { useAnimationFrame } from "@/hooks/useAnimationFrame";
 import { useArcadeFx } from "@/hooks/useArcadeFx";
 import { useCanvasResolution } from "@/hooks/useCanvasResolution";
+import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useDeviceSettings } from "@/lib/arcade";
 import { HitStopClock } from "@/lib/arcade/polish";
@@ -143,7 +144,9 @@ export function ForBetterOrBulkGame({
   const boundaryRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const pauseRef = useRef<HTMLButtonElement>(null);
+  const resumeRef = useRef<HTMLButtonElement>(null);
   const venueCacheRef = useRef<VenueStaticCache | null>(null);
+  const [pauseTrapActive, setPauseTrapActive] = useState(false);
   const {
     advanceFrame,
     active,
@@ -250,6 +253,41 @@ export function ForBetterOrBulkGame({
     }
   );
 
+  const resume = useCallback(() => {
+    setPauseTrapActive(false);
+    setPaused(false);
+    boundaryRef.current?.focus({ preventScroll: true });
+  }, [setPaused]);
+
+  const pauseWithFocus = useCallback(() => {
+    if (stateRef.current?.phase !== "playing") return;
+    setPauseTrapActive(true);
+    setPaused(true);
+  }, [setPaused, stateRef]);
+
+  const pauseOverlayActive = phase === "playing" && userPaused;
+  const pauseTrapRef = useFocusTrap<HTMLDivElement>(
+    pauseOverlayActive && pauseTrapActive,
+    {
+      initialFocusRef: resumeRef,
+      onEscape: resume,
+      returnFocus: true,
+      returnFocusTo: boundaryRef,
+      preventScroll: true,
+    }
+  );
+
+  // Move focus to Resume immediately on an explicit pause rather than waiting
+  // for useFocusTrap's 50 ms fallback timer. Blur-triggered pauses leave
+  // pauseTrapActive false so external controls (e.g. Field Manual) keep focus.
+  useEffect(() => {
+    if (!pauseOverlayActive || !pauseTrapActive) return;
+    const dialog = pauseTrapRef.current;
+    const activeEl = document.activeElement;
+    if (dialog && activeEl && dialog.contains(activeEl)) return;
+    resumeRef.current?.focus({ preventScroll: true });
+  }, [pauseOverlayActive, pauseTrapActive, pauseTrapRef]);
+
   // Redraw when the loop is stopped (paused, or on the brothers' text).
   useEffect(() => {
     if (phase === "playing" || phase === "replay") draw(scaleRef.current);
@@ -272,7 +310,19 @@ export function ForBetterOrBulkGame({
       // The brothers' text is already a stop: a pause sheet would cover it, and
       // Escape never answers it either (round 8, B1).
       if (stateRef.current?.phase === "brothers") return;
-      if (!event.repeat) setPaused(!userPaused);
+      // Stop the native keydown from bubbling to window: opening the pause
+      // overlay activates useFocusTrap's window keydown listener synchronously
+      // in React's discrete event flush, so an unstopped Escape would bubble to
+      // window and immediately fire onEscape (resume) on the same keypress.
+      event.stopPropagation();
+      event.nativeEvent.stopPropagation();
+      if (!event.repeat) {
+        if (userPaused) {
+          resume();
+        } else {
+          pauseWithFocus();
+        }
+      }
       return;
     }
     if (event.target !== boundaryRef.current) return;
@@ -495,8 +545,11 @@ export function ForBetterOrBulkGame({
               ref={pauseRef}
               type="button"
               onClick={() => {
-                setPaused(!userPaused);
-                boundaryRef.current?.focus({ preventScroll: true });
+                if (userPaused) {
+                  resume();
+                } else {
+                  pauseWithFocus();
+                }
               }}
               className="ml-auto min-h-11 rounded border border-[var(--fbb-control)] px-3 font-bold uppercase tracking-wide active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fbb-focus)]"
             >
@@ -707,13 +760,16 @@ export function ForBetterOrBulkGame({
             canSwap={view.players[partner].presence !== "away"}
             onKey={touchKey}
             onSwap={swapActive}
-            onPause={() => setPaused(true)}
+            onPause={pauseWithFocus}
           />
         ) : null}
         {userPaused ? (
           <div
-            role="region"
+            ref={pauseTrapRef}
+            role="dialog"
+            aria-modal="true"
             aria-labelledby="fbb-paused-title"
+            onFocus={() => setPauseTrapActive(true)}
             className="absolute inset-0 z-50 flex items-center justify-center bg-[rgba(13,14,17,0.72)]"
           >
             <div className="flex flex-col gap-2 rounded border border-[var(--fbb-control)] bg-[var(--fbb-panel)] p-4 font-mono text-xs">
@@ -721,18 +777,19 @@ export function ForBetterOrBulkGame({
                 Paused at {clockLabel(view.time, view.duration)}
               </p>
               <button
+                ref={resumeRef}
                 type="button"
-                onClick={() => {
-                  setPaused(false);
-                  boundaryRef.current?.focus({ preventScroll: true });
-                }}
+                onClick={resume}
                 className="min-h-11 rounded border border-[var(--fbb-accent)] px-3 font-bold uppercase active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fbb-focus)]"
               >
                 Resume
               </button>
               <button
                 type="button"
-                onClick={() => setPhase("setup")}
+                onClick={() => {
+                  setPauseTrapActive(false);
+                  setPhase("setup");
+                }}
                 className="min-h-11 rounded border border-[var(--fbb-control)] px-3 font-bold uppercase active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fbb-focus)]"
               >
                 Back to the plan
@@ -777,9 +834,19 @@ export function ForBetterOrBulkGame({
         // with no target; anything else that takes focus away pauses.
         const removedChild =
           next === null && event.target !== event.currentTarget;
+        if (!removedChild) {
+          setPauseTrapActive(false);
+        }
         // The tutorial's card takes focus for its read steps, and its day
-        // has no clock to lose, so leaving for it does not pause.
-        if (phase === "playing" && !removedChild && !tutorial.active) {
+        // has no clock to lose, so leaving for it does not pause. The
+        // brothers' text already stops the clock, so blurring during it must
+        // not stack the pause dialog over the brothers' dialog.
+        if (
+          phase === "playing" &&
+          stateRef.current?.phase === "playing" &&
+          !removedChild &&
+          !tutorial.active
+        ) {
           setPaused(true);
         }
       }}

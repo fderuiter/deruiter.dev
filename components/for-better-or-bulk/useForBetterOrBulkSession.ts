@@ -702,6 +702,7 @@ export function useForBetterOrBulkSession(
 
   /** Pauses or resumes the clock and says so to screen readers. */
   const setPaused = useCallback((next: boolean) => {
+    if (next && stateRef.current?.phase !== "playing") return;
     // Keys held when the clock stops would otherwise still be "down" on resume.
     // A floor hold needs E down on every tick, so clearing the keys here also
     // ends any floor hold in progress: a pause resets it.

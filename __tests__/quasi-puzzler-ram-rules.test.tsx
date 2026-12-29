@@ -183,4 +183,53 @@ describe("Quasi-Perfect Puzzler refuses sorry at 0 GB (#1651)", () => {
     expect(screen.queryByText(/Morality (Penalty|exception)/i)).toBeNull();
     expect(screen.getAllByText(/Reset the level/i).length).toBeGreaterThan(0);
   });
+
+  it("disables toolbar Undo/Redo, screen-reader Undo/Redo, and keyboard undo at 0 GB after a valid step", () => {
+    render(<QuasiPerfectPuzzler />);
+    fireEvent.click(screen.getByRole("button", { name: /^L2\b/ }));
+
+    // Apply one valid step so history is non-empty and Undo becomes enabled.
+    fireEvent.click(
+      screen.getByRole("button", { name: /Apply Tactic: symm to the goal/i })
+    );
+    expect(screen.getByText(/Steps Applied: 1/)).toBeTruthy();
+
+    const toolbarUndo = screen.getByRole("button", {
+      name: /^Undo$/,
+    }) as HTMLButtonElement;
+    const toolbarRedo = screen.getByRole("button", {
+      name: /^Redo$/,
+    }) as HTMLButtonElement;
+    const srUndo = screen.getByRole("button", {
+      name: /^Undo Tactic Step$/,
+    }) as HTMLButtonElement;
+    const srRedo = screen.getByRole("button", {
+      name: /^Redo Tactic Step$/,
+    }) as HTMLButtonElement;
+    expect(toolbarUndo.disabled).toBe(false);
+
+    // Exhaust remaining RAM via failed rfl attempts.
+    const rfl = screen.getByRole("button", {
+      name: /Apply Tactic: rfl to the goal/i,
+    });
+    for (let i = 0; i < puzzleLevels[1].initialRam; i += 1) {
+      fireEvent.click(rfl);
+    }
+    expect(screen.getByText(/RAM Memory: 0\.0 GB/)).toBeTruthy();
+    expect(
+      screen.getAllByText(/SIMULATED RAM EXHAUSTED/).length
+    ).toBeGreaterThan(0);
+
+    expect(toolbarUndo.disabled).toBe(true);
+    expect(toolbarRedo.disabled).toBe(true);
+    expect(srUndo.disabled).toBe(true);
+    expect(srRedo.disabled).toBe(true);
+
+    // Keyboard undo must also be blocked during OOM.
+    fireEvent.keyDown(rfl, { key: "z", ctrlKey: true });
+    fireEvent.keyDown(rfl, { key: "z", metaKey: true });
+
+    expect(screen.getByText(/RAM Memory: 0\.0 GB/)).toBeTruthy();
+    expect(screen.getByText(/Steps Applied: 1/)).toBeTruthy();
+  });
 });

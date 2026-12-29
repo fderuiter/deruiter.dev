@@ -270,9 +270,11 @@ export function useQuasiSession(options: QuasiSessionOptions) {
   const goalAST = activeSubgoal.goal;
   const activeHypotheses = activeSubgoal.hypotheses;
 
-  const [currentRam, setCurrentRam] = useState<number>(
+  const [proofRam, setProofRam] = useState<number>(
     getStartingRam(currentLevel, gameMode)
   );
+  const [failureRamPenalty, setFailureRamPenalty] = useState<number>(0);
+  const currentRam = Math.max(0, proofRam - failureRamPenalty);
   const [proofSteps, setProofSteps] = useState<LeanProofStep[]>([]);
   const [history, setHistory] = useState<StepHistory[]>([]);
   const [redoHistory, setRedoHistory] = useState<StepHistory[]>([]);
@@ -430,7 +432,8 @@ export function useQuasiSession(options: QuasiSessionOptions) {
         },
       ]);
       setActiveGoalIndex(0);
-      setCurrentRam(getRunStartingRam(targetLvl, activeMode, variant));
+      setProofRam(getRunStartingRam(targetLvl, activeMode, variant));
+      setFailureRamPenalty(0);
       setProofSteps([]);
       setHistory([]);
       setRedoHistory([]);
@@ -607,7 +610,8 @@ export function useQuasiSession(options: QuasiSessionOptions) {
       );
 
       if (result.success) {
-        const nextRam = Math.max(0, currentRam - result.ramConsumed);
+        const nextProofRam = Math.max(0, proofRam - result.ramConsumed);
+        const nextRam = Math.max(0, nextProofRam - failureRamPenalty);
 
         // Record history snapshot
         setHistory((prev) => [
@@ -619,7 +623,7 @@ export function useQuasiSession(options: QuasiSessionOptions) {
               hypotheses: sg.hypotheses.map(cloneAST),
             })),
             activeGoalIndex,
-            ram: currentRam,
+            ram: proofRam,
             proofSteps: [...proofSteps],
             logText: result.message,
           },
@@ -664,7 +668,7 @@ export function useQuasiSession(options: QuasiSessionOptions) {
         }
 
         setSubgoals(updatedSubgoals);
-        setCurrentRam(nextRam);
+        setProofRam(nextProofRam);
         setSelectedTacticIndex(null);
         setSelectedTargetId(null);
         addLog(result.message, tactic.id === "sorry" ? "warning" : "success");
@@ -791,9 +795,10 @@ export function useQuasiSession(options: QuasiSessionOptions) {
           }
         }
       } else {
-        // Failed step: deduct failure penalty in hacker mode
-        const nextRam = Math.max(0, currentRam - result.ramConsumed);
-        setCurrentRam(nextRam);
+        // Failed step: track failure penalty separately so undo/redo never refunds it
+        const nextPenalty = failureRamPenalty + result.ramConsumed;
+        const nextRam = Math.max(0, proofRam - nextPenalty);
+        setFailureRamPenalty(nextPenalty);
         addLog(result.message, "error");
         playQuasiTacticErrorFoley();
         fx.shake(4);
@@ -818,6 +823,8 @@ export function useQuasiSession(options: QuasiSessionOptions) {
     [
       levelSolved,
       currentLevel,
+      proofRam,
+      failureRamPenalty,
       currentRam,
       runStartingRam,
       gameMode,
@@ -838,9 +845,11 @@ export function useQuasiSession(options: QuasiSessionOptions) {
     ]
   );
 
+  const isOOM = currentRam <= 0 && !levelSolved;
+
   // Undo step
   const handleUndo = useCallback(() => {
-    if (history.length === 0) return;
+    if (isOOM || history.length === 0) return;
     const last = history[history.length - 1];
     setRedoHistory((prev) => [
       ...prev,
@@ -851,7 +860,7 @@ export function useQuasiSession(options: QuasiSessionOptions) {
           hypotheses: sg.hypotheses.map(cloneAST),
         })),
         activeGoalIndex,
-        ram: currentRam,
+        ram: proofRam,
         proofSteps: [...proofSteps],
         logText: "Undo",
         solvedScore: levelSolved ? currentScore : null,
@@ -859,7 +868,7 @@ export function useQuasiSession(options: QuasiSessionOptions) {
     ]);
     setSubgoals(last.subgoals);
     setActiveGoalIndex(last.activeGoalIndex);
-    setCurrentRam(last.ram);
+    setProofRam(last.ram);
     setProofSteps(last.proofSteps);
     setHistory((prev) => prev.slice(0, -1));
     setLevelSolved(false);
@@ -867,10 +876,11 @@ export function useQuasiSession(options: QuasiSessionOptions) {
     addLog("Reverted last tactic step via undo.", "info");
     playQuasiHistoryStepFoley("undo");
   }, [
+    isOOM,
     history,
     subgoals,
     activeGoalIndex,
-    currentRam,
+    proofRam,
     proofSteps,
     levelSolved,
     currentScore,
@@ -879,8 +889,9 @@ export function useQuasiSession(options: QuasiSessionOptions) {
 
   // Redo step
   const handleRedo = useCallback(() => {
-    if (redoHistory.length === 0) return;
+    if (isOOM || redoHistory.length === 0) return;
     const next = redoHistory[redoHistory.length - 1];
+    const nextRam = Math.max(0, next.ram - failureRamPenalty);
     setHistory((prev) => [
       ...prev,
       {
@@ -890,41 +901,48 @@ export function useQuasiSession(options: QuasiSessionOptions) {
           hypotheses: sg.hypotheses.map(cloneAST),
         })),
         activeGoalIndex,
-        ram: currentRam,
+        ram: proofRam,
         proofSteps: [...proofSteps],
         logText: "Redo",
       },
     ]);
     setSubgoals(next.subgoals);
     setActiveGoalIndex(next.activeGoalIndex);
-    setCurrentRam(next.ram);
+    setProofRam(next.ram);
     setProofSteps(next.proofSteps);
     setRedoHistory((prev) => prev.slice(0, -1));
 
-    if (areAllSubgoalsClosed(next.subgoals)) {
+    const allClosed = areAllSubgoalsClosed(next.subgoals);
+    if (allClosed) {
       setLevelSolved(true);
       const restoredScore: LevelScore =
-        next.solvedScore ??
-        (() => {
-          const usedSorry = next.proofSteps.some((s) => s.tacticId === "sorry");
-          const steps = next.proofSteps.length;
-          return {
-            levelId: currentLevel.id,
-            completed: true,
-            usedSorry,
-            remainingRam: next.ram,
-            stars: computeLevelStars(
-              currentLevel,
-              gameMode,
-              next.ram,
-              usedSorry
-            ),
-            morality: usedSorry ? -100 : 100,
-            timestamp: Date.now(),
-            golfed: isGolfedRun(steps, getLevelPar(currentLevel), usedSorry),
-            steps,
-          };
-        })();
+        next.solvedScore && next.solvedScore.remainingRam === nextRam
+          ? next.solvedScore
+          : (() => {
+              const base = next.solvedScore;
+              const usedSorry =
+                base?.usedSorry ??
+                next.proofSteps.some((s) => s.tacticId === "sorry");
+              const steps = base?.steps ?? next.proofSteps.length;
+              return {
+                levelId: base?.levelId ?? currentLevel.id,
+                completed: true,
+                usedSorry,
+                remainingRam: nextRam,
+                stars: computeLevelStars(
+                  currentLevel,
+                  gameMode,
+                  nextRam,
+                  usedSorry
+                ),
+                morality: base?.morality ?? (usedSorry ? -100 : 100),
+                timestamp: base?.timestamp ?? Date.now(),
+                golfed:
+                  base?.golfed ??
+                  isGolfedRun(steps, getLevelPar(currentLevel), usedSorry),
+                steps,
+              };
+            })();
       setCurrentScore(restoredScore);
     } else {
       setLevelSolved(false);
@@ -933,15 +951,27 @@ export function useQuasiSession(options: QuasiSessionOptions) {
 
     addLog("Restored tactic step via redo.", "info");
     playQuasiHistoryStepFoley("redo");
+
+    if (!allClosed && nextRam <= 0) {
+      addLog(
+        "Simulated RAM exhausted; the local tactic session has stopped. Reset the level to continue.",
+        "error"
+      );
+      playQuasiRamPressureFoley(true);
+      emit({ type: "oom" });
+    }
   }, [
+    isOOM,
     redoHistory,
+    failureRamPenalty,
     subgoals,
     activeGoalIndex,
-    currentRam,
+    proofRam,
     proofSteps,
     currentLevel,
     gameMode,
     addLog,
+    emit,
   ]);
 
   const handleResetLevel = useCallback(() => {
@@ -957,7 +987,6 @@ export function useQuasiSession(options: QuasiSessionOptions) {
     [loadLevel, currentLevelIndex]
   );
 
-  const isOOM = currentRam <= 0 && !levelSolved;
   const stepLimitFailed = isStepLimitReached(
     activeVariant,
     proofSteps.length,

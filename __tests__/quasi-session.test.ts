@@ -9,6 +9,7 @@ import {
 import { useQuasiSandboxSession } from "@/components/QuasiPerfectPuzzler/useQuasiSandboxSession";
 import type { ArcadeFx } from "@/hooks/useArcadeFx";
 import { safeClear } from "@/lib/safe-storage";
+import { computeLevelStars, tacticDefs } from "@/lib/quasi-perfect";
 
 /**
  * The Quasi-Perfect Puzzler sessions on their own (#3433): one intent from
@@ -186,6 +187,177 @@ describe("useQuasiSession history", () => {
     expect(result.current.currentScore?.usedSorry).toBe(true);
     expect(result.current.currentScore?.morality).toBe(-100);
     expect(events.filter((e) => e.type === "levelSolved")).toHaveLength(1);
+  });
+
+  it("preserves failed-tactic RAM penalties across undo and redo and resets them on reset", () => {
+    const { result } = renderSession();
+    openLevel(result, LEVEL_TWO);
+    const startRam = result.current.currentRam;
+    const symmCost = tacticDefs.symm.baseRamCost;
+    const rflFailCost = tacticDefs.rfl.failureCost;
+
+    // Apply a valid step (symm) then a failed step (rfl on b = a).
+    act(() => result.current.applyTactic(0, result.current.goalAST.id));
+    expect(result.current.currentRam).toBe(startRam - symmCost);
+
+    act(() => result.current.applyTactic(2, result.current.goalAST.id));
+    expect(result.current.currentRam).toBe(startRam - symmCost - rflFailCost);
+
+    // Undo refunds the valid step's RAM but preserves the failure penalty.
+    act(() => result.current.undo());
+    expect(result.current.proofSteps).toHaveLength(0);
+    expect(result.current.currentRam).toBe(startRam - rflFailCost);
+
+    // Redo reapplies the valid step while still preserving the failure penalty.
+    act(() => result.current.redo());
+    expect(result.current.proofSteps).toHaveLength(1);
+    expect(result.current.currentRam).toBe(startRam - symmCost - rflFailCost);
+
+    // Reset clears the failure penalty completely.
+    act(() => result.current.reset());
+    expect(result.current.currentRam).toBe(startRam);
+  });
+
+  it("recomputes remainingRam and star rating when redoing a solved snapshot after a failure penalty", () => {
+    const { result } = renderSession();
+    act(() => result.current.handleToggleMode("hacker"));
+    openLevel(result, LEVEL_TWO);
+
+    // Solve Level 2 cleanly in 1 step (rw [h] on the 'a' sub-term) for 3 stars.
+    const subTermId = result.current.goalAST.children?.[1]?.id ?? null;
+    expect(subTermId).not.toBeNull();
+    act(() => result.current.applyTactic(1, subTermId));
+
+    expect(result.current.levelSolved).toBe(true);
+    expect(result.current.currentScore?.stars).toBe(3);
+
+    // Undo the closing step, incur failure penalties, then redo.
+    act(() => result.current.undo());
+    expect(result.current.levelSolved).toBe(false);
+
+    for (let i = 0; i < 4; i += 1) {
+      act(() => result.current.applyTactic(2, result.current.goalAST.id));
+    }
+    expect(result.current.isOOM).toBe(false);
+
+    act(() => result.current.redo());
+    expect(result.current.levelSolved).toBe(true);
+    const expectedRam = result.current.currentRam;
+    const expectedStars = computeLevelStars(
+      result.current.currentLevel,
+      "hacker",
+      expectedRam,
+      false
+    );
+    expect(expectedStars).toBeLessThan(3);
+    expect(result.current.currentScore?.remainingRam).toBe(expectedRam);
+    expect(result.current.currentScore?.stars).toBe(expectedStars);
+  });
+
+  it("no-ops undo and redo when isOOM is true and emits oom when redo exhausts RAM", () => {
+    const { result, events } = renderSession();
+    act(() => result.current.handleToggleMode("hacker"));
+    openLevel(result, LEVEL_TWO);
+
+    // Valid step followed by failures down to 0 GB.
+    act(() => result.current.applyTactic(0, result.current.goalAST.id));
+    expect(result.current.history).toHaveLength(1);
+
+    let guard = 0;
+    while (!result.current.isOOM && guard < 32) {
+      act(() => result.current.applyTactic(2, result.current.goalAST.id));
+      guard += 1;
+    }
+    expect(result.current.isOOM).toBe(true);
+    expect(result.current.currentRam).toBe(0);
+
+    // Undo and redo must no-op during OOM.
+    act(() => result.current.undo());
+    expect(result.current.isOOM).toBe(true);
+    expect(result.current.currentRam).toBe(0);
+    expect(result.current.proofSteps).toHaveLength(1);
+    expect(result.current.history).toHaveLength(1);
+
+    act(() => result.current.redo());
+    expect(result.current.isOOM).toBe(true);
+    expect(result.current.currentRam).toBe(0);
+
+    // Redoing into 0 GB with open subgoals emits oom and locks further undo.
+    openLevel(result, LEVEL_TWO);
+    const symmCost = tacticDefs.symm.baseRamCost;
+    act(() => result.current.applyTactic(0, result.current.goalAST.id));
+    act(() => result.current.undo());
+    expect(result.current.redoHistory).toHaveLength(1);
+
+    let failGuard = 0;
+    while (result.current.currentRam > symmCost && failGuard < 32) {
+      act(() => result.current.applyTactic(2, result.current.goalAST.id));
+      failGuard += 1;
+    }
+    expect(result.current.isOOM).toBe(false);
+    expect(result.current.currentRam).toBeGreaterThan(0);
+    expect(result.current.currentRam).toBeLessThanOrEqual(symmCost);
+
+    const oomEventsBefore = events.filter((e) => e.type === "oom").length;
+    act(() => result.current.redo());
+    expect(result.current.currentRam).toBe(0);
+    expect(result.current.isOOM).toBe(true);
+    expect(events.filter((e) => e.type === "oom")).toHaveLength(
+      oomEventsBefore + 1
+    );
+    expect(
+      result.current.logs.some((log) =>
+        /Simulated RAM exhausted/i.test(log.text)
+      )
+    ).toBe(true);
+
+    // Subsequent undo is locked.
+    act(() => result.current.undo());
+    expect(result.current.isOOM).toBe(true);
+    expect(result.current.proofSteps).toHaveLength(1);
+  });
+
+  it("keeps undo working during stepLimitFailed when RAM remains above 0 GB", () => {
+    const { result } = renderSession();
+    act(() => result.current.loadLevel(LEVEL_TWO, "story", "step-limit"));
+    expect(result.current.activeVariant?.kind).toBe("step-limit");
+
+    let guard = 0;
+    while (!result.current.stepLimitFailed && guard < 10) {
+      act(() => result.current.applyTactic(0, result.current.goalAST.id));
+      guard += 1;
+    }
+    expect(result.current.stepLimitFailed).toBe(true);
+    expect(result.current.isOOM).toBe(false);
+    expect(result.current.currentRam).toBeGreaterThan(0);
+
+    const stepsAtLimit = result.current.proofSteps.length;
+    act(() => result.current.undo());
+    expect(result.current.stepLimitFailed).toBe(false);
+    expect(result.current.proofSteps).toHaveLength(stepsAtLimit - 1);
+  });
+
+  it("resets failure RAM penalty when switching levels or modes", () => {
+    const { result } = renderSession();
+    openLevel(result, LEVEL_TWO);
+    act(() => result.current.applyTactic(2, result.current.goalAST.id));
+    expect(result.current.currentRam).toBeLessThan(
+      result.current.runStartingRam
+    );
+
+    act(() => result.current.loadLevel(0));
+    expect(result.current.currentRam).toBe(result.current.runStartingRam);
+
+    openLevel(result, LEVEL_TWO);
+    act(() => result.current.applyTactic(2, result.current.goalAST.id));
+    expect(result.current.currentRam).toBeLessThan(
+      result.current.runStartingRam
+    );
+
+    act(() => result.current.handleToggleMode("hacker"));
+    act(() => result.current.handleConfirmModeChange());
+    expect(result.current.gameMode).toBe("hacker");
+    expect(result.current.currentRam).toBe(result.current.runStartingRam);
   });
 });
 

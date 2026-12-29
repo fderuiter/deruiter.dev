@@ -145,8 +145,9 @@ export const QuasiPerfectPuzzler: React.FC = () => {
     practice: tutorialActive,
   });
 
-  const canUndo = history.length > 0 && (!levelSolved || tutorialActive);
-  const canRedo = redoHistory.length > 0 && !levelSolved;
+  const canUndo =
+    history.length > 0 && !isOOM && (!levelSolved || tutorialActive);
+  const canRedo = redoHistory.length > 0 && !isOOM && !levelSolved;
 
   // Undo and Reset, from the keys, the buttons and the screen-reader row,
   // tell the tutorial when they did something.

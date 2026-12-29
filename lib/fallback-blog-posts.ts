@@ -1,5 +1,6 @@
 import { compileTerms } from "./term-compiler";
 import type { BlogPostData } from "./fallback-blog-posts/types";
+import { post as fallbackBlog97 } from "./fallback-blog-posts/fallback-blog-97";
 import { post as fallbackBlog96 } from "./fallback-blog-posts/fallback-blog-96";
 import { post as fallbackBlog95 } from "./fallback-blog-posts/fallback-blog-95";
 import { post as fallbackBlog94 } from "./fallback-blog-posts/fallback-blog-94";
@@ -102,6 +103,7 @@ export type { BlogPostData } from "./fallback-blog-posts/types";
 // Review post prose against docs/agents/writing.md before it ships;
 // the wording guards in __tests__/ still apply (#3041).
 const rawFallbackBlogPosts: BlogPostData[] = [
+  fallbackBlog97,
   fallbackBlog96,
   fallbackBlog95,
   fallbackBlog94,

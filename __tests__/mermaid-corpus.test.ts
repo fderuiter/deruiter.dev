@@ -7,9 +7,9 @@ import {
   validateCorpus,
 } from "../scripts/validate-mermaid-corpus";
 
-describe("39-source Mermaid corpus validation", () => {
-  it("extracts all 39 static Mermaid diagrams across repository source files", () => {
-    expect(extractAllMermaidBlocks()).toHaveLength(39);
+describe("38-source Mermaid corpus validation", () => {
+  it("extracts all 38 static Mermaid diagrams across repository source files", () => {
+    expect(extractAllMermaidBlocks()).toHaveLength(38);
   });
 
   it("keeps the static Mermaid corpus free of click directives", () => {
@@ -22,7 +22,7 @@ describe("39-source Mermaid corpus validation", () => {
   it("renders every static Mermaid block through the strict browser engine", async () => {
     const { results, total } = await validateCorpus();
 
-    expect(total).toBe(39);
+    expect(total).toBe(38);
     expect(results.filter((result) => !result.valid)).toEqual([]);
   }, 30_000);
 

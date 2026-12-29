@@ -73,27 +73,18 @@ test.describe("Case-study architecture diagrams", () => {
     await diagram.screenshot({ path: screenshotPath });
   });
 
-  test("renders multiple diagrams on a single case study page independently without ID collision", async ({
+  test("shows the Lambda Wave architecture diagram once, with no repeated ids", async ({
     page,
   }) => {
-    // Lambda Wave has 2 Mermaid diagrams
     await page.goto("/case-studies/lambda-wave", {
       waitUntil: "domcontentloaded",
     });
 
     const diagrams = page.locator("[data-mermaid-diagram]");
     await expect(async () => {
-      await expect(diagrams).toHaveCount(2);
-      await expect(diagrams.nth(0).locator("svg")).toBeVisible();
-      await expect(diagrams.nth(1).locator("svg")).toBeVisible();
+      await expect(diagrams).toHaveCount(1);
+      await expect(diagrams.locator("svg")).toBeVisible();
     }).toPass({ timeout: 15000 });
-
-    // Both diagrams share one source, so their markup matches apart from ids.
-    const svgIds = await diagrams
-      .locator("svg")
-      .evaluateAll((svgs) => svgs.map((svg) => svg.id));
-    expect(svgIds.every(Boolean)).toBe(true);
-    expect(new Set(svgIds).size).toBe(2);
 
     const allIds = await page
       .locator("[id]")

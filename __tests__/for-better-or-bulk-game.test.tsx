@@ -592,7 +592,15 @@ describe("For Better or Bulk cabinet (#1906)", () => {
     render(<ForBetterOrBulkGame />);
     start();
     game().focus();
-    fireEvent.keyDown(game(), { key: "Escape" });
+
+    const windowEscapeSpy = vi.fn();
+    window.addEventListener("keydown", windowEscapeSpy);
+    try {
+      fireEvent.keyDown(game(), { key: "Escape" });
+      expect(windowEscapeSpy).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("keydown", windowEscapeSpy);
+    }
 
     const dialog = screen.getByRole("dialog", { name: /^Paused at/ });
     expect(dialog.getAttribute("aria-modal")).toBe("true");

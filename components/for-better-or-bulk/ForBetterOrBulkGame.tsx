@@ -310,6 +310,12 @@ export function ForBetterOrBulkGame({
       // The brothers' text is already a stop: a pause sheet would cover it, and
       // Escape never answers it either (round 8, B1).
       if (stateRef.current?.phase === "brothers") return;
+      // Stop the native keydown from bubbling to window: opening the pause
+      // overlay activates useFocusTrap's window keydown listener synchronously
+      // in React's discrete event flush, so an unstopped Escape would bubble to
+      // window and immediately fire onEscape (resume) on the same keypress.
+      event.stopPropagation();
+      event.nativeEvent.stopPropagation();
       if (!event.repeat) {
         if (userPaused) {
           resume();

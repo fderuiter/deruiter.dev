@@ -6,7 +6,7 @@ import {
   type StudySetup,
   type StudyState,
 } from "@/lib/study-director";
-import { CRO_FLOOR, WORLD_MAPS, isWalkable } from "./floor";
+import { CRO_FLOOR, WORLD_MAPS, isWalkable, roomAt } from "./floor";
 import { keepRecent } from "./history";
 import { readVisit } from "./sites";
 import {
@@ -323,7 +323,15 @@ export function parseWorld(text: string | null): WorldState | null {
   if (Array.isArray(raw.raised)) world.raised = strings(raw.raised);
   const assignments = readAssignments(raw.assignments);
   if (assignments) world.assignments = assignments;
-  if ("meeting" in raw) world.meeting = readMeeting(raw.meeting);
+  if ("meeting" in raw) {
+    const meeting = readMeeting(raw.meeting);
+    world.meeting =
+      meeting &&
+      !visit &&
+      roomAt(map, world.player.x, world.player.y)?.id === "conference"
+        ? meeting
+        : null;
+  }
   const plan = readPlan(raw.plan);
   if (plan) world.plan = plan;
   const guests = readGuests(raw.guests);

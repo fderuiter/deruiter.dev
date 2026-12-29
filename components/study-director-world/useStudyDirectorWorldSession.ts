@@ -107,6 +107,14 @@ const STUCK: Partial<Record<WorldRefusal, string>> = {
   "too-tired": "Out of energy",
 };
 
+function meetingLeaveRefusal(
+  meeting: NonNullable<WorldState["meeting"]>
+): string {
+  return meeting.kind === "sponsor"
+    ? "The sponsor is still on the line. End the call before you leave the room."
+    : "The meeting is still going. End it before you leave the room.";
+}
+
 /** A line shown on screen, as well as read out (#2185). */
 interface Said {
   text: string;
@@ -579,12 +587,7 @@ export function useStudyDirectorWorldSession(
         roomAt(map, result.world.player.x, result.world.player.y)?.id !==
           "conference"
       ) {
-        show(
-          world.meeting.kind === "sponsor"
-            ? "The sponsor is still on the line. End the call before you leave the room."
-            : "The meeting is still going. End it before you leave the room.",
-          "bad"
-        );
+        show(meetingLeaveRefusal(world.meeting), "bad");
         return;
       }
       if (result.moved) {
@@ -686,6 +689,11 @@ export function useStudyDirectorWorldSession(
 
   const walkTo = useCallback(
     (entry: DirectoryEntry) => {
+      if (world.meeting) {
+        setWalk(null);
+        show(meetingLeaveRefusal(world.meeting), "bad", true);
+        return;
+      }
       const route = routeAround(world.player, entry.target, map, people);
       if (!route) {
         show(REFUSALS.unreachable, "bad", true);
@@ -703,7 +711,7 @@ export function useStudyDirectorWorldSession(
         facing: route.facing,
       });
     },
-    [world.player, map, people, show]
+    [world.meeting, world.player, map, people, show]
   );
 
   /** What a directory walk would cost, worked out only for the entries shown. */
@@ -716,6 +724,11 @@ export function useStudyDirectorWorldSession(
   /** A tap on the floor: walk to the person, station or tile under the finger. */
   const tapFloor = useCallback(
     (fx: number, fy: number) => {
+      if (world.meeting) {
+        setWalk(null);
+        show(meetingLeaveRefusal(world.meeting), "bad", true);
+        return;
+      }
       const entry = tapDestination({ map, people, directory, view, fx, fy });
       if (!entry) {
         setNotice("There is no way to walk there.");
@@ -723,7 +736,7 @@ export function useStudyDirectorWorldSession(
       }
       walkTo(entry);
     },
-    [map, people, directory, view, walkTo]
+    [world.meeting, map, people, directory, view, show, walkTo]
   );
 
   const plan = planFor(world);
@@ -1003,6 +1016,11 @@ export function useStudyDirectorWorldSession(
         setWalk(null);
         return;
       }
+      if (world.meeting) {
+        setWalk(null);
+        show(meetingLeaveRefusal(world.meeting), "bad", true);
+        return;
+      }
       // Someone walking their schedule moves while you walk to them, so the
       // way to a person is worked out again at every step.
       const entry = directory.find((d) => d.id === walk.entryId) ?? walk.entry;
@@ -1049,6 +1067,15 @@ export function useStudyDirectorWorldSession(
         setWalk(null);
         if (result.ok) show("Someone is in the way.", "bad", true);
         else refuseWith(result.reason, REFUSALS[result.reason], true);
+        return;
+      }
+      if (
+        result.world.meeting &&
+        roomAt(map, result.world.player.x, result.world.player.y)?.id !==
+          "conference"
+      ) {
+        setWalk(null);
+        show(meetingLeaveRefusal(result.world.meeting), "bad", true);
         return;
       }
       setWorld(result.world);

@@ -12,6 +12,7 @@ import {
   delegate,
   describePerson,
   dialogueLines,
+  getRoom,
   goHome,
   isWalkable,
   newWorld,
@@ -20,9 +21,13 @@ import {
   placePeople,
   positionAt,
   relationshipCard,
+  roomAt,
   serializeWorld,
   startDay,
+  startMeeting,
   talk,
+  travel,
+  travelOptions,
   withBond,
   workHours,
   type WorldState,
@@ -440,5 +445,92 @@ describe("trust moves with what the player does (#1688)", () => {
     });
     expect(Object.keys(buried ?? {})).not.toContain("workload");
     expect(personState(morning(), "omar")?.workload).toBeTypeOf("number");
+  });
+});
+
+describe("meeting save hydration", () => {
+  function conferenceTile(): { x: number; y: number } {
+    const conf = getRoom(CRO_FLOOR, "conference");
+    if (!conf) throw new Error("no conference room");
+    for (let y = conf.bounds.y; y < conf.bounds.y + conf.bounds.height; y++) {
+      for (let x = conf.bounds.x; x < conf.bounds.x + conf.bounds.width; x++) {
+        if (isWalkable(CRO_FLOOR, x, y)) return { x, y };
+      }
+    }
+    throw new Error("no walkable tile in conference room");
+  }
+
+  it("loads a valid in-room saved meeting unchanged", () => {
+    const tile = conferenceTile();
+    const base = morning("meeting-save-ok");
+    const started = expectOk(
+      startMeeting(
+        {
+          ...base,
+          player: { x: tile.x, y: tile.y, facing: "down" },
+          location: "conference",
+        },
+        "team",
+        ["maya"]
+      )
+    );
+    const loaded = parseWorld(serializeWorld(started.world));
+    expect(loaded).not.toBeNull();
+    expect(roomAt(CRO_FLOOR, loaded!.player.x, loaded!.player.y)?.id).toBe(
+      "conference"
+    );
+    expect(loaded?.meeting).toEqual(started.world.meeting);
+  });
+
+  it("resets an out-of-room saved meeting to null without dropping the run", () => {
+    const tile = conferenceTile();
+    const base = morning("meeting-save-orphaned");
+    const started = expectOk(
+      startMeeting(
+        {
+          ...base,
+          player: { x: tile.x, y: tile.y, facing: "down" },
+          location: "conference",
+        },
+        "sponsor",
+        []
+      )
+    );
+    const orphaned: WorldState = {
+      ...started.world,
+      player: { ...CRO_FLOOR.spawn },
+      location: "lobby",
+    };
+    expect(
+      roomAt(CRO_FLOOR, orphaned.player.x, orphaned.player.y)?.id
+    ).not.toBe("conference");
+    const loaded = parseWorld(serializeWorld(orphaned));
+    expect(loaded).not.toBeNull();
+    expect(loaded?.meeting).toBeNull();
+    expect(loaded?.study.seed).toBe(orphaned.study.seed);
+    expect(loaded?.player).toEqual(orphaned.player);
+    expect(loaded?.minute).toBe(orphaned.minute);
+  });
+
+  it("resets a site-visit saved meeting to null without dropping the run", () => {
+    const base = morning("meeting-save-visit");
+    const option = travelOptions(base)[0];
+    if (!option) throw new Error("no travel option");
+    const arrived = expectOk(travel(base, option.mapId));
+    const orphanedVisit: WorldState = {
+      ...arrived.world,
+      meeting: {
+        kind: "sponsor",
+        attendees: [],
+        startedAt: arrived.world.minute,
+        logStart: arrived.world.study.log.length,
+      },
+    };
+    const loaded = parseWorld(serializeWorld(orphanedVisit));
+    expect(loaded).not.toBeNull();
+    expect(loaded?.meeting).toBeNull();
+    expect(loaded?.visit).toEqual(arrived.world.visit);
+    expect(loaded?.map).toBe(arrived.world.map);
+    expect(loaded?.study.seed).toBe(arrived.world.study.seed);
   });
 });

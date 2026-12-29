@@ -24,6 +24,7 @@ import {
   AUTOMATIC_REASONS,
   useCabinetPauseController,
   useCabinetRunActive,
+  type PauseReason,
 } from "@/components/arcade/pause";
 import {
   createRng,
@@ -161,6 +162,11 @@ import {
   type SecurityDrone,
   stepSecurityDrone,
 } from "@/lib/dungeon";
+
+/** True when the cabinet holds a non-resumable modal sheet or setup pause. */
+function hasModalSheetPause(reasons: ReadonlySet<PauseReason>): boolean {
+  return reasons.has("sheet") || reasons.has("setup");
+}
 
 /** The start and exit cells every room shares. */
 export const START_X = 1;
@@ -761,6 +767,7 @@ export function useRetroLabyrinthSession(
 
   const { recordEvent } = useTelemetry();
   const { playNote, playSuccess } = useAudio();
+  const pauseService = useCabinetPauseController();
 
   // Initialize or Switch to a specific Room / Stage
   // A roguelike room is entered along a route; leaving the route out starts a
@@ -795,7 +802,8 @@ export function useRetroLabyrinthSession(
       contactImmuneUntilRef.current = 0;
       setDronesStunned(false);
       setActiveSideEffect(null);
-      setGameStatus("playing");
+      const pauseReasons = pauseService.getState().reasons;
+      setGameStatus(hasModalSheetPause(pauseReasons) ? "paused" : "playing");
 
       if (mode === "classic") {
         setStage(targetStageOrIndex);
@@ -893,7 +901,7 @@ export function useRetroLabyrinthSession(
         setExploredMap(fov.explored);
       }
     },
-    [syncBossState]
+    [syncBossState, pauseService]
   );
 
   // HP, RAM, score, crypto, weapon ammo and the Threat Feed as the player
@@ -2659,7 +2667,6 @@ export function useRetroLabyrinthSession(
   // running, an automatic pause has nothing to stop and is released at once.
   // The room's own pause, from a key, an overlay or the Field Manual, is
   // mirrored to the cabinet, so both agree on whether the room is paused.
-  const pauseService = useCabinetPauseController();
   const gameStatusRef = useRef(gameStatus);
   useEffect(() => {
     gameStatusRef.current = gameStatus;
@@ -2705,7 +2712,14 @@ export function useRetroLabyrinthSession(
     // turned into the player's own, so a sheet shows no pause overlay.
     if (gameStatus === "paused") {
       if (!pauseService.getState().paused) pauseService.pause("user");
-    } else if (gameStatus === "playing") pauseService.resume();
+    } else if (gameStatus === "playing") {
+      if (hasModalSheetPause(pauseService.getState().reasons)) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setGameStatus("paused");
+      } else {
+        pauseService.resume();
+      }
+    }
   }, [gameStatus, pauseService]);
   // The screen stays awake while a room runs.
   useCabinetRunActive(active && gameStatus === "playing");

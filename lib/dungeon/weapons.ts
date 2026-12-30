@@ -170,6 +170,25 @@ export interface WeaponFireResult {
   critTriggered?: boolean;
 }
 
+/**
+ * Optional zero-allocation sink for weapon particles. When supplied to
+ * `fireWeapon`, particle bursts invoke this callback directly instead of
+ * allocating per-cast `ParticleEffect` objects and arrays.
+ */
+export type WeaponParticleEmitter = (
+  x: number,
+  y: number,
+  vx: number,
+  vy: number,
+  color: string,
+  alpha: number,
+  decay: number,
+  radius: number,
+  char?: string
+) => void;
+
+const EMPTY_PARTICLES: ParticleEffect[] = [];
+
 /** Blast radius, in tiles, of the AoE exploits before any bonus. */
 export const BASE_AOE_RADIUS = 4.5;
 
@@ -188,7 +207,8 @@ export function fireWeapon(
   nowMs: number,
   currentRam: number = 32,
   aoeRadiusBonus: number = 0,
-  cosmeticRng?: SessionRng | (() => number)
+  cosmeticRng?: SessionRng | (() => number),
+  emitParticle?: WeaponParticleEmitter
 ): WeaponFireResult {
   const weapon = weapons[weaponId];
   if (!weapon || weapon.ammo <= 0) {
@@ -199,7 +219,7 @@ export function fireWeapon(
       updatedPlayerHp: playerHp,
       scoreGained: 0,
       cryptoGained: 0,
-      particles: [],
+      particles: EMPTY_PARTICLES,
       message: `Out of ammo for ${weapon?.name || weaponId}!`,
       success: false,
     };
@@ -214,7 +234,7 @@ export function fireWeapon(
       updatedPlayerHp: playerHp,
       scoreGained: 0,
       cryptoGained: 0,
-      particles: [],
+      particles: EMPTY_PARTICLES,
       message: `Insufficient Cyberdeck RAM! Requires ${ramCost} GB (Have: ${currentRam} GB)`,
       success: false,
     };
@@ -229,7 +249,34 @@ export function fireWeapon(
     },
   };
 
-  const particles: ParticleEffect[] = [];
+  const particles: ParticleEffect[] = emitParticle ? EMPTY_PARTICLES : [];
+  const emit = (
+    x: number,
+    y: number,
+    vx: number,
+    vy: number,
+    color: string,
+    alpha: number,
+    decay: number,
+    radius: number,
+    char?: string
+  ) => {
+    if (emitParticle) {
+      emitParticle(x, y, vx, vy, color, alpha, decay, radius, char);
+    } else {
+      particles.push({
+        x,
+        y,
+        vx,
+        vy,
+        color,
+        alpha,
+        decay,
+        radius,
+        char,
+      });
+    }
+  };
   let scoreGained = 0;
   let cryptoGained = 0;
   let updatedPlayerHp = playerHp;
@@ -257,17 +304,17 @@ export function fireWeapon(
 
       for (let i = 0; i < 20; i++) {
         const angle = (i * 2 * Math.PI) / 20;
-        particles.push({
-          x: playerX,
-          y: playerY,
-          vx: Math.cos(angle) * 2.5,
-          vy: Math.sin(angle) * 2.5,
-          color: "#38bdf8",
-          alpha: 1,
-          decay: 0.03,
-          radius: 3,
-          char: "SCAN",
-        });
+        emit(
+          playerX,
+          playerY,
+          Math.cos(angle) * 2.5,
+          Math.sin(angle) * 2.5,
+          "#38bdf8",
+          1,
+          0.03,
+          3,
+          "SCAN"
+        );
       }
       break;
     }
@@ -286,17 +333,17 @@ export function fireWeapon(
       for (let i = 0; i < 30; i++) {
         const angle = drawWeaponCosmetic(cosmeticRng) * Math.PI * 2;
         const speed = 0.8 + drawWeaponCosmetic(cosmeticRng) * 3.0;
-        particles.push({
-          x: playerX,
-          y: playerY,
-          vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed,
-          color: "#ef4444",
-          alpha: 1,
-          decay: 0.025,
-          radius: 4,
-          char: "0xDEADBEEF",
-        });
+        emit(
+          playerX,
+          playerY,
+          Math.cos(angle) * speed,
+          Math.sin(angle) * speed,
+          "#ef4444",
+          1,
+          0.025,
+          4,
+          "0xDEADBEEF"
+        );
       }
 
       updatedEnemies = updatedEnemies
@@ -351,17 +398,17 @@ export function fireWeapon(
 
       for (let i = 0; i < 35; i++) {
         const angle = (i * 2 * Math.PI) / 35;
-        particles.push({
-          x: playerX,
-          y: playerY,
-          vx: Math.cos(angle) * 4,
-          vy: Math.sin(angle) * 4,
-          color: "#a855f7",
-          alpha: 1,
-          decay: 0.02,
-          radius: 5,
-          char: "0DAY",
-        });
+        emit(
+          playerX,
+          playerY,
+          Math.cos(angle) * 4,
+          Math.sin(angle) * 4,
+          "#a855f7",
+          1,
+          0.02,
+          5,
+          "0DAY"
+        );
       }
 
       // Eliminate all regular enemies
@@ -392,17 +439,17 @@ export function fireWeapon(
 
       for (let i = 0; i < 20; i++) {
         const angle = drawWeaponCosmetic(cosmeticRng) * Math.PI * 2;
-        particles.push({
-          x: playerX,
-          y: playerY,
-          vx: Math.cos(angle) * 2,
-          vy: Math.sin(angle) * 2,
-          color: "#ec4899",
-          alpha: 1,
-          decay: 0.03,
-          radius: 3,
-          char: "SPOOF",
-        });
+        emit(
+          playerX,
+          playerY,
+          Math.cos(angle) * 2,
+          Math.sin(angle) * 2,
+          "#ec4899",
+          1,
+          0.03,
+          3,
+          "SPOOF"
+        );
       }
       break;
     }
@@ -444,17 +491,17 @@ export function fireWeapon(
       for (let i = 0; i < 24; i++) {
         const angle = drawWeaponCosmetic(cosmeticRng) * Math.PI * 2;
         const speed = 0.5 + drawWeaponCosmetic(cosmeticRng) * 2.5;
-        particles.push({
-          x: playerX,
-          y: playerY,
-          vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed,
-          color: "#f59e0b",
-          alpha: 1,
-          decay: 0.03,
-          radius: 4,
-          char: chars[i % chars.length],
-        });
+        emit(
+          playerX,
+          playerY,
+          Math.cos(angle) * speed,
+          Math.sin(angle) * speed,
+          "#f59e0b",
+          1,
+          0.03,
+          4,
+          chars[i % chars.length]
+        );
       }
 
       updatedEnemies = updatedEnemies
@@ -511,17 +558,17 @@ export function fireWeapon(
       for (let i = 0; i < 40; i++) {
         const angle = (i * 2 * Math.PI) / 40;
         const speed = 1.0 + drawWeaponCosmetic(cosmeticRng) * 3.5;
-        particles.push({
-          x: playerX,
-          y: playerY,
-          vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed,
-          color: "#ef4444",
-          alpha: 1,
-          decay: 0.02,
-          radius: 6,
-          char: "FORCE",
-        });
+        emit(
+          playerX,
+          playerY,
+          Math.cos(angle) * speed,
+          Math.sin(angle) * speed,
+          "#ef4444",
+          1,
+          0.02,
+          6,
+          "FORCE"
+        );
       }
 
       scoreGained += updatedEnemies.length * 100;
@@ -557,17 +604,17 @@ export function fireWeapon(
       for (let i = 0; i < 18; i++) {
         const angle = drawWeaponCosmetic(cosmeticRng) * Math.PI * 2;
         const speed = 0.5 + drawWeaponCosmetic(cosmeticRng) * 1.5;
-        particles.push({
-          x: playerX,
-          y: playerY,
-          vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed,
-          color: "#10b981",
-          alpha: 1,
-          decay: 0.04,
-          radius: 4,
-          char: "+HP",
-        });
+        emit(
+          playerX,
+          playerY,
+          Math.cos(angle) * speed,
+          Math.sin(angle) * speed,
+          "#10b981",
+          1,
+          0.04,
+          4,
+          "+HP"
+        );
       }
       break;
     }
@@ -582,17 +629,17 @@ export function fireWeapon(
 
       for (let i = 0; i < 30; i++) {
         const angle = (i * 2 * Math.PI) / 30;
-        particles.push({
-          x: playerX,
-          y: playerY,
-          vx: Math.cos(angle) * 3,
-          vy: Math.sin(angle) * 3,
-          color: "#38bdf8",
-          alpha: 1,
-          decay: 0.03,
-          radius: 3,
-          char: "EMP",
-        });
+        emit(
+          playerX,
+          playerY,
+          Math.cos(angle) * 3,
+          Math.sin(angle) * 3,
+          "#38bdf8",
+          1,
+          0.03,
+          3,
+          "EMP"
+        );
       }
       break;
     }

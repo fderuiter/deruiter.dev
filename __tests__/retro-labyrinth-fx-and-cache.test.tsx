@@ -22,10 +22,22 @@ import * as labyrinthArt from "@/components/retro-labyrinth/labyrinth-art";
 import * as labyrinthAtlas from "@/components/retro-labyrinth/labyrinth-atlas";
 import {
   CRT_THEMES,
+  DEFAULT_WEAPONS,
   EMPTY_RUN_BUILD,
-  generateRoguelikeCampaign,
   STAGE_1_MAZE,
+  fireWeapon,
+  generateRoguelikeCampaign,
+  type FloatingNotification,
+  type ParticleEffect,
 } from "@/lib/dungeon";
+import { createRng, type ObjectPool } from "@/lib/arcade";
+import {
+  clearPooledEffects,
+  createLabyrinthFloatingTextPool,
+  createLabyrinthParticlePool,
+  spawnPooledFloatingText,
+  spawnPooledParticle,
+} from "@/components/retro-labyrinth/effect-pools";
 import {
   RUN_SAVE_VERSION,
   requestRunResume,
@@ -137,10 +149,19 @@ function makeCanvasMock() {
 }
 
 function makeSampleFrame(overrides?: {
+  timestamp?: number;
+  reducedMotion?: boolean;
   currentMaze?: string[][];
   currentTheme?: (typeof CRT_THEMES)[keyof typeof CRT_THEMES];
   tspTour?: { x: number; y: number }[];
   bossDefeated?: boolean;
+  particlesRef?: { current: ParticleEffect[] };
+  floatingTextsRef?: { current: FloatingNotification[] };
+  particlePool?: ObjectPool<ParticleEffect>;
+  floatingTextPool?: ObjectPool<FloatingNotification>;
+  enemies?: LabyrinthFrame["state"]["enemies"];
+  drones?: LabyrinthFrame["state"]["drones"];
+  items?: LabyrinthFrame["state"]["items"];
 }): LabyrinthFrame {
   const maze = overrides?.currentMaze ?? STAGE_1_MAZE;
   const rows = maze.length;
@@ -166,23 +187,25 @@ function makeSampleFrame(overrides?: {
     { x: 13, y: 7 },
   ];
   return fromAny<LabyrinthFrame, unknown>({
-    timestamp: 1000,
+    timestamp: overrides?.timestamp ?? 1000,
     crtFrame: 1,
     campaignRooms: [],
-    particlesRef: { current: [] },
-    floatingTextsRef: { current: [] },
+    particlesRef: overrides?.particlesRef ?? { current: [] },
+    floatingTextsRef: overrides?.floatingTextsRef ?? { current: [] },
+    particlePool: overrides?.particlePool,
+    floatingTextPool: overrides?.floatingTextPool,
     cursor: null,
     state: {
       wallTelegraph: null,
-      reducedMotion: false,
+      reducedMotion: overrides?.reducedMotion ?? false,
       currentMaze: maze,
       playerPosition: { x: 1, y: 1 },
       visibleMap,
       exploredMap,
-      enemies: [],
-      drones: [],
+      enemies: overrides?.enemies ?? [],
+      drones: overrides?.drones ?? [],
       dronesStunned: false,
-      items: [],
+      items: overrides?.items ?? [],
       boss: undefined,
       tspNodes,
       tspTour,
@@ -549,5 +572,321 @@ describe("Retro Labyrinth tactile FX, boss ref loop, and maze paint cache", () =
     // Next frame paints again deterministically
     emitFrame!({ ...baseFrame, timestamp: 1076, deltaMs: 16 });
     expect(fillRect).toHaveBeenCalled();
+  });
+
+  it("caches each (name, frame, color) offscreen sprite surface once and distinguishes animation frames", () => {
+    const { ctx } = makeCanvasMock();
+    HTMLCanvasElement.prototype.getContext = fromAny(vi.fn(() => ctx));
+
+    const playerF0a = labyrinthAtlas.getSpriteCanvas("player", "#f4f4f6", 0);
+    const playerF0b = labyrinthAtlas.getSpriteCanvas("player", "#f4f4f6", 0);
+    const playerF1 = labyrinthAtlas.getSpriteCanvas("player", "#f4f4f6", 1);
+    const playerAltColor = labyrinthAtlas.getSpriteCanvas(
+      "player",
+      "#10b981",
+      0
+    );
+
+    expect(playerF0a).not.toBeNull();
+    expect(playerF0b).toBe(playerF0a);
+    expect(playerF1).not.toBeNull();
+    expect(playerF1).not.toBe(playerF0a);
+    expect(playerAltColor).not.toBe(playerF0a);
+    // Frame index wraps modulo 2 and defaults to 0
+    expect(labyrinthAtlas.getSpriteCanvas("player", "#f4f4f6")).toBe(playerF0a);
+    expect(labyrinthAtlas.getSpriteCanvas("player", "#f4f4f6", 2)).toBe(
+      playerF0a
+    );
+    expect(labyrinthAtlas.getSpriteCanvas("player", "#f4f4f6", 3)).toBe(
+      playerF1
+    );
+  });
+
+  it("alternates sprite frames from timestamp in paintMaze and locks all sprites to frame 0 under reducedMotion", () => {
+    const { ctx } = makeCanvasMock();
+    HTMLCanvasElement.prototype.getContext = fromAny(vi.fn(() => ctx));
+    const drawSpriteSpy = vi.spyOn(labyrinthAtlas, "drawSprite");
+
+    const canvas = document.createElement("canvas");
+    canvas.width = 480;
+    canvas.height = 288;
+    const cache = createFogCache();
+
+    const sharedEntities = {
+      enemies: [
+        {
+          id: "e1",
+          type: "zombie" as const,
+          x: 5,
+          y: 3,
+          hp: 40,
+          maxHp: 40,
+          state: "patrol" as const,
+          patrolDir: "right" as const,
+          symbol: "Z",
+          color: "#f59e0b",
+          name: "Bug",
+        },
+      ],
+      drones: [{ x: 6, y: 5, dir: "right" as const, minX: 5, maxX: 9 }],
+      items: [
+        {
+          id: "i1",
+          itemId: "coffee" as const,
+          name: "Coffee",
+          x: 2,
+          y: 2,
+          symbol: "C",
+          color: "#10b981",
+          collected: false,
+        },
+      ],
+    };
+
+    // Normal motion: player, enemy, drone, pickup, and node alternate frames as timestamp advances
+    const observedFrames = new Map<string, Set<number>>();
+    for (const ts of [0, 200, 340, 440, 700]) {
+      drawSpriteSpy.mockClear();
+      paintMaze(
+        canvas,
+        makeSampleFrame({
+          timestamp: ts,
+          reducedMotion: false,
+          ...sharedEntities,
+        }),
+        cache
+      );
+      for (const call of drawSpriteSpy.mock.calls) {
+        const spriteName = call[1];
+        const frameIdx = call[5] ?? 0;
+        const set = observedFrames.get(spriteName) ?? new Set<number>();
+        set.add(frameIdx);
+        observedFrames.set(spriteName, set);
+      }
+    }
+    for (const name of ["player", "bug", "drone", "mug", "node"]) {
+      expect(observedFrames.get(name), name).toEqual(new Set([0, 1]));
+    }
+
+    // Reduced motion: every sprite is locked strictly to frame 0 across all timestamps
+    for (const ts of [0, 200, 340, 440, 700]) {
+      drawSpriteSpy.mockClear();
+      paintMaze(
+        canvas,
+        makeSampleFrame({
+          timestamp: ts,
+          reducedMotion: true,
+          ...sharedEntities,
+        }),
+        cache
+      );
+      expect(drawSpriteSpy.mock.calls.length).toBe(5);
+      for (const call of drawSpriteSpy.mock.calls) {
+        expect(call[5], `${call[1]} @ ${ts}`).toBe(0);
+      }
+    }
+  });
+
+  it("recycles particles and floating texts via ObjectPool with in-place compaction, FIFO cap, and zero-allocation fireWeapon emission", () => {
+    const { ctx } = makeCanvasMock();
+    HTMLCanvasElement.prototype.getContext = fromAny(vi.fn(() => ctx));
+
+    const particlePool = createLabyrinthParticlePool(4, 6);
+    const floatingTextPool = createLabyrinthFloatingTextPool(2, 4);
+    const activeParticles: ParticleEffect[] = [];
+    const activeTexts: FloatingNotification[] = [];
+
+    // Zero-allocation fireWeapon pooled emission respects FIFO cap without heap particle array
+    const rngA = createRng("weapon-pool-test");
+    const rngB = createRng("weapon-pool-test");
+    const unpooled = fireWeapon(
+      "buffer_overflow",
+      DEFAULT_WEAPONS,
+      4,
+      4,
+      100,
+      100,
+      [],
+      undefined,
+      1000,
+      32,
+      0,
+      rngA
+    );
+    expect(unpooled.particles).toHaveLength(30);
+
+    const pooledRes = fireWeapon(
+      "buffer_overflow",
+      DEFAULT_WEAPONS,
+      4,
+      4,
+      100,
+      100,
+      [],
+      undefined,
+      1000,
+      32,
+      0,
+      rngB,
+      (x, y, vx, vy, color, alpha, decay, radius, char) => {
+        spawnPooledParticle(
+          particlePool,
+          activeParticles,
+          x,
+          y,
+          vx,
+          vy,
+          color,
+          alpha,
+          decay,
+          radius,
+          char,
+          false
+        );
+      }
+    );
+    expect(pooledRes.success).toBe(true);
+    expect(pooledRes.particles).toHaveLength(0);
+    // Bounded by maxCapacity (6) via FIFO eviction without duplicate entries
+    expect(activeParticles).toHaveLength(6);
+    expect(particlePool.getActiveCount()).toBe(6);
+    expect(particlePool.getCapacity()).toBe(6);
+    // Deterministic RNG stream stays identical
+    expect(rngB.next()).toBe(rngA.next());
+
+    // Calm motion places particles along their path with zero velocity in-place
+    clearPooledEffects(particlePool, activeParticles);
+    expect(particlePool.getActiveCount()).toBe(0);
+    expect(activeParticles).toHaveLength(0);
+
+    const stillP = spawnPooledParticle(
+      particlePool,
+      activeParticles,
+      5,
+      5,
+      2,
+      -1,
+      "#38bdf8",
+      0.5,
+      0.6,
+      3,
+      "SCAN",
+      true
+    );
+    const keepP = spawnPooledParticle(
+      particlePool,
+      activeParticles,
+      2,
+      2,
+      1,
+      0,
+      "#10b981",
+      1,
+      0.1,
+      3,
+      "OK",
+      false
+    );
+    expect(stillP).not.toBeNull();
+    expect(stillP!.x).toBeCloseTo(5.8);
+    expect(stillP!.y).toBeCloseTo(4.6);
+    expect(stillP!.vx).toBe(0);
+    expect(stillP!.vy).toBe(0);
+
+    const expiringText = spawnPooledFloatingText(
+      floatingTextPool,
+      activeTexts,
+      "ft-1",
+      3,
+      3,
+      "EXPIRE",
+      "#ef4444",
+      0.01,
+      -0.02
+    );
+    const survivingText = spawnPooledFloatingText(
+      floatingTextPool,
+      activeTexts,
+      "ft-2",
+      4,
+      4,
+      "STAY",
+      "#f59e0b",
+      1,
+      -0.02
+    );
+    expect(expiringText).not.toBeNull();
+    expect(survivingText).not.toBeNull();
+
+    // paintMaze compacts both arrays in-place (preserving exact array references) and releases expired objects
+    const particlesRef = { current: activeParticles };
+    const floatingTextsRef = { current: activeTexts };
+    const canvas = document.createElement("canvas");
+    canvas.width = 480;
+    canvas.height = 288;
+    paintMaze(
+      canvas,
+      makeSampleFrame({
+        particlesRef,
+        floatingTextsRef,
+        particlePool,
+        floatingTextPool,
+      }),
+      createFogCache()
+    );
+
+    expect(particlesRef.current).toBe(activeParticles);
+    expect(floatingTextsRef.current).toBe(activeTexts);
+    expect(activeParticles).toEqual([keepP]);
+    expect(particlePool.getActiveCount()).toBe(1);
+    expect(activeTexts).toEqual([survivingText]);
+    expect(floatingTextPool.getActiveCount()).toBe(1);
+  });
+
+  it("clears pooled particles and floating texts on room reset without leaking stale effects across rooms", () => {
+    const frames = stubRafQueue();
+    const controller = createPauseController();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <CabinetPauseProvider controller={controller}>
+        <RetroLabyrinthSessionProvider active>
+          {children}
+        </RetroLabyrinthSessionProvider>
+      </CabinetPauseProvider>
+    );
+
+    const { result } = renderHook(
+      () => useOptionalLabyrinthSession()!.session,
+      { wrapper }
+    );
+
+    let lastFrame: LabyrinthFrame | null = null;
+    act(() => {
+      result.current.onFrame((frame) => {
+        lastFrame = frame;
+      });
+    });
+
+    // Fire a weapon to populate pooled particles and floating text
+    act(() => {
+      result.current.intents.fireTool(0);
+    });
+    frames.tick(1000);
+
+    expect(lastFrame).not.toBeNull();
+    expect(lastFrame!.particlePool).toBeDefined();
+    expect(lastFrame!.floatingTextPool).toBeDefined();
+    expect(lastFrame!.particlesRef.current.length).toBeGreaterThan(0);
+    expect(lastFrame!.particlePool!.getActiveCount()).toBeGreaterThan(0);
+
+    // Restarting / loading a room clears all stale particles and leaves only the fresh room objective
+    act(() => {
+      result.current.intents.retry();
+    });
+    frames.tick(1016);
+
+    expect(lastFrame!.particlesRef.current).toHaveLength(0);
+    expect(lastFrame!.particlePool!.getActiveCount()).toBe(0);
+    expect(lastFrame!.floatingTextsRef.current).toHaveLength(1);
+    expect(lastFrame!.floatingTextPool!.getActiveCount()).toBe(1);
   });
 });

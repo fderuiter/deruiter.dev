@@ -30,6 +30,7 @@ import {
   createRng,
   isRngState,
   readSeedFromUrl,
+  type ObjectPool,
   type SessionRng,
 } from "@/lib/arcade";
 import {
@@ -69,8 +70,14 @@ import {
   saveRunMode,
   sideEffectForClass,
   slotUnavailableMessage,
-  stillParticles,
 } from "@/components/retro-labyrinth/run-rules";
+import {
+  clearPooledEffects,
+  createLabyrinthFloatingTextPool,
+  createLabyrinthParticlePool,
+  spawnPooledFloatingText,
+  spawnPooledParticle,
+} from "@/components/retro-labyrinth/effect-pools";
 import { describeAmmoGrants } from "@/components/retro-labyrinth/labels";
 import {
   clearRun,
@@ -284,6 +291,10 @@ export interface LabyrinthFrame {
   readonly particlesRef: RefObject<ParticleEffect[]>;
   /** Floating lines still to draw. The painter fades and drops them. */
   readonly floatingTextsRef: RefObject<FloatingNotification[]>;
+  /** Optional pool for recycling expired particles back without GC churn. */
+  readonly particlePool?: ObjectPool<ParticleEffect>;
+  /** Optional pool for recycling expired floating text lines without GC churn. */
+  readonly floatingTextPool?: ObjectPool<FloatingNotification>;
   /** The maze cell under the pointer, for the TSP room's highlight. */
   readonly cursor: { x: number; y: number } | null;
 }
@@ -753,7 +764,9 @@ export function useRetroLabyrinthSession(
     Array.from({ length: 9 }, () => Array(15).fill(true))
   );
 
-  // FX: Particles & Floating texts
+  // FX: Pre-allocated ObjectPool buffers & active effect lists
+  const [particlePool] = useState(createLabyrinthParticlePool);
+  const [floatingTextPool] = useState(createLabyrinthFloatingTextPool);
   const particlesRef = useRef<ParticleEffect[]>([]);
   const floatingTextsRef = useRef<FloatingNotification[]>([]);
   // Whether a boss volley has hit the player in this room, for the no-hit
@@ -785,17 +798,19 @@ export function useRetroLabyrinthSession(
       setRewardPromptShown(false);
       setUnlockNotice(null);
       bossHitThisRoomRef.current = false;
-      floatingTextsRef.current = [
-        {
-          id: `objective-${Date.now()}`,
-          x: 7,
-          y: 8,
-          text: "REACH THE EXIT >>",
-          color: "#f59e0b",
-          alpha: 3,
-          vy: 0,
-        },
-      ];
+      clearPooledEffects(particlePool, particlesRef.current);
+      clearPooledEffects(floatingTextPool, floatingTextsRef.current);
+      const objectiveNotice = spawnPooledFloatingText(
+        floatingTextPool,
+        floatingTextsRef.current,
+        `objective-${Date.now()}`,
+        7,
+        8,
+        "REACH THE EXIT >>",
+        "#f59e0b",
+        3,
+        0
+      );
       setMovesCount(0);
       setRoomCrypto(0);
       droneStunUntilMsRef.current = 0;
@@ -879,11 +894,8 @@ export function useRetroLabyrinthSession(
           currentRoom.boss,
           currentRoom.tspNodes
         );
-        if (roomObjective.locked) {
-          floatingTextsRef.current[0] = {
-            ...floatingTextsRef.current[0],
-            text: `${roomObjective.objective} >>`,
-          };
+        if (roomObjective.locked && objectiveNotice) {
+          objectiveNotice.text = `${roomObjective.objective} >>`;
         }
         setTspWalls(currentRoom.tspMovingWalls || []);
         // Patrol drones are enemies, moved and drawn with the rest. A room's
@@ -901,7 +913,7 @@ export function useRetroLabyrinthSession(
         setExploredMap(fov.explored);
       }
     },
-    [syncBossState, pauseService]
+    [syncBossState, pauseService, particlePool, floatingTextPool]
   );
 
   // HP, RAM, score, crypto, weapon ammo and the Threat Feed as the player
@@ -1451,15 +1463,17 @@ export function useRetroLabyrinthSession(
           false
         );
         setWeapons(grant.updatedWeapons);
-        floatingTextsRef.current.push({
-          id: `market-ammo-${Date.now()}`,
-          x: playerPosition.x,
-          y: playerPosition.y,
-          text: describeAmmoGrants([grant]),
-          color: "#ec4899",
-          alpha: 1.5,
-          vy: -0.02,
-        });
+        spawnPooledFloatingText(
+          floatingTextPool,
+          floatingTextsRef.current,
+          `market-ammo-${Date.now()}`,
+          playerPosition.x,
+          playerPosition.y,
+          describeAmmoGrants([grant]),
+          "#ec4899",
+          1.5,
+          -0.02
+        );
       } else if (item.category === "heal") {
         setPlayerHp((hp) => Math.min(maxPlayerHp, hp + 50));
         setActiveSideEffect(null);
@@ -1477,6 +1491,7 @@ export function useRetroLabyrinthSession(
       loadout,
       playerPosition.x,
       playerPosition.y,
+      floatingTextPool,
     ]
   );
 
@@ -1498,20 +1513,22 @@ export function useRetroLabyrinthSession(
         }
         return nextHp;
       });
-      floatingTextsRef.current.push({
-        id: `contact-hit-${now}`,
-        x: at.x,
-        y: at.y,
-        text: `-${damage} HP`,
-        color: "#ef4444",
-        alpha: 1,
-        vy: -0.02,
-      });
+      spawnPooledFloatingText(
+        floatingTextPool,
+        floatingTextsRef.current,
+        `contact-hit-${now}`,
+        at.x,
+        at.y,
+        `-${damage} HP`,
+        "#ef4444",
+        1,
+        -0.02
+      );
       playNote(200, 0.2);
       emit({ type: "bump", damage, cause });
       return true;
     },
-    [playNote, emit]
+    [playNote, emit, floatingTextPool]
   );
 
   const tryMove = useCallback(
@@ -1555,15 +1572,17 @@ export function useRetroLabyrinthSession(
         if (gameMode === "roguelike" && nextX === EXIT_X && nextY === EXIT_Y) {
           const exitLock = getExitLockState(boss, tspNodes);
           if (exitLock.locked) {
-            floatingTextsRef.current.push({
-              id: `exit-locked-${Date.now()}`,
-              x: nextX,
-              y: nextY,
-              text: exitLock.lockedMessage,
-              color: "#ef4444",
-              alpha: 1.5,
-              vy: -0.02,
-            });
+            spawnPooledFloatingText(
+              floatingTextPool,
+              floatingTextsRef.current,
+              `exit-locked-${Date.now()}`,
+              nextX,
+              nextY,
+              exitLock.lockedMessage,
+              "#ef4444",
+              1.5,
+              -0.02
+            );
             playNote(160, 0.15);
             return;
           }
@@ -1603,15 +1622,17 @@ export function useRetroLabyrinthSession(
               getExitLockState(boss, tspNodes).locked &&
               !getExitLockState(boss, visit.nodes).locked
             ) {
-              floatingTextsRef.current.push({
-                id: `exit-open-${Date.now()}`,
-                x: 7,
-                y: 8,
-                text: "REACH THE EXIT >>",
-                color: "#f59e0b",
-                alpha: 3,
-                vy: 0,
-              });
+              spawnPooledFloatingText(
+                floatingTextPool,
+                floatingTextsRef.current,
+                `exit-open-${Date.now()}`,
+                7,
+                8,
+                "REACH THE EXIT >>",
+                "#f59e0b",
+                3,
+                0
+              );
               // A phone has no objective line, so it hears it as a toast.
               emit({ type: "exitOpened" });
             }
@@ -1619,15 +1640,17 @@ export function useRetroLabyrinthSession(
             retroAudio.playPickup();
             setScore((s) => s + 200);
             earnCrypto(50);
-            floatingTextsRef.current.push({
-              id: `tsp-node-${Date.now()}`,
-              x: nextX,
-              y: nextY,
-              text: "AIRGAP NODE BYPASS! +200 PTS",
-              color: currentTheme.accentColor,
-              alpha: 1,
-              vy: -0.02,
-            });
+            spawnPooledFloatingText(
+              floatingTextPool,
+              floatingTextsRef.current,
+              `tsp-node-${Date.now()}`,
+              nextX,
+              nextY,
+              "AIRGAP NODE BYPASS! +200 PTS",
+              currentTheme.accentColor,
+              1,
+              -0.02
+            );
           }
         }
 
@@ -1705,15 +1728,17 @@ export function useRetroLabyrinthSession(
             pickupText = "TODO: Fix Later · +20 HP patch";
           }
 
-          floatingTextsRef.current.push({
-            id: `pickup-${Date.now()}`,
-            x: nextX,
-            y: nextY,
-            text: pickupText,
-            color: pickup.color,
-            alpha: 1,
-            vy: -0.03,
-          });
+          spawnPooledFloatingText(
+            floatingTextPool,
+            floatingTextsRef.current,
+            `pickup-${Date.now()}`,
+            nextX,
+            nextY,
+            pickupText,
+            pickup.color,
+            1,
+            -0.03
+          );
 
           setItems((prevItems) =>
             prevItems.map((item) =>
@@ -1901,6 +1926,7 @@ export function useRetroLabyrinthSession(
       recordEvent,
       openHackingTerminal,
       emit,
+      floatingTextPool,
     ]
   );
 
@@ -1922,7 +1948,23 @@ export function useRetroLabyrinthSession(
         simNowMs,
         currentRam,
         runAoeRadiusBonus,
-        cosmeticRngRef.current
+        cosmeticRngRef.current,
+        (x, y, vx, vy, color, alpha, decay, radius, char) => {
+          spawnPooledParticle(
+            particlePool,
+            particlesRef.current,
+            x,
+            y,
+            vx,
+            vy,
+            color,
+            alpha,
+            decay,
+            radius,
+            char,
+            calmMotion
+          );
+        }
       );
 
       const firedWeapon = weapons[wId];
@@ -1938,15 +1980,17 @@ export function useRetroLabyrinthSession(
       });
 
       if (!res.success) {
-        floatingTextsRef.current.push({
-          id: `ammo-err-${Date.now()}`,
-          x: playerPosition.x,
-          y: playerPosition.y,
-          text: res.message,
-          color: "#f43f5e",
-          alpha: 1,
-          vy: -0.02,
-        });
+        spawnPooledFloatingText(
+          floatingTextPool,
+          floatingTextsRef.current,
+          `ammo-err-${Date.now()}`,
+          playerPosition.x,
+          playerPosition.y,
+          res.message,
+          "#f43f5e",
+          1,
+          -0.02
+        );
         return;
       }
 
@@ -1992,20 +2036,17 @@ export function useRetroLabyrinthSession(
         setActiveSideEffect(sideEffect);
       }
 
-      // Under reduced motion a tool's burst holds still and fades (#2291).
-      particlesRef.current.push(
-        ...(calmMotion ? stillParticles(res.particles) : res.particles)
+      spawnPooledFloatingText(
+        floatingTextPool,
+        floatingTextsRef.current,
+        `weap-msg-${Date.now()}`,
+        playerPosition.x,
+        playerPosition.y,
+        res.critTriggered ? `CRIT! ${res.message}` : res.message,
+        res.critTriggered ? "#ec4899" : currentTheme.accentColor,
+        1,
+        -0.03
       );
-
-      floatingTextsRef.current.push({
-        id: `weap-msg-${Date.now()}`,
-        x: playerPosition.x,
-        y: playerPosition.y,
-        text: res.critTriggered ? `CRIT! ${res.message}` : res.message,
-        color: res.critTriggered ? "#ec4899" : currentTheme.accentColor,
-        alpha: 1,
-        vy: -0.03,
-      });
     },
     [
       gameStatus,
@@ -2024,6 +2065,8 @@ export function useRetroLabyrinthSession(
       selectedClassId,
       emit,
       calmMotion,
+      particlePool,
+      floatingTextPool,
     ]
   );
 
@@ -2040,21 +2083,24 @@ export function useRetroLabyrinthSession(
     );
     setCurrentMaze(updatedGrid);
 
-    floatingTextsRef.current.push({
-      id: `timesheet-done-${Date.now()}`,
-      x: playerPosition.x,
-      y: playerPosition.y,
-      text: "TIMESHEET LOGGED: +0.25h (+500 PTS / +150 CRYPTO)",
-      color: "#10b981",
-      alpha: 1,
-      vy: -0.03,
-    });
+    spawnPooledFloatingText(
+      floatingTextPool,
+      floatingTextsRef.current,
+      `timesheet-done-${Date.now()}`,
+      playerPosition.x,
+      playerPosition.y,
+      "TIMESHEET LOGGED: +0.25h (+500 PTS / +150 CRYPTO)",
+      "#10b981",
+      1,
+      -0.03
+    );
   }, [
     currentMaze,
     playSuccess,
     playerPosition.x,
     playerPosition.y,
     earnCrypto,
+    floatingTextPool,
   ]);
 
   // Closing the Market or class overlay returns to where it was opened.
@@ -2101,15 +2147,17 @@ export function useRetroLabyrinthSession(
         slotIdx,
         weaponId ? weapons[weaponId]?.name : undefined
       );
-      floatingTextsRef.current.push({
-        id: `slot-empty-${Date.now()}`,
-        x: playerPosition.x,
-        y: playerPosition.y,
-        text: message,
-        color: "#f59e0b",
-        alpha: 1,
-        vy: -0.03,
-      });
+      spawnPooledFloatingText(
+        floatingTextPool,
+        floatingTextsRef.current,
+        `slot-empty-${Date.now()}`,
+        playerPosition.x,
+        playerPosition.y,
+        message,
+        "#f59e0b",
+        1,
+        -0.03
+      );
       announce(message);
       emit({
         type: "toolResult",
@@ -2126,6 +2174,7 @@ export function useRetroLabyrinthSession(
       playerPosition,
       announce,
       emit,
+      floatingTextPool,
     ]
   );
 
@@ -2584,15 +2633,17 @@ export function useRetroLabyrinthSession(
             damage: spawnedDamage,
             cause: bossVolleyHitLine(nextBoss),
           });
-          floatingTextsRef.current.push({
-            id: `mesh-hit-${timestamp}`,
-            x: playerPosition.x,
-            y: playerPosition.y,
-            text: `-${spawnedDamage} HP (Vector Hit!)`,
-            color: "#ef4444",
-            alpha: 1,
-            vy: -0.02,
-          });
+          spawnPooledFloatingText(
+            floatingTextPool,
+            floatingTextsRef.current,
+            `mesh-hit-${timestamp}`,
+            playerPosition.x,
+            playerPosition.y,
+            `-${spawnedDamage} HP (Vector Hit!)`,
+            "#ef4444",
+            1,
+            -0.02
+          );
         }
       }
 
@@ -2630,6 +2681,8 @@ export function useRetroLabyrinthSession(
         campaignRooms,
         particlesRef,
         floatingTextsRef,
+        particlePool,
+        floatingTextPool,
         cursor: cursorGridPosRef.current,
       };
       paintersRef.current.forEach((paint) => paint(frame));

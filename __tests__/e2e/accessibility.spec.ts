@@ -893,13 +893,42 @@ test.describe("Dyslexia Mode pre-hydration envelope unwrap & monospace token", (
       waitUntil: "domcontentloaded",
     });
     const blogProseFonts = await page.evaluate(() => {
-      const inlineCode = document.querySelector(".blog-prose :not(pre) > code");
-      const preBlock = document.querySelector(".blog-prose pre");
-      return {
+      const prose = document.querySelector(".blog-prose");
+      if (!prose) {
+        return {
+          attr: document.documentElement.getAttribute("data-font-mode"),
+          inlineCode: "",
+          preBlock: "",
+        };
+      }
+      let inlineCode = prose.querySelector(":not(pre) > code");
+      let preBlock = prose.querySelector("pre");
+      const mounted: Element[] = [];
+      if (!inlineCode) {
+        const p = document.createElement("p");
+        const code = document.createElement("code");
+        code.textContent = "probe";
+        p.appendChild(code);
+        prose.appendChild(p);
+        mounted.push(p);
+        inlineCode = code;
+      }
+      if (!preBlock) {
+        const pre = document.createElement("pre");
+        const code = document.createElement("code");
+        code.textContent = "probe";
+        pre.appendChild(code);
+        prose.appendChild(pre);
+        mounted.push(pre);
+        preBlock = pre;
+      }
+      const result = {
         attr: document.documentElement.getAttribute("data-font-mode"),
-        inlineCode: inlineCode ? getComputedStyle(inlineCode).fontFamily : "",
-        preBlock: preBlock ? getComputedStyle(preBlock).fontFamily : "",
+        inlineCode: getComputedStyle(inlineCode).fontFamily,
+        preBlock: getComputedStyle(preBlock).fontFamily,
       };
+      for (const el of mounted) el.remove();
+      return result;
     });
     expect(blogProseFonts.attr).toBe("opendyslexic");
     expect(blogProseFonts.inlineCode.toLowerCase()).toContain("opendyslexic");

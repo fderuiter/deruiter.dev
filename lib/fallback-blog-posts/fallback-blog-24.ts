@@ -3,143 +3,69 @@ import type { BlogPostData } from "./types";
 export const post: BlogPostData = {
   id: "fallback-blog-24",
   slug: "wcag-2-2-overlay-stack-and-ci-gate",
-  title: "A zero-dependency WCAG 2.2 overlay stack and the CI gate behind it",
-  dek: "How I coordinate Escape dismissal, inert background isolation, and focus traps across popovers, menus, and modals without a headless UI library, plus the 61-route WCAG 2.2 AA CI gate that catches what axe-core cannot.",
+  title:
+    "Building a Zero-Dependency WCAG 2.2 Overlay Stack and Multi-Layer Accessibility CI Gate",
+  dek: "How to coordinate LIFO Escape dismissal, native popover light-dismiss, and reference-counted inert backgrounds without a headless UI library, plus the 61-route WCAG 2.2 AA CI gate that catches what axe-core misses.",
   pillar: "accessibility-engineering",
   tags: "accessibility, wcag-2-2, playwright, axe-core, inert, focus-trap, eslint, keyboard-navigation",
   published: true,
-  reading_time_minutes: 8,
+  reading_time_minutes: 7,
   hero_image_url: null,
   created_at: new Date("2026-12-17T17:00:00.000Z"),
-  updated_at: new Date("2026-12-17T17:00:00.000Z"),
+  updated_at: new Date("2026-12-30T14:50:00.000Z"),
   body: `
-<p>Every interactive site eventually grows a pile of overlays. On this site, the global navigation bar alone can open a desktop dropdown menu, a preferences panel, a mobile navigation drawer, anchored tooltips, and a command palette. For a long time each of those surfaces managed its own <code>keydown</code> listener and its own ideas about where keyboard focus should go when it closed.</p>
-<p>Individually, every component looked reasonable in isolation. Together, they stepped on each other. Pressing Escape with a tooltip open inside the preferences menu closed both the tooltip and the menu in one keypress. Opening the command palette or the mobile drawer left the rest of the page reachable to screen reader navigation behind the backdrop. Meanwhile, our automated accessibility suite checked only a handful of routes and missed WCAG 2.2 criteria like obscured focus under the fixed header.</p>
-<p>Two merged pull requests fixed both sides of that problem: commit <code>a6eabe8c</code> (PR #4334, 19 files changed, 1215 insertions, 132 deletions) introduced a zero-dependency overlay stack, and commit <code>f2d7648c</code> (PR #4281, 147 files changed, 1569 insertions, 986 deletions) unified our static and runtime WCAG 2.2 AA checks into a single CI gate. I kept the overlay layer free of third-party headless UI libraries because the entire stack fits in three small hooks that I can read end to end in five minutes.</p>
+<p>Interactive web applications break keyboard and screen reader accessibility most often where overlays overlap: a tooltip opens inside a dropdown menu, a modal opens over a navigation drawer, or a fixed header hides focused links during reverse tabbing. Coordinating Escape dismissal through a single last-in-first-out stack, isolating modal backgrounds with reference-counted inert subtrees, and backing those primitives with a three-layer WCAG 2.2 AA continuous integration gate solves both halves of the problem without pulling in a third-party headless UI framework.</p>
 
-<h2>One LIFO Escape stack for every overlay</h2>
-<p>The root cause of stacked Escape bugs is how DOM event listeners work. Calling <code>event.stopPropagation()</code> inside a <code>document</code> or <code>window</code> listener stops the event from travelling further up the tree, but it does nothing to stop sibling listeners already registered on the same target. When a menu and a tooltip inside it both attach their own <code>keydown</code> listener to <code>document</code>, a single Escape press fires both handlers.</p>
-<p><code>hooks/useDismissibleLayer.ts</code> solves this by replacing per-component listeners with a module-level LIFO stack and one <code>document</code> <code>keydown</code> listener. The listener attaches when the first layer opens and detaches when the stack empties. On Escape, the handler walks <code>layerStack</code> from the top down and dismisses only the first eligible layer:</p>
+<p>On this site, the global navigation bar alone can open a desktop dropdown menu, a preferences panel, a mobile navigation drawer, anchored tooltips, and a command palette. For a long time, each surface registered its own keyboard listener and implemented its own focus restoration logic. In isolation, every component appeared tidy. Together, they collided constantly. Pressing Escape while a tooltip sat open inside the preferences menu dismissed both the tooltip and the menu in one keystroke. Opening the command palette or mobile drawer left background landmarks exposed to screen reader browse mode behind the backdrop. Meanwhile, automated checks covered only a small sample of routes and never tested whether a fixed top header obscured focused links.</p>
 
-<pre><code class="language-typescript">function handleDocumentKeyDown(event: KeyboardEvent): void {
-  if (event.key !== "Escape") return;
-  if (event.defaultPrevented) return;
+<p>I chose to fix the overlay layer with three small, zero-dependency primitives rather than adopting an external headless UI library. Keeping the coordination logic compact means any engineer can read the entire dismissal, focus-trap, and inert-isolation lifecycle end to end in five minutes and reason directly about browser event ordering.</p>
 
-  if (nativePopoverDismissedInTurn) {
-    event.preventDefault();
-    event.stopPropagation();
-    event.stopImmediatePropagation();
-    return;
-  }
+<h2>One last-in-first-out Escape stack across every overlay</h2>
 
-  const activeTrapContainer = getActiveFocusTrapContainer();
+<p>Stacked Escape bugs stem from how browser DOM event propagation works. Stopping propagation inside a document-level keyboard listener prevents the event from bubbling higher, yet it does nothing to stop sibling listeners already attached to the same document target. When a dropdown menu and an anchored tooltip inside it both attach independent keydown listeners to the document, a single Escape keypress invokes both handlers in registration order.</p>
 
-  for (let i = layerStack.length - 1; i &gt;= 0; i--) {
-    const entry = layerStack[i];
-    if (isLayerInert(entry)) continue;
-    if (isLayerBlockedByFocusTrap(entry, activeTrapContainer)) continue;
+<p>Replacing per-component listeners with a single shared last-in-first-out layer stack eliminates that collision. One document-level keydown listener attaches when the first overlay opens and detaches cleanly once the stack empties. When the user presses Escape, the coordinator walks the stack from the topmost layer downward and dismisses only the first eligible surface, immediately halting further handling and returning keyboard focus to the control that opened that layer.</p>
 
-    event.preventDefault();
-    event.stopPropagation();
-    event.stopImmediatePropagation();
-    entry.onDismissRef.current();
-    return;
-  }
-}</code></pre>
+<p>Three edge cases separate a dependable overlay coordinator from a brittle one:</p>
 
-<p>Three details in that loop handle the cases that usually break naive Escape stacks:</p>
 <ul>
-  <li>Inert subtree skipping: <code>isLayerInert()</code> checks <code>Boolean(el.closest("[inert]"))</code> on each layer's container ref. If a background menu sits behind an open modal that marked the page inert, Escape skips that hidden menu instead of dismissing something the user cannot see.</li>
-  <li>Focus trap coordination: <code>isLayerBlockedByFocusTrap()</code> asks <code>getActiveFocusTrapContainer()</code> in <code>hooks/useFocusTrap.ts</code> whether a modal focus trap owns the keyboard. Any layer outside that trap container is skipped so Escape stays scoped to the active dialog or drawer.</li>
-  <li>Native Popover API coordination: Chromium and other modern browsers light-dismiss elements with <code>popover</code> before React's document listener runs, firing a <code>toggle</code> event with <code>newState === "closed"</code> in the same event turn. In <code>components/ui/Tooltip.tsx</code>, that <code>toggle</code> handler calls <code>notifyNativePopoverDismissed()</code>, which sets <code>nativePopoverDismissedInTurn = true</code> and clears it in a <code>queueMicrotask()</code> callback. The same Escape press then stops right at the top of <code>handleDocumentKeyDown</code> instead of also closing the menu underneath.</li>
+  <li>Inert subtree skipping ensures that if a background menu sits behind an open modal that marked the surrounding page inert, Escape skips the hidden menu instead of silently dismissing something the user cannot see or interact with.</li>
+  <li>Focus-trap scoping queries whether an active modal focus trap currently owns the keyboard. Any dismissible layer registered outside that active trap container is ignored so Escape stays strictly scoped to the foreground dialog or drawer.</li>
+  <li>Native Popover API coordination handles browsers that light-dismiss native popover elements before JavaScript document listeners run, firing a close toggle event in the same event turn. When a native tooltip closes via browser light-dismiss, it signals the coordinator for the remainder of that microtask turn so the same Escape press stops right there instead of also collapsing the menu underneath. Programmatic close calls set a guard flag so intentional state updates never trip that light-dismiss signal accidentally.</li>
 </ul>
-<p><code>components/ui/Tooltip.tsx</code> also guards programmatic <code>hidePopover()</code> calls with a <code>programmaticHideRef</code> flag so closing a tooltip from React state never trips the native light-dismiss flag by accident. Both <code>PreferencesMenu</code> and the desktop navigation dropdowns in <code>components/Navbar.tsx</code> register on <code>useDismissibleLayer</code> with <code>elementRef: navContainerRef</code>, and each <code>onDismiss</code> callback returns focus directly to the button that opened it.</p>
 
-<h2>Reference-counted inert backgrounds with WeakMap</h2>
-<p>Trapping Tab inside a dialog handles keyboard tabbing, but it leaves virtual cursors, screen reader browse mode, and pointer hit-testing free to reach elements outside the dialog. The <a href="https://html.spec.whatwg.org/multipage/interaction.html#inert-subtrees">WHATWG HTML Standard</a> defines how inert subtrees solve this: marking a subtree <code>inert</code> blocks pointer events, keyboard focus, text selection, and assistive technology exposure for everything inside it, the same mechanism native modal dialogs use when opened with <code>showModal()</code>.</p>
-<p>When an overlay cannot be a native <code>&lt;dialog&gt;</code> (like our animated mobile navigation drawer or command palette), <code>hooks/useInertBackground.ts</code> applies that isolation manually. Starting from the active container, it walks every non-ancestor sibling up to <code>document.body</code> and marks each sibling both <code>inert</code> and <code>aria-hidden="true"</code>:</p>
+<h2>Reference-counted inert backgrounds for nested modals</h2>
 
-<pre><code class="language-typescript">const inertStateMap = new WeakMap&lt;HTMLElement, SavedInertState&gt;();
+<p>Trapping the Tab key inside a modal dialog only constrains sequential keyboard tabbing. It still allows screen reader virtual cursors, browse-mode navigation, and pointer hit-testing to reach controls behind the backdrop. The <a href="https://html.spec.whatwg.org/multipage/interaction.html#inert-subtrees">WHATWG HTML Standard for inert subtrees</a> defines the proper isolation boundary: marking a subtree inert blocks pointer events, keyboard focus, text selection, and assistive technology exposure simultaneously, matching what native modal dialog elements provide automatically.</p>
 
-function acquireInert(element: HTMLElement): void {
-  const existing = inertStateMap.get(element);
-  if (existing) {
-    existing.count += 1;
-    element.inert = true;
-    element.setAttribute("inert", "");
-    element.setAttribute("aria-hidden", "true");
-    return;
-  }
+<p>When an overlay cannot be a native modal dialog, such as an animated mobile navigation drawer or a custom command palette, the isolation layer walks upward from the active overlay container to the document body and marks every non-ancestor sibling both inert and hidden from assistive technology. The subtle trap is nested overlays. If modal A marks the main content area inert and modal B opens on top of modal A, naive cleanup would strip the inert attribute as soon as modal B closes, leaving the background exposed while modal A is still open.</p>
 
-  inertStateMap.set(element, {
-    count: 1,
-    inert: Boolean(element.inert),
-    hadInertAttr: element.hasAttribute("inert"),
-    ariaHidden: element.getAttribute("aria-hidden"),
-  });
-  element.inert = true;
-  element.setAttribute("inert", "");
-  element.setAttribute("aria-hidden", "true");
-}</code></pre>
+<p>Tracking each affected DOM node in a weak object map with an integer reference count prevents that state corruption. Each active modal increments the count on its background siblings and records their original inert and aria-hidden attributes only on the first acquisition. Closing a nested modal decrements the counter and leaves DOM attributes intact while the count stays above zero. Only when the final modal releases the node does the coordinator restore the exact prior DOM state. Using a weak map also guarantees that detached elements are garbage-collected cleanly if a background node unmounts while a modal is open.</p>
 
-<p>The <code>WeakMap</code> reference count is what keeps nested modals from corrupting DOM state. Suppose modal A marks <code>&lt;main&gt;</code> inert, then modal B opens on top of modal A and increments the reference count on the same siblings. When modal B closes, <code>releaseInert()</code> decrements the count to 1 and leaves <code>inert</code> and <code>aria-hidden</code> untouched. Only when the count drops to 0 does it restore the exact prior <code>element.inert</code> property, remove the <code>inert</code> attribute if it was not originally present, and restore or remove <code>aria-hidden</code>. Using a <code>WeakMap</code> also avoids leaking detached DOM nodes if an element unmounts while a modal is open.</p>
-<p>In <code>hooks/useFocusTrap.ts</code>, <code>UseFocusTrapOptions</code> exposes this behavior behind a single opt-in flag, <code>inertBackground?: boolean</code>, wired directly to <code>useInertBackground(active &amp;&amp; inertBackground, containerRef)</code>. Both <code>components/Navbar.tsx</code> (for the mobile navigation drawer, paired with <code>returnFocusTo: triggerRef</code> and a dedicated 48px-minimum close button inside the drawer) and <code>components/CommandPalette.tsx</code> pass <code>inertBackground: true</code>. In <code>components/nav/PreferencesMenu.tsx</code>, PR #4334 also replaced a focusable full-viewport backdrop button with a non-focusable <code>&lt;div aria-hidden="true" /&gt;</code> so Tab moves straight from the Preferences trigger to the first control inside the panel.</p>
+<p>Small structural details matter just as much as the primitives. Replacing a focusable full-viewport backdrop button inside a preferences panel with a non-focusable hidden backdrop ensures Tab moves directly from the trigger button to the first interactive control inside the panel, while mobile drawers pair inert background isolation with a generous touch-sized close control and guaranteed focus return.</p>
 
-<h2>What axe-core tests for WCAG 2.2 AA</h2>
-<p>Shipping overlay primitives is only half the work. The other half is keeping regressions from sneaking back in three months later when someone adds a new route, a new sticky banner, or a new clickable <code>&lt;div&gt;</code>.</p>
-<p>Commit <code>f2d7648c</code> (PR #4281) unified our accessibility gate across three layers: static linting in ESLint, automated <code>axe-core</code> scans across every public route, and targeted Playwright keyboard checks for criteria that static DOM analysis cannot verify.</p>
-<p>At the static layer, <code>eslint.config.mjs</code> enables all 34 recommended rules from <code>eslint-plugin-jsx-a11y</code> (<code>^6.10.2</code>) at error level across every <code>.js</code>, <code>.jsx</code>, <code>.ts</code>, and <code>.tsx</code> file. Turning those rules on across the whole repository was the reason PR #4281 touched 147 files: it surfaced dozens of interactive elements missing keyboard handlers, unlabelled controls, and dialog backdrops that had piled up in older components.</p>
-<p>At the runtime layer, <code>__tests__/e2e/helpers/axe-audit.ts</code> runs <code>@axe-core/playwright</code> (<code>^4.14.1</code>) with a shared tag list:</p>
+<h2>What automated WCAG 2.2 AA scans catch and what they miss</h2>
 
-<pre><code class="language-typescript">export const WCAG_22_AA_TAGS = [
-  "wcag2a",
-  "wcag2aa",
-  "wcag21a",
-  "wcag21aa",
-  "wcag22aa",
-  "best-practice",
-] as const;</code></pre>
+<p>Shipping sound overlay primitives is only half of accessibility engineering. Keeping regressions out three months later requires enforcing structural invariants continuously across three layers: editor-level static linting, full-route runtime audits, and targeted keyboard traversal tests.</p>
 
-<p>The shared <code>auditAndAssert()</code> helper enforces zero tolerance for <code>moderate</code>, <code>serious</code>, or <code>critical</code> violations and throws immediately if any test tries to pass <code>disableRules</code>. In <code>__tests__/e2e/accessibility-registry.spec.ts</code>, the suite imports <code>PUBLIC_ROUTE_REGISTRY</code> directly and scans all 61 public routes at both 375px (phone) and 1440px (desktop) viewports with reduced motion enabled. Adding a new route to the registry automatically puts it into the 122-scan matrix.</p>
-<p>There is an important catch with adding <code>wcag22aa</code> to an <code>axe-core</code> configuration, and it is easy to miss if you only read the tag name. According to Deque's <a href="https://github.com/dequelabs/axe-core/blob/develop/doc/rule-descriptions.md">axe-core rule descriptions</a>, the <code>wcag22aa</code> tag maps to exactly one rule: <code>target-size</code>, which checks <a href="https://www.w3.org/TR/WCAG22/#target-size-minimum">WCAG 2.2 SC 2.5.8 Target Size (Minimum)</a>. It does not check whether a fixed header hides a focused link, whether Escape closes one overlay at a time, or whether an open drawer leaves background links reachable to assistive technology.</p>
+<p>At the static layer, enabling all 34 recommended JSX accessibility rules at error level across every source file catches missing keyboard handlers, unlabeled controls, and improper interactive markup before code even leaves a developer's machine. Turning those rules on repository-wide initially surfaced dozens of legacy controls across more than a hundred files, proving how easily quiet accessibility debt accumulates without static enforcement.</p>
 
-<h2>Testing WCAG 2.2 SC 2.4.11 with Shift+Tab in Playwright</h2>
-<p><a href="https://www.w3.org/TR/WCAG22/#focus-not-obscured-minimum">WCAG 2.2 SC 2.4.11 Focus Not Obscured (Minimum)</a> requires that when a user interface component receives keyboard focus, it is not completely hidden by author-created content such as a sticky header or floating banner. On a site with a fixed top navbar, the classic failure happens in reverse: tabbing down the page scrolls new links into view near the bottom of the viewport, safely clear of the header, while pressing Shift+Tab from the footer scrolls elements up until they tuck right underneath the navbar.</p>
-<p>Because <code>axe-core</code> does not test reverse keyboard traversal, <code>__tests__/e2e/helpers/focus-not-obscured.ts</code> tests it directly with <code>shiftTabUnderNavbar()</code>:</p>
+<p>At the runtime layer, an automated Playwright and axe-core suite reads directly from the site's central public route registry and audits all 61 public routes at both 375px mobile and 1440px desktop viewports with reduced motion enabled. Every new route added to the registry enters that 122-scan matrix automatically, with zero tolerance for moderate, serious, or critical findings and an explicit block against disabling individual rules per test.</p>
 
-<pre><code class="language-typescript">export async function shiftTabUnderNavbar(
-  page: Page,
-  presses: number
-): Promise&lt;{ checked: number; offenders: string[] }&gt; {
-  await page.locator("footer").last().locator("a[href], button").last().focus();
-  const offenders: string[] = [];
-  let checked = 0;
-  for (let i = 0; i &lt; presses; i++) {
-    await page.keyboard.press("Shift+Tab");
-    const result = await page.evaluate(() =&gt; {
-      const el = document.activeElement as HTMLElement | null;
-      if (!el || el === document.body) return { kind: "skip" as const };
-      const header = document.querySelector("body header");
-      if (header?.contains(el)) return { kind: "navbar" as const };
-      // Skip controls inside fixed or sticky containers and oversized regions.
-      const navBottom = header?.getBoundingClientRect().bottom ?? 0;
-      const rect = el.getBoundingClientRect();
-      return rect.top &lt; navBottom - 1
-        ? { kind: "under" as const, text: el.tagName.toLowerCase() }
-        : { kind: "clear" as const };
-    });
-    if (result.kind === "navbar") break;
-    if (result.kind === "skip") continue;
-    checked++;
-    if (result.kind === "under") offenders.push(result.text);
-  }
-  return { checked, offenders };
-}</code></pre>
+<p>There is a critical gap that teams often miss when enabling the WCAG 2.2 AA tag in axe-core. According to Deque's <a href="https://github.com/dequelabs/axe-core/blob/develop/doc/rule-descriptions.md">axe-core rule descriptions</a>, the WCAG 2.2 AA tag currently maps to a single automated rule checking <a href="https://www.w3.org/TR/WCAG22/#target-size-minimum">WCAG 2.2 SC 2.5.8 Target Size (Minimum)</a>. It does not check whether a sticky header covers a focused link, whether Escape closes one overlay at a time, or whether an open drawer properly isolates background landmarks.</p>
 
-<p>The real helper in the repository also walks ancestor computed styles to skip elements inside <code>position: fixed</code> or <code>position: sticky</code> containers, skips zero-size elements and controls taller than the viewport space below the header, and formats each offender with its tag name, accessible label, and exact pixel coordinates. In the command palette, the same criterion showed up inside the scrollable results list, where keyboard arrow navigation could leave the active option clipped against the container edge until we added <code>scroll-py-2.5</code> alongside <code>scrollIntoView({ block: "nearest" })</code>.</p>
+<h2>Testing Focus Not Obscured with reverse keyboard traversal</h2>
 
-<h2>Where the boundary sits</h2>
-<p>I do not claim that this setup makes the site accessible in every scenario, or that passing these checks proves conformance to WCAG 2.2 AA. Automated gates catch structural regressions fast: an unlabelled button fails <code>eslint-plugin-jsx-a11y</code> in the editor, a broken contrast pair or undersized target fails the 61-route <code>axe-core</code> matrix, a fixed-header focus collision fails <code>shiftTabUnderNavbar</code>, and a broken Escape sequence fails the overlay E2E specs in <code>__tests__/e2e/accessibility.spec.ts</code>.</p>
-<p>Reading the page with an actual screen reader and testing with a keyboard still turns up things no script knows how to ask about, like whether an announcement is too noisy or whether a custom focus handoff feels disorienting. Keeping the overlay stack in three small hooks and wiring every known failure mode into CI frees up manual testing time for those judgment calls instead of re-checking whether Escape closes two menus at once.</p>
+<p><a href="https://www.w3.org/TR/WCAG22/#focus-not-obscured-minimum">WCAG 2.2 SC 2.4.11 Focus Not Obscured (Minimum)</a> requires that when an interactive element receives keyboard focus, author-created content such as a fixed header or floating banner does not hide it completely. On sites with a fixed top navigation bar, forward tabbing rarely reveals the bug because new links scroll into view near the bottom of the viewport, well clear of the header. The failure appears in reverse: pressing Shift+Tab upward from the footer pulls focused links toward the top of the viewport until they slide right underneath the fixed header.</p>
+
+<p>Because static DOM scanners cannot verify scroll-position geometry during reverse traversal, a dedicated browser test focuses the last interactive element in the footer and steps backward with Shift+Tab across the page. On every step, it compares the active element's top boundary against the bottom edge of the fixed header, skipping controls that legitimately live inside fixed or sticky containers, zero-size elements, and oversized regions taller than the available viewport. Any control tucked under the header fails the test with its tag name, accessible label, and exact pixel coordinates. A similar check caught active options clipping against scroll edges inside the command palette results list until vertical scroll padding was paired with nearest-block scroll alignment.</p>
+
+<h2>Where automated gates stop and human testing starts</h2>
+
+<p>Passing these three layers does not prove universal accessibility or complete conformance to WCAG 2.2 AA. Automated gates excel at catching repeatable structural regressions quickly: an unlabeled button fails static linting, a contrast regression or undersized touch target fails the 61-route runtime matrix, a fixed-header focus collision fails reverse Shift+Tab checks, and a broken Escape chain fails overlay integration tests.</p>
+
+<p>Navigating the live site with a real screen reader and keyboard still uncovers issues no script knows how to judge, such as verbose announcements or disorienting focus handoffs. Keeping overlay coordination in three compact primitives and wiring every known mechanical failure mode into CI frees manual testing time for those human judgment calls.</p>
+
+<p>For related accessibility architecture notes across this site, read <a href="/blog/modal-focus-trap-architecture-four-state-machines-in-react">Modal Focus Trap Architecture</a>, <a href="/blog/keyboard-shortcut-isolation-boundaries-and-aria-command-palette-architecture">Keyboard Shortcut Isolation Boundaries and ARIA Command Palettes</a>, <a href="/blog/status-region-post-commit-form-focus-and-wcag-live-regions">Status Regions and WCAG Live Regions</a>, and <a href="/blog/keyboard-and-svg-accessibility-in-interactive-web-tools">Keyboard and SVG Accessibility in Interactive Web Tools</a>.</p>
 `.trim(),
 };

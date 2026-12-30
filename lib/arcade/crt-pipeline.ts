@@ -478,24 +478,23 @@ export interface CabinetCrtProfile {
  * Mayhem paints its own `.garmin-crt` overlay from the wizard setting; the
  * cabinet layer stands down for both until they hand it over.
  */
-export const CABINET_CRT_PROFILES: Readonly<Record<string, CabinetCrtProfile>> =
-  {
-    "working-with-duck": { surface: "canvas", gameDrawsCrt: false },
-    "laser-loon": { surface: "canvas", gameDrawsCrt: false },
-    "garmin-watch": { surface: "canvas", gameDrawsCrt: true },
-    "retro-labyrinth": { surface: "canvas", gameDrawsCrt: true },
-    "quasi-puzzler": { surface: "dom", gameDrawsCrt: false },
-    "clinical-chaos": { surface: "dom", gameDrawsCrt: false },
-    "trial-and-error": { surface: "dom", gameDrawsCrt: false },
-    "study-director": { surface: "dom", gameDrawsCrt: false },
-    // A WebGL booth with its own fluorescent look (ADR 0059), so it starts
-    // with no CRT, as a DOM game does.
-    "patty-drive-thru": { surface: "dom", gameDrawsCrt: false },
-    // A flat top-down canvas venue in daylight (ADR 0060), so no CRT.
-    "for-better-or-bulk": { surface: "dom", gameDrawsCrt: false },
-    "protocol-drift": { surface: "dom", gameDrawsCrt: false },
-    "meme-vault": { surface: "dom", gameDrawsCrt: false },
-  };
+const CABINET_CRT_PROFILES: Readonly<Record<string, CabinetCrtProfile>> = {
+  "working-with-duck": { surface: "canvas", gameDrawsCrt: false },
+  "laser-loon": { surface: "canvas", gameDrawsCrt: false },
+  "garmin-watch": { surface: "canvas", gameDrawsCrt: true },
+  "retro-labyrinth": { surface: "canvas", gameDrawsCrt: true },
+  "quasi-puzzler": { surface: "dom", gameDrawsCrt: false },
+  "clinical-chaos": { surface: "dom", gameDrawsCrt: false },
+  "trial-and-error": { surface: "dom", gameDrawsCrt: false },
+  "study-director": { surface: "dom", gameDrawsCrt: false },
+  // A WebGL booth with its own fluorescent look (ADR 0059), so it starts
+  // with no CRT, as a DOM game does.
+  "patty-drive-thru": { surface: "dom", gameDrawsCrt: false },
+  // A flat top-down canvas venue in daylight (ADR 0060), so no CRT.
+  "for-better-or-bulk": { surface: "dom", gameDrawsCrt: false },
+  "protocol-drift": { surface: "dom", gameDrawsCrt: false },
+  "meme-vault": { surface: "dom", gameDrawsCrt: false },
+};
 
 const UNKNOWN_GAME_PROFILE: CabinetCrtProfile = {
   surface: "dom",

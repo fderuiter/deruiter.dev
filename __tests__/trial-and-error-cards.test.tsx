@@ -29,6 +29,7 @@ import { MiniFigure } from "@/components/trial-and-error/cards/MiniFigure";
 import { MiniTable } from "@/components/trial-and-error/cards/MiniTable";
 import { StampSlot } from "@/components/trial-and-error/cards/Stamp";
 import { HandCard } from "@/components/trial-and-error/cards/HandCard";
+import { LOUD_PRESETS } from "@/components/trial-and-error/LoudLayer";
 import type { HandCardInteraction } from "@/components/trial-and-error/useHandInteraction";
 import { Reorder } from "framer-motion";
 import {
@@ -343,8 +344,128 @@ describe("stamps, back and flip", () => {
         (s) => s.textContent
       )
     ).toEqual(["REDLINE", "QC ✓", "STALE", "SEALED", "BLINDED"]);
+    for (const stamp of container.querySelectorAll("[data-stamp]")) {
+      expect(stamp.className).not.toContain(LOUD_PRESETS.stampSlam);
+    }
     cleanup();
     expect(render(<StampSlot stamps={[]} />).container.innerHTML).toBe("");
+  });
+
+  it("applies the loud stamp slam preset to all five stamps only when loud is enabled", () => {
+    const all: CardStamp[] = [
+      "REDLINE",
+      "QC_PASS",
+      "STALE",
+      "SEALED",
+      "BLINDED",
+    ];
+    const { container, rerender } = render(<StampSlot stamps={all} loud />);
+    const loudBadges = Array.from(container.querySelectorAll("[data-stamp]"));
+    expect(loudBadges).toHaveLength(5);
+    for (const badge of loudBadges) {
+      expect(badge.className).toContain(LOUD_PRESETS.stampSlam);
+    }
+
+    rerender(<StampSlot stamps={all} loud={false} />);
+    for (const badge of container.querySelectorAll("[data-stamp]")) {
+      expect(badge.className).not.toContain(LOUD_PRESETS.stampSlam);
+    }
+  });
+
+  it("re-keys only the newly revealed stamp without remounting existing sibling stamps", () => {
+    const { container, rerender } = render(
+      <StampSlot stamps={["STALE", "REDLINE"]} loud />
+    );
+    const staleBefore = container.querySelector('[data-stamp="STALE"]');
+    const redlineBefore = container.querySelector('[data-stamp="REDLINE"]');
+    expect(staleBefore).not.toBeNull();
+    expect(redlineBefore).not.toBeNull();
+
+    rerender(
+      <StampSlot
+        stamps={["STALE", "REDLINE"]}
+        loud
+        revealKeys={{ REDLINE: 1 }}
+      />
+    );
+    expect(container.querySelector('[data-stamp="STALE"]')).toBe(staleBefore);
+    expect(container.querySelector('[data-stamp="REDLINE"]')).not.toBe(
+      redlineBefore
+    );
+  });
+
+  it("applies the loud stamp slam preset to blinded-marker on HandCard only when loud is enabled", () => {
+    const base = viewOf("C-T14.1.2");
+    const blindedView: TableCardView = {
+      ...base,
+      blinded: true,
+      faceDown: true,
+      stamps: ["BLINDED"],
+    };
+    const noop = () => {};
+    const interaction: HandCardInteraction = {
+      tabIndex: 0,
+      sealTarget: false,
+      onClick: noop,
+      onFocus: noop,
+      onKeyDown: noop,
+      onPointerDown: noop,
+      onPointerMove: noop,
+      onPointerEnd: noop,
+      onContextMenu: noop,
+      onDragOver: noop,
+      onDrop: noop,
+      onDragEnd: noop,
+    };
+    const { rerender } = render(
+      <Reorder.Group
+        as="div"
+        axis="x"
+        values={[blindedView.card.id]}
+        onReorder={noop}
+      >
+        <HandCard
+          view={blindedView}
+          index={0}
+          count={1}
+          overlap={0}
+          physical={false}
+          animate={false}
+          loud
+          label="blinded card"
+          buttonRef={noop}
+          interaction={interaction}
+        />
+      </Reorder.Group>
+    );
+    expect(screen.getByTestId("blinded-marker").className).toContain(
+      LOUD_PRESETS.stampSlam
+    );
+
+    rerender(
+      <Reorder.Group
+        as="div"
+        axis="x"
+        values={[blindedView.card.id]}
+        onReorder={noop}
+      >
+        <HandCard
+          view={blindedView}
+          index={0}
+          count={1}
+          overlap={0}
+          physical={false}
+          animate={false}
+          loud={false}
+          label="blinded card"
+          buttonRef={noop}
+          interaction={interaction}
+        />
+      </Reorder.Group>
+    );
+    expect(screen.getByTestId("blinded-marker").className).not.toContain(
+      LOUD_PRESETS.stampSlam
+    );
   });
 
   it("renders a face-down back that cannot carry face values", () => {

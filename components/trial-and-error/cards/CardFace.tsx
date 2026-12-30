@@ -1,6 +1,7 @@
 import React from "react";
 import type {
   CardFace as CardFaceData,
+  CardStamp,
   PopulationType,
   TableCardView,
 } from "@/lib/trial-and-error";
@@ -111,7 +112,15 @@ function SealSlot({ view }: { view: TableCardView }) {
  * Decorative beside the card button laid over it, whose accessible name
  * carries the same facts.
  */
-export function CardFace({ view }: { view: TableCardView }) {
+export function CardFace({
+  view,
+  loud = false,
+  stampReveal,
+}: {
+  view: TableCardView;
+  loud?: boolean;
+  stampReveal?: Partial<Record<CardStamp, number>>;
+}) {
   const { card } = view;
   const dim = view.stale ? " te-stale-dim" : "";
   return (
@@ -219,7 +228,7 @@ export function CardFace({ view }: { view: TableCardView }) {
         )}
       </span>
       <SealSlot view={view} />
-      <StampSlot stamps={view.stamps} />
+      <StampSlot stamps={view.stamps} loud={loud} revealKeys={stampReveal} />
     </span>
   );
 }

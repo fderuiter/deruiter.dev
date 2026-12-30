@@ -95,4 +95,30 @@ describe("Trial & Error cabinet tokens", () => {
       expect(selector).toMatch(/\[data-te-cabinet\]\[data-te-loud="on"\]/);
     }
   });
+
+  it("animates only transform and opacity in Boss Blind and stamp slam keyframes", () => {
+    const keyframeNames = [
+      "te-stamp-slam",
+      "te-boss-flash",
+      "te-boss-slam",
+      "te-boss-title",
+    ];
+    for (const name of keyframeNames) {
+      const match = new RegExp(
+        `@keyframes\\s+${name}\\s*\\{([\\s\\S]*?)\\n\\}`,
+        "m"
+      ).exec(css);
+      expect(match, `@keyframes ${name} is missing`).not.toBeNull();
+      const props = [...match![1].matchAll(/([a-z-]+)\s*:/gi)].map((m) =>
+        m[1].toLowerCase()
+      );
+      expect(
+        props.length,
+        `@keyframes ${name} has no properties`
+      ).toBeGreaterThan(0);
+      for (const prop of props) {
+        expect(["transform", "opacity"]).toContain(prop);
+      }
+    }
+  });
 });

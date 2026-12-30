@@ -7,7 +7,7 @@ import {
   useDragControls,
   useMotionValue,
 } from "framer-motion";
-import type { TableCardView } from "@/lib/trial-and-error";
+import type { CardStamp, TableCardView } from "@/lib/trial-and-error";
 import { CardBack } from "@/components/trial-and-error/cards/CardBack";
 import {
   CardFace,
@@ -15,6 +15,7 @@ import {
 } from "@/components/trial-and-error/cards/CardFace";
 import { CardFlip } from "@/components/trial-and-error/cards/CardFlip";
 import { coveredRem } from "@/components/trial-and-error/cards/hand-fit";
+import { LOUD_PRESETS } from "@/components/trial-and-error/LoudLayer";
 import type { HandCardInteraction } from "@/components/trial-and-error/useHandInteraction";
 
 const TILT_DEG = 8;
@@ -38,6 +39,10 @@ interface HandCardProps {
   physical: boolean;
   /** Deal and flip motion may run (no reduced motion). */
   animate: boolean;
+  /** The cabinet allows loud effects (≥768px, no reduced motion). */
+  loud?: boolean;
+  /** Per-stamp reveal counters bumped after the inspect drawer closes. */
+  stampReveal?: Partial<Record<CardStamp, number>>;
   label: string;
   buttonRef: (el: HTMLButtonElement | null) => void;
   /** What each input means, decided by `useHandInteraction`. */
@@ -79,6 +84,8 @@ export function HandCard({
   overlap,
   physical,
   animate,
+  loud = false,
+  stampReveal,
   label,
   buttonRef,
   interaction,
@@ -170,7 +177,7 @@ export function HandCard({
           <span
             aria-hidden="true"
             data-testid="blinded-marker"
-            className="pointer-events-none absolute -left-px -top-px z-10 border border-zinc-500 bg-[color:var(--te-surface-0)] px-1 font-mono text-[9px] leading-4 tracking-wider text-zinc-300"
+            className={`pointer-events-none absolute -left-px -top-px z-10 border border-zinc-500 bg-[color:var(--te-surface-0)] px-1 font-mono text-[9px] leading-4 tracking-wider text-zinc-300${loud ? ` ${LOUD_PRESETS.stampSlam}` : ""}`}
           >
             {view.structural
               ? `BLINDED · STRUCT ${view.structural.checks.filter((c) => c.passed).length}/${view.structural.checks.length}`
@@ -187,7 +194,7 @@ export function HandCard({
               className="te-card-wobble block h-full p-2"
               style={{ animationDelay: `${-index * 0.9}s` }}
             >
-              <CardFace view={view} />
+              <CardFace view={view} loud={loud} stampReveal={stampReveal} />
             </span>
           }
           back={

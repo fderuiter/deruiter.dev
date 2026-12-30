@@ -113,6 +113,7 @@ describe("useQuasiSession foley integration", () => {
       shake: vi.fn(),
       flash: vi.fn(),
       hitStop: vi.fn(),
+      haptic: vi.fn(),
     });
     const { result } = renderHook(() => useQuasiSession({ fx }));
 

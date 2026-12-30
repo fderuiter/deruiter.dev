@@ -87,6 +87,7 @@ export const StudyDirectorWorld: React.FC<{
     shake,
     flash,
     hitStop,
+    haptic,
   } = fx;
   const {
     acted,
@@ -183,18 +184,22 @@ export const StudyDirectorWorld: React.FC<{
       shake(3);
       flash("#f59e0b");
       hitStop(90);
+      haptic("success");
     } else if (cues.includes("crisis")) {
       shake(5);
       flash("#f43f5e");
       hitStop(80);
+      haptic("warning");
     } else if (cues.includes("deviation")) {
       shake(4);
       flash("#f43f5e");
       hitStop(60);
+      haptic("heavy");
     } else if (cues.includes("dayRollover")) {
       flash("#f59e0b");
+      haptic("tap");
     }
-  }, [world, shake, flash, hitStop]);
+  }, [world, shake, flash, hitStop, haptic]);
 
   const prevOutcomeRef = useRef(outcome);
   useEffect(() => {
@@ -205,8 +210,11 @@ export const StudyDirectorWorld: React.FC<{
       shake(4);
       flash("#f43f5e");
       hitStop(60);
+      haptic("fail");
+    } else {
+      haptic("success");
     }
-  }, [outcome, shake, flash, hitStop]);
+  }, [outcome, shake, flash, hitStop, haptic]);
 
   const prevVisitReportRef = useRef(visitReport);
   useEffect(() => {
@@ -214,7 +222,8 @@ export const StudyDirectorWorld: React.FC<{
     prevVisitReportRef.current = visitReport;
     if (!visitReport || visitReport === prev) return;
     flash("#f59e0b");
-  }, [visitReport, flash]);
+    haptic("tap");
+  }, [visitReport, flash, haptic]);
 
   const prevInterruptionIdRef = useRef<string | null>(interruption?.id ?? null);
   useEffect(() => {
@@ -224,7 +233,8 @@ export const StudyDirectorWorld: React.FC<{
     if (!id || id === prev) return;
     shake(3);
     flash("#f59e0b");
-  }, [interruption?.id, shake, flash]);
+    haptic("warning");
+  }, [interruption?.id, shake, flash, haptic]);
 
   const panel = report ? (
     <OvernightCard

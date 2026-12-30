@@ -125,13 +125,14 @@ export function ForBetterOrBulkGame({
   const mediaAllowsLoud = useMediaQuery(FBB_LOUD_QUERY);
   const fxEnabled = !deviceSettings.reducedEffects;
   const [hitStopClock] = useState(() => new HitStopClock());
-  const { stageRef, flashRef, shake, flash, hitStop, crtFilter } = useArcadeFx({
-    enabled: fxEnabled,
-    hitStopClock,
-  });
+  const { stageRef, flashRef, shake, flash, hitStop, haptic, crtFilter } =
+    useArcadeFx({
+      enabled: fxEnabled,
+      hitStopClock,
+    });
   const fx = useMemo(
-    () => ({ shake, flash, hitStop }),
-    [shake, flash, hitStop]
+    () => ({ shake, flash, hitStop, haptic }),
+    [shake, flash, hitStop, haptic]
   );
   const shakeAllowsLoud =
     (cabinetSetup?.config.screenShake ?? "subtle") !== "none";

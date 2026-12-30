@@ -18,7 +18,6 @@ import {
 import { DynamicCRTCalibrationModal as CRTCalibrationModal } from "@/components/arcade/DynamicCRTCalibrationModal";
 import { useActionInput, type ActionInput } from "@/lib/arcade";
 import { HitStopClock } from "@/lib/arcade/polish";
-import { triggerHaptic } from "@/lib/haptics";
 import type { ThreatLevel } from "@/components/retro-labyrinth/threat";
 import { DarknetMarket } from "@/components/retro-labyrinth/parts/DarknetMarket";
 import { RoomClearedCard } from "@/components/retro-labyrinth/parts/RoomClearedCard";
@@ -337,6 +336,11 @@ export function LabyrinthLayout({
     []
   );
 
+  const containerRef = useRef<HTMLDivElement>(null);
+  const { isFullscreen, toggleFullscreen } = useFullscreen(containerRef);
+  const [hitStopClock] = useState(() => new HitStopClock());
+  const fx = useArcadeFx({ hitStopClock });
+
   // A live patrol within two steps warns (amber), and one that can step onto
   // the player next turn is red. Only the touch cabinet warns: the touch player
   // has no sight of the maze's edges to read the danger from (ADR 0061).
@@ -347,13 +351,9 @@ export function LabyrinthLayout({
     const isRed = threatLevel === "red";
     wasRedThreatRef.current = isRed;
     // Buzz once on the rising edge into red, not on every frame it stays red.
-    if (isRed && !wasRed) triggerHaptic([40, 60, 40]);
-  }, [threatLevel]);
+    if (isRed && !wasRed) fx.haptic("warning");
+  }, [threatLevel, fx]);
 
-  const containerRef = useRef<HTMLDivElement>(null);
-  const { isFullscreen, toggleFullscreen } = useFullscreen(containerRef);
-  const [hitStopClock] = useState(() => new HitStopClock());
-  const fx = useArcadeFx({ hitStopClock });
   useEffect(() => {
     if (!isMounted || gameStatus !== "playing" || fx.calmMotion) {
       hitStopClock.reset();
@@ -365,8 +365,8 @@ export function LabyrinthLayout({
     containerRef.current?.focus({ preventScroll: true });
   }, []);
 
-  // Damage bumps trigger shared tactile FX on all views; phone toasts stay
-  // scoped to the touch cabinet.
+  // Damage bumps and key outcomes trigger shared tactile FX on all views;
+  // phone toasts stay scoped to the touch cabinet.
   useEffect(
     () =>
       session.subscribe((event) => {
@@ -375,17 +375,39 @@ export function LabyrinthLayout({
           fx.shake(intensity);
           fx.flash("#ef4444");
           fx.hitStop(60);
+          fx.haptic("heavy");
           return;
         }
-        if (!touchCabinet) return;
+        if (event.type === "death") {
+          fx.haptic("fail");
+          return;
+        }
+        if (event.type === "roomCleared" || event.type === "runComplete") {
+          fx.haptic("success");
+          return;
+        }
+        if (event.type === "bossPhase") {
+          fx.haptic("warning");
+          return;
+        }
+        if (event.type === "pickup") {
+          fx.haptic("tap");
+          return;
+        }
+        if (event.type === "exitOpened") {
+          fx.haptic("success");
+          if (touchCabinet) showPhoneToast("Exit open: reach the EXIT");
+          return;
+        }
         if (event.type === "toolResult") {
-          showPhoneToast(
-            event.tool
-              ? `${phoneToolLabel(event.tool)}: ${event.outcome}`
-              : event.outcome
-          );
-        } else if (event.type === "exitOpened") {
-          showPhoneToast("Exit open: reach the EXIT");
+          fx.haptic("tap");
+          if (touchCabinet) {
+            showPhoneToast(
+              event.tool
+                ? `${phoneToolLabel(event.tool)}: ${event.outcome}`
+                : event.outcome
+            );
+          }
         }
       }),
     [session, touchCabinet, showPhoneToast, fx]

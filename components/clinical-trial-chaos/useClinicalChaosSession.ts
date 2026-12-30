@@ -1826,6 +1826,7 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
         submittedSubjectIds.add(subj.id);
         triggerSound("sign");
         triggerSound("chute");
+        fx.haptic("success");
         setFlashStationId(domain);
         setTimeout(() => setFlashStationId(null), 700);
         addAuditLog(
@@ -1880,6 +1881,7 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
         );
         fx.shake(4);
         fx.flash("#ef4444");
+        fx.haptic("fail");
         triggerHitStop(55);
 
         // GCP spot inspection (#2053): a misroute to the watched station is
@@ -2700,6 +2702,7 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
   // shake as it presses down (#1521). useArcadeFx skips it when calm.
   useEffect(() => {
     if (playState !== "phase_cleared" && playState !== "game_over") return;
+    fx.haptic(playState === "phase_cleared" ? "success" : "fail");
     const timer = setTimeout(() => fx.shake(5), 380);
     return () => clearTimeout(timer);
   }, [playState, fx]);

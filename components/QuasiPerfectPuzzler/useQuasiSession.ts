@@ -677,14 +677,17 @@ export function useQuasiSession(options: QuasiSessionOptions) {
         // Sound feedback via procedural foley
         if (tactic.id === "sorry") {
           playQuasiSorryAdmitFoley();
+          fx.haptic("warning");
         } else {
           playQuasiTacticRewriteFoley();
+          fx.haptic("tap");
         }
 
         // Check if all subgoals are closed
         const allClosed = areAllSubgoalsClosed(updatedSubgoals);
         if (allClosed || updatedSubgoals[activeGoalIndex]?.isCompleted) {
           fx.flash(tactic.id === "sorry" ? "#f59e0b" : "#10b981");
+          fx.haptic(tactic.id === "sorry" ? "warning" : "success");
           emit({ type: "goalClosed", label: activeSubgoal.label });
         }
 
@@ -762,6 +765,7 @@ export function useQuasiSession(options: QuasiSessionOptions) {
               "error"
             );
             playQuasiRamPressureFoley(true);
+            fx.haptic("fail");
             emit({ type: "oom" });
           } else if (
             runStartingRam > 0 &&
@@ -769,8 +773,10 @@ export function useQuasiSession(options: QuasiSessionOptions) {
             nextRam / runStartingRam <= 0.3
           ) {
             playQuasiRamPressureFoley(false);
+            fx.haptic("warning");
           }
           if (isStepLimitReached(activeVariant, updatedSteps.length, false)) {
+            fx.haptic("fail");
             addLog(
               `Step limit reached: ${updatedSteps.length} of ${activeVariant?.stepLimit} tactics used and goals remain. The run has failed; reset to try again.`,
               "error"
@@ -802,6 +808,7 @@ export function useQuasiSession(options: QuasiSessionOptions) {
         addLog(result.message, "error");
         playQuasiTacticErrorFoley();
         fx.shake(4);
+        fx.haptic("fail");
         emit({ type: "tacticFailed", tacticId: tactic.id, reason: "refused" });
 
         if (nextRam <= 0) {
@@ -810,6 +817,7 @@ export function useQuasiSession(options: QuasiSessionOptions) {
             "error"
           );
           playQuasiRamPressureFoley(true);
+          fx.haptic("fail");
           emit({ type: "oom" });
         } else if (
           runStartingRam > 0 &&
@@ -817,6 +825,7 @@ export function useQuasiSession(options: QuasiSessionOptions) {
           nextRam / runStartingRam <= 0.3
         ) {
           playQuasiRamPressureFoley(false);
+          fx.haptic("warning");
         }
       }
     },
@@ -1003,17 +1012,27 @@ export function useQuasiSession(options: QuasiSessionOptions) {
 
   // The session's intents (#3433), named for what the player does. The view
   // still calls the handlers above; these are the same calls by name.
-  const arm = useCallback((tacticIndex: number) => {
-    setSelectedTacticIndex(tacticIndex);
-    playQuasiCardSnapFoley();
-  }, []);
+  const arm = useCallback(
+    (tacticIndex: number) => {
+      setSelectedTacticIndex(tacticIndex);
+      playQuasiCardSnapFoley();
+      fx.haptic("tap");
+    },
+    [fx]
+  );
   const disarm = useCallback(() => {
     setSelectedTacticIndex(null);
   }, []);
-  const selectTarget = useCallback((nodeId: string | null) => {
-    setSelectedTargetId(nodeId);
-    if (nodeId !== null) playQuasiTargetLockFoley();
-  }, []);
+  const selectTarget = useCallback(
+    (nodeId: string | null) => {
+      setSelectedTargetId(nodeId);
+      if (nodeId !== null) {
+        playQuasiTargetLockFoley();
+        fx.haptic("tap");
+      }
+    },
+    [fx]
+  );
   const applyTactic = executeTacticOnNode;
   const undo = handleUndo;
   const redo = handleRedo;

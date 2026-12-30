@@ -245,8 +245,8 @@ interface ForBetterOrBulkSessionOptions {
    * actions.
    */
   readonly tutorial?: CabinetTutorialValue;
-  /** Shared tactile arcade effects (shake, flash, hitStop) from useArcadeFx. */
-  readonly fx?: Pick<ArcadeFx, "shake" | "flash" | "hitStop">;
+  /** Shared tactile arcade effects (shake, flash, hitStop, haptic) from useArcadeFx. */
+  readonly fx?: Pick<ArcadeFx, "shake" | "flash" | "hitStop" | "haptic">;
 }
 
 /**
@@ -362,6 +362,7 @@ export function useForBetterOrBulkSession(
     (state: GameState) => {
       fx?.shake(4);
       fx?.flash("#f59e0b");
+      fx?.haptic("success");
       if (loud) fx?.hitStop(70);
       const result = computeReceipt(state);
       setReceipt(result);
@@ -441,6 +442,7 @@ export function useForBetterOrBulkSession(
         if (event.type === "burnt") {
           fx?.shake(5);
           fx?.flash("#ef4444");
+          fx?.haptic("fail");
           if (loud) {
             fx?.hitStop(55);
             const station = state.stations.find((s) => s.id === event.station);
@@ -458,6 +460,7 @@ export function useForBetterOrBulkSession(
         if (event.type === "category-complete") {
           fx?.shake(2.5);
           fx?.flash("#10b981");
+          fx?.haptic("success");
           if (loud) {
             burstId.current += 1;
             const id = burstId.current;
@@ -467,6 +470,9 @@ export function useForBetterOrBulkSession(
             ]);
           }
           continue;
+        }
+        if (event.type === "target-filled") {
+          fx?.haptic("tap");
         }
         if (!loud) continue;
         if (event.type === "target-filled") {

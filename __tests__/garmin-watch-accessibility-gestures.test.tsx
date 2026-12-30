@@ -9,7 +9,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { GarminWatchSimulator } from "@/components/GarminWatchSimulator";
-import { triggerHaptic } from "@/lib/haptics";
+import { HAPTIC_PATTERNS, triggerHaptic } from "@/lib/haptics";
 
 const mockAnnounce = vi.fn();
 vi.mock("@/hooks/useAnnouncer", () => ({
@@ -293,6 +293,6 @@ describe("GarminWatchSimulator Accessibility & Gesture Suite", () => {
       upBtn?.click();
     });
 
-    expect(mockVibrate).toHaveBeenCalledWith(20);
+    expect(mockVibrate).toHaveBeenCalledWith(HAPTIC_PATTERNS.tap);
   });
 });

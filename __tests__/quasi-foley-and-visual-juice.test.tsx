@@ -383,6 +383,19 @@ describe("QuasiPerfectPuzzler stage hit-stop freeze wiring", () => {
     expect(triggerSpy).not.toHaveBeenCalled();
   });
 
+  it("does not recurse infinitely when requestAnimationFrame invokes callbacks synchronously", () => {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      cb(0);
+      return 0;
+    });
+
+    const { container } = render(<QuasiPerfectPuzzler />);
+    const stage = container.querySelector('[data-tutorial-target="goal"]');
+
+    expect(() => solveLevelOne()).not.toThrow();
+    expect(stage?.getAttribute("data-hit-stopped")).toBeNull();
+  });
+
   it("pauses .qp-edge, .qp-stamp, and .qp-stamp-particle animations under [data-hit-stopped='true'] in arcade.css", () => {
     const cssPath = path.join(process.cwd(), "app/arcade/arcade.css");
     const css = fs.readFileSync(cssPath, "utf8");

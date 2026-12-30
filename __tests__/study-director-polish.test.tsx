@@ -324,4 +324,31 @@ describe("Study Director polish wiring (foley + useArcadeFx + CSS)", () => {
 
     expect(triggerSpy).not.toHaveBeenCalled();
   });
+
+  it("does not recurse infinitely when requestAnimationFrame invokes callbacks synchronously", () => {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      cb(0);
+      return 0;
+    });
+
+    const { container } = render(
+      <SetupProvider>
+        <StudyDirectorGame />
+      </SetupProvider>
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Start the study \(classic desk\)/i })
+    );
+
+    const desk = container.querySelector("[data-sd-desk]");
+    expect(() => {
+      for (let i = 0; i < 20; i += 1) {
+        const endDayBtn = screen.queryByRole("button", { name: /^End day$/i });
+        if (!endDayBtn) break;
+        fireEvent.click(endDayBtn);
+      }
+    }).not.toThrow();
+    expect(desk?.getAttribute("data-hit-stopped")).toBeNull();
+  });
 });

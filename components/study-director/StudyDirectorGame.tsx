@@ -213,14 +213,24 @@ export const StudyDirectorGame: React.FC<{ officeFirst?: boolean }> = ({
         return;
       }
 
+      let inSchedule = false;
+      const finishHitStop = () => {
+        hitStopRafRef.current = null;
+        hitStopLastTimeRef.current = null;
+        fxStageRef.current?.removeAttribute("data-hit-stopped");
+        hitStopStageElRef.current?.removeAttribute("data-hit-stopped");
+        hitStopStageElRef.current = null;
+      };
+
       hitStopLastTimeRef.current = null;
       const stepFrame = (timestamp: number) => {
+        if (inSchedule) {
+          hitStopClock.reset();
+          finishHitStop();
+          return;
+        }
         if (!hitStopClock.isFrozen()) {
-          hitStopRafRef.current = null;
-          hitStopLastTimeRef.current = null;
-          fxStageRef.current?.removeAttribute("data-hit-stopped");
-          hitStopStageElRef.current?.removeAttribute("data-hit-stopped");
-          hitStopStageElRef.current = null;
+          finishHitStop();
           return;
         }
         const prev = hitStopLastTimeRef.current;
@@ -231,17 +241,23 @@ export const StudyDirectorGame: React.FC<{ officeFirst?: boolean }> = ({
           hitStopClock.step(dtSec);
         }
         if (hitStopClock.isFrozen()) {
-          hitStopRafRef.current = window.requestAnimationFrame(stepFrame);
+          inSchedule = true;
+          const nextId = window.requestAnimationFrame(stepFrame);
+          inSchedule = false;
+          if (hitStopClock.isFrozen()) {
+            hitStopRafRef.current = nextId;
+          }
         } else {
-          hitStopRafRef.current = null;
-          hitStopLastTimeRef.current = null;
-          fxStageRef.current?.removeAttribute("data-hit-stopped");
-          hitStopStageElRef.current?.removeAttribute("data-hit-stopped");
-          hitStopStageElRef.current = null;
+          finishHitStop();
         }
       };
 
-      hitStopRafRef.current = window.requestAnimationFrame(stepFrame);
+      inSchedule = true;
+      const rafId = window.requestAnimationFrame(stepFrame);
+      inSchedule = false;
+      if (hitStopClock.isFrozen()) {
+        hitStopRafRef.current = rafId;
+      }
     },
     [calmMotion, hitStop, hitStopClock, fxStageRef]
   );

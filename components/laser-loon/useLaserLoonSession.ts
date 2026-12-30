@@ -44,6 +44,7 @@ import {
 import {
   FloatingTextPool,
   HitStopClock,
+  OffscreenSurfaceCache,
   ParticleEmitter,
 } from "@/lib/arcade/polish";
 import {
@@ -90,7 +91,7 @@ import {
   triggerUltimateTremolo,
   calculateNextComboAndMultiplier,
   classifyCampaignKill,
-  updateShockwaves,
+  updateShockwavesInPlace,
   WEAPONS,
   CAMPAIGN_ACTS,
   POWER_UP_CONFIGS,
@@ -190,6 +191,63 @@ interface LaserLoonSessionOptions {
   readonly initialRngState?: number;
   /** Optional saved fixed-step count for resuming a RunSnapshot. */
   readonly initialStep?: number;
+}
+
+type ParticleGlowKey = readonly [string, string, number];
+
+function colorWithAlpha(color: string, alpha: number): string {
+  const safeAlpha = clamp(alpha, 0, 1);
+  if (safeAlpha === 0) return "rgba(0, 0, 0, 0)";
+  const hex = color.startsWith("#") ? color.slice(1) : "";
+  if (hex.length === 6) {
+    const r = Number.parseInt(hex.slice(0, 2), 16);
+    const g = Number.parseInt(hex.slice(2, 4), 16);
+    const b = Number.parseInt(hex.slice(4, 6), 16);
+    if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) {
+      return `rgba(${r}, ${g}, ${b}, ${safeAlpha})`;
+    }
+  } else if (hex.length === 3) {
+    const r = Number.parseInt(hex[0] + hex[0], 16);
+    const g = Number.parseInt(hex[1] + hex[1], 16);
+    const b = Number.parseInt(hex[2] + hex[2], 16);
+    if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) {
+      return `rgba(${r}, ${g}, ${b}, ${safeAlpha})`;
+    }
+  }
+  return color;
+}
+
+const particleGlowCache = new OffscreenSurfaceCache<ParticleGlowKey>({
+  maxEntries: 128,
+  requireClip: false,
+});
+
+const powerUpGlowCache = new OffscreenSurfaceCache<string>({
+  maxEntries: 16,
+  requireClip: false,
+});
+
+const iceGlowCache = new OffscreenSurfaceCache<number>({
+  maxEntries: 16,
+  requireClip: false,
+});
+
+const auroraBeamGradientCache = new WeakMap<
+  CanvasRenderingContext2D,
+  CanvasGradient
+>();
+
+function getAuroraBeamGradient(ctx: CanvasRenderingContext2D): CanvasGradient {
+  let grad = auroraBeamGradientCache.get(ctx);
+  if (!grad) {
+    grad = ctx.createLinearGradient(0, 0, 1, 0);
+    grad.addColorStop(0, "#10b981");
+    grad.addColorStop(0.33, "#06b6d4");
+    grad.addColorStop(0.66, "#a855f7");
+    grad.addColorStop(1, "#f43f5e");
+    auroraBeamGradientCache.set(ctx, grad);
+  }
+  return grad;
 }
 
 /**
@@ -1686,13 +1744,31 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
         ctx.translate(p.x, p.y);
         const bob = Math.sin(p.pulsePhase) * 4;
 
-        const glow = ctx.createRadialGradient(0, bob, 2, 0, bob, 22);
-        glow.addColorStop(0, p.color + "99");
-        glow.addColorStop(1, p.color + "00");
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(0, bob, 22, 0, Math.PI * 2);
-        ctx.fill();
+        const powerUpStamp = powerUpGlowCache.getOrCreate(
+          p.color,
+          44,
+          44,
+          (g) => {
+            const glow = g.createRadialGradient(22, 22, 2, 22, 22, 22);
+            glow.addColorStop(0, colorWithAlpha(p.color, 0.6));
+            glow.addColorStop(1, colorWithAlpha(p.color, 0));
+            g.fillStyle = glow;
+            g.beginPath();
+            g.arc(22, 22, 22, 0, Math.PI * 2);
+            g.fill();
+          }
+        );
+        if (powerUpStamp) {
+          ctx.drawImage(powerUpStamp, -22, bob - 22, 44, 44);
+        } else {
+          ctx.save();
+          ctx.globalAlpha = 0.35;
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(0, bob, 20, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
 
         ctx.fillStyle = "#18181b";
         ctx.strokeStyle = p.color;
@@ -1762,14 +1838,38 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
         const s = block.size;
         const half = s / 2;
 
-        const iceGlow = ctx.createRadialGradient(0, 0, 2, 0, 0, s);
-        iceGlow.addColorStop(0, "rgba(56, 189, 248, 0.7)");
-        iceGlow.addColorStop(0.6, "rgba(56, 189, 248, 0.2)");
-        iceGlow.addColorStop(1, "rgba(56, 189, 248, 0)");
-        ctx.fillStyle = iceGlow;
-        ctx.beginPath();
-        ctx.arc(0, 0, s, 0, Math.PI * 2);
-        ctx.fill();
+        const sizeBucket = Math.max(8, Math.round(s / 4) * 4);
+        const iceStampDim = sizeBucket * 2;
+        const iceStamp = iceGlowCache.getOrCreate(
+          sizeBucket,
+          iceStampDim,
+          iceStampDim,
+          (g) => {
+            const iceGlow = g.createRadialGradient(
+              sizeBucket,
+              sizeBucket,
+              2,
+              sizeBucket,
+              sizeBucket,
+              sizeBucket
+            );
+            iceGlow.addColorStop(0, "rgba(56, 189, 248, 0.7)");
+            iceGlow.addColorStop(0.6, "rgba(56, 189, 248, 0.2)");
+            iceGlow.addColorStop(1, "rgba(56, 189, 248, 0)");
+            g.fillStyle = iceGlow;
+            g.beginPath();
+            g.arc(sizeBucket, sizeBucket, sizeBucket, 0, Math.PI * 2);
+            g.fill();
+          }
+        );
+        if (iceStamp) {
+          ctx.drawImage(iceStamp, -s, -s, s * 2, s * 2);
+        } else {
+          ctx.fillStyle = "rgba(56, 189, 248, 0.28)";
+          ctx.beginPath();
+          ctx.arc(0, 0, s * 0.9, 0, Math.PI * 2);
+          ctx.fill();
+        }
 
         ctx.fillStyle = "rgba(186, 230, 253, 0.85)";
         ctx.strokeStyle = "#38bdf8";
@@ -1951,16 +2051,17 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
       });
 
       // 7. Render Shockwaves (Ultimate Haunting Loon Tremolo)
-      shockwavesRef.current = updateShockwaves(shockwavesRef.current, dt);
+      updateShockwavesInPlace(shockwavesRef.current, dt);
       shockwavesRef.current.forEach((s) => {
         ctx.save();
         ctx.strokeStyle = s.color;
-        ctx.globalAlpha = s.alpha;
-        ctx.lineWidth = 6;
-        ctx.shadowColor = s.color;
-        ctx.shadowBlur = 18;
         ctx.beginPath();
         ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
+        ctx.globalAlpha = s.alpha * 0.28;
+        ctx.lineWidth = 16;
+        ctx.stroke();
+        ctx.globalAlpha = s.alpha;
+        ctx.lineWidth = 5;
         ctx.stroke();
         ctx.restore();
       });
@@ -2003,52 +2104,71 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
       if (isFiringRef.current && laserType !== "ice-cannon") {
         ctx.save();
         if (laserType === "ruby-laser") {
-          // Iconic F277 Red Eye Laser
-          ctx.strokeStyle = "#ef4444";
-          ctx.shadowColor = "#f43f5e";
-          ctx.shadowBlur = hasHotdish ? 24 : 16;
-          ctx.lineWidth = hasHotdish ? 7 : 4.5;
+          // Iconic F277 Red Eye Laser (multi-pass glow without shadowBlur)
           ctx.beginPath();
           ctx.moveTo(eyeX, eyeY);
           ctx.lineTo(aim.x, aim.y);
+
+          ctx.strokeStyle = "#f43f5e";
+          ctx.globalAlpha = 0.28;
+          ctx.lineWidth = hasHotdish ? 18 : 13;
+          ctx.stroke();
+
+          ctx.strokeStyle = "#ef4444";
+          ctx.globalAlpha = 1;
+          ctx.lineWidth = hasHotdish ? 7 : 4.5;
           ctx.stroke();
 
           ctx.strokeStyle = "#ffffff";
           ctx.lineWidth = 2;
           ctx.stroke();
         } else if (laserType === "cyan-pulse") {
-          ctx.strokeStyle = "#22d3ee";
-          ctx.shadowColor = "#06b6d4";
-          ctx.shadowBlur = 12;
-          ctx.lineWidth = hasHotdish ? 6 : 3.5;
           ctx.beginPath();
           ctx.moveTo(eyeX, eyeY);
           ctx.lineTo(aim.x, aim.y);
+
+          ctx.strokeStyle = "#06b6d4";
+          ctx.globalAlpha = 0.28;
+          ctx.lineWidth = hasHotdish ? 15 : 10;
+          ctx.stroke();
+
+          ctx.strokeStyle = "#22d3ee";
+          ctx.globalAlpha = 1;
+          ctx.lineWidth = hasHotdish ? 6 : 3.5;
           ctx.stroke();
 
           ctx.strokeStyle = "#ffffff";
           ctx.lineWidth = 1.5;
           ctx.stroke();
         } else if (laserType === "aurora-wave") {
-          // Aurora Borealis Multi-spectral Wave
-          const grad = ctx.createLinearGradient(eyeX, eyeY, aim.x, aim.y);
-          grad.addColorStop(0, "#10b981");
-          grad.addColorStop(0.33, "#06b6d4");
-          grad.addColorStop(0.66, "#a855f7");
-          grad.addColorStop(1, "#f43f5e");
+          // Aurora Borealis Multi-spectral Wave with cached unit-length gradient
+          const dx = aim.x - eyeX;
+          const dy = aim.y - eyeY;
+          const beamLen = Math.hypot(dx, dy);
+          if (beamLen > 0.001) {
+            const grad = getAuroraBeamGradient(ctx);
+            ctx.translate(eyeX, eyeY);
+            ctx.rotate(Math.atan2(dy, dx));
+            ctx.scale(beamLen, 1);
 
-          ctx.strokeStyle = grad;
-          ctx.shadowColor = "#34d399";
-          ctx.shadowBlur = 18;
-          ctx.lineWidth = hasHotdish ? 10 : 7;
-          ctx.beginPath();
-          ctx.moveTo(eyeX, eyeY);
-          ctx.lineTo(aim.x, aim.y);
-          ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(1, 0);
 
-          ctx.strokeStyle = "#ffffff";
-          ctx.lineWidth = 2;
-          ctx.stroke();
+            ctx.strokeStyle = "#34d399";
+            ctx.globalAlpha = 0.28;
+            ctx.lineWidth = hasHotdish ? 20 : 16;
+            ctx.stroke();
+
+            ctx.strokeStyle = grad;
+            ctx.globalAlpha = 1;
+            ctx.lineWidth = hasHotdish ? 10 : 7;
+            ctx.stroke();
+
+            ctx.strokeStyle = "#ffffff";
+            ctx.lineWidth = 2;
+            ctx.stroke();
+          }
         }
         ctx.restore();
       }
@@ -2070,12 +2190,15 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
       // Invulnerability shield bubble (Pronto Pup power-up)
       if (activePowerUpRef.current?.type === "pronto-pup") {
         ctx.save();
-        ctx.strokeStyle = "#eab308";
-        ctx.shadowColor = "#facc15";
-        ctx.shadowBlur = 16;
-        ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.arc(10, 0, 52, 0, Math.PI * 2);
+        ctx.strokeStyle = "#facc15";
+        ctx.globalAlpha = 0.28;
+        ctx.lineWidth = 11;
+        ctx.stroke();
+        ctx.strokeStyle = "#eab308";
+        ctx.globalAlpha = 1;
+        ctx.lineWidth = 3;
         ctx.stroke();
         ctx.restore();
       }
@@ -2105,25 +2228,95 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
       particleEmitterRef.current.update(dtSec);
       particleEmitterRef.current.render(ctx, (renderCtx, p) => {
         const radius = p.size * 0.5;
-        renderCtx.save();
-        renderCtx.globalAlpha = Math.max(0, p.alpha);
-        renderCtx.fillStyle = p.color;
-        renderCtx.shadowColor = p.color;
-        renderCtx.shadowBlur = p.shape === "crystal" ? 8 : 4;
+        const alpha = Math.max(0, p.alpha);
+        const shape =
+          p.shape === "crystal" || p.shape === "star" ? p.shape : "circle";
+        const radiusBucket = Math.max(1, Math.round(radius));
+        const glowPad = shape === "crystal" ? 8 : 5;
+        const stampHalf = radiusBucket + glowPad;
+        const stampDim = stampHalf * 2;
+        const stamp = particleGlowCache.getOrCreate(
+          [shape, p.color, radiusBucket],
+          stampDim,
+          stampDim,
+          (g) => {
+            const grad = g.createRadialGradient(
+              stampHalf,
+              stampHalf,
+              Math.max(1, radiusBucket * 0.3),
+              stampHalf,
+              stampHalf,
+              stampHalf
+            );
+            grad.addColorStop(0, colorWithAlpha(p.color, 0.7));
+            grad.addColorStop(0.55, colorWithAlpha(p.color, 0.25));
+            grad.addColorStop(1, colorWithAlpha(p.color, 0));
+            g.fillStyle = grad;
+            g.fillRect(0, 0, stampDim, stampDim);
 
-        if (p.shape === "crystal") {
-          renderCtx.translate(p.x, p.y);
-          renderCtx.rotate(p.rotation);
-          renderCtx.fillRect(-radius, -radius, radius * 2, radius * 2);
-        } else if (p.shape === "star") {
-          renderCtx.translate(p.x, p.y);
-          renderCtx.rotate(p.rotation);
-          drawStarPath(renderCtx, radius, 5, 0.45);
-          renderCtx.fill();
+            g.save();
+            g.translate(stampHalf, stampHalf);
+            g.fillStyle = p.color;
+            if (shape === "crystal") {
+              g.fillRect(
+                -radiusBucket,
+                -radiusBucket,
+                radiusBucket * 2,
+                radiusBucket * 2
+              );
+            } else if (shape === "star") {
+              drawStarPath(g, radiusBucket, 5, 0.45);
+              g.fill();
+            } else {
+              g.beginPath();
+              g.arc(0, 0, radiusBucket, 0, Math.PI * 2);
+              g.fill();
+            }
+            g.restore();
+          },
+          2
+        );
+
+        renderCtx.save();
+        renderCtx.globalAlpha = alpha;
+        if (stamp) {
+          const drawHalf = stampHalf * (radius / radiusBucket);
+          const drawDim = drawHalf * 2;
+          if (shape === "crystal" || shape === "star") {
+            renderCtx.translate(p.x, p.y);
+            renderCtx.rotate(p.rotation);
+            renderCtx.drawImage(stamp, -drawHalf, -drawHalf, drawDim, drawDim);
+          } else {
+            renderCtx.drawImage(
+              stamp,
+              p.x - drawHalf,
+              p.y - drawHalf,
+              drawDim,
+              drawDim
+            );
+          }
         } else {
+          renderCtx.fillStyle = p.color;
+          renderCtx.globalAlpha = alpha * 0.32;
           renderCtx.beginPath();
-          renderCtx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+          renderCtx.arc(p.x, p.y, radius + glowPad * 0.5, 0, Math.PI * 2);
           renderCtx.fill();
+
+          renderCtx.globalAlpha = alpha;
+          if (shape === "crystal") {
+            renderCtx.translate(p.x, p.y);
+            renderCtx.rotate(p.rotation);
+            renderCtx.fillRect(-radius, -radius, radius * 2, radius * 2);
+          } else if (shape === "star") {
+            renderCtx.translate(p.x, p.y);
+            renderCtx.rotate(p.rotation);
+            drawStarPath(renderCtx, radius, 5, 0.45);
+            renderCtx.fill();
+          } else {
+            renderCtx.beginPath();
+            renderCtx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+            renderCtx.fill();
+          }
         }
         renderCtx.restore();
       });
@@ -2133,11 +2326,13 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
       floatingTextPoolRef.current.render(ctx, (renderCtx, f) => {
         renderCtx.save();
         renderCtx.globalAlpha = Math.max(0, f.alpha);
-        renderCtx.fillStyle = f.color;
         renderCtx.font = gameFont(f.fontSize, "bold");
         renderCtx.textAlign = "center";
-        renderCtx.shadowColor = f.color;
-        renderCtx.shadowBlur = 8;
+        renderCtx.lineJoin = "round";
+        renderCtx.lineWidth = 3;
+        renderCtx.strokeStyle = "rgba(9, 9, 11, 0.78)";
+        renderCtx.strokeText(f.text, f.x, f.y);
+        renderCtx.fillStyle = f.color;
         renderCtx.fillText(f.text, f.x, f.y);
         renderCtx.restore();
       });

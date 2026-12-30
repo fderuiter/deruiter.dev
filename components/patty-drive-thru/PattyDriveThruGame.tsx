@@ -304,15 +304,23 @@ export function PattyDriveThruGame({
         if (event.type === "manager-yell") {
           fx.shake(6);
           fx.flash("#ef4444");
+          fx.haptic("fail");
         } else if (event.type === "order-expired") {
           fx.shake(5);
           fx.flash("#ef4444");
+          fx.haptic("fail");
         } else if (event.type === "drink-dropped") {
           fx.shake(4);
           fx.flash("#f59e0b");
+          fx.haptic("warning");
         } else if (event.type === "wrong-entry") {
           fx.shake(3);
           fx.flash("#f59e0b");
+          fx.haptic("warning");
+        } else if (event.type === "bumped" || event.type === "shift-ended") {
+          fx.haptic("success");
+        } else if (event.type === "item-rung" || event.type === "wiped") {
+          fx.haptic("tap");
         }
       }
     });

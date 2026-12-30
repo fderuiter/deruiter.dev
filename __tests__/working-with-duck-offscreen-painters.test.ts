@@ -417,10 +417,14 @@ describe("60fps tactile FX triggers (fx-triggers.ts)", () => {
       shake: vi.fn<(px: number) => void>(),
       flash: vi.fn<(color?: string) => void>(),
       hitStop: vi.fn<(ms: number) => void>(),
+      haptic:
+        vi.fn<
+          (pattern: "tap" | "success" | "warning" | "heavy" | "fail") => void
+        >(),
     } satisfies DuckStepFxSink;
   }
 
-  it("triggers shake, flash, and hitStop on chewed props, hurdle clears, mud splashes, and round outcomes", () => {
+  it("triggers shake, flash, hitStop, and named haptics on chewed props, hurdle clears, mud splashes, and round outcomes", () => {
     const base = {
       ...createInitialDuckGameState(1),
       status: "running" as const,
@@ -438,6 +442,7 @@ describe("60fps tactile FX triggers (fx-triggers.ts)", () => {
     expect(fxChew.shake).toHaveBeenCalledWith(4);
     expect(fxChew.flash).toHaveBeenCalledWith("#fb7185");
     expect(fxChew.hitStop).toHaveBeenCalledWith(55);
+    expect(fxChew.haptic).toHaveBeenCalledWith("heavy");
 
     // Hurdle cleared
     const fxHurdle = makeFxSink();
@@ -452,6 +457,7 @@ describe("60fps tactile FX triggers (fx-triggers.ts)", () => {
     expect(fxHurdle.shake).toHaveBeenCalledWith(2.5);
     expect(fxHurdle.flash).toHaveBeenCalledWith("#4ade80");
     expect(fxHurdle.hitStop).toHaveBeenCalledWith(40);
+    expect(fxHurdle.haptic).toHaveBeenCalledWith("success");
 
     // Mud splash
     const fxMud = makeFxSink();
@@ -463,6 +469,7 @@ describe("60fps tactile FX triggers (fx-triggers.ts)", () => {
     expect(fxMud.shake).toHaveBeenCalledWith(4.5);
     expect(fxMud.flash).toHaveBeenCalledWith("#b45309");
     expect(fxMud.hitStop).toHaveBeenCalledWith(60);
+    expect(fxMud.haptic).toHaveBeenCalledWith("heavy");
 
     // Round failed
     const fxFail = makeFxSink();
@@ -470,15 +477,17 @@ describe("60fps tactile FX triggers (fx-triggers.ts)", () => {
     expect(fxFail.shake).toHaveBeenCalledWith(5);
     expect(fxFail.flash).toHaveBeenCalledWith("#fb7185");
     expect(fxFail.hitStop).toHaveBeenCalledWith(70);
+    expect(fxFail.haptic).toHaveBeenCalledWith("fail");
 
     // Round won
     const fxWon = makeFxSink();
     emitDuckStepFx(base, { ...base, status: "won" }, fxWon, false);
     expect(fxWon.flash).toHaveBeenCalledWith("#fbbf24");
     expect(fxWon.hitStop).toHaveBeenCalledWith(60);
+    expect(fxWon.haptic).toHaveBeenCalledWith("success");
   });
 
-  it("suppresses shake, flash, and hitStop when reducedEffects is true", () => {
+  it("suppresses shake, flash, and hitStop when reducedEffects is true while still emitting named haptics", () => {
     const base = {
       ...createInitialDuckGameState(1),
       status: "running" as const,
@@ -488,5 +497,6 @@ describe("60fps tactile FX triggers (fx-triggers.ts)", () => {
     expect(fx.shake).not.toHaveBeenCalled();
     expect(fx.flash).not.toHaveBeenCalled();
     expect(fx.hitStop).not.toHaveBeenCalled();
+    expect(fx.haptic).toHaveBeenCalledWith("fail");
   });
 });

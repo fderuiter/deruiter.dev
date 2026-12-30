@@ -2,7 +2,12 @@
 import React from "react";
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, cleanup, fireEvent, renderHook } from "@testing-library/react";
-import { useArcadeFx, ARCADE_FX_MAX_SHAKE_PX } from "@/hooks/useArcadeFx";
+import {
+  useArcadeFx,
+  ARCADE_FX_HAPTIC_COOLDOWN_MS,
+  ARCADE_FX_MAX_SHAKE_PX,
+} from "@/hooks/useArcadeFx";
+import { HAPTIC_PATTERNS, resolveHapticPattern } from "@/lib/haptics";
 import { DEFAULT_DEVICE_SETTINGS, setDeviceSettings } from "@/lib/arcade";
 import { HitStopClock } from "@/lib/arcade/polish";
 import { ArcadeHud } from "@/components/arcade/ArcadeHud";
@@ -270,6 +275,128 @@ describe("useArcadeFx (#1598)", () => {
     expect(triggerSpy).not.toHaveBeenCalled();
     expect(clock.isFrozen()).toBe(false);
     expect(disabled.result.current.isHitStopped()).toBe(false);
+  });
+
+  it("fires named haptics below 768px and under calmMotion/reducedEffects when device haptics are enabled", () => {
+    const vibrate = vi.fn(() => true);
+    Object.defineProperty(navigator, "vibrate", {
+      configurable: true,
+      value: vibrate,
+    });
+
+    setMotion(true, 375);
+    setDeviceSettings({
+      ...DEFAULT_DEVICE_SETTINGS,
+      reducedEffects: true,
+      haptics: true,
+    });
+
+    const { result } = renderHook(() => useArcadeFx({ enabled: false }), {
+      wrapper: withSetup("none", "off", true),
+    });
+    const { animateStage, animateFlash } = attach(result.current);
+
+    result.current.shake(10);
+    result.current.flash("#ef4444");
+    result.current.haptic("heavy");
+
+    expect(animateStage).not.toHaveBeenCalled();
+    expect(animateFlash).not.toHaveBeenCalled();
+    expect(vibrate).toHaveBeenCalledTimes(1);
+    expect(vibrate).toHaveBeenCalledWith(HAPTIC_PATTERNS.heavy);
+
+    Reflect.deleteProperty(navigator, "vibrate");
+  });
+
+  it("silences fx.haptic immediately when getDeviceSettings().haptics is false", () => {
+    const vibrate = vi.fn(() => true);
+    Object.defineProperty(navigator, "vibrate", {
+      configurable: true,
+      value: vibrate,
+    });
+
+    setDeviceSettings({ ...DEFAULT_DEVICE_SETTINGS, haptics: false });
+    const { result } = renderHook(() => useArcadeFx(), {
+      wrapper: withSetup("high"),
+    });
+
+    result.current.haptic("fail");
+    result.current.haptic("success");
+    expect(vibrate).not.toHaveBeenCalled();
+
+    Reflect.deleteProperty(navigator, "vibrate");
+  });
+
+  it("throttles duplicate 60fps haptic bursts while allowing higher-priority outcomes to preempt", () => {
+    vi.useFakeTimers();
+    const vibrate = vi.fn(() => true);
+    Object.defineProperty(navigator, "vibrate", {
+      configurable: true,
+      value: vibrate,
+    });
+
+    let renders = 0;
+    const { result } = renderHook(() => {
+      renders += 1;
+      return useArcadeFx();
+    });
+    const initialRenders = renders;
+
+    // Duplicate low-priority cues within consecutive 60fps frames (~16ms) are throttled.
+    result.current.haptic("tap");
+    vi.advanceTimersByTime(16);
+    result.current.haptic("tap");
+    expect(vibrate).toHaveBeenCalledTimes(1);
+    expect(vibrate).toHaveBeenLastCalledWith(HAPTIC_PATTERNS.tap);
+
+    // Higher-priority outcome patterns preempt within the cooldown window.
+    vi.advanceTimersByTime(8);
+    result.current.haptic("heavy");
+    expect(vibrate).toHaveBeenCalledTimes(2);
+    expect(vibrate).toHaveBeenLastCalledWith(HAPTIC_PATTERNS.heavy);
+
+    vi.advanceTimersByTime(8);
+    result.current.haptic("success");
+    expect(vibrate).toHaveBeenCalledTimes(3);
+    expect(vibrate).toHaveBeenLastCalledWith(resolveHapticPattern("success"));
+
+    vi.advanceTimersByTime(8);
+    result.current.haptic("fail");
+    expect(vibrate).toHaveBeenCalledTimes(4);
+    expect(vibrate).toHaveBeenLastCalledWith(resolveHapticPattern("fail"));
+
+    // Lower-priority cue inside cooldown after fail is suppressed.
+    vi.advanceTimersByTime(16);
+    result.current.haptic("warning");
+    expect(vibrate).toHaveBeenCalledTimes(4);
+
+    // Once cooldown elapses, lower-priority cues fire again.
+    vi.advanceTimersByTime(ARCADE_FX_HAPTIC_COOLDOWN_MS);
+    result.current.haptic("warning");
+    expect(vibrate).toHaveBeenCalledTimes(5);
+    expect(vibrate).toHaveBeenLastCalledWith(resolveHapticPattern("warning"));
+
+    // Calling fx.haptic never causes React state writes or re-renders.
+    expect(renders).toBe(initialRenders);
+
+    Reflect.deleteProperty(navigator, "vibrate");
+    vi.useRealTimers();
+  });
+
+  it("degrades safely when navigator.vibrate is unavailable or throws", () => {
+    Reflect.deleteProperty(navigator, "vibrate");
+    const { result } = renderHook(() => useArcadeFx());
+    expect(() => result.current.haptic("success")).not.toThrow();
+
+    Object.defineProperty(navigator, "vibrate", {
+      configurable: true,
+      value: vi.fn(() => {
+        throw new Error("blocked");
+      }),
+    });
+    expect(() => result.current.haptic("fail")).not.toThrow();
+
+    Reflect.deleteProperty(navigator, "vibrate");
   });
 });
 

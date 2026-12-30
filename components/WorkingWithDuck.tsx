@@ -1144,6 +1144,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
               shake: fxRef.current.shake,
               flash: fxRef.current.flash,
               hitStop: fxRef.current.hitStop,
+              haptic: fxRef.current.haptic,
               burst: (x, y, color, count = 12) => {
                 polishParticles.emit({
                   x,

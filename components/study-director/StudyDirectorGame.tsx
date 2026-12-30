@@ -128,6 +128,7 @@ export const StudyDirectorGame: React.FC<{ officeFirst?: boolean }> = ({
     shake,
     flash,
     hitStop,
+    haptic,
     calmMotion,
   } = fx;
   const {
@@ -242,6 +243,7 @@ export const StudyDirectorGame: React.FC<{ officeFirst?: boolean }> = ({
       shake(3);
       flash("#f59e0b");
       hitStop(90);
+      haptic("success");
       return;
     }
 
@@ -253,6 +255,7 @@ export const StudyDirectorGame: React.FC<{ officeFirst?: boolean }> = ({
       playArcadeFoley("crisisAlert", { seed: `${seedBase}:alert` });
       shake(4);
       flash("#f43f5e");
+      haptic("fail");
     }
 
     const newCritical = [...currentCriticalIds].some(
@@ -271,13 +274,16 @@ export const StudyDirectorGame: React.FC<{ officeFirst?: boolean }> = ({
         shake(5);
         flash("#f43f5e");
         hitStop(80);
+        haptic("warning");
       } else if (deviationsIncreased) {
         playArcadeFoley("protocolDeviation", { seed: `${seedBase}:dev` });
         shake(4);
         flash("#f59e0b");
         hitStop(60);
+        haptic("heavy");
       } else {
         flash("#f59e0b");
+        haptic("tap");
       }
       return;
     }
@@ -290,8 +296,10 @@ export const StudyDirectorGame: React.FC<{ officeFirst?: boolean }> = ({
           shake(4);
           flash("#f43f5e");
           hitStop(60);
+          haptic("fail");
         } else {
           playArcadeFoley("paperStamp", { seed: `${seedBase}:decision` });
+          haptic("success");
           if (outcome.documented) {
             flash("#f59e0b");
           }
@@ -303,9 +311,11 @@ export const StudyDirectorGame: React.FC<{ officeFirst?: boolean }> = ({
           shake(4);
           flash("#f59e0b");
           hitStop(60);
+          haptic("warning");
         } else {
           playArcadeFoley("auditPing", { seed: `${seedBase}:audit` });
           flash("#10b981");
+          haptic("success");
         }
       }
       return;
@@ -316,6 +326,7 @@ export const StudyDirectorGame: React.FC<{ officeFirst?: boolean }> = ({
       playArcadeFoley("crisisAlert", { seed: `${seedBase}:inbox-crisis` });
       shake(4);
       flash("#f43f5e");
+      haptic("warning");
       return;
     }
 
@@ -324,6 +335,7 @@ export const StudyDirectorGame: React.FC<{ officeFirst?: boolean }> = ({
       playArcadeFoley("paperTick", {
         seed: `${seedBase}:select:${selected.id}`,
       });
+      haptic("tap");
     }
   }, [
     worldMode,
@@ -336,6 +348,7 @@ export const StudyDirectorGame: React.FC<{ officeFirst?: boolean }> = ({
     shake,
     flash,
     hitStop,
+    haptic,
   ]);
 
   // The guided tutorial teaches the office, so it opens there from the

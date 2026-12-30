@@ -83,7 +83,6 @@ import {
 } from "@/components/garmin-watch/actions";
 import { useAnnouncer } from "@/hooks/useAnnouncer";
 import { useGarminService } from "@/hooks/useGarminService";
-import { triggerHaptic } from "@/lib/haptics";
 import { safeGetRawItem, safeSetRawItem } from "@/lib/safe-storage";
 import { formatClock, mergeBests, type GarminBests } from "@/lib/garmin/splits";
 import { bestsKey, loadBests, saveBests } from "@/lib/garmin/bests-store";
@@ -591,6 +590,20 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
   const arcadeCalmMotion = useArcadeCalmMotion();
   const calmMotion = prefersReducedMotion || arcadeCalmMotion;
   const [hitStopClock] = useState(() => new HitStopClock());
+  // Screen shake, flash, hitStop, and named haptics. useArcadeFx keeps visual
+  // cues off under reduced motion and below 768px while haptics stay governed
+  // by the device Vibration setting.
+  const {
+    stageRef: fxStageRef,
+    flashRef: fxFlashRef,
+    shake: fxShake,
+    flash: fxFlash,
+    hitStop: fxHitStop,
+    haptic: fxHaptic,
+  } = useArcadeFx({
+    enabled: !calmMotion,
+    hitStopClock,
+  });
   const [impactEmitter] = useState(
     () =>
       new ParticleEmitter({
@@ -1079,12 +1092,12 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
       current.isGrounded !== next.isGrounded ||
       next.playerVy < current.playerVy
     ) {
-      triggerHaptic(20);
+      fxHaptic("tap");
       playMonkeyCJumpFoley();
       jumpStartedAtRef.current = performance.now();
       sendTutorial(GARMIN_TUTORIAL_SIGNALS.jump);
     }
-  }, [applyTransition, pressPlan, sendTutorial]);
+  }, [applyTransition, pressPlan, sendTutorial, fxHaptic]);
 
   const handleJumpRelease = useCallback(() => {
     const startedAt = jumpStartedAtRef.current;
@@ -1141,21 +1154,21 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
       return;
     }
     if (enterStation(current) !== current) {
-      triggerHaptic(20);
+      fxHaptic("tap");
       playBeep(880, 0.05);
       applyTransition((state) => enterStation(state));
       return;
     }
     if (isFitnessRun(current)) {
       if (canSlam(current)) {
-        triggerHaptic(30);
+        fxHaptic("heavy");
         playBeep(330, 0.05);
         applyTransition((state) => pressSlam(state));
         sendTutorial(GARMIN_TUTORIAL_SIGNALS.slam);
       }
       return;
     }
-    triggerHaptic(20);
+    fxHaptic("tap");
     playBeep(650, 0.035);
     const result = jettisonOldestVariable(current);
     if (result.reason && !result.popped) {
@@ -1163,11 +1176,18 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
       return;
     }
     applyTransition((state) => jettisonOldestVariable(state).state);
-  }, [playBeep, applyTransition, setAlertMessage, pressPlan, sendTutorial]);
+  }, [
+    playBeep,
+    applyTransition,
+    setAlertMessage,
+    pressPlan,
+    sendTutorial,
+    fxHaptic,
+  ]);
 
   // Trigger Backlight / Flashlight (LIGHT)
   const handleToggleLight = useCallback(() => {
-    triggerHaptic(20);
+    fxHaptic("tap");
     playButtonTone();
     const current = stateRef.current;
     const nextLight = !current.isLightOn;
@@ -1178,7 +1198,7 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
       ...state,
       isLightOn: state.battery > 0 ? nextLight : false,
     }));
-  }, [playButtonTone, playBeep, applyTransition]);
+  }, [playButtonTone, playBeep, applyTransition, fxHaptic]);
 
   // Force Garbage Collection (BACK). A fitness run has no heap, so BACK and
   // G are the action key there.
@@ -1189,7 +1209,7 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
       return;
     }
     if (current.gameState !== "playing" || current.isGcActive) return;
-    triggerHaptic(20);
+    fxHaptic("tap");
     playBeep(450, 0.08);
     const result = garbageCollect({ state: current });
     if (result.success) {
@@ -1203,6 +1223,7 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
     garbageCollect,
     setAlertMessage,
     handleAction,
+    fxHaptic,
   ]);
 
   // BACK is the action key at the Heat Map and Cape tiers and collects
@@ -1252,7 +1273,7 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
 
   // Start / Pause / Restart (START)
   const handleStartStop = useCallback(() => {
-    triggerHaptic(20);
+    fxHaptic("tap");
     playButtonTone();
     const current = stateRef.current;
     // In the Training Plan, START selects on the map and its cards (#1994).
@@ -1270,7 +1291,14 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
     } else if (current.gameState === "paused") {
       applyTransition((state) => resumeGame(state));
     }
-  }, [launchRun, playButtonTone, applyTransition, pressPlan, sendTutorial]);
+  }, [
+    launchRun,
+    playButtonTone,
+    applyTransition,
+    pressPlan,
+    sendTutorial,
+    fxHaptic,
+  ]);
 
   // Quick restart (#2019): while a race is paused, Backspace runs the same
   // race again, on the same course seed.
@@ -1278,14 +1306,14 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
     const current = stateRef.current;
     // A workout's lives come from the plan, so it is never restarted (#1994).
     if (current.gameState !== "paused" || !current.race || current.plan) return;
-    triggerHaptic(20);
+    fxHaptic("tap");
     playButtonTone();
     telemetryRef.current.reset();
     setTelemetryCount(0);
     runStartedAtRef.current = Date.now();
     beginRun(current.race);
     announce("Race restarted.", "polite");
-  }, [beginRun, playButtonTone, announce]);
+  }, [beginRun, playButtonTone, announce, fxHaptic]);
 
   // Race Mode picker (#2019): set while idle or after a run ends.
   const handleSetRunMode = useCallback(
@@ -1415,7 +1443,7 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
     ) {
       return;
     }
-    triggerHaptic(15);
+    fxHaptic("tap");
     playButtonTone();
     setDeviceTarget(target);
     telemetryRef.current.reset();
@@ -1429,7 +1457,7 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
       const absX = Math.abs(dx);
       const absY = Math.abs(dy);
 
-      triggerHaptic(15);
+      fxHaptic("tap");
 
       if (absY > absX) {
         if (dy < -35) {
@@ -1445,7 +1473,7 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
         }
       }
     },
-    [handleJump, handleJettison, handleStartStop, handleForceGc]
+    [handleJump, handleJettison, handleStartStop, handleForceGc, fxHaptic]
   );
 
   // The touch dock (#2122). Jog and Sprint are held like the arrow keys; with
@@ -1476,7 +1504,7 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
         action: "bag",
         jump: "up",
       };
-      triggerHaptic(15);
+      fxHaptic("tap");
       plan.press(planInput[key]);
       return;
     }
@@ -1889,7 +1917,7 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
       const msg = `Warning: High memory pressure. RAM usage at ${Math.round((ramUsage / ramLimit) * 100)}% (${ramUsage.toFixed(1)} KB of ${ramLimit} KB).`;
       setAlertMessage(msg);
       announce(msg, "assertive");
-      triggerHaptic([30, 20, 30]);
+      fxHaptic("warning");
     } else if (!isHighMemory && ramUsage / ramLimit <= 0.8) {
       hasAlertedMemoryRef.current = false;
     }
@@ -1917,7 +1945,7 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
         setAlertMessage(msg);
         announce(msg, "assertive");
       }
-      triggerHaptic([50, 50, 50]);
+      fxHaptic("fail");
     } else if (gameState.gameState !== "crashed") {
       hasAlertedCrashRef.current = false;
     }
@@ -2048,21 +2076,7 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
       announce("Second Wind over.", "polite");
     }
     windSeenRef.current = windNow;
-  }, [gameState, deviceTarget, announce, setAlertMessage]);
-
-  // Screen shake, flash, and hitStop fire on discrete impacts: crashes,
-  // stomps, ground slams, hits, and GC on the High shake setting.
-  // useArcadeFx keeps them off under reduced motion and below 768px.
-  const {
-    stageRef: fxStageRef,
-    flashRef: fxFlashRef,
-    shake: fxShake,
-    flash: fxFlash,
-    hitStop: fxHitStop,
-  } = useArcadeFx({
-    enabled: !calmMotion,
-    hitStopClock,
-  });
+  }, [gameState, deviceTarget, announce, setAlertMessage, fxHaptic]);
 
   // Transient landing squash-and-stretch state (paired with pooled impactEmitter).
   const squashRef = useRef<{
@@ -2493,7 +2507,7 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
 
   const handlePusherClick = (id: PusherId, e: React.MouseEvent) => {
     e.stopPropagation();
-    triggerHaptic(20);
+    fxHaptic("tap");
     if (id === "light") handleToggleLight();
     else if (id === "up") handleJump();
     else if (id === "down") handleJettison();
@@ -2661,7 +2675,7 @@ export function useMonkeyCSession(options: MonkeyCSessionOptions) {
     planMode && plan.save !== null && !runLive ? "plan" : "run";
 
   const rebootFromCard = () => {
-    triggerHaptic(20);
+    fxHaptic("tap");
     playButtonTone();
     launchRun();
     window.setTimeout(() => {

@@ -920,6 +920,7 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
         "#ef4444"
       );
       fx.shake(8);
+      fx.haptic("warning");
     },
     [currentActNum, fx, addFloatingText]
   );
@@ -959,11 +960,12 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
 
       if (nextCombo > 1 && nextCombo % 3 === 0) {
         playComboSound(nextCombo);
+        fx.haptic("tap");
         addFloatingText(t.x, t.y - 20, `${nextMultiplier}x COMBO!`, "#38bdf8");
       }
       return pts;
     },
-    [addScore, playComboSound, addFloatingText]
+    [addScore, playComboSound, addFloatingText, fx]
   );
 
   const recordCampaignKill = useCallback(
@@ -1014,13 +1016,23 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
         recordArcadeMilestone("laser-loon", "campaign_cleared");
         setGameState("campaign-victory");
         playSuccess();
+        fx.haptic("success");
         recordEvent("laser_loon_victory", "project_click").catch(() => {});
       } else {
         setGameState("act-victory");
         playSuccess();
+        fx.haptic("success");
       }
     },
-    [mode, currentActNum, actBests, playSuccess, recordEvent, tutorialSignal]
+    [
+      mode,
+      currentActNum,
+      actBests,
+      playSuccess,
+      recordEvent,
+      tutorialSignal,
+      fx,
+    ]
   );
 
   // The render loop reads the latest handlers through a ref rather than
@@ -1049,6 +1061,7 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
     playSynthesizedLoonTremolo();
     fx.shake(14);
     fx.flash("#67e8f9");
+    fx.haptic("heavy");
 
     const loon = loonPosRef.current;
     const w = DEFAULT_CANVAS_WIDTH;
@@ -1371,6 +1384,7 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
       const hasKilledBoss = hitResult.killedTargets.some((t) => t.isBoss);
       playExplodeSound(hasKilledBoss);
       fx.shake(hasKilledBoss ? 12 : 6);
+      fx.haptic(hasKilledBoss ? "heavy" : "tap");
       if (hasKilledBoss) {
         fx.hitStop(140);
         fx.flash("#fef3c7");
@@ -1631,6 +1645,7 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
         targetsRef.current = contact.targets;
 
         if (contact.outcome === "blocked" && contact.contact) {
+          fx.haptic("tap");
           spawnExplosion(contact.contact.x, contact.contact.y, "#eab308", 16);
           addFloatingText(loon.x, loon.y - 40, "SHIELD BLOCKED!", "#facc15");
         } else if (contact.outcome === "hit") {
@@ -1640,6 +1655,7 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
           playLoonHitSound();
           fx.shake(10);
           fx.flash("#f43f5e");
+          fx.haptic(contact.hitsLeft <= 0 ? "fail" : "heavy");
           if (contact.contact) {
             spawnExplosion(contact.contact.x, contact.contact.y, "#f43f5e", 18);
           }
@@ -1714,6 +1730,7 @@ export function useLaserLoonSession(options: LaserLoonSessionOptions) {
         playIceShatterSound();
         spawnExplosion(pt.x, pt.y, "#38bdf8", 18, true);
         fx.shake(4);
+        fx.haptic("heavy");
       });
 
       iceResult.frozenTargets.forEach((t) => {

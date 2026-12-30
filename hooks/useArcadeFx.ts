@@ -10,6 +10,7 @@ import {
 } from "@/lib/arcade";
 import { CameraImpulse, type HitStopClock } from "@/lib/arcade/polish";
 import type { RngSeed } from "@/lib/arcade/rng";
+import { triggerHaptic, type HapticPatternName } from "@/lib/haptics";
 
 /** Largest shake offset, in CSS pixels, whatever a game asks for. */
 export const ARCADE_FX_MAX_SHAKE_PX = 6;
@@ -17,8 +18,20 @@ export const ARCADE_FX_MAX_SHAKE_PX = 6;
 /** Narrowest viewport, in CSS pixels, that gets shake and flash. */
 export const ARCADE_FX_MIN_VIEWPORT_PX = 768;
 
+/** Minimum gap, in milliseconds, between equal- or lower-priority haptic cues. */
+export const ARCADE_FX_HAPTIC_COOLDOWN_MS = 45;
+
 const SHAKE_DURATION_MS = 220;
 const FLASH_DURATION_MS = 160;
+
+/** Priority order allowing higher-impact outcomes to preempt rapid low-priority cues. */
+const HAPTIC_PRIORITY: Readonly<Record<HapticPatternName, number>> = {
+  tap: 1,
+  warning: 2,
+  heavy: 3,
+  success: 4,
+  fail: 5,
+};
 
 /** How much of a requested shake each Setup Wizard setting lets through. */
 const SHAKE_SCALE = { none: 0, subtle: 0.5, high: 1 } as const;
@@ -63,6 +76,14 @@ export interface ArcadeFx {
   hitStop: (ms: number) => void;
   /** True while a hit stop is running. Call it from the game loop. */
   isHitStopped: () => boolean;
+  /**
+   * Triggers a named haptic pattern through `triggerHaptic`. Unlike shake and
+   * flash, haptics stay active below 768px and under calm motion whenever the
+   * device's Vibration setting is enabled, with a short cooldown that lets
+   * higher-priority outcomes (`heavy`, `success`, `fail`) preempt rapid
+   * lower-priority cues (`tap`, `warning`).
+   */
+  haptic: (pattern: HapticPatternName) => void;
   /**
    * True when calm motion is active from either the cabinet's `reducedEffects`
    * setting or OS `prefers-reduced-motion`.
@@ -120,6 +141,10 @@ export function useArcadeFx(options: ArcadeFxOptions = {}): ArcadeFx {
   const hitStopUntilRef = useRef(0);
   const impulseRef = useRef<CameraImpulse | null>(null);
   const impulseSeedRef = useRef<RngSeed>(seed);
+  const lastHapticRef = useRef<{ at: number; priority: number }>({
+    at: -Infinity,
+    priority: 0,
+  });
 
   const shake = useCallback(
     (px: number) => {
@@ -193,6 +218,21 @@ export function useArcadeFx(options: ArcadeFxOptions = {}): ArcadeFx {
     return performance.now() < hitStopUntilRef.current;
   }, [hitStopClock]);
 
+  const haptic = useCallback((pattern: HapticPatternName) => {
+    const now =
+      typeof performance !== "undefined" ? performance.now() : Date.now();
+    const priority = HAPTIC_PRIORITY[pattern];
+    const prev = lastHapticRef.current;
+    if (
+      now - prev.at < ARCADE_FX_HAPTIC_COOLDOWN_MS &&
+      priority <= prev.priority
+    ) {
+      return;
+    }
+    lastHapticRef.current = { at: now, priority };
+    triggerHaptic(pattern);
+  }, []);
+
   return useMemo(
     () => ({
       stageRef,
@@ -201,10 +241,20 @@ export function useArcadeFx(options: ArcadeFxOptions = {}): ArcadeFx {
       flash,
       hitStop,
       isHitStopped,
+      haptic,
       calmMotion,
       crtFilter,
       crtCalibration,
     }),
-    [shake, flash, hitStop, isHitStopped, calmMotion, crtFilter, crtCalibration]
+    [
+      shake,
+      flash,
+      hitStop,
+      isHitStopped,
+      haptic,
+      calmMotion,
+      crtFilter,
+      crtCalibration,
+    ]
   );
 }

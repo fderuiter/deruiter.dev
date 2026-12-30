@@ -25,7 +25,11 @@ const LEVEL_NINE = 8;
 
 function renderSession() {
   const events: QuasiSessionEvent[] = [];
-  const fx = fromPartial<ArcadeFx>({ shake: vi.fn(), flash: vi.fn() });
+  const fx = fromPartial<ArcadeFx>({
+    shake: vi.fn(),
+    flash: vi.fn(),
+    haptic: vi.fn(),
+  });
   const hook = renderHook(() =>
     useQuasiSession({ fx, onEvent: (event) => events.push(event) })
   );
@@ -97,7 +101,11 @@ describe("useQuasiSession proving", () => {
   });
 
   it("shows a practice proof but never saves it (#3454)", () => {
-    const fx = fromPartial<ArcadeFx>({ shake: vi.fn(), flash: vi.fn() });
+    const fx = fromPartial<ArcadeFx>({
+      shake: vi.fn(),
+      flash: vi.fn(),
+      haptic: vi.fn(),
+    });
     const { result } = renderHook(() =>
       useQuasiSession({ fx, practice: true })
     );

@@ -102,6 +102,7 @@ describe("For Better or Bulk useArcadeFx integration", () => {
       shake: vi.fn(),
       flash: vi.fn(),
       hitStop: vi.fn(),
+      haptic: vi.fn(),
     };
     const boundaryRef = { current: null };
     const { result, rerender } = renderHook(
@@ -134,10 +135,12 @@ describe("For Better or Bulk useArcadeFx integration", () => {
     expect(fx.shake).toHaveBeenCalledWith(5);
     expect(fx.flash).toHaveBeenCalledWith("#ef4444");
     expect(fx.hitStop).toHaveBeenCalledWith(55);
+    expect(fx.haptic).toHaveBeenCalledWith("fail");
 
     fx.shake.mockClear();
     fx.flash.mockClear();
     fx.hitStop.mockClear();
+    fx.haptic.mockClear();
 
     rerender({ loud: false });
     engineControl.nextEvents.push({
@@ -159,6 +162,7 @@ describe("For Better or Bulk useArcadeFx integration", () => {
       shake: vi.fn(),
       flash: vi.fn(),
       hitStop: vi.fn(),
+      haptic: vi.fn(),
     };
     const boundaryRef = { current: null };
     const { result } = renderHook(() =>
@@ -182,6 +186,7 @@ describe("For Better or Bulk useArcadeFx integration", () => {
     expect(fx.shake).toHaveBeenCalledWith(4);
     expect(fx.flash).toHaveBeenCalledWith("#f59e0b");
     expect(fx.hitStop).toHaveBeenCalledWith(70);
+    expect(fx.haptic).toHaveBeenCalledWith("success");
   });
 
   it("mounts stageRef and pointer-events-none flashRef and gates loud bursts on reducedEffects and screenShake", () => {

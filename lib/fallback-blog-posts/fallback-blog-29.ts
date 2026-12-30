@@ -4,145 +4,71 @@ export const post: BlogPostData = {
   id: "fallback-blog-29",
   slug: "trusted-types-static-csp-and-boundary-guards-in-nextjs",
   title:
-    "Enforcing Trusted Types and static CSP in Next.js without breaking caching",
-  dek: "How I enforce browser-checked DOM sinks with a static Content Security Policy in Next.js, close production Trusted Types violations without per-request nonces, and pair sink enforcement with URL and HTML boundary guards.",
+    "Enforcing Trusted Types and Static CSP in Next.js Without Breaking Edge Caching",
+  dek: "How to enforce browser-checked DOM sinks with a deterministic static Content Security Policy in Next.js, close real Trusted Types violations without per-request nonces, and pair sink enforcement with URL and HTML boundary guards.",
   pillar: "formal-verification",
   tags: "trusted-types, csp, nextjs, security, formal-verification, dom-xss, owasp",
   published: true,
-  reading_time_minutes: 9,
+  reading_time_minutes: 7,
   hero_image_url: null,
   created_at: new Date("2026-12-17T22:00:00.000Z"),
-  updated_at: new Date("2026-12-17T22:00:00.000Z"),
+  updated_at: new Date("2026-12-30T17:50:00.000Z"),
   body: `
-<p>TypeScript stops a number from slipping into a function that expects a string. Once a string reaches a browser DOM sink like <code>innerHTML</code>, <code>DOMParser.parseFromString</code>, or <code>new Worker(...)</code>, the compiler is long gone and the browser happily parses whatever markup or script URL arrived at runtime. Most teams treat DOM XSS as a code-review habit and hope every contributor remembers to sanitize before writing to a sink. I wanted the browser to enforce that boundary as a runtime type invariant.</p>
-<p>On this site, that invariant now runs in production across three layers: a static Content Security Policy that turns on Trusted Types without per-request nonces, four named first-party Trusted Types policies registered at client startup, and upstream URL and HTML escaping guards that reject bad inputs long before they reach a sink. All of it lives on <code>main</code> across commits <code>19cf2be3</code> (#4347), <code>24a8f7e4</code> (#4346), and <code>361733a5</code> (#4250).</p>
+<p>Static type checkers stop a number from sneaking into a function that expects a string. The moment a string reaches a browser DOM injection sink like innerHTML, DOMParser, or the Worker constructor, the compiler is long gone and the browser will gladly parse arbitrary markup or load an untrusted script URL at runtime. Many teams rely on code review habits to catch DOM cross-site scripting before it ships. Pairing a static Content Security Policy with browser-enforced Trusted Types turns that review habit into a runtime type boundary enforced by the browser engine itself, without sacrificing Next.js static generation or incremental static regeneration.</p>
 
-<h2>Static CSP without per-request nonces</h2>
-<p>The standard textbook advice for Next.js CSP is to generate a fresh nonce per request in middleware, pass it to the root layout via request headers, and lock down <code>script-src</code> with <code>'strict-dynamic'</code>. I tried that pattern earlier and hit the exact cost Next.js warns about: reading request headers in the root layout opts every page out of static generation and ISR, turning cached pages into on-demand serverless renders on every view (#1900).</p>
-<p>Instead, <code>buildContentSecurityPolicy</code> in <code>lib/security-headers.ts</code> produces an identical policy string for every request, and <code>securityHeaderRules</code> wires it into <code>next.config.ts</code> so static and ISR pages carry the headers directly from the edge without invoking a function:</p>
-<pre><code class="language-ts">export function buildContentSecurityPolicy(
-  admin: boolean,
-  wasm = false
-): string {
-  const scriptSrc = [
-    "'self'",
-    "'unsafe-inline'",
-    ...(wasm ? ["'wasm-unsafe-eval'"] : []),
-    "https://va.vercel-scripts.com",
-  ];
-  // ...
-  return (
-    [
-      "default-src 'self'",
-      \`script-src \${scriptSrc.join(" ")}\`,
-      // ...
-      "object-src 'none'",
-      "base-uri 'self'",
-      \`form-action \${formAction.join(" ")}\`,
-      "frame-ancestors 'none'",
-      "require-trusted-types-for 'script'",
-      \`trusted-types \${TRUSTED_TYPES_ALLOWLIST.join(" ")}\`,
-    ].join("; ") + ";"
-  );
-}</code></pre>
-<p>Without nonces, Next.js inline bootstrap scripts require <code>'unsafe-inline'</code> in <code>script-src</code>, while external script origins stay restricted to <code>'self'</code> and <code>https://va.vercel-scripts.com</code>. That trade-off is deliberate: static caching stays intact, and DOM injection sinks are locked down by the two directives at the bottom of the header, following <a href="https://www.w3.org/TR/CSP3/">W3C Content Security Policy Level 3</a> and the <a href="https://w3c.github.io/trusted-types/dist/spec/">W3C Trusted Types specification</a>.</p>
-<p>Route scoping stays narrow by ordering rules from catch-all to specific inside <code>securityHeaderRules()</code>:</p>
+<p>On this site, that boundary operates across three layers: deterministic route-scoped security headers that enforce Trusted Types without per-request nonces, four narrow first-party Trusted Types policies registered at client startup before any third-party script runs, and upstream URL and HTML escaping guards that reject unsafe inputs long before they approach a DOM sink.</p>
+
+<h2>Static Content Security Policy without per-request nonces</h2>
+
+<p>The textbook Next.js Content Security Policy recipe generates a fresh cryptographic nonce per request in middleware, reads that request header inside the root layout, and locks down script execution with strict-dynamic. I tried that pattern earlier and immediately paid the architectural price Next.js documents: reading per-request headers inside the root layout opts every page out of static generation and incremental static regeneration, forcing cached marketing and blog routes back onto on-demand serverless rendering on every visit.</p>
+
+<p>Serving a deterministic static policy directly from the framework header configuration keeps edge caching completely intact. Without per-request nonces, Next.js inline bootstrap scripts require allowing inline scripts, while external script origins remain tightly restricted to same-origin assets and the single analytics host. That trade-off is deliberate: static caching stays fast at the edge, and runtime DOM injection sinks are locked down by the Trusted Types directives defined in <a href="https://www.w3.org/TR/CSP3/">W3C Content Security Policy Level 3</a> and the <a href="https://w3c.github.io/trusted-types/dist/spec/">W3C Trusted Types specification</a>.</p>
+
+<p>Keeping permissions narrow across a multi-surface application depends on ordering route header rules from broadest catch-all to most specific:</p>
+
 <ul>
-  <li><code>/:path*</code> receives the public policy with no Clerk origins and no WebAssembly compilation allowance.</li>
-  <li><code>WASM_POLICY_SOURCES</code> adds <code>'wasm-unsafe-eval'</code> only on <code>/platform/sql</code> and its DuckDB worker asset (<code>/_next/static/media/:file(duckdb-browser-eh\\.worker\\.[^/]+\\.js)</code>), because browsers have disagreed on whether a dedicated worker inherits the page policy or its own script response policy. JavaScript <code>'unsafe-eval'</code> stays refused everywhere.</li>
-  <li><code>/admin/:path*</code> and <code>/api/admin/:path*</code> come last and add the single Clerk hostname decoded from <code>NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY</code>, plus Cloudflare challenge and Clerk telemetry hosts needed for sign-in. Public visitor routes never widen their CSP for admin authentication.</li>
+  <li>Public visitor routes receive the strictest baseline policy, with zero authentication provider origins and zero WebAssembly compilation permissions.</li>
+  <li>The in-browser SQL workspace at <a href="/platform/sql">/platform/sql</a> and its dedicated DuckDB browser worker asset receive an isolated WebAssembly compilation allowance, scoped to both the page route and the worker script response because browsers have historically disagreed on whether a dedicated worker inherits the host page policy or its own script response headers. JavaScript dynamic evaluation stays refused on every route.</li>
+  <li>Admin routes and admin API endpoints come last, widening script and connection origins exclusively for the configured authentication provider hostname and its sign-in challenge hosts. Public pages never inherit admin authentication allowances.</li>
 </ul>
-<p>Both <a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/require-trusted-types-for">MDN's <code>require-trusted-types-for</code> reference</a> and <a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/trusted-types">MDN's <code>trusted-types</code> reference</a> note that enforcing Trusted Types requires pairing the sink restriction with an explicit policy allowlist. Sharing <code>TRUSTED_TYPES_ALLOWLIST</code> directly between <code>lib/trusted-types.ts</code> and <code>lib/security-headers.ts</code> keeps the header and the client code from drifting apart.</p>
 
-<h2>Client bootstrap and the four first-party policies</h2>
-<p>When a browser enforces <code>require-trusted-types-for 'script'</code>, every assignment to an HTML, script, or script-URL sink must pass a typed object created by a registered policy from <a href="https://developer.mozilla.org/en-US/docs/Web/API/Trusted_Types_API">the Trusted Types API</a>. If any third-party script or framework helper writes a raw string before a <code>default</code> policy exists, the browser throws a <code>TypeError</code> immediately.</p>
-<p>To win that race, <code>instrumentation-client.ts</code> calls <code>initTrustedTypes()</code> at root client startup before Sentry or route components initialize:</p>
-<pre><code class="language-ts">import { initTrustedTypes } from "@/lib/trusted-types";
+<p>As <a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/require-trusted-types-for">MDN's require-trusted-types-for reference</a> and <a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/trusted-types">MDN's trusted-types reference</a> both note, enforcing sink restrictions requires pairing them with an explicit policy allowlist. Sharing a single allowlist definition between the HTTP header builder and the client policy bootstrap guarantees the server header and browser runtime never drift apart.</p>
 
-if (typeof window !== "undefined") {
-  initTrustedTypes();
-}</code></pre>
-<p><code>lib/trusted-types.ts</code> has zero runtime imports so bootstrapping it at the root never pulls extra modules into the initial layout bundle. It defines four named first-party policies in <code>TRUSTED_TYPES_POLICY_NAMES</code> and exports the seven-entry <code>TRUSTED_TYPES_ALLOWLIST</code>:</p>
+<h2>Early client bootstrap and four narrow first-party policies</h2>
+
+<p>Once a browser enforces Trusted Types for scripts, every assignment to an HTML, script, or script-URL sink must receive a typed value minted by an allowlisted policy from the <a href="https://developer.mozilla.org/en-US/docs/Web/API/Trusted_Types_API">MDN Trusted Types API</a>. If any framework chunk or analytics helper writes a raw string before a default fallback policy exists, the browser throws a TypeError immediately and aborts execution.</p>
+
+<p>Winning that startup race means initializing policies in client root instrumentation before telemetry SDKs or route components mount, while keeping the policy module completely free of runtime imports so bootstrapping never inflates the initial layout bundle. The allowlist combines four first-party policies with three narrow runtime entries:</p>
+
 <ul>
-  <li><code>default</code> is a fail-closed fallback registered once during startup. Its <code>createScriptURL</code> handler allows only same-origin paths under <code>/_next/static/</code>, <code>/_vercel/insights/</code>, <code>/_vercel/speed-insights/</code>, exact <code>/sw.js</code>, and <code>https://va.vercel-scripts.com/v1/*</code>. Its <code>createScript</code> handler allows only the empty string and <code>"return this"</code> feature-detection probes. Its <code>createHTML</code> handler rejects any string containing <code>&lt;</code>, with one exact exception for React DOM's inert <code>&lt;script&gt;&lt;/script&gt;</code> literal used when mounting JSON-LD script nodes during client navigation.</li>
-  <li><code>portfolio-html</code> wraps already-sanitized HTML through <code>createTrustedHTML()</code> for first-party <code>dangerouslySetInnerHTML</code> and <code>DOMParser.parseFromString</code> sinks in <code>components/RichNarrative.tsx</code>, <code>components/study-data/ReviewerGuidePanel.tsx</code>, and <code>components/ui/FAQAccordion.tsx</code>.</li>
-  <li><code>portfolio-mermaid</code> wraps Mermaid diagram output through <code>createTrustedMermaidSvg()</code> in <code>components/MermaidDiagram.tsx</code>, requiring an <code>&lt;svg</code> root and throwing a <code>TypeError</code> on any <code>&lt;script</code> tag or <code>javascript:</code> URI.</li>
-  <li><code>portfolio-script-url</code> validates same-origin HTTP(S) paths through <code>createTrustedScriptURL()</code> and <code>createTrustedWorker()</code> for Service Worker registration in <code>components/providers/SerwistRegister.tsx</code> and DuckDB worker creation in <code>components/platform/sql/sql-engine.ts</code>.</li>
+  <li>A fail-closed default policy registered once at startup handles framework and analytics sinks without opening a blank check. Its script-URL handler permits only same-origin Next.js static chunks, Vercel analytics paths, the exact Service Worker path, and the pinned analytics script origin. Its script handler allows only empty strings and harmless feature-detection probes. Its HTML handler rejects any string containing an opening angle bracket, with one exact exception for React's inert empty script placeholder used during client navigation.</li>
+  <li>A dedicated HTML policy wraps already-sanitized markup for first-party rich narratives, reviewer guide panels on <a href="/study-data">/study-data</a>, and FAQ accordions.</li>
+  <li>A diagram policy guards rendered Mermaid SVG output, requiring a genuine SVG root element and throwing immediately if any script tag or JavaScript URI appears anywhere in the markup.</li>
+  <li>A script-URL policy validates same-origin HTTP or HTTPS paths before Service Worker registration or DuckDB worker creation.</li>
 </ul>
-<p>Three more entries complete the seven-item <code>TRUSTED_TYPES_ALLOWLIST</code>: <code>nextjs#bundler</code> for Next.js webpack chunk and bundled module-worker loading, <code>dompurify</code> for <code>isomorphic-dompurify</code>'s internal sanitization policy, and <code>'allow-duplicates'</code> so policy registration stays idempotent across chunk boundaries and hot module replacement.</p>
-<p>Browsers without <code>window.trustedTypes</code> (such as Firefox and older Safari releases) do not get a free pass. <code>createTrustedScriptURL()</code> and <code>createTrustedMermaidSvg()</code> still run the exact same URL and SVG validation functions and return plain strings, so cross-origin worker URLs and script-bearing SVGs fail closed across every engine.</p>
 
-<h2>Production rollout and closing the violation inventory</h2>
-<p>Turning on enforcement blind in a Next.js app with third-party analytics, Mermaid diagrams, and a Service Worker is a good way to break navigation for real visitors. I ran a report-only window first, collected browser violation reports in Sentry, and recorded the full inventory in <code>SECURITY.md</code> before flipping to enforced mode on 2026-12-15 (closing the 7-day review window originally targeted for 2026-12-07).</p>
-<p>Two production violation groups showed up during that inventory:</p>
-<ul>
-  <li><code>PORTFOLIO-E</code> flagged <code>require-trusted-types-for</code> violations on raw string sink assignments. Registering the fail-closed <code>default</code> policy at root startup covered <code>@vercel/analytics/next</code>, <code>@vercel/speed-insights/next</code>, <code>/_next/static/*</code>, <code>/sw.js</code>, and benign feature probes. First-party sinks moved onto <code>portfolio-script-url</code>, <code>portfolio-html</code>, and <code>portfolio-mermaid</code>, and unnecessary <code>innerHTML = ""</code> clears were replaced with <code>replaceChildren()</code>.</li>
-  <li><code>PORTFOLIO-F</code> flagged <code>trusted-types</code> allowlist rejections when <code>isomorphic-dompurify</code> created its <code>dompurify</code> policy at runtime. Adding <code>dompurify</code> to <code>TRUSTED_TYPES_ALLOWLIST</code> closed that group cleanly.</li>
-</ul>
-<p>One Mobile Safari violation stays intentionally excluded from the allowlist: browser-injected <code>decodeHTMLEntitiesPolicy</code> events. Allowlisting an internal browser-specific policy name that first-party code never creates would widen the policy surface for no application benefit.</p>
-<p>Once both groups were closed and verified on 2026-12-15, I retired the temporary <code>Content-Security-Policy-Report-Only</code> and <code>Reporting-Endpoints</code> headers completely. Leaving a permanent CSP report endpoint pointed at Sentry would burn free-tier event quota on browser extensions and crawler noise (ADR 0036). Enforced headers protect the browser directly without paying an ongoing telemetry tax.</p>
+<p>Three remaining allowlist entries complete the runtime surface: the Next.js bundler policy used for webpack chunk and module-worker loading, the DOMPurify sanitizer's internal policy, and duplicate-policy allowance so registration stays idempotent across hot reloads and chunk boundaries. Browsers that do not yet expose the Trusted Types API do not receive a free pass either. Every first-party wrapper runs the exact same URL and SVG validation logic before returning plain strings, so cross-origin worker URLs and script-bearing diagrams fail closed across every browser engine.</p>
+
+<h2>Report-only rollout and closing the violation inventory</h2>
+
+<p>Flipping Trusted Types enforcement on blind in a production application with analytics, Service Workers, and diagram rendering is a reliable way to break navigation for visitors. Running a report-only observation window first and collecting browser violation payloads let me inventory every real sink before enforcement went live.</p>
+
+<p>Two concrete violation groups surfaced during observation. The first came from raw string assignments at analytics, Service Worker, and DOM-clearing sinks. Registering the fail-closed default policy at startup covered first-party static chunks and analytics loaders, while application sinks moved onto the named HTML, SVG, and script-URL policies and raw innerHTML clears were replaced with standard child-removal calls. The second group came from the HTML sanitizer registering its own named policy at runtime, which closed cleanly once that policy name entered the shared allowlist.</p>
+
+<p>One Mobile Safari report stayed intentionally excluded from the allowlist: an internal browser-injected HTML entity decoding policy that application code never creates. Widening the site's policy surface for an internal browser mechanism would add allowlist noise with zero functional benefit. Once both real violation groups were verified closed, I retired the temporary report-only and reporting-endpoint headers completely. Leaving a permanent CSP telemetry endpoint attached to an external error tracker burns free-tier event quota on browser extensions and automated crawlers, whereas enforced headers protect the visitor directly with zero ongoing telemetry tax.</p>
 
 <h2>Upstream URL and HTML boundary guards</h2>
-<p>Trusted Types narrows the set of places where raw strings can become executable DOM, while the <a href="https://cheatsheetseries.owasp.org/cheatsheets/DOM_based_XSS_Prevention_Cheat_Sheet.html">OWASP DOM based XSS Prevention Cheat Sheet</a> is clear that defense in depth still starts at the input boundary. Not every dangerous value hits a Trusted Types sink: an <code>&lt;a href="javascript:..."&gt;</code> attribute or an unescaped attribute swap can still cause trouble before a sink policy ever runs.</p>
-<p>Commit <code>24a8f7e4</code> (#4346) tightened URL protocol handling in two places. First, <code>lib/schemas.ts</code> introduced <code>httpsUrlIssue</code> and <code>createHttpsUrlSchema</code> so every external URL field in blog and case-study schemas must parse as an absolute <code>https:</code> URL with a hostname, at most 2048 characters, and no embedded username or password. In the same file, <code>FallbackMemorySchema.redisUrl</code> now restricts connection strings to <code>https:</code>, <code>redis:</code>, or <code>rediss:</code> with a non-empty hostname:</p>
-<pre><code class="language-ts">export function httpsUrlIssue(value: string, label = "URL"): string | null {
-  const trimmed = value.trim();
-  if (trimmed.length &gt; MAX_HTTPS_URL_LENGTH) {
-    return \`\${label} cannot exceed \${MAX_HTTPS_URL_LENGTH} characters.\`;
-  }
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    return \`\${label} must be a valid URL.\`;
-  }
-  if (parsed.protocol !== "https:" || !parsed.hostname) {
-    return \`\${label} must start with https://.\`;
-  }
-  if (parsed.username || parsed.password) {
-    return \`\${label} cannot contain a user name or password.\`;
-  }
-  return null;
-}</code></pre>
-<p>Second, <code>components/CaseStudyHeroActions.tsx</code> routes both <code>githubUrl</code> and <code>externalPlatformUrl</code> through <code>parseValidExternalPlatformUrl</code> before rendering any anchor tag. If a link uses <code>javascript:</code>, <code>data:</code>, plain <code>http:</code>, or userinfo credentials like <code>https://user:pass@github.com/...</code>, the helper returns <code>null</code> and the component omits that link while rendering the remaining valid actions.</p>
-<p>Commit <code>361733a5</code> (#4250) closed a subtler HTML boundary bug in <code>components/RichNarrative.tsx</code>. The site supports a simplified-terminology mode where <code>resolveTermSwap</code> replaces the inner text of annotated <code>&lt;span&gt;</code> and <code>&lt;abbr&gt;</code> tags with the value stored in <code>data-term</code> before client rehydration finishes. If <code>data-term</code> contained entity-encoded markup such as <code>&amp;lt;b&amp;gt;bold&amp;lt;/b&amp;gt;</code>, decoding HTML entities without re-escaping the result would turn inert attribute text back into live HTML tags.</p>
-<p>The fix keeps parsing and escaping explicit inside <code>resolveTermSwap</code>:</p>
-<pre><code class="language-ts">function escapeHtmlText(str: string): string {
-  return str.replace(/&amp;/g, "&amp;amp;").replace(/&lt;/g, "&amp;lt;").replace(/&gt;/g, "&amp;gt;");
-}
 
-export function resolveTermSwap(html: string, simplified: boolean): string {
-  if (!html || !simplified) {
-    return html || "";
-  }
+<p>Trusted Types narrows the set of sinks where raw strings can become executable DOM, yet the <a href="https://cheatsheetseries.owasp.org/cheatsheets/DOM_based_XSS_Prevention_Cheat_Sheet.html">OWASP DOM-based XSS Prevention Cheat Sheet</a> stresses that defense in depth still begins at input boundaries. Dangerous values do not always travel through a Trusted Types sink: an anchor tag carrying a JavaScript URI or an unescaped attribute text swap can still create risk before a sink policy ever runs.</p>
 
-  const termTagRegex =
-    /&lt;(span|abbr)\\b((?:[^&gt;"']|"[^"]*"|'[^']*')*)&gt;([\\s\\S]*?)&lt;\\/\\1&gt;/gi;
+<p>Tightening schema validation across blog and <a href="/case-studies">case study</a> metadata requires every external link to parse as an absolute HTTPS URL with a valid hostname, a 2048-character upper bound, and zero embedded username or password credentials. Redis connection strings restrict protocols to HTTPS or Redis schemes with a non-empty host. At the UI boundary, hero action links pass through the same strict URL parser before rendering any anchor tag, silently omitting any malformed, non-HTTPS, or credential-bearing link while preserving valid actions.</p>
 
-  return html.replace(termTagRegex, (fullTag, tagName, attrs: string) =&gt; {
-    const rawTerm = extractDataTerm(attrs);
-    if (!rawTerm) {
-      return fullTag;
-    }
+<p>A subtler HTML boundary bug lived in the site's plain-language terminology swap mode, which replaces annotated span and abbreviation text with simpler definitions stored in data attributes before client rehydration completes. If a stored terminology attribute contained entity-encoded markup, decoding those entities without immediately re-escaping angle brackets and ampersands would turn inert attribute text back into live HTML tags. Parsing quoted and unquoted attribute values carefully, normalizing entities, and explicitly re-escaping ampersands and angle brackets before substitution guarantees that initial paint and rehydrated output render identical literal text.</p>
 
-    const visibleText = escapeHtmlText(decodeCodeEntities(rawTerm));
-    return \`&lt;\${tagName}\${attrs}&gt;\${visibleText}&lt;/\${tagName}&gt;\`;
-  });
-}</code></pre>
-<p><code>extractDataTerm</code> reads quoted or unquoted <code>data-term</code> attributes without tripping over <code>&gt;</code> characters inside quoted values, <code>decodeCodeEntities</code> normalizes the stored text, and <code>escapeHtmlText</code> escapes <code>&amp;</code>, <code>&lt;</code>, and <code>&gt;</code> before returning the replacement markup. Both the initial fallback paint and the async rehydrated tree render the exact same literal text.</p>
+<h2>Keeping security invariants pinned in CI</h2>
 
-<h2>Automated verification across unit, header, and browser tests</h2>
-<p>A security invariant that only gets checked on the day it ships erodes over the next ten pull requests. Every control described above is pinned by automated tests that run in CI:</p>
-<ul>
-  <li><code>__tests__/trusted-types.test.ts</code> runs 6 unit tests covering both browsers with <code>window.trustedTypes</code> and engines without it. It verifies the four first-party policies, rejects cross-origin, <code>javascript:</code>, <code>data:</code>, <code>vbscript:</code>, and malformed script URLs, confirms the <code>default</code> policy allows only the exact allowlisted paths, probes, and React's inert <code>&lt;script&gt;&lt;/script&gt;</code> literal, and rejects script-bearing Mermaid SVGs.</li>
-  <li><code>__tests__/static-csp.test.ts</code> runs 15 static CSP invariant tests checking that <code>buildContentSecurityPolicy</code> is deterministic with no nonce or <code>'strict-dynamic'</code>, that <code>next.config.ts</code> serves headers in catch-all, WASM, and admin order, that <code>'wasm-unsafe-eval'</code> never leaks outside <code>/platform/sql</code> and its DuckDB worker, that <code>require-trusted-types-for 'script'</code> and <code>trusted-types</code> stay enforced, and that <code>Content-Security-Policy-Report-Only</code> stays absent.</li>
-  <li><code>__tests__/e2e/trusted-types.spec.ts</code> runs 7 Playwright route checks across <code>/</code>, <code>/arcade/laser-loon</code>, <code>/clinical/pipeline-simulator</code>, <code>/study-data</code>, <code>/platform/sql</code>, <code>/neuro</code>, and <code>/case-studies</code>. Each check asserts the enforced CSP response headers, listens for <code>securitypolicyviolation</code> events, console errors, and page errors through hydration and 10 animation frames, and fails on any violation.</li>
-  <li><code>__tests__/case-study-hero-url-security.test.tsx</code> runs 41 parameterized test cases across 9 test blocks verifying valid Kaggle, PyPI, and GitHub <code>https:</code> links while rejecting lookalike hosts, userinfo credentials, <code>javascript:</code>, <code>data:</code>, <code>vbscript:</code>, <code>file:</code>, and plain <code>http:</code> URLs.</li>
-  <li><code>__tests__/RichNarrative.test.tsx</code> runs 7 tests covering time-sliced rehydration, unmount cancellation, terminology tooltips, and two regression cases proving entity-encoded HTML in <code>data-term</code> (both with and without <code>&gt;</code>) stays escaped literal text on initial paint and after rehydration.</li>
-</ul>
+<p>A security boundary that only gets verified on launch day erodes quietly over the next dozen pull requests. Keeping this architecture intact requires automated checks at three levels: fast unit tests verifying all four policies under both native Trusted Types and fallback engines, header invariant tests confirming route ordering and ensuring WebAssembly permissions never leak outside the SQL workspace, and headless browser navigation tests across key routes that fail immediately if any security policy violation event, console error, or page error fires through hydration.</p>
 
-<h2>What I would keep from this setup</h2>
-<p>Separating static caching from DOM sink enforcement turned out to be cleaner than chasing per-request nonces. A static CSP with <code>require-trusted-types-for 'script'</code> and a single shared <code>TRUSTED_TYPES_ALLOWLIST</code> keeps ISR intact, forces every new HTML or worker sink through a named policy in <code>lib/trusted-types.ts</code>, and surfaces mistakes immediately in Playwright before they reach production. Pairing that browser-level check with strict <code>https:</code> URL schemas and explicit HTML escaping at component boundaries means each layer backs up the next instead of hoping one control catches everything.</p>
-<p>Primary standards and references used in this architecture: <a href="https://w3c.github.io/trusted-types/dist/spec/">W3C Trusted Types specification</a>, <a href="https://www.w3.org/TR/CSP3/">W3C Content Security Policy Level 3</a>, <a href="https://developer.mozilla.org/en-US/docs/Web/API/Trusted_Types_API">MDN Trusted Types API</a>, <a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/require-trusted-types-for">MDN CSP <code>require-trusted-types-for</code></a>, <a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/trusted-types">MDN CSP <code>trusted-types</code></a>, and the <a href="https://cheatsheetseries.owasp.org/cheatsheets/DOM_based_XSS_Prevention_Cheat_Sheet.html">OWASP DOM based XSS Prevention Cheat Sheet</a>.</p>
+<p>Separating static edge caching from DOM sink enforcement proved far cleaner than chasing per-request nonces across every route. When every new HTML or worker sink must pass through a named policy and fails in automated browser checks if someone forgets, security stops being a memory test for reviewers. For the next evolution of this architecture on dynamic routes and background workers, read <a href="/blog/partitioned-csp-nonces-and-route-boundary-proofs-in-nextjs">Partitioned CSP Nonces and Route Boundary Proofs in Next.js</a>, <a href="/blog/resilient-web-workers-trusted-types-fallback-and-stale-response-guards">Resilient Web Workers, Trusted Types Fallbacks, and Stale Response Guards</a>, and <a href="/blog/compiling-plain-language-terms-and-css-anchor-tooltips">Compiling Plain-Language Terms and CSS Anchor Tooltips</a>.</p>
 `.trim(),
 };

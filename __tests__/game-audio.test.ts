@@ -281,6 +281,41 @@ describe("Game Audio & SoundEngine Core Integration (__tests__/game-audio.test.t
       unmount();
       expect(stopAllSpy).toHaveBeenCalledTimes(1);
     });
+
+    it("schedules multi-note cues on the Web Audio clock with zero setTimeout and cancels immediately on stopAll()", () => {
+      const audioSource = fs.readFileSync(
+        path.resolve(process.cwd(), "lib/dungeon/audio.ts"),
+        "utf-8"
+      );
+      expect(audioSource).not.toContain("setTimeout");
+      expect(audioSource).not.toMatch(/private\s+isMuted\b/);
+
+      const sessionSource = fs.readFileSync(
+        path.resolve(
+          process.cwd(),
+          "components/retro-labyrinth/useRetroLabyrinthSession.ts"
+        ),
+        "utf-8"
+      );
+      expect(sessionSource).not.toContain("retroAudio.playTone(");
+
+      retroAudio.playCriticalHit({ seed: "crit-1" });
+      retroAudio.playHackSuccess({ seed: "hack-1" });
+      retroAudio.playAlertPulse({ seed: "alert-1" });
+      retroAudio.playPickup({ seed: "pickup-1" });
+      retroAudio.playTerminalOpen({ seed: "term-1" });
+      retroAudio.playHexTick({ seed: "hex-1" });
+      retroAudio.playAccessDenied({ seed: "deny-1" });
+
+      // All notes are scheduled immediately on the Web Audio clock without waiting for timers.
+      expect(createdOscillators.length).toBeGreaterThanOrEqual(14);
+
+      getSoundEngine().stopAll();
+      createdOscillators.forEach((osc) => {
+        expect(osc.stop).toHaveBeenCalled();
+        expect(osc.disconnect).toHaveBeenCalled();
+      });
+    });
   });
 
   describe("3. Clinical Trial Chaos Sound Effects (lib/clinical-trial-chaos/sound-effects)", () => {

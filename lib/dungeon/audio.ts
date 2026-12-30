@@ -1,40 +1,73 @@
 /**
- * Procedural Web Audio API 8-Bit Chiptune Sound Synthesizer
+ * Procedural Web Audio API 8-Bit Chiptune Sound Synthesizer for Retro Labyrinth.
+ *
+ * Delegates all mute, volume, and accessibility governance to {@link SoundEngine}
+ * and synthesizes every game cue through the shared procedural foley kit in
+ * `@/lib/arcade` using Web Audio clock scheduling (no JS timer callbacks).
  * Safe for SSR, Node, and headless test environments.
  */
 
 import { useEffect } from "react";
-import { getSoundEngine, SoundEngine } from "@/lib/audio/sound-engine";
+import { playArcadeFoley, type ArcadeFoleyOptions } from "@/lib/arcade";
+import { getSoundEngine, type SoundEngine } from "@/lib/audio";
 
+/**
+ * Sound facade for Retro Labyrinth built on top of {@link SoundEngine} and the
+ * shared procedural foley kit.
+ */
 export class RetroAudioEngine {
-  private isMuted: boolean = false;
-  private engine: SoundEngine;
+  private readonly engine: SoundEngine;
 
+  /**
+   * Creates a new RetroAudioEngine wrapping the shared or injected {@link SoundEngine}.
+   *
+   * @param engine - Optional {@link SoundEngine} instance (defaults to `getSoundEngine()`).
+   */
   constructor(engine: SoundEngine = getSoundEngine()) {
     this.engine = engine;
   }
 
-  private isSoundAllowed(): boolean {
-    return !this.isMuted && this.engine.isSoundAllowed();
+  private playFoley(
+    preset: Parameters<typeof playArcadeFoley>[0],
+    options: Omit<ArcadeFoleyOptions, "engine"> = {}
+  ): void {
+    playArcadeFoley(preset, { ...options, engine: this.engine });
   }
 
+  /**
+   * Immediately halts all active and scheduled Web Audio sources on the underlying
+   * {@link SoundEngine}.
+   */
   public stopAll(): void {
     this.engine.stopAll();
   }
 
+  /**
+   * Updates the global mute state on {@link SoundEngine} and stops active audio
+   * when muting.
+   *
+   * @param muted - Whether audio playback should be muted.
+   */
   public setMuted(muted: boolean): void {
-    this.isMuted = muted;
-    if (muted) {
-      this.stopAll();
-    }
-  }
-
-  public getMuted(): boolean {
-    return this.isMuted;
+    this.engine.setMuted(muted);
   }
 
   /**
-   * Plays a customizable synthesized frequency pulse.
+   * Returns the current mute state from {@link SoundEngine}.
+   *
+   * @returns `true` if the underlying {@link SoundEngine} is muted.
+   */
+  public getMuted(): boolean {
+    return this.engine.isMuted();
+  }
+
+  /**
+   * Plays a customizable synthesized frequency pulse through {@link SoundEngine}.
+   *
+   * @param freq - Fundamental frequency in Hz.
+   * @param durationMs - Pulse duration in milliseconds (defaults to `80`).
+   * @param type - Oscillator waveform type (defaults to `"square"`).
+   * @param volume - Gain multiplier (defaults to `0.08`).
    */
   public playTone(
     freq: number,
@@ -42,7 +75,7 @@ export class RetroAudioEngine {
     type: OscillatorType = "square",
     volume: number = 0.08
   ): void {
-    if (!this.isSoundAllowed()) return;
+    if (!this.engine.isSoundAllowed()) return;
     this.engine.playTone({
       frequency: freq,
       duration: durationMs / 1000,
@@ -52,80 +85,103 @@ export class RetroAudioEngine {
   }
 
   /**
-   * Subnet step movement blip.
+   * Subnet step movement blip with subtle filtered noise transient.
+   *
+   * @param options - Optional deterministic seed, volume, or stereo pan override.
    */
-  public playStep(): void {
-    this.playTone(220, 40, "triangle", 0.04);
+  public playStep(options?: Omit<ArcadeFoleyOptions, "engine">): void {
+    this.playFoley("cyberStep", options);
   }
 
   /**
-   * Port Scan frequency ramp.
+   * Port Scan resonant frequency ramp and highpass sweep.
+   *
+   * @param options - Optional deterministic seed, volume, or stereo pan override.
    */
-  public playPortScan(): void {
-    if (!this.isSoundAllowed()) return;
-    this.engine.playTone({
-      frequency: 400,
-      endFrequency: 1200,
-      duration: 0.15,
-      type: "sawtooth",
-      volume: 0.06,
-    });
+  public playPortScan(options?: Omit<ArcadeFoleyOptions, "engine">): void {
+    this.playFoley("cyberPortScan", options);
   }
 
   /**
-   * High-impact Exploit blast sound.
+   * High-impact Exploit blast with downward sweep and lowpass noise transient.
+   *
+   * @param options - Optional deterministic seed, volume, or stereo pan override.
    */
-  public playExploitBlast(): void {
-    if (!this.isSoundAllowed()) return;
-    this.engine.playTone({
-      frequency: 280,
-      endFrequency: 60,
-      duration: 0.25,
-      type: "sawtooth",
-      volume: 0.1,
-    });
+  public playExploitBlast(options?: Omit<ArcadeFoleyOptions, "engine">): void {
+    this.playFoley("cyberExploitBlast", options);
   }
 
   /**
-   * Critical CVE hit arpeggio.
+   * Critical CVE hit arpeggio scheduled on the Web Audio clock.
+   *
+   * @param options - Optional deterministic seed, volume, or stereo pan override.
    */
-  public playCriticalHit(): void {
-    this.playTone(523.25, 60, "square", 0.08); // C5
-    setTimeout(() => this.playTone(659.25, 60, "square", 0.08), 50); // E5
-    setTimeout(() => this.playTone(783.99, 120, "square", 0.09), 100); // G5
+  public playCriticalHit(options?: Omit<ArcadeFoleyOptions, "engine">): void {
+    this.playFoley("cyberCriticalHit", options);
   }
 
   /**
-   * Hex terminal bypass success fanfare.
+   * Hex terminal bypass success fanfare scheduled on the Web Audio clock.
+   *
+   * @param options - Optional deterministic seed, volume, or stereo pan override.
    */
-  public playHackSuccess(): void {
-    const notes = [440, 554.37, 659.25, 880];
-    notes.forEach((freq, idx) => {
-      setTimeout(() => {
-        this.playTone(freq, 90, "sine", 0.08);
-      }, idx * 70);
-    });
+  public playHackSuccess(options?: Omit<ArcadeFoleyOptions, "engine">): void {
+    this.playFoley("cyberHackSuccess", options);
   }
 
   /**
-   * Security Alert / IDS alarm pulse.
+   * Security Alert / IDS alarm pulse scheduled on the Web Audio clock.
+   *
+   * @param options - Optional deterministic seed, volume, or stereo pan override.
    */
-  public playAlertPulse(): void {
-    this.playTone(880, 100, "square", 0.06);
-    setTimeout(() => this.playTone(440, 100, "square", 0.06), 110);
+  public playAlertPulse(options?: Omit<ArcadeFoleyOptions, "engine">): void {
+    this.playFoley("cyberAlertPulse", options);
   }
 
   /**
-   * Item / Crypto pickup chime.
+   * Item / Crypto pickup chime scheduled on the Web Audio clock.
+   *
+   * @param options - Optional deterministic seed, volume, or stereo pan override.
    */
-  public playPickup(): void {
-    this.playTone(587.33, 50, "sine", 0.07);
-    setTimeout(() => this.playTone(880, 80, "sine", 0.07), 40);
+  public playPickup(options?: Omit<ArcadeFoleyOptions, "engine">): void {
+    this.playFoley("cyberPickup", options);
+  }
+
+  /**
+   * Terminal boot sweep played when opening a hacking terminal.
+   *
+   * @param options - Optional deterministic seed, volume, or stereo pan override.
+   */
+  public playTerminalOpen(options?: Omit<ArcadeFoleyOptions, "engine">): void {
+    this.playFoley("cyberTerminalOpen", options);
+  }
+
+  /**
+   * Crisp tactile chime played when selecting a hex matrix cell.
+   *
+   * @param options - Optional deterministic seed, volume, or stereo pan override.
+   */
+  public playHexTick(options?: Omit<ArcadeFoleyOptions, "engine">): void {
+    this.playFoley("cyberHexTick", options);
+  }
+
+  /**
+   * Low dissonant denial cue played on failed hack attempts or insufficient vendor funds.
+   *
+   * @param options - Optional deterministic seed, volume, or stereo pan override.
+   */
+  public playAccessDenied(options?: Omit<ArcadeFoleyOptions, "engine">): void {
+    this.playFoley("cyberAccessDenied", options);
   }
 }
 
+/** Shared {@link RetroAudioEngine} singleton for Retro Labyrinth sessions. */
 export const retroAudio = new RetroAudioEngine();
 
+/**
+ * React lifecycle hook that immediately cancels active Retro Labyrinth audio
+ * sources when the hosting component unmounts.
+ */
 export function useRetroAudioCleanup(): void {
   useEffect(() => {
     return () => {

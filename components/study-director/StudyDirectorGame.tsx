@@ -181,26 +181,134 @@ export const StudyDirectorGame: React.FC<{ officeFirst?: boolean }> = ({
     officeFirst,
   });
 
+  const hitStopRafRef = useRef<number | null>(null);
+  const hitStopLastTimeRef = useRef<number | null>(null);
+  const hitStopStageElRef = useRef<HTMLDivElement | null>(null);
+
+  const clearHitStop = useCallback(() => {
+    if (hitStopRafRef.current !== null) {
+      window.cancelAnimationFrame(hitStopRafRef.current);
+      hitStopRafRef.current = null;
+    }
+    hitStopLastTimeRef.current = null;
+    hitStopClock.reset();
+    fxStageRef.current?.removeAttribute("data-hit-stopped");
+    hitStopStageElRef.current?.removeAttribute("data-hit-stopped");
+    hitStopStageElRef.current = null;
+  }, [hitStopClock, fxStageRef]);
+
+  const triggerHitStop = useCallback(
+    (ms: number) => {
+      if (calmMotion) return;
+      hitStop(ms);
+      if (!hitStopClock.isFrozen()) return;
+
+      const stageEl = fxStageRef.current;
+      if (stageEl) {
+        stageEl.setAttribute("data-hit-stopped", "true");
+        hitStopStageElRef.current = stageEl;
+      }
+
+      if (hitStopRafRef.current !== null) {
+        return;
+      }
+
+      let inSchedule = false;
+      const finishHitStop = () => {
+        hitStopRafRef.current = null;
+        hitStopLastTimeRef.current = null;
+        fxStageRef.current?.removeAttribute("data-hit-stopped");
+        hitStopStageElRef.current?.removeAttribute("data-hit-stopped");
+        hitStopStageElRef.current = null;
+      };
+
+      hitStopLastTimeRef.current = null;
+      const stepFrame = (timestamp: number) => {
+        if (inSchedule) {
+          hitStopClock.reset();
+          finishHitStop();
+          return;
+        }
+        if (!hitStopClock.isFrozen()) {
+          finishHitStop();
+          return;
+        }
+        const prev = hitStopLastTimeRef.current;
+        hitStopLastTimeRef.current = timestamp;
+        const dtSec =
+          prev === null ? 0 : Math.max(0, (timestamp - prev) / 1000);
+        if (dtSec > 0) {
+          hitStopClock.step(dtSec);
+        }
+        if (hitStopClock.isFrozen()) {
+          inSchedule = true;
+          const nextId = window.requestAnimationFrame(stepFrame);
+          inSchedule = false;
+          if (hitStopClock.isFrozen()) {
+            hitStopRafRef.current = nextId;
+          }
+        } else {
+          finishHitStop();
+        }
+      };
+
+      inSchedule = true;
+      const rafId = window.requestAnimationFrame(stepFrame);
+      inSchedule = false;
+      if (hitStopClock.isFrozen()) {
+        hitStopRafRef.current = rafId;
+      }
+    },
+    [calmMotion, hitStop, hitStopClock, fxStageRef]
+  );
+
   const assignStageRef = useCallback(
     (node: HTMLElement | null) => {
       const div = node as HTMLDivElement | null;
+      if (!div && fxStageRef.current) {
+        fxStageRef.current.removeAttribute("data-hit-stopped");
+      }
       rootRef.current = div;
       fxStageRef.current = div;
+      if (div) {
+        if (hitStopClock.isFrozen() && !calmMotion) {
+          div.setAttribute("data-hit-stopped", "true");
+          hitStopStageElRef.current = div;
+        } else {
+          div.removeAttribute("data-hit-stopped");
+        }
+      }
     },
-    [rootRef, fxStageRef]
+    [rootRef, fxStageRef, hitStopClock, calmMotion]
   );
 
+  const prevResetSeedRef = useRef<string | null>(state?.seed ?? null);
+  const prevResetStatusRef = useRef<StudyState["status"] | null>(
+    state?.status ?? null
+  );
   useEffect(() => {
+    const seedChanged =
+      state !== null &&
+      prevResetSeedRef.current !== null &&
+      state.seed !== prevResetSeedRef.current;
+    const restartedFromComplete =
+      prevResetStatusRef.current === "complete" && state?.status === "running";
+    prevResetSeedRef.current = state?.seed ?? null;
+    prevResetStatusRef.current = state?.status ?? null;
+
     if (
       worldMode ||
       tutorialActive ||
       !state ||
-      state.status !== "running" ||
-      calmMotion
+      calmMotion ||
+      seedChanged ||
+      restartedFromComplete
     ) {
-      hitStopClock.reset();
+      clearHitStop();
     }
-  }, [worldMode, tutorialActive, state, calmMotion, hitStopClock]);
+  }, [worldMode, tutorialActive, state, calmMotion, clearHitStop]);
+
+  useEffect(() => clearHitStop, [clearHitStop]);
 
   const prevStateRef = useRef<StudyState | null>(state);
   const prevOutcomeSeqRef = useRef<number>(outcome?.seq ?? 0);
@@ -242,7 +350,7 @@ export const StudyDirectorGame: React.FC<{ officeFirst?: boolean }> = ({
       playArcadeFoley("closeoutFanfare", { seed: `${seedBase}:closeout` });
       shake(3);
       flash("#f59e0b");
-      hitStop(90);
+      triggerHitStop(90);
       haptic("success");
       return;
     }
@@ -273,13 +381,13 @@ export const StudyDirectorGame: React.FC<{ officeFirst?: boolean }> = ({
         playArcadeFoley("crisisAlert", { seed: `${seedBase}:crisis` });
         shake(5);
         flash("#f43f5e");
-        hitStop(80);
+        triggerHitStop(80);
         haptic("warning");
       } else if (deviationsIncreased) {
         playArcadeFoley("protocolDeviation", { seed: `${seedBase}:dev` });
         shake(4);
         flash("#f59e0b");
-        hitStop(60);
+        triggerHitStop(60);
         haptic("heavy");
       } else {
         flash("#f59e0b");
@@ -295,7 +403,7 @@ export const StudyDirectorGame: React.FC<{ officeFirst?: boolean }> = ({
           playArcadeFoley("protocolDeviation", { seed: `${seedBase}:dev` });
           shake(4);
           flash("#f43f5e");
-          hitStop(60);
+          triggerHitStop(60);
           haptic("fail");
         } else {
           playArcadeFoley("paperStamp", { seed: `${seedBase}:decision` });
@@ -310,7 +418,7 @@ export const StudyDirectorGame: React.FC<{ officeFirst?: boolean }> = ({
           playArcadeFoley("protocolDeviation", { seed: `${seedBase}:audit` });
           shake(4);
           flash("#f59e0b");
-          hitStop(60);
+          triggerHitStop(60);
           haptic("warning");
         } else {
           playArcadeFoley("auditPing", { seed: `${seedBase}:audit` });
@@ -347,7 +455,7 @@ export const StudyDirectorGame: React.FC<{ officeFirst?: boolean }> = ({
     events,
     shake,
     flash,
-    hitStop,
+    triggerHitStop,
     haptic,
   ]);
 

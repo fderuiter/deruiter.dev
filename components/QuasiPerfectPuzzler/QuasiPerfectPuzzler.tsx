@@ -151,6 +151,87 @@ export const QuasiPerfectPuzzler: React.FC = () => {
     history.length > 0 && !isOOM && (!levelSolved || tutorialActive);
   const canRedo = redoHistory.length > 0 && !isOOM && !levelSolved;
 
+  const hitStopRafRef = useRef<number | null>(null);
+  const hitStopLastTimeRef = useRef<number | null>(null);
+  const hitStopStageElRef = useRef<HTMLDivElement | null>(null);
+
+  const clearHitStop = useCallback(() => {
+    if (hitStopRafRef.current !== null) {
+      window.cancelAnimationFrame(hitStopRafRef.current);
+      hitStopRafRef.current = null;
+    }
+    hitStopLastTimeRef.current = null;
+    hitStopClock.reset();
+    fxStageRef.current?.removeAttribute("data-hit-stopped");
+    hitStopStageElRef.current?.removeAttribute("data-hit-stopped");
+    hitStopStageElRef.current = null;
+  }, [hitStopClock, fxStageRef]);
+
+  const triggerHitStop = useCallback(
+    (ms: number) => {
+      if (fx.calmMotion) return;
+      fx.hitStop(ms);
+      if (!hitStopClock.isFrozen()) return;
+
+      const stageEl = fxStageRef.current;
+      if (stageEl) {
+        stageEl.setAttribute("data-hit-stopped", "true");
+        hitStopStageElRef.current = stageEl;
+      }
+
+      if (hitStopRafRef.current !== null) {
+        return;
+      }
+
+      let inSchedule = false;
+      const finishHitStop = () => {
+        hitStopRafRef.current = null;
+        hitStopLastTimeRef.current = null;
+        fxStageRef.current?.removeAttribute("data-hit-stopped");
+        hitStopStageElRef.current?.removeAttribute("data-hit-stopped");
+        hitStopStageElRef.current = null;
+      };
+
+      hitStopLastTimeRef.current = null;
+      const stepFrame = (timestamp: number) => {
+        if (inSchedule) {
+          hitStopClock.reset();
+          finishHitStop();
+          return;
+        }
+        if (!hitStopClock.isFrozen()) {
+          finishHitStop();
+          return;
+        }
+        const prev = hitStopLastTimeRef.current;
+        hitStopLastTimeRef.current = timestamp;
+        const dtSec =
+          prev === null ? 0 : Math.max(0, (timestamp - prev) / 1000);
+        if (dtSec > 0) {
+          hitStopClock.step(dtSec);
+        }
+        if (hitStopClock.isFrozen()) {
+          inSchedule = true;
+          const nextId = window.requestAnimationFrame(stepFrame);
+          inSchedule = false;
+          if (hitStopClock.isFrozen()) {
+            hitStopRafRef.current = nextId;
+          }
+        } else {
+          finishHitStop();
+        }
+      };
+
+      inSchedule = true;
+      const rafId = window.requestAnimationFrame(stepFrame);
+      inSchedule = false;
+      if (hitStopClock.isFrozen()) {
+        hitStopRafRef.current = rafId;
+      }
+    },
+    [fx, hitStopClock, fxStageRef]
+  );
+
   // Undo and Reset, from the keys, the buttons and the screen-reader row,
   // tell the tutorial when they did something.
   const undoStep = useCallback(() => {
@@ -159,31 +240,32 @@ export const QuasiPerfectPuzzler: React.FC = () => {
     handleUndo();
   }, [canUndo, handleUndo, signalTutorial]);
   const resetLevel = useCallback(() => {
-    hitStopClock.reset();
+    clearHitStop();
     signalTutorial(QUASI_TUTORIAL_SIGNALS.reset);
     handleResetLevel();
-  }, [handleResetLevel, hitStopClock, signalTutorial]);
+  }, [clearHitStop, handleResetLevel, signalTutorial]);
 
-  // Clear any active hit-stop freeze on level change, mode/variant/tab switches,
-  // proof reset, or calm-motion transitions.
+  // Clear any active hit-stop freeze on level change, subgoal/mode/variant/tab
+  // switches, proof reset, or calm-motion transitions.
   useEffect(() => {
-    hitStopClock.reset();
+    clearHitStop();
   }, [
     currentLevelIndex,
+    activeSubgoal.id,
     activeVariant,
     activeTab,
     gameMode,
     fx.calmMotion,
-    hitStopClock,
+    clearHitStop,
   ]);
 
   useEffect(() => {
     if (proofSteps.length === 0) {
-      hitStopClock.reset();
+      clearHitStop();
     }
-  }, [proofSteps.length, hitStopClock]);
+  }, [proofSteps.length, clearHitStop]);
 
-  useEffect(() => () => hitStopClock.reset(), [hitStopClock]);
+  useEffect(() => clearHitStop, [clearHitStop]);
 
   // Opening the hints and picking a card are practice steps.
   useEffect(() => {
@@ -1120,7 +1202,7 @@ export const QuasiPerfectPuzzler: React.FC = () => {
                       isProofComplete={levelSolved || activeSubgoal.isCompleted}
                       isTacticActive={selectedTacticIndex !== null}
                       rewriteCount={proofSteps.length}
-                      onHitStop={fx.hitStop}
+                      onHitStop={triggerHitStop}
                       targetingHint={targetingHint}
                       statusMessage={latestLog}
                     />

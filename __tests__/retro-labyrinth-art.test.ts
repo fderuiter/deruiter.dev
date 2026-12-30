@@ -33,6 +33,7 @@ import {
 import {
   ATLAS,
   SPRITES,
+  SPRITE_FRAMES,
   parseSprite,
   spriteOutline,
 } from "@/components/retro-labyrinth/labyrinth-atlas";
@@ -198,6 +199,48 @@ describe("sprites", () => {
         if (on) expect(ring[y + 1][x + 1]).toBe(false);
       })
     );
+  });
+
+  it("defines two distinct valid 1-bit animation frames with matching dimensions and outlines for all 17 sprites", () => {
+    const actors = ["player", "bug", "drone", "slime", "daemon"] as const;
+    const names = Object.keys(SPRITES) as Array<keyof typeof SPRITES>;
+    expect(names).toHaveLength(17);
+
+    for (const name of names) {
+      const frames = SPRITE_FRAMES[name];
+      expect(frames, name).toHaveLength(2);
+      expect(frames[0], name).toBe(SPRITES[name]);
+      expect(frames[1].join("\n"), name).not.toBe(frames[0].join("\n"));
+
+      const expectedSize = (actors as readonly string[]).includes(name)
+        ? 12
+        : 8;
+      for (const [frameIdx, rows] of frames.entries()) {
+        const bitmap = parseSprite(rows);
+        expect(bitmap.width, `${name}[${frameIdx}]`).toBe(expectedSize);
+        expect(bitmap.height, `${name}[${frameIdx}]`).toBe(expectedSize);
+        expect(
+          rows.every((row) => /^[#.]+$/.test(row)),
+          `${name}[${frameIdx}]`
+        ).toBe(true);
+        expect(bitmap.ink.flat().some(Boolean), `${name}[${frameIdx}]`).toBe(
+          true
+        );
+
+        const outline = spriteOutline(bitmap);
+        expect(outline.length, `${name}[${frameIdx}] outline h`).toBe(
+          expectedSize + 2
+        );
+        expect(outline[0].length, `${name}[${frameIdx}] outline w`).toBe(
+          expectedSize + 2
+        );
+        bitmap.ink.forEach((row, y) =>
+          row.forEach((on, x) => {
+            if (on) expect(outline[y + 1][x + 1]).toBe(false);
+          })
+        );
+      }
+    }
   });
 
   it("draws each enemy type with a sprite and each state with a signal", () => {

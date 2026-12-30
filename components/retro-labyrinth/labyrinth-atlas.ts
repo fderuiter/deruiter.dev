@@ -240,6 +240,230 @@ export const SPRITES: Record<LabyrinthSpriteName, string[]> = {
   ],
 };
 
+/**
+ * Second animation frame for every 1-bit sprite (matching dimensions: 12x12
+ * for actors, 8x8 for pickups and route nodes).
+ */
+const SPRITES_FRAME_1: Record<LabyrinthSpriteName, string[]> = {
+  player: [
+    "....####....",
+    "...######...",
+    "..########..",
+    "..#..##..#..",
+    "..########..",
+    "...######...",
+    "..########..",
+    ".##########.",
+    "#.########.#",
+    "..##....##..",
+    ".##......##.",
+    ".##......##.",
+  ],
+  bug: [
+    ".#........#.",
+    "..#......#..",
+    "....####....",
+    "...#.##.#...",
+    "..########..",
+    "############",
+    "...######...",
+    "..###..###..",
+    "############",
+    "...######...",
+    "..#.#..#.#..",
+    ".#........#.",
+  ],
+  drone: [
+    ".#........#.",
+    ".##......##.",
+    "..#......#..",
+    "...######...",
+    "..########..",
+    "..#..##..#..",
+    "..########..",
+    "...######...",
+    "..#......#..",
+    ".##......##.",
+    ".#........#.",
+    "............",
+  ],
+  slime: [
+    "............",
+    "............",
+    "...######...",
+    "..########..",
+    ".##########.",
+    ".###.##.###.",
+    "############",
+    "############",
+    "##..####..##",
+    "############",
+    "############",
+    ".#.##..##.#.",
+  ],
+  daemon: [
+    ".#........#.",
+    "###......###",
+    ".##.####.##.",
+    "..########..",
+    "..##.##.##..",
+    "..########..",
+    "...#.##.#...",
+    ".##########.",
+    "####.##.####",
+    ".##########.",
+    "..#.#..#.#..",
+    "#..........#",
+  ],
+  coin: [
+    "...##...",
+    "..####..",
+    ".##..##.",
+    ".#.##.#.",
+    ".#.##.#.",
+    ".##..##.",
+    "..####..",
+    "...##...",
+  ],
+  mug: [
+    "..#.#.#.",
+    ".#...#..",
+    "#####...",
+    "#...###.",
+    "#...#.#.",
+    "#...###.",
+    "#...#...",
+    ".###....",
+  ],
+  box: [
+    "########",
+    "#.#..#.#",
+    "########",
+    "#......#",
+    "#.#..#.#",
+    "#.####.#",
+    "#......#",
+    "########",
+  ],
+  shield: [
+    "########",
+    "#..###.#",
+    "##..##.#",
+    "###..#.#",
+    ".#.##.#.",
+    ".#.##.#.",
+    "..#..#..",
+    "...##...",
+  ],
+  gem: [
+    "...##...",
+    ".######.",
+    "##.##.##",
+    "########",
+    ".##..##.",
+    "..#..#..",
+    "...##...",
+    "........",
+  ],
+  key: [
+    ".###....",
+    "#...#...",
+    "#...####",
+    "#...#.#.",
+    ".###..#.",
+    "........",
+    "........",
+    "........",
+  ],
+  bomb: [
+    ".....#.#",
+    "......#.",
+    "..####..",
+    ".######.",
+    "###..###",
+    "##.#####",
+    ".######.",
+    "..####..",
+  ],
+  chip: [
+    "#.#.#.#.",
+    "########",
+    "#..##..#",
+    "#..##..#",
+    "#..##..#",
+    "########",
+    "#.#.#.#.",
+    "........",
+  ],
+  plug: [
+    ".##..##.",
+    "..#..#..",
+    ".######.",
+    ".#.##.#.",
+    ".######.",
+    "...##...",
+    "...##...",
+    "...##...",
+  ],
+  skull: [
+    ".######.",
+    "########",
+    "#..##..#",
+    "#..##..#",
+    "########",
+    ".######.",
+    ".#.##.#.",
+    ".######.",
+  ],
+  disk: [
+    "########",
+    "#.##...#",
+    "#.##...#",
+    "#......#",
+    "#.####.#",
+    "#.##.#.#",
+    "#.####.#",
+    "########",
+  ],
+  node: [
+    "#..##..#",
+    "..#..#..",
+    ".#.##.#.",
+    "#.#..#.#",
+    "#.#..#.#",
+    ".#.##.#.",
+    "..#..#..",
+    "#..##..#",
+  ],
+};
+
+/**
+ * 2-frame animation pairs for all 17 sprites. Frame 0 references `SPRITES[name]`
+ * so single-frame callers stay backward compatible.
+ */
+export const SPRITE_FRAMES: Record<
+  LabyrinthSpriteName,
+  readonly [string[], string[]]
+> = {
+  player: [SPRITES.player, SPRITES_FRAME_1.player],
+  bug: [SPRITES.bug, SPRITES_FRAME_1.bug],
+  drone: [SPRITES.drone, SPRITES_FRAME_1.drone],
+  slime: [SPRITES.slime, SPRITES_FRAME_1.slime],
+  daemon: [SPRITES.daemon, SPRITES_FRAME_1.daemon],
+  coin: [SPRITES.coin, SPRITES_FRAME_1.coin],
+  mug: [SPRITES.mug, SPRITES_FRAME_1.mug],
+  box: [SPRITES.box, SPRITES_FRAME_1.box],
+  shield: [SPRITES.shield, SPRITES_FRAME_1.shield],
+  gem: [SPRITES.gem, SPRITES_FRAME_1.gem],
+  key: [SPRITES.key, SPRITES_FRAME_1.key],
+  bomb: [SPRITES.bomb, SPRITES_FRAME_1.bomb],
+  chip: [SPRITES.chip, SPRITES_FRAME_1.chip],
+  plug: [SPRITES.plug, SPRITES_FRAME_1.plug],
+  skull: [SPRITES.skull, SPRITES_FRAME_1.skull],
+  disk: [SPRITES.disk, SPRITES_FRAME_1.disk],
+  node: [SPRITES.node, SPRITES_FRAME_1.node],
+};
+
 /** A parsed 1-bit bitmap. */
 interface SpriteBitmap {
   width: number;
@@ -281,6 +505,65 @@ export function spriteOutline(bitmap: SpriteBitmap): boolean[][] {
   );
 }
 
+const parsedSpriteFrames: Record<
+  LabyrinthSpriteName,
+  readonly [SpriteBitmap, SpriteBitmap]
+> = {
+  player: [
+    parseSprite(SPRITE_FRAMES.player[0]),
+    parseSprite(SPRITE_FRAMES.player[1]),
+  ],
+  bug: [parseSprite(SPRITE_FRAMES.bug[0]), parseSprite(SPRITE_FRAMES.bug[1])],
+  drone: [
+    parseSprite(SPRITE_FRAMES.drone[0]),
+    parseSprite(SPRITE_FRAMES.drone[1]),
+  ],
+  slime: [
+    parseSprite(SPRITE_FRAMES.slime[0]),
+    parseSprite(SPRITE_FRAMES.slime[1]),
+  ],
+  daemon: [
+    parseSprite(SPRITE_FRAMES.daemon[0]),
+    parseSprite(SPRITE_FRAMES.daemon[1]),
+  ],
+  coin: [
+    parseSprite(SPRITE_FRAMES.coin[0]),
+    parseSprite(SPRITE_FRAMES.coin[1]),
+  ],
+  mug: [parseSprite(SPRITE_FRAMES.mug[0]), parseSprite(SPRITE_FRAMES.mug[1])],
+  box: [parseSprite(SPRITE_FRAMES.box[0]), parseSprite(SPRITE_FRAMES.box[1])],
+  shield: [
+    parseSprite(SPRITE_FRAMES.shield[0]),
+    parseSprite(SPRITE_FRAMES.shield[1]),
+  ],
+  gem: [parseSprite(SPRITE_FRAMES.gem[0]), parseSprite(SPRITE_FRAMES.gem[1])],
+  key: [parseSprite(SPRITE_FRAMES.key[0]), parseSprite(SPRITE_FRAMES.key[1])],
+  bomb: [
+    parseSprite(SPRITE_FRAMES.bomb[0]),
+    parseSprite(SPRITE_FRAMES.bomb[1]),
+  ],
+  chip: [
+    parseSprite(SPRITE_FRAMES.chip[0]),
+    parseSprite(SPRITE_FRAMES.chip[1]),
+  ],
+  plug: [
+    parseSprite(SPRITE_FRAMES.plug[0]),
+    parseSprite(SPRITE_FRAMES.plug[1]),
+  ],
+  skull: [
+    parseSprite(SPRITE_FRAMES.skull[0]),
+    parseSprite(SPRITE_FRAMES.skull[1]),
+  ],
+  disk: [
+    parseSprite(SPRITE_FRAMES.disk[0]),
+    parseSprite(SPRITE_FRAMES.disk[1]),
+  ],
+  node: [
+    parseSprite(SPRITE_FRAMES.node[0]),
+    parseSprite(SPRITE_FRAMES.node[1]),
+  ],
+};
+
 function createCanvas(width: number, height: number): HTMLCanvasElement | null {
   if (typeof document === "undefined") return null;
   const canvas = document.createElement("canvas");
@@ -290,25 +573,30 @@ function createCanvas(width: number, height: number): HTMLCanvasElement | null {
 }
 
 const spriteCache = new OffscreenSurfaceCache<string>({
-  maxEntries: 128,
+  maxEntries: 256,
   requireClip: false,
 });
 
 /**
- * The offscreen surface for a sprite in one colour, built on first use and
- * cached. The surface is the bitmap plus a one-pixel outline on each side.
+ * The offscreen surface for a sprite frame in one colour, built on first use
+ * and cached by `(name, frame, color)`. The surface is the bitmap plus a
+ * one-pixel dark outline on each side.
  */
-function getSpriteCanvas(
+export function getSpriteCanvas(
   name: LabyrinthSpriteName,
-  color: string
+  color: string,
+  frame: number = 0
 ): OffscreenSurface | null {
-  const key = `${name}:${color}`;
-  const bitmap = parseSprite(SPRITES[name]);
+  const frames = parsedSpriteFrames[name];
+  const frameIndex = Math.abs(Math.trunc(frame)) % frames.length;
+  const key = `${name}:${frameIndex}:${color}`;
+  const bitmap = frames[frameIndex];
   return spriteCache.getOrCreate(
     key,
     bitmap.width + 2,
     bitmap.height + 2,
     (ctx) => {
+      ctx.imageSmoothingEnabled = false;
       const outline = spriteOutline(bitmap);
       ctx.fillStyle = LABYRINTH_INK.stage;
       outline.forEach((row, y) =>
@@ -332,9 +620,10 @@ export function drawSprite(
   name: LabyrinthSpriteName,
   color: string,
   cx: number,
-  cy: number
+  cy: number,
+  frame: number = 0
 ): void {
-  const sprite = getSpriteCanvas(name, color);
+  const sprite = getSpriteCanvas(name, color, frame);
   if (!sprite) return;
   const w = sprite.width;
   const h = sprite.height;

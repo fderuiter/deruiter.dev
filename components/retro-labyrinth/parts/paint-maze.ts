@@ -115,6 +115,28 @@ function paintStaticTiles(
 }
 
 /**
+ * Selects a 2-frame sprite animation index from the monotonic `timestamp`
+ * clock. Locked strictly to frame `0` when `reducedMotion` is enabled.
+ */
+function selectSpriteFrame(
+  timestamp: number,
+  periodMs: number,
+  reducedMotion: boolean,
+  phaseOffset: number = 0
+): 0 | 1 {
+  if (reducedMotion) return 0;
+  return (((Math.floor(timestamp / periodMs) + phaseOffset) % 2) + 2) % 2 === 1
+    ? 1
+    : 0;
+}
+
+const NODE_ANIM_MS = 380;
+const PICKUP_ANIM_MS = 420;
+const ENEMY_ANIM_MS = 280;
+const DRONE_ANIM_MS = 180;
+const PLAYER_ANIM_MS = 320;
+
+/**
  * Paints one frame of the maze (#1522). Everything is drawn in art pixels (16
  * per tile) under one scale: tiles and sprites are stamped from offscreen
  * canvases with nearest-neighbour sampling, and text is drawn at the full
@@ -132,8 +154,15 @@ export function paintMaze(
 ): void {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
-  const { timestamp, campaignRooms, particlesRef, floatingTextsRef, cursor } =
-    frame;
+  const {
+    timestamp,
+    campaignRooms,
+    particlesRef,
+    floatingTextsRef,
+    particlePool,
+    floatingTextPool,
+    cursor,
+  } = frame;
   const {
     wallTelegraph,
     reducedMotion,
@@ -269,13 +298,14 @@ export function paintMaze(
         "node",
         node.visited ? LABYRINTH_INK.emerald : LABYRINTH_INK.amber,
         node.x * TILE + TILE / 2,
-        node.y * TILE + TILE / 2
+        node.y * TILE + TILE / 2,
+        selectSpriteFrame(timestamp, NODE_ANIM_MS, reducedMotion, node.id)
       );
     });
   }
 
   // Pickups
-  items.forEach((item) => {
+  items.forEach((item, index) => {
     if (item.collected) return;
     const art = itemArt(item.itemId);
     drawSprite(
@@ -283,7 +313,8 @@ export function paintMaze(
       art.sprite,
       art.tint,
       item.x * TILE + TILE / 2,
-      item.y * TILE + TILE / 2
+      item.y * TILE + TILE / 2,
+      selectSpriteFrame(timestamp, PICKUP_ANIM_MS, reducedMotion, index)
     );
   });
 
@@ -324,10 +355,17 @@ export function paintMaze(
 
   // Enemies, coloured by what they are doing, with CVE plates
   ctx.font = labyrinthFont(5);
-  enemies.forEach((enemy) => {
+  enemies.forEach((enemy, index) => {
     const ex = enemy.x * TILE + TILE / 2;
     const ey = enemy.y * TILE + TILE / 2;
-    drawSprite(ctx, enemySprite(enemy.type), enemyTint(enemy.state), ex, ey);
+    drawSprite(
+      ctx,
+      enemySprite(enemy.type),
+      enemyTint(enemy.state),
+      ex,
+      ey,
+      selectSpriteFrame(timestamp, ENEMY_ANIM_MS, reducedMotion, index)
+    );
 
     if (enemy.cveExposed && enemy.cve) {
       const label = enemy.cve.substring(0, 4);
@@ -359,13 +397,14 @@ export function paintMaze(
     ctx.stroke();
     ctx.restore();
   });
-  drones.forEach((d) => {
+  drones.forEach((d, index) => {
     drawSprite(
       ctx,
       "drone",
       dronesStunned ? LABYRINTH_INK.ice : LABYRINTH_INK.red,
       d.x * TILE + TILE / 2,
-      d.y * TILE + TILE / 2
+      d.y * TILE + TILE / 2,
+      selectSpriteFrame(timestamp, DRONE_ANIM_MS, reducedMotion, index)
     );
   });
 
@@ -434,7 +473,8 @@ export function paintMaze(
     "player",
     LABYRINTH_INK.text,
     playerPosition.x * TILE + TILE / 2,
-    playerPosition.y * TILE + TILE / 2
+    playerPosition.y * TILE + TILE / 2,
+    selectSpriteFrame(timestamp, PLAYER_ANIM_MS, reducedMotion)
   );
 
   // Plates on the outer wall: the room name on top, and the exit's
@@ -491,13 +531,20 @@ export function paintMaze(
     );
   }
 
-  // Particles: square art pixels, fading out after each event
-  particlesRef.current = particlesRef.current.filter((p) => {
+  // Particles: square art pixels, fading out after each event. Compacted
+  // in-place with write-index tracking and released back to the ObjectPool.
+  const particles = particlesRef.current;
+  let particleWrite = 0;
+  for (let i = 0; i < particles.length; i++) {
+    const p = particles[i];
     p.x += p.vx * 0.05;
     p.y += p.vy * 0.05;
     p.alpha -= p.decay;
 
-    if (p.alpha <= 0) return false;
+    if (p.alpha <= 0) {
+      particlePool?.release(p);
+      continue;
+    }
 
     const partX = p.x * TILE + TILE / 2;
     const partY = p.y * TILE + TILE / 2;
@@ -522,16 +569,24 @@ export function paintMaze(
     }
     ctx.restore();
 
-    return true;
-  });
+    particles[particleWrite++] = p;
+  }
+  particles.length = particleWrite;
 
-  // Floating text, outlined and kept inside the board
+  // Floating text, outlined and kept inside the board. Compacted in-place
+  // and released back to the ObjectPool once faded.
+  const floatingTexts = floatingTextsRef.current;
+  let floatingTextWrite = 0;
   ctx.font = labyrinthFont(7);
-  floatingTextsRef.current = floatingTextsRef.current.filter((ft) => {
+  for (let i = 0; i < floatingTexts.length; i++) {
+    const ft = floatingTexts[i];
     ft.y += ft.vy;
     ft.alpha -= 0.02;
 
-    if (ft.alpha <= 0) return false;
+    if (ft.alpha <= 0) {
+      floatingTextPool?.release(ft);
+      continue;
+    }
 
     ctx.font = labyrinthFont(7);
     let textWidth = ctx.measureText(ft.text).width;
@@ -560,8 +615,9 @@ export function paintMaze(
     ctx.fillText(ft.text, tX, tY, maxTextWidth);
     ctx.restore();
 
-    return true;
-  });
+    floatingTexts[floatingTextWrite++] = ft;
+  }
+  floatingTexts.length = floatingTextWrite;
 
   // Draw Cursor Hover Highlight Tile
   if (

@@ -3,52 +3,83 @@ import type { BlogPostData } from "./types";
 export const post: BlogPostData = {
   id: "fallback-blog-12",
   slug: "four-lanes-one-merge-slot",
-  title: "Four Lanes, One Merge Slot",
-  dek: "Thirty-eight pull requests reached main in one day from four parallel agent lanes. What made it work was a plain rule: only one of them merges at a time.",
+  title:
+    "Four Lanes, One Merge Slot: Coordinating Parallel Coding Agents With a Serialized Merge Queue",
+  dek: "Why stacked pull requests fail under parallel coding agents, how a single merge slot eliminates rework and preserves clean git history, and why shared CI memory budgets still need protection.",
   pillar: "agent-first-dx",
-  tags: "agents, ci, pull-requests, merge-queue, parallel-work, typescript",
+  tags: "coding-agents, ci, pull-requests, merge-queue, parallel-work, git-workflow, typescript",
   published: true,
-  reading_time_minutes: 7,
+  reading_time_minutes: 6,
   hero_image_url: null,
   created_at: new Date("2026-10-25T02:00:00.000Z"),
-  updated_at: new Date("2026-10-25T02:00:00.000Z"),
+  updated_at: new Date("2026-12-29T23:00:00.000Z"),
   body: `
-<h2>The day in numbers</h2>
-<p>On 24 October, main took 38 squash merges. They came from four lanes running in parallel: clinical release blockers, the clinical data platform, the arcade's phone work, and CI and test debt. Each lane is a coding agent working through its own queue of issues. I set the queues, make the product calls, and press the buttons only a person should press.</p>
-<p>The throughput came from a rule about how their work reaches main, and the rule came from a bad evening the day before.</p>
+<p>Running multiple coding agents in parallel across a single repository turns merge coordination into the primary bottleneck long before generation speed slows down. The reliable architecture is building in parallel across isolated branches while funneling every pull request through a single serialized merge slot into the default branch. That simple constraint eliminates stacked-branch CI blind spots, keeps git history bisectable, and prevents parallel lanes from burning time resolving the same merge conflicts twice.</p>
 
-<h2>What stacking cost</h2>
-<p>That evening I let one wave of work land as a stack: each pull request based on the branch of the one below it, so they would merge in order. It looks tidy. It went badly, for reasons that are specific to this repository's setup and are probably true of yours:</p>
+<p>On one busy day, 38 squash merges landed on the default branch from four parallel agent lanes working simultaneously on clinical release blockers, the clinical data platform, mobile browser game views, and CI test debt. Each lane worked through its own ordered issue queue while I prioritized scope, made product decisions, and handled the final merge actions only a human operator should trigger. That throughput did not come from faster code generation. It came from enforcing one merge rule learned during a messy evening the day before.</p>
+
+<h2>Why stacked pull requests fail under parallel coding agents</h2>
+
+<p>The evening before adopting the single-slot rule, I tried letting a wave of related changes land as a branch stack, where each pull request targeted the branch immediately beneath it. Stacked branches look tidy on paper when several features touch adjacent areas. In practice, they broke down immediately for four structural reasons that apply to most GitHub Actions repositories:</p>
+
 <ul>
-  <li>Nothing above the bottom of the stack got CI. The workflow runs for pull requests into <code>main</code>. A pull request into another branch ran no gates at all, so the stack was green the way an empty test suite is green.</li>
-  <li>Squash merges into intermediate branches leave add-versus-nothing conflicts that have to be resolved by hand, and every resolution is a chance to drop someone's change.</li>
-  <li>Closing keywords only fire on a merge into the default branch, so issues stayed open after their work had merged.</li>
-  <li>The history stopped describing itself. When the stack collapsed, the commit on main titled for Dataset-JSON, CSV and XPT exports also carried the arcade's stage-fitting layout and its tests. Anyone bisecting a layout regression later lands on a commit whose message is about clinical exports.</li>
+  <li>Continuous integration stopped running on upper branches. Most workflows trigger full verification only for pull requests targeting the default branch. A pull request targeting an intermediate feature branch ran zero required gates, creating green checkmarks that carried no verification evidence at all.</li>
+  <li>Squash merges into intermediate branches produced synthetic add-versus-nothing conflicts during downstream rebases. Resolving those conflicts manually under time pressure is one of the easiest ways to drop another lane's change silently.</li>
+  <li>Issue-closing keywords only resolve when a pull request merges into the repository's default branch. Completed issues stayed open across the tracker, confusing both human triage and subsequent agent queues.</li>
+  <li>Commit history lost its ability to explain itself. When the stack collapsed into the default branch, a commit titled for clinical dataset exports also carried responsive game layout changes and unrelated tests. Anyone running git bisect on a layout regression weeks later would land on a commit whose message talked exclusively about clinical exports.</li>
 </ul>
 
-<h2>The rule: one slot</h2>
-<p>Since then every pull request is cut from main and targets main. Work stays in draft until its quick checks pass. Only one pull request at a time may be marked ready: the one holding the slot. Whoever takes the slot merges the current main into their branch, reruns the fast checks if main moved, pushes, marks it ready and turns on auto-merge once. When it lands, the next one moves up.</p>
-<p>A few files are touched by nearly every feature: the command palette, the navigation data, the sitemap, the route metadata, <code>package.json</code>, the CI workflow and the README. Those take a lock in the lane file before anyone edits them, so two lanes never find the conflict at merge time.</p>
-<p>In effect it is a merge queue written in Markdown, and every agent reads it before any pull request action. Each pull request waits longer than it would in a free-for-all, but the day goes faster, because almost nothing has to be done twice.</p>
+<p>Stacked pull requests can work when a dedicated merge-stack tool manages base retargeting and CI runs on every intermediate branch. Without that machinery, stacking trades a small amount of waiting for a large amount of silent risk and manual untangling.</p>
 
-<h2>What the slot does not protect</h2>
-<p>Serialising merges does not serialise <em>resources</em>. Two pull requests that day, Duck's Halloween mode and the new study data page, each passed every gate on its own and failed together. The cold type check needed about 2.54 GB of live heap, and CI's budget was 2,560 MB. Neither change was large. The program was around 5,800 files by then, and those two happened to be the pair that crossed the line.</p>
-<p>Both ceilings went up by 512 MB, with the CI budget still 512 MB below the production build's, so growth still fails a pull request before it can reach a deploy. Before raising anything, the obvious suspects were measured. Leaving the tests out of the program dropped memory from about 3.0 GB to 2.0 GB. Stubbing a 7.6 MB icon declaration file down to the 262 icons actually used made no difference that rose above the run-to-run noise of about 300 MB. That second result saved a refactor nobody needed.</p>
-<p>A budget gate is a shared resource. Parallel lanes spend it together, and the lane that crosses it is rarely the one that grew it most.</p>
+<h2>How a single serialized merge slot works in practice</h2>
 
-<h2>Two smaller lessons</h2>
-<p>First, push everything before you turn on auto-merge. The metric registry merged while its governance commit was still being written, because auto-merge does exactly what it says. The follow-up became its own pull request from main. Now a branch is finished before auto-merge goes on, or the next change is a fresh pull request.</p>
-<p>Second, a shared types file is a serial resource too. Every platform pull request added to the same types file and the same table in the architecture decision record. One evening I marked three of them ready and turned on auto-merge for all three at once. Each merge forced the other two to merge main again and resolve the same two files. Resolving additively (keep both type blocks, keep both table rows, regenerate the docs) made it safe. Following my own rule would have made it unnecessary.</p>
+<p>After abandoning stacks, every lane switched to one invariant: every pull request branches directly from the default branch and targets the default branch. No exceptions.</p>
 
-<h2>What I would tell someone starting</h2>
+<p>Each coding agent develops on its own branch and keeps its pull request in draft state while running fast local and targeted checks. Only one pull request across the entire repository may hold the active merge slot at any moment. When a lane takes the slot, it follows a strict handoff sequence:</p>
+
+<ol>
+  <li>Merge the latest default branch into the active feature branch so the diff reflects the exact integration state.</li>
+  <li>Re-run fast local verification if the default branch moved since the last commit.</li>
+  <li>Push the updated branch, mark the pull request ready for review so full CI runs once against the current head, and enable auto-merge only after the final commit is pushed.</li>
+  <li>Release the slot once the squash merge lands, allowing the next waiting lane to advance.</li>
+</ol>
+
+<h3>Locking high-contention hub files before editing</h3>
+
+<p>Every non-trivial web application has a small set of hub files that nearly every new feature touches: route registries, navigation lists, sitemaps, shared metadata catalogs, dependency manifests, CI workflows, and top-level documentation. If two parallel lanes edit a hub file at the same time, the second lane is guaranteed to hit a conflict when it enters the merge slot.</p>
+
+<p>To prevent avoidable rebase loops, lanes claim a lightweight lock in a shared coordination document before editing any named hub file. Because every coding agent reads that coordination document before starting work or opening a pull request, it functions as a lightweight merge queue written in plain text. Individual pull requests wait slightly longer than they would in a free-for-all, yet total daily throughput climbs because almost no work has to be redone or re-verified.</p>
+
+<h2>What a serialized merge queue does not protect</h2>
+
+<p>Serializing merges protects git topology and eliminates racing conflicts, yet it does not serialize shared resource budgets. Two pull requests can each pass every gate independently against the default branch and still break the build the moment both are present together.</p>
+
+<p>That exact failure happened midway through the 38-merge day. Two modest feature pull requests passed every check on their own, then failed together on the cold TypeScript type-check gate. By that point the workspace had grown to roughly 5,800 files. A cold type check required about 2.54 GB of live heap, sitting just under a 2,560 MB CI ceiling. Neither change was unusually heavy. Together they simply pushed the combined program across the line.</p>
+
+<h3>Measure before raising a shared CI budget</h3>
+
+<p>When a shared memory or bundle budget trips, the temptation is to bump the ceiling immediately or refactor whatever looks large at a glance. Measuring first prevented wasted work. Excluding test files from the primary type-check program cut peak memory from roughly 3.0 GB down to 2.0 GB. By contrast, stubbing a 7.6 MB icon declaration file down to only the 262 icons used by the application produced zero measurable improvement above normal run-to-run variance of roughly 300 MB. That single measurement saved a refactoring effort nobody needed.</p>
+
+<p>When both the CI ceiling and the production build ceiling were eventually adjusted upward by 512 MB, the CI budget deliberately stayed 512 MB below the production limit. Keeping that safety margin ensures that future type-graph growth fails a pull request in CI long before it can stall a production deployment. The broader lesson holds for every automated constraint: memory limits, runner timeouts, and JavaScript bundle budgets are shared pools spent by all parallel lanes together, and the pull request that crosses the threshold is rarely the one that contributed most of the growth.</p>
+
+<h2>Two operational traps to avoid with auto-merge</h2>
+
+<p>Two smaller failure modes showed up quickly once parallel throughput accelerated, and both are easy to prevent once named.</p>
+
+<p>First, never enable auto-merge until every commit for that pull request has been pushed. On one change, auto-merge landed the pull request cleanly the moment required checks went green, while a follow-up governance commit was still being drafted locally. Auto-merge did exactly what it was told to do, forcing the remaining work into a brand-new pull request. The fix is procedural: finish the branch completely before turning on auto-merge, or accept that anything added afterward belongs in a fresh pull request.</p>
+
+<p>Second, treat shared type definitions and shared documentation tables as serialized resources even when they do not look like classic hub files. Marking three platform pull requests ready simultaneously when all three appended to the same shared types module and the same architecture table caused each merge to invalidate the other two. Resolving those conflicts additively, keeping both new type blocks, preserving both table rows, and regenerating derived docs, kept the merges safe. Waiting for the single merge slot would have avoided the conflict loop altogether.</p>
+
+<h2>A practical checklist for coordinating parallel coding agents</h2>
+
 <ul>
-  <li>Build in parallel and merge one at a time. Agents in separate lanes are cheap, and merges that race cost rework.</li>
-  <li>Do not stack branches unless CI runs on every base. Check that before you trust a green tick.</li>
-  <li>Write the lane rules where the agents read them before acting, and keep each edit small and dated.</li>
-  <li>Treat every budget CI enforces, whether memory, time or bundle size, as shared by every lane, and measure before you raise one.</li>
-  <li>Name the files everyone touches, and lock them.</li>
+  <li>Develop in parallel across isolated branches, and merge into the default branch one pull request at a time.</li>
+  <li>Avoid stacked pull requests unless your CI workflows execute full required checks on every intermediate base branch.</li>
+  <li>Keep lane rules and hub-file locks in a short, dated coordination document that every coding agent reads before acting.</li>
+  <li>Treat every CI budget, including heap memory, execution time, and bundle size, as a shared resource across lanes, and profile actual suspects before raising a limit.</li>
+  <li>Wait until the final commit is pushed before enabling auto-merge, and resolve unavoidable additive conflicts without dropping adjacent work.</li>
 </ul>
 
-<p><a href="/blog/what-agent-first-tooling-actually-requires">What Agent-First Tooling Actually Requires</a> covers the guardrails each agent works inside. This post is about what happens when several of them work at once.</p>
+<p>For the per-agent guardrails that sit inside each lane, read <a href="/blog/what-agent-first-tooling-actually-requires">What Agent-First Tooling Actually Requires</a>. To see how these merge boundaries connect to CI security, runner budgets, and deployment gates, read <a href="/blog/supply-chain-ci-for-coding-agents">Supply-Chain CI Controls for Coding Agents</a>, <a href="/blog/bounding-github-actions-runner-budgets-for-coding-agents">Bounding GitHub Actions Runner Budgets for Coding Agents</a>, and <a href="/blog/a-check-that-always-fails">A Check That Always Fails Is Worse Than None</a>.</p>
 `.trim(),
 };

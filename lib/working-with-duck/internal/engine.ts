@@ -3083,6 +3083,35 @@ export function interactStation(
 }
 
 /**
+ * Clears a carried Duck's DRAGGED state when entering or leaving the bathtub,
+ * matching putDuckDown's idle transition while preserving non-drag states.
+ */
+function releaseDraggedStateForBathtub(
+  state: WorkingWithDuckState
+): Pick<WorkingWithDuckState, "duck" | "activeHazardTarget" | "carriedFrom"> {
+  if (state.duck.state !== "DRAGGED") {
+    return {
+      duck: state.duck,
+      activeHazardTarget: state.activeHazardTarget,
+      carriedFrom: null,
+    };
+  }
+  return {
+    duck: {
+      ...state.duck,
+      state: "IDLE_ROAM",
+      isCarryingBall: false,
+      targetX: state.duck.x,
+      targetY: state.duck.y,
+      stateTimer: 90,
+      maxStateTimer: 90,
+    },
+    activeHazardTarget: null,
+    carriedFrom: null,
+  };
+}
+
+/**
  * Bathtub Washroom Mini-Game Transitions & Logic
  */
 export function enterBathtub(
@@ -3097,7 +3126,7 @@ export function enterBathtub(
   }
   return {
     ...state,
-    carriedFrom: null,
+    ...releaseDraggedStateForBathtub(state),
     inBathtub: true,
     bathtubState: {
       status: "soap",
@@ -3239,6 +3268,7 @@ export function stepBathtubGame(
 export function exitBathtub(state: WorkingWithDuckState): WorkingWithDuckState {
   if (state.status !== "running" || !state.inBathtub) return state;
 
+  const released = releaseDraggedStateForBathtub(state);
   const resetBathtubState: BathtubState = {
     status: "idle",
     soapLather: 0,
@@ -3250,6 +3280,7 @@ export function exitBathtub(state: WorkingWithDuckState): WorkingWithDuckState {
   if (!isBathtubComplete(state.bathtubState)) {
     return {
       ...state,
+      ...released,
       inBathtub: false,
       bathtubState: resetBathtubState,
       floatingAlerts: [
@@ -3289,6 +3320,7 @@ export function exitBathtub(state: WorkingWithDuckState): WorkingWithDuckState {
 
   return {
     ...state,
+    ...released,
     inBathtub: false,
     isMuddy: false,
     bathtubState: resetBathtubState,

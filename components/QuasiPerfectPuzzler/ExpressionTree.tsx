@@ -10,6 +10,7 @@ import React, {
 import { ASTNode } from "@/lib/quasi-perfect/types";
 import { findNodeById, renderASTString } from "@/lib/quasi-perfect/engine";
 import { createRng } from "@/lib/arcade";
+import { resolveReducedEffectsPolicy } from "@/lib/arcade/polish";
 import { useResizeObserver } from "@/hooks/useResizeObserver";
 import { ASTNodeView } from "./ASTNodeView";
 import {
@@ -103,19 +104,28 @@ export const ExpressionTree: React.FC<ExpressionTreeProps> = ({
   fitHeight,
 }) => {
   const calm = useCalmMotion();
+  const policy = useMemo(
+    () =>
+      resolveReducedEffectsPolicy({
+        prefersReducedMotion: calm,
+        reducedEffects: calm,
+      }),
+    [calm]
+  );
   const wasProofCompleteRef = useRef(isProofComplete);
 
   useEffect(() => {
     const wasComplete = wasProofCompleteRef.current;
     wasProofCompleteRef.current = isProofComplete;
-    if (!wasComplete && isProofComplete && !calm) {
+    if (!wasComplete && isProofComplete && policy.allowHitStop) {
       onHitStop?.(45);
     }
-  }, [isProofComplete, calm, onHitStop]);
+  }, [isProofComplete, policy.allowHitStop, onHitStop]);
 
   const stampParticles = useMemo(() => {
     const rng = createRng("qp-qed-stamp-burst");
-    const count = 10;
+    const count = Math.round(10 * policy.particleScale);
+    if (count <= 0) return [];
     return Array.from({ length: count }, (_, idx) => {
       const baseAngle = (idx / count) * Math.PI * 2;
       const angle = baseAngle + rng.range(-0.22, 0.22);
@@ -129,7 +139,7 @@ export const ExpressionTree: React.FC<ExpressionTreeProps> = ({
         tone: idx % 3 === 0 ? "#fbbf24" : "#34d399",
       };
     });
-  }, []);
+  }, [policy.particleScale]);
   // On the touch cabinet the panel fills the board region and the tree scrolls
   // inside it, so the helper line stays in the box (#2042).
   const inCabinet = useCabinetTouch();

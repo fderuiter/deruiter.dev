@@ -29,6 +29,8 @@ import {
   Vector2,
 } from "three";
 import { useArcadeFx } from "@/hooks/useArcadeFx";
+import { createRng } from "@/lib/arcade";
+import { OffscreenSurfaceCache } from "@/lib/arcade/polish";
 import { clamp } from "@/lib/game-utils";
 import {
   formatClock,
@@ -57,8 +59,6 @@ export const BOOTH_CAMERA = {
 };
 /** The register zoom narrows the view, so the lane and screen drop out. */
 const REGISTER_FOV = 38;
-/** How often the in-booth screens check for something new to draw, in ms. */
-const SCREEN_REFRESH_MS = 250;
 /** The lane outside sits lower than the booth floor. */
 const LANE_Y = -0.3;
 /** Strength of each ceiling troffer's light at full power. */
@@ -107,33 +107,17 @@ const COLORS = {
 /** Paint colours for the car at the window, picked by order number. */
 const CAR_COLORS = ["#7d8790", "#2f3d57", "#b9b6ad", "#7a2e26"] as const;
 
-function makeCanvas(width: number, height: number): HTMLCanvasElement {
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  return canvas;
-}
-
-/** A small seeded generator, so procedural textures look the same each time. */
-function seededRandom(seed: number): () => number {
-  let value = seed;
-  return () => {
-    value = (value * 1664525 + 1013904223) % 4294967296;
-    return value / 4294967296;
-  };
-}
-
 type Painter = (ctx: CanvasRenderingContext2D, w: number, h: number) => void;
 
 /** Red quarry tile with dark grout, two by two tiles per repeat. */
 const paintQuarryTile: Painter = (ctx, w, h) => {
-  const random = seededRandom(7);
+  const rng = createRng(7);
   const half = w / 2;
   ctx.fillStyle = COLORS.grout;
   ctx.fillRect(0, 0, w, h);
   for (let row = 0; row < 2; row += 1) {
     for (let col = 0; col < 2; col += 1) {
-      const shade = 0.86 + random() * 0.18;
+      const shade = 0.86 + rng.next() * 0.18;
       ctx.fillStyle = COLORS.tile;
       ctx.globalAlpha = shade;
       ctx.fillRect(col * half + 3, row * half + 3, half - 6, half - 6);
@@ -144,12 +128,12 @@ const paintQuarryTile: Painter = (ctx, w, h) => {
 
 /** Pebbled fibreglass wall panel, flecked and a little dirty. */
 const paintWallPanel: Painter = (ctx, w, h) => {
-  const random = seededRandom(11);
+  const rng = createRng(11);
   ctx.fillStyle = COLORS.wall;
   ctx.fillRect(0, 0, w, h);
   ctx.fillStyle = COLORS.wallSpeck;
   for (let i = 0; i < 500; i += 1) {
-    ctx.fillRect(random() * w, random() * h, 2, 2);
+    ctx.fillRect(rng.next() * w, rng.next() * h, 2, 2);
   }
 };
 
@@ -182,10 +166,13 @@ const paintSpeedSign = paintSign(["EVERY SECOND", "COUNTS"]);
 const paintHandwashSign = paintSign(["EMPLOYEES MUST", "WASH HANDS"]);
 
 /**
- * A texture painted once on a canvas. It is disposed of when the scene
- * unmounts or the painter changes.
+ * A texture painted once through the shared offscreen surface cache. It
+ * degrades to `null` in headless environments and is disposed of when the
+ * scene unmounts or the painter changes.
  */
 function usePaintedTexture(
+  surfaceCache: OffscreenSurfaceCache<string>,
+  cacheKey: string,
   width: number,
   height: number,
   paint: Painter,
@@ -193,11 +180,11 @@ function usePaintedTexture(
   repeatY = 1
 ): CanvasTexture | null {
   const texture = useMemo(() => {
-    const canvas = makeCanvas(width, height);
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return null;
-    paint(ctx, width, height);
-    const painted = new CanvasTexture(canvas);
+    const surface = surfaceCache.getOrCreate(cacheKey, width, height, (ctx) => {
+      paint(ctx, width, height);
+    });
+    if (!surface || !(surface instanceof HTMLCanvasElement)) return null;
+    const painted = new CanvasTexture(surface);
     painted.colorSpace = SRGBColorSpace;
     if (repeatX !== 1 || repeatY !== 1) {
       painted.wrapS = RepeatWrapping;
@@ -205,7 +192,7 @@ function usePaintedTexture(
       painted.repeat.set(repeatX, repeatY);
     }
     return painted;
-  }, [width, height, paint, repeatX, repeatY]);
+  }, [surfaceCache, cacheKey, width, height, paint, repeatX, repeatY]);
   useEffect(() => () => texture?.dispose(), [texture]);
   return texture;
 }
@@ -225,9 +212,10 @@ interface LiveScreenProps<T> {
 }
 
 /**
- * A lit screen in the booth: a canvas texture redrawn when what it shows
- * changes, checked a few times a second. The texture is made and owned by
- * the effect, which disposes of it on unmount.
+ * A lit screen in the booth: a canvas texture allocated through
+ * `OffscreenSurfaceCache` and redrawn when subscribed `BoothStore` shift state
+ * changes. The texture and cache entry are owned by the effect, which disposes
+ * of them on unmount.
  */
 function LiveScreen<T>({
   store,
@@ -242,10 +230,26 @@ function LiveScreen<T>({
   const material = useRef<MeshBasicMaterial>(null);
 
   useEffect(() => {
-    const canvas = makeCanvas(width, height);
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return undefined;
-    const texture = new CanvasTexture(canvas);
+    const surfaceCache = new OffscreenSurfaceCache<string>({
+      maxEntries: 1,
+      requireClip: false,
+      preferOffscreenCanvas: false,
+    });
+    let ctx: CanvasRenderingContext2D | null = null;
+    const surface = surfaceCache.getOrCreate(
+      "live-screen",
+      width,
+      height,
+      (nextCtx) => {
+        ctx = nextCtx;
+      }
+    );
+    if (!surface || !(surface instanceof HTMLCanvasElement) || !ctx) {
+      surfaceCache.clear();
+      return undefined;
+    }
+    const drawCtx = ctx;
+    const texture = new CanvasTexture(surface);
     texture.colorSpace = SRGBColorSpace;
     texture.anisotropy = 4;
     const target = material.current;
@@ -254,19 +258,23 @@ function LiveScreen<T>({
       target.needsUpdate = true;
     }
     let shown = "";
-    const redraw = () => {
-      const picture = read(store.getState());
+    const redraw = (state: BoothState) => {
+      const picture = read(state);
       const signature = JSON.stringify(picture);
       if (signature === shown) return;
       shown = signature;
-      draw(ctx, picture);
+      draw(drawCtx, picture);
       texture.needsUpdate = true;
       invalidate();
     };
-    redraw();
-    const timer = window.setInterval(redraw, SCREEN_REFRESH_MS);
+    redraw(store.getState());
+    const unsubscribe = store.subscribe((state, previous) => {
+      if (state.shift === previous.shift) return;
+      redraw(state);
+    });
     return () => {
-      window.clearInterval(timer);
+      unsubscribe();
+      surfaceCache.clear();
       if (target) target.map = null;
       texture.dispose();
     };
@@ -439,11 +447,58 @@ function FluorescentLights({
 
 /** Floor, ceiling and the walls around the booth and the kitchen. */
 function BoothShell() {
-  const floor = usePaintedTexture(128, 128, paintQuarryTile, 7, 9.75);
-  const wall = usePaintedTexture(256, 256, paintWallPanel, 2, 2);
-  const ceiling = usePaintedTexture(128, 256, paintCeiling, 4.6, 3.25);
-  const speedSign = usePaintedTexture(512, 256, paintSpeedSign);
-  const handwash = usePaintedTexture(512, 256, paintHandwashSign);
+  const surfaceCache = useMemo(
+    () =>
+      new OffscreenSurfaceCache<string>({
+        maxEntries: 8,
+        requireClip: false,
+        preferOffscreenCanvas: false,
+      }),
+    []
+  );
+  useEffect(() => () => surfaceCache.clear(), [surfaceCache]);
+
+  const floor = usePaintedTexture(
+    surfaceCache,
+    "floor",
+    128,
+    128,
+    paintQuarryTile,
+    7,
+    9.75
+  );
+  const wall = usePaintedTexture(
+    surfaceCache,
+    "wall",
+    256,
+    256,
+    paintWallPanel,
+    2,
+    2
+  );
+  const ceiling = usePaintedTexture(
+    surfaceCache,
+    "ceiling",
+    128,
+    256,
+    paintCeiling,
+    4.6,
+    3.25
+  );
+  const speedSign = usePaintedTexture(
+    surfaceCache,
+    "speed-sign",
+    512,
+    256,
+    paintSpeedSign
+  );
+  const handwash = usePaintedTexture(
+    surfaceCache,
+    "handwash-sign",
+    512,
+    256,
+    paintHandwashSign
+  );
 
   return (
     <group>

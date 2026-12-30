@@ -2,6 +2,7 @@
 
 import { useArcadeCalmMotion } from "@/hooks/useArcadeCalmMotion";
 import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
+import { resolveReducedEffectsPolicy } from "@/lib/arcade/polish";
 
 /**
  * True when board motion should be skipped: the visitor prefers reduced
@@ -12,5 +13,9 @@ import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
 export function useCalmMotion(): boolean {
   const calmMotion = useArcadeCalmMotion();
   const isMobile = useIsMobileViewport();
-  return calmMotion || isMobile;
+  const policy = resolveReducedEffectsPolicy({
+    prefersReducedMotion: calmMotion,
+    reducedEffects: calmMotion,
+  });
+  return policy.reduced || isMobile;
 }

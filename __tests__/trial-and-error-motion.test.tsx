@@ -122,6 +122,17 @@ describe("useTeMotion", () => {
     expect(result.current.speed).toBe(1);
   });
 
+  it("disables loud effects under cabinet reducedEffects through resolveReducedEffectsPolicy", () => {
+    installMatchMedia({});
+    window.localStorage.setItem(
+      "arcade_device_settings_v1",
+      JSON.stringify({ reducedEffects: true })
+    );
+    const { result } = renderHook(() => useTeMotion());
+    expect(result.current.reducedMotion).toBe(true);
+    expect(result.current.loudEffectsEnabled).toBe(false);
+  });
+
   it("treats a browser without matchMedia as desktop with motion allowed", () => {
     Object.defineProperty(window, "matchMedia", {
       configurable: true,

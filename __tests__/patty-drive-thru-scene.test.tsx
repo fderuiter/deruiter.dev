@@ -3,6 +3,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { useThree } from "@react-three/fiber";
 import ReactThreeTestRenderer from "@react-three/test-renderer";
 import type { MeshBasicMaterial, PerspectiveCamera, PointLight } from "three";
+import { OffscreenSurfaceCache } from "@/lib/arcade/polish";
 import { LOOK_PRESETS } from "@/lib/patty-drive-thru";
 import {
   BOOTH_CAMERA,
@@ -212,5 +213,92 @@ describe("Patty's Drive-Thru booth scene (#1813)", () => {
       });
     });
     expect(ledColors()).toContain("ef4444");
+  });
+
+  it("paints static textures deterministically via OffscreenSurfaceCache and degrades cleanly without a 2D context", async () => {
+    const getOrCreateSpy = vi.spyOn(
+      OffscreenSurfaceCache.prototype,
+      "getOrCreate"
+    );
+    const fillRectCallsFirst: Array<[number, number, number, number]> = [];
+    const fillRectCallsSecond: Array<[number, number, number, number]> = [];
+
+    const originalGetContext = HTMLCanvasElement.prototype.getContext;
+    let activeLog = fillRectCallsFirst;
+    const contextSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockImplementation(function (
+        this: HTMLCanvasElement,
+        contextId: string
+      ) {
+        if (contextId !== "2d") {
+          return originalGetContext.call(this, contextId as "2d");
+        }
+        const ctx = originalGetContext.call(this, "2d");
+        if (!ctx || !("fillRect" in ctx)) return ctx;
+        const originalFillRect = ctx.fillRect.bind(ctx);
+        ctx.fillRect = (x: number, y: number, w: number, h: number) => {
+          activeLog.push([x, y, w, h]);
+          return originalFillRect(x, y, w, h);
+        };
+        return ctx;
+      } as typeof HTMLCanvasElement.prototype.getContext);
+
+    const store1 = clockedIn("det-1");
+    await renderBooth(store1);
+    const firstKeys = getOrCreateSpy.mock.calls.map(([key]) => String(key));
+    expect(firstKeys).toEqual(
+      expect.arrayContaining([
+        "floor",
+        "wall",
+        "ceiling",
+        "speed-sign",
+        "handwash-sign",
+        "live-screen",
+      ])
+    );
+
+    activeLog = fillRectCallsSecond;
+    const store2 = clockedIn("det-1");
+    await renderBooth(store2);
+    expect(fillRectCallsSecond).toEqual(fillRectCallsFirst);
+
+    // Headless fallback: when 2D context is unavailable, BoothWorld mounts cleanly.
+    contextSpy.mockImplementation(() => null);
+    const store3 = clockedIn("det-headless");
+    const { renderer } = await renderBooth(store3);
+    const screensWithMap = basicMaterials(renderer).filter(
+      (material) => material.map !== null
+    );
+    expect(screensWithMap).toHaveLength(0);
+    contextSpy.mockRestore();
+    getOrCreateSpy.mockRestore();
+  });
+
+  it("redraws LiveScreen immediately on BoothStore shift updates without setInterval polling", async () => {
+    const setIntervalSpy = vi.spyOn(window, "setInterval");
+    const store = clockedIn("store-driven-1");
+    const { renderer } = await renderBooth(store);
+    expect(setIntervalSpy).not.toHaveBeenCalled();
+
+    const screens = basicMaterials(renderer).filter((material) => material.map);
+    expect(screens).toHaveLength(3);
+    const before = screens.map((material) => material.map?.version ?? 0);
+
+    // Head movement alone does not touch shift state and should not redraw screens.
+    await ReactThreeTestRenderer.act(async () => {
+      store.getState().moveHead({ turn: 1, dragYaw: 0, dragPitch: 0 }, 0.1);
+    });
+    const afterLook = screens.map((material) => material.map?.version ?? 0);
+    expect(afterLook).toEqual(before);
+
+    // Advancing shift state redraws screens immediately with no timer advancement.
+    await ReactThreeTestRenderer.act(async () => {
+      run(store, 2.5);
+      store.getState().act({ type: "selectOrder", orderId: 1 });
+    });
+    const afterShift = screens.map((material) => material.map?.version ?? 0);
+    expect(afterShift.every((version, i) => version > before[i])).toBe(true);
+    setIntervalSpy.mockRestore();
   });
 });

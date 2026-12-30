@@ -13,11 +13,13 @@ import {
   type TimelineStep,
 } from "@/lib/trial-and-error";
 import { useArcadeFx } from "@/hooks/useArcadeFx";
+import { HitStopClock } from "@/lib/arcade/polish";
 import { triggerHaptic } from "@/lib/haptics";
 import { LOUD_PRESETS } from "@/components/trial-and-error/LoudLayer";
 import { ScoreCounters } from "@/components/trial-and-error/ScoreStage";
 import {
   counterWidth,
+  resolveStepShakeIntensity,
   scoredChips,
   travelFrom,
 } from "@/components/trial-and-error/scoring-stage";
@@ -132,13 +134,6 @@ interface ScorePlayerProps {
   originOf?: (cardId: string) => DOMRect | null;
   onSkip: () => void;
 }
-
-/** How hard a step shakes the stage, in px: 0 for calm steps, 6 for ×0. */
-const shakeIntensity = (step: TimelineStep | undefined): number => {
-  if (step?.kind === "ZERO_RULE") return 6;
-  if (step?.kind === "X_MULT" && step.factor !== 1) return 2 + step.factor;
-  return 0;
-};
 
 /** Travel time into the play zone at 1×, and the stagger between cards. */
 const TRAVEL_MS = 380;
@@ -277,8 +272,21 @@ export function ScorePlayer({
   originOf,
   onSkip,
 }: ScorePlayerProps) {
-  const fx = useArcadeFx({ enabled: loudEffectsEnabled });
+  const [hitStopClock] = useState(() => new HitStopClock());
+  const fx = useArcadeFx({ enabled: loudEffectsEnabled, hitStopClock });
   const { stageRef, flashRef } = fx;
+
+  useEffect(() => {
+    hitStopClock.reset();
+  }, [steps, loudEffectsEnabled, hitStopClock]);
+
+  useEffect(() => {
+    if (shown === 0) {
+      hitStopClock.reset();
+    }
+  }, [shown, hitStopClock]);
+
+  useEffect(() => () => hitStopClock.reset(), [hitStopClock]);
   const revealed = steps.slice(0, shown);
   const current = revealed[revealed.length - 1];
   const running = current?.running ?? { chips: 0, mult: 0, xMult: 1 };
@@ -296,7 +304,10 @@ export function ScorePlayer({
   // Each loud step shakes or flashes the stage once, as it lands, and triggers
   // tactile haptics so compact viewports still feel scoring impacts.
   const land = useEffectEvent((step: TimelineStep) => {
-    const intensity = shakeIntensity(step);
+    const intensity = resolveStepShakeIntensity(step, {
+      prefersReducedMotion: fx.calmMotion,
+      reducedEffects: !loudEffectsEnabled,
+    });
     if (intensity > 0) fx.shake(intensity);
     if (step.kind === "ZERO_RULE") {
       fx.flash("#fb7185");

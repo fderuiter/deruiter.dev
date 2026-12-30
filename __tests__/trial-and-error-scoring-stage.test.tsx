@@ -10,6 +10,7 @@ import {
   counterWidth,
   easeOutCubic,
   padFigures,
+  resolveStepShakeIntensity,
   rollValue,
   scoredChips,
   selectionSlots,
@@ -138,6 +139,64 @@ describe("scoring stage helpers (#1524)", () => {
     expect(coveredRem(7, 8, 2.4)).toBe(0);
     expect(coveredRem(0, 8, 0)).toBe(0);
     expect(coveredRem(0, 1, 3)).toBe(0);
+  });
+
+  it("gates step shake intensity through resolveReducedEffectsPolicy", () => {
+    const zeroStep: TimelineStep = {
+      kind: "ZERO_RULE",
+      ruleId: "DENOMINATOR",
+      evidence: "test",
+      label: "DENOMINATOR ERROR",
+      text: "",
+      running: running(0, 0),
+    };
+    const xMultStep: TimelineStep = {
+      kind: "X_MULT",
+      source: "Relic",
+      factor: 2,
+      text: "",
+      running: running(10, 2, 2),
+    };
+    const calmStep: TimelineStep = {
+      kind: "HAND_BASE",
+      handType: "TLF_PAIR",
+      level: 1,
+      chips: 10,
+      mult: 2,
+      text: "",
+      running: running(10, 2),
+    };
+
+    expect(
+      resolveStepShakeIntensity(zeroStep, {
+        prefersReducedMotion: false,
+        reducedEffects: false,
+      })
+    ).toBe(6);
+    expect(
+      resolveStepShakeIntensity(xMultStep, {
+        prefersReducedMotion: false,
+        reducedEffects: false,
+      })
+    ).toBe(4);
+    expect(
+      resolveStepShakeIntensity(calmStep, {
+        prefersReducedMotion: false,
+        reducedEffects: false,
+      })
+    ).toBe(0);
+    expect(
+      resolveStepShakeIntensity(zeroStep, {
+        prefersReducedMotion: true,
+        reducedEffects: false,
+      })
+    ).toBe(0);
+    expect(
+      resolveStepShakeIntensity(xMultStep, {
+        prefersReducedMotion: false,
+        reducedEffects: true,
+      })
+    ).toBe(0);
   });
 });
 

@@ -3,67 +3,67 @@ import type { BlogPostData } from "./types";
 export const post: BlogPostData = {
   id: "fallback-blog-22",
   slug: "oxidizemath-when-the-paper-is-part-of-the-build",
-  title: "OxidizeMath: when the paper is part of the build",
-  dek: "A Rust workspace where the LaTeX papers, the code and the CI gates check each other. What that catches, what it misses, and what I would reuse.",
+  title:
+    "Binding Scientific Papers to Code: Compile-Time Equation Checks and Bounded Execution in Rust",
+  dek: "How OxidizeMath turns LaTeX papers, compiler macros, bounded-execution rules, and split native and WebAssembly coverage reports into continuous build gates, plus the traceability gaps automation still cannot close.",
   pillar: "formal-verification",
   tags: "rust, formal-verification, scientific-computing, webassembly, traceability, coding-agents",
   published: true,
-  reading_time_minutes: 9,
+  reading_time_minutes: 7,
   hero_image_url: null,
   created_at: new Date("2026-11-22T17:00:00.000Z"),
-  updated_at: new Date("2026-11-22T17:00:00.000Z"),
+  updated_at: new Date("2026-12-30T14:50:00.000Z"),
   body: `
-<p>A scientific model usually lives in two places. There is the paper, where the equation is derived and argued for, and there is the code, where it runs. On day one they agree. By month three somebody has fixed a sign in the code, the paper still has the old one, and a comment halfway down the file has a third version that was copied in by hand and never touched again.</p>
-<p><a href="https://github.com/fderuiter/OxidizeMath">OxidizeMath</a> is my attempt to make the build notice. It is a Rust workspace for scientific simulation, and the README calls it a verifiable playground. I think that is fair. It is a playground: the topics run from an MRI Bloch simulator and Lattice Boltzmann fluids to Hodgkin-Huxley neurons, Turing patterns, SIR epidemics, pharmacokinetics, a clinical win ratio and a short satirical paper proving the uniqueness of the favorite child. The verifiable part is what this post is about.</p>
-<p>You can run it in a browser on <a href="https://fderuiter.github.io/OxidizeMath/">GitHub Pages</a>, or read the shorter <a href="/case-studies/oxidizemath">case study</a>.</p>
+<p>Scientific software drifts away from its mathematical specification because the paper and the implementation live in separate artifacts that never check each other at build time. Making the paper a direct compile-time input to the software build turns equation drift, broken label references, and missing mathematical operators into immediate compiler errors rather than silent discrepancies discovered months later. In <a href="https://github.com/fderuiter/OxidizeMath">OxidizeMath</a>, a Rust scientific simulation workspace, that coupling runs alongside compiler-enforced execution bounds and continuous verification gates designed specifically for a codebase where coding agents contribute more than half of the commits.</p>
 
-<h2>What is in the repository</h2>
-<p>On the default branch today: 1,353 commits since October 2024, 20 workspace crates, 28 LaTeX papers, about 184,000 lines of Rust and 1,696 unit tests. The crates are layered. Developer tooling sits at the bottom, then a verification core (<code>verified_engine</code>, its macros, <code>oxidize_core</code>), then shared math (<code>pure_math</code>, <code>math_commons</code>, <code>scientific_metadata</code>), then one crate per domain (AI, physics, biology, applied, climate, epidemiology), and the egui application on top.</p>
-<p>The same GUI compiles to native binaries for Linux, Windows and macOS and to WebAssembly. Simulations that would block a browser tab run in a web worker, and a tool's settings live in the URL hash, so a link reopens the simulation you were looking at.</p>
-<p>More than half the commits come from coding agents. That shaped the design more than anything else. When a lot of code arrives quickly, you want the rules in the compiler and the CI, where they apply to every change, and not in a style guide somebody has to remember to read.</p>
+<p>The pattern is familiar in any numerical project. On day one, the derivation in the paper and the solver in the codebase match. By month three, someone flips a sign in the solver to fix an edge case, the paper keeps the original sign, and a hand-copied comment halfway down the file preserves a third version nobody has touched since launch. OxidizeMath is my verifiable simulation playground covering topics from an MRI Bloch simulator and Lattice Boltzmann fluids to Hodgkin-Huxley neurons, Turing patterns, SIR epidemics, pharmacokinetics, a clinical win ratio model, and a short satirical paper proving the uniqueness of the favorite child. You can run the interactive workspace directly in the browser on <a href="https://fderuiter.github.io/OxidizeMath/">GitHub Pages</a> or read the shorter <a href="/case-studies/oxidizemath">OxidizeMath case study</a>.</p>
 
-<h2>The equation comes from the paper</h2>
-<p>The central idea is a procedural macro called <code>embed_theory</code>. On the chirp-z transform used for radar gating, it looks like this:</p>
-<pre><code class="language-rust">#[verified_engine::embed_theory("papers/mmwave_radiotherapy_setup.tex", label = "eq:czt")]
-#[verified_engine::verified]
-pub fn chirp_z_transform(/* ... */) { /* ... */ }</code></pre>
-<p>At compile time the macro opens the paper, finds the environment carrying <code>\\label{eq:czt}</code>, converts it and puts it in the function's rustdoc. If the label is gone because someone renamed it in the paper, the crate stops compiling. If a developer also writes display math by hand in that doc comment, the macro rejects it, so the equation exists once, in the paper.</p>
-<p>Then it does a rough consistency check. It parses the LaTeX into a set of operators, walks the Rust function's syntax tree for the same, and fails if the paper uses an operator the code never does. The repository's own test is a good example: the paper says <code>\\frac{f}{2 B}</code>, the function body is <code>beat * bw</code>, and the build fails with "expected Div".</p>
-<p>It is a set comparison, so it catches a missing division but not a division in the wrong place. I still like it. It is cheap, it runs on every build, and it catches the drift I described at the top of this post, where code and paper disagree because one of them changed alone.</p>
+<h2>Architecture shaped by high-velocity coding agents</h2>
 
-<h2>Rules the compiler enforces</h2>
-<p>The <code>#[verified]</code> attribute is on 2,575 functions. It applies two of NASA's Power of Ten rules at compile time: no direct recursion (rule 1) and no function longer than 60 statements (rule 4). Breaking either is a compile error. An exemption has to be written into the attribute as <code>opt_out = "reason"</code>, which means it shows up in review and in a search.</p>
-<p>The same macro injects counters into the function body for arithmetic operations, indexed loads and calls. Those feed a <code>ComplexityMetrics</code> struct you get back from a verified run, which turns "this solver got slower" into a number a test can assert on.</p>
-<p>Rule 3, no dynamic allocation after initialization, is enforced at run time instead. <code>VerifiedAllocator</code> wraps the system allocator, and while a verified run holds the lock, any call to <code>alloc</code>, <code>alloc_zeroed</code> or <code>realloc</code> panics:</p>
-<pre><code class="language-rust">unsafe fn alloc(&amp;self, layout: Layout) -&gt; *mut u8 {
-    if MEMORY_LOCK.load(Ordering::SeqCst) &amp;&amp; crate::metrics::is_verification_enabled() {
-        runtime_violation!("VIOLATION: Dynamic memory allocation after initialization.");
-    }
-    unsafe { System.alloc(layout) }
-}</code></pre>
-<p>Setup can allocate whatever it needs. The inner loop can't. The Lattice Boltzmann fluid solver keeps two grids and swaps them each step, which is how a grid simulation stays inside that rule.</p>
-<p>Models also carry their provenance as data. A <code>#[derive(Theory)]</code> on the hidden Markov model, for instance, records a description and a citation to Rabiner's 1989 tutorial, so the source travels with the type.</p>
+<p>The workspace has grown past 1,300 commits across 20 crates, 28 LaTeX papers, roughly 184,000 lines of Rust, and nearly 1,700 unit tests. Its dependency hierarchy is strictly layered: developer tooling at the base, a verification core above it, shared numerical and metadata foundations in the middle, domain-specific simulation crates across physics, biology, climate, epidemiology, applied math, and AI, and a single graphical interface at the top. That same interface compiles to native binaries for Linux, Windows, and macOS as well as to WebAssembly, offloading heavy simulations into a browser web worker and encoding simulation parameters into the URL hash so any view can be shared as a link.</p>
 
-<h2>Gates outside the compiler</h2>
-<p>A workspace tool, <code>unified_verification</code>, runs the checks that a macro can't. Before any build, CI lints the workflow files, checks the release profile, looks for duplicated code by comparing syntax trees, compares the public API against a recorded baseline, checks that architecture decisions have records, runs the paper traceability check, holds every file to 500 lines, scans for secrets and high-entropy strings, and runs documentation, doctest and link checks. Clippy denies <code>too_many_lines</code> and <code>cognitive_complexity</code> across the workspace.</p>
-<p>After that, the four platform builds run. The web bundle has to fit a 3 MB compressed budget and pass a Playwright smoke test in Chromium before it deploys to Pages.</p>
-<p>One setting I would copy anywhere: the release profile keeps <code>overflow-checks = true</code> and sets <code>panic = "abort"</code>. An integer overflow in a shipped build stops the program. In a numerical tool, a crash is much easier to notice than an overflow that quietly wraps around and produces a believable wrong number.</p>
+<p>Because coding agents author more than half of the repository's commits, style guides and informal review checklists stop scaling quickly. When code arrives at that pace, every architectural invariant has to live inside the compiler or the continuous integration pipeline where every change meets it automatically, whether written by a coding agent or a tired human.</p>
 
-<h2>What the numbers say</h2>
-<p>The repository publishes a <code>Verification_Certificate.json</code>. It reports 84.5% native line coverage and 64.2% coverage on the WebAssembly path. The browser build is the less-tested build by about twenty points, and that is the build most people will open first. I would rather have that written down in the repository than find it out from a bug report.</p>
+<h2>Pulling equations straight from the paper at compile time</h2>
 
-<h2>What the checks can't tell</h2>
-<p>The traceability gate checks that every domain module links to a paper, that the paper exists, and that no paper is orphaned. It passes. But some links in <code>traceability.toml</code> point at papers that are only loosely related, and the MRI module currently points at the favorite-child paper. Nothing in the check can know that. It confirms a link exists. Whether the link is right takes someone reading both ends.</p>
-<p>Clinical statistics has the same gap. An analysis plan and the program that runs it are separate documents, and a traceability matrix between them proves only that someone filled in the matrix. OxidizeMath's win ratio module is a small example of the alternative: the paper is <code>papers/win_ratio.tex</code>, and the code implements matched and unmatched pairing over a hierarchy of endpoints, with each comparison rule (higher is better, lower is better, a threshold) as its own strategy. The link is still only as good as the review, but at least the paper and the code are in the same commit.</p>
+<p>The core verification mechanism is a compile-time macro that binds a Rust function directly to a labeled equation inside a LaTeX paper. When the compiler builds a numerical routine such as the chirp-z transform used for radar gating, the macro opens the referenced paper, locates the equation label, converts it into formatted API documentation, and attaches it to the function automatically. If someone renames or removes that equation label in the paper, the build stops immediately. If a contributor also tries to paste display math by hand into the function's documentation comment, the macro rejects the build so each equation has exactly one source of truth.</p>
 
-<h2>What I would reuse</h2>
+<p>Beyond keeping documentation synchronized, the macro performs a lightweight structural consistency check. It extracts the set of mathematical operators used in the LaTeX expression, inspects the Rust function's syntax tree for the operators actually executed, and fails compilation if the paper calls for an operator that the implementation omits. In the workspace's own verification tests, a paper equation that divides frequency by twice the bandwidth paired with a function body that only multiplies two terms fails compilation immediately because division is missing.</p>
+
+<p>Set comparison is deliberately modest. It catches an omitted division or missing square root, though it cannot detect a division placed in the wrong order of operations. Even with that boundary, it is fast, runs on every single build, and catches the exact drift where one half of a scientific model evolves while the other stays frozen.</p>
+
+<h2>Compile-time and runtime execution bounds</h2>
+
+<p>More than 2,500 functions across the workspace carry a verification attribute that enforces two of NASA's Power of Ten safety-critical coding rules directly during compilation: zero direct recursion and a hard ceiling of 60 statements per function. Violating either rule breaks the build. When a legitimate exception is needed, the author must write an explicit opt-out reason directly inside the attribute so the justification shows up clearly in code review and repository searches.</p>
+
+<p>The same verification layer instruments arithmetic operations, indexed memory loads, and function calls, returning structured complexity counters from every verified simulation run. Instead of relying on vague impressions that a solver feels slower, automated tests can assert directly on operation counts across revisions.</p>
+
+<p>A third Power of Ten rule, prohibiting dynamic heap allocation after initialization, is enforced at runtime through a custom allocator wrapper. During setup, a simulation can allocate whatever grids or buffers it needs. Once a verified execution step locks memory, any attempt to allocate or reallocate on the heap triggers an immediate runtime violation. Solvers stay inside that constraint through explicit buffer management, such as the Lattice Boltzmann fluid solver maintaining two pre-allocated grids and swapping pointers on each time step. Domain models also carry bibliographic provenance as structured metadata on the type itself, keeping references such as Rabiner's 1989 hidden Markov model tutorial attached to the code rather than buried in a separate bibliography.</p>
+
+<h2>Continuous integration gates and release safety</h2>
+
+<p>Checks that cannot run inside a Rust macro live in a unified verification pipeline that executes ahead of platform builds. Continuous integration lints workflow definitions, audits release build profiles, scans syntax trees for duplicated logic, checks public API surfaces against recorded baselines, verifies that architectural decisions have accompanying records, caps source files at 500 lines, scans for secrets and high-entropy strings, and runs documentation, doctest, and link checks. Static lint rules also reject overly long or overly complex functions across the entire workspace.</p>
+
+<p>After static verification passes, four platform builds run. The WebAssembly build must stay under a 3 MB compressed size budget and pass an automated browser smoke test before deploying. One release-profile setting I would copy into almost any numerical project is keeping integer overflow checks enabled in production builds and configuring panics to abort immediately. In a scientific or clinical tool, a loud crash on integer overflow is far safer than silent wraparound producing a plausible wrong number.</p>
+
+<h2>Separate coverage reporting and the limits of traceability</h2>
+
+<p>The repository publishes a machine-readable verification certificate that reports line coverage separately by target: 84.5 percent on the native build and 64.2 percent on the WebAssembly path. Publishing those numbers side by side reveals an uncomfortable twenty-point gap on the browser target, which happens to be the build most visitors open first. Writing that gap down in the repository is far better than discovering it through a user bug report, a principle I also explore in <a href="/blog/coverage-counts-what-ran">Coverage Counts What Ran</a>.</p>
+
+<p>Even strict automated gates have a blind spot that only human judgment can cover. The workspace's traceability check verifies that every domain module links to an existing paper and that no paper is orphaned, and that check passes cleanly. Yet a closer look at the manifest shows that a few modules point at only loosely related papers, and the MRI module once pointed straight at the satirical favorite-child paper. The check proved that a link existed and resolved to a real file, not that the link made scientific sense.</p>
+
+<p>Clinical statistics runs into the exact same gap. A statistical analysis plan and the program executing it live in separate artifacts, and a completed traceability matrix only proves someone filled in the cells. OxidizeMath's clinical win ratio module offers a tighter alternative: the LaTeX specification and the implementation of matched and unmatched endpoint hierarchies live side by side in the same commit. Human review still decides whether the math is right, yet co-locating the paper and code removes the friction of checking both ends together.</p>
+
+<h2>Five practices worth reusing in any numerical codebase</h2>
+
 <ul>
-  <li>Keep one copy of an equation and generate the others. A doc comment built from the paper can't drift from it.</li>
-  <li>Put the rules where every change meets them. A compile error applies to a coding agent and a tired human the same way.</li>
-  <li>Make exceptions write down their reason. An <code>opt_out</code> with a sentence attached is something a reviewer can disagree with.</li>
-  <li>Publish the coverage of each build separately, especially the one people open first.</li>
-  <li>Treat a trace link as a claim until someone has read both ends.</li>
+  <li>Maintain a single source of truth for every equation and generate documentation from the specification so comments cannot drift independently.</li>
+  <li>Enforce structural and complexity rules in the compiler and CI pipeline where coding agents and human contributors encounter identical feedback.</li>
+  <li>Require every rule exemption to carry a written justification right next to the code so reviewers can challenge weak rationales.</li>
+  <li>Report test coverage separately per deployment target, paying closest attention to the target users actually open first.</li>
+  <li>Treat every automated traceability link as an unverified claim until a domain reviewer has read both ends.</li>
 </ul>
-<p>The code is AGPL licensed, and the GUI runs in the browser if you want to poke at it.</p>
+
+<p>For related work on mechanical verification and honest engineering claims, explore interactive proof graphs in <a href="/proof">Formal Proof Studio</a>, or read <a href="/blog/proving-numerical-code-lean4-and-rust">Proving Numerical Code With Lean 4 and Rust</a> and <a href="/blog/the-claim-has-to-be-smaller-than-the-code">The Claim Has to Be Smaller Than the Code</a>.</p>
 `.trim(),
 };

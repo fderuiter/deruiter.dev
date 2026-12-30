@@ -7,6 +7,8 @@ import {
   applySqueakyToy,
   BACK_DOOR_BOUNDS,
   BALL_COOLDOWN_TICKS,
+  BATHTUB_BOUNDS,
+  BATHTUB_SCENE_GEOMETRY,
   careForDuck,
   createInitialDuckGameState,
   DOG_BED_BOUNDS,
@@ -14,6 +16,7 @@ import {
   duckCareNeed,
   enterBathtub,
   enterDogPark,
+  exitBathtub,
   giveTreat,
   interactStation,
   NAP_TICKS,
@@ -21,6 +24,8 @@ import {
   performTrick,
   putDuckToBed,
   releaseDuck,
+  rinseBathtub,
+  scrubBathtub,
   scrubBelly,
   startDraggingDuck,
   steerParkDuck,
@@ -287,6 +292,152 @@ describe("Working With Duck: naps, bowls and the bath", () => {
     });
     expect(interactStation(sniffing, "bed").duck).toBe(sniffing.duck);
     expect(enterBathtub(sniffing).inBathtub).toBe(false);
+    const draggedToBath = dragDuckTo(
+      startDraggingDuck(sniffing),
+      BATHTUB_BOUNDS.x + 40,
+      BATHTUB_BOUNDS.y + 40
+    );
+    const refused = releaseDuck(draggedToBath);
+    expect(refused.inBathtub).toBe(false);
+    expect(refused.duck.state).toBe("SNIFFING_POTTY");
+    expect(refused.carriedFrom).toBeNull();
+    expect(refused.floatingAlerts.at(-1)?.text).toContain("Back Door");
+  });
+
+  it("dropping a dragged Duck into the bathtub resets DRAGGED state and lets work resume after a completed bath", () => {
+    const base = running({ naughtyVsGood: 15, isMuddy: true });
+    const target = base.hazards[0];
+    const start = withDuck(
+      { ...base, activeHazardTarget: target.id },
+      "IDLE_ROAM",
+      { isCarryingBall: true }
+    );
+    const dropX = BATHTUB_BOUNDS.x + 40;
+    const dropY = BATHTUB_BOUNDS.y + 40;
+    const dragged = dragDuckTo(startDraggingDuck(start), dropX, dropY);
+    expect(dragged.duck.state).toBe("DRAGGED");
+
+    const inTub = releaseDuck(dragged);
+    expect(inTub.inBathtub).toBe(true);
+    expect(inTub.carriedFrom).toBeNull();
+    expect(inTub.activeHazardTarget).toBeNull();
+    expect(inTub.duck.state).toBe("IDLE_ROAM");
+    expect(inTub.duck.isCarryingBall).toBe(false);
+    expect(inTub.duck.targetX).toBe(inTub.duck.x);
+    expect(inTub.duck.targetY).toBe(inTub.duck.y);
+    expect(inTub.duck.stateTimer).toBe(90);
+    expect(inTub.duck.maxStateTimer).toBe(90);
+
+    let washed = inTub;
+    const { x, y } = BATHTUB_SCENE_GEOMETRY.duck;
+    for (let i = 0; i < 9; i++) washed = scrubBathtub(washed, x, y);
+    for (let i = 0; i < 4; i++) washed = rinseBathtub(washed);
+
+    const afterBath = exitBathtub(washed);
+    expect(afterBath.inBathtub).toBe(false);
+    expect(afterBath.isMuddy).toBe(false);
+    expect(afterBath.duck.state).toBe("IDLE_ROAM");
+    expect(afterBath.carriedFrom).toBeNull();
+    expect(afterBath.totalScore - start.totalScore).toBe(120);
+    expect(afterBath.naughtyVsGood).toBe(50);
+
+    const passivelyWorked = step(afterBath, 30);
+    expect(passivelyWorked.workProgress).toBeGreaterThan(
+      afterBath.workProgress
+    );
+
+    const bursted = activeCodeBurst(passivelyWorked);
+    expect(bursted.workProgress).toBeGreaterThan(passivelyWorked.workProgress);
+    expect(bursted.floatingAlerts.at(-1)?.text ?? "").not.toContain(
+      "Hands full"
+    );
+  });
+
+  it("dropping a dragged Duck into the bathtub and leaving early preserves mud and zero reward without locking office work", () => {
+    const start = running({ naughtyVsGood: 15, isMuddy: true });
+    const dragged = dragDuckTo(
+      startDraggingDuck(start),
+      BATHTUB_BOUNDS.x + 40,
+      BATHTUB_BOUNDS.y + 40
+    );
+    const inTub = releaseDuck(dragged);
+    const leftEarly = exitBathtub(inTub);
+
+    expect(leftEarly.inBathtub).toBe(false);
+    expect(leftEarly.isMuddy).toBe(true);
+    expect(leftEarly.totalScore).toBe(start.totalScore);
+    expect(leftEarly.naughtyVsGood).toBe(15);
+    expect(leftEarly.duck.state).toBe("IDLE_ROAM");
+    expect(leftEarly.carriedFrom).toBeNull();
+
+    const passivelyWorked = step(leftEarly, 30);
+    expect(passivelyWorked.workProgress).toBeGreaterThan(
+      leftEarly.workProgress
+    );
+
+    const bursted = activeCodeBurst(passivelyWorked);
+    expect(bursted.workProgress).toBeGreaterThan(passivelyWorked.workProgress);
+    expect(bursted.floatingAlerts.at(-1)?.text ?? "").not.toContain(
+      "Hands full"
+    );
+  });
+
+  it("exitBathtub defensively resets synthetic DRAGGED state on both early and completed exits", () => {
+    const base = running({ isMuddy: true });
+    const hazardId = base.hazards[0].id;
+    const syntheticDraggedTub = withDuck(
+      {
+        ...enterBathtub(base),
+        activeHazardTarget: hazardId,
+        carriedFrom: { state: "IDLE_ROAM", stateTimer: 45 },
+      },
+      "DRAGGED",
+      {
+        x: 222,
+        y: 188,
+        isCarryingBall: true,
+        stateTimer: 12,
+        maxStateTimer: 12,
+      }
+    );
+
+    const earlyExit = exitBathtub(syntheticDraggedTub);
+    expect(earlyExit.inBathtub).toBe(false);
+    expect(earlyExit.isMuddy).toBe(true);
+    expect(earlyExit.totalScore).toBe(base.totalScore);
+    expect(earlyExit.carriedFrom).toBeNull();
+    expect(earlyExit.activeHazardTarget).toBeNull();
+    expect(earlyExit.duck.state).toBe("IDLE_ROAM");
+    expect(earlyExit.duck.isCarryingBall).toBe(false);
+    expect(earlyExit.duck.targetX).toBe(222);
+    expect(earlyExit.duck.targetY).toBe(188);
+    expect(earlyExit.duck.stateTimer).toBe(90);
+    expect(earlyExit.duck.maxStateTimer).toBe(90);
+
+    let washed = syntheticDraggedTub;
+    const { x, y } = BATHTUB_SCENE_GEOMETRY.duck;
+    for (let i = 0; i < 9; i++) washed = scrubBathtub(washed, x, y);
+    for (let i = 0; i < 4; i++) washed = rinseBathtub(washed);
+
+    const completedExit = exitBathtub(washed);
+    expect(completedExit.inBathtub).toBe(false);
+    expect(completedExit.isMuddy).toBe(false);
+    expect(completedExit.totalScore - base.totalScore).toBe(120);
+    expect(completedExit.carriedFrom).toBeNull();
+    expect(completedExit.activeHazardTarget).toBeNull();
+    expect(completedExit.duck.state).toBe("IDLE_ROAM");
+    expect(completedExit.duck.isCarryingBall).toBe(false);
+    expect(completedExit.duck.targetX).toBe(222);
+    expect(completedExit.duck.targetY).toBe(188);
+    expect(completedExit.duck.stateTimer).toBe(90);
+    expect(completedExit.duck.maxStateTimer).toBe(90);
+  });
+
+  it("direct non-drag bathtub entry preserves existing duck.state", () => {
+    const flopped = withDuck(running(), "THE_FLOP");
+    const inTub = interactStation(flopped, "bath");
+    expect(inTub.inBathtub).toBe(true);
+    expect(inTub.duck).toBe(flopped.duck);
   });
 
   it("an empty bowl costs Good Boy once he wants it", () => {

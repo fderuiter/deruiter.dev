@@ -16,7 +16,7 @@ import { triggerHaptic, type HapticPatternName } from "@/lib/haptics";
 export const ARCADE_FX_MAX_SHAKE_PX = 6;
 
 /** Narrowest viewport, in CSS pixels, that gets shake and flash. */
-export const ARCADE_FX_MIN_VIEWPORT_PX = 768;
+const ARCADE_FX_MIN_VIEWPORT_PX = 768;
 
 /** Minimum gap, in milliseconds, between equal- or lower-priority haptic cues. */
 export const ARCADE_FX_HAPTIC_COOLDOWN_MS = 45;

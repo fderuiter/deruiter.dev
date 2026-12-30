@@ -3,7 +3,9 @@ import { describe, it, expect, vi } from "vitest";
 import { fromAny } from "@total-typescript/shoehorn";
 import {
   createFloorAnimState,
+  createFolderFx,
   drawConveyor,
+  resetFloorAnimState,
   spawnFloorParticles,
 } from "@/components/clinical-trial-chaos/conveyor-canvas";
 import {
@@ -252,5 +254,156 @@ describe("Clinical Trial Chaos conveyor canvas upgrades", () => {
     expect(calmAnim.particles.activeCount).toBe(0);
 
     randomSpy.mockRestore();
+  });
+
+  it("resets transient animation buffers while keeping cached static layers warm", () => {
+    const ctx = makeCtx();
+    const anim = createFloorAnimState();
+
+    drawConveyor(ctx, 760, 260, auditor, SAMPLE_SUBJECTS, {
+      selectedSubjectId: "subj-1",
+      officeId: office.id,
+      floorColor: office.floorColor,
+      outfit,
+      stations,
+      acceptingDomains: ["VS"],
+      beltOffset: 10,
+      now: 1500,
+      calm: false,
+      anim,
+      pixelRatio: 1,
+    });
+    spawnFloorParticles(anim, "chute", 240, 150, "#10b981", false);
+    anim.fx.push(
+      createFolderFx(
+        "bounce",
+        SAMPLE_SUBJECTS[0],
+        stations,
+        120,
+        240,
+        1500,
+        undefined
+      )
+    );
+    anim.chuteFlash.push({ domain: "VS", tone: "bad", until: 2200 });
+    anim.stampUntil = 1900;
+    anim.typingUntil = 2500;
+
+    expect(anim.particles.activeCount).toBeGreaterThan(0);
+    expect(anim.folderX.size).toBeGreaterThan(0);
+    expect(anim.fx.length).toBe(1);
+    expect(anim.chuteFlash.length).toBe(1);
+    expect(anim.stampUntil).toBe(1900);
+    expect(anim.typingUntil).toBe(2500);
+    expect(anim.lastDrawAt).toBe(1500);
+    const cachedLayerCount = anim.layers.size;
+    expect(cachedLayerCount).toBeGreaterThan(0);
+    expect(anim.layers.has("back")).toBe(true);
+
+    resetFloorAnimState(anim);
+
+    expect(anim.particles.activeCount).toBe(0);
+    expect(anim.folderX.size).toBe(0);
+    expect(anim.fx).toHaveLength(0);
+    expect(anim.chuteFlash).toHaveLength(0);
+    expect(anim.stampUntil).toBe(0);
+    expect(anim.typingUntil).toBe(0);
+    expect(anim.lastDrawAt).toBe(0);
+    expect(anim.layers.size).toBe(cachedLayerCount);
+    expect(anim.layers.has("back")).toBe(true);
+  });
+
+  it("caches the FDA auditor sight-cone gradient across steady frames and rebuilds on state change", () => {
+    const ctx = makeCtx();
+    const gradientSpy = vi.spyOn(ctx, "createLinearGradient");
+    const anim = createFloorAnimState();
+
+    // Draw 5 consecutive frames with steady suspicion, behavior, and canvas size.
+    for (let i = 0; i < 5; i++) {
+      drawConveyor(
+        ctx,
+        760,
+        260,
+        {
+          ...auditor,
+          x: 0.2 + i * 0.08,
+          suspicion: 25,
+          behavior: "patrolling",
+        },
+        SAMPLE_SUBJECTS,
+        {
+          selectedSubjectId: "subj-1",
+          officeId: office.id,
+          floorColor: office.floorColor,
+          outfit,
+          stations,
+          acceptingDomains: ["VS"],
+          beltOffset: i * 4,
+          now: 1000 + i * 16,
+          calm: false,
+          anim,
+          pixelRatio: 1,
+        }
+      );
+    }
+    expect(gradientSpy).toHaveBeenCalledTimes(1);
+
+    // Changing auditor behavior/suspicion invalidates and rebuilds the cached gradient once.
+    drawConveyor(
+      ctx,
+      760,
+      260,
+      {
+        ...auditor,
+        x: 0.5,
+        suspicion: 75,
+        behavior: "suspicious",
+      },
+      SAMPLE_SUBJECTS,
+      {
+        selectedSubjectId: "subj-1",
+        officeId: office.id,
+        floorColor: office.floorColor,
+        outfit,
+        stations,
+        acceptingDomains: ["VS"],
+        beltOffset: 24,
+        now: 1100,
+        calm: false,
+        anim,
+        pixelRatio: 1,
+      }
+    );
+    expect(gradientSpy).toHaveBeenCalledTimes(2);
+
+    // Subsequent frame with the new steady state reuses the rebuilt gradient.
+    drawConveyor(
+      ctx,
+      760,
+      260,
+      {
+        ...auditor,
+        x: 0.55,
+        suspicion: 75,
+        behavior: "suspicious",
+      },
+      SAMPLE_SUBJECTS,
+      {
+        selectedSubjectId: "subj-1",
+        officeId: office.id,
+        floorColor: office.floorColor,
+        outfit,
+        stations,
+        acceptingDomains: ["VS"],
+        beltOffset: 28,
+        now: 1116,
+        calm: false,
+        anim,
+        pixelRatio: 1,
+      }
+    );
+    expect(gradientSpy).toHaveBeenCalledTimes(2);
+
+    gradientSpy.mockRestore();
   });
 });

@@ -34,6 +34,7 @@ import {
   type ActionInput,
   type SessionRng,
 } from "@/lib/arcade";
+import { HitStopClock } from "@/lib/arcade/polish";
 import {
   CLINICAL_CHAOS_ACTIONS,
   type ClinicalChaosActionName,
@@ -204,6 +205,7 @@ import {
   drawConveyor,
   getConveyorGeometry,
   getVisibleSubjects,
+  resetFloorAnimState,
   spawnFloorParticles,
   type FloorAnimState,
 } from "@/components/clinical-trial-chaos/conveyor-canvas";
@@ -732,11 +734,31 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
   const terminalContainerRef = useRef<HTMLDivElement>(null);
   // Floor scene animation: eased folder positions, folder events in flight
   // and chute flashes (#1521). The belt only travels while clocks run.
-  const floorAnimRef = useRef<FloorAnimState>(createFloorAnimState());
+  const floorAnimRef = useRef<FloorAnimState | null>(null);
+  const getFloorAnim = useCallback((): FloorAnimState => {
+    if (!floorAnimRef.current) {
+      floorAnimRef.current = createFloorAnimState();
+    }
+    return floorAnimRef.current;
+  }, []);
   const beltOffsetRef = useRef(0);
-  const fx = useArcadeFx();
+  const [hitStopClock] = useState(() => new HitStopClock());
+  const fx = useArcadeFx({ hitStopClock });
   const { stageRef: fxStageRef, flashRef: fxFlashRef } = fx;
-  const submittedSubjectIdsRef = useRef<Set<string>>(new Set());
+  const triggerHitStop = useCallback(
+    (ms: number) => {
+      if (readCalmMotion()) return;
+      fx.hitStop(ms);
+    },
+    [readCalmMotion, fx]
+  );
+  const submittedSubjectIdsRef = useRef<Set<string> | null>(null);
+  const getSubmittedSubjectIds = useCallback((): Set<string> => {
+    if (!submittedSubjectIdsRef.current) {
+      submittedSubjectIdsRef.current = new Set();
+    }
+    return submittedSubjectIdsRef.current;
+  }, []);
   const activeProtocolRef = useRef<StudyProtocol | null>(activeProtocol);
   const ruleViolationsRef = useRef<RecordedRuleViolation[]>(ruleViolations);
 
@@ -940,7 +962,9 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
       setActiveAmendment(null);
       commitAmendmentEffects(createAmendmentEffectsState());
       setSelectedSubjectId(null);
-      submittedSubjectIdsRef.current.clear();
+      submittedSubjectIdsRef.current?.clear();
+      hitStopClock.reset();
+      resetFloorAnimState(getFloorAnim());
       setRoutingNotice(null);
       setValidatingObs(null);
       setBimoReport(null);
@@ -1098,6 +1122,8 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
       setConveyorSubjects,
       setPowerUps,
       commitAmendmentEffects,
+      getFloorAnim,
+      hitStopClock,
     ]
   );
 
@@ -1133,6 +1159,10 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
       setPowerUps(chargeTutorialLifelines(createInitialPowerUpInventory()));
       return;
     }
+    hitStopClock.reset();
+    if (floorAnimRef.current) {
+      resetFloorAnimState(floorAnimRef.current);
+    }
     setPlayState("idle");
     setIsPaused(false);
     setValidatingObs(null);
@@ -1146,7 +1176,7 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
     const saved = tutorialScoreRef.current;
     tutorialScoreRef.current = null;
     if (saved) setScoreState(saved);
-  }, [practising, scoreState, startGame, setPowerUps]);
+  }, [practising, scoreState, startGame, setPowerUps, hitStopClock]);
 
   // The queue and validate steps watch what the player does: moving to
   // another dossier, and opening a flagged field.
@@ -1197,7 +1227,7 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
     ) => {
       const view = conveyorViewRef.current;
       const g = getConveyorGeometry(view.width, view.height);
-      const anim = floorAnimRef.current;
+      const anim = getFloorAnim();
       const now = performance.now();
       const calm = readCalmMotion();
       const visible = getVisibleSubjects(
@@ -1263,7 +1293,7 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
         )
       );
     },
-    [conveyorSubjectsRef, readCalmMotion]
+    [conveyorSubjectsRef, getFloorAnim, readCalmMotion]
   );
 
   // 12. Handle Multi-Choice Validation Selection
@@ -1281,7 +1311,7 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
         verifiedObsKeyRef.current = rejectionKey;
         triggerSound("validate");
         const now = performance.now();
-        const anim = floorAnimRef.current;
+        const anim = getFloorAnim();
         const calm = readCalmMotion();
         anim.stampUntil = now + 320;
         anim.typingUntil = now + 1100;
@@ -1343,7 +1373,17 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
             : null
         );
 
-        setAuditor((aud) => raiseAuditorSuspicion(aud, result.suspicionDelta));
+        const nextAuditor = raiseAuditorSuspicion(
+          auditorRef.current,
+          result.suspicionDelta
+        );
+        const enteredForm483 =
+          auditorRef.current.behavior !== "issuing_483" &&
+          nextAuditor.behavior === "issuing_483";
+        setAuditor(nextAuditor);
+        if (enteredForm483) {
+          triggerHitStop(65);
+        }
 
         // Record rule violation for final regulatory inspection report
         const violation = createRuleViolation(
@@ -1388,6 +1428,9 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
       signal,
       readCalmMotion,
       clearValidatingCloseTimer,
+      getFloorAnim,
+      auditorRef,
+      triggerHitStop,
     ]
   );
 
@@ -1768,7 +1811,8 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
       mode: "quick" | "full",
       signatures = 1
     ) => {
-      if (submittedSubjectIdsRef.current.has(subj.id)) {
+      const submittedSubjectIds = getSubmittedSubjectIds();
+      if (submittedSubjectIds.has(subj.id)) {
         setSignatureModal((prev) => ({
           ...prev,
           isOpen: false,
@@ -1779,7 +1823,7 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
       const result = verify21CFRSubmission(subj, reason, domain);
 
       if (result.success) {
-        submittedSubjectIdsRef.current.add(subj.id);
+        submittedSubjectIds.add(subj.id);
         triggerSound("sign");
         triggerSound("chute");
         setFlashStationId(domain);
@@ -1836,6 +1880,7 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
         );
         fx.shake(4);
         fx.flash("#ef4444");
+        triggerHitStop(55);
 
         // GCP spot inspection (#2053): a misroute to the watched station is
         // seen first-hand, so it counts double toward suspicion.
@@ -1873,6 +1918,8 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
       stations,
       setAuditor,
       commitAmendmentEffects,
+      getSubmittedSubjectIds,
+      triggerHitStop,
     ]
   );
 
@@ -2006,7 +2053,7 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
         beltOffset: beltOffsetRef.current,
         now: performance.now(),
         calm: still || readCalmMotion(),
-        anim: floorAnimRef.current,
+        anim: getFloorAnim(),
         pixelRatio: conveyorViewRef.current.scale,
       }),
     [
@@ -2018,6 +2065,7 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
       hotkeyStations,
       acceptingDomains,
       watchedStationId,
+      getFloorAnim,
     ]
   );
 
@@ -2257,7 +2305,7 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
   }, [playState]);
 
   useAnimationFrame(
-    () => {
+    (deltaMs) => {
       if (contextLostRef.current) return;
 
       // Ends the shift on a Form 483 or a terminated sponsor contract and
@@ -2265,6 +2313,10 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
       const endShift = (reason: "auditor" | "sponsor") => {
         // The practice shift cannot be lost (#3458).
         if (tutorialActiveRef.current) return;
+        hitStopClock.reset();
+        if (floorAnimRef.current) {
+          resetFloorAnimState(floorAnimRef.current);
+        }
         triggerSoundRef.current("alarm");
         playStateRef.current = "game_over";
         setGameOverReason(reason);
@@ -2294,6 +2346,10 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
       };
 
       const now = Date.now();
+      const rawDeltaMs =
+        lastTickTimeRef.current > 0
+          ? Math.max(0, now - lastTickTimeRef.current)
+          : deltaMs;
       // A pause, the Field Manual and calibration hold every clock still
       // (#1672); a fix or signature dialog only slows them, so thinking
       // inside a decision still costs time (#1937).
@@ -2311,6 +2367,9 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
         clockRate
       );
       lastTickTimeRef.current = now;
+      if (hitStopClock.step(Math.min(rawDeltaMs, 100) / 1000)) {
+        return;
+      }
 
       let uiNeedsSync = false;
 
@@ -2394,6 +2453,7 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
 
       if (tick.expired.length > 0) {
         uiNeedsSync = true;
+        triggerHitStop(60);
         tick.expired.forEach((exp) => {
           queueFolderFx(
             "expire",
@@ -2994,6 +3054,7 @@ export function useClinicalChaosSession(options: ClinicalChaosSessionOptions) {
     flashStationId,
     fxFlashRef,
     fxStageRef,
+    isHitStopped: fx.isHitStopped,
     gameMode,
     gameOverReason,
     handleConfirmSignature,

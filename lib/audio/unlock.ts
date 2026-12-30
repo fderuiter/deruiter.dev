@@ -122,7 +122,7 @@ function disconnectGainBuses(): void {
  * Syncs the shared `sound` and `music` `GainNode` bus levels with the current
  * device settings from `@/lib/arcade`.
  */
-export function syncAudioBusVolumes(): void {
+function syncAudioBusVolumes(): void {
   if (!soundGainNode && !musicGainNode) return;
   const settings = getDeviceSettings();
   const soundLevel = clamp(settings.sound, 0, 1);

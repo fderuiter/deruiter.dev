@@ -8,7 +8,7 @@ import { RedisTimeoutError, withRedisTimeout } from "@/lib/redis-timeout";
 /**
  * Default timeout budget in milliseconds for Upstash sliding-window rate-limit checks.
  */
-export const DEFAULT_RATE_LIMIT_TIMEOUT_MS = 1500;
+const DEFAULT_RATE_LIMIT_TIMEOUT_MS = 1500;
 
 /**
  * Options for evaluating a distributed sliding-window rate limit.

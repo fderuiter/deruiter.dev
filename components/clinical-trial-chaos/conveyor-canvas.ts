@@ -111,6 +111,20 @@ export function createFloorAnimState(): FloorAnimState {
 }
 
 /**
+ * Clears transient floor animation buffers between shifts while keeping
+ * cached static backdrop surfaces in `anim.layers` warm.
+ */
+export function resetFloorAnimState(anim: FloorAnimState): void {
+  anim.particles.clear();
+  anim.folderX.clear();
+  anim.fx.length = 0;
+  anim.chuteFlash.length = 0;
+  anim.stampUntil = 0;
+  anim.typingUntil = 0;
+  anim.lastDrawAt = 0;
+}
+
+/**
  * Spawns deterministic pooled particles for folder stamps and chute launches.
  * Suppressed cleanly when `calm` (prefers-reduced-motion) is active.
  */
@@ -910,14 +924,28 @@ function drawAuditor(
   ctx.fillText(label, px + 5, pillY + 9.5);
 }
 
+const sightConeGradientCache = new WeakMap<
+  CanvasRenderingContext2D,
+  { key: string; gradient: CanvasGradient }
+>();
+
 function drawSightCone(
   ctx: CanvasRenderingContext2D,
   cone: NonNullable<ReturnType<typeof getSightCone>>
 ) {
-  const grad = ctx.createLinearGradient(0, cone.apexY, 0, cone.baseY);
-  const hex = cone.color;
-  grad.addColorStop(0, withAlpha(hex, cone.alpha));
-  grad.addColorStop(1, withAlpha(hex, cone.alpha * 0.25));
+  const quantizedAlpha = Math.round(cone.alpha * 100) / 100;
+  const key = `${cone.apexY}|${cone.baseY}|${cone.color}|${quantizedAlpha}`;
+  const cached = sightConeGradientCache.get(ctx);
+  let grad: CanvasGradient;
+  if (cached && cached.key === key) {
+    grad = cached.gradient;
+  } else {
+    grad = ctx.createLinearGradient(0, cone.apexY, 0, cone.baseY);
+    const hex = cone.color;
+    grad.addColorStop(0, withAlpha(hex, quantizedAlpha));
+    grad.addColorStop(1, withAlpha(hex, quantizedAlpha * 0.25));
+    sightConeGradientCache.set(ctx, { key, gradient: grad });
+  }
   ctx.fillStyle = grad;
   ctx.beginPath();
   ctx.moveTo(cone.apexX, cone.apexY);

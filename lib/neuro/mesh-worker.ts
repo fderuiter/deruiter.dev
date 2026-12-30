@@ -147,7 +147,7 @@ export function processMeshWorkerRequest(req: MeshWorkerRequest): {
 /**
  * Event listener callback that handles incoming MessageEvent requests and posts worker responses.
  */
-export function handleMeshWorkerMessage(
+function handleMeshWorkerMessage(
   event: MessageEvent<MeshWorkerRequest>,
   target: MeshWorkerTarget = getDefaultMeshWorkerTarget()
 ): void {

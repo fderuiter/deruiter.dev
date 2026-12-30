@@ -1,5 +1,6 @@
 import React from "react";
 import type { CardStamp } from "@/lib/trial-and-error";
+import { LOUD_PRESETS } from "@/components/trial-and-error/LoudLayer";
 
 const STAMP_TEXT: Record<CardStamp, string> = {
   REDLINE: "REDLINE",
@@ -31,23 +32,37 @@ export const STAMP_LABELS: Record<CardStamp, string> = {
  * The card face's stamp slot. Later tickets add stamp kinds to the domain's
  * `CardStamp` and they render here without new layout.
  */
-export function StampSlot({ stamps }: { stamps: CardStamp[] }) {
+export function StampSlot({
+  stamps,
+  loud = false,
+  revealKeys,
+}: {
+  stamps: CardStamp[];
+  /** The cabinet allows loud effects: newly mounted stamps slam into place. */
+  loud?: boolean;
+  /** Per-stamp reveal counters bumped after the inspect drawer closes. */
+  revealKeys?: Partial<Record<CardStamp, number>>;
+}) {
   if (stamps.length === 0) return null;
+  const slam = loud ? ` ${LOUD_PRESETS.stampSlam}` : "";
   return (
     <span
       aria-hidden="true"
       className="pointer-events-none absolute inset-x-0 top-1/2 flex -translate-y-1/2 flex-col items-center gap-1"
       data-testid="stamp-slot"
     >
-      {stamps.map((stamp) => (
-        <span
-          key={stamp}
-          data-stamp={stamp}
-          className={`-rotate-12 border-2 bg-black/70 px-1.5 text-[11px] font-bold uppercase tracking-widest ${STAMP_STYLE[stamp]}`}
-        >
-          {STAMP_TEXT[stamp]}
-        </span>
-      ))}
+      {stamps.map((stamp) => {
+        const revealCount = revealKeys?.[stamp];
+        return (
+          <span
+            key={revealCount ? `${stamp}-${revealCount}` : stamp}
+            data-stamp={stamp}
+            className={`-rotate-12 border-2 bg-black/70 px-1.5 text-[11px] font-bold uppercase tracking-widest ${STAMP_STYLE[stamp]}${slam}`}
+          >
+            {STAMP_TEXT[stamp]}
+          </span>
+        );
+      })}
     </span>
   );
 }

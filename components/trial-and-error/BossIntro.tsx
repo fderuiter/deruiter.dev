@@ -7,12 +7,15 @@ import {
   useClaimFocus,
   usePortalTarget,
 } from "@/components/trial-and-error/sheet-host";
+import { LOUD_PRESETS } from "@/components/trial-and-error/LoudLayer";
 import type { BossIntroView } from "@/lib/trial-and-error";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 
 interface BossIntroProps {
   /** The Boss Blind being entered, from the view. */
   intro: BossIntroView;
+  /** The cabinet allows loud effects: the boss portal flashes and slams in. */
+  loud: boolean;
   onDismiss: () => void;
 }
 
@@ -24,7 +27,7 @@ interface BossIntroProps {
  * only. Enter, Escape or the button dismisses it; the table then focuses the
  * hand.
  */
-export function BossIntro({ intro, onDismiss }: BossIntroProps) {
+export function BossIntro({ intro, loud, onDismiss }: BossIntroProps) {
   // The table moves focus to the hand on dismiss: whatever had focus before
   // (the previous Blind's controls) is usually gone.
   const portalTarget = usePortalTarget();
@@ -36,15 +39,23 @@ export function BossIntro({ intro, onDismiss }: BossIntroProps) {
   return createPortal(
     <div
       data-te-cabinet=""
+      data-te-loud={loud ? "on" : "off"}
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-0 sm:items-center sm:p-4"
     >
+      {loud && (
+        <div
+          aria-hidden="true"
+          data-testid="boss-intro-flash"
+          className={`${LOUD_PRESETS.bossFlash} pointer-events-none absolute inset-0`}
+        />
+      )}
       <div
         ref={ref}
         role="dialog"
         aria-modal="true"
         aria-labelledby="boss-intro-heading"
         aria-describedby="boss-intro-debuff"
-        className="max-h-[90dvh] w-full max-w-md overflow-y-auto border border-rose-400/60 bg-[color:var(--te-surface-0)] p-4 font-mono text-[color:var(--te-text)]"
+        className={`relative z-10 max-h-[90dvh] w-full max-w-md overflow-y-auto border border-rose-400/60 bg-[color:var(--te-surface-0)] p-4 font-mono text-[color:var(--te-text)] ${loud ? LOUD_PRESETS.bossSlam : ""}`}
         data-testid="boss-intro"
       >
         <p className="text-[10px] uppercase tracking-wider text-rose-300">
@@ -52,7 +63,7 @@ export function BossIntro({ intro, onDismiss }: BossIntroProps) {
         </p>
         <h2
           id="boss-intro-heading"
-          className="text-sm font-bold uppercase tracking-wider break-words"
+          className={`text-sm font-bold uppercase tracking-wider break-words ${loud ? LOUD_PRESETS.bossTitle : ""}`}
         >
           {intro.title}
         </h2>

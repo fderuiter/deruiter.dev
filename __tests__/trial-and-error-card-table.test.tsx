@@ -11,6 +11,7 @@ import {
   within,
 } from "@testing-library/react";
 import { CardTable } from "@/components/trial-and-error/CardTable";
+import { LOUD_PRESETS } from "@/components/trial-and-error/LoudLayer";
 import {
   ACT_I,
   ACT_I_CRISES,
@@ -1229,4 +1230,167 @@ describe("CardTable boss intro on every Boss Blind (#1083)", () => {
       unmount();
     }
   });
+
+  function setMotionMedia({
+    reduced,
+    compact,
+  }: {
+    reduced: boolean;
+    compact: boolean;
+  }) {
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: (query: string) => ({
+        matches:
+          (query.includes("reduce") && reduced) ||
+          (query.includes("max-width") && compact),
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }),
+    });
+  }
+
+  it("propagates data-te-loud='on' and renders portal FX on desktop with motion enabled", () => {
+    setMotionMedia({ reduced: false, compact: false });
+    render(<CardTable scenario={authored(DOSE_ESCALATION_SCENARIO)} />);
+    const dialog = intro()!;
+    const portalRoot = dialog.closest("[data-te-cabinet]")!;
+    expect(portalRoot.getAttribute("data-te-loud")).toBe("on");
+    expect(screen.getByTestId("boss-intro-flash").className).toContain(
+      LOUD_PRESETS.bossFlash
+    );
+    expect(dialog.className).toContain(LOUD_PRESETS.bossSlam);
+    expect(
+      within(dialog).getByRole("heading", { level: 2 }).className
+    ).toContain(LOUD_PRESETS.bossTitle);
+  });
+
+  it.each([
+    ["compact viewport (< 768px)", { reduced: false, compact: true }],
+    ["prefers-reduced-motion: reduce", { reduced: true, compact: false }],
+  ])(
+    "propagates data-te-loud='off' and omits BossIntro portal FX under %s",
+    (_label, media) => {
+      setMotionMedia(media);
+      render(<CardTable scenario={authored(DOSE_ESCALATION_SCENARIO)} />);
+      const dialog = intro()!;
+      const portalRoot = dialog.closest("[data-te-cabinet]")!;
+      expect(portalRoot.getAttribute("data-te-loud")).toBe("off");
+      expect(screen.queryByTestId("boss-intro-flash")).toBeNull();
+      expect(portalRoot.querySelector('[class*="te-loud-"]')).toBeNull();
+    }
+  );
+});
+
+describe("post-drawer stamp slam reveal", () => {
+  function setMotionMedia({
+    reduced,
+    compact,
+  }: {
+    reduced: boolean;
+    compact: boolean;
+  }) {
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: (query: string) => ({
+        matches:
+          (query.includes("reduce") && reduced) ||
+          (query.includes("max-width") && compact),
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }),
+    });
+  }
+
+  it("re-keys newly earned REDLINE and QC_PASS stamps on drawer close without remounting unchanged stamps", async () => {
+    setMotionMedia({ reduced: false, compact: false });
+    render(<CardTable act={AUTHORED_CAMPAIGN} />);
+
+    // First earn REDLINE on DRAFT_A inside QcDesk.
+    await openInspect(DRAFT_A);
+    fireEvent.click(gridCell(2, 2));
+    const redlineWhileOpen = face(DRAFT_A).querySelector(
+      '[data-stamp="REDLINE"]'
+    );
+    expect(redlineWhileOpen).not.toBeNull();
+    expect(redlineWhileOpen!.className).toContain(LOUD_PRESETS.stampSlam);
+
+    fireEvent.click(
+      within(drawer()!).getByRole("button", { name: /Close Inspect/ })
+    );
+    await waitFor(() => expect(drawer()).toBeNull());
+    const redlineAfterClose = face(DRAFT_A).querySelector(
+      '[data-stamp="REDLINE"]'
+    );
+    expect(redlineAfterClose).not.toBeNull();
+    expect(redlineAfterClose).not.toBe(redlineWhileOpen);
+    expect(redlineAfterClose!.className).toContain(LOUD_PRESETS.stampSlam);
+
+    // Reopening and closing without earning any new stamp must NOT remount REDLINE.
+    await openInspect(DRAFT_A);
+    fireEvent.click(
+      within(drawer()!).getByRole("button", { name: /Close Inspect/ })
+    );
+    await waitFor(() => expect(drawer()).toBeNull());
+    expect(face(DRAFT_A).querySelector('[data-stamp="REDLINE"]')).toBe(
+      redlineAfterClose
+    );
+
+    // Inspecting and correcting every cell earns QC_PASS; closing the drawer re-keys QC_PASS.
+    await openInspect(DRAFT_A);
+    for (let row = 0; row < 5; row++) {
+      for (let col = 0; col < 3; col++) {
+        const cell = gridCell(row, col);
+        act(() => cell.focus());
+        fireEvent.keyDown(cell, { key: "Enter" });
+        fireEvent.keyDown(cell, { key: "c" });
+      }
+    }
+    const qcWhileOpen = face(DRAFT_A).querySelector('[data-stamp="QC_PASS"]');
+    expect(qcWhileOpen).not.toBeNull();
+
+    fireEvent.click(
+      within(drawer()!).getByRole("button", { name: /Close Inspect/ })
+    );
+    await waitFor(() => expect(drawer()).toBeNull());
+    const qcAfterClose = face(DRAFT_A).querySelector('[data-stamp="QC_PASS"]');
+    expect(qcAfterClose).not.toBeNull();
+    expect(qcAfterClose).not.toBe(qcWhileOpen);
+    expect(qcAfterClose!.className).toContain(LOUD_PRESETS.stampSlam);
+  });
+
+  it.each([
+    ["compact viewport (< 768px)", { reduced: false, compact: true }],
+    ["prefers-reduced-motion: reduce", { reduced: true, compact: false }],
+  ])(
+    "does not apply stamp slam or re-key stamps on drawer close under %s",
+    async (_label, media) => {
+      setMotionMedia(media);
+      render(<CardTable act={AUTHORED_CAMPAIGN} />);
+
+      await openInspect(DRAFT_A);
+      fireEvent.click(gridCell(2, 2));
+      const redlineWhileOpen = face(DRAFT_A).querySelector(
+        '[data-stamp="REDLINE"]'
+      );
+      expect(redlineWhileOpen).not.toBeNull();
+      expect(redlineWhileOpen!.className).not.toContain(LOUD_PRESETS.stampSlam);
+
+      fireEvent.click(
+        within(drawer()!).getByRole("button", { name: /Close Inspect/ })
+      );
+      await waitFor(() => expect(drawer()).toBeNull());
+      const redlineAfterClose = face(DRAFT_A).querySelector(
+        '[data-stamp="REDLINE"]'
+      );
+      expect(redlineAfterClose).toBe(redlineWhileOpen);
+      expect(redlineAfterClose!.className).not.toContain(
+        LOUD_PRESETS.stampSlam
+      );
+    }
+  );
 });

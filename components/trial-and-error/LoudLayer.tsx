@@ -12,6 +12,14 @@ export const LOUD_PRESETS = {
   crisisSlam: "te-loud-crisis",
   /** A Guidance card levels a hand's plate up. */
   levelUp: "te-loud-level",
+  /** A Boss Blind portal flashes rose along its edges. */
+  bossFlash: "te-loud-boss-flash",
+  /** A Boss Blind intro dialog slams into view. */
+  bossSlam: "te-loud-boss-slam",
+  /** A Boss Blind intro title slams into view. */
+  bossTitle: "te-loud-boss-title",
+  /** A card stamp or blinded marker slams onto a card. */
+  stampSlam: "te-loud-stamp",
 } as const;
 
 interface LoudLayerProps {

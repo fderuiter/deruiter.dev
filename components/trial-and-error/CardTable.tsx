@@ -16,6 +16,7 @@ import {
   deriveRunView,
   describeBlindLoss,
   previewAllocation,
+  type CardStamp,
   type ClockAction,
   type CpuAction,
   type CustomScenarioSpec,
@@ -651,10 +652,36 @@ export function CardTable({
   const skipRef = useRef<HTMLButtonElement>(null);
   const deskFocusRef = useRef<HTMLElement | null>(null);
   const pendingFocus = useRef<PendingFocus>(null);
+  const inspectBaselineRef = useRef<{
+    cardId: string;
+    stamps: Set<CardStamp>;
+  } | null>(null);
+  const [stampReveal, setStampReveal] = useState<
+    Partial<Record<string, Partial<Record<CardStamp, number>>>>
+  >({});
 
   const closeInspect = () => {
-    if (view.inspecting) {
-      pendingFocus.current = { kind: "card", cardId: view.inspecting };
+    const inspectingId = view.inspecting;
+    if (inspectingId) {
+      pendingFocus.current = { kind: "card", cardId: inspectingId };
+      const baseline = inspectBaselineRef.current;
+      inspectBaselineRef.current = null;
+      if (loudEffectsEnabled && baseline?.cardId === inspectingId) {
+        const currentStamps =
+          view.hand.find((h) => h.card.id === inspectingId)?.stamps ?? [];
+        const newlyAdded = currentStamps.filter(
+          (stamp) => !baseline.stamps.has(stamp)
+        );
+        if (newlyAdded.length > 0) {
+          setStampReveal((prev) => {
+            const nextCard = { ...(prev[inspectingId] ?? {}) };
+            for (const stamp of newlyAdded) {
+              nextCard[stamp] = (nextCard[stamp] ?? 0) + 1;
+            }
+            return { ...prev, [inspectingId]: nextCard };
+          });
+        }
+      }
     }
     dispatch({ type: "CLOSE_INSPECT" });
   };
@@ -706,6 +733,8 @@ export function CardTable({
     setDeckBuilderOpen(false);
     setFocusIndex(0);
     setSellRelicId(null);
+    inspectBaselineRef.current = null;
+    setStampReveal({});
     pendingFocus.current = { kind: "hand", index: 0 };
     dispatch({
       type: "NEW_RUN",
@@ -853,10 +882,15 @@ export function CardTable({
   const inspect = (cardId: string | undefined) => {
     if (!cardId) return;
     // Viewing a face-down output is an unblinding: confirm it first.
-    if (view.hand.find((h) => h.card.id === cardId)?.faceDown) {
+    const handCard = view.hand.find((h) => h.card.id === cardId);
+    if (handCard?.faceDown) {
       setPeekId(cardId);
       return;
     }
+    inspectBaselineRef.current = {
+      cardId,
+      stamps: new Set(handCard?.stamps ?? []),
+    };
     send({ type: "INSPECT_CARD", cardId });
   };
   const structural = (cardId: string | undefined) => {
@@ -917,6 +951,8 @@ export function CardTable({
         overlap={overlap}
         physical={physical}
         animate={animateCards}
+        loud={loudEffectsEnabled}
+        stampReveal={stampReveal[id]}
         label={cardLabel(
           h,
           h.pairedWith.map(
@@ -2882,6 +2918,7 @@ export function CardTable({
         {showBossIntro && view.bossIntro && (
           <BossIntro
             intro={view.bossIntro}
+            loud={loudEffectsEnabled}
             onDismiss={() => setBossIntroSeen(bossIntroKey)}
           />
         )}

@@ -7,7 +7,7 @@ import {
 import { escapeXml } from "./utils";
 import { decodeHtmlEntities } from "./html-text";
 
-export function escapeAttr(str: string): string {
+function escapeAttr(str: string): string {
   return escapeXml(str, { singleQuoteEntity: "&#39;" });
 }
 

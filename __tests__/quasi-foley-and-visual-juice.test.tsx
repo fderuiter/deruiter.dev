@@ -1,9 +1,19 @@
 // @vitest-environment jsdom
+import fs from "node:fs";
+import path from "node:path";
 import React from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, renderHook, act, cleanup } from "@testing-library/react";
+import {
+  render,
+  renderHook,
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+} from "@testing-library/react";
 import { fromPartial } from "@total-typescript/shoehorn";
 import { getSoundEngine } from "@/lib/audio";
+import { HitStopClock } from "@/lib/arcade/polish";
 import {
   playQuasiCardSnapFoley,
   playQuasiHistoryStepFoley,
@@ -15,6 +25,7 @@ import {
   playQuasiTargetLockFoley,
   type ASTNode,
 } from "@/lib/quasi-perfect";
+import { QuasiPerfectPuzzler } from "@/components/QuasiPerfectPuzzler/QuasiPerfectPuzzler";
 import { useQuasiSession } from "@/components/QuasiPerfectPuzzler/useQuasiSession";
 import { ExpressionTree } from "@/components/QuasiPerfectPuzzler/ExpressionTree";
 import { RAMGauge } from "@/components/QuasiPerfectPuzzler/RAMGauge";
@@ -252,5 +263,132 @@ describe("RAMGauge high-RAM warning and critical pulse styling", () => {
     const meter = container.querySelector('[role="meter"]');
     expect(meter?.getAttribute("data-pressure")).toBe("critical");
     expect(meter?.getAttribute("data-pulse")).toBeNull();
+  });
+});
+
+describe("QuasiPerfectPuzzler stage hit-stop freeze wiring", () => {
+  function solveLevelOne() {
+    fireEvent.click(
+      screen.getByRole("button", { name: /Apply Tactic: .*rfl.* to the goal/i })
+    );
+  }
+
+  it("sets data-hit-stopped on the proof stage when a proof closes and clears it over RAF", () => {
+    const pendingFrames = new Map<number, FrameRequestCallback>();
+    let nextRafId = 1;
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      const id = nextRafId++;
+      pendingFrames.set(id, cb);
+      return id;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
+      pendingFrames.delete(id);
+    });
+    const stepSpy = vi.spyOn(HitStopClock.prototype, "step");
+
+    const flushFrames = (ts: number) => {
+      const entries = [...pendingFrames.entries()];
+      pendingFrames.clear();
+      for (const [, cb] of entries) {
+        cb(ts);
+      }
+    };
+
+    const { container } = render(<QuasiPerfectPuzzler />);
+    const stage = container.querySelector('[data-tutorial-target="goal"]');
+    expect(stage).not.toBeNull();
+    expect(stage?.getAttribute("data-hit-stopped")).toBeNull();
+
+    // Clear any initial mount RAFs unrelated to hit-stop.
+    pendingFrames.clear();
+
+    solveLevelOne();
+
+    expect(stage?.getAttribute("data-hit-stopped")).toBe("true");
+    expect(pendingFrames.size).toBeGreaterThanOrEqual(1);
+
+    // Frame 1 establishes timestamp baseline.
+    flushFrames(100);
+    expect(stage?.getAttribute("data-hit-stopped")).toBe("true");
+    expect(stepSpy).toHaveBeenCalledTimes(0);
+
+    // Frame 2 advances 20ms (still frozen for 45ms hit-stop; single RAF loop steps once).
+    flushFrames(120);
+    expect(stepSpy).toHaveBeenCalledTimes(1);
+    expect(stage?.getAttribute("data-hit-stopped")).toBe("true");
+
+    // Frame 3 advances 40ms (60ms total > 45ms -> clears data-hit-stopped).
+    flushFrames(160);
+    expect(stepSpy).toHaveBeenCalledTimes(2);
+    expect(stage?.getAttribute("data-hit-stopped")).toBeNull();
+
+    // Frame 4 confirms the hit-stop RAF loop stopped and does not step again.
+    flushFrames(200);
+    expect(stepSpy).toHaveBeenCalledTimes(2);
+    expect(stage?.getAttribute("data-hit-stopped")).toBeNull();
+  });
+
+  it("cancels pending hit-stop RAF and clears data-hit-stopped on reset and unmount", () => {
+    const pendingFrames = new Map<number, FrameRequestCallback>();
+    let nextRafId = 1;
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      const id = nextRafId++;
+      pendingFrames.set(id, cb);
+      return id;
+    });
+    const cancelSpy = vi
+      .spyOn(window, "cancelAnimationFrame")
+      .mockImplementation((id) => {
+        pendingFrames.delete(id);
+      });
+
+    const { container, unmount } = render(<QuasiPerfectPuzzler />);
+    const stage = container.querySelector('[data-tutorial-target="goal"]');
+    pendingFrames.clear();
+
+    solveLevelOne();
+
+    expect(stage?.getAttribute("data-hit-stopped")).toBe("true");
+    expect(pendingFrames.size).toBeGreaterThanOrEqual(1);
+
+    // Reset clears hit-stop immediately and cancels pending hit-stop RAF.
+    const resetButtons = screen.getAllByRole("button", { name: /Reset/i });
+    fireEvent.click(resetButtons[0]);
+    expect(cancelSpy).toHaveBeenCalled();
+    expect(stage?.getAttribute("data-hit-stopped")).toBeNull();
+
+    // Re-solve and verify unmount cancels pending hit-stop RAF cleanly.
+    pendingFrames.clear();
+    solveLevelOne();
+    expect(stage?.getAttribute("data-hit-stopped")).toBe("true");
+    expect(pendingFrames.size).toBeGreaterThanOrEqual(1);
+    cancelSpy.mockClear();
+
+    unmount();
+
+    expect(cancelSpy).toHaveBeenCalled();
+    expect(stage?.getAttribute("data-hit-stopped")).toBeNull();
+  });
+
+  it("never sets data-hit-stopped under reduced motion", () => {
+    mockCalmQuery(true);
+    const triggerSpy = vi.spyOn(HitStopClock.prototype, "trigger");
+
+    const { container } = render(<QuasiPerfectPuzzler />);
+    const stage = container.querySelector('[data-tutorial-target="goal"]');
+
+    solveLevelOne();
+
+    expect(stage?.getAttribute("data-hit-stopped")).toBeNull();
+    expect(triggerSpy).not.toHaveBeenCalled();
+  });
+
+  it("pauses .qp-edge, .qp-stamp, and .qp-stamp-particle animations under [data-hit-stopped='true'] in arcade.css", () => {
+    const cssPath = path.join(process.cwd(), "app/arcade/arcade.css");
+    const css = fs.readFileSync(cssPath, "utf8");
+
+    expect(css).toMatch(
+      /\[data-hit-stopped="true"\]\s+\.qp-edge,\s*\[data-hit-stopped="true"\]\s+\.qp-stamp,\s*\[data-hit-stopped="true"\]\s+\.qp-stamp-particle\s*\{\s*animation-play-state:\s*paused;\s*\}/
+    );
   });
 });

@@ -5,6 +5,7 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { getSoundEngine } from "@/lib/audio";
+import { HitStopClock } from "@/lib/arcade/polish";
 import { CabinetSetupContext } from "@/components/arcade/CabinetSetupContext";
 import { StudyDirectorGame } from "@/components/study-director/StudyDirectorGame";
 import { StudyDirectorWorld } from "@/components/study-director-world/StudyDirectorWorld";
@@ -171,5 +172,156 @@ describe("Study Director polish wiring (foley + useArcadeFx + CSS)", () => {
     expect(css).toMatch(
       /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*?\[data-sd-world\]\s+\.sd-stamp[\s\S]*?animation:\s*none;/
     );
+
+    // Verify hit-stop pauses Classic Desk animations under no-preference motion.
+    expect(css).toMatch(
+      /@media\s*\(prefers-reduced-motion:\s*no-preference\)\s*\{[\s\S]*?\[data-sd-desk\]\[data-hit-stopped="true"\]\s+\.sd-enter[\s\S]*?\[data-sd-desk\]\[data-hit-stopped="true"\]\s+\.sd-chip[\s\S]*?\[data-sd-desk\]\[data-hit-stopped="true"\]\s+\.sd-stamp[\s\S]*?animation-play-state:\s*paused;/
+    );
+  });
+
+  it("sets data-hit-stopped on Classic Desk stage, steps HitStopClock over RAF without duplicate loops, and clears on drain", () => {
+    const pendingFrames = new Map<number, FrameRequestCallback>();
+    let nextRafId = 1;
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      const id = nextRafId++;
+      pendingFrames.set(id, cb);
+      return id;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
+      pendingFrames.delete(id);
+    });
+    const stepSpy = vi.spyOn(HitStopClock.prototype, "step");
+
+    const { container } = render(
+      <SetupProvider>
+        <StudyDirectorGame />
+      </SetupProvider>
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Start the study \(classic desk\)/i })
+    );
+
+    const desk = container.querySelector("[data-sd-desk]");
+    expect(desk).not.toBeNull();
+    expect(desk?.getAttribute("data-hit-stopped")).toBeNull();
+
+    // Advance days until a crisis, deviation, or closeout triggers hit-stop.
+    for (let i = 0; i < 20; i += 1) {
+      if (desk?.getAttribute("data-hit-stopped") === "true") break;
+      const endDayBtn = screen.queryByRole("button", { name: /^End day$/i });
+      if (!endDayBtn) break;
+      fireEvent.click(endDayBtn);
+    }
+
+    expect(desk?.getAttribute("data-hit-stopped")).toBe("true");
+    expect(pendingFrames.size).toBe(1);
+
+    // Back-to-back day transitions while frozen must not spawn duplicate RAF loops.
+    const nextEndDayBtn = screen.queryByRole("button", { name: /^End day$/i });
+    if (nextEndDayBtn) {
+      fireEvent.click(nextEndDayBtn);
+      expect(pendingFrames.size).toBe(1);
+    }
+
+    // Frame 1 establishes baseline timestamp.
+    const [[firstId, firstCb]] = [...pendingFrames.entries()];
+    pendingFrames.delete(firstId);
+    firstCb(100);
+    expect(desk?.getAttribute("data-hit-stopped")).toBe("true");
+    expect(pendingFrames.size).toBe(1);
+
+    // Frame 2 steps 20ms (still frozen for 60-90ms hit-stop).
+    const [[secondId, secondCb]] = [...pendingFrames.entries()];
+    pendingFrames.delete(secondId);
+    secondCb(120);
+    expect(stepSpy).toHaveBeenCalled();
+    expect(desk?.getAttribute("data-hit-stopped")).toBe("true");
+    expect(pendingFrames.size).toBe(1);
+
+    // Frame 3 steps 150ms (drains remaining freeze and clears data-hit-stopped).
+    const [[thirdId, thirdCb]] = [...pendingFrames.entries()];
+    pendingFrames.delete(thirdId);
+    thirdCb(270);
+    expect(desk?.getAttribute("data-hit-stopped")).toBeNull();
+    expect(pendingFrames.size).toBe(0);
+  });
+
+  it("cancels pending hit-stop RAF and clears data-hit-stopped on reset and unmount", () => {
+    const pendingFrames = new Map<number, FrameRequestCallback>();
+    let nextRafId = 1;
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      const id = nextRafId++;
+      pendingFrames.set(id, cb);
+      return id;
+    });
+    const cancelSpy = vi
+      .spyOn(window, "cancelAnimationFrame")
+      .mockImplementation((id) => {
+        pendingFrames.delete(id);
+      });
+
+    const { container, unmount } = render(
+      <SetupProvider>
+        <StudyDirectorGame />
+      </SetupProvider>
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Start the study \(classic desk\)/i })
+    );
+
+    const desk = container.querySelector("[data-sd-desk]");
+    for (let i = 0; i < 20; i += 1) {
+      if (desk?.getAttribute("data-hit-stopped") === "true") break;
+      const endDayBtn = screen.queryByRole("button", { name: /^End day$/i });
+      if (!endDayBtn) break;
+      fireEvent.click(endDayBtn);
+    }
+
+    expect(desk?.getAttribute("data-hit-stopped")).toBe("true");
+    expect(pendingFrames.size).toBe(1);
+
+    unmount();
+
+    expect(cancelSpy).toHaveBeenCalled();
+    expect(pendingFrames.size).toBe(0);
+    expect(desk?.getAttribute("data-hit-stopped")).toBeNull();
+  });
+
+  it("keeps data-hit-stopped off under prefers-reduced-motion", () => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: query.includes("prefers-reduced-motion"),
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }))
+    );
+
+    const triggerSpy = vi.spyOn(HitStopClock.prototype, "trigger");
+    const { container } = render(
+      <SetupProvider>
+        <StudyDirectorGame />
+      </SetupProvider>
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Start the study \(classic desk\)/i })
+    );
+
+    const desk = container.querySelector("[data-sd-desk]");
+    for (let i = 0; i < 15; i += 1) {
+      const endDayBtn = screen.queryByRole("button", { name: /^End day$/i });
+      if (!endDayBtn) break;
+      fireEvent.click(endDayBtn);
+      expect(desk?.getAttribute("data-hit-stopped")).toBeNull();
+    }
+
+    expect(triggerSpy).not.toHaveBeenCalled();
   });
 });

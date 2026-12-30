@@ -670,6 +670,17 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
   const [polishFloatingText] = useState(
     () => new FloatingTextPool({ capacity: 24 })
   );
+  const clearPolishBuffers = useCallback(() => {
+    hitStopClock.reset();
+    polishParticles.clear();
+    polishFloatingText.clear();
+  }, [hitStopClock, polishParticles, polishFloatingText]);
+  useEffect(() => {
+    if (reducedEffects) {
+      clearPolishBuffers();
+    }
+  }, [reducedEffects, clearPolishBuffers]);
+  useEffect(() => clearPolishBuffers, [clearPolishBuffers]);
   const fx = useArcadeFx({
     enabled: !reducedEffects,
     seed: "working-with-duck",
@@ -1499,31 +1510,45 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
     [applyTransition, cancelPointerDrag]
   );
 
-  // Cancel any active canvas gesture when scene or session status transitions (#3904).
+  // Cancel any active canvas gesture when scene or session status transitions
+  // (#3904), and clear transient polish buffers on scene, status, level, or
+  // mode changes.
   const lastGestureSceneStatusRef = useRef({
     inDogPark: uiState.inDogPark,
     inBathtub: uiState.inBathtub,
     status: uiState.status,
+    currentLevel: uiState.currentLevel,
+    mode: uiState.mode,
   });
   useEffect(() => {
     const prev = lastGestureSceneStatusRef.current;
-    if (
+    const sceneOrStatusChanged =
       prev.inDogPark !== uiState.inDogPark ||
       prev.inBathtub !== uiState.inBathtub ||
-      prev.status !== uiState.status
-    ) {
+      prev.status !== uiState.status;
+    const levelOrModeChanged =
+      prev.currentLevel !== uiState.currentLevel || prev.mode !== uiState.mode;
+    if (sceneOrStatusChanged || levelOrModeChanged) {
       lastGestureSceneStatusRef.current = {
         inDogPark: uiState.inDogPark,
         inBathtub: uiState.inBathtub,
         status: uiState.status,
+        currentLevel: uiState.currentLevel,
+        mode: uiState.mode,
       };
-      cancelActiveCanvasGesture();
+      if (sceneOrStatusChanged) {
+        cancelActiveCanvasGesture();
+      }
+      clearPolishBuffers();
     }
   }, [
     uiState.inDogPark,
     uiState.inBathtub,
     uiState.status,
+    uiState.currentLevel,
+    uiState.mode,
     cancelActiveCanvasGesture,
+    clearPolishBuffers,
   ]);
 
   // Global Window Pointer / Legacy Fallback & Interruption Cancellation (#3904)
@@ -2258,6 +2283,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
   }
 
   const restartSprint = () => {
+    clearPolishBuffers();
     applyTransition((state) => {
       const next = createInitialDuckGameState(
         state.currentLevel,
@@ -2273,6 +2299,7 @@ export const WorkingWithDuck: React.FC<WorkingWithDuckProps> = ({
   };
 
   const startEndlessRun = () => {
+    clearPolishBuffers();
     focusBriefingRef.current = true;
     setBriefingAfterResult(true);
     applyTransition((state) => {

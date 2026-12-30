@@ -984,6 +984,36 @@ export function updateShockwaves(
     .filter((s) => s.alpha > 0.02 && s.radius < s.maxRadius);
 }
 
+/**
+ * Advances active shockwaves in place and compacts expired entries without
+ * allocating replacement arrays or cloning `Shockwave` records.
+ *
+ * @param shockwaves - Mutable shockwave list updated and compacted in place.
+ * @param dt - Frame delta scaled to 60fps steps.
+ * @returns The same `shockwaves` array reference after compaction.
+ */
+export function updateShockwavesInPlace(
+  shockwaves: Shockwave[],
+  dt: number
+): Shockwave[] {
+  let write = 0;
+  for (let read = 0; read < shockwaves.length; read++) {
+    const s = shockwaves[read];
+    const nextRadius = s.radius + s.speed * dt;
+    const nextAlpha = Math.max(0, 1 - s.radius / s.maxRadius);
+    s.radius = nextRadius;
+    s.alpha = nextAlpha;
+    if (s.alpha > 0.02 && s.radius < s.maxRadius) {
+      if (write !== read) {
+        shockwaves[write] = s;
+      }
+      write++;
+    }
+  }
+  shockwaves.length = write;
+  return shockwaves;
+}
+
 export interface LaserLoonSnapshot {
   mode: LaserMode;
   laserType: LaserType | string;

@@ -399,6 +399,40 @@ interface DrawLoonOptions {
   reducedMotion?: boolean;
 }
 
+function colorWithAlpha(color: string, alpha: number): string {
+  const safeAlpha = clamp(alpha, 0, 1);
+  if (safeAlpha === 0) return "rgba(0, 0, 0, 0)";
+  const hex = color.startsWith("#") ? color.slice(1) : "";
+  if (hex.length === 6) {
+    const r = Number.parseInt(hex.slice(0, 2), 16);
+    const g = Number.parseInt(hex.slice(2, 4), 16);
+    const b = Number.parseInt(hex.slice(4, 6), 16);
+    if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) {
+      return `rgba(${r}, ${g}, ${b}, ${safeAlpha})`;
+    }
+  } else if (hex.length === 3) {
+    const r = Number.parseInt(hex[0] + hex[0], 16);
+    const g = Number.parseInt(hex[1] + hex[1], 16);
+    const b = Number.parseInt(hex[2] + hex[2], 16);
+    if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) {
+      return `rgba(${r}, ${g}, ${b}, ${safeAlpha})`;
+    }
+  }
+  return color;
+}
+
+type LoonEyeGlowKey = readonly [string, 0 | 1];
+
+const loonEyeGlowCache = new OffscreenSurfaceCache<LoonEyeGlowKey>({
+  maxEntries: 16,
+  requireClip: false,
+});
+
+const enemyShadowCache = new OffscreenSurfaceCache<number>({
+  maxEntries: 24,
+  requireClip: false,
+});
+
 /**
  * Draws the loon in its own coordinate space: facing right, body centred on
  * the origin, eye at (30, -10), which is where the laser leaves from.
@@ -534,14 +568,51 @@ export function drawLoon(
 
   // Red eye, lit by the active laser (dilates slightly on recoil).
   const eyeRadius = 4 + recoil * 1.2;
-  ctx.save();
+  const glowRadius = firing ? 22 : 16;
+  const glowDim = glowRadius * 2;
+  const eyeGlowStamp = loonEyeGlowCache.getOrCreate(
+    [eyeColor, firing ? 1 : 0],
+    glowDim,
+    glowDim,
+    (g) => {
+      const grad = g.createRadialGradient(
+        glowRadius,
+        glowRadius,
+        2,
+        glowRadius,
+        glowRadius,
+        glowRadius
+      );
+      grad.addColorStop(0, colorWithAlpha(eyeColor, 0.85));
+      grad.addColorStop(0.45, colorWithAlpha(eyeColor, 0.35));
+      grad.addColorStop(1, colorWithAlpha(eyeColor, 0));
+      g.fillStyle = grad;
+      g.beginPath();
+      g.arc(glowRadius, glowRadius, glowRadius, 0, Math.PI * 2);
+      g.fill();
+    }
+  );
+  if (eyeGlowStamp) {
+    ctx.drawImage(
+      eyeGlowStamp,
+      30 - glowRadius,
+      -10 - glowRadius,
+      glowDim,
+      glowDim
+    );
+  } else {
+    ctx.save();
+    ctx.globalAlpha = 0.35;
+    ctx.fillStyle = eyeColor;
+    ctx.beginPath();
+    ctx.arc(30, -10, firing ? 10 : 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
   ctx.fillStyle = eyeColor;
-  ctx.shadowColor = eyeColor;
-  ctx.shadowBlur = firing ? 18 : 12;
   ctx.beginPath();
   ctx.arc(30, -10, eyeRadius, 0, Math.PI * 2);
   ctx.fill();
-  ctx.restore();
   ctx.fillStyle = "#ffffff";
   ctx.beginPath();
   ctx.arc(31, -11, 1.4 + recoil * 0.5, 0, Math.PI * 2);
@@ -1002,9 +1073,48 @@ export function drawEnemySilhouette(
   const paint = PAINTERS[target.type] ?? PAINTERS.mosquito;
   ctx.save();
   ctx.translate(target.x, target.y);
-  // A soft contact shadow keeps shapes readable on busy backdrops.
-  ctx.shadowColor = "rgba(0, 0, 0, 0.6)";
-  ctx.shadowBlur = 6;
+  // A soft pre-baked contact shadow disc keeps shapes readable on busy backdrops.
+  const radiusBucket = Math.max(8, Math.round(target.radius / 4) * 4);
+  const shadowPad = 8;
+  const stampHalf = radiusBucket + shadowPad;
+  const stampDim = stampHalf * 2;
+  const shadowStamp = enemyShadowCache.getOrCreate(
+    radiusBucket,
+    stampDim,
+    stampDim,
+    (g) => {
+      const grad = g.createRadialGradient(
+        stampHalf,
+        stampHalf,
+        radiusBucket * 0.4,
+        stampHalf,
+        stampHalf,
+        stampHalf
+      );
+      grad.addColorStop(0, "rgba(0, 0, 0, 0.48)");
+      grad.addColorStop(0.7, "rgba(0, 0, 0, 0.24)");
+      grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+      g.fillStyle = grad;
+      g.beginPath();
+      g.arc(stampHalf, stampHalf, stampHalf, 0, Math.PI * 2);
+      g.fill();
+    }
+  );
+  if (shadowStamp) {
+    const drawHalf = target.radius + shadowPad;
+    ctx.drawImage(
+      shadowStamp,
+      -drawHalf,
+      -drawHalf,
+      drawHalf * 2,
+      drawHalf * 2
+    );
+  } else {
+    ctx.fillStyle = "rgba(0, 0, 0, 0.32)";
+    ctx.beginPath();
+    ctx.arc(0, 0, target.radius + 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
   paint(
     ctx,
     target.radius,

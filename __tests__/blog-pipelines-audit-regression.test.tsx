@@ -4,6 +4,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { FALLBACK_BLOG_POSTS } from "@/lib/fallback-blog-posts";
 import BlogPostPage from "@/app/blog/[slug]/page";
 
+import { getBlogPostBySlug } from "@/lib/blog";
+
 vi.mock("@/lib/blog", async () => {
   const actual =
     await vi.importActual<typeof import("@/lib/blog")>("@/lib/blog");
@@ -57,14 +59,18 @@ describe("Target Dispatch Regression: Pipelines That Survive an Audit (Issue #11
     // Verify authored h2 elements exist and are semantic
     const headings = container.querySelectorAll("article h2");
     expect(headings.length).toBe(4);
-    expect(headings[0].textContent).toContain("Working is the easy half");
+    expect(headings[0].textContent).toContain(
+      "Three structural properties every auditable pipeline needs"
+    );
     expect(headings[1].textContent).toContain(
-      "Three properties that must be structural"
+      "The silent failure mode that breaks audit confidence"
     );
     expect(headings[2].textContent).toContain(
-      "The failure that is hardest to catch"
+      "What to verify in automated tests"
     );
-    expect(headings[3].textContent).toContain("What to test");
+    expect(headings[3].textContent).toContain(
+      "Honest trade-offs of audit-first pipeline design"
+    );
 
     // Verify each heading has a generated ID
     headings.forEach((heading) => {
@@ -78,11 +84,27 @@ describe("Target Dispatch Regression: Pipelines That Survive an Audit (Issue #11
     const listItems = container.querySelectorAll("article ul li");
     expect(listItems.length).toBe(3);
     expect(listItems[0].textContent).toContain(
-      "Re-run a pinned rule against a stored input hash"
+      "Re-run a pinned transformation rule against a stored input hash"
     );
   });
 
   it("renders syntax-tokenized code with interactive copy control", async () => {
+    const targetPost = FALLBACK_BLOG_POSTS.find(
+      (p) => p.slug === "pipelines-that-survive-an-audit"
+    )!;
+    vi.mocked(getBlogPostBySlug).mockResolvedValueOnce({
+      slug: targetPost.slug,
+      title: targetPost.title,
+      dek: targetPost.dek,
+      pillar: "clinical-data-engineering",
+      tags: targetPost.tags.split(",").map((t) => t.trim()),
+      publishedAt: targetPost.created_at,
+      updatedAt: targetPost.updated_at,
+      readingTimeMinutes: targetPost.reading_time_minutes,
+      heroImageUrl: targetPost.hero_image_url,
+      body: `<pre><code class="language-typescript">\ninterface DerivedValue {\n  sourceOID: string; // the ODM item this came from\n}\n</code></pre>`,
+    });
+
     const page = await BlogPostPage({
       params: Promise.resolve({ slug: "pipelines-that-survive-an-audit" }),
     });
@@ -162,9 +184,15 @@ describe("Target Dispatch Regression: Pipelines That Survive an Audit (Issue #11
     const tocLinks = Array.from(tocNav.querySelectorAll("a"), (a) =>
       a.textContent?.trim()
     );
-    expect(tocLinks).toContain("Working is the easy half");
-    expect(tocLinks).toContain("Three properties that must be structural");
-    expect(tocLinks).toContain("The failure that is hardest to catch");
-    expect(tocLinks).toContain("What to test");
+    expect(tocLinks).toContain(
+      "Three structural properties every auditable pipeline needs"
+    );
+    expect(tocLinks).toContain(
+      "The silent failure mode that breaks audit confidence"
+    );
+    expect(tocLinks).toContain("What to verify in automated tests");
+    expect(tocLinks).toContain(
+      "Honest trade-offs of audit-first pipeline design"
+    );
   });
 });

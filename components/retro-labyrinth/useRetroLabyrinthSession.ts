@@ -1355,7 +1355,7 @@ export function useRetroLabyrinthSession(
         "Pick from the highlighted row, then the column of that cell, then its row…"
       );
       setGameStatus("hacking");
-      retroAudio.playTone(600, 80, "sawtooth", 0.08);
+      retroAudio.playTerminalOpen();
     },
     [runFirmwareBonus.hexBufferSlots]
   );
@@ -1376,9 +1376,9 @@ export function useRetroLabyrinthSession(
           setBypassChips((b) => b + res.puzzle.rewardBypassChips);
         }
       } else if (res.soundType === "fail") {
-        retroAudio.playTone(150, 200, "sawtooth", 0.1);
+        retroAudio.playAccessDenied();
       } else {
-        retroAudio.playTone(800, 40, "sine", 0.05);
+        retroAudio.playHexTick();
       }
     },
     [hexPuzzle, earnCrypto]
@@ -1429,7 +1429,7 @@ export function useRetroLabyrinthSession(
     (itemId: string) => {
       const item = DARKNET_VENDOR_CATALOG.find((i) => i.id === itemId);
       if (!item || cryptoBounty < item.cost) {
-        retroAudio.playTone(140, 150, "sawtooth", 0.1);
+        retroAudio.playAccessDenied();
         return;
       }
 

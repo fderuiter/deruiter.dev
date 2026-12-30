@@ -3,65 +3,87 @@ import type { BlogPostData } from "./types";
 export const post: BlogPostData = {
   id: "fallback-blog-20",
   slug: "one-metric-one-definition-every-tool",
-  title: "One Metric, One Definition, Every Tool",
-  dek: "When a dashboard, a SQL query and a BI model each define enrollment their own way, they will disagree, and nobody can say which one is right. Define each metric once, as data, and compile it to every tool.",
+  title:
+    "Compiling Clinical Metrics From One Governed Definition Across SQL, Semantic Layers, and BI",
+  dek: "Why static metric dictionaries always drift across dashboards and analysts, and how defining clinical operations metrics once as structured data lets you compile SQL, semantic layers, and BI measures with dual-engine verification.",
   pillar: "clinical-data-engineering",
-  tags: "semantic-layer, metrics, governance, sql, power-bi, clinical-operations",
+  tags: "semantic-layer, clinical-metrics, data-governance, sql, power-bi, metricflow, clinical-operations",
   published: true,
   reading_time_minutes: 7,
   hero_image_url: null,
   created_at: new Date("2026-10-27T23:00:00.000Z"),
-  updated_at: new Date("2026-10-27T23:00:00.000Z"),
+  updated_at: new Date("2026-12-30T14:00:00.000Z"),
   body: `
-<h2>Three numbers for one question</h2>
-<p>Ask a clinical operations team how long site activation takes and you can get three answers in one meeting. The dashboard counts from the site's selection. The analyst's SQL counts from the protocol's final version. The BI model counts calendar days where the others count business days, and drops sites that never activated where the others don't. Each number is defensible, and the meeting spends its hour reconciling them instead of deciding anything.</p>
-<p>The usual fix is a document: a metric dictionary that every tool is meant to follow. A document doesn't execute, so each tool still holds its own copy of the logic, and each copy drifts on its own schedule.</p>
-<p>The <a href="/platform/governance">clinical data platform</a> on this site takes the other route. Each metric is defined once, as data, and every tool's version is compiled from that one definition.</p>
+<p>When a dashboard, an analyst's SQL query, and a business intelligence model each define a clinical operations metric independently, they inevitably produce conflicting numbers in the same leadership meeting. Writing a static metric dictionary rarely fixes the problem because documents do not execute, leaving every downstream tool to drift on its own schedule. Defining each metric once as structured data and compiling it into every target SQL dialect, semantic layer, and BI measure eliminates manual translation drift and turns metric governance into an automated build check.</p>
 
-<h2>A definition is a record</h2>
-<p>The registry holds 53 governed metrics. Each one is a record instead of a SQL string: the gold table it reads, the aggregation, the expression, the filters, the grain, the dimensions it may be grouped by, the unit and display format, a named owner and data steward, a link to the business glossary term it implements, a semantic version and a change log.</p>
-<p>Site activation cycle time, for example, is the median of days from a site's first version in the site dimension to its activation date, over sites that have activated. Its description names the governed source of the start date: the study's protocol finalisation date, which the warehouse build uses to open each site's first version.</p>
-<p>From that one record a compiler emits five targets:</p>
+<p>Ask a clinical operations team how long site activation takes and you can easily hear three defensible numbers in one room. The executive dashboard counts from site selection. The analyst's SQL counts from final protocol approval. The BI model counts calendar days where the others count business days, and excludes sites that never activated while the others include them. The team spends its meeting reconciling spreadsheets instead of fixing site bottlenecks. On the <a href="/platform/governance">Clinical Data Governance</a> surface of this site, every metric starts from one executable record instead.</p>
+
+<h2>Treating every metric definition as structured data</h2>
+
+<p>The platform's metric registry holds 53 governed clinical operations metrics. Rather than storing opaque SQL strings, each entry is a structured specification declaring the gold-layer table it reads, the aggregation function, the calculation expression, default filters, analytical grain, permitted grouping dimensions, display unit and format, named business owner and data steward, linked business glossary term, semantic version, and structured change log.</p>
+
+<p>Site activation cycle time, for example, is defined as the median number of days from a site's initial record in the site dimension to its activation date, filtered to sites that have activated. Its metadata explicitly names the governed origin of the start date: the study's protocol finalization date, which the warehouse build uses to open each site's initial version.</p>
+
+<p>From that single structured record, a compiler generates five downstream artifacts automatically:</p>
+
 <ul>
-  <li>SQL for DuckDB, PostgreSQL and SQL Server: three dialects, because a median, a date difference and a null comparison are spelled differently in each.</li>
-  <li>dbt MetricFlow YAML, for a semantic layer that sits over the warehouse.</li>
-  <li>Power BI TMDL measures, for a semantic model, with the metric's display folder and format carried over.</li>
+  <li>SQL queries targeting DuckDB, PostgreSQL, and SQL Server, handling the dialect differences in median functions, date arithmetic, and null comparisons cleanly in one place.</li>
+  <li>dbt MetricFlow YAML definitions for teams operating a warehouse semantic layer.</li>
+  <li>Power BI TMDL measure definitions, carrying over display folders and numeric format strings directly from the registry.</li>
 </ul>
-<p>The dashboards on the site use a TypeScript evaluator that reads the same records. Nobody hand-writes a metric in any of these places. Each generated file is checked in as a golden file, and a test fails when the generated output and the committed one drift apart, so any change to a definition shows up in review as a diff in every tool at once.</p>
 
-<h2>Prove the copies agree</h2>
-<p>Compiling from one definition removes hand-written drift, but it cannot show the compiler is right. A wrong join compiled five times is wrong five times.</p>
-<p>So the platform computes every metric twice, by independent routes. A test loads the seeded gold tables into DuckDB, runs each metric's generated SQL, and compares the result with the TypeScript evaluator on the same data, for every metric, every allowed dimension and every filter. The two implementations write the joins, the filters, the null handling and the aggregation separately. When they agree, that is evidence both compute what the definition says. When they disagree, one of them has a bug, and the test names the metric.</p>
-<p>Only the DuckDB output runs against data here. The PostgreSQL, SQL Server, MetricFlow and TMDL outputs are pinned by their golden files and by the compile rules below, and nothing executes them. That is a known limit.</p>
+<p>Meanwhile, the interactive dashboards on this site run a TypeScript evaluator directly against those exact same metric records. Nobody hand-writes metric formulas in SQL scripts, semantic YAML, or BI models. Every compiled artifact is committed as a checked-in golden file, and continuous integration fails whenever generated outputs drift from the committed files. Any edit to a metric definition surfaces in code review as a synchronized diff across every downstream tool at once.</p>
 
-<h2>Rules that run on every change</h2>
-<p>Before anything compiles, a check walks every definition and fails the build when a metric:</p>
+<h2>Verifying the compiler with independent dual evaluation</h2>
+
+<p>Compiling every tool from a single record eliminates human copy-paste drift, yet it cannot by itself prove the compiler is free of bugs. A broken join or inverted filter compiled five times simply produces the same wrong answer in five places.</p>
+
+<p>To catch compiler defects, the platform computes every metric twice through completely independent implementations. An automated test suite loads the seeded gold-layer tables into DuckDB, executes the compiler's generated SQL for every metric across every allowed dimension and filter combination, and compares the resulting numbers against the standalone TypeScript evaluator running on the identical input tables. Because both engines implement joins, filters, null handling, and aggregations independently, agreement provides strong evidence that both honor the specification. Whenever they disagree, the test fails immediately and names the exact metric and slice.</p>
+
+<p>Being transparent about test boundaries matters here too. In this repository, only the DuckDB SQL output executes live against data. The PostgreSQL, SQL Server, MetricFlow, and Power BI TMDL outputs are locked by golden file diffs and static compiler rules rather than executed against live engines, and that boundary is documented explicitly as a known limitation.</p>
+
+<h2>Static governance checks and semantic versioning for metrics</h2>
+
+<p>Before the compiler emits a single line of SQL or YAML, a validation pass walks every metric record and fails the build if any governance invariant breaks:</p>
+
 <ul>
-  <li>reads a table or column that does not exist in the gold model, or a type its aggregation cannot take;</li>
-  <li>reads a nullable column without a not-null guard. SQL and DAX treat a null operand differently, so an unguarded null is a place where two correct compilations give two different answers;</li>
-  <li>allows a dimension it cannot reach from every table it reads;</li>
-  <li>is certified without a glossary term, or has a version its change log does not end at;</li>
-  <li>makes a compliance or validation claim in its description.</li>
+  <li>A metric references a gold table or column that does not exist in the warehouse schema, or applies an aggregation to an incompatible data type.</li>
+  <li>A metric reads a nullable column without an explicit not-null guard. SQL and DAX evaluate null operands differently, so an unguarded nullable field is a classic way two faithful compilations produce contradictory numbers.</li>
+  <li>A metric exposes a grouping dimension that has no valid join path from every underlying table it reads.</li>
+  <li>A certified metric lacks a linked business glossary term, or carries a version number that does not match the latest entry in its change log.</li>
+  <li>A metric description includes prohibited regulatory compliance or validation claims.</li>
 </ul>
-<p>Versions follow semantic versioning, and the check enforces it against a lock file that records each release. Changing a certified metric's formula, grain, unit or default filters, or removing a dimension, is a breaking change and needs a major version. Adding a dimension or changing status needs at least a minor one. A version cannot go backwards, and one version cannot describe two different calculations. A consumer pinned to version 1 of a metric knows that version 1 means one thing.</p>
-<p>Reports follow the same rule from the other side: a certified report may use only certified metrics, and no draft or deprecated ones.</p>
 
-<h2>Certification has to mean the source exists</h2>
-<p>One metric the registry refused to certify taught me the most. Overdue monitoring visit reports started with a 20-day deadline written into its formula. The number looked fine, but no table in the warehouse held the deadline. Governance does not certify an unsourced business rule, so the metric stayed a draft, and no certified report could use it.</p>
-<p>The fix went into the warehouse. Each study got a monitoring plan in the warehouse, with its own visit interval, window and report deadline: 20 days where the sponsor's procedure applies, 15 where a CRO's plan does. Now "overdue" means overdue against the study's own terms, and the metric is certified because its rule has a source a reviewer can open.</p>
+<h3>Enforcing metric contracts with a version lock file</h3>
 
-<h2>List what you cannot compute</h2>
-<p>The registry also keeps a list of metrics it does not define, with the reason and what would be needed. There are six today. One is the query rate per 100 CRF pages, a common operational measure. The gold model counts visits but not the CRF pages a visit produces, so the registry defines a query rate per 100 visits, says why in its description, and lists the per-page rate as a gap naming the missing column.</p>
-<p>The alternative is to estimate pages per visit and ship the familiar number, which would look certified and be a guess. A listed gap is also a backlog: each entry says which data would close it.</p>
+<p>Metric versions follow semantic versioning enforced automatically against a committed lock file that records every historical release. Modifying a certified metric's formula, grain, unit, or default filters, or removing an allowed dimension, counts as a breaking change and requires a major version bump. Adding a new dimension or updating lifecycle status requires at least a minor bump. Version numbers can never move backward, and a single version number can never silently describe two different calculations. A report pinned to version 1 of a metric knows that version 1 means the same formula next quarter as it meant last quarter.</p>
 
-<h2>What I would take to any warehouse</h2>
+<p>Reports enforce the matching rule in reverse: a certified report may reference only certified metrics, rejecting draft or deprecated definitions at build time.</p>
+
+<h2>Why certification requires a warehouse-sourced business rule</h2>
+
+<p>One metric that the governance check refused to certify taught me more than the fifty that passed. Overdue monitoring visit reports originally embedded a hardcoded 20-day turnaround threshold directly inside the metric formula. The chart looked plausible, yet no table anywhere in the warehouse actually stored that deadline. Because the governance policy refuses to certify unsourced business constants, the metric remained stuck in draft status and could not appear on any certified report.</p>
+
+<p>The real fix belonged in the warehouse model rather than the metric formula. Each synthetic study gained a governed monitoring plan table specifying its visit interval, compliance window, and report turnaround deadline: 20 days under a sponsor procedure, or 15 days under a contract research organization plan. Once "overdue" compared actual report submission dates against each study's own stored monitoring plan, the metric earned certification because a reviewer can inspect the exact source table behind every threshold.</p>
+
+<h2>Publishing explicit metric gaps instead of shipping estimates</h2>
+
+<p>The registry also maintains a public inventory of clinical operations metrics it intentionally does not compute yet, alongside the exact reason and the missing warehouse column required to compute each one. Today that list holds six entries. One example is query rate per 100 case report form pages, a familiar operational benchmark across clinical data management teams. Because the current gold model counts completed visits rather than individual CRF pages generated per visit, the registry publishes query rate per 100 visits, explains the denominator plainly in its description, and records the per-page rate as an open gap naming the missing column.</p>
+
+<p>The tempting shortcut is to multiply visits by an estimated average page count and ship a familiar-looking chart. That shortcut produces a number that wears a certified badge while resting on an unverified guess. Publishing an explicit gap list turns honesty into a prioritized data engineering backlog: every item specifies the exact upstream ingestion work required to close it.</p>
+
+<h2>Five metric governance practices worth adopting</h2>
+
 <ul>
-  <li>Define metrics as data, then compile. A definition that generates the SQL and the BI measure binds every tool; a dictionary nobody executes binds none.</li>
-  <li>Compute each metric twice, independently. One definition removes drift between tools. Two implementations that must agree catch the bugs that one definition would copy everywhere.</li>
-  <li>Version metrics like an API. A changed calculation under the same version is how two quarters' numbers stop being comparable without anyone noticing.</li>
-  <li>Certify only what has a source. A threshold someone typed in is an assumption, and a certified metric should not rest on one.</li>
-  <li>Publish your gaps. Saying what you cannot yet measure makes the rest easier to trust.</li>
+  <li>Author metrics as structured data and compile downstream SQL and BI artifacts from that source. Executable definitions keep tools synchronized, whereas static wiki dictionaries drift within weeks.</li>
+  <li>Verify compiled metrics with a second independent evaluator on shared test data. Single-source compilation removes translation drift, while independent dual computation catches bugs the compiler itself would replicate everywhere.</li>
+  <li>Version metrics with the same discipline you apply to public APIs. Changing a formula under an unchanged version number silently breaks quarter-over-quarter comparisons.</li>
+  <li>Require a warehouse-sourced table behind every threshold before certifying a metric. A magic number typed into a formula is an assumption, never a governed rule.</li>
+  <li>Document the metrics you cannot yet compute accurately. Stating your denominator limits openly makes every certified number on the dashboard easier to trust.</li>
 </ul>
-<p>All data on the platform is synthetic. Every study, site and subject is fictional.</p>
+
+<p>All data across the platform is synthetic, and every study, site, and subject is fictional.</p>
+
+<p>You can inspect the full 53-metric catalog at <a href="/platform/governance">Clinical Data Governance</a>, slice metrics interactively in the <a href="/platform/explore">Self-Service Clinical Metrics Explorer</a>, or query the underlying tables in the <a href="/platform/sql">In-Browser Clinical SQL Workbench</a>. For related architecture notes, read <a href="/blog/a-cloud-warehouse-no-visitor-waits-on">Zero-Runtime-Cost Cloud Data Warehouses</a> and <a href="/blog/the-claim-has-to-be-smaller-than-the-code">The Claim Has to Be Smaller Than the Code</a>.</p>
 `.trim(),
 };

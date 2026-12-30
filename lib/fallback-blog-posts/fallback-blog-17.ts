@@ -3,51 +3,82 @@ import type { BlogPostData } from "./types";
 export const post: BlogPostData = {
   id: "fallback-blog-17",
   slug: "merging-is-not-releasing",
-  title: "Merging Is Not Releasing",
-  dek: "This site used to ship whenever I remembered to press a button. Now it ships once a week, and a release only counts after the live site has passed its checks.",
+  title:
+    "Weekly Release Trains and Post-Deploy Verification: Separating Code Merges From Production Releases",
+  dek: "Why merging pull requests straight to production breaks change control, and how a scheduled release train tests the exact candidate commit, gates database migrations, and publishes a version tag only after live production probes pass.",
   pillar: "field-notes",
-  tags: "release-engineering, change-control, ci, github-actions, vercel, engineering-practice",
+  tags: "release-engineering, change-control, ci-cd, github-actions, deployment-safety, engineering-practice",
   published: true,
-  reading_time_minutes: 6,
+  reading_time_minutes: 7,
   hero_image_url: null,
   created_at: new Date("2026-10-27T13:00:00.000Z"),
-  updated_at: new Date("2026-10-27T13:00:00.000Z"),
+  updated_at: new Date("2026-12-30T14:00:00.000Z"),
   body: `
-<h2>What a release used to be</h2>
-<p>Until 26 October, production shipped when I opened the Vercel dashboard and pressed Create Deployment. About fourteen commits reach main on a typical day. I released five times between 4 and 19 October, and the last version tag was v0.4.1, from 30 September. If you had asked which version was live, the true answer was a commit SHA from <code>/api/version</code> and whatever I remembered about it.</p>
-<p>Clinical systems often have the same shape. Each change is reviewed and tested on its own, but the release, the moment changes reach the people using them, rests on one person's memory. Change control asks a release four questions: what changed, who decided it should ship, what evidence showed it worked, and how do we get back. A pull request answers them for one change. Nothing answered them for the batch that went live.</p>
+<p>Merging code into the main branch and releasing software to production solve two different problems. A pull request verifies that one isolated change looks sound against yesterday's baseline. A production release bundles every change accumulated since the last ship, proves that the combined commit works in a real browser, checks that schema changes will not break live traffic, and records verifiable evidence that production actually came up healthy. Separating merges from releases turns deployment from a manual memory exercise into an auditable weekly release train.</p>
 
-<h2>Merges never deploy</h2>
-<p>The first rule is that a merge does nothing to production. <code>vercel.json</code> sets <code>git.deploymentEnabled</code> to <code>false</code>, so merges and branch pushes never start a build. Production ships from one GitHub Actions workflow, the weekly release train, every Sunday evening at 7 PM Central. I can also start it by hand.</p>
-<p>The train checks its gates in order and stops at the first that fails:</p>
+<p>For a long time, this site shipped whenever I happened to open the hosting dashboard and click a button to create a deployment. On a busy day, fourteen commits can land on the main branch. Between early and mid-October, I triggered five manual deployments while the last Git version tag sat weeks behind. If anyone had asked which exact set of changes was live, the only honest answer was a commit hash returned by a version endpoint plus whatever I vaguely remembered clicking.</p>
+
+<h2>Why release change control needs its own boundary</h2>
+
+<p>Many clinical software teams end up with the exact same gap. Every individual feature goes through peer review and unit testing, yet the moment a combined batch reaches end users still depends on one engineer's recollection. Disciplined change control asks four plain questions about every production release: what changed since the last release, who authorized it to ship, what test evidence proved the combined build worked, and how the team rolls back if something breaks.</p>
+
+<p>A pull request answers those questions for a single change in isolation. Nothing answers them for the batch sitting in production unless the release itself is a first-class automated step with its own gates and permanent record.</p>
+
+<h2>Disabling deploy-on-merge and building a weekly release train</h2>
+
+<p>The foundational rule is simple: merging a pull request never triggers a production build. Automatic Git-triggered deployments are turned off completely in the hosting configuration. Production ships exclusively through one scheduled workflow, a weekly release train that runs every Sunday evening at 7 PM Central, with an option for manual dispatch when an urgent fix cannot wait for Sunday.</p>
+
+<p>Before the train touches production, it evaluates four gates in strict order and halts at the first failure:</p>
+
 <ul>
-  <li>It runs only while a repository variable says it is on, and not at all while any open issue carries the <code>release:hold</code> label.</li>
-  <li>The candidate is the head of main. If the live site already serves it, there is nothing to release.</li>
-  <li>The repository's required check, Merge Gate, must have passed on that exact commit.</li>
-  <li>A script reads every database migration added between the live commit and the candidate and flags statements that would break the running app: dropped tables or columns, renames, new NOT NULL constraints, type changes. A finding holds the release so that I ship it by hand.</li>
+  <li>An explicit repository switch must enable the train, and zero open issues may carry the release-hold label. Opening or labeling an issue immediately freezes the train without editing workflow files or rotating secrets.</li>
+  <li>The candidate commit is the current tip of the main branch. If the live version endpoint already reports that exact commit hash, the train exits quietly because there is nothing new to ship.</li>
+  <li>The repository's required merge summary gate must already have passed on that exact commit hash.</li>
+  <li>A migration safety check inspects every SQL migration added between the currently live commit and the candidate commit. Any statement that could break the running application during rollout, such as dropping a table or column, renaming a column, adding a non-nullable constraint without a default, or altering a column type in place, halts the automated train so I can coordinate the rollout manually.</li>
 </ul>
 
-<h2>Test the commit you ship</h2>
-<p>I did not see this gap coming. Every pull request passes the full browser suite before it merges. A squash merge then creates a new commit, and CI on main skips the browser jobs, so the commit that ships has never been in a browser. It is almost always the same code as the pull request, and "almost always" is a poor thing to write in a release record.</p>
-<p>So the train builds the candidate itself, with the same bundle budgets as CI, and runs the full Chromium Playwright suite against it in three shards, in the same digest-pinned container image. Those jobs get a read-only token. If they fail, nothing ships and the train opens an issue for me. That issue does not hold next week's train, because production has not changed.</p>
+<p>Halting on risky schema changes keeps the common path fast while forcing human judgment whenever a release crosses an irreversible database boundary.</p>
 
-<h2>Publish after production answers</h2>
-<p>With the gates passed, the train drafts a GitHub Release. The version comes from the commit messages since the last tag: a feature bumps the minor number, anything else the patch. It checks that main still points at the candidate, then POSTs a Vercel Deploy Hook. The hook can build main and do nothing else, and its URL is the only production-related value GitHub holds. Database credentials stay in Vercel. The train never holds a Vercel token, never runs a migration and never builds what ships.</p>
-<p>Then it waits up to 40 minutes for <code>/api/version</code> to report the release commit, runs the synthetic probes against the live site, and only after they pass publishes the Release, which creates the tag. If any of that fails, the Release stays a draft and the train opens a <code>release:hold</code> issue assigned to me, which also stops next week's run. A version tag on this repository now records a commit that passed in production.</p>
-<p>v1.0.0 shipped this way on 27 October, from a manual run. Every gate passed, and the Deploy Hook built production while Git deployments were switched off. Vercel does not document that those two work together. The first real run is how we found out, and the decision record says what to do if Vercel changes it.</p>
+<h2>Testing the exact commit that ships</h2>
 
-<h2>The dry run that probed nothing</h2>
-<p>The train has a dry-run mode that probes the live site without drafting or deploying anything. The first dry run finished green. Its smoke-test job had been skipped.</p>
-<p>The probe job's <code>if</code> condition had no status function, so GitHub Actions added an implicit <code>success()</code>, which is false whenever any upstream job was skipped. A dry run always skips the release-candidate jobs. The fix was an explicit condition starting with <code>!cancelled()</code>, and a test now pins it (#3027). A skipped job shows as a grey icon in a green run, and nobody reads grey icons, so a gate needs a test that proves it ran.</p>
+<p>While designing the train, I ran into a subtle gap that catches a surprising number of teams using squash merges. Every pull request passes the full browser end-to-end suite before it is allowed to merge. However, a squash merge synthesizes a brand-new commit on the main branch, and post-merge continuous integration often skips slow browser suites to conserve runner minutes. That meant the exact commit promoted to production had never actually booted inside a browser.</p>
 
-<h2>What I would keep anywhere</h2>
+<p>In practice, the squashed commit is almost always identical in behavior to the pull request branch, especially when branch protection requires an up-to-date base. Even so, "almost always" is a weak phrase to put in a release record, and concurrent merges can still interact in ways isolated pull request runs never saw.</p>
+
+<p>To close that gap, the release train builds the candidate commit itself under the same bundle size budgets enforced in pull request checks, then runs the full Chromium Playwright suite against that candidate across three parallel shards inside the same digest-pinned container image. Those test runners receive only read-only repository permissions. If any browser test fails, production remains untouched and the workflow opens a tracking issue assigned to me. Because nothing changed in production, that failure issue does not apply a release hold, so once the bug is fixed on main, next week's train proceeds normally.</p>
+
+<h2>Narrow deploy credentials and post-probe release publishing</h2>
+
+<p>Once every pre-deploy gate passes, the train drafts a GitHub Release. The next semantic version is derived automatically from the conventional commit messages since the previous tag: any feature commit increments the minor version, while fixes and maintenance work increment the patch version. The train double-checks that the main branch still points to the verified candidate commit, then sends a single HTTP POST request to a scoped hosting deploy hook.</p>
+
+<p>Keeping the deployment credential narrow matters as much as the test gates. That deploy hook URL can do exactly one thing: ask the hosting platform to build the main branch. It cannot read environment variables, alter DNS records, run database migrations, or delete deployments. Database credentials remain inside the hosting environment, and the release workflow never holds a broad platform API token.</p>
+
+<p>Triggering the build does not finish the release. The train polls the live site's version endpoint for up to forty minutes until production reports the new candidate commit hash. Only then does it execute synthetic live-site probes against production routes. When those live probes pass, the train publishes the draft GitHub Release, which creates the permanent Git version tag. If the deploy times out or any live probe fails, the release remains an unpublished draft and the train opens a release-hold issue that blocks subsequent weekly runs until a human investigates.</p>
+
+<p>That ordering gives every version tag on the repository a clear meaning: a tag marks a commit that was verified in live production, never a commit that someone merely hoped would deploy.</p>
+
+<p>The first production release under this system shipped from a manual trigger on October 27. Every gate passed, and the deploy hook built production even with automatic Git deployments switched off. That interaction was not explicitly promised in the hosting provider's documentation, so the real run served as the empirical test, paired with a written fallback procedure in case the hosting behavior ever changes.</p>
+
+<h2>The dry run that quietly probed nothing</h2>
+
+<p>The release train includes a dry-run mode intended to run the live-site smoke probes without drafting a release or triggering a deployment. The very first dry run finished with a bright green checkmark. When I opened the run summary, the smoke-test stage had been silently skipped.</p>
+
+<p>The root cause is a classic workflow expression trap. The probe stage's conditional expression omitted an explicit status function, so the workflow runner implicitly required every upstream stage to succeed. Because a dry run intentionally skips the build and deploy stages, that implicit success requirement evaluated to false and skipped the probes too. Fixing the condition to explicitly allow skipped upstream stages while still respecting cancellation solved the bug, and a unit test over the workflow file now locks that expression in place.</p>
+
+<p>A skipped stage displays as a quiet grey dot inside an otherwise green workflow summary, and busy engineers rarely audit grey dots. Any release gate worth having needs an automated check proving the gate actually executes in every mode it supports.</p>
+
+<h2>Release habits worth carrying to any engineering team</h2>
+
 <ul>
-  <li>Separate merging from releasing, and give each release its own record: a version, notes, a compare link and the evidence.</li>
-  <li>Test the artifact you ship. If your merge strategy creates a new commit, test that commit.</li>
-  <li>Publish the release record after production has answered, so it describes what happened.</li>
-  <li>Make holding a release cheaper than overriding a check. Here a label on an issue stops the train, and removing it is a deliberate act.</li>
-  <li>Keep the deploy credential narrow. A URL that can only rebuild one branch can do far less harm than a token that can do anything.</li>
+  <li>Decouple code merges from production releases, and give every release an explicit record linking the version tag, release notes, commit diff, and verification run.</li>
+  <li>Verify the exact commit or artifact you promote. Whenever your merge strategy synthesizes a new commit, run end-to-end checks on that commit before shipping.</li>
+  <li>Publish the release tag only after production answers with the new version and passes live synthetic probes, so your tags document verified history rather than intent.</li>
+  <li>Make pausing a release cheaper and safer than bypassing a check. Applying an issue label to hold the train takes two seconds, and removing it requires a deliberate human decision.</li>
+  <li>Keep deployment credentials as narrow as the platform allows. A branch-scoped deploy hook limits the blast radius far better than a full-access account token.</li>
 </ul>
-<p>Rollback is still a person, using Vercel's Instant Rollback. None of this makes the site a validated system. It does mean every week's changes have a record a reviewer can follow from the Release to each pull request in it.</p>
+
+<p>Rollback remains an intentional human action through the hosting platform's instant rollback control. None of this machinery turns a personal engineering site into a formally validated regulated system, and it does not claim to. What it provides is a clean chain of custody from every weekly release tag back to the exact pull requests and live checks that earned it.</p>
+
+<p>For related operational notes on CI reliability, parallel agent merges, and database migration safety, read <a href="/blog/a-check-that-always-fails">A Check That Always Fails Is Worse Than None</a>, <a href="/blog/four-lanes-one-merge-slot">Four Lanes, One Merge Slot</a>, and <a href="/blog/sql-migration-safety-pipeline-static-lint-and-disposable-replay">Shipping an End to End SQL Migration Safety Pipeline With Static Linting and Disposable Replay</a>.</p>
 `.trim(),
 };

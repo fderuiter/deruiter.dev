@@ -3,55 +3,71 @@ import type { BlogPostData } from "./types";
 export const post: BlogPostData = {
   id: "fallback-blog-7",
   slug: "what-agent-first-tooling-actually-requires",
-  title: "What Agent-First Tooling Actually Requires",
-  dek: "Most repositories that claim to be agent-ready have documented their conventions and wired none of them. An agent reads the document and believes it.",
+  title:
+    "What Agent-First Tooling Actually Requires: Wired Guardrails, Executable Errors, and Safe Test Scoping",
+  dek: "Why written repository conventions fail coding agents, how to verify that every guardrail is genuinely wired into hooks and CI, and why scoped test runners need explicit blind-spot overrides.",
   pillar: "agent-first-dx",
-  tags: "agents, developer-experience, tooling, ci, conventions, guardrails",
+  tags: "coding-agents, developer-experience, tooling, ci, conventions, guardrails, static-analysis",
   published: true,
-  reading_time_minutes: 8,
+  reading_time_minutes: 6,
   hero_image_url: null,
   created_at: new Date("2026-09-19T00:00:00.000Z"),
-  updated_at: new Date("2026-09-19T00:00:00.000Z"),
+  updated_at: new Date("2026-12-29T22:15:00.000Z"),
   body: `
-<h2>The document is not the control</h2>
-<p>A repository convention exists in one of three states: written down, implemented, or enforced. They are routinely confused, and an agent has no way to tell them apart: it reads the convention, assumes it holds, and builds on it.</p>
-<p>A concrete example from this repository. The branch-naming convention was documented. A <code>validateBranchName()</code> function existed. A unit test asserted it worked, and passed continuously. Nothing anywhere called it. The convention was written, implemented, and tested. It was also unenforced for months, while every artifact suggested otherwise.</p>
-<p>That is the characteristic agent-first failure, and it is worse for agents than for humans. A human who has been on the team a while knows which rules are real. An agent has only the artifacts, and the artifacts said it was enforced.</p>
+<p>Most repositories that describe themselves as ready for coding agents have written down their conventions in Markdown files and wired almost none of them into executable checks. A coding agent reads the written rule, assumes the repository enforces it, and builds on top of that assumption until a silent gap ships to production. Real agent-first tooling requires three structural properties: every rule is provably wired into hooks or CI, every failure message prints the exact command that fixes the problem, and every scoped test optimization declares the files it is never allowed to skip.</p>
 
-<h2>Test that the control is invoked, not that it works</h2>
-<p>This turns the usual advice to test behaviour over implementation on its head, on purpose.</p>
-<p>A test asserting <code>validateBranchName("feat/x")</code> returns true tells you the logic is right. It tells you nothing about whether anything calls it. For a guardrail, "is it wired in" is the property that matters, because unwired logic fails open and silently.</p>
+<p>Long-tenured human engineers survive loose conventions through tribal memory. They know which rules CI actually rejects, which warnings everyone ignores, and which scripts break quietly when refactored. Coding agents have only the artifacts in front of them, which exposes every gap between what a repository claims to enforce and what it actually executes.</p>
 
-<pre><code class="language-typescript">
-// Weak: passes forever while the hook does not exist.
-expect(validateBranchName("nonsense")).toBe(false);
+<h2>The three states of a repository convention</h2>
 
-// Strong: fails the moment the guardrail is disconnected.
-const hook = readFileSync(".husky/pre-push", "utf8");
-expect(hook).toMatch(/validate-branch/);
-</code></pre>
+<p>Every engineering rule in a codebase lives in one of three states: written down in documentation, implemented in a helper or script, or actively enforced on commits, pushes, and pull requests. Teams routinely confuse the first two states with the third.</p>
 
-<p>Source-level assertions feel crude. They are appropriate here precisely because they assert a fact about the system rather than about a function; the fact is the thing that keeps being untrue.</p>
+<p>I hit this exact failure mode on a branch-naming rule in my own workspace. The convention was documented clearly in contributor guides. A dedicated validator existed to parse branch names and reject invalid prefixes. A unit test exercised that validator against valid and invalid strings and passed on every single run. Yet nothing in the git hooks or CI workflow ever invoked the validator. The rule was written, implemented, and unit-tested, while remaining completely unenforced for months.</p>
 
-<h2>Make the remedy executable</h2>
-<p>When a gate fails, the message it prints is the entire interface. An agent will do exactly what it says, so a message that describes a problem without naming a command produces a guess.</p>
-<p>"Documentation is out of sync" sends an agent looking for the files. "Run <code>npm run doctor:fix</code>" gets it fixed in one step. The remediation command usually already exists; it is just not named at the point of failure. The cost of that omission compounds: every failure spends a full cycle rediscovering it.</p>
+<p>For coding agents, that kind of gap is much sharper than it is for humans. When a coding agent sees both documentation and passing unit tests for a convention, it treats the invariant as guaranteed by the platform. If the control fails open silently, the agent has no social intuition telling it to double-check whether the hook is really connected.</p>
 
-<h2>Scope selection is a correctness property</h2>
-<p>Running only tests related to changed files is a sensible optimisation, and it has a sharp edge: relatedness is computed through the import graph. A change to a build script that nothing imports has no related tests, so the pre-commit hook runs none and reports success.</p>
-<p>In this repository that precise gap shipped a regression that printed a live production credential into test output. The hook passed. It was correct to pass, given its rules. The rules were wrong.</p>
-<p>Scoped testing can stay. Some paths (build scripts, configuration, seeds, and anything widely depended upon but imported by nothing) just have to force a broader run, whatever the graph says.</p>
+<h2>Verifying that guardrails are wired, in addition to testing their logic</h2>
 
-<h2>A short checklist</h2>
+<p>Standard testing advice encourages testing behavior through public interfaces rather than inspecting how pieces are wired together. For repository guardrails, you need both. A unit test proving that a branch validator rejects a malformed string confirms the parsing logic is accurate, while telling you nothing about whether any hook or workflow calls it.</p>
+
+<p>A wiring test closes that loop by asserting structural facts about the repository itself: checking that the pre-push hook invokes the branch validator, that the CI workflow runs the required security and prose gates, and that removing a hook line immediately turns the test red. Structural assertions feel blunt compared to pure unit tests, and that bluntness is their value. They assert a property of the delivery system rather than an isolated function, and the delivery system is where controls quietly disconnect during refactors.</p>
+
+<p>A quick way to audit any guardrail is to disable it temporarily on a local branch and run your test suite. If every test still passes while the guardrail is disconnected, you have a unit-tested utility sitting beside an unprotected workflow.</p>
+
+<h2>Why failure messages must name the exact remediation command</h2>
+
+<p>When an automated gate fails during an agent-assisted session, the error text printed to standard output is the entire user interface. A coding agent reads that message literally and acts on it immediately. Vague error copy forces the agent into a multi-step guessing loop, searching docs, reading package scripts, and burning tokens trying to infer how the repository wants a problem repaired.</p>
+
+<p>Compare two failure outputs for drifted generated documentation. A message that simply says documentation is out of sync sends the agent hunting across configuration files and scripts to discover which generator owns which artifact. A message that states which contract drifted and prints the exact local repair command lets the agent resolve the issue in a single step and re-run verification.</p>
+
+<p>In almost every codebase I have audited, the repair script already exists. Teams just forget to print its invocation at the point of failure. Naming the exact fix command inside every linter, schema check, and drift detector pays back immediately on every subsequent pull request, whether the author is a coding agent or a human contributor working late.</p>
+
+<h2>Import-graph test scoping has a dangerous blind spot</h2>
+
+<p>Running only the tests related to changed files is a sensible way to keep pre-commit checks fast. The catch is that most test runners compute relatedness by walking static module imports. That graph covers application source files well, while missing anything that nothing imports directly.</p>
+
+<p>Build scripts, environment loaders, database seeders, workflow files, and configuration templates often sit completely outside the application import graph. When a change touches one of those files, a naive related-test runner finds zero dependent modules, runs zero tests, and exits cleanly with a green checkmark. In this repository, that exact blind spot once allowed a change to slip past local hooks and print a live credential value during test output. The hook behaved exactly according to its import-graph rules, and the rules were incomplete.</p>
+
+<p>Scoped testing is still worth keeping, provided you treat scope selection as a correctness boundary rather than a pure speed trick. Maintain an explicit list of high-impact paths, such as build scripts, configuration files, schema definitions, and shared tooling, that automatically widen the run to targeted integration or contract tests regardless of what the import graph reports.</p>
+
+<h2>A practical checklist for agent-ready repositories</h2>
+
+<p>Before assuming a codebase is safe for frequent pull requests from coding agents, walk through five concrete checks:</p>
+
 <ul>
-  <li>For every documented convention, name the file and line that enforces it. If you cannot, it is documentation, not a control.</li>
-  <li>For every guardrail, write a test that fails when it is disconnected, then check that the test fails by disconnecting it.</li>
-  <li>For every failure message, include the exact command that fixes it.</li>
-  <li>For every scoped optimisation, enumerate what it deliberately skips and decide whether that set is acceptable.</li>
-  <li>Prefer a loud failure to a quiet fallback anywhere an agent will read the outcome as success.</li>
+  <li>Pair every documented convention with the exact hook or CI job that enforces it, and demote anything unenforced to a clearly labeled guideline until it is wired.</li>
+  <li>Add a structural wiring test for every critical guardrail, and prove the test catches regressions by temporarily disconnecting the hook and watching it fail.</li>
+  <li>Audit every custom check's failure output so it includes the exact command required to repair or inspect the violation.</li>
+  <li>List every file category that your scoped pre-commit runner skips by default, and add explicit fallback triggers for scripts, schemas, and configuration files.</li>
+  <li>Replace silent fallbacks with loud non-zero exits anywhere a coding agent might interpret a zero exit code as proof of correctness.</li>
 </ul>
-<p>None of this is specific to agents. Agents just remove the slack that made the gaps survivable: they do not know which rules are real, so unenforced conventions get discovered at the worst possible moment.</p>
 
-<p><a href="/case-studies/hono-kiln">Hono Kiln</a> covers the monorepo boundaries that make scoped checks tractable in the first place.</p>
+<h2>Trade-offs of strict executable guardrails</h2>
+
+<p>Wiring every convention into hooks and CI adds real maintenance work. Structural wiring tests can break when you intentionally reorganize workflows, and overly slow pre-commit hooks tempt developers into bypassing them entirely. The balance is keeping fast, deterministic checks in local hooks while moving heavier verification to pull-request CI, and keeping every check's runtime bounded so nobody feels pushed toward skipping gates.</p>
+
+<p>None of these practices are exclusive to coding agents. Human teams benefit from self-healing error messages and wired controls too. Coding agents simply remove the informal slack that used to hide broken guardrails, turning every unwired convention into a repeatable failure until you close the loop.</p>
+
+<p>For the monorepo boundary design that keeps scoped checks fast and predictable, see the <a href="/case-studies/hono-kiln">Hono Kiln case study</a>. You can also read how these controls extend into multi-lane merges and CI security in <a href="/blog/four-lanes-one-merge-slot">Four Lanes, One Merge Slot</a> and <a href="/blog/supply-chain-ci-for-coding-agents">Supply-Chain CI for Coding Agents</a>.</p>
 `.trim(),
 };

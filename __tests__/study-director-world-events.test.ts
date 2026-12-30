@@ -8,9 +8,12 @@ import {
   type StudyState,
 } from "@/lib/study-director";
 import {
+  ACTION_COSTS,
   ASSIGNMENT_LOAD,
   CRO_FLOOR,
+  DAY_END,
   DAY_START,
+  HARD_STOP,
   MEETING_MINUTES,
   RETRY_MINUTES,
   TEAM_INTERACTIONS,
@@ -389,6 +392,159 @@ describe("meetings report time against change (#1689)", () => {
       decided.world.study.adjust.client + 2
     );
     expect(ended.world.minute).toBe(world.minute + 45);
+  });
+
+  it("refuses unaffordable team meetings and sponsor calls before entry", () => {
+    const base = inConference(morning("meet-afford-1"));
+
+    const tiredTeam = startMeeting(
+      { ...base, energy: ACTION_COSTS.meeting.energy - 1 },
+      "team",
+      ["walt"]
+    );
+    expect(tiredTeam).toEqual({ ok: false, reason: "too-tired" });
+    expect(base.meeting ?? null).toBeNull();
+
+    const tiredSponsor = startMeeting(
+      { ...base, energy: ACTION_COSTS.sponsorCall.energy - 1 },
+      "sponsor",
+      []
+    );
+    expect(tiredSponsor).toEqual({ ok: false, reason: "too-tired" });
+
+    // Starting at 17:30 runs 15 minutes into overtime: team costs 7 energy, sponsor costs 8.
+    const overtimeTeamRefused = startMeeting(
+      { ...base, minute: DAY_END - 30, energy: 6 },
+      "team",
+      ["walt"]
+    );
+    expect(overtimeTeamRefused).toEqual({ ok: false, reason: "too-tired" });
+    const overtimeTeamOk = expectOk(
+      startMeeting({ ...base, minute: DAY_END - 30, energy: 7 }, "team", [
+        "walt",
+      ])
+    );
+    expect(overtimeTeamOk.meeting.startedAt).toBe(DAY_END - 30);
+    expect(overtimeTeamOk.world.energy).toBe(7);
+
+    const overtimeSponsorRefused = startMeeting(
+      { ...base, minute: DAY_END - 30, energy: 7 },
+      "sponsor",
+      []
+    );
+    expect(overtimeSponsorRefused).toEqual({ ok: false, reason: "too-tired" });
+    expectOk(
+      startMeeting({ ...base, minute: DAY_END - 30, energy: 8 }, "sponsor", [])
+    );
+
+    const lateMinute = HARD_STOP - MEETING_MINUTES + 1;
+    expect(
+      startMeeting({ ...base, minute: lateMinute, energy: 50 }, "team", [
+        "walt",
+      ])
+    ).toEqual({ ok: false, reason: "too-late" });
+    expect(
+      startMeeting({ ...base, minute: lateMinute, energy: 50 }, "sponsor", [])
+    ).toEqual({ ok: false, reason: "too-late" });
+  });
+
+  it("still adjourns cleanly after in-room walking pushes a boundary meeting past HARD_STOP or overtime", () => {
+    // Time boundary: start a sponsor call at HARD_STOP - 45, then step inside the conference room.
+    const lateBase = inConference({
+      ...morning("meet-boundary-time"),
+      minute: HARD_STOP - MEETING_MINUTES,
+      energy: 20,
+    });
+    const startedLate = expectOk(startMeeting(lateBase, "sponsor", []));
+    let walkedLate = startedLate.world;
+    for (const dir of ["right", "left", "right", "left"] as const) {
+      walkedLate = expectOk(step(walkedLate, dir, CRO_FLOOR, [])).world;
+    }
+    expect(walkedLate.minute).toBeGreaterThan(HARD_STOP - MEETING_MINUTES);
+    const endedLate = expectOk(endMeeting(walkedLate));
+    expect(endedLate.world.meeting).toBeNull();
+    expect(endedLate.world.minute).toBe(HARD_STOP);
+    expect(endedLate.world.overtime).toBe(
+      walkedLate.overtime + (HARD_STOP - walkedLate.minute)
+    );
+    expect(endedLate.report.kind).toBe("sponsor");
+    expect(endedLate.report.minutes).toBe(MEETING_MINUTES);
+
+    // Overtime energy boundary: start at 17:30 with exact energy 7, then walk 10 min in-room.
+    const otBase = inConference({
+      ...morning("meet-boundary-energy"),
+      minute: DAY_END - 30,
+      energy: 7,
+    });
+    const startedOt = expectOk(startMeeting(otBase, "team", ["walt"]));
+    let walkedOt = startedOt.world;
+    for (let i = 0; i < 40; i += 1) {
+      const dir = i % 2 === 0 ? "right" : "left";
+      walkedOt = expectOk(step(walkedOt, dir, CRO_FLOOR, [])).world;
+    }
+    expect(walkedOt.minute).toBe(DAY_END - 20);
+    const endedOt = expectOk(endMeeting(walkedOt));
+    expect(endedOt.world.meeting).toBeNull();
+    expect(endedOt.world.minute).toBe(walkedOt.minute + MEETING_MINUTES);
+    expect(endedOt.world.energy).toBe(0);
+    expect(endedOt.report.kind).toBe("team");
+  });
+
+  it("adjourns legacy or synthetic unaffordable active meetings via the capped fallback", () => {
+    const base = inConference(morning("meet-legacy"));
+    const lowEnergyActive: WorldState = {
+      ...base,
+      minute: 10 * 60,
+      energy: 2,
+      meeting: {
+        kind: "team",
+        attendees: ["walt"],
+        startedAt: 10 * 60,
+        logStart: base.study.log.length,
+      },
+    };
+    const endedLow = expectOk(endMeeting(lowEnergyActive));
+    expect(endedLow.world.meeting).toBeNull();
+    expect(endedLow.world.minute).toBe(10 * 60 + MEETING_MINUTES);
+    expect(endedLow.world.energy).toBe(0);
+    expect(endedLow.report.kind).toBe("team");
+
+    const hardStopActive: WorldState = {
+      ...base,
+      minute: HARD_STOP,
+      energy: 0,
+      meeting: {
+        kind: "sponsor",
+        attendees: [],
+        startedAt: HARD_STOP - 10,
+        logStart: base.study.log.length,
+      },
+    };
+    const endedHardStop = expectOk(endMeeting(hardStopActive));
+    expect(endedHardStop.world.meeting).toBeNull();
+    expect(endedHardStop.world.minute).toBe(HARD_STOP);
+    expect(endedHardStop.world.energy).toBe(0);
+    expect(endedHardStop.report.kind).toBe("sponsor");
+  });
+
+  it("bills normal time and energy on endMeeting for affordable meetings with unchanged semantics", () => {
+    const world = inConference({ ...morning("meet-normal"), energy: 50 });
+    const started = expectOk(startMeeting(world, "team", ["maya", "walt"]));
+    expect(started.meeting.startedAt).toBe(world.minute);
+    expect(started.world.minute).toBe(world.minute);
+    expect(started.world.energy).toBe(50);
+    expect(
+      placePeople(started.world)
+        .filter((p) => p.activity === "meeting")
+        .map((p) => p.memberId)
+        .sort()
+    ).toEqual(["maya", "walt"]);
+    const ended = expectOk(endMeeting(started.world));
+    expect(ended.world.meeting).toBeNull();
+    expect(ended.world.minute).toBe(world.minute + MEETING_MINUTES);
+    expect(ended.world.energy).toBe(50 - ACTION_COSTS.meeting.energy);
+    expect(ended.report.minutes).toBe(MEETING_MINUTES);
+    expect(ended.report.personMinutes).toBe(MEETING_MINUTES * 3);
   });
 });
 

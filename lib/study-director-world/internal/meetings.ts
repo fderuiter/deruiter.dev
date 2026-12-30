@@ -1,5 +1,11 @@
+import { clamp } from "@/lib/game-utils";
 import { applyEffects, getEvent, inbox } from "@/lib/study-director";
-import { spend } from "./clock";
+import {
+  OVERTIME_ENERGY_FACTOR,
+  actionCost,
+  lateMinutes,
+  spend,
+} from "./clock";
 import { applyOfficeEffects } from "./goodwill";
 import { budgetLine, channelFor, markRaised, messagesFrom } from "./channels";
 import { dialogueLines } from "./dialogue";
@@ -7,12 +13,13 @@ import { adjustTrust, observe, personState, placePeople } from "./team";
 import { CRO_FLOOR, roomAt } from "./floor";
 import { keepRecent } from "./history";
 import { excuseAway } from "./rhythm";
-import type {
-  Meeting,
-  MeetingReport,
-  WorldMap,
-  WorldResult,
-  WorldState,
+import {
+  HARD_STOP,
+  type Meeting,
+  type MeetingReport,
+  type WorldMap,
+  type WorldResult,
+  type WorldState,
 } from "../types";
 
 /** Workload a meeting adds to each attendee: the hour has to come from somewhere. */
@@ -43,6 +50,9 @@ export function startMeeting(
   if (world.meeting) return { ok: false, reason: "unknown-action" };
   if (roomAt(map, world.player.x, world.player.y)?.id !== "conference")
     return { ok: false, reason: "unreachable" };
+  const actionKind = kind === "sponsor" ? "sponsorCall" : "meeting";
+  const check = spend(world, actionKind);
+  if (!check.ok) return { ok: false, reason: check.reason };
   const present = new Set(placePeople(world, map).map((p) => p.memberId));
   const seated = attendees.filter(
     (id, i) => present.has(id) && attendees.indexOf(id) === i
@@ -59,6 +69,35 @@ export function startMeeting(
 }
 
 /**
+ * Fallback billing when an active meeting can no longer pay its full adjourn
+ * cost (for example, after in-room walking pushed the clock into overtime or
+ * `HARD_STOP`, or when hydrating a legacy save with an unaffordable meeting).
+ * Caps charged minutes to remaining time before `HARD_STOP` and energy to
+ * what the player still has so adjourning never traps the player.
+ */
+function adjournCost(
+  world: WorldState,
+  kind: "meeting" | "sponsorCall"
+): WorldState {
+  const base = actionCost(kind);
+  const minutes = clamp(HARD_STOP - world.minute, 0, base.minutes);
+  const end = world.minute + minutes;
+  const late = lateMinutes(world.minute, end);
+  const share = minutes > 0 ? late / minutes : 0;
+  const requiredEnergy = Math.round(
+    base.energy * (1 + share * (OVERTIME_ENERGY_FACTOR - 1))
+  );
+  const energy = clamp(world.energy, 0, requiredEnergy);
+  return {
+    ...world,
+    minute: end,
+    energy: clamp(world.energy - energy, 0, 100),
+    focus: clamp(world.focus - base.focus, 0, 100),
+    overtime: world.overtime + late,
+  };
+}
+
+/**
  * Ends the meeting and reports what it cost against what it changed. It
  * takes forty-five minutes of the player's day and of every attendee's, and
  * adds a little to each attendee's workload. In a team meeting people say in
@@ -72,10 +111,12 @@ export function endMeeting(
 ): WorldResult<{ report: MeetingReport }> {
   const meeting = world.meeting;
   if (!meeting) return { ok: false, reason: "unknown-action" };
+  if (world.study.status !== "running")
+    return { ok: false, reason: "study-complete" };
   const kind = meeting.kind === "sponsor" ? "sponsorCall" : "meeting";
-  const spent = spend({ ...world, meeting: null }, kind);
-  if (!spent.ok) return spent;
-  let next = spent.world;
+  const cleared: WorldState = { ...world, meeting: null };
+  const spent = spend(cleared, kind);
+  let next = spent.ok ? spent.world : adjournCost(cleared, kind);
   const changes: string[] = [];
   const raised: string[] = [];
   const names = meeting.attendees.map(

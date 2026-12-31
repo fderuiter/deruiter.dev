@@ -1,0 +1,149 @@
+name: Prune Closed PR Caches
+
+# Reclaims GitHub Actions cache entries scoped to `refs/pull/<n>/merge` when a
+# pull request closes or merges, and sweeps any remaining closed-PR caches
+# daily (covering fork PRs whose close events receive read-only tokens).
+# Kept separate from `cancel-closed-pr-ci.yml` so zero-runner CI cancellation
+# (`if: false`, `permissions: {}`) stays intact.
+
+on:
+  pull_request:
+    types: [closed]
+  schedule:
+    # Daily at 04:17 UTC to sweep any closed-PR caches left by fork PRs.
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.event_name == 'workflow_dispatch' && format('prune-closed-pr-caches-dispatch-{0}', github.run_id) || github.event_name == 'schedule' && format('prune-closed-pr-caches-schedule-{0}', github.ref) || format('prune-closed-pr-caches-pr-{0}', github.event.pull_request.number || github.run_id) }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  prune-caches:
+    name: Prune Closed PR Caches
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      EVENT_NAME: ${{ github.event_name }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - name: Prune closed pull request caches
+        run: |
+          set -euo pipefail
+
+          delete_cache() {
+            local cache_id="$1"
+            local cache_ref="$2"
+            local err=""
+            if ! err=$(gh api -X DELETE "/repos/${REPO}/actions/caches/${cache_id}" 2>&1); then
+              if [[ "$err" == *"HTTP 403"* ]]; then
+                echo "::notice::Skipping cache deletion for ${cache_ref} (cache ${cache_id}): HTTP 403 (likely a fork PR without actions:write). Daily sweep will reclaim it."
+                return 3
+              fi
+              if [[ "$err" == *"HTTP 404"* ]]; then
+                echo "::notice::Skipping cache ${cache_id} for ${cache_ref}: already deleted (HTTP 404)."
+                return 0
+              fi
+              echo "::error::Failed to delete cache ${cache_id} for ${cache_ref}: ${err}"
+              return 1
+            fi
+            echo "Deleted cache ${cache_id} (${cache_ref})."
+            return 0
+          }
+
+          deleted=0
+
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            if ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+              echo "::error::Invalid PR number: must be a positive integer."
+              exit 1
+            fi
+
+            target_ref="refs/pull/${PR_NUMBER}/merge"
+            cache_ids=""
+            if ! cache_ids=$(gh api --paginate "/repos/${REPO}/actions/caches?ref=${target_ref}&per_page=100" --jq '.actions_caches[].id' 2>&1); then
+              if [[ "$cache_ids" == *"HTTP 403"* ]] || [[ "$cache_ids" == *"HTTP 404"* ]]; then
+                echo "::notice::Skipping cache lookup for ${target_ref}: ${cache_ids}"
+                exit 0
+              fi
+              echo "::error::Failed to list caches for ${target_ref}: ${cache_ids}"
+              exit 1
+            fi
+
+            while IFS= read -r cache_id; do
+              [ -n "$cache_id" ] || continue
+              if ! [[ "$cache_id" =~ ^[0-9]+$ ]]; then
+                continue
+              fi
+              rc=0
+              delete_cache "$cache_id" "$target_ref" || rc=$?
+              if [ "$rc" -eq 3 ]; then
+                break
+              elif [ "$rc" -ne 0 ]; then
+                exit "$rc"
+              fi
+              deleted=$((deleted + 1))
+            done <<<"$cache_ids"
+
+            echo "Pruned ${deleted} cache(s) for ${target_ref}."
+            exit 0
+          fi
+
+          entries=""
+          if ! entries=$(gh api --paginate "/repos/${REPO}/actions/caches?per_page=100" --jq '.actions_caches[] | select((.ref // "") | test("^refs/pull/[0-9]+/merge$")) | "\(.ref)\t\(.id)"' 2>&1); then
+            if [[ "$entries" == *"HTTP 403"* ]] || [[ "$entries" == *"HTTP 404"* ]]; then
+              echo "::notice::Skipping scheduled cache sweep: ${entries}"
+              exit 0
+            fi
+            echo "::error::Failed to list repository caches: ${entries}"
+            exit 1
+          fi
+
+          declare -A pr_state=()
+
+          while IFS=$'\t' read -r cache_ref cache_id; do
+            [ -n "$cache_ref" ] && [ -n "$cache_id" ] || continue
+            if ! [[ "$cache_id" =~ ^[0-9]+$ ]]; then
+              continue
+            fi
+
+            pr_num="${cache_ref#refs/pull/}"
+            pr_num="${pr_num%/merge}"
+            if ! [[ "$pr_num" =~ ^[0-9]+$ ]]; then
+              continue
+            fi
+
+            if [ -z "${pr_state[$pr_num]+x}" ]; then
+              state=""
+              if ! state=$(gh api "/repos/${REPO}/pulls/${pr_num}" --jq '.state' 2>&1); then
+                if [[ "$state" == *"HTTP 403"* ]] || [[ "$state" == *"HTTP 404"* ]]; then
+                  echo "::notice::Skipping PR #${pr_num} state lookup: ${state}"
+                  pr_state["$pr_num"]="unknown"
+                  continue
+                fi
+                echo "::error::Failed to fetch state for PR #${pr_num}: ${state}"
+                exit 1
+              fi
+              pr_state["$pr_num"]="$state"
+            fi
+
+            if [ "${pr_state[$pr_num]}" = "closed" ]; then
+              rc=0
+              delete_cache "$cache_id" "$cache_ref" || rc=$?
+              if [ "$rc" -eq 3 ]; then
+                break
+              elif [ "$rc" -ne 0 ]; then
+                exit "$rc"
+              fi
+              deleted=$((deleted + 1))
+            fi
+          done <<<"$entries"
+
+          echo "Sweep complete: pruned ${deleted} closed-PR cache(s)."

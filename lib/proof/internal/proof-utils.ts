@@ -2426,7 +2426,7 @@ function resolveNodeAst(node: ProofNode | undefined): PropAst | null {
 /**
  * Finds a valid rule derivation for `targetNode` from currently proven incoming source nodes.
  */
-export function findValidSandboxDerivation(
+function findValidSandboxDerivation(
   targetNode: ProofNode,
   edges: Edge[],
   nodes: ProofNode[],
@@ -2522,7 +2522,7 @@ export function findValidSandboxDerivation(
 /**
  * Computes the fixpoint set of proven node IDs and their supporting derivations in Sandbox Mode.
  */
-export function computeSandboxProvenMap(
+function computeSandboxProvenMap(
   edges: Edge[],
   theorem: Pick<TheoremDefinition, "nodes">
 ): Map<string, SandboxDerivationStepInfo | null> {

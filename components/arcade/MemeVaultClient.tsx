@@ -45,6 +45,7 @@ import { VaultHero } from "@/components/arcade/meme-vault/VaultHero";
 import { EchoConsole } from "@/components/arcade/meme-vault/EchoConsole";
 import { useMemeVaultSession } from "@/components/arcade/meme-vault/useMemeVaultSession";
 import { TutorialOverlay, useTutorialRun } from "@/components/arcade/tutorial";
+import { useArcadeCalmMotion } from "@/hooks/useArcadeCalmMotion";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import {
   MEME_VAULT_TUTORIAL,
@@ -69,6 +70,7 @@ function CopyLabel({ children }: { readonly children: React.ReactNode }) {
 }
 
 export const MemeVaultClient: React.FC = () => {
+  const calmMotion = useArcadeCalmMotion();
   const { muted, setMuted, bypassActive, bypassReason, setReducedMotionOptIn } =
     useAudio();
   // The reduced-motion opt-in lasts only while the vault is open.
@@ -276,6 +278,7 @@ export const MemeVaultClient: React.FC = () => {
   return (
     <div
       data-game="meme-vault"
+      {...(calmMotion ? { "data-calm-motion": "true" } : {})}
       className="meme-vault w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 font-mono text-zinc-100 pointer-coarse:touch-manipulation"
     >
       {/* Navigation Breadcrumb & Chaos Trigger */}

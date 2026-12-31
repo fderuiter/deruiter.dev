@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import fs from "node:fs";
+import path from "node:path";
 import React, { useEffect } from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
@@ -17,6 +19,7 @@ import {
   CabinetSetupContext,
   useCabinetSetup,
 } from "@/components/arcade/CabinetSetupContext";
+import { MemeVaultClient } from "@/components/arcade/MemeVaultClient";
 import { PlayCabinet } from "@/components/arcade/PlayCabinet";
 import { useArcadeCalmMotion } from "@/hooks/useArcadeCalmMotion";
 import { useArcadeFx } from "@/hooks/useArcadeFx";
@@ -96,6 +99,10 @@ vi.mock("@/components/providers/AudioProvider", () => ({
     playKeystroke: vi.fn(),
     volume: 0.3,
     muted: false,
+    setMuted: vi.fn(),
+    bypassActive: false,
+    bypassReason: null,
+    setReducedMotionOptIn: vi.fn(),
   }),
 }));
 
@@ -638,5 +645,279 @@ describe("Unified reduced-effects policy across cabinet and arcade games", () =>
     expect(scrollTo).toHaveBeenLastCalledWith(
       expect.objectContaining({ behavior: "smooth" })
     );
+  });
+
+  it("sets and removes data-calm-motion on PlayCabinet root without touching document roots", async () => {
+    vi.useFakeTimers();
+    const media = installMatchMedia(false, 1280);
+
+    const { container } = render(
+      <PlayCabinet
+        gameId="laser-loon"
+        title="Laser Loon"
+        icon={<div />}
+        instructions="Test"
+        controls={[]}
+        importComponent={vi.fn().mockResolvedValue({})}
+      >
+        <div>Stage</div>
+      </PlayCabinet>
+    );
+
+    await act(async () => {
+      fireEvent.click(screen.getByText(/Launch Cabinet/i));
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(2000);
+    });
+
+    const cabinet = container.querySelector<HTMLElement>(
+      '[data-arcade-cabinet="laser-loon"]'
+    );
+    expect(cabinet).not.toBeNull();
+    expect(cabinet?.hasAttribute("data-calm-motion")).toBe(false);
+    expect(document.documentElement.hasAttribute("data-calm-motion")).toBe(
+      false
+    );
+    expect(document.body.hasAttribute("data-calm-motion")).toBe(false);
+
+    // Open Setup and toggle Reduced effects ON
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: /^Setup$/i }));
+    });
+    const dialog = screen.getByRole("dialog", { name: "Setup" });
+    const toggle = within(dialog).getByRole("switch", {
+      name: "Reduced effects",
+    });
+
+    act(() => {
+      fireEvent.click(toggle);
+    });
+    expect(cabinet?.getAttribute("data-calm-motion")).toBe("true");
+    expect(document.documentElement.hasAttribute("data-calm-motion")).toBe(
+      false
+    );
+    expect(document.body.hasAttribute("data-calm-motion")).toBe(false);
+
+    // Toggle Reduced effects OFF -> attribute is omitted again
+    act(() => {
+      fireEvent.click(toggle);
+    });
+    expect(cabinet?.hasAttribute("data-calm-motion")).toBe(false);
+
+    // OS prefers-reduced-motion ON -> attribute is set
+    act(() => {
+      media.setReducedMotion(true);
+    });
+    expect(cabinet?.getAttribute("data-calm-motion")).toBe("true");
+  });
+
+  it("uses instant auto scroll on PlayCabinet launch when reducedEffects is enabled without OS reduced motion", async () => {
+    vi.useFakeTimers();
+    const scrollTo = vi.fn();
+    window.scrollTo = scrollTo;
+
+    const mockRect = (): DOMRect =>
+      ({
+        top: 240,
+        bottom: 840,
+        height: 600,
+        left: 0,
+        right: 800,
+        width: 800,
+        x: 0,
+        y: 240,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    const origGetRect = HTMLElement.prototype.getBoundingClientRect;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: HTMLElement) {
+        if (this.hasAttribute("data-arcade-cabinet")) {
+          return mockRect();
+        }
+        return origGetRect.call(this);
+      }
+    );
+
+    // Baseline: reducedEffects false, OS reduced motion false -> smooth scroll
+    const first = render(
+      <PlayCabinet
+        gameId="laser-loon"
+        title="Laser Loon"
+        icon={<div />}
+        instructions="Test"
+        controls={[]}
+        importComponent={vi.fn().mockResolvedValue({})}
+      >
+        <div>Stage</div>
+      </PlayCabinet>
+    );
+
+    await act(async () => {
+      fireEvent.click(screen.getByText(/Launch Cabinet/i));
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(scrollTo).toHaveBeenCalledWith(
+      expect.objectContaining({ behavior: "smooth" })
+    );
+    first.unmount();
+
+    // reducedEffects true, OS reduced motion false -> auto scroll
+    scrollTo.mockClear();
+    act(() => {
+      setDeviceSettings({ reducedEffects: true });
+    });
+
+    render(
+      <PlayCabinet
+        gameId="laser-loon"
+        title="Laser Loon"
+        icon={<div />}
+        instructions="Test"
+        controls={[]}
+        importComponent={vi.fn().mockResolvedValue({})}
+      >
+        <div>Stage</div>
+      </PlayCabinet>
+    );
+
+    await act(async () => {
+      fireEvent.click(screen.getByText(/Launch Cabinet/i));
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(scrollTo).toHaveBeenCalledWith(
+      expect.objectContaining({ behavior: "auto" })
+    );
+  });
+
+  it("sets data-calm-motion on MemeVaultClient root when reducedEffects or OS reduced motion is active", () => {
+    const media = installMatchMedia(false, 1280);
+    const { container } = render(<MemeVaultClient />);
+
+    const root = container.querySelector<HTMLElement>(
+      '[data-game="meme-vault"]'
+    );
+    expect(root).not.toBeNull();
+    expect(root?.hasAttribute("data-calm-motion")).toBe(false);
+
+    act(() => {
+      setDeviceSettings({ reducedEffects: true });
+    });
+    expect(root?.getAttribute("data-calm-motion")).toBe("true");
+
+    act(() => {
+      setDeviceSettings({ reducedEffects: false });
+    });
+    expect(root?.hasAttribute("data-calm-motion")).toBe(false);
+
+    act(() => {
+      media.setReducedMotion(true);
+    });
+    expect(root?.getAttribute("data-calm-motion")).toBe("true");
+  });
+
+  it('pairs every prefers-reduced-motion animated selector in arcade.css and garmin-touch.css with a [data-calm-motion="true"] rule', () => {
+    const cssFiles = [
+      path.resolve(process.cwd(), "app/arcade/arcade.css"),
+      path.resolve(process.cwd(), "components/garmin-watch/garmin-touch.css"),
+    ];
+
+    const normalize = (value: string) =>
+      value
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+
+    for (const filePath of cssFiles) {
+      const raw = fs.readFileSync(filePath, "utf8");
+      const stripped = raw.replace(/\/\*[\s\S]*?\*\//g, "");
+
+      // Extract all top-level calm-motion selector -> declaration blocks
+      const calmRules: Array<{ selectors: string[]; body: string }> = [];
+      const calmRegex = /([^{}@]+)\{([^{}]+)\}/g;
+      for (const match of stripped.matchAll(calmRegex)) {
+        const prelude = normalize(match[1]);
+        if (!prelude.includes('[data-calm-motion="true"]')) continue;
+        calmRules.push({
+          selectors: prelude.split(",").map((s) => normalize(s)),
+          body: normalize(match[2]),
+        });
+      }
+
+      const allCalmSelectors = new Set(
+        calmRules.flatMap((rule) => rule.selectors)
+      );
+
+      // Find every @media block mentioning prefers-reduced-motion
+      const mediaRegex = /@media[^{]*prefers-reduced-motion[^{]*\{/g;
+      let mediaCount = 0;
+      for (const mediaMatch of stripped.matchAll(mediaRegex)) {
+        mediaCount += 1;
+        const start = (mediaMatch.index ?? 0) + mediaMatch[0].length;
+        let depth = 1;
+        let cursor = start;
+        while (cursor < stripped.length && depth > 0) {
+          if (stripped[cursor] === "{") depth += 1;
+          else if (stripped[cursor] === "}") depth -= 1;
+          cursor += 1;
+        }
+        const mediaBody = stripped.slice(start, cursor - 1);
+
+        // Parse inner rules inside this @media block
+        const innerRuleRegex = /([^{}]+)\{([^{}]+)\}/g;
+        for (const innerMatch of mediaBody.matchAll(innerRuleRegex)) {
+          const innerBody = normalize(innerMatch[2]);
+          // Hit-stop rules only pause active animations; they do not introduce motion.
+          if (
+            innerBody === "animation-play-state: paused;" ||
+            innerBody === "animation-play-state: paused"
+          ) {
+            continue;
+          }
+          const touchesMotion =
+            /\b(animation|animation-timing-function|transition|transition-duration|transform)\s*:/.test(
+              innerBody
+            ) || /\bdisplay\s*:\s*none\b/.test(innerBody);
+          if (!touchesMotion) continue;
+
+          const selectors = normalize(innerMatch[1])
+            .split(",")
+            .map((s) => normalize(s));
+
+          for (const selector of selectors) {
+            let expected: string;
+            if (selector.startsWith("[data-te-cabinet] ")) {
+              const rest = selector.slice("[data-te-cabinet] ".length);
+              expected = `[data-te-cabinet] [data-calm-motion="true"] ${rest}`;
+            } else if (selector === ".qp-card-lift:hover") {
+              expected =
+                '[data-calm-motion="true"] .qp-card-lift:not([data-selected="true"]):hover';
+            } else if (selector === ".qp-card-lift:focus-within") {
+              expected =
+                '[data-calm-motion="true"] .qp-card-lift:not([data-selected="true"]):focus-within';
+            } else {
+              expected = `[data-calm-motion="true"] ${selector}`;
+            }
+
+            expect(
+              allCalmSelectors.has(expected),
+              `Missing calm-motion CSS override "${expected}" in ${path.relative(process.cwd(), filePath)}`
+            ).toBe(true);
+          }
+        }
+      }
+
+      expect(mediaCount).toBeGreaterThan(0);
+
+      // Trial & Error's [data-te-cabinet] wraps PlayCabinet, so never expect it inside [data-calm-motion="true"]
+      expect(
+        stripped.includes('[data-calm-motion="true"] [data-te-cabinet]')
+      ).toBe(false);
+    }
   });
 });

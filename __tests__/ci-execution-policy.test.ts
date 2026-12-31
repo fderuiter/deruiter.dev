@@ -521,9 +521,12 @@ describe("CI Execution Policy", () => {
         "missing notify-failure job in mutation-weekly.yml"
       ).toBeDefined();
       const jobText = notify!.block;
-      expect(jobText).toContain(
-        "needs: [mutation-full, mutation-engines, mutation-garmin, mutation-study-data]"
-      );
+      expect(needsList(jobText)).toEqual([
+        "mutation-full",
+        "mutation-engines",
+        "mutation-garmin",
+        "mutation-study-data",
+      ]);
       expect(jobText).toContain("timeout-minutes: 5");
       expect(jobText).toContain("github.event_name == 'schedule'");
       expect(jobText).toContain("always()");

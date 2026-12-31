@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { execFileSync } from "child_process";
 import fs from "fs";
 import os from "os";
@@ -14,6 +14,7 @@ import {
   buildStrykerArgs,
   fileBreakFailures,
   fileScores,
+  formatFileBreakAnnotations,
   formatMutationSummary,
   runMutationGate,
 } from "../scripts/run-mutation-tests";
@@ -199,7 +200,32 @@ describe("CI support scripts (#1767)", () => {
       ]);
     });
 
-    it("formats a Markdown job summary table with pass, fail, missing, and Stryker failure states", () => {
+    it("formats GitHub Actions ::error file=...:: annotations for failing and missing files", () => {
+      const scores = fileScores(report);
+      expect(formatFileBreakAnnotations(scores, { "lib/a.ts": 50 })).toEqual(
+        []
+      );
+      expect(
+        formatFileBreakAnnotations(scores, {
+          "lib/a.ts": 51,
+          "lib/b.ts": 90,
+          "lib/missing.ts": 80,
+        })
+      ).toEqual([
+        "::error file=lib/a.ts::lib/a.ts: mutation score 50.00%25 is below required floor of 51%25",
+        "::error file=lib/missing.ts::lib/missing.ts: missing from mutation report (required floor: 80%25)",
+      ]);
+      expect(
+        formatFileBreakAnnotations(
+          { "lib/a,b:c.ts": 40 },
+          { "lib/a,b:c.ts": 50 }
+        )
+      ).toEqual([
+        "::error file=lib/a%2Cb%3Ac.ts::lib/a,b:c.ts: mutation score 40.00%25 is below required floor of 50%25",
+      ]);
+    });
+
+    it("formats a Markdown job summary with a top-of-summary failing-files callout and full table", () => {
       const scores = fileScores(report);
       const md = formatMutationSummary({
         scopeLabel: "engines",
@@ -213,6 +239,16 @@ describe("CI support scripts (#1767)", () => {
       });
 
       expect(md).toContain("### Mutation Testing Summary (engines)");
+      expect(md).toContain("> **Failing mutation floors (2):**");
+      expect(md).toContain(
+        "> - `lib/a.ts`: **50.00%** (required floor: **51%**)"
+      );
+      expect(md).toContain(
+        "> - `lib/missing.ts`: **missing** (required floor: **80%**)"
+      );
+      expect(md.indexOf("> **Failing mutation floors (2):**")).toBeLessThan(
+        md.indexOf("| File | Score | Floor | Status |")
+      );
       expect(md).toContain("Stryker exited with a non-zero status");
       expect(md).toContain("| File | Score | Floor | Status |");
       expect(md).toContain("| `lib/a.ts` | 50.00% | 51% | FAIL |");
@@ -220,6 +256,13 @@ describe("CI support scripts (#1767)", () => {
       expect(md).toContain(
         "| `lib/missing.ts` | missing | 80% | FAIL (missing) |"
       );
+
+      const passingMd = formatMutationSummary({
+        scopeLabel: "garmin",
+        scores,
+        breaks: { "lib/a.ts": 50, "lib/b.ts": 90 },
+      });
+      expect(passingMd).not.toContain("Failing mutation floors");
     });
 
     it("appends Markdown summaries only when GITHUB_STEP_SUMMARY is set", () => {
@@ -252,10 +295,11 @@ describe("CI support scripts (#1767)", () => {
       }
     });
 
-    it("reads the JSON report and writes GITHUB_STEP_SUMMARY even after a Stryker threshold exit", async () => {
+    it("reads the JSON report, emits ::error annotations, and writes GITHUB_STEP_SUMMARY even after a Stryker threshold exit", async () => {
       const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mutation-gate-"));
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
       try {
-        const reportRel = ".stryker-tmp/engines-mutation-report.json";
+        const reportRel = ".stryker-tmp/garmin-mutation-report.json";
         const reportAbs = path.join(tmpDir, reportRel);
         fs.mkdirSync(path.dirname(reportAbs), { recursive: true });
         fs.writeFileSync(reportAbs, JSON.stringify(report), "utf8");
@@ -263,7 +307,7 @@ describe("CI support scripts (#1767)", () => {
 
         let exitCode: number | null = null;
         await expect(
-          runMutationGate(["--engines", "--incremental"], {
+          runMutationGate(["--garmin", "--incremental"], {
             cwd: tmpDir,
             summaryPath: summaryFile,
             execStryker: () => {
@@ -281,12 +325,24 @@ describe("CI support scripts (#1767)", () => {
         ).rejects.toThrow("EXIT_1");
 
         expect(exitCode).toBe(1);
+        const stderrLines = errorSpy.mock.calls.map((args) => String(args[0]));
+        expect(stderrLines).toContain(
+          "::error file=lib/a.ts::lib/a.ts: mutation score 50.00%25 is below required floor of 51%25"
+        );
         const written = fs.readFileSync(summaryFile, "utf8");
-        expect(written).toContain("### Mutation Testing Summary (engines)");
+        expect(written).toContain("### Mutation Testing Summary (garmin)");
+        expect(written).toContain("> **Failing mutation floors (1):**");
+        expect(written).toContain(
+          "> - `lib/a.ts`: **50.00%** (required floor: **51%**)"
+        );
+        expect(
+          written.indexOf("> **Failing mutation floors (1):**")
+        ).toBeLessThan(written.indexOf("| File | Score | Floor | Status |"));
         expect(written).toContain("Stryker exited with a non-zero status");
         expect(written).toContain("| `lib/a.ts` | 50.00% | 51% | FAIL |");
         expect(written).toContain("| `lib/b.ts` | 100.00% | 90% | PASS |");
       } finally {
+        errorSpy.mockRestore();
         fs.rmSync(tmpDir, { recursive: true, force: true });
       }
     });
@@ -360,18 +416,27 @@ describe("CI support scripts (#1767)", () => {
         incremental: string;
       };
 
-    it("splits every floor between the layers, once each (#2607)", () => {
+    it("splits every floor between the 5 shards, once each, with unique report and incremental paths (#2607)", () => {
       const all = load("");
+      expect(all.layers).toEqual([
+        "sdtm-subject-domains",
+        "sdtm-trial-design",
+        "adam-events",
+        "adam-core",
+        "tlf",
+      ]);
       const shards = all.layers.map(load);
       const sharded = shards.flatMap((shard) => shard.files);
+      expect(new Set(sharded).size).toBe(sharded.length);
       expect(sharded.sort()).toEqual([...all.files].sort());
       all.layers.forEach((layer, index) => {
         const shard = shards[index];
+        const expectedDir = layer.split("-")[0];
         expect(shard.files.length, layer).toBeGreaterThan(0);
         expect(shard.mutate).toEqual(shard.files);
         for (const file of shard.files) {
           expect(file).toMatch(
-            new RegExp(`^lib/study-data/internal/${layer}/`)
+            new RegExp(`^lib/study-data/internal/${expectedDir}/`)
           );
         }
       });
@@ -381,7 +446,7 @@ describe("CI support scripts (#1767)", () => {
       expect(new Set(incremental).size).toBe(incremental.length);
     });
 
-    it("runs one weekly job per layer with bounded heap and concurrency", () => {
+    it("runs one weekly job per shard with bounded jsdom concurrency and 4 Node workers for study-data", () => {
       const weekly = fs.readFileSync(
         path.join(process.cwd(), ".github/workflows/mutation-weekly.yml"),
         "utf8"
@@ -390,13 +455,85 @@ describe("CI support scripts (#1767)", () => {
       expect(weekly).toMatch(/^permissions: \{\}$/m);
       expect(weekly).toContain('NODE_OPTIONS: "--max-old-space-size=4096"');
       expect(weekly).toContain('STRYKER_CONCURRENCY: "2"');
-      expect(weekly).toContain(`layer: [${layers.join(", ")}]`);
+      expect(weekly).toContain('STRYKER_CONCURRENCY: "4"');
+      expect(weekly).toMatch(
+        new RegExp(`layer:\\s*\\[${layers.join(", ")}\\]`)
+      );
       expect(weekly).toContain("STRYKER_STUDY_DATA_LAYER: ${{ matrix.layer }}");
       expect(weekly).toContain("fail-fast: false");
     });
 
-    it("refuses a layer it does not know", () => {
-      expect(() => load("bogus")).toThrow(/must be one of sdtm, adam, tlf/);
+    it("refuses a shard it does not know", () => {
+      expect(() => load("bogus")).toThrow(
+        /must be one of sdtm-subject-domains, sdtm-trial-design, adam-events, adam-core, tlf/
+      );
+    });
+
+    it("scopes Vitest suites per study-data shard while preserving all 8 suites when unset", () => {
+      const vitestConfigPath = path.join(
+        process.cwd(),
+        "config/stryker/vitest.stryker-study-data.config.mts"
+      );
+      const loadVitestInclude = (layer: string): string[] =>
+        JSON.parse(
+          execFileSync(
+            process.execPath,
+            [
+              "--import",
+              "tsx",
+              "-e",
+              `const m = await import(${JSON.stringify(
+                `file://${vitestConfigPath}`
+              )}); console.log(JSON.stringify(m.default.test.include));`,
+            ],
+            {
+              encoding: "utf8",
+              stdio: ["ignore", "pipe", "pipe"],
+              env: { ...process.env, STRYKER_STUDY_DATA_LAYER: layer },
+            }
+          )
+        ) as string[];
+
+      const allIncludes = loadVitestInclude("");
+      expect(allIncludes).toHaveLength(8);
+
+      const sdtmSubject = loadVitestInclude("sdtm-subject-domains");
+      expect(sdtmSubject).toEqual([
+        "**/__tests__/study-data-subject-domains.test.ts",
+        "**/__tests__/study-data.test.ts",
+      ]);
+      expect(sdtmSubject).not.toContain("**/__tests__/study-data-tlf.test.ts");
+
+      const sdtmTrial = loadVitestInclude("sdtm-trial-design");
+      expect(sdtmTrial).toEqual([
+        "**/__tests__/study-data-trial-design.test.ts",
+        "**/__tests__/study-data.test.ts",
+      ]);
+
+      const adamEvents = loadVitestInclude("adam-events");
+      expect(adamEvents).toEqual([
+        "**/__tests__/study-data-adam-events.test.ts",
+        "**/__tests__/study-data-adam-edges.test.ts",
+        "**/__tests__/study-data.test.ts",
+      ]);
+
+      const adamCore = loadVitestInclude("adam-core");
+      expect(adamCore).toEqual([
+        "**/__tests__/study-data-adam-core.test.ts",
+        "**/__tests__/study-data-adam-edges.test.ts",
+        "**/__tests__/study-data.test.ts",
+      ]);
+
+      const tlf = loadVitestInclude("tlf");
+      expect(tlf).toEqual([
+        "**/__tests__/study-data-km.test.ts",
+        "**/__tests__/study-data-tlf.test.ts",
+        "**/__tests__/study-data.test.ts",
+      ]);
+
+      expect(() => loadVitestInclude("bogus")).toThrow(
+        /STRYKER_STUDY_DATA_LAYER must be one of/
+      );
     });
 
     it("runs study-data suites in Node without vitest.setup.ts or eager pipeline derivations", () => {
@@ -409,8 +546,12 @@ describe("CI support scripts (#1767)", () => {
       expect(vitestConfig).not.toContain("vitest.setup.ts");
 
       const includedFiles = [
-        ...vitestConfig.matchAll(/"\*\*\/(__tests__\/[^"]+\.test\.ts)"/g),
-      ].map((match) => match[1]);
+        ...new Set(
+          [
+            ...vitestConfig.matchAll(/"\*\*\/(__tests__\/[^"]+\.test\.ts)"/g),
+          ].map((match) => match[1])
+        ),
+      ];
       expect(includedFiles.length).toBeGreaterThanOrEqual(8);
 
       const eagerCalls: string[] = [];

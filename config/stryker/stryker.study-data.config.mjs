@@ -22,10 +22,13 @@ import engineConfig from "./stryker.engines.config.mjs";
  * `STUDY_DATA_LAYERS`, because the whole scope outgrew one job's bound: the
  * 2026-10-26 run took 126 of its 150 minutes over 2,243 mutants, 555 of them
  * timeouts, and by 2026-11-02 it had grown to 2,688 mutants and was
- * cancelled. `STRYKER_STUDY_DATA_LAYER` (`sdtm`, `adam` or `tlf`) narrows the
- * mutated files, the floors and the report and incremental file names to one
- * layer. Unset, the scope is the whole set, as `npm run test:mutation --
- * --study-data` runs it locally.
+ * cancelled. Oversized `sdtm` (`subject-domains.ts`, 2,337 LOC) and `adam`
+ * (`events.ts`, 1,100 LOC) layers are further split into dedicated shards so
+ * every job finishes comfortably inside its timeout. `STRYKER_STUDY_DATA_LAYER`
+ * (`sdtm-subject-domains`, `sdtm-trial-design`, `adam-events`, `adam-core`, or
+ * `tlf`) narrows the mutated files, the floors, and the report and incremental
+ * file names to one shard. Unset, the scope is the whole set, as
+ * `npm run test:mutation -- --study-data` runs it locally.
  */
 const ALL_FILE_BREAKS = {
   "lib/study-data/internal/sdtm/subject-domains.ts": 83,
@@ -43,8 +46,29 @@ const ALL_FILE_BREAKS = {
   "lib/study-data/internal/tlf/row-ids.ts": 61,
 };
 
-/** The layers the weekly run shards the scope by, one job each. */
-export const STUDY_DATA_LAYERS = ["sdtm", "adam", "tlf"];
+/** Disjoint file partition for each weekly study-data mutation shard. */
+export const STUDY_DATA_LAYER_FILES = {
+  "sdtm-subject-domains": ["lib/study-data/internal/sdtm/subject-domains.ts"],
+  "sdtm-trial-design": ["lib/study-data/internal/sdtm/trial-design.ts"],
+  "adam-events": ["lib/study-data/internal/adam/events.ts"],
+  "adam-core": [
+    "lib/study-data/internal/adam/core.ts",
+    "lib/study-data/internal/adam/shared.ts",
+  ],
+  tlf: [
+    "lib/study-data/internal/tlf/evaluate.ts",
+    "lib/study-data/internal/tlf/km.ts",
+    "lib/study-data/internal/tlf/km-evaluate.ts",
+    "lib/study-data/internal/tlf/stats.ts",
+    "lib/study-data/internal/tlf/tables.ts",
+    "lib/study-data/internal/tlf/where.ts",
+    "lib/study-data/internal/tlf/row-sets.ts",
+    "lib/study-data/internal/tlf/row-ids.ts",
+  ],
+};
+
+/** The shards the weekly run splits the scope into, one job each. */
+export const STUDY_DATA_LAYERS = Object.keys(STUDY_DATA_LAYER_FILES);
 
 const layer = process.env.STRYKER_STUDY_DATA_LAYER ?? "";
 if (layer !== "" && !STUDY_DATA_LAYERS.includes(layer)) {
@@ -54,14 +78,17 @@ if (layer !== "" && !STUDY_DATA_LAYERS.includes(layer)) {
 }
 const suffix = layer === "" ? "" : `-${layer}`;
 
-/** Each mutated file's floor, for the layer named, or for every layer. */
+/** Each mutated file's floor, for the shard named, or for every shard. */
 export const fileBreaks =
   layer === ""
     ? ALL_FILE_BREAKS
     : Object.fromEntries(
-        Object.entries(ALL_FILE_BREAKS).filter(([file]) =>
-          file.startsWith(`lib/study-data/internal/${layer}/`)
-        )
+        STUDY_DATA_LAYER_FILES[
+          /** @type {keyof typeof STUDY_DATA_LAYER_FILES} */ (layer)
+        ].map((file) => [
+          file,
+          ALL_FILE_BREAKS[/** @type {keyof typeof ALL_FILE_BREAKS} */ (file)],
+        ])
       );
 
 /** Where the JSON report the per-file check reads is written. */

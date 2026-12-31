@@ -17,8 +17,9 @@
  *                  config/stryker/stryker.garmin.config.mjs the same way.
  *   --study-data   Run the weekly study data derivation scope (#2607) from
  *                  config/stryker/stryker.study-data.config.mjs the same way. Pass one
- *                  scope at most. Set STRYKER_STUDY_DATA_LAYER to sdtm, adam or
- *                  tlf to run one layer, as each weekly job does.
+ *                  scope at most. Set STRYKER_STUDY_DATA_LAYER to sdtm-subject-domains,
+ *                  sdtm-trial-design, adam-events, adam-core, or tlf to run one shard,
+ *                  as each weekly job does.
  * With no flags it runs every mutant, as before. The score threshold in
  * config/stryker/stryker.config.mjs applies identically in every mode.
  */
@@ -123,6 +124,45 @@ export function fileBreakFailures(
   });
 }
 
+/** Escapes workflow command data per GitHub Actions toolkit conventions. */
+function escapeWorkflowCommandData(value: string): string {
+  return value.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+}
+
+/** Escapes workflow command property values (e.g. `file=`). */
+function escapeWorkflowCommandProperty(value: string): string {
+  return escapeWorkflowCommandData(value)
+    .replace(/:/g, "%3A")
+    .replace(/,/g, "%2C");
+}
+
+/**
+ * Formats GitHub Actions `::error file=<path>::` workflow commands for every
+ * file that dropped below its mutation floor or is missing from the report.
+ */
+export function formatFileBreakAnnotations(
+  scores: Record<string, number>,
+  breaks: Record<string, number>
+): string[] {
+  return Object.entries(breaks).flatMap(([file, floor]) => {
+    const score = scores[file];
+    const escapedFile = escapeWorkflowCommandProperty(file);
+    if (score === undefined) {
+      const msg = escapeWorkflowCommandData(
+        `${file}: missing from mutation report (required floor: ${floor}%)`
+      );
+      return [`::error file=${escapedFile}::${msg}`];
+    }
+    if (score < floor) {
+      const msg = escapeWorkflowCommandData(
+        `${file}: mutation score ${score.toFixed(2)}% is below required floor of ${floor}%`
+      );
+      return [`::error file=${escapedFile}::${msg}`];
+    }
+    return [];
+  });
+}
+
 /** Input for formatting a Markdown mutation summary table. */
 export interface MutationSummaryInput {
   scopeLabel: string;
@@ -133,7 +173,8 @@ export interface MutationSummaryInput {
 }
 
 /**
- * Formats a Markdown job summary with a per-file score, floor, and status table.
+ * Formats a Markdown job summary with a top-of-summary failing-files callout
+ * and a per-file score, floor, and status table.
  */
 export function formatMutationSummary({
   scopeLabel,
@@ -144,6 +185,26 @@ export function formatMutationSummary({
 }: MutationSummaryInput): string {
   const lines: string[] = [`### Mutation Testing Summary (${scopeLabel})`, ""];
 
+  const breakEntries = Object.entries(breaks);
+  if (breakEntries.length > 0 && !reportMissing) {
+    const failingEntries = breakEntries.filter(([file, floor]) => {
+      const score = scores[file];
+      return score === undefined || score < floor;
+    });
+    if (failingEntries.length > 0) {
+      lines.push(
+        `> **Failing mutation floors (${failingEntries.length}):**`,
+        ...failingEntries.map(([file, floor]) => {
+          const score = scores[file];
+          return score === undefined
+            ? `> - \`${file}\`: **missing** (required floor: **${floor}%**)`
+            : `> - \`${file}\`: **${score.toFixed(2)}%** (required floor: **${floor}%**)`;
+        }),
+        ""
+      );
+    }
+  }
+
   if (strykerFailed) {
     lines.push(
       reportMissing
@@ -153,7 +214,6 @@ export function formatMutationSummary({
     );
   }
 
-  const breakEntries = Object.entries(breaks);
   if (breakEntries.length > 0 && !reportMissing) {
     lines.push("| File | Score | Floor | Status |");
     lines.push("| --- | ---: | ---: | --- |");
@@ -260,6 +320,7 @@ async function checkScopeFileBreaks(
   }
 
   const failures = fileBreakFailures(scores, fileBreaks);
+  const annotations = formatFileBreakAnnotations(scores, fileBreaks);
   appendStepSummary(
     formatMutationSummary({
       scopeLabel,
@@ -271,6 +332,9 @@ async function checkScopeFileBreaks(
   );
 
   if (failures.length > 0) {
+    for (const annotation of annotations) {
+      console.error(annotation);
+    }
     console.error(
       `\n❌ Per-file mutation breaks failed:\n${failures.join("\n")}`
     );

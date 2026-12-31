@@ -51,11 +51,20 @@ jobs:
         run: npm run test:mutation -- --incremental --force
 
       - name: Save Stryker Incremental Report (default branch only)
-        if: github.ref == 'refs/heads/main'
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && hashFiles('reports/stryker-incremental.json') != '' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: reports/stryker-incremental.json
           key: stryker-incremental-${{ github.sha }}-full-${{ github.run_id }}
+
+      - name: Upload Stryker Incremental Report Artifact (default branch only)
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stryker-incremental-full
+          path: reports/stryker-incremental.json
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Upload Mutation Report Artifact
         if: ${{ !cancelled() }}
@@ -82,6 +91,7 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: read
+      actions: read
 
     steps:
       - name: Checkout Code
@@ -101,6 +111,37 @@ jobs:
           restore-keys: |
             stryker-engines-incremental-
 
+      - name: Restore Stryker Incremental Report Fallback (Artifact)
+        if: inputs.force_full != true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ARTIFACT_NAME: stryker-incremental-engines
+          INCREMENTAL_PATH: reports/stryker-engines-incremental.json
+        run: |
+          set -euo pipefail
+          if [ -f "$INCREMENTAL_PATH" ]; then
+            echo "Incremental report already restored from Actions cache."
+            exit 0
+          fi
+          artifact_id="$(gh api --method GET "repos/${GH_REPO}/actions/artifacts" \
+            -f "name=${ARTIFACT_NAME}" -f per_page=20 \
+            --jq '.artifacts | map(select(.expired == false and .workflow_run.head_branch == "main")) | .[0].id // empty' 2>/dev/null || true)"
+          if [ -z "$artifact_id" ]; then
+            echo "No fallback main-branch artifact found for ${ARTIFACT_NAME}; starting cold."
+            exit 0
+          fi
+          rm -rf "$RUNNER_TEMP/stryker-fallback"
+          mkdir -p "$(dirname "$INCREMENTAL_PATH")" "$RUNNER_TEMP/stryker-fallback/extracted"
+          if gh api "repos/${GH_REPO}/actions/artifacts/${artifact_id}/zip" > "$RUNNER_TEMP/stryker-fallback/artifact.zip" 2>/dev/null; then
+            unzip -oq "$RUNNER_TEMP/stryker-fallback/artifact.zip" -d "$RUNNER_TEMP/stryker-fallback/extracted"
+            found="$(find "$RUNNER_TEMP/stryker-fallback/extracted" -maxdepth 3 -type f -name "$(basename "$INCREMENTAL_PATH")" | head -n 1 || true)"
+            if [ -n "$found" ]; then
+              cp "$found" "$INCREMENTAL_PATH"
+              echo "Restored ${INCREMENTAL_PATH} from fallback artifact ${artifact_id}."
+            fi
+          fi
+
       - name: Run Every Engine Mutant
         run: |
           set -euo pipefail
@@ -113,11 +154,20 @@ jobs:
           FORCE_FULL: ${{ inputs.force_full }}
 
       - name: Save Stryker Incremental Report (default branch only)
-        if: github.ref == 'refs/heads/main'
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && hashFiles('reports/stryker-engines-incremental.json') != '' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: reports/stryker-engines-incremental.json
           key: stryker-engines-incremental-${{ github.sha }}-${{ github.run_id }}
+
+      - name: Upload Stryker Incremental Report Artifact (default branch only)
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stryker-incremental-engines
+          path: reports/stryker-engines-incremental.json
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Upload Mutation Report Artifact
         if: ${{ !cancelled() }}
@@ -141,6 +191,7 @@ jobs:
     timeout-minutes: 120
     permissions:
       contents: read
+      actions: read
 
     steps:
       - name: Checkout Code
@@ -160,6 +211,37 @@ jobs:
           restore-keys: |
             stryker-garmin-incremental-
 
+      - name: Restore Stryker Incremental Report Fallback (Artifact)
+        if: inputs.force_full != true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ARTIFACT_NAME: stryker-incremental-garmin
+          INCREMENTAL_PATH: reports/stryker-garmin-incremental.json
+        run: |
+          set -euo pipefail
+          if [ -f "$INCREMENTAL_PATH" ]; then
+            echo "Incremental report already restored from Actions cache."
+            exit 0
+          fi
+          artifact_id="$(gh api --method GET "repos/${GH_REPO}/actions/artifacts" \
+            -f "name=${ARTIFACT_NAME}" -f per_page=20 \
+            --jq '.artifacts | map(select(.expired == false and .workflow_run.head_branch == "main")) | .[0].id // empty' 2>/dev/null || true)"
+          if [ -z "$artifact_id" ]; then
+            echo "No fallback main-branch artifact found for ${ARTIFACT_NAME}; starting cold."
+            exit 0
+          fi
+          rm -rf "$RUNNER_TEMP/stryker-fallback"
+          mkdir -p "$(dirname "$INCREMENTAL_PATH")" "$RUNNER_TEMP/stryker-fallback/extracted"
+          if gh api "repos/${GH_REPO}/actions/artifacts/${artifact_id}/zip" > "$RUNNER_TEMP/stryker-fallback/artifact.zip" 2>/dev/null; then
+            unzip -oq "$RUNNER_TEMP/stryker-fallback/artifact.zip" -d "$RUNNER_TEMP/stryker-fallback/extracted"
+            found="$(find "$RUNNER_TEMP/stryker-fallback/extracted" -maxdepth 3 -type f -name "$(basename "$INCREMENTAL_PATH")" | head -n 1 || true)"
+            if [ -n "$found" ]; then
+              cp "$found" "$INCREMENTAL_PATH"
+              echo "Restored ${INCREMENTAL_PATH} from fallback artifact ${artifact_id}."
+            fi
+          fi
+
       - name: Run Every Garmin Engine Mutant
         run: |
           set -euo pipefail
@@ -172,11 +254,20 @@ jobs:
           FORCE_FULL: ${{ inputs.force_full }}
 
       - name: Save Stryker Incremental Report (default branch only)
-        if: github.ref == 'refs/heads/main'
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && hashFiles('reports/stryker-garmin-incremental.json') != '' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: reports/stryker-garmin-incremental.json
           key: stryker-garmin-incremental-${{ github.sha }}-${{ github.run_id }}
+
+      - name: Upload Stryker Incremental Report Artifact (default branch only)
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stryker-incremental-garmin
+          path: reports/stryker-garmin-incremental.json
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Upload Mutation Report Artifact
         if: ${{ !cancelled() }}
@@ -193,21 +284,25 @@ jobs:
   # #2607: about 1,900 mutants took 119 minutes on a loaded 4-core
   # container (the Garmin scope's 79 minutes there took 65 on a hosted
   # runner). The scope grew to 2,688 mutants by 2026-11-02 and outran one
-  # 150-minute job, so it runs as one job per layer, each with the whole
-  # bound (config/stryker/stryker.study-data.config.mjs). Each job holds its
-  # layer's files to their floors, so every floor is still checked weekly.
+  # 150-minute job, so it runs as balanced shards (STUDY_DATA_LAYERS in
+  # config/stryker/stryker.study-data.config.mjs) using all 4 vCPUs in Node.
+  # Each job holds its shard's files to their floors, so every floor is still
+  # checked weekly.
   mutation-study-data:
     name: Mutation Gate (Study Data Derivations, ${{ matrix.layer }})
     runs-on: ubuntu-latest
     timeout-minutes: 150
     permissions:
       contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
         # STUDY_DATA_LAYERS in config/stryker/stryker.study-data.config.mjs.
-        layer: [sdtm, adam, tlf]
+        layer:
+          [sdtm-subject-domains, sdtm-trial-design, adam-events, adam-core, tlf]
     env:
+      STRYKER_CONCURRENCY: "4"
       STRYKER_STUDY_DATA_LAYER: ${{ matrix.layer }}
 
     steps:
@@ -228,6 +323,37 @@ jobs:
           restore-keys: |
             stryker-study-data-${{ matrix.layer }}-incremental-
 
+      - name: Restore Stryker Incremental Report Fallback (Artifact)
+        if: inputs.force_full != true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ARTIFACT_NAME: stryker-incremental-study-data-${{ matrix.layer }}
+          INCREMENTAL_PATH: reports/stryker-study-data-${{ matrix.layer }}-incremental.json
+        run: |
+          set -euo pipefail
+          if [ -f "$INCREMENTAL_PATH" ]; then
+            echo "Incremental report already restored from Actions cache."
+            exit 0
+          fi
+          artifact_id="$(gh api --method GET "repos/${GH_REPO}/actions/artifacts" \
+            -f "name=${ARTIFACT_NAME}" -f per_page=20 \
+            --jq '.artifacts | map(select(.expired == false and .workflow_run.head_branch == "main")) | .[0].id // empty' 2>/dev/null || true)"
+          if [ -z "$artifact_id" ]; then
+            echo "No fallback main-branch artifact found for ${ARTIFACT_NAME}; starting cold."
+            exit 0
+          fi
+          rm -rf "$RUNNER_TEMP/stryker-fallback"
+          mkdir -p "$(dirname "$INCREMENTAL_PATH")" "$RUNNER_TEMP/stryker-fallback/extracted"
+          if gh api "repos/${GH_REPO}/actions/artifacts/${artifact_id}/zip" > "$RUNNER_TEMP/stryker-fallback/artifact.zip" 2>/dev/null; then
+            unzip -oq "$RUNNER_TEMP/stryker-fallback/artifact.zip" -d "$RUNNER_TEMP/stryker-fallback/extracted"
+            found="$(find "$RUNNER_TEMP/stryker-fallback/extracted" -maxdepth 3 -type f -name "$(basename "$INCREMENTAL_PATH")" | head -n 1 || true)"
+            if [ -n "$found" ]; then
+              cp "$found" "$INCREMENTAL_PATH"
+              echo "Restored ${INCREMENTAL_PATH} from fallback artifact ${artifact_id}."
+            fi
+          fi
+
       - name: Run Every Study Data Mutant
         run: |
           set -euo pipefail
@@ -240,11 +366,20 @@ jobs:
           FORCE_FULL: ${{ inputs.force_full }}
 
       - name: Save Stryker Incremental Report (default branch only)
-        if: github.ref == 'refs/heads/main'
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && hashFiles(format('reports/stryker-study-data-{0}-incremental.json', matrix.layer)) != '' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: reports/stryker-study-data-${{ matrix.layer }}-incremental.json
           key: stryker-study-data-${{ matrix.layer }}-incremental-${{ github.sha }}-${{ github.run_id }}
+
+      - name: Upload Stryker Incremental Report Artifact (default branch only)
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stryker-incremental-study-data-${{ matrix.layer }}
+          path: reports/stryker-study-data-${{ matrix.layer }}-incremental.json
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Upload Mutation Report Artifact
         if: ${{ !cancelled() }}
@@ -257,3 +392,48 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 14
+
+  # Surface scheduled weekly mutation failures or timeouts via one deduplicated
+  # GitHub issue without granting write permissions to any mutation job.
+  notify-failure:
+    name: Notify on Weekly Mutation Failure
+    needs:
+      [mutation-full, mutation-engines, mutation-garmin, mutation-study-data]
+    if: ${{ always() && github.event_name == 'schedule' && (needs.mutation-full.result == 'failure' || needs.mutation-full.result == 'cancelled' || needs.mutation-engines.result == 'failure' || needs.mutation-engines.result == 'cancelled' || needs.mutation-garmin.result == 'failure' || needs.mutation-garmin.result == 'cancelled' || needs.mutation-study-data.result == 'failure' || needs.mutation-study-data.result == 'cancelled') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      OWNER: ${{ github.repository_owner }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      RESULT_FULL: ${{ needs.mutation-full.result }}
+      RESULT_ENGINES: ${{ needs.mutation-engines.result }}
+      RESULT_GARMIN: ${{ needs.mutation-garmin.result }}
+      RESULT_STUDY_DATA: ${{ needs.mutation-study-data.result }}
+    steps:
+      - name: Open or Update Weekly Mutation Failure Issue
+        run: |
+          set -euo pipefail
+          title="ci(mutation): weekly mutation testing failed"
+          body_file="$RUNNER_TEMP/mutation-failure-issue.md"
+          cat <<EOF > "$body_file"
+          The scheduled weekly mutation testing run failed or was cancelled.
+
+          - Mutation Gate (Full Stryker Run): $RESULT_FULL
+          - Mutation Gate (Game Engines): $RESULT_ENGINES
+          - Mutation Gate (Garmin Engine): $RESULT_GARMIN
+          - Mutation Gate (Study Data Derivations): $RESULT_STUDY_DATA
+          - Run: $RUN_URL
+
+          Inspect the job annotations and step summaries on the workflow run for per-file mutation floor breaches.
+          EOF
+          existing="$(gh issue list --repo "$GH_REPO" --state open --search "\"$title\" in:title" \
+            --json number --jq '.[0].number // empty')"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GH_REPO" --body-file "$body_file"
+          else
+            gh issue create --repo "$GH_REPO" --title "$title" --assignee "$OWNER" --body-file "$body_file"
+          fi

@@ -448,12 +448,18 @@ describe("CI Execution Policy", () => {
           job: "mutation-engines",
           flag: "--engines",
           incrementalFile: "reports/stryker-engines-incremental.json",
+          saveIf:
+            "if: ${{ !cancelled() && github.ref == 'refs/heads/main' && hashFiles('reports/stryker-engines-incremental.json') != '' }}",
+          artifactName: "stryker-incremental-engines",
           prefix: "stryker-engines-incremental-",
         },
         {
           job: "mutation-garmin",
           flag: "--garmin",
           incrementalFile: "reports/stryker-garmin-incremental.json",
+          saveIf:
+            "if: ${{ !cancelled() && github.ref == 'refs/heads/main' && hashFiles('reports/stryker-garmin-incremental.json') != '' }}",
+          artifactName: "stryker-incremental-garmin",
           prefix: "stryker-garmin-incremental-",
         },
         {
@@ -461,9 +467,20 @@ describe("CI Execution Policy", () => {
           flag: "--study-data",
           incrementalFile:
             "reports/stryker-study-data-${{ matrix.layer }}-incremental.json",
+          saveIf:
+            "if: ${{ !cancelled() && github.ref == 'refs/heads/main' && hashFiles(format('reports/stryker-study-data-{0}-incremental.json', matrix.layer)) != '' }}",
+          artifactName: "stryker-incremental-study-data-${{ matrix.layer }}",
           prefix: "stryker-study-data-${{ matrix.layer }}-incremental-",
         },
       ];
+
+      const fullJob = weeklyJobBlock("mutation-full");
+      expect(fullJob, "mutation-full").toContain(
+        "if: ${{ !cancelled() && github.ref == 'refs/heads/main' && hashFiles('reports/stryker-incremental.json') != '' }}"
+      );
+      expect(fullJob, "mutation-full").toContain(
+        "name: stryker-incremental-full"
+      );
 
       for (const scope of scopeExpectations) {
         const jobText = weeklyJobBlock(scope.job);
@@ -475,8 +492,10 @@ describe("CI Execution Policy", () => {
         );
         expect(jobText, scope.job).toContain(`path: ${scope.incrementalFile}`);
         expect(jobText, scope.job).toContain(scope.prefix);
+        expect(jobText, scope.job).toContain(scope.saveIf);
+        expect(jobText, scope.job).toContain(`name: ${scope.artifactName}`);
         expect(jobText, scope.job).toContain(
-          "if: github.ref == 'refs/heads/main'"
+          "Restore Stryker Incremental Report Fallback (Artifact)"
         );
         expect(jobText, scope.job).toContain(
           `npm run test:mutation -- ${scope.flag} --incremental`
@@ -488,6 +507,32 @@ describe("CI Execution Policy", () => {
           'if [ "${FORCE_FULL}" = "true" ]; then'
         );
       }
+    });
+
+    it("alerts maintainers on scheduled failures via a least-privilege deduplicated notify-failure job", () => {
+      const weekly = fs.readFileSync(
+        path.join(process.cwd(), ".github/workflows/mutation-weekly.yml"),
+        "utf8"
+      );
+      const { jobs: weeklyJobs } = parseWorkflowJobs(weekly);
+      const notify = weeklyJobs.find((job) => job.name === "notify-failure");
+      expect(
+        notify,
+        "missing notify-failure job in mutation-weekly.yml"
+      ).toBeDefined();
+      const jobText = notify!.block;
+      expect(jobText).toContain(
+        "needs: [mutation-full, mutation-engines, mutation-garmin, mutation-study-data]"
+      );
+      expect(jobText).toContain("timeout-minutes: 5");
+      expect(jobText).toContain("github.event_name == 'schedule'");
+      expect(jobText).toContain("always()");
+      expect(jobText).toContain("issues: write");
+      expect(jobText).not.toContain("contents:");
+      expect(jobText).not.toContain("./.github/actions/setup-node-workspace");
+      expect(jobText).toContain("gh issue list");
+      expect(jobText).toContain("gh issue comment");
+      expect(jobText).toContain("gh issue create");
     });
 
     it("uploads distinct Stryker report artifacts with hidden-file flags on every weekly job", () => {

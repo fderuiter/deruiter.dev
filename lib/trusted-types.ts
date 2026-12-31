@@ -79,7 +79,10 @@ const DEFAULT_SAME_ORIGIN_SCRIPT_PREFIXES = [
   "/_vercel/speed-insights/",
 ] as const;
 
-const DEFAULT_SAME_ORIGIN_SCRIPT_PATHS = new Set<string>(["/sw.js"]);
+const DEFAULT_SAME_ORIGIN_SCRIPT_PATHS = new Set<string>([
+  "/sw.js",
+  "/scripts/theme-bootstrap.js",
+]);
 
 /**
  * Benign empty and global-object feature-detection probes used by third-party
@@ -162,8 +165,9 @@ function validateSameOriginScriptUrl(rawInput: string): string {
 
 /**
  * Validates script URLs passed through the fail-closed `default` policy.
- * Allows only same-origin Next.js static chunks, `/sw.js`, same-origin Vercel
- * telemetry endpoints, and `https://va.vercel-scripts.com/v1/*`.
+ * Allows only same-origin Next.js static chunks, `/sw.js`,
+ * `/scripts/theme-bootstrap.js`, same-origin Vercel telemetry endpoints, and
+ * `https://va.vercel-scripts.com/v1/*`.
  */
 function validateDefaultScriptUrl(rawInput: string): string {
   const baseOrigin = getBaseOrigin();

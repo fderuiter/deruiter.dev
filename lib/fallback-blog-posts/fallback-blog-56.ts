@@ -4,35 +4,42 @@ export const post: BlogPostData = {
   id: "fallback-blog-56",
   slug: "sql-migration-safety-pipeline-static-lint-and-disposable-replay",
   title:
-    "Shipping an end to end SQL migration safety pipeline with static linting and disposable replay",
-  dek: "How pre-promotion Vercel builds make expand and contract schema changes mandatory, why we pair a read only SQL commit linter with a fail closed Docker replay script, and how the weekly release train turns destructive DDL into a release:hold issue.",
+    "Building a SQL Migration Safety Pipeline with Static DDL Linting and Disposable Replay",
+  dek: "Why pre-promotion serverless builds make expand-and-contract schema changes mandatory, how a read-only SQL linter and a fail-closed ephemeral PostgreSQL replay catch destructive changes and drift early, and how a release train turns unsafe DDL into a manual hold.",
   pillar: "field-notes",
   tags: "field-notes, postgresql, prisma, sql-migrations, ci-cd, release-engineering, docker, expand-and-contract",
   published: true,
-  reading_time_minutes: 10,
+  reading_time_minutes: 12,
   hero_image_url: null,
   created_at: new Date("2026-12-20T06:00:00.000Z"),
-  updated_at: new Date("2026-12-20T06:00:00.000Z"),
+  updated_at: new Date("2026-12-31T02:05:00.000Z"),
   body: `
-<p>Running database migrations during a serverless production build solves one coordination problem and creates a sharper one. On <code>deruiter.dev</code>, Vercel is the only production builder, and <code>scripts/build.js</code> applies pending Prisma migrations before <code>next build</code> compiles the application. That guarantees a new bundle never boots against an older schema. It also means a migration hits the live PostgreSQL database before the new deployment is promoted, and before anyone can tell whether the Next.js build will even finish.</p>
-<p>If a migration drops a column, renames a table, or locks a table for a rewrite, and the subsequent compilation step fails, production stays on the previous commit while the database has already moved forward. Even when the build succeeds, live traffic still hits the old deployment during the window between <code>prisma migrate deploy</code> and Vercel switching the production alias. Once you accept that ordering, expand and contract discipline stops being a polite recommendation and becomes a hard operational requirement.</p>
-<p>In an earlier field note, <a href="/blog/fail-closed-rate-limits-advisory-locks-and-replays">Fail closed rate limits, advisory locks, and replays</a>, I touched on why production safety nets need explicit failure modes. This post walks through the full SQL migration safety pipeline shipped on <code>main</code>: offline integrity validation in <code>scripts/check-migration-integrity.js</code> and <code>scripts/check-migrations.js</code>, static SQL DDL linting in <code>scripts/check-migration-safety.ts</code>, fail closed disposable replay in <code>scripts/migration-replay.ts</code> and <code>prisma.config.ts</code>, and the weekly release train gate in <code>.github/workflows/weekly-train.yml</code>. Every rule, file path, and snippet below comes directly from the repository and four primary PostgreSQL and Prisma references.</p>
+<p>Running database migrations during a serverless production build solves one coordination problem and creates a sharper one. If your production build applies pending schema migrations before compiling and promoting the new application bundle, a new release never boots against an older schema. That ordering also guarantees that every migration hits the live PostgreSQL database while the previous deployment is still serving traffic, and before anyone knows whether the build will even finish. The practical answer is a four-stage safety pipeline: offline integrity and drop guards on every build, a read-only static DDL linter over release commit ranges, a fail-closed disposable PostgreSQL replay with a zero-drift check, and a weekly release train that pauses automatically whenever destructive SQL appears.</p>
 
-<h2>Why pre-promotion builds make expand and contract mandatory</h2>
-<p>The build ordering is documented in <code>adr/0049-deploy-main-on-green-ci.md</code>. Earlier attempts to migrate from GitHub Actions ran into credential duplication because Vercel Sensitive environment variables do not download cleanly through <code>vercel pull</code>. Keeping Vercel as the single deploy path meant production configuration and Neon credentials stay in one place, and the Hobby plan naturally serializes builds one at a time.</p>
-<p>In <code>scripts/build.js</code>, every build first runs Phase 1.5 (lines 267 to 272), which executes <code>npm run check:migrations</code> completely offline. Phase 1.6 (lines 283 to 299) then runs <code>npx prisma migrate deploy</code> only when <code>VERCEL=1</code> and <code>VERCEL_ENV=production</code> are both set in the build environment. It passes <code>DATABASE_URL_UNPOOLED</code> as <code>DIRECT_URL</code> and exits immediately if that variable is missing. Local builds, CI runs, and Vercel preview deployments never touch the schema.</p>
-<p>Before Phase 1.6 can ever run, two lightweight offline scripts guard the repository state:</p>
+<p>Once you accept that migrations run ahead of traffic promotion, expand-and-contract discipline stops being polite advice and becomes a hard operational rule. If a migration drops a column, renames a table, or locks a table for a type rewrite, and the compilation step fails two minutes later, production stays on the previous release while the database has already moved forward. Even when the build succeeds, live requests still hit the old application code during the window between schema execution and production alias switching.</p>
+
+<p>In an earlier field note, <a href="/blog/fail-closed-rate-limits-advisory-locks-and-replays">Fail closed rate limits, advisory locks, and replays</a>, I wrote about why production safety nets need explicit failure modes. Alongside <a href="/blog/merging-is-not-releasing">Merging is not releasing</a> and <a href="/blog/a-check-that-always-fails">A check that always fails</a>, this post walks through the full SQL migration safety architecture we run for a serverless PostgreSQL application, grounded in primary PostgreSQL and Prisma documentation.</p>
+
+<h2>Why pre-promotion serverless builds make expand and contract mandatory</h2>
+
+<p>Many teams try to run production migrations from a separate CI workflow before deploying to a serverless host. In practice, that often duplicates database credentials across two platforms and introduces race conditions when two builds overlap. Keeping a single production deploy pipeline keeps production database credentials in one place and naturally serializes builds one at a time.</p>
+
+<p>The trade-off is that the build pipeline itself must separate safe offline checks from live schema execution. Every build should run offline migration checks first, completely disconnected from any database. Only when the build environment explicitly signals a production deployment on the hosting platform, with a direct unpooled database connection string present, should the build apply pending migrations. Local builds, continuous integration runs, and preview deployments should never touch the production schema.</p>
+
+<p>Before live migration deployment can ever run, two lightweight offline checks protect repository state:</p>
+
 <ul>
-  <li><code>scripts/check-migration-integrity.js</code> checks that <code>prisma/schema.prisma</code> and <code>prisma/migrations/migration_lock.toml</code> declare the same datasource provider, verifies that every migration directory holds a non-empty <code>migration.sql</code> file (19 migration directories on <code>main</code>), confirms that <code>docs/how-to/write-a-database-migration.md</code> lists the exact same migration set plus all five required operational commands and variables in <code>REQUIRED_DOC_COMMANDS</code>, and asserts via <code>validateProductionMigrationGuard</code> that <code>scripts/build.js</code> still gates <code>prisma migrate deploy</code> on <code>VERCEL=1</code>, <code>VERCEL_ENV=production</code>, and <code>DATABASE_URL_UNPOOLED</code>.</li>
-  <li><code>scripts/check-migrations.js</code> wraps <code>checkMigrationIntegrity()</code> and adds <code>checkDestructiveMigrations()</code>, which scans <code>prisma/migrations/*/migration.sql</code> for <code>DROP TABLE</code> and <code>DROP COLUMN</code> and fails the build unless <code>ALLOW_DESTRUCTIVE_MIGRATIONS=true</code> is explicitly set.</li>
+  <li>Provider and history integrity verification confirms that the schema file and the migration lockfile declare the same database provider, checks that every committed migration directory contains a non-empty SQL file, verifies that the team's migration runbook lists the exact same migration set and operational guardrails, and confirms that the production build script still gates migration execution on the production environment flags and an unpooled connection.</li>
+  <li>A fast destructive-statement scan inspects committed migration files for table drops and column drops, failing the build immediately unless an operator sets an explicit destructive-migration override for a planned cleanup release.</li>
 </ul>
-<p>Those build checks catch broken lockfiles and accidental drops on every build, but they do not analyze the full set of statements that break a live deployment during a rollout, and they cannot verify that the committed migration history actually replays cleanly against PostgreSQL without schema drift. That requires two more stages: a commit range static linter and a disposable replay script.</p>
+
+<p>Those offline build checks catch broken lockfiles and accidental drops on every build. On their own, however, they miss subtler statements that break live traffic during a rollout, and they cannot prove that the committed migration history actually replays cleanly against PostgreSQL without diverging from the declared schema. Closing those two gaps requires a commit-range static linter and a disposable replay runner.</p>
 
 <table>
   <thead>
     <tr>
       <th>Pipeline stage</th>
-      <th>Entrypoint</th>
+      <th>Scope</th>
       <th>What it checks</th>
       <th>Failure behavior</th>
     </tr>
@@ -40,217 +47,100 @@ export const post: BlogPostData = {
   <tbody>
     <tr>
       <td>Offline integrity and drop guard</td>
-      <td><code>scripts/check-migrations.js</code> and <code>scripts/check-migration-integrity.js</code></td>
-      <td>Provider parity, 19 non-empty SQL files, migration doc parity, build guard presence, and <code>DROP TABLE</code> or <code>DROP COLUMN</code></td>
-      <td>Exits 1 in Phase 1.5 before <code>prisma migrate deploy</code> or <code>next build</code> runs</td>
+      <td>Every local, preview, and production build</td>
+      <td>Datasource provider parity, non-empty migration SQL files, runbook parity, production gate presence, and table or column drops.</td>
+      <td>Fails the build before migration deployment or application compilation starts.</td>
     </tr>
     <tr>
       <td>Static SQL DDL linter</td>
-      <td><code>scripts/check-migration-safety.ts</code></td>
-      <td>6 destructive DDL classes across migrations added between two git commits after blanking comments and string literals</td>
-      <td>Exits 1 on destructive DDL, exits 2 on usage or git resolution errors</td>
+      <td>Release commit range (live to candidate)</td>
+      <td>Six destructive DDL classes across newly added migrations after blanking SQL comments and string literals.</td>
+      <td>Returns a dedicated finding exit code on destructive DDL and a separate error exit code on git or argument failures.</td>
     </tr>
     <tr>
-      <td>Fail closed disposable replay</td>
-      <td><code>scripts/migration-replay.ts</code> and <code>prisma.config.ts</code></td>
-      <td>Disposable target check, ambient <code>.env</code> isolation, full <code>prisma migrate deploy</code> from empty database, and zero drift via <code>prisma migrate diff</code></td>
-      <td>Refuses cloud or production targets, tears down Docker container, and exits 1 on apply or drift failure</td>
+      <td>Fail-closed disposable replay</td>
+      <td>Local verification and CI</td>
+      <td>Disposable target checks, ambient environment isolation, full replay from an empty PostgreSQL database, and zero schema drift.</td>
+      <td>Refuses cloud or production targets, tears down the ephemeral container, and fails on apply or drift errors.</td>
     </tr>
     <tr>
       <td>Weekly release train gate</td>
-      <td><code>.github/workflows/weekly-train.yml</code></td>
-      <td>Runs static linter over <code>LIVE</code> to <code>CANDIDATE</code> before triggering the Vercel Deploy Hook</td>
-      <td>Opens a <code>release:hold</code> issue assigned to the owner on exit 1 and stops the train</td>
+      <td>Automated weekly promotion</td>
+      <td>Runs the static DDL linter over the diff between the live commit and the release candidate before triggering production build hooks.</td>
+      <td>Opens a release-hold issue assigned to the maintainer and pauses the train until manual review.</td>
     </tr>
   </tbody>
 </table>
 
-<h2>Static SQL DDL linting over git commit ranges</h2>
-<p>The build script runs on the whole repository, whereas a release gate only cares about migrations added between the commit currently serving traffic and the release candidate. <code>scripts/check-migration-safety.ts</code> is a read only analyzer that inspects <code>git diff --name-only --diff-filter=A &lt;from&gt; &lt;to&gt; -- prisma/migrations/*/migration.sql</code> and reads each added file with <code>git show</code>. It never imports Prisma, never reads <code>DATABASE_URL</code>, and never connects to a database.</p>
-<p>Naive regular expressions over raw SQL fail quickly on Prisma migrations because Prisma generates warning comments like <code>-- DropIndex</code> or block headers mentioning <code>DROP COLUMN</code>, and PL/pgSQL blocks frequently put keywords inside <code>RAISE EXCEPTION</code> messages. To avoid false positives without pulling in a full native SQL parser, <code>splitStatements</code> (lines 69 to 134) walks the file character by character and splits at top-level semicolons while maintaining two strings per statement: <code>text</code> for human reporting and <code>code</code> for pattern matching.</p>
-<p>Inside <code>splitStatements</code>, line comments starting with <code>--</code>, block comments delimited by <code>/* ... */</code>, and single quoted string literals are replaced with spaces in <code>code</code> while preserving newlines so line numbers stay exact. Double quoted identifiers remain intact so table and column names are still visible. Dollar quoted PL/pgSQL bodies (<code>$$ ... $$</code> or tagged <code>$body$ ... $body$</code>) toggle the <code>body</code> state so inner semicolons do not split the statement early, while comments and single quoted literals inside the body are still blanked and real DDL inside the body is still matched.</p>
+<h2>Static SQL DDL linting over release commit ranges</h2>
 
-<pre><code class="language-ts">// scripts/check-migration-safety.ts (lines 48-59 and 140-172)
-const RULES: { kind: DestructiveKind; pattern: RegExp }[] = [
-  { kind: "drop-table", pattern: /\\bDROP\\s+TABLE\\b/i },
-  { kind: "drop-column", pattern: /\\bDROP\\s+COLUMN\\b/i },
-  // Renaming an index is harmless; renaming a table or column breaks the
-  // code that is still serving until the new build is promoted.
-  { kind: "rename", pattern: /\\bALTER\\s+TABLE\\b[\\s\\S]*\\bRENAME\\b/i },
-  { kind: "set-not-null", pattern: /\\bSET\\s+NOT\\s+NULL\\b/i },
-  {
-    kind: "alter-type",
-    pattern: /\\bALTER\\s+COLUMN\\s+\\S+\\s+(?:SET\\s+DATA\\s+)?TYPE\\b/i,
-  },
-];
+<p>A build-time check inspects the whole repository, whereas a release gate only cares about migrations added between the commit currently serving traffic and the release candidate. A read-only commit-range analyzer inspects only newly added migration SQL files from git history. It never loads the ORM client, never reads database environment variables, and never opens a network connection.</p>
 
-function addsRequiredColumn(code: string): boolean {
-  if (!/\\bALTER\\s+TABLE\\b/i.test(code)) return false;
-  return code
-    .split(/\\bADD\\s+(?:COLUMN\\s+)?/i)
-    .slice(1)
-    .some(
-      (clause) =&gt;
-        !/^\\s*(?:CONSTRAINT|PRIMARY|UNIQUE|FOREIGN|CHECK)\\b/i.test(clause) &amp;&amp;
-        /\\bNOT\\s+NULL\\b/i.test(clause) &amp;&amp;
-        !/\\bDEFAULT\\b/i.test(clause)
-    );
-}
+<p>Naive regular expressions over raw SQL fail quickly on real migrations. ORM migration generators emit warning comments mentioning dropped indexes or columns, and procedural SQL blocks often include DDL keywords inside exception messages. Pulling in a heavyweight native SQL parser is overkill when you only need to classify top-level DDL statements accurately. A small character-by-character scanner solves this cleanly by splitting at top-level statement boundaries while keeping two parallel representations of each statement: the original text for human reporting and a sanitized version for pattern matching.</p>
 
-export function findDestructiveStatements(
-  file: string,
-  sql: string
-): MigrationFinding[] {
-  const findings: MigrationFinding[] = [];
-  for (const { line, text, code } of splitStatements(sql)) {
-    const rule = RULES.find(({ pattern }) =&gt; pattern.test(code));
-    const kind =
-      rule?.kind ?? (addsRequiredColumn(code) ? "add-required-column" : null);
-    if (kind) findings.push({ file, line, kind, statement: text });
-  }
-  return findings;
-}</code></pre>
+<p>During scanning, line comments, block comments, and single-quoted string literals are replaced with spaces in the sanitized stream while preserving line breaks so reported line numbers stay exact. Double-quoted identifiers remain intact so table and column names stay visible. Dollar-quoted procedural bodies toggle an inner-body state so semicolons inside a procedural block do not split the statement early, while comments and string literals inside that body are still blanked and real DDL statements inside the body are still caught.</p>
 
-<p>Together, <code>RULES</code> and <code>addsRequiredColumn</code> flag six destructive DDL classes: <code>drop-table</code>, <code>drop-column</code>, <code>rename</code> scoped specifically to <code>ALTER TABLE</code> (so <code>ALTER INDEX ... RENAME TO ...</code> remains additive), <code>set-not-null</code>, <code>add-required-column</code> (adding a <code>NOT NULL</code> column without a <code>DEFAULT</code>, while ignoring table constraints like <code>ADD CONSTRAINT</code> or <code>ADD FOREIGN KEY</code>), and <code>alter-type</code> (matching both <code>SET DATA TYPE</code> and shorthand <code>TYPE</code>).</p>
-<p>The exit code contract in <code>main()</code> (lines 243 to 270) is just as deliberate as the parser. Exit code <code>0</code> means no migrations were added or all added migrations are additive. Exit code <code>1</code> means at least one destructive statement was found and the release should be held for human review. Exit code <code>2</code> is reserved for missing arguments or git errors such as an unresolvable commit SHA. Keeping exit 1 and exit 2 separate stops a broken checkout or shallow clone from opening a false hold issue claiming destructive SQL was found.</p>
+<p>Across the sanitized statements, the static linter flags six destructive DDL classes that can break a live deployment running the previous release:</p>
 
-<h2>Locking and replay trade offs from PostgreSQL and Prisma docs</h2>
-<p>Every rule in the linter and every step in the replay runner maps to documented behavior in PostgreSQL and Prisma rather than folklore. Four primary sources anchor the design:</p>
-<p>First, the <a href="https://www.postgresql.org/docs/current/sql-altertable.html">PostgreSQL 19 ALTER TABLE documentation</a> specifies that <code>ALTER TABLE</code> acquires an <code>ACCESS EXCLUSIVE</code> lock by default unless a subform explicitly documents a weaker lock level. That lock blocks every concurrent read and write on the table. The same reference notes that <code>SET DATA TYPE</code> generally requires rewriting the entire table and rebuilding its indexes while holding that lock, which is why <code>alter-type</code> is flagged alongside drops and renames.</p>
-<p>Second, the <a href="https://www.postgresql.org/docs/current/sql-createindex.html">PostgreSQL 19 CREATE INDEX documentation</a> explains that a standard index build locks the table against writes while still allowing reads. Adding <code>CONCURRENTLY</code> avoids blocking writes, but comes with operational trade offs: PostgreSQL cannot run <code>CREATE INDEX CONCURRENTLY</code> inside a transaction block, it performs two table scans instead of one, and a failed concurrent build can leave an <code>INVALID</code> index behind that must be cleaned up manually. Because Prisma wraps migration files in transactions by default, teams need to understand when a standard index build is acceptable on small tables versus when a concurrent build has to be orchestrated outside a transaction.</p>
-<p>Third, the <a href="https://www.prisma.io/docs/orm/v7/prisma-migrate/workflows/development-and-production">Prisma ORM v7 Development and production documentation</a> calls out four details about <code>prisma migrate deploy</code> that directly shape our replay pipeline. It warns if an already applied migration file has been modified, it acquires a non-configurable 10 second advisory lock while applying migrations, it does not detect schema drift in the target database, and it does not use a shadow database. Because <code>migrate deploy</code> skips drift checks and shadow databases, running <code>migrate deploy</code> alone during a build cannot tell you whether your committed migration history still matches <code>prisma/schema.prisma</code>.</p>
-<p>Fourth, the <a href="https://www.prisma.io/docs/guides/database/data-migration">Prisma ORM Expand and contract data migration guide</a> lays out the multi-release pattern that avoids breaking live traffic: expand the schema with nullable or defaulted columns first, deploy code that writes to both shapes and backfills existing rows, and contract by dropping old columns or tightening constraints only after the old application code is completely retired. That is the exact discipline ADR 0049 requires and the static linter enforces.</p>
-
-<h2>Fail closed disposable replay and zero drift verification</h2>
-<p>Static linting tells you whether a migration looks safe for a live deployment. It does not prove that all 19 committed migrations actually execute cleanly from an empty PostgreSQL 17 instance or that the resulting database matches <code>prisma/schema.prisma</code>. That is the job of <code>scripts/migration-replay.ts</code> and <code>prisma.config.ts</code>.</p>
-<p>The biggest risk in any local or CI replay script is accidentally pointing it at a real database because a developer has Neon credentials sitting in <code>.env.local</code>. We defend against that at three layers:</p>
 <ul>
-  <li>Target disposability checks in <code>isTargetDisposable</code> (lines 23 to 90) refuse eight managed cloud database domains (<code>neon.tech</code>, <code>supabase.co</code>, <code>rds.amazonaws.com</code>, <code>railway.app</code>, <code>elephantsql.com</code>, <code>cockroachlabs.cloud</code>, <code>render.com</code>, and <code>aivencloud.com</code>), refuse database path names containing <code>prod</code>, <code>production</code>, or <code>live</code> unless also qualified with <code>test</code>, <code>replay</code>, or <code>ci</code>, and accept only four local or CI hostnames (<code>localhost</code>, <code>127.0.0.1</code>, <code>::1</code>, and <code>postgres</code>) unless <code>ALLOW_NON_DISPOSABLE_TARGET=true</code> or <code>--allow-non-disposable</code> is explicitly passed.</li>
-  <li>Ambient environment isolation in <code>resolveReplayTarget</code> (lines 112 to 165) and <code>prisma.config.ts</code> (lines 4 to 40) ensures replay never falls back to ambient <code>DATABASE_URL</code> or <code>DIRECT_URL</code>. When <code>runMigrationReplay</code> invokes Prisma subprocesses, it injects <code>PRISMA_REPLAY_MODE: "true"</code>, and <code>prisma.config.ts</code> skips loading <code>.env.local</code> and <code>.env</code> whenever replay mode is active.</li>
-  <li>Credential redaction in <code>redactDatabaseUrl</code> (lines 12 to 21) scrubs usernames and passwords to <code>***</code> before any target URL is printed to logs or embedded in thrown errors.</li>
+  <li>Dropping a table removes data that the currently serving deployment may still query before promotion finishes.</li>
+  <li>Dropping a column breaks every read or write query from the live bundle that still selects or inserts that column.</li>
+  <li>Renaming a table or column under an alter-table statement breaks live queries immediately, whereas renaming an index stays allowed because application queries rarely reference index names directly.</li>
+  <li>Adding a not-null constraint to an existing column locks the table for validation and fails if live writes from the older bundle still insert nulls.</li>
+  <li>Adding a new required not-null column without a default value breaks existing insert statements from the live deployment, while table constraints such as foreign keys or check constraints are excluded from this rule.</li>
+  <li>Changing a column data type often rewrites the table under an exclusive lock and breaks serialization expectations in the running application.</li>
 </ul>
 
-<pre><code class="language-ts">// scripts/migration-replay.ts (lines 41-90)
-const hostname = parsed.hostname.toLowerCase();
-const pathname = parsed.pathname.toLowerCase();
+<p>The exit-code contract matters just as much as the statement rules. One exit code means no migrations were added or all added migrations are strictly additive. A second exit code means at least one destructive statement was found and the release must pause for human review. A third exit code is reserved for usage mistakes or git errors such as an unresolvable commit reference. Keeping destructive findings distinct from infrastructure errors prevents a shallow clone or broken git checkout from filing a false release-hold issue claiming unsafe SQL was introduced.</p>
 
-const cloudDomains = [
-  "neon.tech",
-  "supabase.co",
-  "rds.amazonaws.com",
-  "railway.app",
-  "elephantsql.com",
-  "cockroachlabs.cloud",
-  "render.com",
-  "aivencloud.com",
-];
+<h2>Locking and replay trade-offs from PostgreSQL and Prisma documentation</h2>
 
-for (const domain of cloudDomains) {
-  if (hostname.includes(domain)) {
-    return {
-      disposable: false,
-      reason: \`Non-disposable cloud target detected (\${hostname}). Replay requires an isolated, disposable database or explicit authorization via ALLOW_NON_DISPOSABLE_TARGET=true.\`,
-    };
-  }
-}
+<p>Every rule in the linter and every step in the replay runner maps directly to documented PostgreSQL and Prisma behavior rather than folklore. Four primary references anchor the pipeline.</p>
 
-if (
-  pathname.includes("prod") ||
-  pathname.includes("production") ||
-  pathname.includes("live")
-) {
-  if (
-    !pathname.includes("test") &amp;&amp;
-    !pathname.includes("replay") &amp;&amp;
-    !pathname.includes("ci")
-  ) {
-    return {
-      disposable: false,
-      reason: \`Target database name contains production keyword (\${pathname}). Refusing to replay against potential production database.\`,
-    };
-  }
-}
+<p>First, the <a href="https://www.postgresql.org/docs/current/sql-altertable.html">PostgreSQL ALTER TABLE documentation</a> explains that altering a table acquires an access-exclusive lock by default unless a specific subform documents a weaker lock level. That lock blocks every concurrent read and write on the table. The same reference notes that changing a column data type generally requires rewriting the entire table and rebuilding its indexes while holding that exclusive lock, which is why type changes sit alongside drops and renames in the destructive linter.</p>
 
-const localHosts = ["localhost", "127.0.0.1", "::1", "postgres"];
-if (localHosts.includes(hostname)) {
-  return { disposable: true };
-}
+<p>Second, the <a href="https://www.postgresql.org/docs/current/sql-createindex.html">PostgreSQL CREATE INDEX documentation</a> explains that a standard index build locks the table against concurrent writes while still allowing reads. Building an index concurrently avoids blocking writes, yet comes with real operational trade-offs: PostgreSQL cannot run a concurrent index build inside a transaction block, it performs two table scans instead of one, and a failed concurrent build leaves an invalid index behind that must be cleaned up manually. Because migration runners wrap SQL files in transactions by default, teams need to decide intentionally when a standard index build is safe on a small table versus when a concurrent build must be orchestrated outside a transaction.</p>
 
-return {
-  disposable: false,
-  reason: \`Target host (\${hostname}) is not recognized as a disposable local or CI service. Set ALLOW_NON_DISPOSABLE_TARGET=true to override.\`,
-};</code></pre>
+<p>Third, the <a href="https://www.prisma.io/docs/orm/v7/prisma-migrate/workflows/development-and-production">Prisma ORM development and production migration guide</a> documents four operational behaviors of production migration deployment that directly shape replay testing. It warns if an already-applied migration file has been modified, it acquires a fixed 10-second advisory lock while applying migrations, it does not detect schema drift in the target database, and it does not use a shadow database. Because production deployment skips drift checks and shadow databases, applying migrations during a build cannot tell you whether your committed SQL history still matches your declarative schema file.</p>
 
-<p>URL precedence in <code>prisma.config.ts</code> (lines 4 to 40) reinforces that boundary. When <code>MIGRATION_REPLAY_URL</code>, <code>DISPOSABLE_DATABASE_URL</code>, or <code>PRISMA_REPLAY_MODE=true</code> is active, <code>isReplayMode</code> skips loading <code>.env.local</code> and <code>.env</code> completely. For the datasource URL, <code>prisma.config.ts</code> checks <code>MIGRATION_REPLAY_URL</code>, <code>DISPOSABLE_DATABASE_URL</code>, <code>DIRECT_URL</code>, and <code>DATABASE_URL_UNPOOLED</code> ahead of pooled <code>DATABASE_URL</code> because Neon's pooled endpoint runs PgBouncer in transaction mode and does not preserve session state across statements for Prisma's 10 second advisory lock.</p>
-<p>When no explicit <code>MIGRATION_REPLAY_URL</code> or <code>DISPOSABLE_DATABASE_URL</code> is set and <code>docker info</code> succeeds, <code>runMigrationReplay</code> (lines 231 to 408) starts an ephemeral PostgreSQL 17 container pinned by SHA-256 digest (<code>mirror.gcr.io/library/postgres:17@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f</code>) with <code>--rm</code> on host port <code>54329</code>. It polls <code>pg_isready</code> up to 30 times at 0.5 second intervals, runs <code>npx prisma generate</code>, applies every committed migration with <code>npx prisma migrate deploy</code>, collects applied migration names from <code>npx prisma migrate status</code>, and finishes with a zero drift check:</p>
+<p>Fourth, the <a href="https://www.prisma.io/docs/guides/database/data-migration">Prisma ORM expand-and-contract data migration guide</a> lays out the multi-release sequence that keeps live traffic safe: expand the schema with nullable or defaulted columns first, deploy application code that writes to both shapes and backfills existing rows, and contract by dropping old columns or tightening constraints only after the previous application version is completely retired.</p>
 
-<pre><code class="language-ts">// scripts/migration-replay.ts (lines 360-387)
-const diffRes = executor(
-  "npx",
-  [
-    "prisma",
-    "migrate",
-    "diff",
-    "--from-config-datasource",
-    "--to-schema",
-    "prisma/schema.prisma",
-    "--exit-code",
-  ],
-  { env: replayEnv, cwd: root }
-);
+<h2>Fail-closed disposable replay and zero-drift verification</h2>
 
-let schemaDrift = false;
-if (diffRes.status !== 0) {
-  schemaDrift = true;
-  diagnostics.push(
-    \`Schema drift detected between replayed migration history and prisma/schema.prisma:\\n\${diffRes.stdout || diffRes.stderr}\`
-  );
-}
+<p>Static linting tells you whether a migration looks safe for a live rollout. It does not prove that your full committed migration history executes cleanly from an empty PostgreSQL instance, nor does it prove that the resulting database matches your schema definition. That is the purpose of a fail-closed disposable replay runner.</p>
 
-if (schemaDrift) {
-  throw new Error(
-    \`Migration replay completed with residual schema drift against \${redactedTarget}:\\n\` +
-      diagnostics.join("\\n")
-  );
-}</code></pre>
+<p>The sharpest risk in any local or CI replay tool is accidentally pointing it at a real staging or production database because a developer has cloud credentials sitting in a local environment file. Defending against that mistake takes three layers working together:</p>
 
-<p>Because <code>prisma migrate deploy</code> does not check drift on its own, pairing it with <code>prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code</code> closes the gap. If someone edits <code>schema.prisma</code> without generating a migration, or hand edits a migration SQL file so the resulting schema diverges from Prisma's model, the replay exits non-zero and stops the container in a <code>finally</code> block.</p>
+<ul>
+  <li>Target disposability checks refuse managed cloud database domains across major hosted providers, refuse database path names containing production or live keywords unless explicitly qualified with test, replay, or CI markers, and allow only local loopback or ephemeral container service hostnames unless an operator passes an explicit non-disposable override.</li>
+  <li>Ambient environment isolation guarantees that replay never falls back to default application database variables. When the replay runner invokes migration subprocesses, it activates an explicit replay mode flag so the ORM configuration skips loading local environment files completely.</li>
+  <li>Credential redaction scrubs usernames and passwords out of database URLs before anything reaches standard output, diagnostic logs, or thrown error messages.</li>
+</ul>
 
-<h2>Turning destructive findings into a weekly train hold</h2>
-<p>Production on <code>deruiter.dev</code> ships through a weekly release train defined in <code>.github/workflows/weekly-train.yml</code>. Before the train builds the release candidate or invokes the Vercel Deploy Hook, the <code>Hold on destructive migrations</code> step (lines 229 to 250) checks out the candidate commit with full git history (<code>fetch-depth: 0</code>) and runs <code>scripts/check-migration-safety.ts</code> across <code>$LIVE</code> and <code>$CANDIDATE</code>:</p>
+<p>Connection precedence reinforces that isolation. During replay, explicit disposable database URLs take priority ahead of direct unpooled connections and pooled connections. Pooled serverless endpoints typically run connection poolers in transaction mode, which cannot preserve session state across statements for advisory locks during migration deployment. Using a direct unpooled connection for production deployment and an isolated local container for replay keeps advisory locks predictable.</p>
 
-<pre><code class="language-yaml"># .github/workflows/weekly-train.yml (lines 229-250)
-- name: Hold on destructive migrations
-  if: steps.select.outputs.ship == 'true'
-  env:
-    LIVE: \${{ steps.select.outputs.live }}
-    CANDIDATE: \${{ steps.select.outputs.candidate }}
-    OWNER: \${{ github.repository_owner }}
-    RUN_URL: \${{ github.server_url }}/\${{ github.repository }}/actions/runs/\${{ github.run_id }}
-  run: |
-    set -euo pipefail
-    status=0
-    report=$(node --no-warnings scripts/check-migration-safety.ts "$LIVE" "$CANDIDATE") || status=$?
-    echo "$report"
-    if [ "$status" -eq 1 ]; then
-      # Markdown backticks in the printf format string are literal.
-      # shellcheck disable=SC2016
-      body=$(printf 'The weekly train found destructive migrations between the live commit and \`%s\`, so nothing shipped.\\n\\n\`\`\`\\n%s\\n\`\`\`\\n\\nRun: %s\\n\\nReview them, release by hand from the Vercel Dashboard, then close this issue so the train resumes.\\n' "$CANDIDATE" "$report" "$RUN_URL")
-      gh issue create --title "ops(release): destructive migrations hold the weekly train" \\
-        --label "release:hold" --assignee "$OWNER" --body "$body"
-      exit 1
-    fi
-    exit "$status"</code></pre>
+<p>When no external disposable target is configured and Docker is available, the replay runner starts an ephemeral PostgreSQL container pinned by an immutable image digest so the container auto-removes on exit. It polls database readiness with a bounded retry count, generates the ORM client, applies every committed migration from scratch, records the applied migration list, and finishes with a schema diff check comparing the live replayed database back against the declarative schema file.</p>
 
-<p>Here the exit code split pays off immediately. If the script returns <code>0</code>, the train proceeds to the release candidate build and Playwright suite. If it returns <code>1</code>, the workflow opens an issue labeled <code>release:hold</code> containing the exact migration file, line number, destructive class, and statement preview, then exits <code>1</code> so nothing ships automatically. Because the train's earlier gate checks for open <code>release:hold</code> issues, subsequent scheduled runs stay paused until an operator reviews the SQL, ships manually from the Vercel Dashboard, and closes the issue. If git fails to resolve a commit and the script returns <code>2</code>, the job fails loudly without filing a bogus hold issue.</p>
+<p>Pairing migration deployment with a post-replay schema diff closes the exact gap documented in the Prisma production guide. If someone edits the declarative schema without generating a migration, or hand-edits a migration SQL file so the final database diverges from the model, the diff exits non-zero, prints the drift diagnostics, and tears down the ephemeral container inside a cleanup block.</p>
 
-<h2>Verifying parser edge cases and target refusals without a live database</h2>
-<p>Safety tooling that only runs against production is hard to trust and harder to maintain. Both scripts are backed by fast Node Vitest suites that test the nasty edge cases deterministically without needing a live database or Docker daemon.</p>
-<p><code>__tests__/check-migration-safety.test.ts</code> (lines 16 to 194) verifies all six destructive classes, including both <code>SET DATA TYPE</code> and <code>TYPE ... USING</code> casts, confirms that additive DDL such as new tables, nullable columns, <code>NOT NULL DEFAULT</code> columns, foreign keys, index rebuilds, and <code>ALTER INDEX ... RENAME TO</code> pass cleanly, and checks comment and string literal blanking inside <code>DO $$ ... $$</code> blocks. It also tests tagged dollar quoted blocks (<code>DO $body$ BEGIN DROP TABLE "T"; END $body$;</code>), first line number reporting after comment headers, commit range filtering with stubbed git readers, a smoke pass over all committed migrations in <code>prisma/migrations/</code>, a static source assertion confirming the script never touches Prisma or <code>DATABASE_URL</code>, and real subprocess checks proving missing or invalid commits exit <code>2</code> rather than <code>1</code>.</p>
-<p><code>__tests__/migration-replay.test.ts</code> (lines 16 to 433) covers URL redaction (including percent-encoded special characters in passwords), cloud domain refusal and explicit override, production database name keyword refusal, ambient <code>DIRECT_URL</code> and <code>DATABASE_URL</code> isolation when no explicit replay target is set, <code>MIGRATION_REPLAY_URL</code> precedence, isolated schema query parameter injection, and full replay orchestration with an injected mock <code>CommandExecutor</code>. Using that mock executor, the suite verifies clean zero drift runs, <code>P3009</code> apply failure errors, residual schema drift diagnostics, CLI flag parsing, Docker startup failures, and <code>pg_isready</code> timeouts in milliseconds.</p>
+<h2>Turning destructive findings into a weekly release-train hold</h2>
 
-<h2>What stays outside static checks</h2>
-<p>Static SQL linting and empty-database replay cover a large share of migration incidents, and it is worth being honest about what they do not catch. An empty PostgreSQL 17 replay will not tell you how long a valid additive migration takes to backfill ten million rows, or whether a non-concurrent <code>CREATE INDEX</code> will queue production writes long enough to trigger request timeouts. Lock queue amplification under live traffic still requires reading the generated SQL with the PostgreSQL lock table in mind.</p>
-<p>Even with that boundary, splitting the pipeline into four small, testable pieces has kept production builds predictable. Offline integrity checks keep the repository and docs aligned, static commit range linting stops destructive DDL from sneaking onto the weekly train, fail closed replay catches schema drift on a disposable PostgreSQL 17 container without ever risking a cloud credential, and the <code>release:hold</code> issue hands genuinely destructive contract steps back to a human operator.</p>
+<p>When production ships through a scheduled release train, the static DDL linter belongs right before the release candidate build and production deploy webhook. The train checks out the candidate commit with full git history and runs the static linter across the commit range from the currently live revision to the release candidate.</p>
+
+<p>Here the three-way exit code split pays off immediately. If the linter exits clean, the train proceeds to build the candidate, run end-to-end verification, and trigger promotion. If the linter returns the destructive-finding exit code, the workflow automatically opens a hold issue assigned to the maintainer containing the migration file path, line number, destructive class, and statement preview, then stops the train so nothing ships automatically. Because the train checks for open hold issues at the start of every run, subsequent scheduled runs stay paused until an operator reviews the SQL, executes the contract release manually with full awareness of live traffic, and closes the hold issue. If git fails to resolve a commit reference, the linter returns its error exit code and fails the workflow loudly without opening a misleading hold issue.</p>
+
+<h2>Verifying edge cases without a live database</h2>
+
+<p>Migration safety tooling that can only be tested against a live database tends to rot quietly. Both the static linter and the replay orchestrator should be backed by fast unit tests that run deterministically without a live PostgreSQL instance or Docker daemon.</p>
+
+<p>For the static linter, unit tests should cover all six destructive DDL classes (including both verbose and shorthand column type syntax), confirm that additive statements such as new tables, nullable columns, defaulted required columns, foreign keys, and index renames pass cleanly, and exercise comment and string-literal blanking inside both untagged and tagged dollar-quoted procedural blocks. Testing commit-range filtering with stubbed git readers, running a smoke pass over all committed migrations, asserting that the linter never imports database clients, and verifying that invalid commits return the infrastructure error exit code keeps the parser trustworthy.</p>
+
+<p>For the disposable replay runner, unit tests should verify password redaction including percent-encoded characters, cloud domain refusal and explicit override behavior, production keyword refusal, ambient environment variable isolation, and full orchestration using a mocked command executor. With a mocked executor, you can verify clean zero-drift runs, migration apply failures, residual schema drift diagnostics, container startup errors, and database readiness timeouts in milliseconds.</p>
+
+<h2>What stays outside static checks and empty replay</h2>
+
+<p>Static SQL linting and empty-database replay eliminate a large class of migration incidents, and it is worth being honest about what they cannot see. Replaying migrations against an empty PostgreSQL container will not tell you how long a valid additive migration takes to backfill ten million rows, nor will it show whether a non-concurrent index build will queue production writes long enough to trigger upstream request timeouts. Lock queue amplification under live traffic still requires reading the generated SQL with the PostgreSQL lock compatibility matrix in mind.</p>
+
+<p>Even with that boundary, splitting migration safety into four small, testable layers makes pre-promotion serverless builds predictable. Offline integrity checks keep schema, lockfiles, and runbooks aligned, commit-range static linting blocks destructive DDL from slipping onto the weekly train, fail-closed replay catches schema drift on a disposable PostgreSQL container without risking cloud credentials, and automatic hold issues hand genuine contract steps back to a human operator.</p>
 `.trim(),
 };

@@ -300,6 +300,10 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
   const deviceSettings = useDeviceSettings();
   const prefersReducedMotion = usePrefersReducedMotion();
   const calmMotion = deviceSettings.reducedEffects || prefersReducedMotion;
+  const calmMotionRef = useRef(calmMotion);
+  useEffect(() => {
+    calmMotionRef.current = calmMotion;
+  }, [calmMotion]);
 
   useEffect(() => {
     const engine = getSoundEngine();
@@ -874,9 +878,6 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
     if (!isLaunched) return;
     const cabinet = cabinetRef.current;
     if (!cabinet) return;
-    const prefersReducedMotion =
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     // One-screen rule: put the marquee just under the site header, so the
     // stage gets the rest of the viewport.
     // The site header compacts once the page scrolls, so after the scroll
@@ -900,7 +901,7 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
     };
     // The immersive cabinet is fixed to the viewport; there is nothing to align.
     if (!touchImmersive)
-      alignUnderHeader(prefersReducedMotion ? "auto" : "smooth");
+      alignUnderHeader(calmMotionRef.current ? "auto" : "smooth");
     const settleTimer = setTimeout(() => {
       if (!touchImmersive) alignUnderHeader("auto", 48);
     }, 700);
@@ -1251,6 +1252,7 @@ const Cabinet: React.FC<PlayCabinetProps> = ({
         data-arcade-cabinet={gameId}
         data-game={gameId}
         data-fullscreen={immersive}
+        {...(calmMotion ? { "data-calm-motion": "true" } : {})}
         {...(activeView
           ? { "data-view": activeView, "data-paused": pauseState.paused }
           : {})}

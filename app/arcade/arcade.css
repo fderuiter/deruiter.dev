@@ -99,6 +99,10 @@
   }
 }
 
+[data-calm-motion="true"] .loon-boss-plate {
+  animation: none;
+}
+
 /* Laser Loon act intro as newsprint (#1599). Cream stock, ink text and a
  * real serif stack; it is the game's own content inside the cabinet. */
 .loon-newsprint {
@@ -147,6 +151,10 @@
   .arcade-result-stamp {
     animation: arcade-stamp-in 280ms cubic-bezier(0.2, 0.9, 0.3, 1.2) 180ms both;
   }
+}
+
+[data-calm-motion="true"] .arcade-result-stamp {
+  animation: none;
 }
 
 /* Trial & Error: Biostat Ops cabinet tokens (ADR 0046 amendment, #942).
@@ -269,6 +277,10 @@
   [data-te-cabinet] .te-card-wobble {
     animation: te-card-breathe 5.5s ease-in-out infinite;
   }
+}
+
+[data-te-cabinet] [data-calm-motion="true"] .te-card-wobble {
+  animation: none;
 }
 
 /* Stale expiry (T&E-03): an expired output's printed data desaturates at
@@ -494,6 +506,10 @@
   }
 }
 
+[data-te-cabinet] [data-calm-motion="true"] .te-pip-burst {
+  animation: none;
+}
+
 [data-te-cabinet][data-te-loud="on"] .te-loud-glow {
   text-shadow: 0 0 12px var(--te-fire);
 }
@@ -522,6 +538,11 @@
     animation: none;
     opacity: 1;
   }
+}
+
+[data-calm-motion="true"] .cc-score-pop {
+  animation: none;
+  opacity: 1;
 }
 
 /* Cabinet boundaries own fullscreen; game controls remain inside that boundary. */
@@ -908,6 +929,10 @@
     animation-timing-function: steps(1, end);
   }
 }
+
+[data-calm-motion="true"] .garmin-alert-toast {
+  animation-timing-function: steps(1, end);
+}
 /* ---- end garmin-watch (phase 7) ---- */
 
 /* Study Director desk tokens (ADR 0054, #1496).
@@ -971,6 +996,13 @@
   }
 }
 
+[data-calm-motion="true"] [data-sd-desk] .sd-enter,
+[data-calm-motion="true"] [data-sd-world] .sd-enter,
+[data-calm-motion="true"] [data-sd-desk] .sd-chip,
+[data-calm-motion="true"] [data-sd-world] .sd-chip {
+  animation: none;
+}
+
 /* Study Director closeout grade stamp (#1500): lands once, then rests. */
 @keyframes sd-stamp {
   from {
@@ -993,6 +1025,11 @@
   [data-sd-world] .sd-stamp {
     animation: none;
   }
+}
+
+[data-calm-motion="true"] [data-sd-desk] .sd-stamp,
+[data-calm-motion="true"] [data-sd-world] .sd-stamp {
+  animation: none;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -1050,6 +1087,11 @@
   [data-sd-desk] .sd-flicker {
     animation: none;
   }
+}
+
+[data-calm-motion="true"] [data-sd-desk] .sd-blink,
+[data-calm-motion="true"] [data-sd-desk] .sd-flicker {
+  animation: none;
 }
 
 /* ---- quasi-puzzler (phase 7) ---- */
@@ -1553,6 +1595,27 @@
   }
 }
 
+[data-calm-motion="true"] .qp-edge,
+[data-calm-motion="true"] .qp-edge[data-rewrite-pulse="true"],
+[data-calm-motion="true"] .qp-branch,
+[data-calm-motion="true"] .qp-stamp[data-animate="true"],
+[data-calm-motion="true"] .qp-stamp-particle,
+[data-calm-motion="true"]
+  .qp-stick-fill[data-pulse="true"][data-pressure="warning"],
+[data-calm-motion="true"]
+  .qp-stick-fill[data-pulse="true"][data-pressure="critical"] {
+  animation: none;
+}
+[data-calm-motion="true"] .qp-card-lift,
+[data-calm-motion="true"] .qp-stick-fill {
+  transition: none;
+}
+[data-calm-motion="true"] .qp-card-lift:not([data-selected="true"]):hover,
+[data-calm-motion="true"]
+  .qp-card-lift:not([data-selected="true"]):focus-within {
+  transform: none;
+}
+
 /* ---- clinical-chaos (phase 7) ---- */
 /* Phase lock and shift end (#1521): the inspection verdict stamp presses
  * onto the floor once. Transform and opacity only; reduced motion and
@@ -1582,6 +1645,10 @@
   .cc-verdict-stamp {
     animation: cc-verdict-slam 300ms cubic-bezier(0.2, 0.9, 0.3, 1.2) 120ms both;
   }
+}
+
+[data-calm-motion="true"] .cc-verdict-stamp {
+  animation: none;
 }
 /* ---- end clinical-chaos (phase 7) ---- */
 
@@ -1619,6 +1686,10 @@
   .meme-pad[data-lit="true"] .meme-pad-glow {
     transition-duration: 40ms;
   }
+}
+[data-calm-motion="true"] .meme-pad-glow,
+[data-calm-motion="true"] .meme-pad[data-lit="true"] .meme-pad-glow {
+  transition: none;
 }
 
 /* Trophy unlock stamp (#1526): the badge slams onto the shelf once when a
@@ -1661,6 +1732,10 @@
     display: inline-block;
     animation: meme-trophy-stamp-label 700ms cubic-bezier(0.2, 0.9, 0.3, 1.2) 1;
   }
+}
+[data-calm-motion="true"] .meme-trophy-stamp,
+[data-calm-motion="true"] .meme-trophy-stamp-label {
+  animation: none;
 }
 /* ---- end meme-vault (phase 7) ---- */
 
@@ -1724,6 +1799,10 @@
   [data-te-cabinet] .te-target-fill {
     transition: transform 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
+}
+
+[data-te-cabinet] [data-calm-motion="true"] .te-target-fill {
+  transition: none;
 }
 
 /* CLEARED slams onto the target bar, and a Blind's result stamp lands, once.
@@ -1859,6 +1938,14 @@
   }
 }
 
+[data-calm-motion="true"] [data-pdt-cabinet] .pdt-yell-vignette {
+  display: none;
+}
+
+[data-calm-motion="true"] [data-pdt-cabinet] .pdt-caption-in {
+  animation: none;
+}
+
 [data-game="for-better-or-bulk"] {
   --game-accent: #fda4af;
 }
@@ -1975,6 +2062,15 @@
   [data-fbb-cabinet] .fbb-scene-in {
     animation: none;
   }
+}
+
+[data-calm-motion="true"] [data-fbb-cabinet] .fbb-burst {
+  display: none;
+  animation: none;
+}
+
+[data-calm-motion="true"] [data-fbb-cabinet] .fbb-scene-in {
+  animation: none;
 }
 
 /*

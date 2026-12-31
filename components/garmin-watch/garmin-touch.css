@@ -221,3 +221,7 @@
     transform: scale(0.98);
   }
 }
+
+[data-calm-motion="true"] .garmin-touch .garmin-key:active {
+  transform: none;
+}

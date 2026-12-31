@@ -24,7 +24,7 @@ name: CI Pipeline
 #   changes ── build (once per PR, in parallel with static-gate since #2542)
 #   static-gate + build ──┬─ heavy-gate (3 Playwright chromium shards) ─┐
 #                         ├─ bench-gate (Web Vitals) ───────────────────┴─ heavy-gate-report (merged report, a11y, full verify)
-#                         └─ device-gate (Tablet Safari, Mobile Safari, Mobile Chrome, 2 shards)
+#                         └─ device-gate (Tablet Safari, Mobile Safari, Mobile Chrome, 4 shards)
 #   security-gate
 #   merge-gate (the single required check) needs every job above.
 #
@@ -995,11 +995,11 @@ jobs:
   # `arcade_device_grep`. The full arcade device matrix stays on demand.
   # #2365: the phone projects are the seven `Phone*` sizes in
   # playwright.config.ts; they run only the phone kit and `*-phone.spec.ts`.
-  # #2722 / Step 3: both Playwright steps are split into two shards with
-  # fail-fast enabled. Every selected non-Chromium test still runs; each shard
-  # runs half.
+  # #2722 / Step 3 (expanded to 4 shards): both Playwright steps are split into
+  # four shards with fail-fast enabled. Every selected non-Chromium test still
+  # runs; each shard runs a quarter.
   device-gate:
-    name: Device Coverage Gate (Tablet Safari, Mobile Safari, Mobile Chrome, shard ${{ matrix.shard }}/2)
+    name: Device Coverage Gate (Tablet Safari, Mobile Safari, Mobile Chrome, shard ${{ matrix.shard }}/4)
     needs: [changes, static-gate, build]
     if: github.event_name == 'pull_request' && needs.changes.outputs.run_browser == 'true'
     runs-on: ubuntu-latest
@@ -1018,7 +1018,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
 
     steps:
       - name: Checkout Code
@@ -1039,7 +1039,7 @@ jobs:
           npx --no-install playwright test __tests__/e2e/visual.spec.ts __tests__/e2e/touch-controls.spec.ts \
             __tests__/e2e/randomization-cross-engine.spec.ts \
             --project="Tablet Safari" --project="Mobile Safari" --project="Mobile Chrome" \
-            --shard=${{ matrix.shard }}/2 --pass-with-no-tests
+            --shard=${{ matrix.shard }}/4 --pass-with-no-tests
         env:
           DATABASE_URL: "postgresql://dummy:dummy@127.0.0.1:59999/dummy"
           CRON_SECRET: "ci_placeholder_cron_secret"
@@ -1049,7 +1049,7 @@ jobs:
         run: |
           npx --no-install playwright test \
             --project="iPad*" --project="Phone*" \
-            --grep "$ARCADE_DEVICE_GREP" --shard=${{ matrix.shard }}/2 --pass-with-no-tests
+            --grep "$ARCADE_DEVICE_GREP" --shard=${{ matrix.shard }}/4 --pass-with-no-tests
         env:
           ARCADE_DEVICE_GREP: ${{ needs.changes.outputs.arcade_device_grep }}
           DATABASE_URL: "postgresql://dummy:dummy@127.0.0.1:59999/dummy"

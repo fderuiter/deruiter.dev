@@ -5,7 +5,7 @@ import type { GameMode, PuzzlerLevelDef, TacticDef } from "./types";
  * `getTacticBlock` all use this one sentence, so the copy and the engine
  * cannot drift apart.
  */
-export const EXHAUSTION_RULE =
+const EXHAUSTION_RULE =
   "At 0 GB the simulated tactic session stops and the level must be reset, in either mode. Every tactic, sorry included, stays locked until then.";
 
 /** Why a tactic cannot be played right now. */

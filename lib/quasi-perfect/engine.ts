@@ -731,8 +731,7 @@ export function instantiatePattern(
  * The line {@link generateLeanProofScript} ends an unfinished proof with.
  * It is a Lean comment, so it never reads as a `sorry` tactic.
  */
-export const LEAN_OPEN_GOAL_MARKER =
-  "  -- Goal open: apply a tactic to continue";
+const LEAN_OPEN_GOAL_MARKER = "  -- Goal open: apply a tactic to continue";
 
 // Subgoal labels the induction tactic gives its two cases.
 const INDUCTION_CASE_LABEL = /^(Base|Step) case:/;

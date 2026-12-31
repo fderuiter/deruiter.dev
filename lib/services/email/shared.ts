@@ -72,7 +72,7 @@ export const DEFAULT_FROM_EMAIL =
   "Frederick de Ruiter <notifications@deruiter.dev>";
 export const MAX_RETRY_ATTEMPTS = 5;
 export const BASE_RETRY_DELAY_MS = 1000;
-export const MAX_RETRY_DELAY_MS = 600000;
+const MAX_RETRY_DELAY_MS = 600000;
 export const RETRY_LEASE_MS = 5 * 60 * 1000;
 export const MAX_RETRY_BATCH_SIZE = 20;
 export const EMAIL_RETRY_BATCH_SIZE = 15;

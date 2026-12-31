@@ -1,6 +1,6 @@
 import { ASTNode, NodeType } from "./types";
 
-export class ParseError extends Error {
+class ParseError extends Error {
   column: number;
   line: number;
   formattedMessage: string;

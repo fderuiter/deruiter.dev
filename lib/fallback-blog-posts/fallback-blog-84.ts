@@ -4,263 +4,130 @@ export const post: BlogPostData = {
   id: "fallback-blog-84",
   slug: "keyboard-shortcut-isolation-boundaries-and-aria-command-palette-architecture",
   title:
-    "Keyboard shortcut isolation boundaries and ARIA command palette architecture",
-  dek: "How useHotkeys guards IME composition, editable targets, [data-keyboard-boundary] workspaces, and active focus traps, how WorkspaceCommandRegistry feeds stable snapshots to useSyncExternalStore, and how CommandPalette pairs a modal dialog with an ARIA combobox.",
+    "Keyboard Shortcut Isolation Boundaries and ARIA Command Palette Architecture",
+  dek: "How a five-stage shortcut guard chain protects IME composition, form inputs, opt-in workspace boundaries, and modal focus traps while feeding cached external-store actions into a WAI-ARIA modal combobox.",
   pillar: "accessibility-engineering",
-  tags: "accessibility, keyboard-shortcuts, aria, combobox, wcag, react, useSyncExternalStore, vitest",
+  tags: "accessibility, keyboard-shortcuts, aria, combobox, wcag, react, focus-management, command-palette",
   published: true,
-  reading_time_minutes: 11,
+  reading_time_minutes: 10,
   hero_image_url: null,
   created_at: new Date("2026-12-24T12:00:00.000Z"),
-  updated_at: new Date("2026-12-24T12:00:00.000Z"),
+  updated_at: new Date("2026-12-31T13:35:00.000Z"),
   body: `
-<p>Global keyboard shortcuts look simple right up until a visitor opens a terminal widget, types a Japanese character through an Input Method Editor, or presses a letter while a modal dialog is open. In multi-workspace web apps, a single unguarded <code>window.addEventListener("keydown", ...)</code> listener will happily steal keystrokes from a form field, fire behind an open dialog, or hijack a game canvas that owns its own arrow keys. I ran into every one of those collisions on <code>deruiter.dev</code> once the site grew past static pages into interactive terminals, clinical studios, and arcade cabinets.</p>
-<p>Earlier posts in this pillar covered <a href="/blog/wcag-2-2-overlay-stack-and-ci-gate">coordinating Escape dismissal and <code>inertBackground</code> isolation across overlays</a> and <a href="/blog/status-region-post-commit-form-focus-and-wcag-live-regions">keeping modal search announcements alive with persistent <code>StatusRegion</code> live regions</a>. This article focuses on the keyboard and command architecture that sits beside those primitives: the five-stage guard chain inside <code>hooks/useHotkeys.ts</code>, the external store snapshot contract in <code>lib/workspace-command-registry.ts</code>, and the modal dialog plus ARIA combobox ergonomics in <code>components/CommandPalette.tsx</code>.</p>
+<p>Global keyboard shortcuts stay predictable in multi-workspace web apps only when every binding routes through a single guarded dispatcher that defers to active IME composition, editable form controls, opt-in workspace keyboard boundaries, and open modal focus traps, while a decoupled command registry feeds referentially stable snapshots into a WAI-ARIA modal combobox. Without those four boundaries working together, a single window-level keydown listener will happily steal keystrokes from a form field, fire behind an open dialog, or hijack an interactive canvas that owns its own arrow keys.</p>
 
-<h2>1. Why single-character shortcuts fail without explicit isolation</h2>
-<p>When a page binds bare keys like <code>?</code>, <code>h</code>, or <code>/</code> at the window level, two accessibility hazards show up immediately. First, speech-input users who dictate words into a browser can accidentally trigger single-character shortcuts unless those bindings are scoped, remappable, or disabled. <a href="https://www.w3.org/WAI/WCAG22/Understanding/character-key-shortcuts.html">W3C Understanding WCAG 2.2 Success Criterion 2.1.4 (Character Key Shortcuts)</a> states that if a keyboard shortcut uses only letter, punctuation, number, or symbol characters, at least one of three safeguards must hold: the user can turn it off, remap it to include a non-printable modifier such as <code>Ctrl</code> or <code>Alt</code>, or activate it only when the relevant UI component has focus.</p>
-<p>Second, keyboard input in real browsers is rarely a flat stream of ASCII letters. Visitors composing CJK characters, accented Latin characters, or dead-key sequences rely on an Input Method Editor. Under the <a href="https://www.w3.org/TR/uievents/">W3C UI Events specification</a>, the browser brackets those multi-keystroke sequences with <code>compositionstart</code>, <code>compositionupdate</code>, and <code>compositionend</code>, and sets <code>KeyboardEvent.isComposing</code> to <code>true</code> on every <code>keydown</code> event dispatched while composition is active. Pressing <code>Enter</code> to accept an IME candidate or <code>Escape</code> to cancel composition should never close a modal or trigger a page shortcut.</p>
-<p>Treating shortcut dispatch as a single shared hook lets every feature inherit those guards by default instead of repeating ad-hoc <code>if (e.target.tagName === "INPUT")</code> checks across dozens of components.</p>
+<p>I ran into every one of those collisions on this site once it grew past static pages into interactive terminals, clinical studios like <a href="/crf">Case Report Form Studio</a>, neuroimaging tools like <a href="/neuro">Neuro Workbench</a>, and <a href="/proof">Proof Workbench</a>. Earlier posts in this pillar covered <a href="/blog/wcag-2-2-overlay-stack-and-ci-gate">coordinating Escape dismissal and background inertness across overlays</a>, <a href="/blog/status-region-post-commit-form-focus-and-wcag-live-regions">keeping modal search announcements alive with persistent live regions</a>, and <a href="/blog/modal-focus-trap-architecture-four-state-machines-in-react">the four state machines inside modal focus traps</a>. This article focuses on the keyboard and command architecture that sits right beside those primitives.</p>
 
-<h2>2. The five-stage guard chain in <code>hooks/useHotkeys.ts</code></h2>
-<p>Every global or scoped shortcut on the site routes through <code>hooks/useHotkeys.ts</code> (lines 236 to 287). Before a keystroke ever reaches hotkey matching, it passes through five ordered checks inside a React 19 <code>useEffectEvent</code> callback:</p>
+<h2>Why single-character shortcuts fail without explicit isolation</h2>
 
-<pre><code class="language-ts">// hooks/useHotkeys.ts (lines 252-286)
-const hotkeyKey = typeof hotkeys === "string" ? hotkeys : hotkeys.join("\\n");
+<p>When a page binds bare keys like question mark, h, or slash at the window level, two accessibility hazards show up immediately. First, speech-input users who dictate words into a browser can accidentally trigger single-character shortcuts unless those bindings are scoped, remappable, or disabled. <a href="https://www.w3.org/WAI/WCAG22/Understanding/character-key-shortcuts.html">W3C Understanding WCAG 2.2 Success Criterion 2.1.4 (Character Key Shortcuts)</a> states that if a keyboard shortcut uses only letter, punctuation, number, or symbol characters, at least one of three safeguards must hold: the user can turn it off, remap it to include a non-printable modifier such as Control or Alt, or activate it only when the relevant UI component has focus.</p>
 
-const onKeyDown = useEffectEvent((event: KeyboardEvent) =&gt; {
-  if (event.isComposing) return;
-  if (!allowInInputs &amp;&amp; isEditableElement(event.target)) return;
-  if (!allowInKeyboardBoundary &amp;&amp; isWithinKeyboardBoundary(event.target)) {
-    return;
-  }
-  if (ignoreWhenModalOpen &amp;&amp; isAnyFocusTrapActive()) return;
-  if (targetRef) {
-    const scope = targetRef.current;
-    if (!scope || !(event.target instanceof Node)) return;
-    if (!scope.contains(event.target)) return;
-  }
+<p>Second, keyboard input in real browsers is rarely a flat stream of ASCII letters. Visitors composing CJK characters, accented Latin characters, or dead-key sequences rely on an Input Method Editor (IME). Under the <a href="https://www.w3.org/TR/uievents/">W3C UI Events specification</a>, the browser brackets those multi-keystroke sequences with composition start, update, and end events, and marks every keydown event dispatched during active composition as composing. Pressing Enter to accept an IME candidate or Escape to cancel composition should never close a modal or trigger a page shortcut.</p>
 
-  const isApple = isApplePlatform();
-  const matched = hotkeyKey
-    .split("\\n")
-    .find((hotkey) =&gt; matchesHotkey(event, hotkey, isApple));
-  if (matched === undefined) return;
+<p>Treating shortcut dispatch as one shared primitive lets every feature inherit those guards by default instead of scattering ad-hoc input-tag checks across dozens of components.</p>
 
-  if (preventDefault) event.preventDefault();
-  if (stopPropagation) event.stopPropagation();
-  handler(event, matched);
-});
+<h2>The five-stage guard chain for keyboard shortcuts</h2>
 
-useEffect(() =&gt; {
-  if (!enabled || typeof window === "undefined") return;
-  const node: Window | Document = target === "document" ? document : window;
-  const listener = (event: Event) =&gt; onKeyDown(event as KeyboardEvent);
-  node.addEventListener("keydown", listener);
-  return () =&gt; node.removeEventListener("keydown", listener);
-}, [enabled, target]);</code></pre>
+<p>Before any keystroke reaches hotkey matching, it passes through five ordered checks inside a stable event-handler callback. Each guard addresses a concrete failure mode we hit in production or automated testing:</p>
 
-<p>Each guard solves a concrete bug we hit in production or in tests:</p>
+<table>
+  <thead>
+    <tr>
+      <th>Stage</th>
+      <th>Guard condition</th>
+      <th>Failure mode prevented</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>1. IME composition</td>
+      <td>Always blocks when the keyboard event is actively composing, even if editable targets are allowed.</td>
+      <td>Prevents Enter or Escape during CJK or accented-character composition from firing page shortcuts or closing overlays.</td>
+    </tr>
+    <tr>
+      <td>2. Editable targets</td>
+      <td>Blocks inputs, textareas, selects, and content-editable regions unless explicitly opted in, with a DOM attribute ancestor fallback for headless test DOMs.</td>
+      <td>Stops global shortcuts from stealing keystrokes while typing in forms or rich-text editors, and keeps browser and JSDOM test behavior identical.</td>
+    </tr>
+    <tr>
+      <td>3. Workspace boundary</td>
+      <td>Blocks keystrokes originating inside any container marked with a declarative keyboard-boundary data attribute unless opted in.</td>
+      <td>Lets interactive terminals, clinical studios, neuroimaging viewers, and proof workspaces own their own keymaps without brittle URL path checks.</td>
+    </tr>
+    <tr>
+      <td>4. Modal focus traps</td>
+      <td>Consults a shared active focus-trap counter and steps aside whenever any modal dialog or drawer currently owns focus.</td>
+      <td>Prevents background page shortcuts from firing behind an open dialog even when sibling listeners sit on the window object.</td>
+    </tr>
+    <tr>
+      <td>5. Component focus scope</td>
+      <td>Optionally requires the event target to live inside a specific container ref.</td>
+      <td>Delivers focus-scoped activation for panel shortcuts, directly supporting WCAG 2.2 SC 2.1.4.</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>Declaring keyboard ownership through a single DOM attribute on workspace containers scales far better than maintaining a central list of routes. Across this site, nineteen interactive surfaces declare that boundary attribute, including the sandbox shell, the clinical form studio, the neuroimaging viewer, and the proof workspace. Any new interactive surface gets full shortcut isolation by adding one attribute to its outer container.</p>
+
+<p>Listener lifecycle stability matters just as much as the guard chain itself. Callers frequently pass inline arrays of key bindings on every render. Normalizing those bindings into a primitive key string and reading both the normalized key list and the handler inside a React 19 effect-event callback keeps the DOM event listener attached across re-renders while always invoking the latest closure and options. That avoids thrashing window listeners during rapid typing or state updates.</p>
+
+<h2>Cross-platform modifier parsing and Shift-implied keys</h2>
+
+<p>Hotkey matching looks trivial until you handle macOS versus Windows and Linux modifiers alongside shifted punctuation. Splitting parsing, platform detection, and matching into small pure functions keeps the behavior predictable and testable without mutating browser globals.</p>
+
+<p>During parsing, each chord splits on the plus sign, normalizes case-insensitive modifier aliases (platform primary modifier, Control, Meta or Command, Alt or Option, and Shift), and maps common key aliases such as Escape, Space, and Plus. Platform detection prefers modern user-agent client hints when available and falls back to the legacy platform string, returning false during server-side rendering so hydration stays deterministic.</p>
+
+<p>The subtlest matching rule governs modifier symmetry. Control, Meta, and Alt require exact boolean equality so a plain K binding never fires when someone presses Control+K or Command+K. Shift, however, must be checked asymmetrically: it is required only when the hotkey definition explicitly asks for Shift. On a US keyboard, pressing the question mark key produces a question mark key value with Shift held down. On other international keyboard layouts, question mark sits on an unshifted key. Allowing Shift to be active when the binding did not explicitly demand it lets a caller register question mark once and match reliably across keyboard layouts without false rejections.</p>
+
+<h2>Stable external store snapshots for workspace commands</h2>
+
+<p>A command palette becomes far more useful when the active workspace can register contextual actions (running a validator, toggling an inspector pane, or replaying a recorded macro) without coupling every workspace component directly to the global palette tree. A singleton event-bus-backed workspace command registry provides that decoupled bridge.</p>
+
+<p>The tricky part of wiring a mutable action map into React's external-store subscription model is snapshot stability. React compares consecutive snapshots with referential equality. If the snapshot reader converted the internal map into a fresh array on every call, React would see a brand-new array reference on every render and throw an infinite-loop error. Instead, the registry maintains a cached action array that only rebuilds when an action is registered or unregistered, returning a single shared empty-array sentinel whenever no workspace actions are active. The server snapshot also returns that empty sentinel so server rendering and hydration agree.</p>
+
+<p>Command execution also benefits from two small operational safeguards. First, invoking each action handler inside a microtask promise boundary ensures synchronous handlers yield cleanly and synchronous exceptions land in the exact same error-handling path as rejected promises, logging a warning and returning failure rather than crashing the palette. Second, emitting macro-recording events only after the handler resolves ensures failed actions never pollute a recorded macro sequence.</p>
+
+<h2>Modal dialog and ARIA combobox ergonomics</h2>
+
+<p>The global command palette brings the hotkey layer, focus trap, and workspace registry together into one accessible overlay governed by two WAI-ARIA patterns: the <a href="https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/">WAI-ARIA APG Dialog (Modal) Pattern</a> for the outer shell and the <a href="https://www.w3.org/WAI/ARIA/apg/patterns/combobox/">WAI-ARIA APG Combobox Pattern</a> for the search input and result list.</p>
+
+<p>At the top level, the palette binds its global toggle shortcut with input-field allowance enabled so visitors can press Command+K or Control+K from inside a search input or inside the palette itself to toggle it closed, while leaving workspace-boundary override disabled so terminals, clinical studios, and arcade cabinets keep control of Control+K when focus is inside them. Registering the explicit modifier combinations preserves exact modifier matching while accepting Command+K or Control+K consistently across operating systems.</p>
+
+<p>Once open, the modal container declares dialog semantics, modal isolation, and an accessible label, attached to the focus trap with initial focus on the search input, Escape dismissal, focus restoration on close, and reference-counted background inertness. Placing a visually hidden polite status region inside the dialog subtree guarantees that live result-count announcements still reach screen readers while the rest of the page is marked inert.</p>
+
+<p>Inside the dialog, DOM focus stays on the text input while virtual focus moves through the listbox via active-descendant references:</p>
+
 <ul>
-  <li><code>event.isComposing</code> (line 257) runs unconditionally first. Even when a caller sets <code>allowInInputs: true</code>, an active IME composition session still owns the keystroke.</li>
-  <li><code>isEditableElement(event.target)</code> (lines 187 to 202) checks for <code>INPUT</code>, <code>TEXTAREA</code>, and <code>SELECT</code> tags, then checks <code>target.isContentEditable</code> on <code>HTMLElement</code> instances. Because JSDOM does not implement <code>isContentEditable</code>, line 200 falls back to <code>Boolean(target.closest('[contenteditable]:not([contenteditable="false"])'))</code>. Without that fallback, rich-text editors behave one way in Chromium and another way in Vitest.</li>
-  <li><code>isWithinKeyboardBoundary(event.target)</code> (lines 211 to 215) checks <code>Boolean(target.closest("[data-keyboard-boundary]"))</code>. Any interactive surface that owns its own keyboard map declares <code>data-keyboard-boundary="true"</code> on its container element. Right now 19 interactive surfaces declare that attribute, including the sandbox shell in <code>components/SandboxTerminal.tsx</code> (line 1244), the clinical form studio in <code>components/crf/CRFStudioContainer.tsx</code> (line 1148), the neuroimaging viewer in <code>components/neuro/NeuroReconClient.tsx</code> (line 1845), and the proof workspace wrapper in <code>app/proof/page.tsx</code> (line 59).</li>
-  <li><code>ignoreWhenModalOpen</code> (line 262) consults <code>isAnyFocusTrapActive()</code> exported from <code>hooks/useFocusTrap.ts</code> (lines 52, 60 to 64, and 136 to 138). Because <code>useFocusTrap</code> tracks a module-level <code>activeFocusTrapCount</code> alongside its <code>trapStack</code>, background page listeners can step aside whenever any modal dialog or drawer owns focus, even when both listeners sit on <code>window</code> where <code>stopPropagation()</code> cannot cancel sibling listeners.</li>
-  <li><code>targetRef</code> (lines 263 to 267) provides component-scoped activation for shortcuts that should only fire while focus lives inside a specific panel, which directly supports the focus-scoped option in WCAG 2.2 SC 2.1.4.</li>
+  <li>The search input exposes combobox semantics with list autocomplete, expanded state, listbox controls linkage, and an active-descendant attribute pointing to the currently highlighted option's ID.</li>
+  <li>Each option in the listbox carries option semantics, selected state, and an accessible description pointing to the right-hand preview pane whenever that option is active, exposing preview details to screen readers without forcing extra Tab stops.</li>
+  <li>Keeping real DOM focus on the input lets keyboard users keep refining their search query at any moment without losing arrow-key selection.</li>
 </ul>
-<p>Notice the listener lifecycle in lines 254 and 280 to 286 as well. Callers frequently pass inline array literals such as <code>useHotkeys(["?", "h"], toggleHelp)</code>. Joining the bindings into a primitive <code>hotkeyKey</code> string and reading both <code>hotkeyKey</code> and <code>handler</code> inside React 19 <code>useEffectEvent</code> means the <code>useEffect</code> dependency array only needs <code>[enabled, target]</code>. The DOM listener stays attached across re-renders while always invoking the latest closure and options.</p>
 
-<h2>3. Cross-platform modifier parsing and Shift-implied keys</h2>
-<p>Hotkey matching looks simple until you handle macOS versus Windows/Linux modifiers and shifted punctuation. In <code>hooks/useHotkeys.ts</code> (lines 88 to 178), parsing, platform detection, and matching are split into three small pure functions:</p>
+<p>One small interaction detail prevents a surprisingly irritating scroll bug in split-pane palettes. If you scroll the active option into view unconditionally whenever the active index changes, hovering the mouse over a partially visible option at the bottom of the list makes the list jump under the cursor, which immediately triggers another pointer-enter event on the next row. Tracking the navigation source (keyboard, pointer, or query reset) in a mutable ref solves this completely: arrow keys mark the navigation source as keyboard before updating selection, pointer hover marks it as pointer, and query edits mark it as reset. Only keyboard navigation triggers nearest-block scrolling, keeping the viewport steady during pointer exploration until the highlight reaches an edge.</p>
 
-<pre><code class="language-ts">// hooks/useHotkeys.ts (lines 136-178)
-export function isApplePlatform(): boolean {
-  if (typeof navigator === "undefined") return false;
-  const nav = navigator as Navigator &amp; {
-    userAgentData?: { platform?: string };
-  };
-  const platform = nav.userAgentData?.platform || nav.platform || "";
-  return /mac|iphone|ipad|ipod/i.test(platform);
-}
+<p>Finally, keeping the static navigation catalog decoupled from the dialog shell lets the palette merge 52 curated routes, tools, arcade cabinets, and accessibility toggles (including dyslexia-mode label variants) with live workspace actions, recorded macros, and on-demand case studies and blog posts.</p>
 
-export function matchesHotkey(
-  event: Pick&lt;
-    KeyboardEvent,
-    "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey"
-  &gt;,
-  hotkey: string | ParsedHotkey,
-  isApple: boolean = isApplePlatform()
-): boolean {
-  const parsed = typeof hotkey === "string" ? parseHotkey(hotkey) : hotkey;
-  if (typeof event.key !== "string" || event.key.toLowerCase() !== parsed.key) {
-    return false;
-  }
+<h2>Verifying cross-subsystem interactions and weighing trade-offs</h2>
 
-  const wantCtrl = parsed.ctrl || (parsed.mod &amp;&amp; !isApple);
-  const wantMeta = parsed.meta || (parsed.mod &amp;&amp; isApple);
+<p>Keyboard isolation regressions are subtle because they only appear when two subsystems interact at the same time: an IME session inside a form input, a modal focus trap over a background shortcut, or a workspace boundary around a terminal. Locking those interactions down with unit and integration tests across hotkey parsing, command-palette toggling, external-store snapshot stability, ARIA combobox attributes, and domain-specific workspace boundaries catches regressions before they reach a browser.</p>
 
-  if (event.ctrlKey !== wantCtrl) return false;
-  if (event.metaKey !== wantMeta) return false;
-  if (event.altKey !== parsed.alt) return false;
-  if (parsed.shift &amp;&amp; !event.shiftKey) return false;
-  return true;
-}</code></pre>
+<p>This architecture comes with honest trade-offs worth considering before adopting it:</p>
 
-<p><code>parseHotkey</code> (lines 88 to 129) splits a chord on <code>+</code>, maps case-insensitive modifier aliases (<code>Mod</code>, <code>Ctrl</code>/<code>Control</code>, <code>Meta</code>/<code>Cmd</code>/<code>Command</code>, <code>Alt</code>/<code>Option</code>, <code>Shift</code>), and normalizes common key names through <code>KEY_ALIASES</code> (such as <code>esc</code> to <code>escape</code>, <code>space</code> to a single space, and <code>plus</code> to <code>+</code>). <code>isApplePlatform</code> reads <code>navigator.userAgentData?.platform</code> first and falls back to <code>navigator.platform</code>, returning <code>false</code> during SSR.</p>
-<p>The subtle rule lives on lines 173 to 176 of <code>matchesHotkey</code>. <code>Ctrl</code>, <code>Meta</code>, and <code>Alt</code> require exact boolean equality so a plain <code>K</code> binding never fires when someone presses <code>Ctrl+K</code> or <code>Meta+K</code>. <code>Shift</code> is checked asymmetrically: it is required only when the hotkey string explicitly asks for <code>Shift</code>. On a US keyboard, pressing <code>?</code> sets <code>event.key === "?"</code> and <code>event.shiftKey === true</code>. On other keyboard layouts, <code>?</code> may sit on an unshifted key. Allowing <code>Shift</code> when the hotkey does not name it lets a caller write <code>"?"</code> once and match across layouts without false rejections.</p>
-<p>Passing <code>isApple</code> as an optional parameter also keeps the matching logic deterministic in unit tests without mutating <code>navigator.platform</code> for every assertion.</p>
-
-<h2>4. Stable external store snapshots in <code>WorkspaceCommandRegistry</code></h2>
-<p>A command palette is far more useful when the current workspace can register contextual actions (running a validator, toggling an inspector pane, or replaying a recorded macro) without coupling every workspace component to the global palette tree. <code>lib/workspace-command-registry.ts</code> (lines 14 to 198) provides that decoupled bridge through a singleton event-bus-backed registry.</p>
-<p>The tricky part of wiring a mutable <code>Map&lt;string, WorkspaceAction&gt;</code> into React 19 is <code>useSyncExternalStore</code>. React compares the snapshot returned by <code>getSnapshot()</code> with <code>Object.is</code>. If <code>getActions()</code> called <code>Array.from(this.actions.values())</code> on every call, React would receive a brand-new array reference on every render and throw an infinite-loop error. Instead, <code>WorkspaceCommandRegistry</code> maintains a cached array reference that only changes when the underlying map mutates:</p>
-
-<pre><code class="language-ts">// lib/workspace-command-registry.ts (lines 12-18, 75-122, 180-185)
-const EMPTY_ACTIONS: WorkspaceAction[] = [];
-
-export class WorkspaceCommandRegistry {
-  private actions = new Map&lt;string, WorkspaceAction&gt;();
-  private listeners = new Set&lt;WorkspaceRegistryListener&gt;();
-  private isInitialized = false;
-  private cachedActionsArray: WorkspaceAction[] = EMPTY_ACTIONS;
-
-  public async executeAction(
-    id: string,
-    args?: Record&lt;string, unknown&gt;
-  ): Promise&lt;boolean&gt; {
-    const action = this.actions.get(id);
-    if (!action || typeof action.handler !== "function") {
-      return false;
-    }
-
-    try {
-      // Execute asynchronously on main thread without blocking
-      await Promise.resolve().then(() =&gt; action.handler!(args));
-
-      // If step execution succeeded, notify macro recording channel
-      emitAppEvent("macro:record_step", {
-        actionId: id,
-        timestamp: Date.now(),
-        args,
-      });
-
-      return true;
-    } catch (err) {
-      logger.warn(
-        \`WorkspaceCommandRegistry: Action "\${id}" execution threw an error:\`,
-        err
-      );
-      return false;
-    }
-  }
-
-  public getActions(): WorkspaceAction[] {
-    return this.cachedActionsArray;
-  }
-
-  private updateCache() {
-    this.cachedActionsArray =
-      this.actions.size === 0
-        ? EMPTY_ACTIONS
-        : Array.from(this.actions.values());
-  }
-}</code></pre>
-
-<p><code>hooks/useWorkspaceCommands.ts</code> (lines 1 to 17) then subscribes with three tiny module-level functions: <code>subscribe</code> delegates to <code>workspaceCommandRegistry.subscribe</code>, <code>getSnapshot</code> returns <code>workspaceCommandRegistry.getActions()</code>, and <code>getServerSnapshot</code> returns an empty array. When a workspace emits <code>workspace:register_action</code> or <code>workspace:unregister_action</code> over <code>lib/event-bus.ts</code>, the registry updates its map, rebuilds <code>cachedActionsArray</code> (or resets it to the shared <code>EMPTY_ACTIONS</code> sentinel), and notifies subscribers.</p>
-<p><code>executeAction</code> handles two operational details cleanly. First, wrapping <code>action.handler(args)</code> inside <code>await Promise.resolve().then(...)</code> ensures synchronous handlers still yield to a microtask on the main thread and synchronous throws land in the same <code>try/catch</code> path as rejected promises, logging a warning and returning <code>false</code> rather than crashing the palette. Second, <code>emitAppEvent("macro:record_step", ...)</code> fires only after the handler resolves, so failed actions never pollute a recorded macro sequence.</p>
-
-<h2>5. Modal dialog and ARIA combobox ergonomics in <code>CommandPalette</code></h2>
-<p><code>components/CommandPalette.tsx</code> brings the hotkey layer, the focus trap, and the workspace registry together into a single accessible overlay. Two WAI-ARIA patterns govern its behavior: the <a href="https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/">WAI-ARIA APG Dialog (Modal) Pattern</a> for the outer shell and the <a href="https://www.w3.org/WAI/ARIA/apg/patterns/combobox/">WAI-ARIA APG Combobox Pattern</a> for the search input and result list.</p>
-<p>At the top level (lines 1476 to 1506), the palette binds its global toggle shortcut through <code>useHotkeys</code>:</p>
-
-<pre><code class="language-ts">// components/CommandPalette.tsx (lines 1476-1506)
-const PALETTE_TOGGLE_HOTKEYS = [
-  "Meta+K",
-  "Ctrl+K",
-  "Ctrl+Meta+K",
-  "Alt+Meta+K",
-  "Ctrl+Alt+K",
-  "Ctrl+Alt+Meta+K",
-] as const;
-
-useHotkeys(PALETTE_TOGGLE_HOTKEYS, () =&gt; setIsOpen(!isOpen), {
-  enabled: isMounted,
-  allowInInputs: true,
-  preventDefault: true,
-});</code></pre>
-
-<p>Two choices here deserve attention. Setting <code>allowInInputs: true</code> lets a visitor press <code>Cmd+K</code> or <code>Ctrl+K</code> from inside a page search input or from inside the palette's own input to toggle it closed. Leaving <code>allowInKeyboardBoundary</code> at its default <code>false</code> means terminals, clinical studios, and arcade cabinets marked with <code>data-keyboard-boundary</code> keep full control of <code>Ctrl+K</code> when focus is inside them. Listing all six modifier combinations preserves exact matching on <code>Ctrl</code>, <code>Meta</code>, and <code>Alt</code> while accepting either <code>Cmd+K</code> or <code>Ctrl+K</code> on every operating system.</p>
-<p>Once open, <code>CommandPaletteModal</code> renders a container with <code>role="dialog"</code>, <code>aria-modal="true"</code>, and <code>aria-label="Command Palette"</code> (lines 1011 to 1020), attached to <code>useFocusTrap</code> (lines 365 to 370) with <code>initialFocusRef: inputRef</code>, <code>onEscape: handleModalEscape</code>, <code>returnFocus: true</code>, and <code>inertBackground: true</code>. Passing <code>inertBackground: true</code> delegates background isolation to the reference-counted inert layer described in <a href="/blog/wcag-2-2-overlay-stack-and-ci-gate">the overlay stack post</a>, while an internal visually hidden <code>StatusRegion</code> (lines 1022 to 1028) announces result counts inside the dialog subtree so announcements still reach screen readers while the rest of the document is inert, following the pattern from <a href="/blog/status-region-post-commit-form-focus-and-wcag-live-regions">the live regions post</a>.</p>
-<p>Inside the dialog, DOM focus stays on the search input while virtual focus moves through the result list via <code>aria-activedescendant</code>, matching the WAI-ARIA APG Combobox Pattern (lines 1104 to 1175):</p>
-
-<pre><code class="language-tsx">// components/CommandPalette.tsx (lines 1104-1175, excerpted)
-&lt;input
-  ref={inputRef}
-  id={searchId}
-  type="text"
-  value={query}
-  onKeyDown={handleKeyDown}
-  role="combobox"
-  aria-expanded={true}
-  aria-autocomplete="list"
-  aria-controls="palette-results-list"
-  aria-activedescendant={
-    activeItem ? \`palette-option-\${activeItem.id}\` : undefined
-  }
-  aria-haspopup="listbox"
-  aria-label="Spotlight command palette search"
-/&gt;
-
-&lt;div
-  id="palette-results-list"
-  role="listbox"
-  aria-label="Search outcomes list"
-&gt;
-  {filteredEntries.map((entry, index) =&gt; {
-    const { item } = entry;
-    const isActive = index === activeIndex;
-    return (
-      &lt;div
-        key={item.id}
-        id={\`palette-option-\${item.id}\`}
-        role="option"
-        tabIndex={-1}
-        aria-selected={isActive}
-        aria-describedby={isActive ? "palette-preview-pane" : undefined}
-        onClick={() =&gt; handleSelectItem(item)}
-        onMouseEnter={() =&gt; handleItemHover(index)}
-      &gt;
-        {/* option label and category badge */}
-      &lt;/div&gt;
-    );
-  })}
-&lt;/div&gt;</code></pre>
-
-<p>Keeping DOM focus on the input while moving <code>aria-activedescendant</code> lets keyboard users keep typing to refine their query at any point without losing arrow-key selection. Linking the active option's <code>aria-describedby</code> to <code>palette-preview-pane</code> also exposes the right-hand preview details to screen readers without forcing extra Tab stops.</p>
-<p>One small detail prevents a surprisingly irritating scroll bug in split-pane palettes. If you call <code>scrollIntoView()</code> unconditionally whenever <code>activeIndex</code> changes, hovering the mouse over a partially visible option at the bottom of the list makes the list jump under the cursor, which triggers another <code>onMouseEnter</code> event on the next row. <code>CommandPaletteModal</code> tracks the navigation source in <code>navSourceRef</code> (<code>"keyboard" | "pointer" | "reset"</code>, lines 317, 825 to 868, and 994 to 1002):</p>
-
-<pre><code class="language-ts">// components/CommandPalette.tsx (lines 994-1002)
-useEffect(() =&gt; {
-  if (navSourceRef.current !== "keyboard") return;
-  navSourceRef.current = "reset";
-  if (!activeItem) return;
-  const activeOption = optionRefs.current.get(activeItem.id);
-  if (activeOption &amp;&amp; typeof activeOption.scrollIntoView === "function") {
-    activeOption.scrollIntoView({ block: "nearest" });
-  }
-}, [activeIndex, activeItem]);</code></pre>
-
-<p>Arrow keys set <code>navSourceRef.current = "keyboard"</code> before updating <code>activeIndex</code>. Pointer hover sets <code>"pointer"</code>, and query edits set <code>"reset"</code>. Only keyboard navigation scrolls the list, and <code>block: "nearest"</code> keeps the viewport steady until the highlight actually reaches an edge.</p>
-<p>Finally, the catalog itself stays decoupled from the dialog component. <code>lib/command-palette/static-navs.ts</code> exports 52 curated <code>STATIC_NAVS</code> entries covering routes, tools, arcade cabinets, and accessibility toggles (including dyslexia-mode label variants), which <code>CommandPaletteModal</code> merges with live workspace actions from <code>useWorkspaceCommands()</code>, recorded macros, and on-demand case studies and blog posts.</p>
-
-<h2>6. Locking the contract across 11 Vitest suites</h2>
-<p>Keyboard isolation regressions are subtle because they only appear when two subsystems interact at the same time (an IME session inside a form input, a focus trap over a background shortcut, or a workspace boundary around a terminal). On <code>main</code>, 11 Vitest suites running 102 test cases (88 test declarations with parameterized <code>it.each</code> tables) lock these behaviors in CI:</p>
 <ul>
-  <li><code>__tests__/use-hotkeys.test.tsx</code> (17 tests): verifies <code>parseHotkey</code>, <code>matchesHotkey</code> across Apple and non-Apple platforms, Shift-implied keys like <code>?</code>, <code>event.isComposing</code> suppression, <code>isEditableElement</code> (including the JSDOM <code>contenteditable</code> fallback), <code>[data-keyboard-boundary]</code> isolation, <code>ignoreWhenModalOpen</code> coordination with <code>useFocusTrap</code>, and stable listener binding across re-renders.</li>
-  <li><code>__tests__/command-palette-hotkeys.test.tsx</code> (11 tests): verifies <code>PALETTE_TOGGLE_HOTKEYS</code> inside inputs, suppression inside <code>[data-keyboard-boundary]</code> regions, and Escape dismissal behavior.</li>
-  <li><code>__tests__/workspace-command-registry.test.ts</code> (6 tests) and <code>__tests__/workspace-command-palette-integration.test.tsx</code> (4 tests): verify <code>useSyncExternalStore</code> snapshot stability, event-bus registration, async <code>executeAction</code> error isolation, <code>macro:record_step</code> emission, and live action rendering inside the palette.</li>
-  <li><code>__tests__/command-palette-preview.test.tsx</code> (12 tests), <code>__tests__/command-palette-static-navs.test.tsx</code> (7 tests), <code>__tests__/command-palette-refactor.test.tsx</code> (3 tests), and <code>__tests__/command-palette-blog-search.test.tsx</code> (2 tests): verify ARIA combobox/listbox attributes, preview pane descriptions, static catalog integrity, and blog search indexing.</li>
-  <li><code>__tests__/field-manual-hotkeys.test.tsx</code> (13 tests), <code>__tests__/neuro-studio-hotkeys.test.tsx</code> (21 tests), and <code>__tests__/neuro-hotkeys.test.tsx</code> (6 tests): verify domain-specific workspaces using <code>[data-keyboard-boundary]</code> and scoped hotkeys without leaking into global navigation.</li>
+  <li>Opting workspace containers out of global shortcuts via a DOM boundary attribute means a visitor sitting inside a terminal or clinical studio cannot press Command+K to open the global palette until they move focus out of the boundary or use the header button. That is an intentional trade to keep studio and terminal shortcuts collision-free, and it requires clear visual focus indicators and Escape paths out of heavy workspaces.</li>
+  <li>Keeping Shift matching asymmetric makes international punctuation shortcuts work reliably without per-layout lookup tables, but it means you cannot bind two distinct actions to an unshifted and shifted version of a punctuation key that already implies Shift on some layouts.</li>
+  <li>Using active-descendant virtual focus inside a modal combobox demands strict ID synchronization between the input and rendered option nodes. If an empty filter result leaves a stale active-descendant ID pointing to an unmounted option, assistive technology loses track of selection, so the active reference must clear to undefined whenever no item is selected.</li>
 </ul>
-<p>If you are building a keyboard-heavy React application, start by centralizing every shortcut behind one hook with IME, editable-target, boundary, and focus-trap guards turned on by default. Make workspaces opt into keyboard ownership with a single DOM attribute rather than brittle path checks, cache external store snapshots before handing them to <code>useSyncExternalStore</code>, and keep your command palette's combobox focus model strictly aligned with the WAI-ARIA Authoring Practices Guide. Those four habits remove an entire class of focus and shortcut bugs before they ever reach a user.</p>
+
+<p>If you are building a keyboard-heavy React application, start by centralizing every shortcut behind one guarded dispatcher with IME, editable-target, boundary, and focus-trap checks enabled by default. Let interactive workspaces claim keyboard ownership with a single declarative DOM attribute, cache external-store snapshots before handing them to React, and align your command palette's combobox focus model strictly with the WAI-ARIA Authoring Practices Guide. Those four habits remove an entire class of focus and shortcut bugs before they ever reach a user.</p>
+
+<h2>References</h2>
+
+<ul>
+  <li><a href="https://www.w3.org/WAI/WCAG22/Understanding/character-key-shortcuts.html">W3C Understanding WCAG 2.2 SC 2.1.4: Character Key Shortcuts</a>: Normative accessibility criteria requiring single-character shortcuts to be disableable, remappable with modifiers, or active only on component focus.</li>
+  <li><a href="https://www.w3.org/TR/uievents/">W3C UI Events Specification</a>: Browser event specification defining IME composition events and keyboard composition state during multi-keystroke input.</li>
+  <li><a href="https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/">WAI-ARIA Authoring Practices Guide: Dialog (Modal) Pattern</a>: Focus trapping, background inertness, Escape dismissal, and focus restoration requirements for modal dialogs.</li>
+  <li><a href="https://www.w3.org/WAI/ARIA/apg/patterns/combobox/">WAI-ARIA Authoring Practices Guide: Combobox Pattern</a>: Keyboard and ARIA contract for keeping DOM focus on a search input while managing listbox selection with active-descendant references.</li>
+</ul>
 `,
 };

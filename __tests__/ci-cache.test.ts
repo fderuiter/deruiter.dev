@@ -767,7 +767,7 @@ describe("CI Workflow Dual Caching and Isolation Suite", () => {
       }
     });
 
-    it("disables setup-node auto-caching on every non-caching step and preserves the cold-miss npm cache fallback", () => {
+    it("disables setup-node auto-caching on every non-caching step and preserves the cold-miss npm cache fallback on main only", () => {
       const compositeDoc = parseCompositeAction();
       const compositeSteps = compositeDoc.runs?.steps ?? [];
 
@@ -780,6 +780,7 @@ describe("CI Workflow Dual Caching and Isolation Suite", () => {
       expect(fallbackStep?.with?.["cache-dependency-path"]).toBe(
         "package-lock.json"
       );
+      expect(fallbackStep?.if).toContain("github.ref == 'refs/heads/main'");
       expect(fallbackStep?.if).toContain(
         "steps.node-modules-cache.outputs.cache-hit != 'true'"
       );
@@ -812,6 +813,189 @@ describe("CI Workflow Dual Caching and Isolation Suite", () => {
       }
 
       expect(nonCachingSetupNodeSteps).toBeGreaterThanOrEqual(4);
+    });
+
+    it("splits node_modules and OSS credits caches into restore on all refs and main-only save on miss", () => {
+      const actionRaw = fs.readFileSync(actionPath, "utf8");
+      expect(actionRaw).not.toMatch(/uses:\s*actions\/cache@/);
+
+      const doc = parseCompositeAction();
+      const steps = doc.runs?.steps ?? [];
+
+      const expectedCacheSha = "55cc8345863c7cc4c66a329aec7e433d2d1c52a9";
+      const expectedSetupNodeSha = "8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce";
+
+      const restoreNodeModulesIdx = steps.findIndex(
+        (s) => s.id === "node-modules-cache"
+      );
+      const installIdx = steps.findIndex(
+        (s) => s.name === "Install Dependencies (Cache Miss Fallback)"
+      );
+      const saveNodeModulesIdx = steps.findIndex(
+        (s) => s.name === "Save node_modules Cache"
+      );
+
+      expect(restoreNodeModulesIdx).toBeGreaterThan(-1);
+      expect(installIdx).toBeGreaterThan(restoreNodeModulesIdx);
+      expect(saveNodeModulesIdx).toBeGreaterThan(installIdx);
+
+      const restoreNodeModules = steps[restoreNodeModulesIdx];
+      const saveNodeModules = steps[saveNodeModulesIdx];
+      expect(restoreNodeModules.uses).toBe(
+        `actions/cache/restore@${expectedCacheSha}`
+      );
+      expect(restoreNodeModules.if).not.toContain("refs/heads/main");
+      expect(saveNodeModules.uses).toBe(
+        `actions/cache/save@${expectedCacheSha}`
+      );
+      expect(saveNodeModules.if).toContain("inputs.install-mode == 'full'");
+      expect(saveNodeModules.if).toContain("github.ref == 'refs/heads/main'");
+      expect(saveNodeModules.if).toContain(
+        "steps.node-modules-cache.outputs.cache-hit != 'true'"
+      );
+      expect(saveNodeModules.with?.path).toBe(restoreNodeModules.with?.path);
+      expect(saveNodeModules.with?.key).toBe(restoreNodeModules.with?.key);
+
+      const restoreOssIdx = steps.findIndex(
+        (s) => s.id === "oss-credits-cache"
+      );
+      const generateOssIdx = steps.findIndex(
+        (s) => s.name === "Generate OSS Credits"
+      );
+      const saveOssIdx = steps.findIndex(
+        (s) => s.name === "Save OSS Credits Cache"
+      );
+
+      expect(restoreOssIdx).toBeGreaterThan(-1);
+      expect(generateOssIdx).toBeGreaterThan(restoreOssIdx);
+      expect(saveOssIdx).toBeGreaterThan(generateOssIdx);
+
+      const restoreOss = steps[restoreOssIdx];
+      const saveOss = steps[saveOssIdx];
+      expect(restoreOss.uses).toBe(`actions/cache/restore@${expectedCacheSha}`);
+      expect(restoreOss.if).not.toContain("refs/heads/main");
+      expect(saveOss.uses).toBe(`actions/cache/save@${expectedCacheSha}`);
+      expect(saveOss.if).toContain("inputs.install-mode == 'full'");
+      expect(saveOss.if).toContain("inputs.cache-oss-credits == 'true'");
+      expect(saveOss.if).toContain("github.ref == 'refs/heads/main'");
+      expect(saveOss.if).toContain(
+        "steps.oss-credits-cache.outputs.cache-hit != 'true'"
+      );
+      expect(saveOss.with?.path).toBe(restoreOss.with?.path);
+      expect(saveOss.with?.key).toBe(restoreOss.with?.key);
+
+      const setupNodeSteps = steps.filter((s) =>
+        s.uses?.startsWith("actions/setup-node@")
+      );
+      expect(setupNodeSteps.length).toBeGreaterThanOrEqual(2);
+      for (const step of setupNodeSteps) {
+        expect(step.uses).toBe(`actions/setup-node@${expectedSetupNodeSha}`);
+      }
+    });
+  });
+
+  describe("Prune Closed PR Caches Workflow", () => {
+    const pruneWorkflowPath = path.join(
+      process.cwd(),
+      ".github/workflows/prune-closed-pr-caches.yml"
+    );
+
+    interface PruneWorkflowDoc {
+      name?: string;
+      on?: {
+        pull_request?: {
+          types?: string[];
+        };
+        schedule?: Array<{ cron?: string }>;
+        workflow_dispatch?: unknown;
+      };
+      permissions?: Record<string, string>;
+      concurrency?: {
+        group?: string;
+        "cancel-in-progress"?: boolean | string;
+      };
+      jobs?: Record<
+        string,
+        WorkflowJob & {
+          env?: Record<string, string>;
+        }
+      >;
+    }
+
+    const parsePruneWorkflow = (): PruneWorkflowDoc =>
+      yaml
+        .parseDocument(fs.readFileSync(pruneWorkflowPath, "utf8"), {
+          strict: true,
+          uniqueKeys: true,
+        })
+        .toJS() as PruneWorkflowDoc;
+
+    it("triggers on pull_request close, daily schedule, and workflow_dispatch", () => {
+      expect(fs.existsSync(pruneWorkflowPath)).toBe(true);
+      const doc = parsePruneWorkflow();
+      expect(doc.on?.pull_request?.types).toEqual(["closed"]);
+      expect(Array.isArray(doc.on?.schedule)).toBe(true);
+      expect(doc.on?.schedule?.length).toBeGreaterThan(0);
+      expect(doc.on?.schedule?.[0]?.cron).toMatch(/^\d+\s+\d+\s+\*\s+\*\s+\*$/);
+      expect(doc.on && "workflow_dispatch" in doc.on).toBe(true);
+    });
+
+    it("enforces least-privilege permissions, ubuntu-slim runner, explicit timeout, and zero third-party actions", () => {
+      const doc = parsePruneWorkflow();
+      expect(doc.permissions).toEqual({});
+
+      const jobEntries = Object.entries(doc.jobs ?? {});
+      expect(jobEntries).toHaveLength(1);
+      const [, job] = jobEntries[0];
+
+      expect(job["runs-on"]).toBe("ubuntu-slim");
+      expect(job["timeout-minutes"]).toBeGreaterThan(0);
+      expect(job["timeout-minutes"]).toBeLessThanOrEqual(10);
+      expect(job.permissions).toEqual({
+        actions: "write",
+        "pull-requests": "read",
+      });
+
+      const steps = job.steps ?? [];
+      expect(steps.length).toBeGreaterThan(0);
+      for (const step of steps) {
+        expect(step.uses).toBeUndefined();
+      }
+    });
+
+    it("binds event fields and tokens via env:, validates PR_NUMBER, avoids ${{ }} in run:, and handles 403/404 cleanly", () => {
+      const doc = parsePruneWorkflow();
+      const [, job] = Object.entries(doc.jobs ?? {})[0];
+
+      expect(job.env?.GH_TOKEN).toBe("${{ github.token }}");
+      expect(job.env?.REPO).toBe("${{ github.repository }}");
+      expect(job.env?.EVENT_NAME).toBe("${{ github.event_name }}");
+      expect(job.env?.PR_NUMBER).toBe(
+        "${{ github.event.pull_request.number }}"
+      );
+
+      const runScript = (job.steps ?? [])
+        .map((step) => step.run ?? "")
+        .join("\n");
+      expect(runScript).not.toContain("${{");
+      expect(runScript).toContain("^[0-9]+$");
+      expect(runScript).toContain("refs/pull/${PR_NUMBER}/merge");
+      expect(runScript).toContain("^refs/pull/[0-9]+/merge$");
+      expect(runScript).toContain("gh api");
+      expect(runScript).toContain("HTTP 403");
+      expect(runScript).toContain("HTTP 404");
+      expect(runScript).toContain("::notice::");
+    });
+
+    it("isolates schedule, workflow_dispatch, and pull_request concurrency groups", () => {
+      const doc = parsePruneWorkflow();
+      const group = doc.concurrency?.group ?? "";
+      expect(group).toContain("github.event_name == 'workflow_dispatch'");
+      expect(group).toContain("github.run_id");
+      expect(group).toContain("github.event_name == 'schedule'");
+      expect(group).toContain("github.ref");
+      expect(group).toContain("github.event.pull_request.number");
+      expect(doc.concurrency?.["cancel-in-progress"]).toBe(false);
     });
   });
 });

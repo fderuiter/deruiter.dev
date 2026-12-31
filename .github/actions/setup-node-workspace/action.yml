@@ -40,13 +40,13 @@ runs:
     - name: Restore node_modules Cache
       id: node-modules-cache
       if: inputs.install-mode == 'full'
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: node_modules
         key: node-modules-${{ runner.os }}-${{ runner.arch }}-${{ steps.node-runtime.outputs.version }}-abi${{ steps.node-runtime.outputs.abi }}-${{ hashFiles('package-lock.json') }}
 
     - name: Setup Node.js (npm Cache Fallback)
-      if: inputs.install-mode == 'full' && steps.node-modules-cache.outputs.cache-hit != 'true'
+      if: inputs.install-mode == 'full' && github.ref == 'refs/heads/main' && steps.node-modules-cache.outputs.cache-hit != 'true'
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: ${{ inputs.node-version }}
@@ -60,6 +60,13 @@ runs:
         SKIP_OSS_CREDITS: "1"
       run: npm ci
 
+    - name: Save node_modules Cache
+      if: inputs.install-mode == 'full' && github.ref == 'refs/heads/main' && steps.node-modules-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: node_modules
+        key: node-modules-${{ runner.os }}-${{ runner.arch }}-${{ steps.node-runtime.outputs.version }}-abi${{ steps.node-runtime.outputs.abi }}-${{ hashFiles('package-lock.json') }}
+
     - name: Verify Repository Install Policy (Warm Cache Hit)
       if: inputs.install-mode == 'full' && steps.node-modules-cache.outputs.cache-hit == 'true'
       shell: bash
@@ -68,7 +75,7 @@ runs:
     - name: Restore OSS Credits Cache
       id: oss-credits-cache
       if: inputs.install-mode == 'full' && inputs.cache-oss-credits == 'true'
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
           lib/oss-credits/internal/credits.generated.json
@@ -80,6 +87,16 @@ runs:
       if: inputs.install-mode == 'full' && (inputs.cache-oss-credits != 'true' || steps.oss-credits-cache.outputs.cache-hit != 'true')
       shell: bash
       run: npx --no-install tsx scripts/oss-credits.ts
+
+    - name: Save OSS Credits Cache
+      if: inputs.install-mode == 'full' && inputs.cache-oss-credits == 'true' && github.ref == 'refs/heads/main' && steps.oss-credits-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          lib/oss-credits/internal/credits.generated.json
+          lib/oss-credits/internal/registry-facts.generated.json
+          public/third-party-notices.txt
+        key: oss-credits-${{ hashFiles('package-lock.json', 'package.json', 'scripts/oss-credits.ts', 'scripts/oss-credits-fetch.ts', 'lib/oss-credits/**/*.ts', 'lib/clinical-standards/profile.ts') }}
 
     - name: Generate Prisma Client and Design Theme
       if: inputs.install-mode == 'full'

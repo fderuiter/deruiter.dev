@@ -133,7 +133,7 @@ export function parseHotkey(hotkey: string): ParsedHotkey {
  *
  * @returns True on macOS and iOS, false elsewhere and during server rendering.
  */
-export function isApplePlatform(): boolean {
+function isApplePlatform(): boolean {
   if (typeof navigator === "undefined") return false;
   const nav = navigator as Navigator & {
     userAgentData?: { platform?: string };

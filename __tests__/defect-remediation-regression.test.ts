@@ -3472,8 +3472,8 @@ describe("GitHub Actions workflow security and determinism hardening", () => {
   const readWorkflow = (name: string) =>
     fs.readFileSync(path.join(workflowDir, name), "utf8");
 
-  it("enforces explicit checkout credential policy, concurrency controls, and lockfile-pinned npm caching across all 16 workflows", () => {
-    expect(workflowFiles).toHaveLength(16);
+  it("enforces explicit checkout credential policy, concurrency controls, and lockfile-pinned npm caching across all 17 workflows", () => {
+    expect(workflowFiles).toHaveLength(17);
 
     for (const file of workflowFiles) {
       const content = readWorkflow(file);

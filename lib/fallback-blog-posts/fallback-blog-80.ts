@@ -3,51 +3,29 @@ import type { BlogPostData } from "./types";
 export const post: BlogPostData = {
   id: "fallback-blog-80",
   slug: "building-a-browser-ast-tactic-engine-in-pure-typescript",
-  title: "Building a browser AST tactic engine in pure TypeScript",
-  dek: "How I built a zero-dependency theorem-proving engine in TypeScript covering a Pratt parser, asymmetric Nat definitional reduction, polynomial ring normalization, Lean 4 export, RAM economics, and CI reachability replays.",
+  title: "Building a Browser AST Tactic Engine in Pure TypeScript",
+  dek: "How to design a zero-dependency theorem-proving engine in TypeScript covering Pratt parsing, asymmetric natural-number reduction, polynomial ring normalization, Lean 4 proof export, deterministic RAM budgets, and live-engine CI reachability replays.",
   pillar: "formal-verification",
   tags: "formal-verification, typescript, ast, pratt-parser, theorem-proving, lean4, mathlib, compilers, static-analysis, game-engineering",
   published: true,
-  reading_time_minutes: 12,
+  reading_time_minutes: 11,
   hero_image_url: null,
   created_at: new Date("2026-12-22T18:00:00.000Z"),
-  updated_at: new Date("2026-12-22T18:00:00.000Z"),
+  updated_at: new Date("2026-12-31T06:00:00.000Z"),
   body: `
-<p>Running an interactive proof assistant inside a web page hits an infrastructure wall almost immediately. A real dependent type kernel such as Lean 4 needs either a WebAssembly runtime exceeding 50 MB on the client or a remote language server running behind serverless functions with cold starts and network round trips. If a reader on a phone taps a tactic card on a syntax tree and waits two seconds for a container to wake up, the feedback loop is dead.</p>
-<p>When I designed the formal methods engine in <code>lib/quasi-perfect/</code>, I wrote down that constraint in <code>adr/0002-formal-methods-game-ast-engine.md</code>. The decision was to build a pure TypeScript AST transformation and tactic evaluation engine with zero external runtime dependencies. Every tactic step evaluates synchronously in under 5 ms in the browser, carries no theorem prover binaries or KaTeX runtime in the bundle, and enforces deterministic resource accounting on every click or keypress.</p>
-<p>On <code>main</code>, that engine has grown to 13 TypeScript modules implementing 21 tactics across 30 campaign levels and 40 Vitest test suites. Building a small syntactic engine that stays faithful to real proof assistant semantics is harder than it looks, because every shortcut you take in reduction, substitution, or level design shows up as a broken proof or a misleading error message. In this post, I walk through the seven subsystems that hold the engine together and the honest limits that separate a browser tactic engine from a full dependent type kernel.</p>
+<p>Interactive theorem proving in a web browser hits an infrastructure wall almost immediately: a full dependent type kernel such as Lean 4 needs either a WebAssembly runtime exceeding 50 MB on the client or a remote language server with cold starts and network round trips. A zero-dependency pure-TypeScript AST tactic engine trades kernel completeness for synchronous sub-5 ms evaluation, tiny bundles, and deterministic feedback loops while staying faithful to core proof-assistant semantics.</p>
+
+<p>If a reader on a phone taps a tactic card on a syntax tree and waits two seconds for a remote container to wake up, the feedback loop is dead. When I designed the interactive formal-methods engine powering <a href="/arcade/quasi-puzzler">/arcade/quasi-puzzler</a>, I chose a strict browser-native constraint: zero external runtime dependencies, no theorem-prover binaries or math-typesetting runtimes in the bundle, synchronous tactic evaluation in under 5 ms, and deterministic resource accounting on every click or keypress.</p>
+
+<p>That engine has grown to 21 tactics across 30 campaign levels backed by 40 automated test suites. Building a small syntactic engine that stays faithful to real proof-assistant semantics is harder than it looks, because every shortcut taken in reduction, substitution, or level design surfaces as a broken proof or a misleading error message. Alongside <a href="/blog/browser-proof-studio-ast-prover-countermodels-and-mobile-split">the browser proof studio architecture</a> and <a href="/blog/bigint-fourier-motzkin-linear-arithmetic-entailment-in-typescript">BigInt Fourier-Motzkin linear arithmetic entailment</a>, this post walks through the seven subsystems that hold the tactic engine together and the honest theoretical limits separating it from a full dependent type kernel.</p>
 
 <h2>Pratt parsing with 1-based column carets and binder awareness</h2>
-<p>Players and sandbox authors type formulas as plain text, mixing ASCII spellings like <code>forall n, n + 0 = n</code> or <code>a -&gt; b /\ c</code> with Unicode symbols like <code>∀</code>, <code>∃</code>, <code>→</code>, <code>∧</code>, <code>∨</code>, <code>≤</code>, <code>≥</code>, and <code>≠</code>. The compiler in <code>lib/quasi-perfect/compiler.ts</code> turns that text into an <code>ASTNode</code> tree in two phases: <code>tokenizeFormula</code> (lines 54 to 170) and <code>parseFormula</code> (lines 310 to 513).</p>
-<p>Every token records its 1-based source column so syntax failures point to the exact character that broke the parse. <code>ParseError</code> (lines 3 to 25) formats a diagnostic message with a caret line underneath the raw input string:</p>
 
-<pre><code class="language-ts">// lib/quasi-perfect/compiler.ts (lines 3-25)
-export class ParseError extends Error {
-  column: number;
-  line: number;
-  formattedMessage: string;
+<p>Players and sandbox authors type formulas as plain text, mixing ASCII spellings (such as forall, exists, arrow implications, and slash-based conjunctions or disjunctions) with standard mathematical Unicode symbols. The formula compiler turns that text into an abstract syntax tree in two phases: tokenization and Pratt parsing.</p>
 
-  constructor(
-    message: string,
-    column: number,
-    line: number = 1,
-    input?: string
-  ) {
-    let formatted = \`Syntax error at column \${column}: \${message}\`;
-    if (input) {
-      const pointer = " ".repeat(Math.max(0, column - 1)) + "^";
-      formatted += \`\\n\${input}\\n\${pointer}\`;
-    }
-    super(formatted);
-    this.name = "ParseError";
-    this.column = column;
-    this.line = line;
-    this.formattedMessage = formatted;
-  }
-}</code></pre>
+<p>Every token records its 1-based source column so syntax failures point to the exact character that broke the parse. When a parse fails, the error formatter prints the raw input line with a caret positioned directly underneath the offending column. During tokenization, ASCII quantifier keywords normalize immediately into canonical quantifier operator tokens, two-character operators are matched ahead of single-character operators, and any unrecognized character raises a syntax error carrying its column index.</p>
 
-<p>In <code>tokenizeFormula</code>, ASCII keywords <code>forall</code> and <code>exists</code> normalize immediately into <code>OPERATOR</code> tokens with values <code>∀</code> and <code>∃</code>, while two-character operators (<code>-&gt;</code>, <code>!=</code>, <code>&lt;=</code>, <code>&gt;=</code>, <code>/\</code>, <code>\/</code>) are matched before single-character operators. Any unrecognized character throws a <code>ParseError</code> carrying its column index.</p>
-<p>Parsing uses a Pratt loop driven by the <code>BINARY_OPERATORS</code> table (lines 179 to 306). Each entry declares a numeric precedence, associativity, target <code>NodeType</code>, and canonical display symbol:</p>
+<p>Expression parsing uses a classic Pratt precedence-climbing loop driven by an 8-tier operator table declaring numeric precedence, associativity, target AST node kind, and canonical display symbol:</p>
 
 <table>
   <thead>
@@ -55,363 +33,128 @@ export class ParseError extends Error {
       <th>Precedence</th>
       <th>Operators</th>
       <th>Associativity</th>
-      <th>AST <code>NodeType</code></th>
+      <th>AST node kind</th>
     </tr>
   </thead>
   <tbody>
     <tr>
       <td>10</td>
-      <td><code>-&gt;</code>, <code>→</code></td>
-      <td>right</td>
-      <td><code>Implication</code></td>
+      <td>Implication arrow</td>
+      <td>Right</td>
+      <td>Implication</td>
     </tr>
     <tr>
       <td>20</td>
-      <td><code>\/</code>, <code>∨</code></td>
-      <td>left</td>
-      <td><code>Disjunction</code></td>
+      <td>Logical disjunction (OR)</td>
+      <td>Left</td>
+      <td>Disjunction</td>
     </tr>
     <tr>
       <td>30</td>
-      <td><code>/\</code>, <code>∧</code></td>
-      <td>left</td>
-      <td><code>Conjunction</code></td>
+      <td>Logical conjunction (AND)</td>
+      <td>Left</td>
+      <td>Conjunction</td>
     </tr>
     <tr>
       <td>40</td>
-      <td><code>=</code>, <code>!=</code>, <code>≠</code>, <code>&lt;=</code>, <code>≤</code>, <code>&gt;=</code>, <code>≥</code>, <code>&lt;</code>, <code>&gt;</code></td>
-      <td>left</td>
-      <td><code>Equality</code> or <code>Inequality</code></td>
+      <td>Equality and inequalities (=, !=, &lt;=, &gt;=, &lt;, &gt;)</td>
+      <td>Left</td>
+      <td>Equality or Inequality</td>
     </tr>
     <tr>
       <td>50</td>
-      <td><code>+</code>, <code>-</code></td>
-      <td>left</td>
-      <td><code>Operator</code></td>
+      <td>Addition and subtraction (+, -)</td>
+      <td>Left</td>
+      <td>Arithmetic Operator</td>
     </tr>
     <tr>
       <td>60</td>
-      <td><code>*</code>, <code>/</code>, <code>×</code></td>
-      <td>left</td>
-      <td><code>Operator</code></td>
+      <td>Multiplication and division (*, /)</td>
+      <td>Left</td>
+      <td>Arithmetic Operator</td>
     </tr>
     <tr>
       <td>70</td>
-      <td><code>^</code></td>
-      <td>right</td>
-      <td><code>Operator</code></td>
+      <td>Exponentiation (^)</td>
+      <td>Right</td>
+      <td>Arithmetic Operator</td>
     </tr>
     <tr>
       <td>80</td>
-      <td>prefix <code>~</code>, <code>¬</code>, <code>!</code>, <code>-</code>, <code>+</code></td>
-      <td>prefix</td>
-      <td><code>Negation</code> or <code>Operator</code></td>
+      <td>Prefix negation and unary signs</td>
+      <td>Prefix</td>
+      <td>Negation or Unary Operator</td>
     </tr>
   </tbody>
 </table>
 
-<p>Inside <code>parseExpression(minPrecedence)</code>, right-associative operators like implication (<code>a → b → c</code>) and exponentiation (<code>a ^ b ^ c</code>) recurse with <code>opDef.precedence</code>, while left-associative operators recurse with <code>opDef.precedence + 1</code>. Quantifiers (<code>∀ x y, body</code>) collect one or more identifier names, require a comma, parse the body at precedence 0 so the scope extends as far right as possible, and wrap the body in nested <code>Forall</code> or <code>Exists</code> nodes in reverse binder order.</p>
-<p>Adding quantifiers exposed a subtle bug in hypothesis lists. Users can separate multiple hypotheses with newlines, semicolons, or commas, as in <code>h1: a = b, h2: b = c</code>. If a hypothesis contains a quantifier like <code>add_zero: ∀ n, n + 0 = n</code>, a naive comma splitter cuts the hypothesis in half right after <code>n</code>. In <code>parseHypotheses</code> (lines 537 to 596), the scanner tracks both <code>parenDepth</code> and <code>openBinders</code>. Every <code>∀</code>, <code>∃</code>, <code>forall</code>, or <code>exists</code> increments <code>openBinders</code>, and the next top-level comma consumes one binder and stays inside the current hypothesis string instead of starting a new item. Newlines and semicolons reset <code>openBinders</code> to zero so a malformed line cannot poison the hypotheses that follow.</p>
+<p>Right-associative operators like implication and exponentiation recurse at their own precedence level, while left-associative operators recurse at precedence plus one. Quantifiers collect one or more identifier names, require a comma separator, parse the body at precedence zero so scope extends as far right as possible, and wrap the body in nested universal or existential nodes in reverse binder order.</p>
 
-<h2>Asymmetric Nat definitional reduction and honest rfl</h2>
-<p>One of the easiest traps when simulating a proof assistant is making <code>rfl</code> too smart. If your reflexivity tactic silently normalizes both sides with algebraic simplification, beginners learn the wrong mental model of definitional equality. In <a href="https://lean-lang.org/theorem_proving_in_lean4/inductive_types.html">Theorem Proving in Lean 4, Chapter 7 (Inductive Types)</a>, <code>Nat.add</code> is defined by structural recursion on its second argument: <code>m + 0</code> reduces definitionally to <code>m</code>, so <code>add_zero</code> holds by <code>rfl</code>, whereas <code>0 + n = n</code> does not reduce on an open variable <code>n</code> and requires induction or a lemma.</p>
-<p>In <code>lib/quasi-perfect/tactics.ts</code> (lines 30 to 40), <code>reduceByDefinition</code> mirrors that exact asymmetry:</p>
+<p>Adding quantifiers exposed a subtle bug in hypothesis lists. Users can separate multiple hypotheses with newlines, semicolons, or commas. When a hypothesis contains a quantifier such as a universally quantified addition identity, a naive comma splitter cuts the hypothesis in half right after the bound variable. Tracking both parenthesis nesting depth and open quantifier binder count fixes the split: every quantifier keyword increments the open-binder counter, and the next top-level comma consumes one binder and stays inside the current hypothesis instead of starting a new item. Newlines and semicolons reset the open-binder counter to zero so a malformed line cannot poison the hypotheses that follow.</p>
 
-<pre><code class="language-ts">// lib/quasi-perfect/tactics.ts (lines 30-40)
-function reduceByDefinition(node: ASTNode): ASTNode {
-  if (!node.children || node.children.length === 0) return node;
-  const children = node.children.map(reduceByDefinition);
-  if (node.type === "Operator" && children.length === 2) {
-    const [lhs, rhs] = children;
-    const rhsIsZero = rhs.type === "Constant" && Number(rhs.value) === 0;
-    if (rhsIsZero && node.value === "+") return lhs;
-    if (rhsIsZero && (node.value === "*" || node.value === "×")) return rhs;
-  }
-  return { ...node, children };
-}</code></pre>
+<h2>Asymmetric natural-number reduction and honest reflexivity</h2>
 
-<p>Only a zero constant on the right side unfolds: <code>e + 0</code> becomes <code>e</code>, and <code>e * 0</code> becomes <code>0</code>. Meanwhile <code>0 + e</code> stays untouched, so a player facing <code>0 + n = n</code> cannot close it with <code>rfl</code> alone.</p>
-<p>Closed numerals behave differently. As documented in <a href="https://lean-lang.org/doc/reference/latest/Basic-Types/Natural-Numbers/">The Lean Language Reference, Section 21.1 (Natural Numbers)</a>, Lean overrides closed natural number literal operations in the kernel with arbitrary-precision evaluation so concrete arithmetic like <code>3 + 7 = 10</code> closes by computation rather than unfolding unary successors. <code>tacticDefs.rfl</code> (lines 71 to 139) separates those two paths explicitly:</p>
+<p>One of the easiest traps when simulating a proof assistant is making reflexivity too smart. If a reflexivity tactic silently normalizes both sides with algebraic simplification, beginners learn the wrong mental model of definitional equality. In <a href="https://lean-lang.org/theorem_proving_in_lean4/inductive_types.html">Theorem Proving in Lean 4, Chapter 7 (Inductive Types)</a>, natural-number addition is defined by structural recursion on its second argument: adding zero on the right reduces definitionally to the left term, whereas adding zero on the left of an open variable does not reduce and requires induction or a lemma.</p>
 
-<pre><code class="language-ts">// lib/quasi-perfect/tactics.ts (lines 96-138)
-const [left, right] = nodeToTest.children;
-const leftValue = evaluateArithmetic(left);
-const rightValue = evaluateArithmetic(right);
-const closedEqual =
-  leftValue !== null && rightValue !== null && leftValue === rightValue;
-if (
-  closedEqual ||
-  areNodesEqual(reduceByDefinition(left), reduceByDefinition(right))
-) {
-  const trueNode: ASTNode = {
-    id: \`qed-\${Date.now()}\`,
-    type: "Boolean",
-    value: true,
-  };
-  const newAST = replaceNode(globalAST, nodeToTest.id, trueNode);
-  return {
-    success: true,
-    newAST,
-    ramConsumed: tacticDefs.rfl.baseRamCost,
-    leanProofStep: "rfl",
-    message: "tactic 'rfl' succeeded: equality proven by reflexivity.",
-    isProofComplete: newAST.type === "Boolean" && newAST.value === true,
-  };
-}
+<p>The engine's definitional reducer mirrors that exact asymmetry. Only a zero constant on the right-hand side unfolds: adding zero on the right returns the left operand, and multiplying by zero on the right returns zero. Adding zero on the left of an open variable stays untouched, so a player facing an open left-zero identity cannot close it with reflexivity alone.</p>
 
-if (leftValue !== null && rightValue !== null) {
-  return {
-    success: false,
-    ramConsumed: tacticDefs.rfl.failureCost,
-    message: \`error: 'rfl' failed: \${renderASTString(left)} evaluates to \${leftValue}, not \${rightValue}.\`,
-  };
-}</code></pre>
+<p>Closed numerals follow a different rule. As documented in <a href="https://lean-lang.org/doc/reference/latest/Basic-Types/Natural-Numbers/">The Lean Language Reference, Section 21.1 (Natural Numbers)</a>, Lean overrides closed natural-number literal operations in the kernel with arbitrary-precision evaluation so concrete arithmetic like 3 + 7 = 10 closes by computation rather than unfolding unary successors. The reflexivity tactic splits closed-numeral evaluation from definitional reduction explicitly. Splitting the failure path improves diagnostics too: when both sides are closed numerals that disagree, the engine reports the two evaluated numbers instead of printing a cryptic structural mismatch.</p>
 
-<p>Splitting the failure branch gives much better diagnostics too. When both sides are closed numerals that disagree, the engine reports the evaluated result instead of printing a cryptic structural type mismatch.</p>
-<p>Tactics that consult hypotheses, such as <code>rw</code>, <code>apply</code>, and <code>exact</code> (following the interactive workflow described in <a href="https://lean-lang.org/theorem_proving_in_lean4/tactics.html">Theorem Proving in Lean 4, Chapter 5 (Tactics)</a>), share <code>resolveHypothesis</code> (lines 47 to 68). That helper reverses the hypothesis array so newly introduced local hypotheses shadow older ones in LIFO order. Tier 1 matches an explicit argument against <code>metadata.name</code> (case-insensitively) or node <code>id</code>, and Tier 2 falls back to a structural predicate when the player taps a tactic card without naming a specific hypothesis.</p>
+<p>Tactics that consult local hypotheses, such as rewrite, apply, and exact (following the interactive workflow described in <a href="https://lean-lang.org/theorem_proving_in_lean4/tactics.html">Theorem Proving in Lean 4, Chapter 5 (Tactics)</a>), share a single hypothesis resolver. It searches hypotheses in reverse order so newly introduced local hypotheses shadow older ones in last-in-first-out order, matching an explicit user argument by name or identifier first and falling back to a structural predicate when the player taps a tactic card without naming a hypothesis.</p>
 
 <h2>Polynomial ring normalization and capture-aware pattern matching</h2>
-<p>Algebraic identities like <code>(a + b) ^ 2 = a ^ 2 + 2 * a * b + b ^ 2</code> would take tedious chains of commutativity, associativity, and distributivity rewrites by hand. In Mathlib4, the <a href="https://leanprover-community.github.io/mathlib4_docs/Mathlib/Tactic/Ring/RingNF.html"><code>Mathlib.Tactic.Ring.RingNF</code></a> tactic handles commutative rings and semirings by rewriting expressions into a canonical polynomial normal form and checking whether both sides reduce to the same normal form.</p>
-<p>In <code>lib/quasi-perfect/engine.ts</code> (lines 431 to 569), I implemented a compact version of that idea using a <code>MonomialMap</code> (<code>Record&lt;string, number&gt;</code>) that maps canonical sorted monomial keys like <code>"a^2*b"</code> to numeric coefficients, with the empty string <code>""</code> holding the constant term. <code>addPolynomials</code>, <code>subtractPolynomials</code>, and <code>multiplyPolynomials</code> delete any entry whose coefficient cancels to zero so two equivalent polynomials always carry the exact same key set:</p>
 
-<pre><code class="language-ts">// lib/quasi-perfect/engine.ts (lines 505-569)
-export function astToPolynomial(node: ASTNode): MonomialMap | null {
-  if (node.type === "Constant") {
-    const val = Number(node.value);
-    if (isNaN(val)) return null;
-    return val === 0 ? {} : { "": val };
-  }
+<p>Algebraic identities like expanding the square of a binomial would take tedious chains of commutativity, associativity, and distributivity rewrites by hand. In Mathlib4, the <a href="https://leanprover-community.github.io/mathlib4_docs/Mathlib/Tactic/Ring/RingNF.html">Mathlib RingNF tactic</a> handles commutative rings and semirings by rewriting expressions into a canonical polynomial normal form and checking whether both sides match.</p>
 
-  if (node.type === "Variable") {
-    return { [String(node.value)]: 1 };
-  }
+<p>The browser engine implements a compact version of that idea using a monomial map that associates canonical sorted variable-power keys with numeric coefficients, storing the constant term under the empty key. Polynomial addition, subtraction, multiplication, and non-negative integer exponentiation delete any entry whose coefficient cancels to zero so two equivalent polynomials always carry the exact same key set. Whenever an expression steps outside the commutative ring fragment (division, unknown function applications, or non-integer exponents), conversion returns null and the ring tactic refuses the goal cleanly instead of guessing.</p>
 
-  if (node.type === "Operator" && node.children) {
-    if (node.children.length === 1 && node.value === "-") {
-      const inner = astToPolynomial(node.children[0]);
-      return inner ? subtractPolynomials({}, inner) : null;
-    }
+<p>Quantified lemmas in later chapters require a second set of AST primitives: stripping leading universal binders, matching one side of an equation against a selected subterm, substituting bound variables, checking free variable occurrences, and instantiating replacement terms. Three invariants keep these operations from corrupting the proof board:</p>
 
-    if (node.children.length === 2) {
-      const left = astToPolynomial(node.children[0]);
-      const right = astToPolynomial(node.children[1]);
-      if (!left || !right) return null;
-
-      switch (node.value) {
-        case "+":
-          return addPolynomials(left, right);
-        case "-":
-          return subtractPolynomials(left, right);
-        case "*":
-        case "×":
-          return multiplyPolynomials(left, right);
-        case "^": {
-          const exponent = Number(node.children[1].value);
-          if (Number.isInteger(exponent) && exponent &gt;= 0) {
-            return powerPolynomial(left, exponent);
-          }
-          return null;
-        }
-        default:
-          return null;
-      }
-    }
-  }
-
-  return null;
-}
-
-export function areRingEquivalent(a: ASTNode, b: ASTNode): boolean {
-  const polyA = astToPolynomial(a);
-  const polyB = astToPolynomial(b);
-  if (!polyA || !polyB) return false;
-
-  const keysA = Object.keys(polyA);
-  const keysB = Object.keys(polyB);
-  if (keysA.length !== keysB.length) return false;
-
-  for (const k of keysA) {
-    if (polyA[k] !== polyB[k]) return false;
-  }
-  return true;
-}</code></pre>
-
-<p>Whenever a node falls outside the commutative ring fragment (division, unknown function applications, or non-integer exponents), <code>astToPolynomial</code> returns <code>null</code> and <code>ring</code> refuses the goal cleanly instead of guessing.</p>
-<p>Quantified lemmas in Act 2 require a second set of AST primitives in <code>lib/quasi-perfect/engine.ts</code> (lines 581 to 728). When rewriting a goal with a universally quantified lemma such as <code>∀ a b, a + b = b + a</code>, the engine strips leading universal binders with <code>stripForalls</code>, matches the equation side against the selected subterm using <code>matchPattern</code>, and constructs the replacement term with <code>instantiatePattern</code>:</p>
-
-<pre><code class="language-ts">// lib/quasi-perfect/engine.ts (lines 614-643, 676-728)
-export function substituteVariable(
-  node: ASTNode,
-  name: string,
-  replacement: ASTNode
-): ASTNode {
-  if (node.type === "Variable" && node.value === name) {
-    return freshCopy(replacement, "sub");
-  }
-  if (isQuantifier(node) && node.value === name) return node;
-  if (!node.children || node.children.length === 0) return node;
-  return {
-    ...node,
-    children: node.children.map((child) =&gt;
-      substituteVariable(child, name, replacement)
-    ),
-  };
-}
-
-export function occursFree(node: ASTNode, name: string): boolean {
-  if (node.type === "Variable") return node.value === name;
-  if (isQuantifier(node) && node.value === name) return false;
-  return (node.children ?? []).some((child) =&gt; occursFree(child, name));
-}
-
-export function matchPattern(
-  pattern: ASTNode,
-  term: ASTNode,
-  patternVariables: ReadonlySet&lt;string&gt;,
-  bindings: Map&lt;string, ASTNode&gt; = new Map()
-): boolean {
-  if (
-    pattern.type === "Variable" &&
-    patternVariables.has(String(pattern.value))
-  ) {
-    const name = String(pattern.value);
-    const bound = bindings.get(name);
-    if (bound) return areNodesEqual(bound, term);
-    bindings.set(name, term);
-    return true;
-  }
-  if (pattern.type !== term.type || pattern.value !== term.value) return false;
-  const pc = pattern.children ?? [];
-  const tc = term.children ?? [];
-  if (pc.length !== tc.length) return false;
-  return pc.every((child, i) =&gt;
-    matchPattern(child, tc[i], patternVariables, bindings)
-  );
-}</code></pre>
-
-<p>Three invariants keep these four functions from corrupting the proof board. First, both <code>substituteVariable</code> and <code>occursFree</code> stop descending when they hit a <code>Forall</code> or <code>Exists</code> binder with the same variable name, respecting lexical shadowing. Second, <code>matchPattern</code> checks <code>areNodesEqual(bound, term)</code> whenever a pattern variable appears more than once, so a pattern like <code>x + x</code> only matches identical subterms on both sides. Third, <code>instantiatePattern</code> substitutes all bound holes simultaneously in one pass while tracking a <code>shadowed</code> set, and wraps every inserted subtree in <code>freshCopy</code> so two occurrences of the same matched term never collide on React keys or AST node IDs when a player clicks one of them.</p>
-
-<h2>Lean 4 proof script export and sandbox theorem persistence</h2>
-<p>Every tactic execution returns a <code>leanProofStep</code> string so the UI can render a live Lean 4 proof script alongside the interactive AST. In <code>lib/quasi-perfect/engine.ts</code> (lines 734 to 776), <code>generateLeanProofScript</code> turns the executed step log into a readable theorem block:</p>
-
-<pre><code class="language-ts">// lib/quasi-perfect/engine.ts (lines 734-776)
-export const LEAN_OPEN_GOAL_MARKER =
-  "  -- Goal open: apply a tactic to continue";
-
-const INDUCTION_CASE_LABEL = /^(Base|Step) case:/;
-
-export function generateLeanProofScript(
-  level: PuzzlerLevelDef,
-  steps: LeanProofStep[],
-  isComplete: boolean
-): string {
-  const lines: string[] = [
-    \`-- Theorem: \${level.title}\`,
-    \`-- Chapter \${level.chapter}: \${level.chapterTitle}\`,
-    \`theorem \${level.leanTheoremName} \${level.leanTypeSignature} := by\`,
-  ];
-
-  let openCase: string | undefined;
-  for (const step of steps) {
-    const label = step.subgoalLabel;
-    if (label && INDUCTION_CASE_LABEL.test(label)) {
-      lines.push(
-        label === openCase ? \`    \${step.leanLine}\` : \`  · \${step.leanLine}\`
-      );
-      openCase = label;
-    } else {
-      lines.push(\`  \${step.leanLine}\`);
-      openCase = undefined;
-    }
-  }
-  lines.push(
-    isComplete ? "  -- Q.E.D. Goal closed!" : LEAN_OPEN_GOAL_MARKER
-  );
-
-  return lines.join("\\n");
-}</code></pre>
-
-<p>Two details here prevent subtle regressions. When an <code>induction</code> tactic splits a goal into base and step subgoals, the first step in each branch emits a Lean 4 focus bullet (<code>·</code>) and subsequent steps inside the same branch indent four spaces under it. And when a proof is still unfinished, the script ends with the comment <code>LEAN_OPEN_GOAL_MARKER</code> rather than a placeholder <code>sorry</code> tactic. That keeps an in-progress proof distinct from a goal the player explicitly admitted with <code>sorry</code>.</p>
-<p>Outside the 30-level campaign, <code>lib/quasi-perfect/sandbox.ts</code> (lines 25 to 497) provides a custom theorem workspace backed by <code>localStorage</code> and portable JSON files. It ships three ready-made <code>SANDBOX_PRESETS</code> (<code>binomial</code> for <code>(a + b)^2</code> with <code>ring</code>, <code>tautology</code> for <code>P → P</code> with <code>intro</code> and <code>exact</code>, and <code>decidable</code> for <code>3 + 7 = 10</code> with <code>norm_num</code>), each with gold and silver RAM budgets.</p>
-<p>Custom theorems are capped at <code>MAX_CUSTOM_THEOREMS = 50</code> and validated before persistence. <code>saveCustomTheorem</code> (lines 350 to 383) runs both the goal and hypotheses through <code>parseFormulaWithError</code> and <code>parseHypotheses</code> so unparseable drafts never enter storage, then deduplicates on a composite key of trimmed formula plus NUL byte plus trimmed hypotheses. <code>exportCustomTheorems</code> (lines 406 to 421) writes versioned JSON without local IDs, and <code>importCustomTheorems</code> (lines 435 to 497) accepts either a versioned object or a bare array, assigns fresh IDs to every accepted entry, and skips malformed, duplicate, or over-cap entries with a per-entry warning string rather than failing the whole import.</p>
-
-<h2>Deterministic RAM economics and shared Hacker Mode grading</h2>
-<p>In a real proof assistant, choosing <code>simp</code> or <code>omega</code> over <code>rfl</code> or <code>rw</code> has a real compile-time cost. To make that trade-off legible without introducing wall-clock flakiness, every tactic declares a deterministic <code>baseRamCost</code> and <code>failureCost</code> in simulated gigabytes, and <code>lib/quasi-perfect/ram.ts</code> (lines 8 to 86) owns both the engine rules and the player-facing copy:</p>
-
-<pre><code class="language-ts">// lib/quasi-perfect/ram.ts (lines 8-86)
-export const EXHAUSTION_RULE =
-  "At 0 GB the simulated tactic session stops and the level must be reset, in either mode. Every tactic, sorry included, stays locked until then.";
-
-export function getTacticBlock(
-  tactic: Pick&lt;TacticDef, "name" | "baseRamCost"&gt;,
-  currentRam: number
-): TacticBlock | null {
-  if (!(currentRam &gt; 0)) {
-    return {
-      reason: "exhausted",
-      message: \`Simulated RAM exhausted at 0 GB, so '\${tactic.name}' was refused. Reset the level to continue; every tactic, sorry included, is locked until then.\`,
-    };
-  }
-  if (currentRam &lt; tactic.baseRamCost) {
-    return {
-      reason: "insufficient",
-      message: \`FATAL ERROR: Insufficient RAM for tactic '\${tactic.name}'. Required: \${tactic.baseRamCost} GB, Available: \${currentRam.toFixed(1)} GB.\`,
-    };
-  }
-  return null;
-}
-
-export const STORY_RAM_MULTIPLIER = 2;
-
-export function getStartingRam(
-  level: Pick&lt;PuzzlerLevelDef, "initialRam"&gt;,
-  mode: GameMode
-): number {
-  return mode === "story"
-    ? level.initialRam * STORY_RAM_MULTIPLIER
-    : level.initialRam;
-}
-
-export function computeLevelStars(
-  level: Pick&lt;
-    PuzzlerLevelDef,
-    "initialRam" | "goldRamTarget" | "silverRamTarget"
-  &gt;,
-  mode: GameMode,
-  remainingRam: number,
-  usedSorry: boolean
-): number {
-  if (usedSorry) return 0;
-  const ramUsed = getStartingRam(level, mode) - remainingRam;
-  const hackerEquivalentRemaining = level.initialRam - ramUsed;
-  if (hackerEquivalentRemaining &gt;= level.goldRamTarget) return 3;
-  if (hackerEquivalentRemaining &gt;= level.silverRamTarget) return 2;
-  return 1;
-}</code></pre>
-
-<p>Two design choices keep the economy coherent. First, checking <code>!(currentRam &gt; 0)</code> before checking <code>baseRamCost</code> closes a subtle loophole: once a session hits 0 GB, even a 0 GB <code>sorry</code> card is refused until the level is reset, and the same <code>EXHAUSTION_RULE</code> string feeds the HUD, the Theory Briefing, and the manual so documentation and engine logic cannot drift apart. Second, <code>getStartingRam</code> doubles the budget in Story Mode (<code>STORY_RAM_MULTIPLIER = 2</code>), while <code>computeLevelStars</code> converts RAM spent back into <code>hackerEquivalentRemaining</code> before checking <code>goldRamTarget</code> and <code>silverRamTarget</code>. Story Mode gives players room to experiment without hitting 0 GB, while three-star mastery still requires the exact same RAM efficiency as Hacker Mode.</p>
-
-<h2>Live-engine CI reachability testing across 30 levels and 12 banned variants</h2>
-<p>Static level data rots quickly when you tune tactic costs or tighten reduction rules. Issue <code>#1939</code> proved that the hard way: levels 11 and 16 asked for more remaining RAM than their own hinted solutions could leave, making three stars impossible, and level 16's paper calculation assumed <code>simp</code> could close an inequality with <code>&gt;</code> even though the live <code>simp</code> implementation had no rule for <code>&gt;</code>.</p>
-<p>To prevent paper-only proofs from ever merging again, <code>__tests__/quasi-puzzler-gold-reachable.test.ts</code> (lines 23 to 228) replays every campaign proof and every constrained variant directly through <code>tacticDefs</code>. The test suite defines <code>playPath</code> (lines 48 to 111), which mirrors the interactive board: for each tactic ID in a reference proof, it walks the active goal's AST nodes and hypothesis nodes in order, runs <code>tacticDefs[id].execute(node, goal.goal, goal.hypotheses, arg)</code>, takes the first succeeding target, accumulates <code>ramConsumed</code> and step counts, splices any <code>newSubGoals</code> from branching tactics like <code>induction</code> or <code>split</code>, and advances to the next open subgoal.</p>
-<p>Using <code>playPath</code>, the suite enforces four invariants across all 30 entries in <code>LEVEL_REFERENCE_PROOFS</code> and <code>LEVEL_VARIANT_RULES</code> (<code>lib/quasi-perfect/variants.ts</code>, lines 63 to 185):</p>
 <ul>
-  <li>Every level from 1 to 30 has a reference proof composed exclusively of tactics offered in that level's hand, solves the goal honestly, and earns 3 stars in Hacker Mode via <code>computeLevelStars</code> with <code>silverRamTarget &lt; goldRamTarget</code>.</li>
-  <li>Every level's step count matches <code>getLevelPar(level)</code> exactly, earning the Golfed badge via <code>isGolfedRun</code> while failing if one extra step is added or <code>sorry</code> is used.</li>
-  <li>Every level's <code>tight-ram</code> variant sets <code>startingRam</code> at or below the gold RAM budget (<code>initialRam - goldRamTarget</code>) in both modes, leaving zero room for a failed tactic, and every <code>step-limit</code> variant caps the run at <code>getLevelPar(level)</code>.</li>
-  <li>All 12 levels with a second valid proof route (levels 5, 12, 13, 14, 16, 19, 20, 25, 26, 27, 28, and 30) define a <code>banned</code> variant that removes a tactic actually used by the base reference proof and verifies an alternate honest proof through the live engine without that card in hand.</li>
+  <li>Lexical shadowing: Both variable substitution and free-occurrence checks stop descending whenever they hit a universal or existential binder with the same variable name.</li>
+  <li>Repeated pattern-variable consistency: Pattern matching checks structural equality whenever a pattern variable appears more than once, ensuring a pattern like x + x only matches identical subterms on both sides.</li>
+  <li>Simultaneous instantiation with fresh node IDs: Instantiation substitutes all bound holes in one pass while tracking shadowed binders and assigns fresh node identifiers to every inserted subtree so two occurrences of a matched term never collide on UI keys or click targets.</li>
 </ul>
-<p>When someone edits a tactic rule in <code>lib/quasi-perfect/tactics.ts</code> or adjusts a level's budget in <code>levels.ts</code>, this suite catches unreachable gold targets, broken hints, and invalid banned-tactic routes in milliseconds before a PR can merge.</p>
+
+<h2>Lean 4 proof script export and local sandbox persistence</h2>
+
+<p>Every tactic execution returns a Lean 4 tactic line so the interface can render a live proof script alongside the interactive syntax tree. Two small formatting rules keep exported scripts honest. When an induction tactic splits a goal into base and step subgoals, the first step in each branch emits a Lean 4 focus bullet and subsequent steps inside the same branch indent four spaces underneath it. When a proof is still unfinished, the script closes with an open-goal comment rather than a placeholder admission tactic, keeping an in-progress proof distinct from a goal the player explicitly admitted.</p>
+
+<p>Outside the 30-level campaign, a custom theorem sandbox backed by browser local storage and portable JSON files ships three starter presets (a binomial expansion for the ring tactic, a propositional tautology for intro and exact, and a decidable arithmetic equality for numerical normalization), each with gold and silver resource budgets. Custom theorems are capped at 50 entries and validated through both the formula and hypothesis parsers before persistence, deduplicating on a composite key of trimmed formula and trimmed hypotheses. Exports emit versioned JSON stripped of local identifiers, and imports accept either a versioned object or a bare array, assigning fresh IDs to valid entries while skipping malformed, duplicate, or over-cap items with per-entry warnings instead of failing the whole import.</p>
+
+<h2>Deterministic RAM economics and shared mastery grading</h2>
+
+<p>In a real proof assistant, reaching for a heavy automation tactic instead of a targeted reflexivity or rewrite step carries a real compile-time cost. To make that trade-off legible without wall-clock flakiness, every tactic declares a deterministic base cost and failure cost in simulated gigabytes of RAM, owned by one shared rules module that feeds both engine checks and player-facing documentation so copy and logic never drift apart.</p>
+
+<p>Two rules keep the economy coherent. First, checking whether remaining RAM is exhausted (at or below 0 GB) before checking a tactic's base cost closes an obvious loophole: once a session hits 0 GB, even a zero-cost admission card is refused until the level resets. Second, Story Mode doubles the starting RAM budget so players have room to experiment without hitting 0 GB, while star grading converts actual RAM spent back into the equivalent Hacker Mode remaining budget before checking gold and silver thresholds. Story Mode removes sudden-death resets while preserving the exact same efficiency bar for three-star mastery.</p>
+
+<h2>Live-engine CI reachability replays across 30 levels</h2>
+
+<p>Static level data rots quickly whenever you tune tactic costs or tighten reduction rules. Early in development, two campaign levels asked for more remaining RAM than their own hinted solutions could leave, making three stars impossible, and one paper proof assumed simplification could close a strict greater-than inequality that the live tactic did not actually handle.</p>
+
+<p>To prevent paper-only proofs from ever shipping again, a fast CI replay suite runs every campaign proof and every constrained variant directly through the live tactic engine. The replay runner mirrors the interactive board: for each tactic in a reference proof, it walks the active goal's AST nodes and hypothesis nodes in order, executes the tactic, takes the first succeeding target, accumulates RAM cost and step count, splices any new subgoals from branching tactics like induction or conjunction splitting, and advances to the next open subgoal.</p>
+
+<p>Across all 30 campaign levels and 12 multi-route levels, the replay suite enforces four invariants:</p>
+
+<ul>
+  <li>Honest three-star reachability: Every level from 1 to 30 has a reference proof built exclusively from tactics offered in that level's hand, closes the goal without admission tactics, and earns 3 stars under Hacker Mode grading with a strictly ordered silver-to-gold threshold.</li>
+  <li>Exact par verification: Every level's step count matches its declared par exactly, earning the minimum-step badge while failing if one extra step or an admission tactic is added.</li>
+  <li>Tight-budget and step-limit variants: Every tight-RAM variant caps starting RAM at or below the gold spending budget in both modes (leaving zero margin for a failed tactic), and every step-limit variant caps the run at exact par.</li>
+  <li>Banned-tactic alternate routes: All 12 levels with a second valid proof route define a banned variant that removes a tactic actually used by the base reference proof and replays an alternate honest proof through the live engine without that card in hand.</li>
+</ul>
 
 <h2>Honest trade-offs compared to a dependent type kernel</h2>
-<p>A pure TypeScript AST engine buys sub-5 ms evaluation, tiny bundles, and offline reliability, and it pays for those wins with clear theoretical boundaries that you should weigh before using this architecture:</p>
+
+<p>A pure-TypeScript AST engine buys sub-5 ms evaluation, tiny bundles, and offline reliability, and it pays for those wins with clear theoretical boundaries worth weighing before adopting this architecture:</p>
+
 <ul>
-  <li>There is no dependent type checker or trusted kernel checking proof terms. Tactics like <code>ring</code>, <code>omega</code>, and <code>linarith</code> are trusted TypeScript procedures that return a boolean verdict and a Lean script line rather than emitting kernel-checkable proof objects. A bug in a tactic implementation can accept an invalid step until a unit test catches it.</li>
-  <li><code>reduceByDefinition</code> models only <code>Nat</code> right-zero unfolding for addition and multiplication. Arbitrary recursive definitions, inductive type eliminators, and universe polymorphism are out of scope.</li>
-  <li><code>astToPolynomial</code> stores coefficients in JavaScript IEEE 754 <code>number</code> values instead of arbitrary-precision <code>BigInt</code> rationals. That is plenty for small integer identities in a puzzle or teaching tool, and unsafe past <code>Number.MAX_SAFE_INTEGER</code> or with fractional coefficients.</li>
-  <li><code>substituteVariable</code> respects quantifier shadowing, yet it does not perform alpha-renaming when a replacement term contains a free variable that matches an inner binder. For a general-purpose lambda calculus or first-order prover, you would add capture-avoiding alpha-conversion on top of <code>occursFree</code>.</li>
-  <li>Exported <code>.lean</code> scripts are syntactically faithful snapshots of the tactics played on the board, though they are not compiled against a live Lean 4 toolchain in the browser.</li>
+  <li>No trusted proof kernel: Tactics like ring and linear arithmetic are trusted TypeScript procedures returning a boolean verdict and a Lean script line rather than kernel-checkable proof terms. A bug in a tactic implementation can accept an invalid step until a test catches it.</li>
+  <li>Narrow definitional unfolding: Definitional reduction models only right-zero unfolding for natural-number addition and multiplication. Arbitrary recursive definitions, inductive eliminators, and universe polymorphism remain out of scope.</li>
+  <li>IEEE 754 polynomial coefficients: Polynomial normalization stores coefficients in standard JavaScript numbers rather than arbitrary-precision BigInt rationals. That is plenty for small integer identities in a teaching tool and unsafe past safe integer bounds or with fractional coefficients.</li>
+  <li>Shadowing without full alpha-conversion: Variable substitution respects quantifier shadowing, yet it does not perform capture-avoiding alpha-renaming when a replacement term contains a free variable matching an inner binder. A general-purpose lambda calculus or first-order prover needs alpha-conversion layered on top of free-variable checks.</li>
+  <li>Syntactic Lean export: Exported Lean scripts are faithful snapshots of the tactics played on the board, though they are not compiled against a live Lean 4 toolchain inside the browser.</li>
 </ul>
-<p>For production software verification, you still want a real kernel like Lean 4, Rocq, or Isabelle checking every step. For interactive pedagogy, deterministic browser tools, and instant feedback loops where a 50 MB WASM download would drive users away, a small syntactic AST engine grounded in primary proof-assistant semantics and guarded by live-engine replay tests gets remarkably far. If you want to see the parser, asymmetric <code>rfl</code>, ring normalizer, and RAM rules running together in a browser, you can try them live in <a href="/arcade/quasi-puzzler">/arcade/quasi-puzzler</a>.</p>
+
+<p>For production software verification, you still want a real kernel like Lean 4, Rocq, or Isabelle checking every step. For interactive pedagogy, deterministic browser tools, and instant feedback loops where a 50 MB WebAssembly download would drive users away, a small syntactic AST engine grounded in primary proof-assistant semantics and guarded by live-engine replay tests gets remarkably far. You can try the parser, asymmetric reflexivity, ring normalizer, and RAM rules running together in <a href="/arcade/quasi-puzzler">/arcade/quasi-puzzler</a>.</p>
 `,
 };

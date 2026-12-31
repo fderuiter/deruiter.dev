@@ -45,7 +45,7 @@ function reduceByDefinition(node: ASTNode): ASTNode {
  * Tier 1: Searches by metadata.name (case-insensitive) or node id in reverse order.
  * Tier 2: Structural predicate fallback searching in reverse order.
  */
-export function resolveHypothesis(
+function resolveHypothesis(
   hypotheses: ASTNode[] = [],
   arg?: string,
   structuralPredicate?: (h: ASTNode) => boolean

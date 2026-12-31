@@ -3,252 +3,121 @@ import type { BlogPostData } from "./types";
 export const post: BlogPostData = {
   id: "fallback-blog-77",
   slug: "reduced-motion-hydration-parity-and-css-contracts-in-react",
-  title: "Reduced motion hydration parity and CSS contracts in React",
-  dek: "Why server snapshots must match client hydration, why a 0.01ms CSS clamp breaks spinners, and how two Vitest suites lock both contracts in CI.",
+  title: "Reduced Motion Hydration Parity and Scoped CSS Contracts in React",
+  dek: "How to eliminate React hydration mismatch error #418 for visitors with Reduce Motion enabled using external-store server snapshots, replace destructive 0.01ms CSS resets with scoped media-query contracts, and lock both invariants in CI.",
   pillar: "accessibility-engineering",
-  tags: "accessibility, prefers-reduced-motion, react, hydration, useSyncExternalStore, css, vitest, wcag",
+  tags: "accessibility, prefers-reduced-motion, react, hydration, external-store, css, wcag, testing",
   published: true,
-  reading_time_minutes: 10,
+  reading_time_minutes: 9,
   hero_image_url: null,
   created_at: new Date("2026-12-22T09:00:00.000Z"),
-  updated_at: new Date("2026-12-22T09:00:00.000Z"),
+  updated_at: new Date("2026-12-31T06:00:00.000Z"),
   body: `
-<p>Turning on Reduce Motion in an operating system should make a website calmer, not crash its hydration pass or freeze every loading spinner on screen. I learned that the hard way on <code>deruiter.dev</code> when two well-meaning accessibility shortcuts collided with production React rendering and real UI feedback. First, reading <code>prefers-reduced-motion</code> through a hook that returns different values on the server and the client triggered React hydration error <code>#418</code> on the home page and every case study for visitors who had Reduce Motion enabled. Second, a universal <code>animation-duration: 0.01ms</code> CSS reset froze indeterminate loading spinners and made state changes snap instead of fading gently.</p>
-<p>Earlier posts in this pillar covered <a href="/blog/unified-reduced-effects-pause-lifecycles-and-phone-budgets">combining OS preferences with in-app reduced-effects toggles inside canvas game loops</a> and <a href="/blog/compiling-plain-language-terms-and-css-anchor-tooltips">compiling plain-language glossary tooltips without hydration flash</a>. This post focuses on the core web platform layer underneath standard React pages: keeping server rendering and initial client hydration in lockstep with <code>useSyncExternalStore</code>, replacing blunt global CSS resets with case-by-case media query contracts, and locking both behaviors in CI with two targeted Vitest suites.</p>
+<p>Supporting operating-system reduced-motion preferences in server-rendered React requires two paired contracts: a hydration-safe external store that defaults to reduced motion during server rendering and initial hydration, and scoped CSS media-query rules that replace blanket 0.01ms resets so loading spinners stay legible and gentle opacity fades survive.</p>
 
-<h2>Why <code>framer-motion</code> <code>useReducedMotion()</code> triggers React #418 on SSR</h2>
-<p>Server-side rendering has no access to <code>window.matchMedia</code>. When Next.js renders a client component on the server, the runtime cannot know whether the incoming visitor turned on Reduce Motion in macOS, Windows, iOS, or Android. Because of that, <code>framer-motion</code> returns <code>null</code> from <code>useReducedMotion()</code> during SSR. Most components treat <code>null</code> as falsy and render their normal animated markup, such as per-word <code>&lt;motion.span&gt;</code> wrappers, pulsing status rings, or entry animation classes.</p>
-<p>Then the browser receives the HTML and begins hydrating. On that very first client render, <code>framer-motion</code> reads <code>window.matchMedia("(prefers-reduced-motion: reduce)")</code> synchronously and returns <code>true</code> for visitors who enabled Reduce Motion. Now the client component takes the static branch while the server HTML holds the animated branch. React detects the mismatch between server markup and client output, throws <a href="https://react.dev/errors/418">minified error #418</a>, discards the mismatched subtree, and re-renders it from scratch on the client.</p>
-<p>The <a href="https://react.dev/reference/react/useSyncExternalStore">React <code>useSyncExternalStore</code> reference</a> defines the exact contract required to avoid this failure: <code>getServerSnapshot</code> must return the same value during server rendering and during initial client hydration, before React switches over to the live browser snapshot. If a hook skips <code>useSyncExternalStore</code> and reads <code>window.matchMedia</code> directly on mount, visitors with Reduce Motion enabled become the exact group that hits hydration errors in production.</p>
+<p>Turning on Reduce Motion in an operating system should make a website calmer, rather than crashing its hydration pass or freezing every loading indicator on screen. I learned that the hard way on deruiter.dev when two common accessibility shortcuts collided with production React rendering and real UI feedback. First, reading the reduced-motion media query through a motion-library hook that returns different values on the server and the client triggered React hydration error #418 on the home page and case studies for visitors who had Reduce Motion enabled. Second, a universal 0.01ms animation and transition reset froze indeterminate loading spinners on their first frame and made state changes snap abruptly instead of fading gently.</p>
 
-<h2>Hydration parity with cached <code>QueryStore</code> and <code>useSyncExternalStore</code></h2>
-<p>To keep server HTML and initial client hydration identical across the codebase, <code>hooks/useMediaQuery.ts</code> (lines 18 to 80) wraps <code>window.matchMedia</code> behind a cached <code>QueryStore</code> map and React's <code>useSyncExternalStore</code>:</p>
+<p>Earlier posts in this pillar covered <a href="/blog/unified-reduced-effects-pause-lifecycles-and-phone-budgets">combining OS preferences with in-app reduced-effects toggles inside canvas game loops</a>, <a href="/blog/compiling-plain-language-terms-and-css-anchor-tooltips">compiling plain-language glossary tooltips without hydration flash</a>, and <a href="/blog/pretext-lcp-candidacy-and-dyslexia-reflow">keeping measured hero text eligible for LCP while preventing dyslexia reflows</a>. This post focuses on the core web platform layer underneath standard React pages: keeping server markup and initial client hydration in lockstep, replacing blunt global CSS resets with case-by-case media-query contracts, and locking both behaviors in CI with fast automated tests.</p>
 
-<pre><code class="language-ts">// hooks/useMediaQuery.ts (lines 18-80)
-interface QueryStore {
-  subscribe: (callback: () =&gt; void) =&gt; () =&gt; void;
-  getSnapshot: () =&gt; boolean;
-  getServerSnapshot: () =&gt; boolean;
-}
+<h2>Why motion-library hooks trigger React #418 during SSR</h2>
 
-const storeCache = new Map&lt;string, QueryStore&gt;();
+<p>Server-side rendering has no access to browser media queries. When Next.js renders a client component on the server, the runtime cannot know whether the incoming visitor turned on Reduce Motion in macOS, Windows, iOS, or Android. Because of that, popular motion libraries often return null from their reduced-motion hook during server rendering. Most components treat null as falsy and render their full animated markup, such as per-word animated spans, pulsing status rings, or entry animation classes.</p>
 
-function getQueryStore(query: string, serverSnapshot = false): QueryStore {
-  const cacheKey = \`\${query}:\${serverSnapshot}\`;
-  let store = storeCache.get(cacheKey);
-  if (!store) {
-    const subscribe = (callback: () =&gt; void) =&gt; {
-      if (typeof window === "undefined" || !window.matchMedia) {
-        return () =&gt; {};
-      }
-      const mql = window.matchMedia(query);
-      if (mql.addEventListener) {
-        mql.addEventListener("change", callback);
-        return () =&gt; mql.removeEventListener("change", callback);
-      } else if (mql.addListener) {
-        mql.addListener(callback);
-        return () =&gt; mql.removeListener(callback);
-      }
-      return () =&gt; {};
-    };
+<p>Then the browser receives the HTML and begins hydrating. On that very first client render, the hook reads the browser's live media query synchronously and returns true for visitors who enabled Reduce Motion. Now the client component takes the static branch while the server HTML holds the animated branch. React detects the mismatch between server markup and client output, throws <a href="https://react.dev/errors/418">minified error #418</a>, discards the mismatched subtree, and re-renders it from scratch on the client.</p>
 
-    const getSnapshot = () =&gt; getMatchMediaMatches(query);
-    const getServerSnapshot = () =&gt; serverSnapshot;
+<p>The <a href="https://react.dev/reference/react/useSyncExternalStore">React external-store synchronization reference</a> defines the exact contract required to avoid this failure: the server snapshot getter must return the same value during server rendering and during initial client hydration, before React switches over to the live browser snapshot. If a hook skips that contract and reads browser media queries directly on initial render, visitors with Reduce Motion enabled become the exact group that hits hydration errors in production.</p>
 
-    store = { subscribe, getSnapshot, getServerSnapshot };
-    storeCache.set(cacheKey, store);
-  }
-  return store;
-}
+<h2>Hydration parity with cached external media-query stores</h2>
 
-export function useMediaQuery(query: string, serverSnapshot = false): boolean {
-  const store = getQueryStore(query, serverSnapshot);
-  return useSyncExternalStore(
-    store.subscribe,
-    store.getSnapshot,
-    store.getServerSnapshot
-  );
-}
+<p>Keeping server HTML and initial client hydration identical across an application takes a small, cached media-query store layered on top of React's external-store subscription primitive. Instead of creating fresh closures on every render, the media-query hook caches each store object in a map keyed by the media query string and its explicit server snapshot value.</p>
 
-export function usePrefersReducedMotion(): boolean {
-  return useMediaQuery("(prefers-reduced-motion: reduce)", true);
-}</code></pre>
+<p>Three implementation details do the real work here:</p>
 
-<p>Three implementation details do the real work here. First, <code>storeCache</code> keys each store by <code>\${query}:\${serverSnapshot}</code> so repeated renders pass stable function references to <code>useSyncExternalStore</code> rather than creating fresh closures and resubscribing on every render. Second, <code>subscribe</code> checks for <code>mql.addEventListener</code> and falls back to <code>mql.addListener</code> so older browser engines still receive live preference changes if a visitor toggles Reduce Motion while the tab is open. Third, <code>usePrefersReducedMotion()</code> explicitly passes <code>serverSnapshot = true</code>.</p>
-<p>Passing <code>true</code> as the server snapshot is a deliberate safety choice. During SSR and the initial client hydration pass, React receives <code>true</code> on both sides, so the DOM trees match with zero hydration warnings. Immediately after hydration commits, React reads <code>getSnapshot()</code>. If the visitor has Reduce Motion turned on, nothing changes and not a single animated frame ever flashes. If the visitor has normal motion preferences, React updates to <code>false</code> and mounts the enhanced motion behavior cleanly.</p>
-<p>On <code>main</code>, 6 components and hooks import <code>usePrefersReducedMotion</code> directly (<code>TextReveal</code>, <code>TracingBeam</code>, <code>FooterStatusTicker</code>, <code>PlayCabinet</code>, <code>ToastProvider</code>, and <code>useArcadeCalmMotion</code>), while 28 modules across <code>components/</code>, <code>hooks/</code>, and <code>lib/</code> use <code>hooks/useMediaQuery.ts</code> overall for viewport, orientation, pointer, and motion queries.</p>
+<ul>
+  <li>Stable store references: Caching each store by query string and server snapshot guarantees that repeated renders pass identical subscribe and snapshot functions to React, avoiding unnecessary resubscriptions on every render pass.</li>
+  <li>Live preference updates across engines: The subscription callback attaches a modern media-query change listener and falls back to the legacy listener API when needed, so toggling Reduce Motion in OS settings while a tab is open updates the page immediately without a reload.</li>
+  <li>Conservative server default for reduced motion: The reduced-motion helper explicitly passes true as its server snapshot. During server rendering and the initial client hydration pass, React receives true on both sides, so the DOM trees match with zero hydration warnings.</li>
+</ul>
 
-<h2>Locking hydration parity across five components in Vitest</h2>
-<p>Fixing a hydration bug once is easy. Keeping it fixed across months of component edits requires a test that actually runs <code>renderToString</code> followed by <code>hydrateRoot</code>. In issue <code>#2893</code> (PR <code>#2904</code>, commit <code>0eaf3069a</code>), I added <code>__tests__/reduced-motion-hydration.test.tsx</code> (lines 34 to 110) to exercise the exact SSR-to-client transition under Reduce Motion across five components: <code>TextReveal</code>, <code>TracingBeam</code>, <code>FooterStatusTicker</code>, <code>Hero</code>, and <code>SkillsGrid</code>.</p>
+<p>Immediately after hydration commits, React reads the live browser snapshot. If the visitor has Reduce Motion turned on, nothing changes and zero animated frames ever flash. If the visitor has normal motion preferences, React updates to false and mounts the enhanced motion behavior cleanly.</p>
 
-<pre><code class="language-tsx">// __tests__/reduced-motion-hydration.test.tsx (lines 20-26, 80-109)
-const framerReducedMotion = vi.hoisted(() =&gt; ({
-  value: null as boolean | null,
-}));
-vi.mock("framer-motion", async (importOriginal) =&gt; ({
-  ...(await importOriginal&lt;typeof import("framer-motion")&gt;()),
-  useReducedMotion: () =&gt; framerReducedMotion.value,
-}));
+<h2>Locking hydration parity across UI components in automated tests</h2>
 
-it.each([
-  "TextReveal",
-  "TracingBeam",
-  "FooterStatusTicker",
-  "Hero",
-  "SkillsGrid",
-])("%s hydrates without a mismatch", async (name) =&gt; {
-  // The server cannot read the media query, whatever the visitor prefers.
-  framerReducedMotion.value = null;
-  const html = renderToString(make[name]());
-  container.innerHTML = html;
+<p>Fixing a hydration bug once is easy. Keeping it fixed across months of component edits requires a test that exercises the real server-to-client transition: rendering a component to an HTML string on the server, injecting that markup into a DOM container, and hydrating it with React while asserting that zero recoverable hydration errors or console mismatch logs fire.</p>
 
-  framerReducedMotion.value = true;
-  const recoverable = vi.fn();
-  const consoleError = vi
-    .spyOn(console, "error")
-    .mockImplementation(() =&gt; {});
-  await act(async () =&gt; {
-    root = hydrateRoot(container, make[name](), {
-      onRecoverableError: recoverable,
-    });
-  });
-  const mismatchLogs = consoleError.mock.calls.filter((args) =&gt;
-    String(args[0]).includes("hydrat")
-  );
-  consoleError.mockRestore();
+<p>Modeling the real bug in tests means simulating the exact asymmetry that broke production. Before server rendering, the test forces the third-party motion library's reduced-motion hook to return null, ensuring that any component still branching its initial DOM on an unsafe hook emits unreduced server markup. Before client hydration, the test flips both the browser media query and the motion hook to true, then checks React's recoverable-error callback alongside console errors.</p>
 
-  expect(recoverable).not.toHaveBeenCalled();
-  expect(mismatchLogs).toEqual([]);
-});</code></pre>
-
-<p>Notice how the test models the real bug rather than mocking it away. In <code>beforeEach</code>, <code>window.matchMedia</code> returns <code>matches: true</code> whenever the query contains <code>prefers-reduced-motion: reduce</code>. Before calling <code>renderToString</code>, the test sets <code>framerReducedMotion.value = null</code> so any component that still branches its initial DOM on <code>framer-motion</code>'s hook emits the unreduced server markup. Before calling <code>hydrateRoot</code>, it flips <code>framerReducedMotion.value = true</code>, captures React's <code>onRecoverableError</code> callback alongside <code>console.error</code>, and asserts that neither fires.</p>
-<p>The five components in that list illustrate two valid ways to stay hydration-safe. <code>TextReveal</code>, <code>TracingBeam</code>, and <code>FooterStatusTicker</code> all branch their rendered elements or class names on reduced motion (word-level spans in <code>TextReveal</code>, the pulsing rail ring in <code>TracingBeam</code>, and the ticker entry class in <code>FooterStatusTicker</code>), so all three read <code>usePrefersReducedMotion()</code>. By contrast, <code>Hero</code> keeps its <code>HeroHeadline</code> word-split animation behind a layout readiness gate that renders plain text on SSR and initial hydration, and <code>SkillsGrid</code> uses <code>framer-motion</code>'s hook only inside a <code>whileInView</code> transition duration prop that leaves initial markup untouched. Testing all five together catches any future refactor that accidentally branches initial markup on a non-SSR-safe hook.</p>
+<p>Testing a mix of animated components together catches two distinct safe patterns and prevents regressions across both. Components that change their rendered elements or CSS classes based on reduced motion (such as word-split text reveals, pulsing progress rails, and status tickers) must read the hydration-safe external store. Components that keep initial server and hydration markup identical (for example, gating word splits behind a post-mount layout check, or using reduced motion only inside scroll-triggered transition durations) stay safe as long as future refactors never leak that check into initial DOM structure.</p>
 
 <h2>Why a global 0.01ms CSS clamp breaks real interfaces</h2>
-<p>For years, the most widely copied CSS snippet for reduced motion looked like this:</p>
 
-<pre><code class="language-css">/* The old universal reset removed in PR #3983 */
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
-}</code></pre>
+<p>For years, the most widely copied CSS snippet for reduced motion clamped every element, pseudo-element, animation duration, and transition duration to 0.01ms with a single iteration count and instant scrolling inside a global reduced-motion media query.</p>
 
-<p>That snippet feels reassuring because it is ten lines long and claims to cover the whole site at once. In practice, it creates three problems. First, it freezes indeterminate loading spinners on their first frame (<code>animation-iteration-count: 1</code> at <code>0.01ms</code>), leaving visitors with Reduce Motion enabled staring at a static circle with no sign that a form submission or workspace load is still running. Second, clamping every transition to <code>0.01ms</code> removes calm color and opacity fades on hover and focus states, making interactive surfaces flicker abruptly rather than feel quieter. Third, as <a href="https://github.com/GoogleChrome/modern-web-guidance/blob/main/skills/modern-web-guidance/guides/ui-behaviors/motion.md">Google Chrome's Modern Web Guidance motion guide</a> points out, global <code>0.01ms</code> resets can make some animations more jarring and fail to match how <code>animationend</code> and <code>transitionend</code> listeners behave when motion is handled cleanly.</p>
-<p>The standards themselves ask for nuance rather than a global kill switch. <a href="https://www.w3.org/TR/mediaqueries-5/#prefers-reduced-motion">W3C CSS Media Queries Level 5, Section 12.1</a> defines <code>prefers-reduced-motion</code> as a discrete media feature with two values, <code>no-preference</code> and <code>reduce</code>, signaling that the visitor prefers an interface that removes or replaces motion-based animation that can trigger vestibular discomfort or distract attention. Similarly, <a href="https://www.w3.org/WAI/WCAG22/Understanding/animation-from-interactions.html">W3C WCAG 2.2 Understanding Success Criterion 2.3.3 (Animation from Interactions, Level AAA)</a> asks that motion animation triggered by interaction be disableable unless the animation is essential to the functionality or information being conveyed. Replacing spatial movement with a gentle opacity fade or slowing a spinner down is completely aligned with both specifications.</p>
+<p>That snippet feels reassuring because it is ten lines long and claims to cover an entire site at once. In practice, it creates three real usability problems. First, clamping animations to a single 0.01ms iteration freezes indeterminate loading spinners on their first frame, leaving visitors with Reduce Motion enabled staring at a static circle with no indication that a form submission or workspace load is still running. Second, clamping every transition to 0.01ms strips calm color and opacity fades on hover and focus states, making interactive surfaces flicker abruptly rather than feel quieter. Third, as <a href="https://github.com/GoogleChrome/modern-web-guidance/blob/main/skills/modern-web-guidance/guides/ui-behaviors/motion.md">Google Chrome's Modern Web Guidance motion guide</a> points out, global 0.01ms resets can make some transitions more jarring and break assumptions around animation and transition completion events.</p>
 
-<h2>Case-by-case CSS contracts in <code>app/globals.css</code></h2>
-<p>In PR <code>#3983</code> (commit <code>a710456dd</code>, fixing issue <code>#3976</code>), I removed the universal <code>0.01ms</code> reset from <code>app/globals.css</code> and replaced it with scoped rules matched to each category of motion (lines 571 to 610):</p>
+<p>The web standards themselves ask for thoughtful replacement rather than a global kill switch. <a href="https://www.w3.org/TR/mediaqueries-5/#prefers-reduced-motion">W3C CSS Media Queries Level 5, Section 12.1</a> defines the reduced-motion media feature with two values (no-preference and reduce) to signal that the visitor prefers an interface that removes or replaces motion-based animation that can trigger vestibular discomfort or distract attention. Similarly, <a href="https://www.w3.org/WAI/WCAG22/Understanding/animation-from-interactions.html">W3C WCAG 2.2 Understanding Success Criterion 2.3.3 (Animation from Interactions, Level AAA)</a> asks that motion animation triggered by interaction be disableable unless essential to the functionality or information being conveyed. Replacing spatial movement with a gentle opacity fade or slowing a spinner down aligns directly with both specifications.</p>
 
-<pre><code class="language-css">/* app/globals.css (lines 571-610) */
-@media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto !important;
-  }
+<h2>Case-by-case CSS contracts in practice</h2>
 
-  /* Unlayered rules beat every Tailwind utility, so elements that already
-     choose their own reduced-motion behaviour (motion-reduce:animate-none,
-     motion-reduce:transition-none) are left to it. */
-  .animate-spin:not([class*="motion-reduce:animate"]) {
-    animation-duration: 3s;
-  }
+<p>Replacing the universal 0.01ms clamp with scoped rules splits motion into three clear categories, matching the guidance in Chrome's motion guide:</p>
 
-  :is(.transition, .transition-all, .transition-transform):not(
-    [class*="motion-reduce:transition"]
-  ) {
-    transition-property:
-      color, background-color, border-color, outline-color,
-      text-decoration-color, fill, stroke, opacity, box-shadow;
-  }
-}
+<table>
+  <thead>
+    <tr>
+      <th>Motion category</th>
+      <th>Media-query strategy</th>
+      <th>Behavior under Reduce Motion</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Smooth anchor scrolling</td>
+      <td>Override under reduced motion</td>
+      <td>Switches immediately to instant scrolling so jumping across long documents never sweeps the viewport.</td>
+    </tr>
+    <tr>
+      <td>Indeterminate loading spinners</td>
+      <td>Override under reduced motion with component escape hatch</td>
+      <td>Slows rotation to a calm 3-second cycle instead of freezing, while leaving components that explicitly disable animation untouched.</td>
+    </tr>
+    <tr>
+      <td>Interactive hover and focus transitions</td>
+      <td>Override under reduced motion with component escape hatch</td>
+      <td>Preserves color, background, border, outline, fill, stroke, opacity, and box-shadow fades while stripping transform, translate, scale, and rotate.</td>
+    </tr>
+    <tr>
+      <td>Decorative ambient loops (pulses, pings, bounces, grid glows)</td>
+      <td>Opt in strictly under no-preference</td>
+      <td>Renders completely static by default and activates only when the visitor has not requested reduced motion.</td>
+    </tr>
+  </tbody>
+</table>
 
-.animate-grid-square {
-  @media (prefers-reduced-motion: no-preference) {
-    animation: grid-square-pulse var(--grid-square-duration, 4s) ease-in-out
-      infinite;
-    animation-delay: var(--grid-square-delay, 0s);
-    will-change: opacity;
-  }
-}</code></pre>
+<p>One cascade detail in modern utility-first CSS frameworks is easy to miss: unlayered stylesheet rules beat layered utility classes. If your reduced-motion stylesheet overrides spinner speed or transition properties with unlayered selectors, those rules will silently clobber an individual component that explicitly opted into disabling its own animation or transition. Excluding elements that declare their own reduced-motion utility classes preserves component-level escape hatches without fighting specificity.</p>
 
-<p>Each rule reflects the split recommended in Chrome's <code>motion.md</code> guide:</p>
+<p>For purely decorative motion (pulsing status dots, pinging badges, bouncing scroll cues, and ambient background grids), defaulting to static and opting into animation strictly inside a no-preference media query is cleaner than trying to turn animations back off later. Every decorative pulse, ping, or bounce across the component tree opts in explicitly through motion-safe utility prefixes.</p>
+
+<h2>Six fast static assertions that prevent CSS contract drift</h2>
+
+<p>Case-by-case CSS contracts drift quickly if they rely on code review memory alone. The next time someone drops an unguarded pulse utility onto a skeleton card or copies a 0.01ms reset from an older blog post, the contract quietly breaks. Adding a fast static test suite that runs in milliseconds without booting a browser keeps all six rules enforced on every pull request:</p>
+
 <ol>
-  <li>Use <code>@media (prefers-reduced-motion: reduce)</code> when an element should still animate or transition with calmer parameters. Anchor scrolling becomes instant (<code>scroll-behavior: auto !important</code>). Loading spinners (<code>.animate-spin</code>) slow down to a <code>3s</code> rotation instead of freezing so progress remains legible. Standard Tailwind transition utilities keep color, border, outline, fill, stroke, opacity, and box-shadow fades while stripping <code>transform</code>, <code>translate</code>, <code>scale</code>, and <code>rotate</code> so buttons and cards never slide or zoom unexpectedly.</li>
-  <li>Respect component-level escape hatches with <code>:not([class*="motion-reduce:animate"])</code> and <code>:not([class*="motion-reduce:transition"])</code>. Because unlayered CSS rules in Tailwind v4 beat layered utilities, omitting those exclusions would silently override an intentional <code>motion-reduce:animate-none</code> or <code>motion-reduce:transition-none</code> on an individual component.</li>
-  <li>Use <code>@media (prefers-reduced-motion: no-preference)</code> when reduced motion means no animation at all. Background grid squares (<code>.animate-grid-square</code>) default to static and opt into <code>grid-square-pulse</code> only when the visitor has not asked for reduced motion. Along the same lines, PR <code>#3983</code> updated decorative <code>animate-pulse</code>, <code>animate-ping</code>, <code>animate-bounce</code>, <code>animate-ping-settle</code>, and <code>animate-pulse-settle</code> utilities across 55 files in <code>app/</code> and <code>components/</code> to use Tailwind's <code>motion-safe:</code> prefix.</li>
+  <li>Confirm the global stylesheet contains zero 0.01ms animation or transition duration clamps.</li>
+  <li>Parse the reduced-motion media blocks by tracking brace nesting depth and confirm instant scrolling and slowed 3-second spinner durations are present inside those blocks.</li>
+  <li>Confirm reduced-motion transition overrides preserve color and opacity fades while excluding spatial transform, translate, scale, and rotate properties.</li>
+  <li>Confirm the unlayered reduced-motion rules exclude elements that specify their own component-level reduced-motion utilities.</li>
+  <li>Confirm ambient background grid animations live strictly inside a no-preference media query.</li>
+  <li>Walk every UI source file, strip valid motion-safe prefixes, and fail with exact file and line diagnostics if any unguarded pulse, ping, or bounce utility appears anywhere in the tree.</li>
 </ol>
 
-<h2>Six static CI assertions in <code>__tests__/reduced-motion-css.test.ts</code></h2>
-<p>Case-by-case CSS contracts drift quickly if they rely on code review memory alone. The next time someone drops <code>animate-pulse</code> onto a skeleton card or reintroduces a <code>0.01ms</code> reset from an older blog post, the contract quietly breaks. To prevent drift, issue <code>#3976</code> added <code>__tests__/reduced-motion-css.test.ts</code> (lines 39 to 93) with six fast static assertions that run on every Vitest pass:</p>
-
-<pre><code class="language-ts">// __tests__/reduced-motion-css.test.ts (lines 39-93)
-describe("reduced motion without a global clamp (#3976)", () =&gt; {
-  it("drops the universal 0.01ms reset", () =&gt; {
-    expect(css).not.toMatch(/animation-duration:\\s*0\\.01ms/);
-    expect(css).not.toMatch(/transition-duration:\\s*0\\.01ms/);
-  });
-
-  it("keeps instant scrolling and slows spinners under reduce", () =&gt; {
-    const reduce = reduceBlocks().join("\\n");
-    expect(reduce).toMatch(/html\\s*\\{[^}]*scroll-behavior:\\s*auto/);
-    expect(reduce).toMatch(
-      /\\.animate-spin:not\\(\\[class\\*="motion-reduce:animate"\\]\\)\\s*\\{[^}]*animation-duration:\\s*3s/
-    );
-  });
-
-  it("keeps colour fades but drops transform from transitions under reduce", () =&gt; {
-    const reduce = reduceBlocks().join("\\n");
-    const rule =
-      reduce.match(/\\.transition-transform\\)[\\s\\S]*?\\{([^}]*)\\}/)?.[1] ?? "";
-    expect(rule).toContain("background-color");
-    expect(rule).toContain("opacity");
-    expect(rule).not.toMatch(
-      /\\btransform\\b|\\btranslate\\b|\\bscale\\b|\\brotate\\b/
-    );
-  });
-
-  it("leaves elements with their own motion-reduce utility alone", () =&gt; {
-    const reduce = reduceBlocks().join("\\n");
-    expect(reduce).toContain(':not([class*="motion-reduce:animate"])');
-    expect(reduce).toMatch(/:not\\(\\s*\\[class\\*="motion-reduce:transition"\\]/);
-  });
-
-  it("runs the grid square loop only without a motion preference", () =&gt; {
-    const rule =
-      css.match(/\\.animate-grid-square\\s*\\{([\\s\\S]*?)\\n\\}/)?.[1] ?? "";
-    expect(rule).toMatch(
-      /@media \\(prefers-reduced-motion: no-preference\\)\\s*\\{[^}]*grid-square-pulse/
-    );
-  });
-
-  it("opts every decorative pulse, ping and bounce into motion-safe", () =&gt; {
-    const offenders = ["app", "components"]
-      .flatMap((dir) =&gt; sourceFiles(path.join(root, dir)))
-      .flatMap((file) =&gt;
-        readFileSync(file, "utf8")
-          .split("\\n")
-          .filter((line) =&gt;
-            /(^|[\\s"'\`:])animate-(pulse|ping|bounce)\\b/.test(
-              line.replace(/motion-safe:animate-/g, "")
-            )
-          )
-          .map((line) =&gt; \`\${path.relative(root, file)}: \${line.trim()}\`)
-      );
-    expect(offenders).toEqual([]);
-  });
-});</code></pre>
-
-<p>The helper <code>reduceBlocks()</code> parses <code>app/globals.css</code> by tracking curly-brace nesting depth from every <code>@media (prefers-reduced-motion: reduce)</code> marker, so the assertions test the actual reduced-motion media blocks instead of matching comments or unrelated selectors elsewhere in the stylesheet. And the sixth test walks every <code>.ts</code> and <code>.tsx</code> file under <code>app/</code> and <code>components/</code>, strips valid <code>motion-safe:animate-</code> prefixes, and fails immediately with file paths and offending lines if an unguarded <code>animate-pulse</code>, <code>animate-ping</code>, or <code>animate-bounce</code> shows up anywhere in the tree. The entire file runs in a few milliseconds without booting a browser.</p>
-
 <h2>Trade-offs and edge cases worth knowing</h2>
-<p>Neither the React hook nor the scoped CSS contract is free. Both make explicit trade-offs that you should understand before adopting them in your own application.</p>
-<p>First, setting <code>serverSnapshot = true</code> in <code>usePrefersReducedMotion()</code> trades a conservative first frame for zero hydration errors. Visitors who do not enable Reduce Motion receive the static reduced-motion tree in the initial SSR HTML and switch to the animated tree right after hydration commits. In components like <code>TextReveal</code>, <code>TracingBeam</code>, and <code>FooterStatusTicker</code>, that single static frame is barely noticeable and avoids a React <code>#418</code> recovery pass that would otherwise throw away the server DOM. Even better, visitors who do enable Reduce Motion never see a single flash of unwanted motion before JavaScript wakes up. If you have a hero element whose visual layout shifts noticeably between static and animated markup, keep the DOM geometry identical across both branches so that post-hydration switch cannot cause a layout shift.</p>
-<p>Second, dropping the global <code>0.01ms</code> clamp and gating decorative animations behind <code>@media (prefers-reduced-motion: no-preference)</code> exposes a classic browser event edge case. As Chrome's <code>motion.md</code> guide warns, when an animation or transition never runs because it lives inside a <code>no-preference</code> query, is set to <code>none</code>, or has zero duration with no delay, the browser never fires <code>animationend</code> or <code>transitionend</code>. Any JavaScript that waits on those events to remove a dismissed toast, close a drawer, or advance a wizard step will hang indefinitely for visitors with Reduce Motion enabled. The fix is straightforward: inspect <code>element.getAnimations()</code> before attaching a completion listener and continue immediately when it returns an empty array, or preserve a short opacity transition so the completion event still fires reliably.</p>
-<p>Pairing a hydration-safe external store with case-by-case CSS rules takes more thought than pasting a ten-line reset into a global stylesheet. Once the two Vitest suites are in place, though, the contract enforces itself on every pull request, spinners stay readable, and visitors who turn on Reduce Motion get the calmer interface they asked for without paying a hydration tax.</p>
+
+<p>Neither the hydration-safe external store nor the scoped CSS contract is free. Both carry explicit trade-offs worth weighing before adopting them.</p>
+
+<p>First, returning true as the server snapshot for reduced motion trades a conservative first frame for zero hydration errors. Visitors who do not enable Reduce Motion receive the static reduced-motion tree in the initial server HTML and switch to the animated tree right after hydration commits. In text reveals, progress rails, and tickers, that single static frame is barely noticeable and prevents a React #418 recovery pass that would discard the server DOM. Visitors who do enable Reduce Motion never see a single flash of unwanted motion before JavaScript wakes up. Whenever a hero element could shift layout between static and animated markup, keep DOM geometry identical across both branches so the post-hydration switch cannot cause a layout shift.</p>
+
+<p>Second, dropping the global 0.01ms clamp and gating decorative animations behind a no-preference query exposes a classic browser event edge case. As Chrome's motion guide warns, when an animation or transition never runs because it lives inside a no-preference query, is set to none, or has zero duration with no delay, the browser never fires animation-end or transition-end events. Any JavaScript waiting on those events to remove a dismissed toast, close a drawer, or advance a wizard step will hang indefinitely for visitors with Reduce Motion enabled. Inspect the element's active animations before attaching a completion listener and continue immediately when none are running, or preserve a short opacity transition so the completion event still fires reliably.</p>
+
+<p>Pairing a hydration-safe external store with scoped CSS rules takes more care than pasting a ten-line global reset. Once the hydration and static CSS suites run in CI, the contract enforces itself on every change, loading indicators stay readable, and visitors who turn on Reduce Motion get the calmer interface they asked for without paying a hydration tax.</p>
 `,
 };

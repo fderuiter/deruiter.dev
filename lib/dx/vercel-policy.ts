@@ -10,7 +10,7 @@ import path from "node:path";
  */
 
 /** Expected `vercel.json` deployment and Hobby cron contract. */
-export const VERCEL_CONFIG_POLICY = {
+const VERCEL_CONFIG_POLICY = {
   framework: "nextjs",
   installCommand: "npm ci",
   buildCommand: "npm run build",

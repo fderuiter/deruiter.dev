@@ -227,4 +227,82 @@ test.describe("Enforced Trusted Types CSP across interactive routes", () => {
     const bodyText = await page.locator("body").innerText();
     expect(bodyText).not.toMatch(/Uncaught TypeError|TrustedScriptURL/i);
   });
+
+  for (const { route, expectedHeading } of [
+    { route: "/blog/does-not-exist", expectedHeading: "Blog post not found." },
+    {
+      route: "/case-studies/does-not-exist",
+      expectedHeading: "Case study not found.",
+    },
+  ] as const) {
+    test(`renders segment 404 boundary cleanly on ${route} under enforced Trusted Types`, async ({
+      page,
+    }) => {
+      const trustedTypesConsoleErrors: string[] = [];
+      const pageErrors: string[] = [];
+
+      await page.addInitScript(() => {
+        const violations: CspViolationRecord[] = [];
+        (
+          window as unknown as { __cspViolations?: CspViolationRecord[] }
+        ).__cspViolations = violations;
+        document.addEventListener("securitypolicyviolation", (event) => {
+          violations.push({
+            effectiveDirective: event.effectiveDirective,
+            violatedDirective: event.violatedDirective,
+            blockedURI: event.blockedURI,
+            sample: event.sample,
+            sourceFile: event.sourceFile,
+          });
+        });
+      });
+
+      page.on("console", (message) => {
+        if (message.type() === "error") {
+          const text = message.text();
+          if (/trusted\s*types|trustedhtml|trustedscript/i.test(text)) {
+            trustedTypesConsoleErrors.push(text);
+          }
+        }
+      });
+
+      page.on("pageerror", (error) => {
+        pageErrors.push(error.message);
+      });
+
+      const response = await page.goto(route, {
+        waitUntil: "domcontentloaded",
+      });
+      expect(response).not.toBeNull();
+      expect(response!.status()).toBe(404);
+      expect(response!.headers()["content-security-policy"] ?? "").toContain(
+        "require-trusted-types-for 'script'"
+      );
+
+      await page.waitForLoadState("load");
+      await waitForAnimationFrames(page, 10);
+
+      await expect(
+        page.getByRole("heading", { name: expectedHeading })
+      ).toBeVisible();
+      await expect(
+        page.getByRole("heading", { name: "Something went wrong." })
+      ).toHaveCount(0);
+
+      const violations = await page.evaluate(
+        () =>
+          (window as unknown as { __cspViolations?: CspViolationRecord[] })
+            .__cspViolations ?? []
+      );
+
+      expect(
+        trustedTypesConsoleErrors,
+        `Trusted Types console errors on ${route}`
+      ).toEqual([]);
+      expect(pageErrors, `page errors on ${route}`).toEqual([]);
+      expect(violations, `securitypolicyviolation events on ${route}`).toEqual(
+        []
+      );
+    });
+  }
 });

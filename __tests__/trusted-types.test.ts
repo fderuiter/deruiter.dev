@@ -171,7 +171,7 @@ describe("lib/trusted-types", () => {
       }
     });
 
-    it("registers a fail-closed default policy allowing only Next static chunks, /sw.js, and Vercel telemetry scripts", () => {
+    it("registers a fail-closed default policy allowing only Next static chunks, /sw.js, /scripts/theme-bootstrap.js, and Vercel telemetry scripts", () => {
       const { factory } = createMockTrustedTypesFactory();
       setWindowTrustedTypes(factory);
 
@@ -203,6 +203,7 @@ describe("lib/trusted-types", () => {
 
       for (const relativeUrl of [
         "/sw.js",
+        "/scripts/theme-bootstrap.js",
         "/_next/static/chunks/main-123.js",
         "/_vercel/insights/script.js",
         "/_vercel/speed-insights/script.js",
@@ -226,6 +227,7 @@ describe("lib/trusted-types", () => {
       for (const blockedUrl of [
         "/api/contact",
         "/arbitrary-script.js",
+        "/scripts/unlisted.js",
         "//evil.example/_next/static/chunks/main.js",
         "https://evil.example/_next/static/chunks/main.js",
         "https://va.vercel-scripts.com.evil.example/v1/script.js",

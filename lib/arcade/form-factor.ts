@@ -36,7 +36,7 @@ export const PHONE_MAX_SHORT_SIDE = 500;
 /** A width under this is a phone (a full-screen iPad mini is 744 px wide). */
 export const PHONE_MAX_WIDTH_EXCLUSIVE = 744;
 /** How far past a breakpoint the size must go before the view swaps back. */
-export const FORM_FACTOR_HYSTERESIS = 24;
+const FORM_FACTOR_HYSTERESIS = 24;
 
 function isPhoneSize(width: number, height: number, margin: number): boolean {
   const shortSide = Math.min(width, height);

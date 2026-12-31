@@ -173,7 +173,7 @@ export type ImportBaselinesBundleResult =
 /**
  * Type guard asserting whether an unknown object complies with the StudyBaseline contract.
  */
-export function isStudyBaselineShape(value: unknown): value is StudyBaseline {
+function isStudyBaselineShape(value: unknown): value is StudyBaseline {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Record<string, unknown>;
   return (

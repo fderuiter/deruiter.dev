@@ -199,13 +199,13 @@ describe("CI Execution Policy", () => {
       expect(timeout).toBeGreaterThan(0);
     });
 
-    // #2722 / Step 3: shard both Playwright steps across a two-way matrix
-    // with fail-fast enabled to keep full non-Chromium coverage without
-    // paying for four separate container startups.
-    it("shards both Playwright steps across the same two-way matrix with fail-fast", () => {
+    // #2722 / Step 3 (expanded to 4 shards): shard both Playwright steps
+    // across a four-way matrix with fail-fast enabled so arcade PR device
+    // coverage finishes alongside heavy-gate-report without dropping coverage.
+    it("shards both Playwright steps across the same four-way matrix with fail-fast", () => {
       expect(block).toMatch(/fail-fast: true/);
-      expect(block).toMatch(/shard: \[1, 2\]/);
-      const shardFlags = block.match(/--shard=\$\{\{ matrix\.shard \}\}\/2/g);
+      expect(block).toMatch(/shard: \[1, 2, 3, 4\]/);
+      const shardFlags = block.match(/--shard=\$\{\{ matrix\.shard \}\}\/4/g);
       expect(shardFlags).toHaveLength(2);
     });
   });

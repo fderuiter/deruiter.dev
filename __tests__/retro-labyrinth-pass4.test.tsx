@@ -414,7 +414,12 @@ describe("Retro Labyrinth pass-4 fixes", () => {
       expect(status()).toBe("playing");
 
       await press("?");
-      expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
+      await vi.waitFor(
+        () => {
+          expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
+        },
+        { timeout: 5000 }
+      );
       expect(status()).toBe("paused");
     });
 

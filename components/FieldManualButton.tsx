@@ -9,11 +9,14 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import { IconHelp, IconBook2 } from "@tabler/icons-react";
-import { GAME_MANUALS } from "@/lib/game-manuals";
 import {
-  FieldManualModal,
-  type FieldManualAction,
-} from "@/components/FieldManualModal";
+  MANUAL_TITLES,
+  getCachedGameManual,
+  isManualId,
+  loadGameManual,
+  type FieldManualData,
+} from "@/lib/arcade/manual-loader";
+import type { FieldManualAction } from "@/components/FieldManualModal";
 import { useAudio } from "@/components/providers/AudioProvider";
 import { isEditableElement } from "@/hooks/useHotkeys";
 import {
@@ -22,6 +25,31 @@ import {
   safeIsAvailable,
   safeSetRawItem,
 } from "@/lib/safe-storage";
+
+type FieldManualModalComponent =
+  typeof import("@/components/FieldManualModal").FieldManualModal;
+
+let cachedModalComponent: FieldManualModalComponent | null = null;
+let inflightModalLoad: Promise<FieldManualModalComponent> | null = null;
+
+function loadFieldManualModal(): Promise<FieldManualModalComponent> {
+  if (cachedModalComponent) {
+    return Promise.resolve(cachedModalComponent);
+  }
+  if (!inflightModalLoad) {
+    inflightModalLoad = import("@/components/FieldManualModal")
+      .then((mod) => {
+        cachedModalComponent = mod.FieldManualModal;
+        inflightModalLoad = null;
+        return mod.FieldManualModal;
+      })
+      .catch((err) => {
+        inflightModalLoad = null;
+        throw err;
+      });
+  }
+  return inflightModalLoad;
+}
 
 interface FieldManualButtonProps {
   manualId: string;
@@ -188,13 +216,31 @@ export function FieldManualButton({
   action,
 }: FieldManualButtonProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [loadedManual, setLoadedManual] = useState<FieldManualData | null>(
+    () => getCachedGameManual(manualId) ?? null
+  );
+  const [ModalComponent, setModalComponent] =
+    useState<FieldManualModalComponent | null>(() => cachedModalComponent);
   const isOpenRef = useRef(isOpen);
+  const isMountedRef = useRef(true);
+  const openRequestIdRef = useRef(0);
   const onOpenChangeRef = useRef(onOpenChange);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const id = useId();
   const { playHover } = useAudio();
 
-  const manual = GAME_MANUALS[manualId];
+  const manualTitle = isManualId(manualId)
+    ? MANUAL_TITLES[manualId]
+    : undefined;
+  const activeManual = loadedManual?.id === manualId ? loadedManual : null;
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      openRequestIdRef.current += 1;
+    };
+  }, []);
 
   useEffect(() => {
     isOpenRef.current = isOpen;
@@ -204,24 +250,87 @@ export function FieldManualButton({
     onOpenChangeRef.current = onOpenChange;
   }, [onOpenChange]);
 
+  const warmManual = useCallback(() => {
+    if (!isManualId(manualId)) return;
+    void loadFieldManualModal().catch(() => {});
+    void loadGameManual(manualId).catch(() => {});
+  }, [manualId]);
+
   const open = useCallback(() => {
-    if (isOpenRef.current) return;
+    if (isOpenRef.current || !isManualId(manualId)) return;
+    const requestId = ++openRequestIdRef.current;
     isOpenRef.current = true;
     setIsOpen(true);
     onOpenChangeRef.current?.(true);
     // Bare "true" (no envelope) so visitors who already opened a manual keep
     // that state. safeSetRawItem never throws and notifies subscribers.
     safeSetRawItem(`seen_manual_${manualId}`, "true");
+
+    const cachedManual = getCachedGameManual(manualId);
+    if (cachedModalComponent && cachedManual) {
+      setModalComponent(() => cachedModalComponent);
+      setLoadedManual(cachedManual);
+      return;
+    }
+
+    void Promise.all([loadFieldManualModal(), loadGameManual(manualId)])
+      .then(([Modal, manual]) => {
+        if (
+          !isMountedRef.current ||
+          !isOpenRef.current ||
+          openRequestIdRef.current !== requestId
+        ) {
+          return;
+        }
+        if (!manual) {
+          isOpenRef.current = false;
+          setIsOpen(false);
+          onOpenChangeRef.current?.(false);
+          return;
+        }
+        setModalComponent(() => Modal);
+        setLoadedManual(manual);
+      })
+      .catch(() => {
+        if (
+          !isMountedRef.current ||
+          !isOpenRef.current ||
+          openRequestIdRef.current !== requestId
+        ) {
+          return;
+        }
+        isOpenRef.current = false;
+        setIsOpen(false);
+        onOpenChangeRef.current?.(false);
+      });
   }, [manualId]);
 
   const close = useCallback(() => {
     if (!isOpenRef.current) return;
+    openRequestIdRef.current += 1;
     isOpenRef.current = false;
     setIsOpen(false);
     onOpenChangeRef.current?.(false);
   }, []);
 
   useEffect(() => {
+    if (!isOpen || (ModalComponent && activeManual)) {
+      return;
+    }
+    const handleInFlightEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        close();
+      }
+    };
+    window.addEventListener("keydown", handleInFlightEscape);
+    return () => {
+      window.removeEventListener("keydown", handleInFlightEscape);
+    };
+  }, [isOpen, ModalComponent, activeManual, close]);
+
+  useEffect(() => {
+    if (!manualTitle) return;
     const isExplicitOwner = isHotkeyOwner === true;
     const effectiveOwner =
       isHotkeyOwner !== undefined ? isHotkeyOwner : variant !== "card";
@@ -240,11 +349,12 @@ export function FieldManualButton({
     registerManualInstance(instance);
     return () => {
       if (isOpenRef.current) {
+        isOpenRef.current = false;
         onOpenChangeRef.current?.(false);
       }
       unregisterManualInstance(id);
     };
-  }, [id, manualId, isHotkeyOwner, variant, open, close]);
+  }, [id, manualId, manualTitle, isHotkeyOwner, variant, open, close]);
 
   // Client-safe localStorage read with useSyncExternalStore
   const hasSeenGuide = useSyncExternalStore(
@@ -269,15 +379,25 @@ export function FieldManualButton({
     close();
   };
 
-  if (!manual) return null;
+  if (!manualTitle) return null;
 
   // Speech input users say the label they see, so the name must contain it
   // (axe label-content-name-mismatch): "Studio Guide" is not in "Open Field
   // Manual for ...".
-  const fieldManualName = `Open Field Manual for ${manual.title}`;
+  const fieldManualName = `Open Field Manual for ${manualTitle}`;
   const openLabel = fieldManualName.toLowerCase().includes(label.toLowerCase())
     ? fieldManualName
-    : `Open ${label}, the Field Manual for ${manual.title}`;
+    : `Open ${label}, the Field Manual for ${manualTitle}`;
+
+  const modalNode =
+    ModalComponent && activeManual ? (
+      <ModalComponent
+        isOpen={isOpen}
+        onClose={handleClose}
+        manual={activeManual}
+        action={action}
+      />
+    ) : null;
 
   if (variant === "card") {
     return (
@@ -286,7 +406,11 @@ export function FieldManualButton({
           ref={buttonRef}
           type="button"
           onClick={handleOpen}
-          onMouseEnter={() => playHover()}
+          onMouseEnter={() => {
+            playHover();
+            warmManual();
+          }}
+          onFocus={warmManual}
           aria-label={openLabel}
           aria-haspopup="dialog"
           aria-expanded={isOpen}
@@ -296,12 +420,7 @@ export function FieldManualButton({
           <span>Manual</span>
         </button>
 
-        <FieldManualModal
-          isOpen={isOpen}
-          onClose={handleClose}
-          manual={manual}
-          action={action}
-        />
+        {modalNode}
       </>
     );
   }
@@ -313,7 +432,11 @@ export function FieldManualButton({
           ref={buttonRef}
           type="button"
           onClick={handleOpen}
-          onMouseEnter={() => playHover()}
+          onMouseEnter={() => {
+            playHover();
+            warmManual();
+          }}
+          onFocus={warmManual}
           aria-label={openLabel}
           aria-haspopup="dialog"
           aria-expanded={isOpen}
@@ -326,12 +449,7 @@ export function FieldManualButton({
           </kbd>
         </button>
 
-        <FieldManualModal
-          isOpen={isOpen}
-          onClose={handleClose}
-          manual={manual}
-          action={action}
-        />
+        {modalNode}
       </>
     );
   }
@@ -344,7 +462,11 @@ export function FieldManualButton({
           ref={buttonRef}
           type="button"
           onClick={handleOpen}
-          onMouseEnter={() => playHover()}
+          onMouseEnter={() => {
+            playHover();
+            warmManual();
+          }}
+          onFocus={warmManual}
           aria-label={openLabel}
           aria-haspopup="dialog"
           aria-expanded={isOpen}
@@ -369,12 +491,7 @@ export function FieldManualButton({
         )}
       </div>
 
-      <FieldManualModal
-        isOpen={isOpen}
-        onClose={handleClose}
-        manual={manual}
-        action={action}
-      />
+      {modalNode}
     </>
   );
 }

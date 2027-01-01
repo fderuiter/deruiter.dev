@@ -825,8 +825,12 @@ describe("Working With Duck - Interruption Suspension (DUCK-01)", () => {
     });
 
     // Verify modal is open
-    const manualModal = document.body.querySelector('[role="dialog"]');
-    expect(manualModal).not.toBeNull();
+    await vi.waitFor(
+      () => {
+        expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
+      },
+      { timeout: 5000 }
+    );
 
     // Advance 60 frames while manual is open
     await advanceFrames(60, 100);
@@ -859,8 +863,15 @@ describe("Working With Duck - Interruption Suspension (DUCK-01)", () => {
     });
 
     // Exactly one manual dialog is open
+    await vi.waitFor(
+      () => {
+        expect(document.body.querySelectorAll('[role="dialog"]')).toHaveLength(
+          1
+        );
+      },
+      { timeout: 5000 }
+    );
     const dialogs = document.body.querySelectorAll('[role="dialog"]');
-    expect(dialogs).toHaveLength(1);
     expect(dialogs[0].textContent).toContain("Working With Duck");
 
     // Advance 60 frames while manual is open

@@ -116,7 +116,7 @@ describe("Patrol Shift — M9 field manual reachability", () => {
     expect(trigger).toBeDefined();
   });
 
-  it("opens and closes the manual without leaving the shift", () => {
+  it("opens and closes the manual without leaving the shift", async () => {
     render(<PatrolShiftContainer />);
 
     const trigger = screen.getByRole("button", {
@@ -124,7 +124,9 @@ describe("Patrol Shift — M9 field manual reachability", () => {
     });
     fireEvent.click(trigger);
 
-    expect(screen.getByRole("dialog")).toBeDefined();
+    expect(
+      await screen.findByRole("dialog", {}, { timeout: 5000 })
+    ).toBeDefined();
     expect(screen.getAllByText(/Patrol Shift/i).length).toBeGreaterThan(0);
 
     fireEvent.keyDown(document, { key: "Escape", code: "Escape" });

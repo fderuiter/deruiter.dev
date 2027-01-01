@@ -72,8 +72,9 @@ vi.mock("@/lib/blog", async (importOriginal) => {
   };
 });
 
-vi.mock("@/lib/services", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/services")>();
+vi.mock("@/lib/services/case-study", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/services/case-study")>();
   class MockGetCaseStudyBySlugHandler {
     execute(input: { slug: string }) {
       return getCaseStudyBySlugExecuteMock(input);

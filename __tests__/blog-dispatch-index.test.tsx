@@ -29,9 +29,10 @@ vi.mock("@/lib/blog", async () => {
   };
 });
 
-vi.mock("@/lib/services", async () => {
-  const actual =
-    await vi.importActual<typeof import("@/lib/services")>("@/lib/services");
+vi.mock("@/lib/services/case-study", async () => {
+  const actual = await vi.importActual<
+    typeof import("@/lib/services/case-study")
+  >("@/lib/services/case-study");
   return {
     ...actual,
     ListPublishedCaseStudiesHandler: vi.fn(function (
@@ -55,7 +56,7 @@ import {
   GetCaseStudyBySlugHandler,
   ListCaseStudyListItemsHandler,
   ListPublishedCaseStudiesHandler,
-} from "@/lib/services";
+} from "@/lib/services/case-study";
 import BlogIndexPage, { revalidate as blogRevalidate } from "@/app/blog/page";
 import BlogPostPage from "@/app/blog/[slug]/page";
 import CaseStudyPage from "@/app/case-studies/[slug]/page";

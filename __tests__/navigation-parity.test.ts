@@ -16,7 +16,7 @@ import {
 } from "../scripts/generate-llms-txt";
 
 vi.mock("@/lib/prisma", () => ({ default: {}, prisma: {} }));
-vi.mock("@/lib/services", () => ({
+vi.mock("@/lib/services/case-study", () => ({
   ListPublishedCaseStudiesHandler: class {
     async execute() {
       return { success: true as const, data: [] };

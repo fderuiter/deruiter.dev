@@ -104,6 +104,20 @@ const FIXTURE: Record<string, string> = {
     'import { crfCore } from "../../lib/crf/core";\nimport { crfConformance } from "../../lib/crf/conformance";\nexport const good = crfCore + crfConformance;\n',
   "scripts/crf-cli-ok.ts":
     'import { crfBarrel } from "../lib/crf/index";\nexport const ok = crfBarrel;\n',
+  // Services focused depth-2 entrypoints vs central barrel.
+  "lib/services/index.ts":
+    'export * from "./telemetry";\nexport type ServiceEnvelope = { ok: boolean };\n',
+  "lib/services/telemetry.ts": "export const recordTelemetry = () => true;\n",
+  "app/api/bad-services-barrel.ts":
+    'import { recordTelemetry } from "../../lib/services/index";\nexport const bad = recordTelemetry;\n',
+  "lib/bad-services-barrel-lib.ts":
+    'import { recordTelemetry } from "./services/index";\nexport const bad = recordTelemetry;\n',
+  "app/api/good-services-domain.ts":
+    'import { recordTelemetry } from "../../lib/services/telemetry";\nimport type { ServiceEnvelope } from "../../lib/services/index";\nexport const ok = (): ServiceEnvelope => ({ ok: recordTelemetry() });\n',
+  "scripts/services-cli-ok.ts":
+    'import { recordTelemetry } from "../lib/services/index";\nexport const ok = recordTelemetry;\n',
+  "__tests__/services-barrel-ok.test.ts":
+    'import { recordTelemetry } from "../lib/services/index";\nexport const ok = recordTelemetry;\n',
   // Arcade cabinet wrappers: depth-2 game leaves vs root game barrels.
   "lib/arcade/index.ts": "export const arcadeShell = 1;\n",
   "lib/sample-game/index.ts":
@@ -327,6 +341,25 @@ describe("deep-module boundary rules", () => {
     for (const file of [
       "components/crf/GoodCrfFocused.tsx",
       "scripts/crf-cli-ok.ts",
+    ]) {
+      expect(violationsFrom(file)).toEqual([]);
+    }
+  });
+
+  it("blocks non-type @/lib/services barrel imports in app and lib while allowing depth-2 domain entry points, type-only imports, scripts, and tests", () => {
+    for (const file of [
+      "app/api/bad-services-barrel.ts",
+      "lib/bad-services-barrel-lib.ts",
+    ]) {
+      expect(violationsFrom(file).map((v) => v.rule)).toContain(
+        "no-services-barrel-in-app"
+      );
+    }
+
+    for (const file of [
+      "app/api/good-services-domain.ts",
+      "scripts/services-cli-ok.ts",
+      "__tests__/services-barrel-ok.test.ts",
     ]) {
       expect(violationsFrom(file)).toEqual([]);
     }

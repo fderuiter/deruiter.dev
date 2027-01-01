@@ -1,5 +1,5 @@
 import { IntentLink } from "@/components/ui/IntentLink";
-import { ListCaseStudyListItemsHandler } from "@/lib/services";
+import { ListCaseStudyListItemsHandler } from "@/lib/services/case-study";
 import {
   ProjectTeaserGrid,
   type ProjectTeaserItem,

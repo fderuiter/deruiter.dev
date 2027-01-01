@@ -5,7 +5,7 @@ import {
   NewsletterTokenQuerySchema,
   ValidationErrorSchema,
 } from "@/lib/schemas";
-import { UnsubscribeSubscriberHandler } from "@/lib/services";
+import { UnsubscribeSubscriberHandler } from "@/lib/services/newsletter";
 import {
   createApiHandler,
   openApiRef,

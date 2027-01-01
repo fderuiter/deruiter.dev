@@ -1,7 +1,7 @@
 import { failBuildOnDataSourceError } from "@/lib/build-integrity";
 import { prisma } from "@/lib/db";
 import { env, isBuildPhase } from "@/lib/env";
-import { FALLBACK_BLOG_POSTS } from "@/lib/fallback-blog-posts";
+import { getAllCompiledFallbackBlogPosts } from "@/lib/fallback-blog-posts/loader";
 import { logger } from "@/lib/logger";
 import { getScopedRedisKey, isRedisConfigured, redis } from "@/lib/redis";
 import { withRedisTimeout } from "@/lib/redis-timeout";
@@ -105,16 +105,28 @@ export class ListPublishedBlogPostsHandler implements ListPublishedBlogPostsSpec
         "BlogPostService.getAllPublishedBlogPosts",
         err
       );
+      let fallbacks: BlogPostData[] = [];
+      try {
+        fallbacks = await getAllCompiledFallbackBlogPosts();
+      } catch {
+        // Tolerated
+      }
       return createSuccess(
-        toValidBlogPosts(FALLBACK_BLOG_POSTS.filter((p) => p.published)).sort(
+        toValidBlogPosts(fallbacks.filter((p) => p.published)).sort(
           compareBlogPostsNewestFirst
         )
       );
     }
 
     const merged: BlogPostData[] = [...dbPosts];
+    let fallbacks: BlogPostData[] = [];
+    try {
+      fallbacks = await getAllCompiledFallbackBlogPosts();
+    } catch {
+      // Tolerated
+    }
 
-    for (const fallback of FALLBACK_BLOG_POSTS) {
+    for (const fallback of fallbacks) {
       if (
         fallback.published &&
         !dbSlugs.has(fallback.slug) &&

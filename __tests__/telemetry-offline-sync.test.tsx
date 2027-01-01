@@ -107,8 +107,9 @@ describe("Telemetry aggregate sync without a database (#903)", () => {
 describe("GET /api/telemetry when the database is unreachable (#903)", () => {
   beforeEach(() => {
     vi.resetModules();
-    vi.doMock("@/lib/services", async (importOriginal) => {
-      const actual = await importOriginal<typeof import("@/lib/services")>();
+    vi.doMock("@/lib/services/telemetry", async (importOriginal) => {
+      const actual =
+        await importOriginal<typeof import("@/lib/services/telemetry")>();
       return {
         ...actual,
         GetTelemetryAggregateStatsHandler: class {
@@ -129,7 +130,7 @@ describe("GET /api/telemetry when the database is unreachable (#903)", () => {
   });
 
   afterEach(() => {
-    vi.doUnmock("@/lib/services");
+    vi.doUnmock("@/lib/services/telemetry");
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });

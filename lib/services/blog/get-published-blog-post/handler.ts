@@ -1,7 +1,7 @@
 import { failBuildOnDataSourceError } from "@/lib/build-integrity";
 import { prisma } from "@/lib/db";
 import { env, isBuildPhase } from "@/lib/env";
-import { FALLBACK_BLOG_POSTS } from "@/lib/fallback-blog-posts";
+import { getCompiledFallbackBlogPostBySlug } from "@/lib/fallback-blog-posts/loader";
 import { logger } from "@/lib/logger";
 import { getScopedRedisKey, isRedisConfigured, redis } from "@/lib/redis";
 import { RedisTimeoutError, withRedisTimeout } from "@/lib/redis-timeout";
@@ -116,11 +116,21 @@ export class GetPublishedBlogPostHandler implements GetPublishedBlogPostSpec {
         );
       }
       failBuildOnDataSourceError("BlogPostService.getBlogPostBySlug", err);
-      const fallback = FALLBACK_BLOG_POSTS.find(
-        (p) =>
-          p.slug === trimmedSlug && p.published === true && isValidBlogPost(p)
-      );
-      return createSuccess(fallback ? toValidBlogPost(fallback) : null);
+      let fallback: BlogPostData | null = null;
+      try {
+        const loaded = await getCompiledFallbackBlogPostBySlug(trimmedSlug);
+        if (
+          loaded &&
+          loaded.slug === trimmedSlug &&
+          loaded.published === true &&
+          isValidBlogPost(loaded)
+        ) {
+          fallback = toValidBlogPost(loaded);
+        }
+      } catch {
+        // Tolerated
+      }
+      return createSuccess(fallback);
     }
 
     if (dbRecordFound) {
@@ -141,11 +151,20 @@ export class GetPublishedBlogPostHandler implements GetPublishedBlogPostSpec {
       return createSuccess(dbResult);
     }
 
-    const fallback = FALLBACK_BLOG_POSTS.find(
-      (p) =>
-        p.slug === trimmedSlug && p.published === true && isValidBlogPost(p)
-    );
-    const finalResult = fallback ? toValidBlogPost(fallback) : null;
+    let finalResult: BlogPostData | null = null;
+    try {
+      const loaded = await getCompiledFallbackBlogPostBySlug(trimmedSlug);
+      if (
+        loaded &&
+        loaded.slug === trimmedSlug &&
+        loaded.published === true &&
+        isValidBlogPost(loaded)
+      ) {
+        finalResult = toValidBlogPost(loaded);
+      }
+    } catch {
+      // Tolerated
+    }
 
     if (finalResult && isRedisConfigured()) {
       try {

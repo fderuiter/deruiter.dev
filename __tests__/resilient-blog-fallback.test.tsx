@@ -58,37 +58,53 @@ vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
 }));
 
+const mockFallbackPosts = vi.hoisted(() => [
+  {
+    id: "fallback-1",
+    slug: "fallback-dispatch",
+    title: "Fallback Dispatch",
+    dek: "A statically seeded dispatch used when Neon is unreachable.",
+    body: "<p>Fallback body</p>",
+    pillar: "field-notes",
+    tags: "reliability, fallback",
+    published: true,
+    reading_time_minutes: 4,
+    hero_image_url: null,
+    created_at: new Date("2026-01-01T00:00:00.000Z"),
+    updated_at: new Date("2026-01-02T00:00:00.000Z"),
+  },
+  {
+    id: "fallback-same-slug",
+    slug: "conflicting-slug",
+    title: "Fallback Same Slug Post",
+    dek: "Returned when the database query excludes an unpublished post.",
+    body: "<p>Fallback conflicting body</p>",
+    pillar: "field-notes",
+    tags: "conflict",
+    published: true,
+    reading_time_minutes: 3,
+    hero_image_url: null,
+    created_at: new Date("2026-01-05T00:00:00.000Z"),
+    updated_at: new Date("2026-01-05T00:00:00.000Z"),
+  },
+]);
+
 vi.mock("@/lib/fallback-blog-posts", () => ({
-  FALLBACK_BLOG_POSTS: [
-    {
-      id: "fallback-1",
-      slug: "fallback-dispatch",
-      title: "Fallback Dispatch",
-      dek: "A statically seeded dispatch used when Neon is unreachable.",
-      body: "<p>Fallback body</p>",
-      pillar: "field-notes",
-      tags: "reliability, fallback",
-      published: true,
-      reading_time_minutes: 4,
-      hero_image_url: null,
-      created_at: new Date("2026-01-01T00:00:00.000Z"),
-      updated_at: new Date("2026-01-02T00:00:00.000Z"),
-    },
-    {
-      id: "fallback-same-slug",
-      slug: "conflicting-slug",
-      title: "Fallback Same Slug Post",
-      dek: "Returned when the database query excludes an unpublished post.",
-      body: "<p>Fallback conflicting body</p>",
-      pillar: "field-notes",
-      tags: "conflict",
-      published: true,
-      reading_time_minutes: 3,
-      hero_image_url: null,
-      created_at: new Date("2026-01-05T00:00:00.000Z"),
-      updated_at: new Date("2026-01-05T00:00:00.000Z"),
-    },
-  ],
+  FALLBACK_BLOG_POSTS: mockFallbackPosts,
+}));
+
+vi.mock("@/lib/fallback-blog-posts/summaries", () => ({
+  FALLBACK_BLOG_POST_SUMMARIES: mockFallbackPosts.map(
+    ({ body: _body, ...summary }) => summary
+  ),
+}));
+
+vi.mock("@/lib/fallback-blog-posts/loader", () => ({
+  getCompiledFallbackBlogPostBySlug: vi.fn(
+    async (slug: string) =>
+      mockFallbackPosts.find((p) => p.slug === slug) ?? null
+  ),
+  getAllCompiledFallbackBlogPosts: vi.fn(async () => [...mockFallbackPosts]),
 }));
 
 describe("Resilient Hybrid Blog Post Fallback Suite", () => {
@@ -589,14 +605,9 @@ describe("Resilient Hybrid Blog Post Fallback Suite", () => {
       vi.mocked(prisma.blogPost.findMany).mockResolvedValueOnce([]);
 
       // Temporarily test with empty fallbacks
-      const originalFallback = vi.mocked(
-        (await import("@/lib/fallback-blog-posts")).FALLBACK_BLOG_POSTS
-      );
-      const emptyFallbacks = originalFallback.slice(0, 0);
-
-      vi.doMock("@/lib/fallback-blog-posts", () => ({
-        FALLBACK_BLOG_POSTS: emptyFallbacks,
-      }));
+      const { getAllCompiledFallbackBlogPosts } =
+        await import("@/lib/fallback-blog-posts/loader");
+      vi.mocked(getAllCompiledFallbackBlogPosts).mockResolvedValueOnce([]);
 
       // Cache write was called with bounded TTL even for empty results
       await BlogPostService.getAllPublishedBlogPosts();

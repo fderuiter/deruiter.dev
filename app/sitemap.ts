@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { ListCaseStudyListItemsHandler } from "@/lib/services";
+import { ListCaseStudyListItemsHandler } from "@/lib/services/case-study";
 import { getAllPublishedBlogPosts } from "@/lib/blog";
 import { resolveBaseUrl } from "@/lib/domain";
 import { ROUTE_METADATA_CONFIGS } from "@/lib/seo-metadata";

@@ -10,7 +10,7 @@ import {
   CheckTelemetryRateLimitHandler,
   GetTelemetryAggregateStatsHandler,
   RecordTelemetryEventHandler,
-} from "@/lib/services";
+} from "@/lib/services/telemetry";
 import {
   createApiHandler,
   openApiRef,

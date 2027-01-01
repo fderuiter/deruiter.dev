@@ -5,7 +5,7 @@ import {
 import {
   GetBlogReactionsHandler,
   SubmitBlogReactionHandler,
-} from "@/lib/services";
+} from "@/lib/services/blog";
 import { createApiHandler } from "@/lib/route-wrapper";
 import { createReactionRouteHandlers } from "@/lib/reaction-route";
 

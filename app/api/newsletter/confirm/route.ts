@@ -3,7 +3,7 @@ import {
   NewsletterTokenQuerySchema,
   ValidationErrorSchema,
 } from "@/lib/schemas";
-import { ConfirmSubscriberHandler } from "@/lib/services";
+import { ConfirmSubscriberHandler } from "@/lib/services/newsletter";
 import { createApiHandler, openApiRef } from "@/lib/route-wrapper";
 import { logger } from "@/lib/logger";
 import { newsletterLinkPage } from "../link-page";

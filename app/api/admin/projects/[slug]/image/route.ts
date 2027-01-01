@@ -4,7 +4,7 @@ import {
   MAX_PROJECT_IMAGE_SIZE_BYTES,
   UploadProjectImageHandler,
   type ProjectImageErrorCode,
-} from "@/lib/services";
+} from "@/lib/services/project-image";
 import { applySecurityHeaders } from "@/lib/security-headers";
 import { createApiHandler, openApiRef } from "@/lib/route-wrapper";
 import { logger } from "@/lib/logger";

@@ -10,7 +10,7 @@ import {
   scheduleEmailRetry,
   verifyQStashSignature,
 } from "@/lib/qstash-retry";
-import { ProcessRetryQueueHandler } from "@/lib/services";
+import { ProcessRetryQueueHandler } from "@/lib/services/email";
 import { getEnv } from "@/lib/env";
 import { logger } from "@/lib/logger";
 import { createApiHandler, openApiRef } from "@/lib/route-wrapper";

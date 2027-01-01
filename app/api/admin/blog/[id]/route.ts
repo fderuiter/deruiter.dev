@@ -12,7 +12,7 @@ import {
   DeleteBlogPostHandler,
   GetDraftBlogPostHandler,
   UpdateDraftBlogPostHandler,
-} from "@/lib/services";
+} from "@/lib/services/blog";
 import {
   createApiHandler,
   openApiRef,

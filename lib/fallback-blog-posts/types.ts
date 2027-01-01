@@ -15,3 +15,8 @@ export interface BlogPostData {
   created_at: Date;
   updated_at: Date;
 }
+
+/**
+ * Lightweight fallback blog post metadata shape without HTML body.
+ */
+export type BlogPostSummaryData = Omit<BlogPostData, "body">;

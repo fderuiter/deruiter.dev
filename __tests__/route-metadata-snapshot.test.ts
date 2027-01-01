@@ -7,7 +7,7 @@ vi.mock("@/lib/fs-stat-mapping", () => ({
   getRouteLastModified: async () => FIXED_DATE,
 }));
 
-vi.mock("@/lib/services", () => ({
+vi.mock("@/lib/services/case-study", () => ({
   ListPublishedCaseStudiesHandler: class {
     async execute() {
       return {

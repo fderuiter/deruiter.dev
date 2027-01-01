@@ -4,7 +4,7 @@ import { PageLayout } from "@/components/PageLayout";
 import { getAdminAuthSession } from "@/lib/auth/admin";
 import { AdminAccessDenied } from "@/components/admin/AdminAccessDenied";
 import { ProjectImageUploader } from "@/components/admin/ProjectImageUploader";
-import { ListCaseStudyListItemsHandler } from "@/lib/services";
+import { ListCaseStudyListItemsHandler } from "@/lib/services/case-study";
 import {
   IconDashboard,
   IconFileText,

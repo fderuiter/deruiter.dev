@@ -6,7 +6,7 @@ import {
   TelemetrySyncResponseSchema,
   ValidationErrorSchema,
 } from "@/lib/schemas";
-import { RunMaintenancePipelineHandler } from "@/lib/services";
+import { RunMaintenancePipelineHandler } from "@/lib/services/maintenance";
 import {
   createApiHandler,
   isOpenApiContractInspection,

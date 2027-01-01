@@ -2,7 +2,7 @@ import { cache } from "react";
 import {
   GetCaseStudyBySlugHandler,
   ListCaseStudyListItemsHandler,
-} from "@/lib/services";
+} from "@/lib/services/case-study";
 import { logger } from "@/lib/logger";
 import { plainTextSummary } from "@/lib/html-text";
 import { buildArticleTitle } from "@/lib/seo-metadata";

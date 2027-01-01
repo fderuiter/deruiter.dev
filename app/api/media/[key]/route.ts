@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { GetMediaAssetHandler } from "@/lib/services";
+import { GetMediaAssetHandler } from "@/lib/services/project-image";
 import { createApiHandler, openApiRef } from "@/lib/route-wrapper";
 import { ErrorResponseSchema } from "@/lib/schemas";
 import { logger } from "@/lib/logger";

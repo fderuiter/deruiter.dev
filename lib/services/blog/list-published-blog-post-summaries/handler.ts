@@ -1,7 +1,7 @@
 import { failBuildOnDataSourceError } from "@/lib/build-integrity";
 import { prisma } from "@/lib/db";
 import { env, isBuildPhase } from "@/lib/env";
-import { FALLBACK_BLOG_POSTS } from "@/lib/fallback-blog-posts";
+import { FALLBACK_BLOG_POST_SUMMARIES } from "@/lib/fallback-blog-posts/summaries";
 import { logger } from "@/lib/logger";
 import { getScopedRedisKey, isRedisConfigured, redis } from "@/lib/redis";
 import { withRedisTimeout } from "@/lib/redis-timeout";
@@ -133,14 +133,14 @@ export class ListPublishedBlogPostSummariesHandler implements ListPublishedBlogP
       );
       return createSuccess(
         toValidBlogPostSummaries(
-          FALLBACK_BLOG_POSTS.filter((p) => p.published)
+          FALLBACK_BLOG_POST_SUMMARIES.filter((p) => p.published)
         ).sort(compareBlogPostsNewestFirst)
       );
     }
 
     const merged: BlogPostSummaryRecord[] = [...dbSummaries];
 
-    for (const fallback of FALLBACK_BLOG_POSTS) {
+    for (const fallback of FALLBACK_BLOG_POST_SUMMARIES) {
       if (
         fallback.published &&
         !dbSlugs.has(fallback.slug) &&

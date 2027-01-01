@@ -8,9 +8,9 @@ import {
 } from "@/lib/schemas";
 import {
   SendContactInquiryHandler,
-  getConnectionHashFromRequest,
   getSecondsUntilNextUtcDay,
-} from "@/lib/services";
+} from "@/lib/services/email";
+import { getConnectionHashFromRequest } from "@/lib/services/privacy";
 import {
   createApiHandler,
   openApiRef,

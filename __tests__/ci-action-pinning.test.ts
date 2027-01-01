@@ -21,15 +21,18 @@ interface ContainerConfig {
 interface WorkflowJob {
   uses?: string;
   if?: string;
+  "runs-on"?: string;
   container?: string | ContainerConfig;
   services?: Record<string, string | ContainerConfig>;
   needs?: string | string[];
   permissions?: Record<string, string>;
+  outputs?: Record<string, string>;
   env?: Record<string, unknown>;
   "timeout-minutes"?: number;
   strategy?: {
+    "fail-fast"?: boolean;
     matrix?: {
-      language?: string[];
+      language?: string[] | string;
     };
   };
   steps?: WorkflowStep[];
@@ -750,12 +753,22 @@ describe("CI & Release Supply-Chain Controls", () => {
 
     const on = doc.on as {
       push?: { branches?: string[]; "paths-ignore"?: string[] };
-      pull_request?: { branches?: string[]; "paths-ignore"?: string[] };
+      pull_request?: {
+        branches?: string[];
+        types?: string[];
+        "paths-ignore"?: string[];
+      };
       schedule?: Array<{ cron?: string }>;
       workflow_dispatch?: unknown;
     };
     expect(on.push?.branches).toContain("main");
     expect(on.pull_request?.branches).toContain("main");
+    expect(on.pull_request?.types).toEqual([
+      "opened",
+      "synchronize",
+      "reopened",
+      "ready_for_review",
+    ]);
     expect(on.pull_request?.["paths-ignore"]).toEqual(
       expect.arrayContaining(["docs/**", "adr/**", "**/*.md"])
     );
@@ -766,18 +779,60 @@ describe("CI & Release Supply-Chain Controls", () => {
     expect(on.schedule?.length).toBeGreaterThan(0);
     expect("workflow_dispatch" in on).toBe(true);
 
+    const scopeJob = doc.jobs?.scope;
+    expect(scopeJob).toBeDefined();
+    expect(scopeJob?.["runs-on"]).toBe("ubuntu-slim");
+    expect(scopeJob?.["timeout-minutes"]).toBe(5);
+    expect(scopeJob?.permissions).toEqual({
+      contents: "read",
+    });
+    expect(scopeJob?.if).toBe(
+      "${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}"
+    );
+    expect(scopeJob?.outputs).toEqual({
+      languages: "${{ steps.scope.outputs.languages }}",
+      has_languages: "${{ steps.scope.outputs.has_languages }}",
+    });
+
+    const scopeSteps = scopeJob?.steps ?? [];
+    const scopeCheckoutStep = scopeSteps.find((s) =>
+      s.uses?.startsWith("actions/checkout@")
+    );
+    expect(scopeCheckoutStep).toBeDefined();
+    expect(scopeCheckoutStep?.if).toBe(
+      "${{ github.event_name == 'pull_request' || github.event_name == 'push' }}"
+    );
+    expect(scopeCheckoutStep?.with?.["fetch-depth"]).toBe(2);
+    expect(scopeCheckoutStep?.with?.["persist-credentials"]).toBe(false);
+
+    const scopeRunStep = scopeSteps.find((s) => typeof s.run === "string");
+    expect(scopeRunStep).toBeDefined();
+    expect(scopeRunStep?.env).toEqual({
+      EVENT_NAME: "${{ github.event_name }}",
+      PR_HEAD_SHA: "${{ github.event.pull_request.head.sha }}",
+      PUSH_BEFORE: "${{ github.event.before }}",
+    });
+    expect(scopeRunStep?.run).toContain(
+      'languages=\'["javascript-typescript","actions"]\''
+    );
+    expect(scopeRunStep?.run).toContain('has_languages="true"');
+
     const analyzeJob = doc.jobs?.analyze;
     expect(analyzeJob).toBeDefined();
+    expect(analyzeJob?.needs).toBe("scope");
+    expect(analyzeJob?.if).toBe(
+      "${{ !cancelled() && needs.scope.outputs.has_languages == 'true' }}"
+    );
     expect(analyzeJob?.permissions).toEqual({
       actions: "read",
       contents: "read",
       "security-events": "write",
     });
     expect(analyzeJob?.["timeout-minutes"]).toBe(45);
-    expect(analyzeJob?.strategy?.matrix?.language).toEqual([
-      "javascript-typescript",
-      "actions",
-    ]);
+    expect(analyzeJob?.strategy?.["fail-fast"]).toBe(false);
+    expect(analyzeJob?.strategy?.matrix?.language).toBe(
+      "${{ fromJSON(needs.scope.outputs.languages) }}"
+    );
 
     const steps = analyzeJob?.steps ?? [];
     const checkoutStep = steps.find((s) =>

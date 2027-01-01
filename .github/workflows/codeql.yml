@@ -26,6 +26,7 @@ on:
       - ".claude/**"
   pull_request:
     branches: ["main"]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore:
       - "docs/**"
       - "adr/**"
@@ -44,8 +45,87 @@ concurrency:
 permissions: {}
 
 jobs:
+  scope:
+    name: CodeQL scope
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      languages: ${{ steps.scope.outputs.languages }}
+      has_languages: ${{ steps.scope.outputs.has_languages }}
+    steps:
+      - name: Checkout repository
+        if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Determine CodeQL languages
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          languages='["javascript-typescript","actions"]'
+          has_languages="true"
+
+          if [ "$EVENT_NAME" = "pull_request" ] || [ "$EVENT_NAME" = "push" ]; then
+            parents="$(git rev-list --parents -n 1 HEAD 2>/dev/null || true)"
+            read -r -a parent_shas <<< "$parents" || true
+            can_diff="false"
+
+            if [ "$EVENT_NAME" = "pull_request" ]; then
+              if [ "${#parent_shas[@]}" -eq 3 ] && [ -n "$PR_HEAD_SHA" ] && [ "${parent_shas[2]}" = "$PR_HEAD_SHA" ]; then
+                can_diff="true"
+              fi
+            elif [ "$EVENT_NAME" = "push" ]; then
+              if [ "${#parent_shas[@]}" -eq 2 ] && [ -n "$PUSH_BEFORE" ] && [ "${parent_shas[1]}" = "$PUSH_BEFORE" ]; then
+                can_diff="true"
+              fi
+            fi
+
+            if [ "$can_diff" = "true" ] && changed="$(git diff --name-only --no-renames HEAD^1 HEAD)"; then
+              include_js="false"
+              include_actions="false"
+
+              if grep -qE '(\.(js|jsx|mjs|cjs|ts|tsx|mts|cts|html|htm)$|(^|/)(package(-lock)?\.json|tsconfig(\.[^/]+)?\.json|vercel\.json)$|^prisma/schema\.prisma$)' <<< "$changed"; then
+                include_js="true"
+              fi
+
+              if grep -qE '^\.github/' <<< "$changed"; then
+                include_actions="true"
+              fi
+
+              if [ "$include_js" = "true" ] && [ "$include_actions" = "true" ]; then
+                languages='["javascript-typescript","actions"]'
+              elif [ "$include_js" = "true" ]; then
+                languages='["javascript-typescript"]'
+              elif [ "$include_actions" = "true" ]; then
+                languages='["actions"]'
+              else
+                languages='[]'
+                has_languages="false"
+              fi
+            else
+              echo "::warning::Could not determine exact changed files for CodeQL scoping; falling back to all languages."
+            fi
+          fi
+
+          echo "Selected CodeQL languages: $languages (has_languages=$has_languages)"
+          {
+            echo "languages=$languages"
+            echo "has_languages=$has_languages"
+          } >> "$GITHUB_OUTPUT"
+
   analyze:
     name: Analyze (${{ matrix.language }})
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.has_languages == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -55,9 +135,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language:
-          - javascript-typescript
-          - actions
+        language: ${{ fromJSON(needs.scope.outputs.languages) }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

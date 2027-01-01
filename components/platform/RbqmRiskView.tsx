@@ -6,7 +6,7 @@ import type {
   OperationsScope,
   QtlStatus,
   RiskSignalLogEntry,
-} from "@/lib/clinical-platform";
+} from "@/lib/clinical-platform/types";
 import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 /** Each status has its own shape and word, so none is told by color alone. */

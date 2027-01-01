@@ -8,7 +8,7 @@ import type {
   DqScore,
   DqStatus,
   DqTrendPoint,
-} from "@/lib/clinical-platform";
+} from "@/lib/clinical-platform/types";
 import {
   DQ_ISSUE_STATUS_LABEL,
   DQ_SEVERITY_LABEL,

@@ -28,16 +28,18 @@ import {
   workbenchResultCsv,
   workbenchResultJson,
   workbenchResultParquet,
-  type SqlDialect,
-  type WorkbenchExecutionLogEntry,
-  type WorkbenchExportFormat,
-  type WorkbenchNamedQuery,
-  type WorkbenchNotebookTab,
-  type WorkbenchQuery,
-  type WorkbenchResult,
-  type WorkbenchTable,
-  type WorkbenchUploadedDataset,
-} from "@/lib/clinical-platform";
+} from "@/lib/clinical-platform/workbench";
+import type {
+  SqlDialect,
+  WorkbenchExecutionLogEntry,
+  WorkbenchExportFormat,
+  WorkbenchNamedQuery,
+  WorkbenchNotebookTab,
+  WorkbenchQuery,
+  WorkbenchResult,
+  WorkbenchTable,
+  WorkbenchUploadedDataset,
+} from "@/lib/clinical-platform/types";
 import { downloadFile, sanitizeFilename } from "@/lib/download";
 import {
   createNotebookStorage,

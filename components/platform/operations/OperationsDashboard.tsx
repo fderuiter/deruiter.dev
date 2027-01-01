@@ -9,7 +9,7 @@ import type {
   OperationsDashboard as Dashboard,
   OperationsScope,
   OperationsSectionId,
-} from "@/lib/clinical-platform";
+} from "@/lib/clinical-platform/types";
 import { PlatformStudyBar, usePlatformActiveStudy } from "../PlatformStudyBar";
 import { createOperationsClient } from "./operations-client";
 import { OperationsView } from "./OperationsView";

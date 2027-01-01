@@ -1,11 +1,9 @@
 "use client";
 
 import { useEffect, useEffectEvent, useId } from "react";
-import {
-  SYNTHETIC_DATA_NOTICE,
-  reportTelemetrySlug,
-  type ReportData,
-} from "@/lib/clinical-platform";
+import { SYNTHETIC_DATA_NOTICE } from "@/lib/clinical-platform/presets";
+import { reportTelemetrySlug } from "@/lib/clinical-platform/reporting";
+import type { ReportData } from "@/lib/clinical-platform/types";
 import { ReportChart } from "./ReportChart";
 import { REPORT_TIERS, ReportTierBadge } from "./ReportTierBadge";
 import { ScrollableRegion } from "@/components/ui/ScrollableRegion";

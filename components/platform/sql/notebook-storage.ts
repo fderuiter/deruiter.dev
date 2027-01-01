@@ -5,13 +5,13 @@
  * (ADR 0066), with per-dataset eviction and an automatic in-memory fallback
  * when IndexedDB is unavailable or blocked.
  */
-import {
-  MAX_WORKBENCH_STORAGE_BYTES,
-  type WorkbenchExecutionLogEntry,
-  type WorkbenchNamedQuery,
-  type WorkbenchNotebookTab,
-  type WorkbenchUploadedDataset,
-} from "@/lib/clinical-platform";
+import { MAX_WORKBENCH_STORAGE_BYTES } from "@/lib/clinical-platform/workbench";
+import type {
+  WorkbenchExecutionLogEntry,
+  WorkbenchNamedQuery,
+  WorkbenchNotebookTab,
+  WorkbenchUploadedDataset,
+} from "@/lib/clinical-platform/types";
 
 /** Default IndexedDB database name for the SQL notebook workspace. */
 export const WORKBENCH_NOTEBOOK_DB_NAME = "portfolio_sql_notebook";

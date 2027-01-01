@@ -14,10 +14,12 @@ import { clamp } from "@/lib/game-utils";
 import {
   PORTFOLIO_FORECAST_ASSUMPTIONS,
   PORTFOLIO_WHAT_IF_LIMITS,
-  type EnrollmentForecastPoint,
-  type EnrollmentWhatIf,
-  type PortfolioForecast,
-} from "@/lib/clinical-platform";
+} from "@/lib/clinical-platform/reporting";
+import type {
+  EnrollmentForecastPoint,
+  EnrollmentWhatIf,
+  PortfolioForecast,
+} from "@/lib/clinical-platform/types";
 import { plural } from "./MilestoneSwimlane";
 import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 import { ScrollableRegion } from "@/components/ui/ScrollableRegion";

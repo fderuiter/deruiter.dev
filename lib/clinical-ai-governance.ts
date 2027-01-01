@@ -13,14 +13,13 @@ import {
   controlledTerminologyCitation,
   standardCitation,
 } from "@/lib/clinical-standards";
-import {
-  scoreVendors,
-  sensitivity,
-  type StrategyCriterion,
-  type StrategyScenario,
-  type StrategyScore,
-  type StrategyVendor,
-} from "@/lib/clinical-platform";
+import { scoreVendors, sensitivity } from "@/lib/clinical-platform/strategy";
+import type {
+  StrategyCriterion,
+  StrategyScenario,
+  StrategyScore,
+  StrategyVendor,
+} from "@/lib/clinical-platform/types";
 
 /** External guidance or industry document referenced on `/clinical/ai-governance`. */
 export interface AiGovernanceReference {

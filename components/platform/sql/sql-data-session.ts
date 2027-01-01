@@ -17,11 +17,11 @@ import {
   type WorkbenchLoad,
 } from "@/lib/clinical-platform";
 import { DEFAULT_SEED, DEMO_301_STUDY, runPipeline } from "@/lib/study-data";
+import type { PlatformStudyInput } from "../study-context";
 import {
   getOrBuildPlatformWarehouse,
-  type PlatformStudyInput,
   type PlatformWarehouseCache,
-} from "../study-context";
+} from "../study-warehouse";
 import type { SqlSchemaResult } from "./protocol";
 
 /** Builds the warehouse load and schema metadata, caching per active study key. */

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as barrel from "@/lib/study-data";
+import * as conformance from "@/lib/study-data/conformance";
 import * as handoff from "@/lib/study-data/handoff";
 import * as metadata from "@/lib/study-data/metadata";
 import * as review from "@/lib/study-data/review";
@@ -15,6 +16,11 @@ describe("lib/study-data depth-2 entry points", () => {
     expect(metadata.PACKAGE_FORMAT_VERSION).toBe(barrel.PACKAGE_FORMAT_VERSION);
     expect(metadata.MESSY_DATA_SCENARIOS).toBe(barrel.MESSY_DATA_SCENARIOS);
     expect(metadata.MESSY_DATA_SCENARIOS.length).toBeGreaterThan(0);
+  });
+
+  it("exports conformance rules matching the barrel", () => {
+    expect(conformance.CONFORMANCE_RULES).toBe(barrel.CONFORMANCE_RULES);
+    expect(conformance.CONFORMANCE_RULES.length).toBeGreaterThan(0);
   });
 
   it("exports USDM handoff helpers matching the barrel", () => {

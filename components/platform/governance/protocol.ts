@@ -13,7 +13,7 @@ import type {
   GovernanceFinding,
   LineageStage,
   PlatformLineage,
-} from "@/lib/clinical-platform";
+} from "@/lib/clinical-platform/types";
 import type { PlatformStudyInput } from "../study-context";
 import type { DqScenarioEffect } from "./DataQuality";
 

@@ -15,7 +15,7 @@ import {
 import {
   getOrBuildPlatformWarehouse,
   type PlatformWarehouseCache,
-} from "../study-context";
+} from "../study-warehouse";
 import type { OperationsRequest } from "./protocol";
 
 /** Answers dashboard requests over one warehouse. */

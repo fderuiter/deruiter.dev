@@ -15,13 +15,15 @@ import {
   LINEAGE_STAGES,
   lineageImpact,
   lineageUpstream,
-  type LineageGraphEdge,
-  type LineageImpact,
-  type LineageNode,
-  type LineageReach,
-  type LineageStage,
-  type PlatformLineage,
-} from "@/lib/clinical-platform";
+} from "@/lib/clinical-platform/lineage";
+import type {
+  LineageGraphEdge,
+  LineageImpact,
+  LineageNode,
+  LineageReach,
+  LineageStage,
+  PlatformLineage,
+} from "@/lib/clinical-platform/types";
 
 type ViewMode = "graph" | "list";
 

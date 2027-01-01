@@ -13,35 +13,29 @@ import {
 import { DEMO_301_STUDY, DEMO_301_USDM } from "@/lib/study-data/presets";
 import {
   StudyWorkspaceConflictError,
-  TAVR_DEVICE_USDM,
-  TAVR_SAVR_USDM,
-  branchStudyWorkspace,
-  createBlankStudyWorkspace,
   createMemoryStudyRepositoryStore,
   describeStudyWorkspace,
-  exportValidatedStudyUsdm,
-  importStudyRepositoryFile,
-  importUsdmStudy,
   openStudyRepositoryStore,
   openStudyRepositorySync,
-  reconcileUsdmStudyRevision,
   serializeStudyWorkspace,
   summarizeStudyRepositoryRecord,
-  type BroadcastChannelLike,
-  type ImportStudyRepositoryFileResult,
-  type StudyRepositoryFileInput,
-  type StudyRepositoryKind,
-  type StudyRepositoryPersistence,
-  type StudyRepositoryRecord,
-  type StudyRepositorySeed,
-  type StudyRepositoryStore,
-  type StudyRepositorySummary,
-  type StudyRepositorySyncEvent,
-  type StudyRepositorySyncHandle,
-  type StudyVersionChoice,
-  type StudyWorkspace,
-  type StudyWorkspaceSelection,
-} from "@/lib/study-workspace";
+} from "@/lib/study-workspace/repository";
+import type {
+  BroadcastChannelLike,
+  ImportStudyRepositoryFileResult,
+  StudyRepositoryFileInput,
+  StudyRepositoryKind,
+  StudyRepositoryPersistence,
+  StudyRepositoryRecord,
+  StudyRepositorySeed,
+  StudyRepositoryStore,
+  StudyRepositorySummary,
+  StudyRepositorySyncEvent,
+  StudyRepositorySyncHandle,
+  StudyVersionChoice,
+  StudyWorkspace,
+  StudyWorkspaceSelection,
+} from "@/lib/study-workspace/types";
 import {
   STUDY_WORKSPACE_DRAFT_KEY,
   discardStudyWorkspaceDraft,
@@ -52,29 +46,48 @@ import {
 
 const CRF_LEGACY_DRAFT_KEY = "crf_studio_draft_v1";
 
-/** Built-in reference studies seeded into the shared browser catalog. */
-const REFERENCE_STUDY_SEEDS: readonly StudyRepositorySeed[] = [
-  {
-    studyId: DEMO_STUDY_ID,
-    title: DEMO_301_STUDY.title,
-    protocolCode: DEMO_STUDY_ID,
-    usdm: DEMO_301_USDM,
-  },
-  {
-    studyId: "tavr-savr",
-    protocolCode: "TAVR-SAVR-001",
-    usdm: TAVR_SAVR_USDM,
-  },
-  {
-    studyId: "tavr-device",
-    protocolCode: "TAVR-DEV-001",
-    usdm: TAVR_DEVICE_USDM,
-  },
-];
+/** Built-in reference study identifiers seeded into the shared browser catalog. */
+const REFERENCE_STUDY_IDS = [
+  DEMO_STUDY_ID,
+  "tavr-savr",
+  "tavr-device",
+] as const;
 
-const REFERENCE_IDS = new Set(
-  REFERENCE_STUDY_SEEDS.map((seed) => seed.studyId)
-);
+const REFERENCE_IDS: ReadonlySet<string> = new Set(REFERENCE_STUDY_IDS);
+
+async function loadReferenceStudySeeds(
+  targetIds: readonly string[]
+): Promise<readonly StudyRepositorySeed[]> {
+  const wanted = new Set(targetIds);
+  const seeds: StudyRepositorySeed[] = [];
+  if (wanted.has(DEMO_STUDY_ID)) {
+    seeds.push({
+      studyId: DEMO_STUDY_ID,
+      title: DEMO_301_STUDY.title,
+      protocolCode: DEMO_STUDY_ID,
+      usdm: DEMO_301_USDM,
+    });
+  }
+  if (wanted.has("tavr-savr") || wanted.has("tavr-device")) {
+    const { TAVR_DEVICE_USDM, TAVR_SAVR_USDM } =
+      await import("@/lib/study-workspace/reference");
+    if (wanted.has("tavr-savr")) {
+      seeds.push({
+        studyId: "tavr-savr",
+        protocolCode: "TAVR-SAVR-001",
+        usdm: TAVR_SAVR_USDM,
+      });
+    }
+    if (wanted.has("tavr-device")) {
+      seeds.push({
+        studyId: "tavr-device",
+        protocolCode: "TAVR-DEV-001",
+        usdm: TAVR_DEVICE_USDM,
+      });
+    }
+  }
+  return seeds;
+}
 
 /** Pending multi-version or multi-design USDM import awaiting user choice. */
 export interface PendingStudySelectionImport {
@@ -382,8 +395,13 @@ export function createStudyRepositoryClient(
       // `crf_studio_draft_v1_corrupt`.
       if (safeGetRawItem(CRF_LEGACY_DRAFT_KEY) !== null) {
         try {
-          const { loadStudyDraft, exportStudyToUsdmObject } =
-            await import("@/lib/crf/usdm");
+          const [
+            { loadStudyDraft, exportStudyToUsdmObject },
+            { importUsdmStudy },
+          ] = await Promise.all([
+            import("@/lib/crf/usdm"),
+            import("@/lib/study-workspace/io"),
+          ]);
           const crfDraft = loadStudyDraft();
           if (crfDraft.status === "recovered") {
             const usdm = exportStudyToUsdmObject(crfDraft.study);
@@ -457,7 +475,17 @@ export function createStudyRepositoryClient(
       if (!store || disposed) return;
       void refreshFromStore(store, event).catch(() => undefined);
     });
-    await store.seedIfMissing(REFERENCE_STUDY_SEEDS);
+    const existingRecords = await store.list();
+    if (disposed) return candidate;
+    const existingIds = new Set(existingRecords.map((entry) => entry.studyId));
+    const missingReferenceIds = REFERENCE_STUDY_IDS.filter(
+      (id) => !existingIds.has(id)
+    );
+    if (missingReferenceIds.length > 0) {
+      const seeds = await loadReferenceStudySeeds(missingReferenceIds);
+      if (disposed) return candidate;
+      await store.seedIfMissing(seeds);
+    }
     if (disposed) return candidate;
     const quarantined = await migrateLegacyDrafts(store);
     if (!disposed && quarantined) {
@@ -577,6 +605,8 @@ export function createStudyRepositoryClient(
     createBlankStudy(): Promise<StudyRepositoryRecord> {
       return trackMutation(async () => {
         const currentStore = await ensureStore();
+        const { createBlankStudyWorkspace } =
+          await import("@/lib/study-workspace/io");
         const blank = await createBlankStudyWorkspace();
         const existing = await currentStore.list();
         const existingIds = new Set(existing.map((entry) => entry.studyId));
@@ -612,6 +642,8 @@ export function createStudyRepositoryClient(
     ): Promise<ClientImportStudyOutcome> {
       return trackMutation(async () => {
         await ensureStore();
+        const { importStudyRepositoryFile } =
+          await import("@/lib/study-workspace/io");
         const result = await importStudyRepositoryFile(input);
         if (result.status === "needs-selection") {
           return {
@@ -641,6 +673,7 @@ export function createStudyRepositoryClient(
     ): Promise<ClientImportStudyOutcome> {
       return trackMutation(async () => {
         await ensureStore();
+        const { importUsdmStudy } = await import("@/lib/study-workspace/io");
         const imported = await importUsdmStudy(
           { document: pending.document },
           {
@@ -743,6 +776,7 @@ export function createStudyRepositoryClient(
               latestRecord: null,
             };
           }
+          const { importUsdmStudy } = await import("@/lib/study-workspace/io");
           const imported = await importUsdmStudy({ document: incomingUsdm });
           if (imported.status !== "ok") {
             throw new Error(
@@ -773,6 +807,8 @@ export function createStudyRepositoryClient(
           ? existing.workspace.revision.id
           : reconcileOptions.expectedRevisionId;
 
+        const { reconcileUsdmStudyRevision } =
+          await import("@/lib/study-workspace/io");
         const nextWorkspace = reconcileUsdmStudyRevision(
           existing.workspace,
           incomingUsdm,
@@ -816,6 +852,8 @@ export function createStudyRepositoryClient(
         const existing = await currentStore.list();
         const existingIds = new Set(existing.map((entry) => entry.studyId));
         const branchId = chooseUniqueStudyId(`${studyId}-branch`, existingIds);
+        const { branchStudyWorkspace } =
+          await import("@/lib/study-workspace/io");
         const branchedWorkspace = branchStudyWorkspace(localWorkspace, {
           protocolCode: branchId.toUpperCase(),
           note: branchOptions.note,
@@ -858,6 +896,8 @@ export function createStudyRepositoryClient(
           : sanitizeSlug(preferredStudyId);
         const existing = await currentStore.get(targetId);
         if (existing) {
+          const { reconcileUsdmStudyRevision } =
+            await import("@/lib/study-workspace/io");
           const nextWorkspace = reconcileUsdmStudyRevision(
             existing.workspace,
             incomingUsdm,
@@ -894,6 +934,7 @@ export function createStudyRepositoryClient(
           return savedOutcome.record;
         }
 
+        const { importUsdmStudy } = await import("@/lib/study-workspace/io");
         const imported = await importUsdmStudy({ document: incomingUsdm });
         if (imported.status !== "ok") {
           throw new Error(
@@ -923,7 +964,7 @@ export function createStudyRepositoryClient(
         await currentStore.remove(studyId);
         if (REFERENCE_IDS.has(studyId)) {
           await currentStore.seedIfMissing(
-            REFERENCE_STUDY_SEEDS.filter((seed) => seed.studyId === studyId)
+            await loadReferenceStudySeeds([studyId])
           );
           if (wasActive) {
             await currentStore.setActiveStudyId(studyId);
@@ -945,6 +986,8 @@ export function createStudyRepositoryClient(
       const currentStore = await ensureStore();
       const record = await currentStore.get(studyId);
       if (!record) return null;
+      const { exportValidatedStudyUsdm } =
+        await import("@/lib/study-workspace/io");
       const checked = await exportValidatedStudyUsdm(record.workspace);
       if (checked.status === "invalid") {
         return {

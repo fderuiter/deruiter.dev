@@ -10,9 +10,11 @@ import {
   scoreVendors,
   sensitivity,
   tornado,
-  type StrategyCashFlow,
-  type StrategyScenario,
-} from "@/lib/clinical-platform";
+} from "@/lib/clinical-platform/strategy";
+import type {
+  StrategyCashFlow,
+  StrategyScenario,
+} from "@/lib/clinical-platform/types";
 import { SYNTHETIC_DATA_NOTICE } from "@/lib/clinical-platform/presets";
 
 const criteria = [

@@ -9,7 +9,7 @@ import {
   writeSelectedStudy,
   type ClinicalStudyId,
 } from "@/lib/clinical-study-context";
-import type { StudyRepositoryRecord } from "@/lib/study-workspace";
+import type { StudyRepositoryRecord } from "@/lib/study-workspace/types";
 import { StudyRepositoryBar } from "./StudyRepositoryBar";
 import type { StudyRepositoryClient } from "./study-repository-client";
 import { useStudyRepository } from "./useStudyRepository";

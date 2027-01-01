@@ -2,10 +2,8 @@
 
 import { useState } from "react";
 import { useAnnouncer } from "@/components/providers/A11yProvider";
-import {
-  toOpenLineageEvents,
-  type PlatformLineage,
-} from "@/lib/clinical-platform";
+import { toOpenLineageEvents } from "@/lib/clinical-platform/lineage";
+import type { PlatformLineage } from "@/lib/clinical-platform/types";
 import { downloadFile } from "@/lib/download";
 
 /**

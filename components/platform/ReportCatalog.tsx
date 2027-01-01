@@ -1,11 +1,11 @@
 "use client";
 
 import { useId, useMemo, useState } from "react";
-import {
-  searchReportCatalog,
-  type ReportCatalogEntry,
-  type ReportTier,
-} from "@/lib/clinical-platform";
+import { searchReportCatalog } from "@/lib/clinical-platform/reporting";
+import type {
+  ReportCatalogEntry,
+  ReportTier,
+} from "@/lib/clinical-platform/types";
 import { REPORT_TIERS, ReportTierBadge } from "./ReportTierBadge";
 
 const TIERS: readonly ReportTier[] = ["certified", "managed", "exploratory"];

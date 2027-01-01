@@ -4,7 +4,7 @@
  * constructs it (chunk cycle guard, #853). The worker scope is typed
  * locally so the webworker lib does not leak into the DOM program.
  */
-import type { WorkbenchLoad } from "@/lib/clinical-platform";
+import type { WorkbenchLoad } from "@/lib/clinical-platform/types";
 import { bindWorkerHost } from "../worker-host";
 import { createSqlDataSession } from "./sql-data-session";
 import type {

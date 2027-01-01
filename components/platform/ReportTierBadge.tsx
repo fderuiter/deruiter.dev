@@ -1,4 +1,4 @@
-import type { ReportTier } from "@/lib/clinical-platform";
+import type { ReportTier } from "@/lib/clinical-platform/types";
 
 /**
  * Label, mark and meaning of each report tier. The mark and the word carry

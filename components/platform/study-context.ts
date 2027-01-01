@@ -6,18 +6,13 @@
  * can import it directly without violating the chunk cycle guard (#853).
  */
 import type { UsdmStudySelection } from "@/lib/clinical-standards";
-import {
-  DEFAULT_PORTFOLIO_SEED,
-  buildWarehouse,
-  generatePortfolio,
-  type Warehouse,
-} from "@/lib/clinical-platform";
+import { DEFAULT_PORTFOLIO_SEED } from "@/lib/clinical-platform/presets";
 import {
   StudyDefinitionError,
   prepareStudyHandoff,
 } from "@/lib/study-data/handoff";
 import type { StudyDefinition } from "@/lib/study-data/types";
-import type { StudyRepositoryRecord } from "@/lib/study-workspace";
+import type { StudyRepositoryRecord } from "@/lib/study-workspace/types";
 
 /** Serialisable active study payload passed from a platform page to its worker. */
 export interface PlatformStudyInput {
@@ -30,7 +25,7 @@ export interface PlatformStudyInput {
 }
 
 /** Resolved active study parameters for deterministic platform generation. */
-interface ResolvedPlatformStudy {
+export interface ResolvedPlatformStudy {
   readonly isDefault: boolean;
   readonly cacheKey: string;
   readonly seed: number;
@@ -161,33 +156,4 @@ export function resolvePlatformStudy(
       fallbackNotice: `Study ${input.protocolCode} (${input.revisionId}) cannot be prepared for the Clinical Data Platform (${detail}), so the platform falls back to DEMO-301.`,
     };
   }
-}
-
-/** Single-entry cache for a worker session's active portfolio warehouse. */
-export interface PlatformWarehouseCache {
-  key: string | null;
-  warehouse: Warehouse | null;
-}
-
-/** Returns the cached warehouse for `input`, rebuilding only when the study key changes. */
-export function getOrBuildPlatformWarehouse(
-  cache: PlatformWarehouseCache,
-  input: PlatformStudyInput | null | undefined,
-  baseSeed: number = DEFAULT_PORTFOLIO_SEED
-): { readonly warehouse: Warehouse; readonly resolved: ResolvedPlatformStudy } {
-  const resolved = resolvePlatformStudy(input, baseSeed);
-  if (cache.warehouse !== null && cache.key === resolved.cacheKey) {
-    return { warehouse: cache.warehouse, resolved };
-  }
-  const warehouse = buildWarehouse(
-    generatePortfolio({
-      seed: resolved.seed,
-      ...(resolved.studyDefinition
-        ? { studyDefinition: resolved.studyDefinition }
-        : {}),
-    })
-  );
-  cache.key = resolved.cacheKey;
-  cache.warehouse = warehouse;
-  return { warehouse, resolved };
 }

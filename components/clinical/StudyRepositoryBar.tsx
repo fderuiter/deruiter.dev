@@ -16,14 +16,14 @@ import { CLINICAL_STANDARDS_PROFILE } from "@/lib/clinical-standards";
 import { PIPELINE_SIMULATOR_PATH } from "@/lib/clinical-tools/pipeline-simulator";
 import { downloadFile } from "@/lib/download";
 import { DEMO_STUDY_ID } from "@/lib/clinical-study-context";
-import {
-  serializeStudyWorkspace,
-  type StudyRepositoryRecord,
-  type StudyRepositorySummary,
-  type StudyVersionChoice,
-  type StudyWorkspace,
-  type StudyWorkspaceSelection,
-} from "@/lib/study-workspace";
+import { serializeStudyWorkspace } from "@/lib/study-workspace/repository";
+import type {
+  StudyRepositoryRecord,
+  StudyRepositorySummary,
+  StudyVersionChoice,
+  StudyWorkspace,
+  StudyWorkspaceSelection,
+} from "@/lib/study-workspace/types";
 import {
   type PendingStudySelectionImport,
   type StudyRepositoryClient,

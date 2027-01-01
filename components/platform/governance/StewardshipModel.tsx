@@ -3,7 +3,7 @@ import {
   GOVERNANCE_DOMAINS,
   GOVERNANCE_POLICIES,
   STEWARDSHIP_ROLES,
-} from "@/lib/clinical-platform";
+} from "@/lib/clinical-platform/governance";
 import { RACI_LABEL, policyAnchor } from "./labels";
 import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 

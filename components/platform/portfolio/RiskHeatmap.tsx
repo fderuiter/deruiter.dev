@@ -6,7 +6,7 @@ import type {
   PortfolioRiskHeatmap,
   PortfolioRiskRating,
   PortfolioRiskRow,
-} from "@/lib/clinical-platform";
+} from "@/lib/clinical-platform/types";
 import { forecastAnchor } from "./EnrollmentForecast";
 import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 

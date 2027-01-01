@@ -1,10 +1,8 @@
 "use client";
 
 import { useId, useMemo, useState } from "react";
-import {
-  searchBusinessGlossary,
-  type BusinessGlossaryEntry,
-} from "@/lib/clinical-platform";
+import { searchBusinessGlossary } from "@/lib/clinical-platform/governance";
+import type { BusinessGlossaryEntry } from "@/lib/clinical-platform/types";
 import { catalogAnchor, glossaryAnchor } from "./labels";
 
 /**

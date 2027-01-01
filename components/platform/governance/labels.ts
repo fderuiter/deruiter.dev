@@ -8,7 +8,7 @@ import type {
   MedallionLayer,
   MetricStatus,
   RaciCode,
-} from "@/lib/clinical-platform";
+} from "@/lib/clinical-platform/types";
 
 /** Words for each value the governance page shows, so the catalog and its filters agree. */
 export const KIND_LABEL: Readonly<Record<DataCatalogEntry["kind"], string>> = {

@@ -9,7 +9,7 @@ import {
 } from "react";
 import { useResizeObserver } from "@/hooks/useResizeObserver";
 import { clamp } from "@/lib/game-utils";
-import type { ReportData, ReportScale } from "@/lib/clinical-platform";
+import type { ReportData, ReportScale } from "@/lib/clinical-platform/types";
 import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 
 /**

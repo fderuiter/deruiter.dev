@@ -5,14 +5,16 @@ import {
   GOVERNANCE_DOMAINS,
   dataCatalogFacets,
   searchDataCatalog,
-  type CatalogFacetCount,
-  type DataCatalogEntry,
-  type DataCatalogFacets,
-  type DataCatalogMetric,
-  type DataCatalogProduct,
-  type DataCatalogQuery,
-  type GovernanceDomainId,
-} from "@/lib/clinical-platform";
+} from "@/lib/clinical-platform/governance";
+import type {
+  CatalogFacetCount,
+  DataCatalogEntry,
+  DataCatalogFacets,
+  DataCatalogMetric,
+  DataCatalogProduct,
+  DataCatalogQuery,
+  GovernanceDomainId,
+} from "@/lib/clinical-platform/types";
 import {
   CLASSIFICATION_LABEL,
   KIND_LABEL,

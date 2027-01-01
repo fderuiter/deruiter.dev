@@ -1,4 +1,4 @@
-import { GOVERNANCE_POLICIES } from "@/lib/clinical-platform";
+import { GOVERNANCE_POLICIES } from "@/lib/clinical-platform/governance";
 import { policyAnchor } from "./labels";
 
 /**

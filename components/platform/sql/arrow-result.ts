@@ -8,7 +8,7 @@ import { Type, util, type DataType, type Field } from "apache-arrow";
 import type {
   WorkbenchResult,
   WorkbenchResultColumn,
-} from "@/lib/clinical-platform";
+} from "@/lib/clinical-platform/types";
 
 /** The parts of an Arrow record batch the conversion reads. */
 interface Batch {

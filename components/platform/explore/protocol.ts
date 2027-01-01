@@ -4,7 +4,10 @@
  * with one exploration's result, a few kilobytes; the warehouse itself
  * never crosses to the page.
  */
-import type { Exploration, ExplorationResult } from "@/lib/clinical-platform";
+import type {
+  Exploration,
+  ExplorationResult,
+} from "@/lib/clinical-platform/types";
 import type { PlatformStudyInput } from "../study-context";
 
 /** A request to run one exploration. */

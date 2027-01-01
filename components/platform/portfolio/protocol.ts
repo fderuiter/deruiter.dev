@@ -7,7 +7,7 @@ import type {
   EnrollmentWhatIf,
   PortfolioDashboard,
   PortfolioForecast,
-} from "@/lib/clinical-platform";
+} from "@/lib/clinical-platform/types";
 import type { PlatformStudyInput } from "../study-context";
 
 /** A request for the portfolio dashboard, or for one study's forecast with a what-if. */

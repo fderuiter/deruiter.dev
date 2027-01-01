@@ -7,7 +7,7 @@ import type {
   PortfolioLane,
   PortfolioOverrun,
   ReportScale,
-} from "@/lib/clinical-platform";
+} from "@/lib/clinical-platform/types";
 import { ReportView } from "../ReportView";
 import {
   EnrollmentForecastSection,

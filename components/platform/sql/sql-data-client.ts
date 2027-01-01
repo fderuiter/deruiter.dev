@@ -5,7 +5,7 @@
  * very old browsers) the same session module is loaded on demand and runs
  * on the main thread.
  */
-import type { WorkbenchLoad } from "@/lib/clinical-platform";
+import type { WorkbenchLoad } from "@/lib/clinical-platform/types";
 import type { PlatformStudyInput } from "../study-context";
 import { createWorkerRpcClient } from "../worker-rpc";
 import type {

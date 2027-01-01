@@ -12,7 +12,7 @@ import { copyToClipboard } from "@/lib/clipboard";
 import type {
   WorkbenchResult,
   WorkbenchResultColumn,
-} from "@/lib/clinical-platform";
+} from "@/lib/clinical-platform/types";
 import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 const PAGE_SIZES = [50, 100, 250, 500] as const;

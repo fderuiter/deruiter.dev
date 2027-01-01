@@ -69,7 +69,31 @@ const FIXTURE: Record<string, string> = {
   "__tests__/public.test.ts":
     'import { impl } from "../lib/pkg/index";\nexport const t = impl;\n',
   // Pure randomization engine purity checks (#3998).
-  "lib/study-workspace/index.ts": "export const ws = 1;\n",
+  "lib/study-workspace/index.ts":
+    "export const ws = 1;\nexport type WsType = number;\n",
+  "lib/study-workspace/repository.ts": "export const repo = 1;\n",
+  "components/clinical/BadWorkspaceBarrelBar.tsx":
+    'import { ws } from "../../lib/study-workspace/index";\nexport const bad = ws;\n',
+  "components/clinical/GoodWorkspaceDepth2Bar.tsx":
+    'import { repo } from "../../lib/study-workspace/repository";\nimport type { WsType } from "../../lib/study-workspace/index";\nexport async function load(): Promise<WsType> { const mod = await import("../../lib/study-workspace/index"); return mod.ws + repo; }\n',
+  // Clinical platform focused depth-2 entrypoints vs monolithic barrel.
+  "lib/clinical-platform/index.ts":
+    "export const cpBarrel = 1;\nexport type CpType = number;\n",
+  "lib/clinical-platform/governance.ts": "export const cpGov = 1;\n",
+  "components/platform/BadPlatformBarrel.tsx":
+    'import { cpBarrel } from "../../lib/clinical-platform/index";\nexport const bad = cpBarrel;\n',
+  "app/platform/strategy/BadStrategyBarrel.tsx":
+    'import { cpBarrel } from "../../../lib/clinical-platform/index";\nexport const bad = cpBarrel;\n',
+  "components/platform/GoodPlatformDepth2.tsx":
+    'import { cpGov } from "../../lib/clinical-platform/governance";\nimport type { CpType } from "../../lib/clinical-platform/index";\nexport async function load(): Promise<CpType> { const mod = await import("../../lib/clinical-platform/index"); return mod.cpBarrel + cpGov; }\n',
+  "components/platform/platform.worker.ts":
+    'import { cpBarrel } from "../../lib/clinical-platform/index";\nexport const workerCp = cpBarrel;\n',
+  "components/platform/operations-session.ts":
+    'import { cpBarrel } from "../../lib/clinical-platform/index";\nexport const sessionCp = cpBarrel;\n',
+  "components/platform/study-warehouse.ts":
+    'import { cpBarrel } from "../../lib/clinical-platform/index";\nexport const warehouseCp = cpBarrel;\n',
+  "app/platform/sql/page.tsx":
+    'import { cpBarrel } from "../../../lib/clinical-platform/index";\nexport const pageCp = cpBarrel;\n',
   "lib/study-data/index.ts":
     "export const sd = 1;\nexport type SdType = number;\n",
   "lib/study-data/metadata.ts": "export const meta = 1;\n",
@@ -344,6 +368,39 @@ describe("deep-module boundary rules", () => {
     ]) {
       expect(violationsFrom(file)).toEqual([]);
     }
+  });
+
+  it("blocks static runtime @/lib/clinical-platform barrel imports in client UI while allowing depth-2 entry points, workers, sessions, study-warehouse, pages, dynamic imports, and type-only imports", () => {
+    for (const file of [
+      "components/platform/BadPlatformBarrel.tsx",
+      "app/platform/strategy/BadStrategyBarrel.tsx",
+    ]) {
+      expect(violationsFrom(file).map((v) => v.rule)).toContain(
+        "no-clinical-platform-barrel-in-client-ui"
+      );
+    }
+
+    for (const file of [
+      "components/platform/GoodPlatformDepth2.tsx",
+      "components/platform/platform.worker.ts",
+      "components/platform/operations-session.ts",
+      "components/platform/study-warehouse.ts",
+      "app/platform/sql/page.tsx",
+    ]) {
+      expect(violationsFrom(file)).toEqual([]);
+    }
+  });
+
+  it("blocks static runtime @/lib/study-workspace barrel imports in shared clinical bar modules while allowing depth-2 entry points, dynamic imports, and type-only imports", () => {
+    expect(
+      violationsFrom("components/clinical/BadWorkspaceBarrelBar.tsx").map(
+        (v) => v.rule
+      )
+    ).toContain("no-study-workspace-barrel-in-shared-bar");
+
+    expect(
+      violationsFrom("components/clinical/GoodWorkspaceDepth2Bar.tsx")
+    ).toEqual([]);
   });
 
   it("blocks non-type @/lib/services barrel imports in app and lib while allowing depth-2 domain entry points, type-only imports, scripts, and tests", () => {

@@ -7,8 +7,8 @@
 import {
   CONFORMANCE_RULES,
   type ConformanceRule,
-  type PipelineRun,
-} from "@/lib/study-data";
+} from "@/lib/study-data/conformance";
+import type { PipelineRun } from "@/lib/study-data/types";
 import { STUDY_DATA_PRODUCT_ID } from "../../presets";
 import type { DqDimension, DqRule, DqRuleResult, DqStatus } from "../../types";
 import { PRODUCT_REGISTRATIONS } from "../governance/contracts/registry";

@@ -12,13 +12,15 @@ import {
   explorerMetrics,
   promotionSteps,
   startExploration,
-  type Exploration,
-  type ExplorationResult,
-  type MetricDimensionId,
-  type MetricFilter,
-  type PromotionStep,
-  type ReportVisual,
-} from "@/lib/clinical-platform";
+} from "@/lib/clinical-platform/explore";
+import type {
+  Exploration,
+  ExplorationResult,
+  MetricDimensionId,
+  MetricFilter,
+  PromotionStep,
+  ReportVisual,
+} from "@/lib/clinical-platform/types";
 import { WorkbenchErrorBanner } from "@/components/clinical/WorkbenchErrorBanner";
 import { ReportView } from "../ReportView";
 

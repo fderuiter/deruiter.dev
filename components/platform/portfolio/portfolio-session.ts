@@ -12,7 +12,7 @@ import { portfolioDashboard, portfolioForecast } from "@/lib/clinical-platform";
 import {
   getOrBuildPlatformWarehouse,
   type PlatformWarehouseCache,
-} from "../study-context";
+} from "../study-warehouse";
 import type { PortfolioRequest, PortfolioResult } from "./protocol";
 
 /** Answers portfolio requests over one warehouse. */

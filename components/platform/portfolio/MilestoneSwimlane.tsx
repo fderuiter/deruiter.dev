@@ -13,7 +13,7 @@ import type {
   PortfolioMilestone,
   PortfolioMilestoneStatus,
   PortfolioSwimlane,
-} from "@/lib/clinical-platform";
+} from "@/lib/clinical-platform/types";
 import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 
 /**

@@ -144,6 +144,35 @@ module.exports = {
       },
     },
     {
+      name: "no-clinical-platform-barrel-in-client-ui",
+      comment:
+        "Main-thread client UI modules must import focused depth-2 lib/clinical-platform/* entry points instead of the monolithic lib/clinical-platform/index.ts barrel (workers, worker sessions, study-warehouse, pages, dynamic imports, and type-only imports are permitted).",
+      severity: "error",
+      from: {
+        path: "^(components/|app/.*\\.tsx$|lib/clinical-ai-governance\\.ts$)",
+        pathNot:
+          "(\\.worker\\.(ts|tsx|js|mjs)$|-session\\.ts$|/study-warehouse\\.ts$|/(page|layout|loading|error|not-found|opengraph-image|twitter-image|icon|apple-icon)\\.tsx$)",
+      },
+      to: {
+        path: "^lib/clinical-platform/index\\.ts$",
+        dependencyTypesNot: ["type-only", "dynamic-import"],
+      },
+    },
+    {
+      name: "no-study-workspace-barrel-in-shared-bar",
+      comment:
+        "Shared clinical repository bar modules under components/clinical/ and their draft storage helper must import focused depth-2 lib/study-workspace/* entry points instead of the monolithic lib/study-workspace/index.ts barrel (workers, worker sessions, dynamic imports, and type-only imports are permitted).",
+      severity: "error",
+      from: {
+        path: "^(components/clinical/|components/study-workspace/randomization-draft-storage\\.ts$)",
+        pathNot: "(\\.worker\\.(ts|tsx|js|mjs)$|-session\\.ts$)",
+      },
+      to: {
+        path: "^lib/study-workspace/index\\.ts$",
+        dependencyTypesNot: ["type-only", "dynamic-import"],
+      },
+    },
+    {
       name: "no-services-barrel-in-app",
       comment:
         "Production code in app/ and lib/ must import focused depth-2 lib/services/<domain>.ts entry points instead of the central lib/services/index.ts barrel (type-only imports, scripts, and tests are permitted).",

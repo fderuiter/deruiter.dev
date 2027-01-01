@@ -1,8 +1,8 @@
-import {
-  openStudyWorkspace,
-  type StudyWorkspace,
-  type StudyWorkspaceFileProblem,
-} from "@/lib/study-workspace";
+import { openStudyWorkspace } from "@/lib/study-workspace/repository";
+import type {
+  StudyWorkspace,
+  StudyWorkspaceFileProblem,
+} from "@/lib/study-workspace/types";
 import {
   safeIsAvailable,
   safeRawStorage,

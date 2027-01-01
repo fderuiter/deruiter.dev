@@ -8,7 +8,7 @@
 import type {
   OperationsDashboard,
   OperationsScope,
-} from "@/lib/clinical-platform";
+} from "@/lib/clinical-platform/types";
 import type { PlatformStudyInput } from "../study-context";
 import { createWorkerRpcClient } from "../worker-rpc";
 import type { OperationsRequest, OperationsResponse } from "./protocol";

@@ -15,7 +15,7 @@ import {
 import {
   getOrBuildPlatformWarehouse,
   type PlatformWarehouseCache,
-} from "../study-context";
+} from "../study-warehouse";
 import type { ExploreRequest } from "./protocol";
 
 /** Runs explorations over one warehouse. */

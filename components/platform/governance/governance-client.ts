@@ -2,7 +2,7 @@
  * Connects /platform/governance to the governance worker when a non-default
  * workspace study is active. Default DEMO-301 R1 never instantiates the worker.
  */
-import type { PlatformLineage } from "@/lib/clinical-platform";
+import type { PlatformLineage } from "@/lib/clinical-platform/types";
 import type { PlatformStudyInput } from "../study-context";
 import { createWorkerRpcClient } from "../worker-rpc";
 import type {

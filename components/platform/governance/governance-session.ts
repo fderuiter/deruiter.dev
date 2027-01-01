@@ -33,11 +33,11 @@ import {
   runPipeline,
   type PipelineRun,
 } from "@/lib/study-data";
+import type { PlatformStudyInput } from "../study-context";
 import {
   getOrBuildPlatformWarehouse,
-  type PlatformStudyInput,
   type PlatformWarehouseCache,
-} from "../study-context";
+} from "../study-warehouse";
 import type { DqScenarioEffect } from "./DataQuality";
 import type {
   GovernanceContentPayload,

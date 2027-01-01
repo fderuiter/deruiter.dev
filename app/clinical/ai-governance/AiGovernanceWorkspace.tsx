@@ -34,8 +34,6 @@ import {
   type FailureModeCategory,
   type ProposalProvenanceTier,
 } from "@/lib/clinical-ai-governance";
-import { importStudyFromUsdm } from "@/lib/crf/usdm";
-import { validateStudyCompliance } from "@/lib/crf/conformance";
 import type { ConformanceRuleResult } from "@/lib/study-data/types";
 import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
@@ -211,6 +209,12 @@ export function AiGovernanceWorkspace({
 
         let crfEvaluation: CrfComplianceEvaluation;
         try {
+          const [{ importStudyFromUsdm }, { validateStudyCompliance }] =
+            await Promise.all([
+              import("@/lib/crf/usdm"),
+              import("@/lib/crf/conformance"),
+            ]);
+          if (cancelled) return;
           const crfProtocol = importStudyFromUsdm(activeRecord.workspace.usdm, {
             selection: activeRecord.workspace.selection,
           });

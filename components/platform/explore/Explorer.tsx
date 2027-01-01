@@ -12,9 +12,11 @@ import type { StudyRepositoryClient } from "@/components/clinical/study-reposito
 import {
   decodeExploration,
   encodeExploration,
-  type Exploration,
-  type ExplorationResult,
-} from "@/lib/clinical-platform";
+} from "@/lib/clinical-platform/explore";
+import type {
+  Exploration,
+  ExplorationResult,
+} from "@/lib/clinical-platform/types";
 import { PlatformStudyBar, usePlatformActiveStudy } from "../PlatformStudyBar";
 import { createExploreClient } from "./explore-client";
 import { ExplorerView, type HistoryMode } from "./ExplorerView";

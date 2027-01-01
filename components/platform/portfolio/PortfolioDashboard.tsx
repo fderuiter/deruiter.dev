@@ -7,7 +7,7 @@ import type { StudyRepositoryClient } from "@/components/clinical/study-reposito
 import type {
   EnrollmentWhatIf,
   PortfolioDashboard as Dashboard,
-} from "@/lib/clinical-platform";
+} from "@/lib/clinical-platform/types";
 import { PlatformStudyBar, usePlatformActiveStudy } from "../PlatformStudyBar";
 import type { PlatformStudyInput } from "../study-context";
 import { createPortfolioClient } from "./portfolio-client";

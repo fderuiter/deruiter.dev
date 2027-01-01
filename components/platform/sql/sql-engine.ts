@@ -20,11 +20,13 @@ import {
 import {
   checkWorkbenchSql,
   workbenchHydratedDataset,
-  type WorkbenchDatasetLoad,
-  type WorkbenchHydratedDataset,
-  type WorkbenchLoad,
-  type WorkbenchResult,
-} from "@/lib/clinical-platform";
+} from "@/lib/clinical-platform/workbench";
+import type {
+  WorkbenchDatasetLoad,
+  WorkbenchHydratedDataset,
+  WorkbenchLoad,
+  WorkbenchResult,
+} from "@/lib/clinical-platform/types";
 import { ResultCollector } from "./arrow-result";
 import { createTrustedWorker } from "@/lib/trusted-types";
 

@@ -1,16 +1,16 @@
 "use client";
 
 import { useId, useRef, type KeyboardEvent } from "react";
-import {
-  NO_METRIC_ROWS,
-  type OperationsDashboard,
-  type OperationsLevel,
-  type OperationsMilestone,
-  type OperationsScope,
-  type OperationsSection,
-  type OperationsSectionId,
-  type ReportData,
-} from "@/lib/clinical-platform";
+import { NO_METRIC_ROWS } from "@/lib/clinical-platform/reporting";
+import type {
+  OperationsDashboard,
+  OperationsLevel,
+  OperationsMilestone,
+  OperationsScope,
+  OperationsSection,
+  OperationsSectionId,
+  ReportData,
+} from "@/lib/clinical-platform/types";
 import { RbqmRiskView } from "../RbqmRiskView";
 import { ReportView } from "../ReportView";
 import { ScrollableRegion } from "@/components/ui/ScrollableRegion";

@@ -7,8 +7,8 @@ import type { StudyRepositoryClient } from "@/components/clinical/study-reposito
 import {
   DATA_QUALITY_RULES,
   GOVERNANCE_POLICIES,
-  type PlatformLineage,
-} from "@/lib/clinical-platform";
+} from "@/lib/clinical-platform/governance";
+import type { PlatformLineage } from "@/lib/clinical-platform/types";
 import { LineageView } from "../LineageView";
 import { PlatformStudyBar, usePlatformActiveStudy } from "../PlatformStudyBar";
 import { BusinessGlossary } from "./BusinessGlossary";

@@ -8,7 +8,7 @@ import type {
   WorkbenchLoad,
   WorkbenchQuery,
   WorkbenchTable,
-} from "@/lib/clinical-platform";
+} from "@/lib/clinical-platform/types";
 import type { PlatformStudyInput } from "../study-context";
 
 /** Updated schema and queries for a non-default active workspace study. */

@@ -9,7 +9,7 @@ import type {
   EnrollmentWhatIf,
   PortfolioDashboard,
   PortfolioForecast,
-} from "@/lib/clinical-platform";
+} from "@/lib/clinical-platform/types";
 import { createWorkerRpcClient } from "../worker-rpc";
 import type { PlatformStudyInput } from "../study-context";
 import type {

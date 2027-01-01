@@ -5,7 +5,10 @@
  * tests, very old browsers) the same session module is loaded on demand and
  * runs on the main thread.
  */
-import type { Exploration, ExplorationResult } from "@/lib/clinical-platform";
+import type {
+  Exploration,
+  ExplorationResult,
+} from "@/lib/clinical-platform/types";
 import type { PlatformStudyInput } from "../study-context";
 import { createWorkerRpcClient } from "../worker-rpc";
 import type { ExploreRequest, ExploreResponse } from "./protocol";

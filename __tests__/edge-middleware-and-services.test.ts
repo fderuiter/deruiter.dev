@@ -94,10 +94,8 @@ import {
   getConnectionHashFromRequest,
   extractClientIp,
 } from "@/lib/privacy";
-import {
-  checkRequestSubmissionRateLimit,
-  resetSubmissionAttemptRateLimit,
-} from "@/lib/moderation";
+import { checkRequestSubmissionRateLimit } from "@/lib/moderation-server";
+import { resetSubmissionAttemptRateLimit } from "@/lib/moderation";
 import { validateEnv } from "@/lib/env";
 import { createApiHandler } from "@/lib/route-wrapper";
 import { SECURITY_HEADERS } from "@/lib/security-headers";

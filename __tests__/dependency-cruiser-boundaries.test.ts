@@ -142,6 +142,25 @@ const FIXTURE: Record<string, string> = {
   "config/uses-dev.mjs": 'import dev from "dev-dep";\nexport const d = dev;\n',
   "config/uses-undeclared.mjs":
     'import u from "undeclared-pkg";\nexport const x = u;\n',
+  // Server-only privacy and moderation-server isolation from client-reachable modules.
+  "lib/privacy.ts": "export const hashIp = () => 'hash';\n",
+  "lib/moderation.ts": "export const validate = () => true;\n",
+  "lib/moderation-server.ts":
+    'import { hashIp } from "./privacy";\nimport { validate } from "./moderation";\nexport const limitReq = () => ({ hash: hashIp(), ok: validate() });\n',
+  "lib/schemas.ts":
+    'import { validate } from "./moderation";\nexport const schema = validate;\n',
+  "lib/client-transitive-leak.ts":
+    'import { limitReq } from "./moderation-server";\nexport const leaked = limitReq;\n',
+  "components/BadPrivacyClient.tsx":
+    'import { hashIp } from "../lib/privacy";\nexport const bad = hashIp;\n',
+  "components/BadTransitiveClient.tsx":
+    'import { leaked } from "../lib/client-transitive-leak";\nexport const bad = leaked;\n',
+  "hooks/useBadModerationServer.ts":
+    'import { limitReq } from "../lib/moderation-server";\nexport const bad = limitReq;\n',
+  "components/GoodSchemaClient.tsx":
+    'import { schema } from "../lib/schemas";\nexport const good = schema;\n',
+  "app/api/good-server-route.ts":
+    'import { limitReq } from "../../lib/moderation-server";\nexport const ok = limitReq;\n',
 };
 
 let fixtureDir = "";
@@ -323,6 +342,28 @@ describe("deep-module boundary rules", () => {
     expect(violationsFrom("components/arcade/GoodGameLeafClient.tsx")).toEqual(
       []
     );
+  });
+
+  it("blocks components, hooks, lib/schemas.ts, and lib/moderation.ts from reaching lib/privacy.ts or lib/moderation-server.ts directly or transitively", () => {
+    for (const file of [
+      "components/BadPrivacyClient.tsx",
+      "components/BadTransitiveClient.tsx",
+      "hooks/useBadModerationServer.ts",
+    ]) {
+      expect(violationsFrom(file).map((v) => v.rule)).toContain(
+        "no-server-privacy-in-client-modules"
+      );
+    }
+
+    for (const file of [
+      "lib/moderation.ts",
+      "lib/schemas.ts",
+      "lib/moderation-server.ts",
+      "components/GoodSchemaClient.tsx",
+      "app/api/good-server-route.ts",
+    ]) {
+      expect(violationsFrom(file)).toEqual([]);
+    }
   });
 
   it("rejects unresolvable module specifiers", () => {

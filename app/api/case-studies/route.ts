@@ -16,7 +16,7 @@ import {
   serviceFailureResponse,
   zodIssueDetails,
 } from "@/lib/route-wrapper";
-import { checkRequestSubmissionRateLimit } from "@/lib/moderation";
+import { checkRequestSubmissionRateLimit } from "@/lib/moderation-server";
 import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";

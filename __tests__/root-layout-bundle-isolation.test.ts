@@ -32,6 +32,7 @@ const FORBIDDEN_STATIC_TARGETS = new Set([
   "lib/env.ts",
   "lib/schemas.ts",
   "lib/moderation.ts",
+  "lib/moderation-server.ts",
   "lib/privacy.ts",
 ]);
 
@@ -182,6 +183,38 @@ describe("Root layout initial bundle isolation", () => {
         "utf8"
       );
       for (const marker of forbiddenMarkers) {
+        if (marker.pattern.test(source)) {
+          chunkViolations.push(`${chunk.relativePath} contains ${marker.name}`);
+        }
+      }
+    }
+
+    expect(chunkViolations).toEqual([]);
+  });
+
+  it("keeps Node crypto and stream polyfills out of all built client JS chunks when .next exists", () => {
+    const report = inspectBundleChunks(root);
+    if (!report.isBuilt) {
+      return;
+    }
+
+    const clientJsChunks = report.chunks.filter((chunk) =>
+      chunk.relativePath.endsWith(".js")
+    );
+    expect(clientJsChunks.length).toBeGreaterThan(0);
+
+    const forbiddenPolyfillMarkers: Array<{ name: string; pattern: RegExp }> = [
+      { name: "crypto-browserify", pattern: /crypto-browserify/ },
+      { name: "readable-stream", pattern: /\bReadableState\b/ },
+    ];
+
+    const chunkViolations: string[] = [];
+    for (const chunk of clientJsChunks) {
+      const source = fs.readFileSync(
+        path.join(root, ".next", chunk.relativePath),
+        "utf8"
+      );
+      for (const marker of forbiddenPolyfillMarkers) {
         if (marker.pattern.test(source)) {
           chunkViolations.push(`${chunk.relativePath} contains ${marker.name}`);
         }

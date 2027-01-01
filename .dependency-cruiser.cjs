@@ -160,6 +160,19 @@ module.exports = {
       },
     },
     {
+      name: "no-server-privacy-in-client-modules",
+      comment:
+        "Client UI modules (components/, hooks/) and shared client-reachable validation modules (lib/schemas.ts, lib/moderation.ts) must never reach server-only lib/privacy.ts or lib/moderation-server.ts, directly or transitively.",
+      severity: "error",
+      from: {
+        path: "^(components/|hooks/|lib/schemas\\.ts$|lib/moderation\\.ts$)",
+      },
+      to: {
+        path: "^lib/(privacy|moderation-server)\\.ts$",
+        reachable: true,
+      },
+    },
+    {
       name: "not-to-unresolvable",
       comment:
         "Every import must resolve to an existing file, Node built-in module, or installed package.",

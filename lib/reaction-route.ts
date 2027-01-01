@@ -5,11 +5,9 @@ import {
   ReactionPostResponseSchema,
   ValidationErrorSchema,
 } from "@/lib/schemas";
-import {
-  getConnectionHashFromRequest,
-  type DuplicateBlogReactionDetails,
-  type ServiceResult,
-} from "@/lib/services";
+import type { DuplicateBlogReactionDetails } from "@/lib/services/blog";
+import { getConnectionHashFromRequest } from "@/lib/services/privacy";
+import type { ServiceResult } from "@/lib/services/service-result";
 import {
   openApiRef,
   serviceFailureResponse,

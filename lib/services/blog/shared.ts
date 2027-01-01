@@ -2,7 +2,7 @@ import { z } from "zod";
 import { CONTENT_PILLARS, type ContentPillar } from "@/lib/blog/types";
 import { prisma } from "@/lib/db";
 import { env, isBuildPhase } from "@/lib/env";
-import type { BlogPostData } from "@/lib/fallback-blog-posts";
+import type { BlogPostData } from "@/lib/fallback-blog-posts/types";
 import { logger } from "@/lib/logger";
 import { getScopedRedisKey, isRedisConfigured, redis } from "@/lib/redis";
 import { withRedisTimeout } from "@/lib/redis-timeout";

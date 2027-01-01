@@ -66,37 +66,53 @@ vi.mock("next/cache", () => ({
   revalidateTag: vi.fn(),
 }));
 
+const mockFallbackPosts = vi.hoisted(() => [
+  {
+    id: "fallback-inv-1",
+    slug: "fallback-post-alpha",
+    title: "Fallback Post Alpha",
+    dek: "Seeded fallback post for testing.",
+    body: "<p>Alpha fallback body</p>",
+    pillar: "formal-verification",
+    tags: "testing, verification",
+    published: true,
+    reading_time_minutes: 5,
+    hero_image_url: null,
+    created_at: new Date("2026-01-10T00:00:00.000Z"),
+    updated_at: new Date("2026-01-10T00:00:00.000Z"),
+  },
+  {
+    id: "fallback-inv-2",
+    slug: "conflicting-draft-slug",
+    title: "Fallback Conflict Post",
+    dek: "Should not be returned if DB draft exists with same slug.",
+    body: "<p>Conflict body</p>",
+    pillar: "field-notes",
+    tags: "conflict",
+    published: true,
+    reading_time_minutes: 3,
+    hero_image_url: null,
+    created_at: new Date("2026-01-12T00:00:00.000Z"),
+    updated_at: new Date("2026-01-12T00:00:00.000Z"),
+  },
+]);
+
 vi.mock("@/lib/fallback-blog-posts", () => ({
-  FALLBACK_BLOG_POSTS: [
-    {
-      id: "fallback-inv-1",
-      slug: "fallback-post-alpha",
-      title: "Fallback Post Alpha",
-      dek: "Seeded fallback post for testing.",
-      body: "<p>Alpha fallback body</p>",
-      pillar: "formal-verification",
-      tags: "testing, verification",
-      published: true,
-      reading_time_minutes: 5,
-      hero_image_url: null,
-      created_at: new Date("2026-01-10T00:00:00.000Z"),
-      updated_at: new Date("2026-01-10T00:00:00.000Z"),
-    },
-    {
-      id: "fallback-inv-2",
-      slug: "conflicting-draft-slug",
-      title: "Fallback Conflict Post",
-      dek: "Should not be returned if DB draft exists with same slug.",
-      body: "<p>Conflict body</p>",
-      pillar: "field-notes",
-      tags: "conflict",
-      published: true,
-      reading_time_minutes: 3,
-      hero_image_url: null,
-      created_at: new Date("2026-01-12T00:00:00.000Z"),
-      updated_at: new Date("2026-01-12T00:00:00.000Z"),
-    },
-  ],
+  FALLBACK_BLOG_POSTS: mockFallbackPosts,
+}));
+
+vi.mock("@/lib/fallback-blog-posts/summaries", () => ({
+  FALLBACK_BLOG_POST_SUMMARIES: mockFallbackPosts.map(
+    ({ body: _body, ...summary }) => summary
+  ),
+}));
+
+vi.mock("@/lib/fallback-blog-posts/loader", () => ({
+  getCompiledFallbackBlogPostBySlug: vi.fn(
+    async (slug: string) =>
+      mockFallbackPosts.find((p) => p.slug === slug) ?? null
+  ),
+  getAllCompiledFallbackBlogPosts: vi.fn(async () => [...mockFallbackPosts]),
 }));
 
 describe("Blog Cache Contracts & Concrete Invalidation Suite", () => {

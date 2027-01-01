@@ -3,7 +3,7 @@ import { IntentLink } from "@/components/ui/IntentLink";
 import { PageLayout } from "@/components/PageLayout";
 import { getAdminAuthSession } from "@/lib/auth/admin";
 import { AdminAccessDenied } from "@/components/admin/AdminAccessDenied";
-import { ListAdminBlogPostsHandler } from "@/lib/services";
+import { ListAdminBlogPostsHandler } from "@/lib/services/blog";
 import {
   IconPlus,
   IconEdit,

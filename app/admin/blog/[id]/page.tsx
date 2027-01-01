@@ -4,7 +4,7 @@ import { PageLayout } from "@/components/PageLayout";
 import { getAdminAuthSession } from "@/lib/auth/admin";
 import { AdminAccessDenied } from "@/components/admin/AdminAccessDenied";
 import { BlogAuthoringForm } from "@/components/admin/BlogAuthoringForm";
-import { GetAdminBlogPostByIdHandler } from "@/lib/services";
+import { GetAdminBlogPostByIdHandler } from "@/lib/services/blog";
 import { type ContentPillar } from "@/lib/blog/types";
 import { IntentLink } from "@/components/ui/IntentLink";
 

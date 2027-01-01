@@ -5,10 +5,8 @@ import {
   NewsletterSubscriptionSchema,
   ValidationErrorSchema,
 } from "@/lib/schemas";
-import {
-  SubscribeNewsletterHandler,
-  getSecondsUntilNextUtcDay,
-} from "@/lib/services";
+import { getSecondsUntilNextUtcDay } from "@/lib/services/email";
+import { SubscribeNewsletterHandler } from "@/lib/services/newsletter";
 import {
   createApiHandler,
   openApiRef,

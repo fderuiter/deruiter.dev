@@ -5,7 +5,7 @@ import {
 import {
   GetCaseStudyReactionsHandler,
   SubmitCaseStudyReactionHandler,
-} from "@/lib/services";
+} from "@/lib/services/case-study";
 import { createApiHandler } from "@/lib/route-wrapper";
 import { createReactionRouteHandlers } from "@/lib/reaction-route";
 

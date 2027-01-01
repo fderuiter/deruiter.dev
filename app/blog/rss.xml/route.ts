@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { GetBlogRssFeedHandler } from "@/lib/services";
+import { GetBlogRssFeedHandler } from "@/lib/services/blog";
 import { resolveBaseUrl } from "@/lib/domain";
 import { withOpenApiContract } from "@/lib/route-wrapper";
 

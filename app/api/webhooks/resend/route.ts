@@ -13,7 +13,7 @@ import {
 import {
   HandleResendWebhookHandler,
   verifySvixSignature,
-} from "@/lib/services";
+} from "@/lib/services/email";
 import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";

@@ -6,11 +6,9 @@ import {
   FeedbackSubmissionSchema,
   ValidationErrorSchema,
 } from "@/lib/schemas";
-import {
-  SendFeedbackNotificationHandler,
-  SubmitCaseStudyFeedbackHandler,
-  getConnectionHashFromRequest,
-} from "@/lib/services";
+import { SubmitCaseStudyFeedbackHandler } from "@/lib/services/case-study";
+import { SendFeedbackNotificationHandler } from "@/lib/services/email";
+import { getConnectionHashFromRequest } from "@/lib/services/privacy";
 import {
   createApiHandler,
   openApiRef,

@@ -144,6 +144,20 @@ module.exports = {
       },
     },
     {
+      name: "no-services-barrel-in-app",
+      comment:
+        "Production code in app/ and lib/ must import focused depth-2 lib/services/<domain>.ts entry points instead of the central lib/services/index.ts barrel (type-only imports, scripts, and tests are permitted).",
+      severity: "error",
+      from: {
+        path: "^(app|lib)/",
+        pathNot: "^lib/[^/]+/tests/",
+      },
+      to: {
+        path: "^lib/services/index\\.ts$",
+        dependencyTypesNot: ["type-only"],
+      },
+    },
+    {
       name: "no-game-barrel-in-arcade-wrappers",
       comment:
         "Lazy arcade cabinet wrappers (components/arcade/*Client.tsx) and their static control/tutorial helpers must import focused depth-2 game entry points (e.g. lib/<game>/tutorial.ts) instead of root game library barrels (lib/<game>/index.ts), so next/dynamic game engines are not eagerly bundled into initial page chunks.",

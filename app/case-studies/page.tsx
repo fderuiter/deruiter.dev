@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { ListCaseStudyListItemsHandler } from "@/lib/services";
+import { ListCaseStudyListItemsHandler } from "@/lib/services/case-study";
 import {
   CaseStudyShowcase,
   type CaseStudyShowcaseItem,

@@ -9,7 +9,7 @@ import {
 import {
   CreateCaseStudyDraftHandler,
   ListCaseStudySummariesHandler,
-} from "@/lib/services";
+} from "@/lib/services/case-study";
 import {
   createApiHandler,
   openApiRef,

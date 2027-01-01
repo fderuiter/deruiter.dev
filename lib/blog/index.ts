@@ -8,7 +8,7 @@ import {
   ListPublishedBlogPostSummariesHandler,
   toValidBlogPosts,
   type BlogPostSummaryRecord,
-} from "@/lib/services";
+} from "@/lib/services/blog";
 import type { BlogPost, BlogPostSummary, ContentPillar } from "./types";
 
 /** Maps a validated post or summary record whose dates have already been coerced. */

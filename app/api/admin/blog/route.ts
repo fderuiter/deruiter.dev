@@ -10,7 +10,7 @@ import {
 import {
   CreateDraftBlogPostHandler,
   ListDraftBlogPostsHandler,
-} from "@/lib/services";
+} from "@/lib/services/blog";
 import {
   createApiHandler,
   openApiRef,

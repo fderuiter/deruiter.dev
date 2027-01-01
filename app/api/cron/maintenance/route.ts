@@ -12,7 +12,7 @@ import {
   ValidationErrorSchema,
 } from "@/lib/schemas";
 import { validateRouteInitialization } from "@/lib/security";
-import { RunMaintenancePipelineHandler } from "@/lib/services";
+import { RunMaintenancePipelineHandler } from "@/lib/services/maintenance";
 import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";

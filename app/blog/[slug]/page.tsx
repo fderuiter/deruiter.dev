@@ -8,7 +8,7 @@ import {
   calculateRelatedReading,
   getContentPillarLabel,
 } from "@/lib/blog";
-import { ListCaseStudyListItemsHandler } from "@/lib/services";
+import { ListCaseStudyListItemsHandler } from "@/lib/services/case-study";
 import { RichNarrative } from "@/components/RichNarrative";
 import { BlogPostReactions } from "@/components/blog/BlogPostReactions";
 import { TableOfContents } from "@/components/blog/TableOfContents";

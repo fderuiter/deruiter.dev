@@ -9,6 +9,7 @@ import {
   BOOTH_CAMERA,
   BoothWorld,
 } from "@/components/patty-drive-thru/BoothWorld";
+import * as posTexture from "@/components/patty-drive-thru/pos-texture";
 import {
   createBoothStore,
   type BoothStore,
@@ -300,5 +301,86 @@ describe("Patty's Drive-Thru booth scene (#1813)", () => {
     const afterShift = screens.map((material) => material.map?.version ?? 0);
     expect(afterShift.every((version, i) => version > before[i])).toBe(true);
     setIntervalSpy.mockRestore();
+  });
+
+  it("skips LiveScreen redraws and readPosPicture on sub-second ticks while redrawing on whole-second and coworkerReadyAt transitions", async () => {
+    const readPosSpy = vi.spyOn(posTexture, "readPosPicture");
+    const store = clockedIn("e2e-5");
+    const { renderer } = await renderBooth(store);
+
+    const screens = basicMaterials(renderer).filter((material) => material.map);
+    expect(screens).toHaveLength(3);
+    const findScreen = (width: number) => {
+      const match = screens.find((material) => {
+        const image = material.map?.image as { width?: number } | undefined;
+        return image?.width === width;
+      });
+      if (!match) throw new Error(`Expected screen texture of width ${width}`);
+      return match;
+    };
+    const timerScreen = findScreen(256);
+    const kdsScreen = findScreen(1024);
+    const posScreen = findScreen(posTexture.POS_TEXTURE_WIDTH);
+
+    // Advance until order 1 (which includes an age-locked coffee) arrives, then flag Dale.
+    await ReactThreeTestRenderer.act(async () => {
+      run(store, 2.5);
+      store.getState().act({ type: "flagCoworker", orderId: 1 });
+      // Ensure order age is mid-second so a small sub-second tick stays within the same second.
+      store.getState().tick(0.05);
+    });
+
+    const initialOrder = store.getState().shift.orders[0];
+    expect(initialOrder).toBeDefined();
+    expect(initialOrder.coworkerReadyAt).not.toBeNull();
+    const readyAt = initialOrder.coworkerReadyAt as number;
+
+    const timerBeforeSub = timerScreen.map?.version ?? 0;
+    const kdsBeforeSub = kdsScreen.map?.version ?? 0;
+    const posBeforeSub = posScreen.map?.version ?? 0;
+    const posCallsBeforeSub = readPosSpy.mock.calls.length;
+
+    // Sub-second ticks within the same whole second should not redraw any screen or call readPosPicture.
+    await ReactThreeTestRenderer.act(async () => {
+      store.getState().tick(0.05);
+      store.getState().tick(0.05);
+      store.getState().tick(0.05);
+    });
+    expect(timerScreen.map?.version ?? 0).toBe(timerBeforeSub);
+    expect(kdsScreen.map?.version ?? 0).toBe(kdsBeforeSub);
+    expect(posScreen.map?.version ?? 0).toBe(posBeforeSub);
+    expect(readPosSpy.mock.calls.length).toBe(posCallsBeforeSub);
+
+    // Crossing a whole second redraws timer and KDS, but still skips POS.
+    await ReactThreeTestRenderer.act(async () => {
+      store.getState().tick(1.0);
+    });
+    expect(timerScreen.map?.version ?? 0).toBeGreaterThan(timerBeforeSub);
+    expect(kdsScreen.map?.version ?? 0).toBeGreaterThan(kdsBeforeSub);
+    expect(posScreen.map?.version ?? 0).toBe(posBeforeSub);
+    expect(readPosSpy.mock.calls.length).toBe(posCallsBeforeSub);
+
+    // Advance to just before coworkerReadyAt, then step across it without replacing shift.orders.
+    await ReactThreeTestRenderer.act(async () => {
+      while (store.getState().shift.time < readyAt - 0.15) {
+        store.getState().tick(0.1);
+      }
+    });
+    const ordersBeforeReady = store.getState().shift.orders;
+    const posBeforeReady = posScreen.map?.version ?? 0;
+    const kdsBeforeReady = kdsScreen.map?.version ?? 0;
+    const posCallsBeforeReady = readPosSpy.mock.calls.length;
+
+    await ReactThreeTestRenderer.act(async () => {
+      const remaining = readyAt - store.getState().shift.time + 0.02;
+      store.getState().tick(remaining);
+    });
+
+    expect(store.getState().shift.orders).toBe(ordersBeforeReady);
+    expect(posScreen.map?.version ?? 0).toBeGreaterThan(posBeforeReady);
+    expect(kdsScreen.map?.version ?? 0).toBeGreaterThan(kdsBeforeReady);
+    expect(readPosSpy.mock.calls.length).toBeGreaterThan(posCallsBeforeReady);
+
+    readPosSpy.mockRestore();
   });
 });

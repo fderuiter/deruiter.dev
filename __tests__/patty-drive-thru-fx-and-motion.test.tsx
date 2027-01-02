@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import React from "react";
+import React, { useEffect } from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { fromAny } from "@total-typescript/shoehorn";
+import { useThree } from "@react-three/fiber";
 import ReactThreeTestRenderer from "@react-three/test-renderer";
-import type { Group, Mesh } from "three";
+import type { Group, Mesh, PerspectiveCamera } from "three";
 import { HitStopClock } from "@/lib/arcade/polish";
 import { PattyDriveThruGame } from "@/components/patty-drive-thru/PattyDriveThruGame";
 import {
@@ -220,5 +221,42 @@ describe("Patty's Drive-Thru useArcadeFx and 3D booth motion", () => {
     // Unmount cleanup
     unmount();
     expect(resetSpy.mock.calls.length).toBeGreaterThan(afterResume);
+  });
+
+  it("snaps CameraRig FOV to register zoom in a single frame when prefers-reduced-motion is active", async () => {
+    mockMatchMedia(true);
+    const cameraRef: { current: PerspectiveCamera | null } = { current: null };
+    function CameraProbe() {
+      const sceneCamera = useThree((state) => state.camera);
+      useEffect(() => {
+        cameraRef.current = sceneCamera as PerspectiveCamera;
+      }, [sceneCamera]);
+      return null;
+    }
+
+    const store = clockedIn("e2e-4");
+    const renderer = await ReactThreeTestRenderer.create(
+      <>
+        <CameraProbe />
+        <BoothWorld store={store} onOpenRegister={vi.fn()} />
+      </>,
+      { camera: BOOTH_CAMERA }
+    );
+    renderers.push(renderer);
+
+    expect(cameraRef.current).not.toBeNull();
+    expect(cameraRef.current?.fov).toBeCloseTo(BOOTH_CAMERA.fov, 5);
+
+    await ReactThreeTestRenderer.act(async () => {
+      store.getState().setRegisterOpen(true);
+    });
+    await renderer.advanceFrames(1, 0.016);
+    expect(cameraRef.current?.fov).toBeCloseTo(38, 5);
+
+    await ReactThreeTestRenderer.act(async () => {
+      store.getState().setRegisterOpen(false);
+    });
+    await renderer.advanceFrames(1, 0.016);
+    expect(cameraRef.current?.fov).toBeCloseTo(BOOTH_CAMERA.fov, 5);
   });
 });

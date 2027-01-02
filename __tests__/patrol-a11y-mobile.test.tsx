@@ -73,7 +73,7 @@ describe("Patrol Shift — M10 accessibility invariants", () => {
     expect(liveRegion?.textContent).toMatch(/Current shift phase/i);
   });
 
-  it("traps focus in the field manual and restores it to the trigger on Escape", () => {
+  it("traps focus in the field manual and restores it to the trigger on Escape", async () => {
     render(<PatrolShiftContainer />);
 
     const trigger = screen.getByRole("button", {
@@ -82,7 +82,7 @@ describe("Patrol Shift — M10 accessibility invariants", () => {
     trigger.focus();
     fireEvent.click(trigger);
 
-    const dialog = screen.getByRole("dialog");
+    const dialog = await screen.findByRole("dialog", {}, { timeout: 5000 });
     expect(dialog.getAttribute("aria-modal")).toBe("true");
     expect(dialog.getAttribute("aria-labelledby")).toBeTruthy();
 

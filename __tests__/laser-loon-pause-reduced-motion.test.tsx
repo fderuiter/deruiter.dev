@@ -277,6 +277,7 @@ describe("Laser Loon Pause & Reduced Motion Invariants", () => {
     it("stops the game behind the Field Manual", async () => {
       startCampaign();
       fireEvent.click(screen.getByRole("button", { name: /Manual/i }));
+      expect(await screen.findByRole("dialog")).toBeDefined();
 
       expect(await framesScheduledOver(120)).toBe(0);
     });

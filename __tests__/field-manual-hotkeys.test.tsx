@@ -12,6 +12,17 @@ import { createRoot, type Root } from "react-dom/client";
 import { FieldManualButton } from "@/components/FieldManualButton";
 import { KeyboardRegion } from "@/components/ui/KeyboardRegion";
 
+async function waitForDialogs(count: number) {
+  await vi.waitFor(
+    () => {
+      expect(document.body.querySelectorAll('[role="dialog"]')).toHaveLength(
+        count
+      );
+    },
+    { timeout: 5000 }
+  );
+}
+
 vi.mock("@/components/providers/AudioProvider", () => ({
   useAudio: () => ({
     playNote: vi.fn(),
@@ -101,7 +112,7 @@ describe("FieldManualButton - Hotkey & Ownership Safety (DUCK-02)", () => {
     expect(
       container.querySelector('[data-testid="parent-status"]')?.textContent
     ).toBe("OPEN");
-    expect(document.body.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    await waitForDialogs(1);
 
     // Press '?' again to toggle closed
     await act(async () => {
@@ -159,8 +170,7 @@ describe("FieldManualButton - Hotkey & Ownership Safety (DUCK-02)", () => {
     });
 
     // Exactly one dialog should be open in the DOM, not two competing dialogs
-    const openDialogs = document.body.querySelectorAll('[role="dialog"]');
-    expect(openDialogs).toHaveLength(1);
+    await waitForDialogs(1);
 
     // Desktop owner was notified, mobile non-owner was not falsely triggered
     expect(onOpenChangeDesktop).toHaveBeenCalledWith(true);
@@ -206,7 +216,7 @@ describe("FieldManualButton - Hotkey & Ownership Safety (DUCK-02)", () => {
     });
 
     // Exactly one dialog opens
-    expect(document.body.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    await waitForDialogs(1);
     expect(onOpen1.mock.calls.length + onOpen2.mock.calls.length).toBe(1);
 
     // Press '?' to close
@@ -346,7 +356,7 @@ describe("FieldManualButton - Hotkey & Ownership Safety (DUCK-02)", () => {
         })
       );
     });
-    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    await waitForDialogs(1);
   });
 
   it("does not trigger hotkey for card variant buttons by default", async () => {
@@ -401,7 +411,7 @@ describe("FieldManualButton - Hotkey & Ownership Safety (DUCK-02)", () => {
       button.click();
     });
 
-    expect(document.body.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    await waitForDialogs(1);
     expect(onOpenChange).toHaveBeenCalledWith(true);
 
     // Close via 'h' hotkey
@@ -421,7 +431,7 @@ describe("FieldManualButton - Hotkey & Ownership Safety (DUCK-02)", () => {
       );
     });
 
-    expect(document.body.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    await waitForDialogs(1);
 
     // Dismiss via Escape
     await act(async () => {
@@ -486,7 +496,7 @@ describe("FieldManualButton - Hotkey & Ownership Safety (DUCK-02)", () => {
     });
 
     // Exactly one dialog opens, owned by the visible mobile button
-    expect(document.body.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    await waitForDialogs(1);
     expect(onOpenMobile).toHaveBeenCalledWith(true);
     expect(onOpenDesktop).not.toHaveBeenCalled();
 
@@ -552,7 +562,7 @@ describe("FieldManualButton - Hotkey & Ownership Safety (DUCK-02)", () => {
       );
     });
 
-    expect(document.body.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    await waitForDialogs(1);
     expect(onOpenMobile).toHaveBeenCalledWith(true);
     expect(onOpenDesktop).not.toHaveBeenCalled();
 
@@ -617,7 +627,7 @@ describe("FieldManualButton - Hotkey & Ownership Safety (DUCK-02)", () => {
       );
     });
 
-    expect(document.body.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    await waitForDialogs(1);
     expect(onOpenDesktop).toHaveBeenCalledWith(true);
     expect(onOpenMobile).not.toHaveBeenCalled();
 
@@ -705,7 +715,7 @@ describe("FieldManualButton - Hotkey & Ownership Safety (DUCK-02)", () => {
 
     expect(onOpenMobile).toHaveBeenCalledWith(true);
     expect(onOpenDesktop).toHaveBeenCalledTimes(2); // open(true) + close(false) from earlier
-    expect(document.body.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    await waitForDialogs(1);
 
     // Dismiss with 'h'
     await act(async () => {
@@ -828,6 +838,6 @@ describe("FieldManualButton - Hotkey & Ownership Safety (DUCK-02)", () => {
       );
     });
     expect(onOpenChange).toHaveBeenCalledWith(true);
-    expect(document.body.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    await waitForDialogs(1);
   });
 });

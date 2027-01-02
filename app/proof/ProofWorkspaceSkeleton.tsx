@@ -1,8 +1,13 @@
 "use client";
 
 import React from "react";
-import { IconCpu, IconLink, IconPlus, IconDownload } from "@tabler/icons-react";
-import { FieldManualButton } from "@/components/FieldManualButton";
+import {
+  IconCpu,
+  IconLink,
+  IconPlus,
+  IconDownload,
+  IconHelp,
+} from "@tabler/icons-react";
 import { ScrollableRegion } from "@/components/ui/ScrollableRegion";
 
 export function ProofWorkspaceSkeleton() {
@@ -73,7 +78,21 @@ export function ProofWorkspaceSkeleton() {
               <IconDownload className="w-4 h-4" />
               Export
             </button>
-            <FieldManualButton manualId="proof" />
+            <div className="relative inline-flex items-center">
+              <button
+                type="button"
+                disabled
+                aria-disabled="true"
+                aria-label="Open Field Manual for Logical Proof Canvas"
+                className="flex items-center justify-center gap-2 px-3.5 py-1.5 min-h-[44px] min-w-[44px] text-xs font-mono font-bold rounded-xl border bg-zinc-900/60 text-zinc-300 border-zinc-800 opacity-60 cursor-not-allowed select-none"
+              >
+                <IconHelp className="w-4 h-4 text-[var(--game-accent,#22d3ee)]" />
+                <span className="hidden sm:inline">Field Manual</span>{" "}
+                <kbd className="hidden sm:inline-block text-[10px] pointer-coarse:text-xs max-md:text-xs text-zinc-400 bg-zinc-950 px-1.5 py-0.5 rounded border border-zinc-800">
+                  ?
+                </kbd>
+              </button>
+            </div>
           </div>
         </div>
 

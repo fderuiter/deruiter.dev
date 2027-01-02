@@ -62,6 +62,13 @@ describe("FieldManualModal portal (#1549)", () => {
       trigger?.click();
     });
 
+    await vi.waitFor(
+      () => {
+        expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+      },
+      { timeout: 5000 }
+    );
+
     const dialog = document.querySelector('[role="dialog"]');
     expect(dialog).not.toBeNull();
     expect(dialog?.parentElement).toBe(document.body);

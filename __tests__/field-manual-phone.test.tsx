@@ -38,6 +38,7 @@ async function openManual(manualId = "working-with-duck") {
     trigger.focus();
     fireEvent.click(trigger);
   });
+  await screen.findByRole("dialog", {}, { timeout: 5000 });
   return trigger;
 }
 

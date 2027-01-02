@@ -640,4 +640,123 @@ describe("build.js script execution", () => {
       logSpy.mockRestore();
     }
   });
+
+  it("syncs Git blog posts on Vercel production builds after migrations and before next build with a bounded timeout", async () => {
+    setProductionConfig();
+
+    await expect(require("../scripts/build.js")).rejects.toThrow(
+      "Process exited with code 0"
+    );
+
+    const calls = spawnSpy.mock.calls.map(
+      (c: any[]) => `${c[0]} ${c[1].join(" ")}`
+    );
+    const migrateIndex = calls.indexOf(
+      "npx --no-install prisma migrate deploy"
+    );
+    const syncIndex = calls.indexOf(
+      "npx --no-install tsx scripts/sync-blog-posts.ts --commit"
+    );
+    const nextBuildIndex = calls.indexOf(
+      "npx --no-install next build --webpack"
+    );
+
+    expect(syncIndex).toBeGreaterThan(migrateIndex);
+    expect(nextBuildIndex).toBeGreaterThan(syncIndex);
+    expect(spawnSpy.mock.calls[syncIndex][2].timeout).toBeGreaterThan(0);
+    expect(exitMock).toHaveBeenCalledWith(0);
+  });
+
+  it("skips scripts/sync-blog-posts.ts on preview and local builds", async () => {
+    // Vercel preview build
+    process.env.VERCEL = "1";
+    process.env.VERCEL_ENV = "preview";
+    process.env.DATABASE_URL = "postgresql://preview.neon.test/db";
+
+    await expect(require("../scripts/build.js")).rejects.toThrow(
+      "Process exited with code 0"
+    );
+    expect(spawnSpy).not.toHaveBeenCalledWith(
+      "npx",
+      ["--no-install", "tsx", "scripts/sync-blog-posts.ts", "--commit"],
+      expect.any(Object)
+    );
+
+    // Local / CI build (even with VERCEL_ENV=production)
+    delete require.cache[require.resolve("../scripts/build.js")];
+    spawnSpy.mockClear();
+    delete (process.env as any).VERCEL;
+    process.env.VERCEL_ENV = "production";
+    process.env.DATABASE_URL = "postgresql://local.test/db";
+
+    await expect(require("../scripts/build.js")).rejects.toThrow(
+      "Process exited with code 0"
+    );
+    expect(spawnSpy).not.toHaveBeenCalledWith(
+      "npx",
+      ["--no-install", "tsx", "scripts/sync-blog-posts.ts", "--commit"],
+      expect.any(Object)
+    );
+  });
+
+  it("warns and continues a production build when blog sync exits non-zero", async () => {
+    setProductionConfig();
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    spawnSpy.mockImplementation((cmd: string, args: string[]) => {
+      if (cmd === "npx" && args.includes("scripts/sync-blog-posts.ts")) {
+        return { status: 1 } as any;
+      }
+      return { status: 0 } as any;
+    });
+
+    try {
+      await expect(require("../scripts/build.js")).rejects.toThrow(
+        "Process exited with code 0"
+      );
+
+      expect(spawnSpy).toHaveBeenCalledWith(
+        "npx",
+        ["--no-install", "next", "build", "--webpack"],
+        expect.any(Object)
+      );
+      expect(warnSpy.mock.calls.flat().join("\n")).toContain(
+        "Production blog sync exited with code 1"
+      );
+      expect(exitMock).toHaveBeenCalledWith(0);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("warns and continues a production build when blog sync times out", async () => {
+    setProductionConfig();
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const timeoutErr = Object.assign(new Error("spawnSync npx ETIMEDOUT"), {
+      code: "ETIMEDOUT",
+    });
+    spawnSpy.mockImplementation((cmd: string, args: string[]) => {
+      if (cmd === "npx" && args.includes("scripts/sync-blog-posts.ts")) {
+        return { status: null, error: timeoutErr } as any;
+      }
+      return { status: 0 } as any;
+    });
+
+    try {
+      await expect(require("../scripts/build.js")).rejects.toThrow(
+        "Process exited with code 0"
+      );
+
+      expect(spawnSpy).toHaveBeenCalledWith(
+        "npx",
+        ["--no-install", "next", "build", "--webpack"],
+        expect.any(Object)
+      );
+      expect(warnSpy.mock.calls.flat().join("\n")).toContain(
+        "Production blog sync timed out after"
+      );
+      expect(exitMock).toHaveBeenCalledWith(0);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
 });

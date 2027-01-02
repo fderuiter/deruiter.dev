@@ -149,6 +149,7 @@ describe("Blog Cache Contracts & Concrete Invalidation Suite", () => {
         undefined
       );
       expect(revalidatePath).toHaveBeenCalledWith("/blog", undefined);
+      expect(revalidatePath).toHaveBeenCalledWith("/blog/rss.xml", undefined);
       expect(revalidatePath).toHaveBeenCalledWith("/sitemap.xml", undefined);
 
       // Cache tags dispatched with stale-while-revalidate "max"
@@ -207,6 +208,7 @@ describe("Blog Cache Contracts & Concrete Invalidation Suite", () => {
         undefined
       );
       expect(revalidatePath).toHaveBeenCalledWith("/blog", undefined);
+      expect(revalidatePath).toHaveBeenCalledWith("/blog/rss.xml", undefined);
       expect(revalidatePath).toHaveBeenCalledWith("/sitemap.xml", undefined);
       expect(revalidateTag).toHaveBeenCalledWith(
         "blog-post-timeout-slug",
@@ -227,6 +229,7 @@ describe("Blog Cache Contracts & Concrete Invalidation Suite", () => {
         undefined
       );
       expect(revalidatePath).toHaveBeenCalledWith("/blog", undefined);
+      expect(revalidatePath).toHaveBeenCalledWith("/blog/rss.xml", undefined);
       expect(revalidatePath).toHaveBeenCalledWith("/sitemap.xml", undefined);
       expect(revalidateTag).toHaveBeenCalledWith(
         "blog-post-offline-slug",

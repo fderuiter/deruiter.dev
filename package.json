@@ -27,6 +27,8 @@
     "preflight": "tsx scripts/dx.ts preflight",
     "dead-code": "tsx scripts/dx.ts dead-code",
     "dx:issues:sync": "tsx scripts/sync-issues.ts",
+    "sync:blog": "tsx scripts/sync-blog-posts.ts",
+    "sync:blog:commit": "tsx scripts/sync-blog-posts.ts --commit",
     "analyze:bundle": "tsx scripts/dx.ts analyze",
     "bench": "tsx scripts/dx.ts bench",
     "bench:pages": "tsx scripts/benchmark-pages.ts",

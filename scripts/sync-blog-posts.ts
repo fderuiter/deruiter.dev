@@ -46,7 +46,19 @@ export function calculatePostMd5(post: {
   reading_time_minutes?: number | null;
   published?: boolean | null;
   hero_image_url?: string | null;
+  updated_at?: Date | string | null;
 }): string {
+  let normalizedUpdatedAt = "";
+  if (post.updated_at !== null && post.updated_at !== undefined) {
+    const parsedDate =
+      post.updated_at instanceof Date
+        ? post.updated_at
+        : new Date(post.updated_at);
+    if (!Number.isNaN(parsedDate.getTime())) {
+      normalizedUpdatedAt = parsedDate.toISOString();
+    }
+  }
+
   const payload = [
     post.title.trim(),
     post.dek.trim(),
@@ -56,6 +68,7 @@ export function calculatePostMd5(post: {
     post.reading_time_minutes ?? "",
     post.published ?? "",
     post.hero_image_url ?? "",
+    normalizedUpdatedAt,
   ].join(":::");
 
   return createHash("md5").update(payload, "utf8").digest("hex");
@@ -162,7 +175,7 @@ export async function syncBlogPosts(
                 published: post.published,
                 reading_time_minutes: post.reading_time_minutes,
                 hero_image_url: post.hero_image_url,
-                updated_at: new Date(),
+                updated_at: new Date(post.updated_at),
               },
             });
             await evictCache(post.slug);

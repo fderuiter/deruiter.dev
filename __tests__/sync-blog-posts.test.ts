@@ -76,6 +76,33 @@ describe("calculatePostMd5", () => {
 
     expect(calculatePostMd5(postA)).toBe(calculatePostMd5(postB));
   });
+
+  it("produces a different hash when only updated_at changes", () => {
+    const basePost = {
+      title: "Test Post",
+      dek: "Test Dek",
+      body: "<p>Content</p>",
+      pillar: "clinical-data-engineering",
+      tags: "cdisc",
+      reading_time_minutes: 5,
+      published: true,
+      hero_image_url: null,
+      updated_at: new Date("2026-12-29T21:30:00.000Z"),
+    };
+
+    const revisedPost = {
+      ...basePost,
+      updated_at: new Date("2026-12-31T20:45:00.000Z"),
+    };
+
+    expect(calculatePostMd5(basePost)).not.toBe(calculatePostMd5(revisedPost));
+    expect(calculatePostMd5(basePost)).toBe(
+      calculatePostMd5({
+        ...basePost,
+        updated_at: "2026-12-29T21:30:00Z",
+      })
+    );
+  });
 });
 
 describe("syncBlogPosts", () => {
@@ -139,6 +166,7 @@ describe("syncBlogPosts", () => {
             reading_time_minutes: 5,
             published: true,
             hero_image_url: null,
+            updated_at: new Date("2026-01-01"),
           });
         }
         if (where.slug === "post-to-update") {
@@ -228,7 +256,89 @@ describe("syncBlogPosts", () => {
 
     expect(createMock).toHaveBeenCalledTimes(1);
     expect(updateMock).toHaveBeenCalledTimes(1);
+    expect(updateMock).toHaveBeenCalledWith({
+      where: { slug: "post-to-update" },
+      data: expect.objectContaining({
+        updated_at: new Date(mockPosts[2].updated_at),
+      }),
+    });
     expect(evictMock).toHaveBeenCalledWith("post-to-create");
     expect(evictMock).toHaveBeenCalledWith("post-to-update");
+  });
+
+  it("updates a post when only updated_at changes and preserves the Git updated_at timestamp", async () => {
+    const gitUpdatedAt = new Date("2026-12-31T20:45:00.000Z");
+    const dbUpdatedAt = new Date("2026-12-29T21:30:00.000Z");
+    const post: BlogPostData = {
+      ...mockPosts[1],
+      slug: "post-date-edit",
+      updated_at: gitUpdatedAt,
+    };
+
+    const findUniqueMock = vi.fn().mockResolvedValue({
+      ...post,
+      updated_at: dbUpdatedAt,
+    });
+    const updateMock = vi.fn().mockResolvedValue({});
+    const evictMock = vi.fn().mockResolvedValue(true);
+
+    const mockPrisma = {
+      blogPost: {
+        findUnique: findUniqueMock,
+        create: vi.fn(),
+        update: updateMock,
+      },
+    } as unknown as typeof import("@/lib/db").prisma;
+
+    const report = await syncBlogPosts({
+      commit: true,
+      silent: true,
+      customPosts: [post],
+      prismaClient: mockPrisma,
+      evictCache: evictMock,
+    });
+
+    expect(report.updated).toBe(1);
+    expect(report.unchanged).toBe(0);
+    expect(updateMock).toHaveBeenCalledWith({
+      where: { slug: "post-date-edit" },
+      data: expect.objectContaining({
+        updated_at: gitUpdatedAt,
+      }),
+    });
+    expect(evictMock).toHaveBeenCalledWith("post-date-edit");
+  });
+
+  it("performs zero writes and zero cache evictions when posts are unchanged in commit mode", async () => {
+    const unchangedPost = mockPosts[1];
+    const findUniqueMock = vi.fn().mockResolvedValue({
+      ...unchangedPost,
+    });
+    const createMock = vi.fn();
+    const updateMock = vi.fn();
+    const evictMock = vi.fn();
+
+    const mockPrisma = {
+      blogPost: {
+        findUnique: findUniqueMock,
+        create: createMock,
+        update: updateMock,
+      },
+    } as unknown as typeof import("@/lib/db").prisma;
+
+    const report = await syncBlogPosts({
+      commit: true,
+      silent: true,
+      customPosts: [unchangedPost],
+      prismaClient: mockPrisma,
+      evictCache: evictMock,
+    });
+
+    expect(report.unchanged).toBe(1);
+    expect(report.created).toBe(0);
+    expect(report.updated).toBe(0);
+    expect(createMock).not.toHaveBeenCalled();
+    expect(updateMock).not.toHaveBeenCalled();
+    expect(evictMock).not.toHaveBeenCalled();
   });
 });

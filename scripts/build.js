@@ -62,6 +62,10 @@ const { runVercelPreviewPreflight } = require("./vercel-preview-preflight");
 // build (docs/how-to/release-and-deploy.md#build-memory).
 const BUILD_HEAP_MB = 3072;
 
+// Bounded timeout for the best-effort production blog sync step so transient
+// Neon or Upstash Redis slowdowns never stall or block a production deploy.
+const BLOG_SYNC_TIMEOUT_MS = 60_000;
+
 // Node accepts the flag with dashes or underscores, and Vercel's NODE_OPTIONS
 // used underscores (2026-10-28), so both spellings are replaced.
 const HEAP_FLAG = /^--max[-_]old[-_]space[-_]size(=|$)/;
@@ -296,6 +300,42 @@ async function runBuildPipeline() {
         DIRECT_URL: migrationUrl,
       });
     });
+
+    // 3.3. Production Blog Sync (Phase 1.7)
+    //
+    // Synchronize bundled Git blog posts into Neon right after migrations so
+    // editorial rewrites and new posts reach readers and Systems Dispatch
+    // immediately on deploy. Guarded by a bounded timeout and fail-safe
+    // warning so transient Neon or Upstash Redis issues never block a release.
+    if (process.env.DATABASE_URL) {
+      await runPhase("Phase 1.7: Production Blog Sync", () => {
+        console.log("\n--- Phase 1.7: Syncing Git Blog Posts to Neon ---");
+        const syncArgs = [
+          "--no-install",
+          "tsx",
+          "scripts/sync-blog-posts.ts",
+          "--commit",
+        ];
+        console.log(`Executing: npx ${syncArgs.join(" ")}`);
+        const result = spawnSync("npx", syncArgs, {
+          stdio: "inherit",
+          shell: true,
+          env: process.env,
+          timeout: BLOG_SYNC_TIMEOUT_MS,
+        });
+        if (result.error || result.status !== 0) {
+          const isTimeout = result.error && result.error.code === "ETIMEDOUT";
+          const detail = isTimeout
+            ? `timed out after ${BLOG_SYNC_TIMEOUT_MS}ms`
+            : result.error
+              ? result.error.message
+              : `exited with code ${result.status ?? "unknown"}`;
+          console.warn(
+            `Warning: Production blog sync ${detail}; continuing build so transient database or Redis errors do not block deploys.`
+          );
+        }
+      });
+    }
   }
 
   // 3.5. Documentation Compilation Phase (Phase 1.8)

@@ -55,6 +55,7 @@ export class EvictBlogCacheHandler implements EvictBlogCacheSpec {
       await safeRevalidateBlogPath(`/blog/${trimmedSlug}`);
       await safeRevalidateBlogPath(`/blog/${trimmedSlug}/opengraph-image`);
       await safeRevalidateBlogPath("/blog");
+      await safeRevalidateBlogPath("/blog/rss.xml");
       await safeRevalidateBlogPath("/sitemap.xml");
       await safeRevalidateBlogTag(`blog-post-${trimmedSlug}`);
       await safeRevalidateBlogTag("blog-posts");

@@ -48,6 +48,7 @@ describe("service worker route registry", () => {
       addEventListener: vi.fn(),
       __SW_MANIFEST: [
         { url: "/_next/static/chunks/abc123.js", revision: null },
+        { url: "/_next/static/chunks/3fj8zaykfib8q.css", revision: null },
         { url: "/_next/static/css/2b798d7c13c02046.css", revision: null },
         { url: "/_next/static/media/013b72fa676f92e0-s.woff2", revision: "a" },
         { url: "/files/laser-loon-assets.zip", revision: "b" },
@@ -59,6 +60,7 @@ describe("service worker route registry", () => {
     await import("@/app/sw");
 
     const precached = precachedUrls();
+    expect(precached).toContain("/_next/static/chunks/3fj8zaykfib8q.css");
     expect(precached).toContain("/_next/static/css/2b798d7c13c02046.css");
     expect(precached).toContain("/_next/static/media/013b72fa676f92e0-s.woff2");
     expect(precached).not.toContain("/_next/static/chunks/abc123.js");

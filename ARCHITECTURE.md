@@ -74,7 +74,7 @@ Each arcade game is one headless session and three views, `DesktopView`, `Tablet
 
 This application is built on **Next.js 16** using the **App Router** paradigm to leverage React Server Components for maximum performance and efficient data fetching.
 
-**Turbopack** runs the dev server (`next dev --turbo`). Production builds use **webpack** (`next build --webpack`, called by `scripts/build.js`), because the Serwist service worker and the chunk-cycle guard in `next.config.ts` are webpack plugins.
+**Turbopack** runs both the dev server (`next dev --turbo`) and production builds (`next build --turbopack`, called by `scripts/build.js`). After Turbopack exits, `scripts/build-sw.ts` generates the precache manifest with `@serwist/build` and bundles `app/sw.ts` into `public/sw.js` with `esbuild`. Module-graph cycle enforcement runs through `npm run lint:boundaries` and the static worker check in `__tests__/chunk-cycle-guard.test.ts`.
 
 Public pages are prerendered and have no `loading.tsx`. A loading file puts its segment behind a Suspense boundary, and React then ships the skeleton in `<main>` and the finished page in a hidden element that a script swaps in. Only the admin area, which renders per request, has one.
 

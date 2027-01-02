@@ -149,7 +149,7 @@ describe("build provenance (#1769)", () => {
     );
     const typecheck = build.indexOf('runStep("npx", ["next", "typegen"])');
     const nextBuild = build.indexOf(
-      'runStep("npx", ["next", "build", "--webpack"])'
+      'runStep("npx", ["next", "build", "--turbopack"])'
     );
     const cleanup = build.indexOf(
       "cleanEphemeralSentryTunnel(hadSentryTunnelBeforeBuild, buildCwd)"

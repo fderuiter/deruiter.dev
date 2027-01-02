@@ -130,9 +130,14 @@ export const RUNTIME_ANNOTATIONS: Record<string, DirectAnnotation> = {
     group: "Observability and delivery",
     reason: "Real-user Core Web Vitals measurement.",
   },
+  "@serwist/build": {
+    group: "Offline and PWA",
+    reason:
+      "Generates the precache manifest for the post-build service worker.",
+  },
   "@serwist/next": {
     group: "Offline and PWA",
-    reason: "Builds the service worker that makes the site work offline.",
+    reason: "Provides Next.js runtime caching defaults for the service worker.",
   },
   serwist: {
     group: "Offline and PWA",

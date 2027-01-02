@@ -474,13 +474,12 @@ succeeds: the data-source guard (`failBuildOnDataSourceError` in
 ## Build Memory
 
 Vercel builds on a Hobby machine with 2 cores and 8 GB. On 2026-10-28 the
-production build outgrew it twice. First the machine ran out of memory
-during the webpack compile. After `experimental.webpackMemoryOptimizations`
-(#3124), the compile ran out of Node heap at about 3.4 GB instead. CI and
-local builds didn't catch either failure, because they ran with more memory
-and a 4096 MB heap cap.
+production webpack build outgrew it twice, and subsequent webpack builds
+averaged above the 300-second deployment duration target. Production builds now
+compile with Turbopack (`next build --turbopack`) and run Serwist service worker
+compilation as a decoupled post-build step (`scripts/build-sw.ts`).
 
-Four settings now keep the build inside the machine:
+Five settings now keep the build fast and inside the machine:
 
 - `scripts/build.js` sets the heap cap itself (`BUILD_HEAP_MB`, 3072 MB) and
   defaults `MALLOC_ARENA_MAX=2` to limit glibc arena fragmentation across
@@ -488,22 +487,26 @@ Four settings now keep the build inside the machine:
   inherited `NODE_OPTIONS`, spelled with dashes or underscores, so Vercel, CI
   and a laptop compile under the same limit. The build log prints the value
   as `Node heap cap for this build`.
-- `next.config.ts` keeps `experimental.webpackMemoryOptimizations` on and
-  sets `config.cache = false` for production builds (`!dev`), preventing
-  webpack's `PackFileCacheStrategy` from serializing ~2.0 GiB (server) and
-  ~1.7 GiB (client) of pack-file cache buffers in memory at the end of each
-  compile while keeping persistent caching enabled for `next dev`.
-- `next.config.ts` turns on `experimental.webpackBuildWorker`. Next runs the
-  server, edge and client compiles one after another, each in its own
-  process under the heap cap, instead of all three in one process. Next only
-  does this by itself when there's no custom webpack config, and this app has
-  one.
-- Sentry source maps were off from 2026-10-28 until the build workers
-  (`sourcemaps.disable` in `next.config.ts`), because generating them in the
-  single-process compile took it past the cap. They are on again, and CI's
-  Vercel-shaped build below measures the build with them. Browser maps are
-  hidden and deleted at the end of the client compile, so `/_next/static`
-  never serves them.
+- `scripts/build.js` runs Phase 2 with `next build --turbopack` and then runs
+  Phase 2.2 (`scripts/build-sw.ts`) after Next.js exits. `@serwist/build`
+  generates the precache manifest from `.next/static` and `public/` (excluding
+  `public/videos/**`, source maps, `manifest*.js`, and DuckDB WebAssembly and
+  worker assets), and `esbuild` bundles `app/sw.ts` into `public/sw.js` without
+  emitting `public/sw.js.map`.
+- `next.config.ts` enables `experimental.turbopackFileSystemCacheForBuild: true`
+  for fast warm rebuilds, sets `experimental.cpus: 2` so static generation uses
+  both cores on Vercel's 2-core container within the 6.80 GiB anonymous memory
+  budget, and uses `turbopack.resolveAlias` with a browser-conditional alias on
+  `@duckdb/duckdb-wasm` so server bundles and serverless traces exclude the
+  34 MB engine package.
+- Sentry source maps are handled natively by `@sentry/nextjs` under Turbopack
+  (`deleteSourcemapsAfterUpload: true` in `next.config.ts`). Browser maps are
+  uploaded when credentials are present and deleted at the end of the build so
+  `/_next/static` never serves `.map` files.
+- Because `ChunkCycleGuardPlugin` targeted a webpack-specific runtime chunk
+  cycle warning, `npm run lint:boundaries` (`depcruise`) and the static worker
+  import-graph check in `__tests__/chunk-cycle-guard.test.ts` serve as the
+  module-graph cycle gate under Turbopack.
 
 On Vercel the build skips the TypeDoc reference (`npm run compile-docs`). The
 site never serves it, CI's drift check verifies it on the same commit, and it

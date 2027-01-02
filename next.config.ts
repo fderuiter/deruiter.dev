@@ -1,30 +1,10 @@
-import withSerwistInit from "@serwist/next";
 import { withSentryConfig } from "@sentry/nextjs/config";
 import type { NextConfig } from "next";
 import {
   PIPELINE_SIMULATOR_LEGACY_PATH,
   PIPELINE_SIMULATOR_PATH,
 } from "./lib/clinical-tools/pipeline-simulator";
-import { ChunkCycleGuardPlugin } from "./lib/dx/chunk-cycle-guard";
 import { securityHeaderRules } from "./lib/security-headers";
-
-const withSerwist = withSerwistInit({
-  swSrc: "app/sw.ts",
-  swDest: "public/sw.js",
-  disable: process.env.NODE_ENV === "development",
-  reloadOnOnline: true,
-  // Precache all of public/ except videos: the arcade trailer is several
-  // megabytes and plays on demand, so every visitor shouldn't download it (#1788).
-  globPublicPatterns: ["*", "!(videos)/**/*"],
-  // The SQL workbench's engine (#2633) is a 34 MB binary and its worker,
-  // fetched only when a visitor starts it, so they are not precached either.
-  // The first two patterns are Serwist's defaults, which this list replaces.
-  exclude: [
-    /\.map$/,
-    /^manifest.*\.js$/,
-    /^static\/media\/(?:duckdb-|(?:parquet|json)\.duckdb_extension\.)/,
-  ],
-});
 
 /** Route globs (picomatch, so bracketed segments match via wildcards) for every metadata image route. */
 const OG_ROUTE_GLOBS = [
@@ -84,32 +64,16 @@ const nextConfig: NextConfig = {
     "@exodus/bytes",
     "html-encoding-sniffer",
   ],
-  webpack: (config, { dev, isServer }) => {
-    if (isServer) {
-      config.externals = config.externals || [];
-      config.externals.push("bufferutil", "utf-8-validate");
+  turbopack: {
+    resolveAlias: {
       // The SQL workbench's engine runs only in the browser, after a click
       // (#2633). Resolved on the server, the package's Node build is bundled
       // for nothing and its binaries would be traced into the function.
-      config.resolve = config.resolve || {};
-      config.resolve.alias = {
-        ...config.resolve.alias,
-        "@duckdb/duckdb-wasm": false,
-      };
-    }
-    // Next.js enables a persistent filesystem pack cache for production builds,
-    // which serializes ~2.0 GiB (server) + ~1.7 GiB (client) of module graphs
-    // and source maps into in-memory Buffers at the end of each compile.
-    // Disabling it in production keeps peak anonymous memory well below
-    // Vercel's 8 GB (85% = 6.80 GiB) budget while dev keeps persistent caching.
-    if (!dev) {
-      config.cache = false;
-    }
-    // Fails the build on a cycle between runtime chunks instead of letting
-    // webpack print a warning (AGENTS.md section 21, #853).
-    config.plugins = config.plugins || [];
-    config.plugins.push(new ChunkCycleGuardPlugin());
-    return config;
+      "@duckdb/duckdb-wasm": {
+        browser: "@duckdb/duckdb-wasm/dist/duckdb-browser.mjs",
+        default: false,
+      },
+    },
   },
   // og-image.tsx reads fonts and artwork with fs.readFileSync(process.cwd()...),
   // which the file tracer cannot follow, so the assets never reached the
@@ -134,18 +98,13 @@ const nextConfig: NextConfig = {
     // feedback reporting to Vercel.
     agentFeedback: false,
     optimizePackageImports: ["@tabler/icons-react"],
-    // The webpack compile itself outgrew Vercel's 8 GB build machine on
-    // 2026-10-28 (OOM SIGKILL in "Creating an optimized production build").
-    // Measured on 2 cores, this cut the compile peak from ~8.1 GB to ~6.3 GB
-    // and the whole build from ~9.8 GB to ~7.0 GB, for a slightly slower
-    // compile. Remove it only with a fresh memory measurement.
-    webpackMemoryOptimizations: true,
-    // Runs the server, edge and client compiles one at a time, each in its
-    // own process under the build's heap cap, so the build's peak is the
-    // largest compile rather than all three together. Next turns this on by
-    // itself only without a custom webpack config, and this file and Sentry
-    // both add one. It is what leaves room for Sentry's source maps.
-    webpackBuildWorker: true,
+    // Persistent filesystem caching for Turbopack production builds speeds up
+    // warm rebuilds without webpack's multi-gigabyte in-memory pack-file spike.
+    turbopackFileSystemCacheForBuild: true,
+    // Override Next's default `availableParallelism() - 1` (1 worker on 2-core
+    // Vercel Hobby containers) so page data collection and static generation
+    // use both cores while staying within the 6.80 GiB anonymous memory budget.
+    cpus: 2,
   },
   images: {
     formats: ["image/avif", "image/webp"],
@@ -265,7 +224,7 @@ const widenClientFileUpload =
   process.env.SENTRY_WIDEN_CLIENT_FILE_UPLOAD === "1" ||
   process.env.SENTRY_WIDEN_CLIENT_FILE_UPLOAD === "true";
 
-export default withSentryConfig(withSerwist(nextConfig), {
+export default withSentryConfig(nextConfig, {
   silent: true,
   org: process.env.SENTRY_ORG || "dummy-org",
   project: process.env.SENTRY_PROJECT || "dummy-project",
@@ -273,15 +232,11 @@ export default withSentryConfig(withSerwist(nextConfig), {
   // opt back in with SENTRY_WIDEN_CLIENT_FILE_UPLOAD=1|true when full client
   // bundle map coverage is needed.
   widenClientFileUpload,
-  // Source maps were off from 2026-10-28 because generating them took the
-  // single-process webpack compile past its 3584 MB heap cap on Vercel's
-  // 8 GB build machine. With `experimental.webpackBuildWorker` above, each
-  // compile has the cap to itself. The upload runs only when SENTRY_ORG,
+  // @sentry/nextjs handles Turbopack source map upload, deletion, and
+  // sourceMappingURL stripping natively. The upload runs only when SENTRY_ORG,
   // SENTRY_PROJECT and SENTRY_AUTH_TOKEN are set (production preflight).
-  // Browser maps are hidden (no sourceMappingURL comment) and deleted at the
-  // end of the client compile, uploaded or not, so `/_next/static` never
-  // serves them. That is Sentry's default; it is written out so it can't
-  // quietly change.
+  // Browser maps are deleted at the end of the build, uploaded or not, so
+  // `/_next/static` never serves them.
   sourcemaps: {
     deleteSourcemapsAfterUpload: true,
   },

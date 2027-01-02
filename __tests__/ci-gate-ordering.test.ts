@@ -139,9 +139,9 @@ describe("CI Gate Ordering", () => {
   });
 
   it("builds with the same entrypoint production uses", () => {
-    // Vercel runs `npm run build` -> scripts/build.js -> `next build --webpack`.
-    // A bare `npx next build` picks Turbopack on Next 16, which does not
-    // complete for this app, so CI must not diverge from the shipped path.
+    // Vercel runs `npm run build` -> scripts/build.js -> `next build --turbopack`
+    // followed by post-build Serwist compilation (`scripts/build-sw.ts`).
+    // CI must invoke the same wrapper and not diverge from the shipped path.
     expect(ci).toContain("npm run build");
     expect(ci).not.toMatch(/^\s*(run:\s*)?npx next build\s*$/m);
     // The PR build runs it through the Vercel-shaped wrapper (2026-10-28).
@@ -155,7 +155,8 @@ describe("CI Gate Ordering", () => {
       path.join(process.cwd(), "scripts/build.js"),
       "utf8"
     );
-    expect(buildScript).toContain("--webpack");
+    expect(buildScript).toContain("--turbopack");
+    expect(buildScript).toContain("scripts/build-sw.ts");
   });
 
   it("keeps the benchmark evidence directory untracked", () => {

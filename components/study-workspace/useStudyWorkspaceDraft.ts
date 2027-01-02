@@ -7,10 +7,8 @@ import {
   useRef,
   useState,
 } from "react";
-import {
-  serializeStudyWorkspace,
-  type StudyWorkspace,
-} from "@/lib/study-workspace";
+import { serializeStudyWorkspace } from "@/lib/study-workspace/repository";
+import type { StudyWorkspace } from "@/lib/study-workspace/types";
 import { downloadFile } from "@/lib/download";
 import {
   saveStudyWorkspaceDraft,

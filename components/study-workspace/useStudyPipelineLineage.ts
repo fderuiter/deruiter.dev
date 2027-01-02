@@ -1,11 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  projectStudyAnalysisIntent,
-  projectStudyNarrative,
-  type StudyWorkspace,
-} from "@/lib/study-workspace";
+import { projectStudyAnalysisIntent } from "@/lib/study-workspace/analysis";
+import { projectStudyNarrative } from "@/lib/study-workspace/narrative";
+import type { StudyWorkspace } from "@/lib/study-workspace/types";
 import { formatWorkbenchError } from "@/components/clinical/workbench-error";
 import {
   STUDY_LINEAGE_PROTOCOL_VERSION,
@@ -15,7 +13,7 @@ import {
   type StudyLineageCommand,
   type StudyLineageHost,
   type StudyLineageResponse,
-} from "./lineage-host";
+} from "./lineage-protocol";
 
 /** Either an in-memory pipeline context or a serializable worker chain map. */
 export type StudyPipelineLineage =

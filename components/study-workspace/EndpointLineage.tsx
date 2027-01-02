@@ -5,20 +5,15 @@ import { WorkbenchErrorBanner } from "@/components/clinical/WorkbenchErrorBanner
 import { IntentLink } from "@/components/ui/IntentLink";
 import {
   buildUnlinkedEndpointChain,
-  createEndpointLineageContext,
   resolveEndpointLineageChain,
   type EndpointLineageChain,
   type EndpointLineageContext,
   type EndpointLineageTarget,
   type ResolvedStudyLineage,
-} from "./lineage-host";
+} from "./lineage-protocol";
 import type { StudyPipelineLineage } from "./useStudyPipelineLineage";
 
-export {
-  createEndpointLineageContext,
-  resolveEndpointLineageChain,
-  type EndpointLineageContext,
-};
+export { resolveEndpointLineageChain, type EndpointLineageContext };
 
 const MONO = "font-[family-name:var(--font-geist-mono)] tabular-nums";
 const PIPELINE_LINK_CLASS =

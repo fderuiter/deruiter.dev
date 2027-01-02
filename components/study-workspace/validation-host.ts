@@ -12,10 +12,8 @@
  * the worker (chunk cycle guard, AGENTS.md section 21, #853).
  */
 import { validateUsdmV4Document } from "@/lib/clinical-standards";
-import {
-  runStudyLensRules,
-  type StudyLensFinding,
-} from "@/lib/study-workspace";
+import { runStudyLensRules } from "@/lib/study-workspace/lens";
+import type { StudyLensFinding } from "@/lib/study-workspace/types";
 import {
   STUDY_VALIDATION_PROTOCOL_VERSION,
   parseStudyValidationCommand,

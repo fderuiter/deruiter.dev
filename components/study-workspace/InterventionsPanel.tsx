@@ -10,12 +10,14 @@ import {
   removeStudyIntervention,
   unassignStudyIntervention,
   updateStudyIntervention,
-  type StudyDesignGrid,
-  type StudyDesignTerm,
-  type StudyEdit,
-  type StudyInterventionView,
-  type StudyWorkspace,
-} from "@/lib/study-workspace";
+} from "@/lib/study-workspace/interventions";
+import type {
+  StudyDesignGrid,
+  StudyDesignTerm,
+  StudyEdit,
+  StudyInterventionView,
+  StudyWorkspace,
+} from "@/lib/study-workspace/types";
 
 type Apply = (make: (workspace: StudyWorkspace) => StudyEdit) => boolean;
 

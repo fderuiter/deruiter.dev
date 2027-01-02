@@ -5,9 +5,11 @@ import {
   STUDY_AGE_UNITS,
   STUDY_SEX_TYPES,
   updateStudyPopulation,
-  type StudyPopulationChanges,
-  type StudyPopulationView,
-} from "@/lib/study-workspace";
+} from "@/lib/study-workspace/narrative";
+import type {
+  StudyPopulationChanges,
+  StudyPopulationView,
+} from "@/lib/study-workspace/types";
 import type { StudyApplyFn } from "./StudyDesignGrid";
 
 const BUTTON =

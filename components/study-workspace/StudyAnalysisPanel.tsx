@@ -15,13 +15,15 @@ import {
   updateStudyAnalysisPopulation,
   updateStudyEstimand,
   updateStudyIntercurrentEvent,
-  type StudyAnalysisEndpointOption,
-  type StudyAnalysisInterventionOption,
-  type StudyAnalysisPopulationView,
-  type StudyEstimandView,
-  type StudyIntercurrentEventView,
-  type StudyWorkspace,
-} from "@/lib/study-workspace";
+} from "@/lib/study-workspace/analysis";
+import type {
+  StudyAnalysisEndpointOption,
+  StudyAnalysisInterventionOption,
+  StudyAnalysisPopulationView,
+  StudyEstimandView,
+  StudyIntercurrentEventView,
+  StudyWorkspace,
+} from "@/lib/study-workspace/types";
 import { EndpointLineage } from "./EndpointLineage";
 import type { StudyApplyFn } from "./StudyDesignGrid";
 import type { StudyPipelineLineage } from "./useStudyPipelineLineage";

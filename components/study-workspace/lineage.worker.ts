@@ -5,10 +5,8 @@
  * points. It never imports any component, hook, or client that constructs
  * the worker (chunk cycle guard, AGENTS.md section 21, #853).
  */
-import {
-  createStudyLineageHost,
-  type StudyLineageResponse,
-} from "./lineage-host";
+import { createStudyLineageHost } from "./lineage-host";
+import type { StudyLineageResponse } from "./lineage-protocol";
 
 interface WorkerScope {
   onmessage: ((message: MessageEvent<unknown>) => void) | null;

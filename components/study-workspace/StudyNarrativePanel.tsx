@@ -18,11 +18,13 @@ import {
   updateStudyCriterion,
   updateStudyEndpoint,
   updateStudyObjective,
-  type StudyCriterionView,
-  type StudyEndpointView,
-  type StudyObjectiveView,
-  type StudyWorkspace,
-} from "@/lib/study-workspace";
+} from "@/lib/study-workspace/narrative";
+import type {
+  StudyCriterionView,
+  StudyEndpointView,
+  StudyObjectiveView,
+  StudyWorkspace,
+} from "@/lib/study-workspace/types";
 import { EndpointLineage } from "./EndpointLineage";
 import type { StudyApplyFn } from "./StudyDesignGrid";
 import { StudyPopulationCard } from "./StudyPopulationCard";

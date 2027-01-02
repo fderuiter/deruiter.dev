@@ -21,11 +21,13 @@ import {
   setStudyScheduledActivityBlock,
   toggleStudyScheduledActivity,
   updateStudyEncounterTiming,
-  type StudyScheduleActivity,
-  type StudyScheduleGrid,
-  type StudyScheduleVisit,
-  type StudyWorkspace,
-} from "@/lib/study-workspace";
+} from "@/lib/study-workspace/schedule";
+import type {
+  StudyScheduleActivity,
+  StudyScheduleGrid,
+  StudyScheduleVisit,
+  StudyWorkspace,
+} from "@/lib/study-workspace/types";
 import type { StudyApplyFn } from "./StudyDesignGrid";
 import {
   clampGridCoord,

@@ -185,12 +185,26 @@ module.exports = {
       },
     },
     {
-      name: "no-study-workspace-barrel-in-shared-bar",
+      name: "no-lineage-host-static-import-in-client-ui",
       comment:
-        "Shared clinical repository bar modules under components/clinical/ and their draft storage helper must import focused depth-2 lib/study-workspace/* entry points instead of the monolithic lib/study-workspace/index.ts barrel (workers, worker sessions, dynamic imports, and type-only imports are permitted).",
+        "Client UI modules must import lineage protocol constants, types, and pure resolvers from components/study-workspace/lineage-protocol.ts instead of statically importing components/study-workspace/lineage-host.ts (lineage.worker.ts, dynamic imports, and type-only imports are permitted).",
       severity: "error",
       from: {
-        path: "^(components/clinical/|components/study-workspace/randomization-draft-storage\\.ts$)",
+        path: "^(components/|app/|hooks/)",
+        pathNot: "^components/study-workspace/lineage\\.worker\\.ts$",
+      },
+      to: {
+        path: "^components/study-workspace/lineage-host\\.ts$",
+        dependencyTypesNot: ["type-only", "dynamic-import"],
+      },
+    },
+    {
+      name: "no-study-workspace-barrel-in-shared-bar",
+      comment:
+        "Shared clinical repository bar modules under components/clinical/ and Clinical Study Studio client modules under components/study-workspace/ must import focused depth-2 lib/study-workspace/* entry points instead of the monolithic lib/study-workspace/index.ts barrel (workers, worker sessions, dynamic imports, and type-only imports are permitted).",
+      severity: "error",
+      from: {
+        path: "^(components/clinical/|components/study-workspace/)",
         pathNot: "(\\.worker\\.(ts|tsx|js|mjs)$|-session\\.ts$)",
       },
       to: {

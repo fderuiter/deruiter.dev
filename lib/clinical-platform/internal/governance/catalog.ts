@@ -31,9 +31,9 @@ import type {
   PlatformLineage,
   ReportSpec,
 } from "../../types";
-import { METRICS_DATASET } from "../lineage/graph";
+import { METRICS_DATASET } from "../lineage/constants";
 import { METRIC_REGISTRY } from "../semantic/registry";
-import { CLASSIFICATION_ORDER } from "./contracts/derive";
+import { CLASSIFICATION_ORDER } from "./contracts/constants";
 import { searchWords } from "./glossary";
 import { GOVERNANCE_DOMAINS, stewardshipDomainOf } from "./stewardship";
 

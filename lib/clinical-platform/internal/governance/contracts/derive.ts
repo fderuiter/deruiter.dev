@@ -27,18 +27,13 @@ import type {
 import { METRIC_REGISTRY } from "../../semantic/registry";
 import { formulaSources } from "../../semantic/plan";
 import { WAREHOUSE_SCHEMA, qualifiedName } from "../../warehouse/schema";
+import { CLASSIFICATION_ORDER } from "./constants";
 import { PRODUCT_REGISTRATIONS, type ProductRegistration } from "./registry";
+
+export { CLASSIFICATION_ORDER };
 
 /** Every completeness target: a required value is always present. */
 const COMPLETENESS = 1;
-
-/** Classifications from least to most protected. */
-export const CLASSIFICATION_ORDER: readonly DataClassification[] = [
-  "public",
-  "internal",
-  "confidential",
-  "restricted",
-];
 
 function highest(classes: readonly DataClassification[]): DataClassification {
   return classes.reduce<DataClassification>(

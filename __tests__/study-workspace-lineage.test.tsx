@@ -22,12 +22,12 @@ import {
 } from "@/components/study-data/schedule-design";
 import {
   EndpointLineage,
-  createEndpointLineageContext,
   resolveEndpointLineageChain,
   type EndpointLineageContext,
 } from "@/components/study-workspace/EndpointLineage";
 import {
   STUDY_LINEAGE_PROTOCOL_VERSION,
+  createEndpointLineageContext,
   createStudyLineageHost,
   type StudyLineageCommand,
   type StudyLineageResponse,
@@ -416,8 +416,32 @@ describe("EndpointLineage with DEMO-301 pipeline lineage graph", () => {
     );
     expect(endpointSource).toContain("@/components/ui/IntentLink");
     expect(endpointSource).toContain("@/lib/study-data");
+    expect(endpointSource).toContain("./lineage-protocol");
+    expect(endpointSource).not.toMatch(/from\s+["']\.\/lineage-host["']/);
     expect(endpointSource).not.toMatch(/from\s+["']next\/link["']/);
     expect(endpointSource).not.toMatch(/lib\/study-data\/internal/);
+
+    const hookSource = fs.readFileSync(
+      path.resolve(
+        process.cwd(),
+        "components/study-workspace/useStudyPipelineLineage.ts"
+      ),
+      "utf8"
+    );
+    expect(hookSource).toContain("./lineage-protocol");
+    expect(hookSource).not.toMatch(/from\s+["']\.\/lineage-host["']/);
+
+    const protocolSource = fs.readFileSync(
+      path.resolve(
+        process.cwd(),
+        "components/study-workspace/lineage-protocol.ts"
+      ),
+      "utf8"
+    );
+    expect(protocolSource).not.toMatch(
+      /import\s+(?!type\b)[^;]*from\s+["']@\/lib\/(study-data|clinical-standards)["']/
+    );
+    expect(protocolSource).not.toContain("DEFAULT_LINEAGE_LIMIT");
 
     const hostSource = fs.readFileSync(
       path.resolve(process.cwd(), "components/study-workspace/lineage-host.ts"),

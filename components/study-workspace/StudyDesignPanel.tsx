@@ -12,38 +12,42 @@ import {
 } from "react";
 import {
   STUDY_ARM_TYPES,
-  STUDY_EPOCH_TYPES,
   STUDY_BLINDING_SCHEMAS,
+  STUDY_EPOCH_TYPES,
   STUDY_INTENT_TYPES,
   STUDY_PHASE_TYPES,
   StudyDesignError,
   addStudyArm,
   addStudyElement,
   addStudyEpoch,
-  applyStudyEdit,
-  emptyStudyEditHistory,
-  importUsdmStudy,
   moveStudyArm,
   moveStudyElement,
   moveStudyEpoch,
   projectStudyDesignGrid,
   projectStudyMetadata,
-  redoStudyEdit,
   removeStudyArm,
   removeStudyElement,
   removeStudyEpoch,
   renameStudyArm,
   renameStudyElement,
   renameStudyEpoch,
-  undoStudyEdit,
   updateStudyMetadata,
-  type StudyDesignCellRef,
-  type StudyDesignGrid as Grid,
-  type StudyEdit,
-  type StudyEditHistory,
-  type StudyRepositoryRecord,
-  type StudyWorkspace,
-} from "@/lib/study-workspace";
+} from "@/lib/study-workspace/design";
+import { importUsdmStudy } from "@/lib/study-workspace/io";
+import {
+  applyStudyEdit,
+  emptyStudyEditHistory,
+  redoStudyEdit,
+  undoStudyEdit,
+} from "@/lib/study-workspace/ops";
+import type {
+  StudyDesignCellRef,
+  StudyDesignGrid as Grid,
+  StudyEdit,
+  StudyEditHistory,
+  StudyRepositoryRecord,
+  StudyWorkspace,
+} from "@/lib/study-workspace/types";
 import { DEMO_STUDY_ID } from "@/lib/clinical-study-context";
 import { downloadFile } from "@/lib/download";
 import { DEMO_301_USDM } from "@/lib/study-data/presets";

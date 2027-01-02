@@ -72,10 +72,25 @@ const FIXTURE: Record<string, string> = {
   "lib/study-workspace/index.ts":
     "export const ws = 1;\nexport type WsType = number;\n",
   "lib/study-workspace/repository.ts": "export const repo = 1;\n",
+  "lib/study-workspace/design.ts": "export const designOp = 1;\n",
   "components/clinical/BadWorkspaceBarrelBar.tsx":
     'import { ws } from "../../lib/study-workspace/index";\nexport const bad = ws;\n',
   "components/clinical/GoodWorkspaceDepth2Bar.tsx":
     'import { repo } from "../../lib/study-workspace/repository";\nimport type { WsType } from "../../lib/study-workspace/index";\nexport async function load(): Promise<WsType> { const mod = await import("../../lib/study-workspace/index"); return mod.ws + repo; }\n',
+  "components/study-workspace/BadStudyStudioBarrel.tsx":
+    'import { ws } from "../../lib/study-workspace/index";\nexport const bad = ws;\n',
+  "components/study-workspace/GoodStudyStudioDepth2.tsx":
+    'import { designOp } from "../../lib/study-workspace/design";\nimport type { WsType } from "../../lib/study-workspace/index";\nexport async function load(): Promise<WsType> { const mod = await import("../../lib/study-workspace/index"); return mod.ws + designOp; }\n',
+  "components/study-workspace/lineage-protocol.ts":
+    "export const VERSION = 1;\nexport type LineageResponse = { ok: boolean };\n",
+  "components/study-workspace/lineage-host.ts":
+    'import { VERSION } from "./lineage-protocol";\nexport const createHost = () => VERSION;\nexport type HostType = number;\n',
+  "components/study-workspace/BadStaticLineageHostClient.tsx":
+    'import { createHost } from "./lineage-host";\nexport const bad = createHost;\n',
+  "components/study-workspace/GoodLineageProtocolClient.tsx":
+    'import { VERSION } from "./lineage-protocol";\nimport type { HostType } from "./lineage-host";\nexport async function load(): Promise<HostType> { const mod = await import("./lineage-host"); return mod.createHost() + VERSION; }\n',
+  "components/study-workspace/lineage.worker.ts":
+    'import { createHost } from "./lineage-host";\nimport type { LineageResponse } from "./lineage-protocol";\nexport const ok = (): LineageResponse => ({ ok: createHost() > 0 });\n',
   // Clinical platform focused depth-2 entrypoints vs monolithic barrel.
   "lib/clinical-platform/index.ts":
     "export const cpBarrel = 1;\nexport type CpType = number;\n",
@@ -443,16 +458,37 @@ describe("deep-module boundary rules", () => {
     }
   });
 
-  it("blocks static runtime @/lib/study-workspace barrel imports in shared clinical bar modules while allowing depth-2 entry points, dynamic imports, and type-only imports", () => {
-    expect(
-      violationsFrom("components/clinical/BadWorkspaceBarrelBar.tsx").map(
-        (v) => v.rule
-      )
-    ).toContain("no-study-workspace-barrel-in-shared-bar");
+  it("blocks static runtime @/lib/study-workspace barrel imports in shared clinical bar and study-workspace modules while allowing depth-2 entry points, dynamic imports, and type-only imports", () => {
+    for (const file of [
+      "components/clinical/BadWorkspaceBarrelBar.tsx",
+      "components/study-workspace/BadStudyStudioBarrel.tsx",
+    ]) {
+      expect(violationsFrom(file).map((v) => v.rule)).toContain(
+        "no-study-workspace-barrel-in-shared-bar"
+      );
+    }
 
+    for (const file of [
+      "components/clinical/GoodWorkspaceDepth2Bar.tsx",
+      "components/study-workspace/GoodStudyStudioDepth2.tsx",
+    ]) {
+      expect(violationsFrom(file)).toEqual([]);
+    }
+  });
+
+  it("blocks static runtime imports of components/study-workspace/lineage-host.ts from client modules while allowing lineage.worker.ts, dynamic imports, and type-only imports", () => {
     expect(
-      violationsFrom("components/clinical/GoodWorkspaceDepth2Bar.tsx")
-    ).toEqual([]);
+      violationsFrom(
+        "components/study-workspace/BadStaticLineageHostClient.tsx"
+      ).map((v) => v.rule)
+    ).toContain("no-lineage-host-static-import-in-client-ui");
+
+    for (const file of [
+      "components/study-workspace/GoodLineageProtocolClient.tsx",
+      "components/study-workspace/lineage.worker.ts",
+    ]) {
+      expect(violationsFrom(file)).toEqual([]);
+    }
   });
 
   it("blocks non-type @/lib/services barrel imports in app and lib while allowing depth-2 domain entry points, type-only imports, scripts, and tests", () => {

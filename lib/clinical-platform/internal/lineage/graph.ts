@@ -27,19 +27,14 @@ import { dimension } from "../semantic/dimensions";
 import { MILESTONE_TABLE } from "../semantic/plan";
 import { warehouseLineage } from "../warehouse/lineage";
 import { WAREHOUSE_SCHEMA } from "../warehouse/schema";
+import {
+  LINEAGE_STAGES,
+  MEASURES_DATASET,
+  METRICS_DATASET,
+  REPORTS_DATASET,
+} from "./constants";
 
-/** Stages in the order data flows through them. */
-export const LINEAGE_STAGES: readonly LineageStage[] = [
-  "collected",
-  "sdtm",
-  "adam",
-  "bronze",
-  "silver",
-  "gold",
-  "metric",
-  "measure",
-  "report",
-];
+export { LINEAGE_STAGES, MEASURES_DATASET, METRICS_DATASET, REPORTS_DATASET };
 
 /**
  * Layers a study variable's declared source is looked up in, nearest
@@ -51,13 +46,6 @@ const SOURCE_LAYERS: Readonly<Record<string, readonly string[]>> = {
   sdtm: ["collected"],
   adam: ["sdtm", "adam"],
 };
-
-/** Dataset of the metric nodes. */
-export const METRICS_DATASET = "semantic.metrics";
-/** Dataset of the Power BI measure nodes, one per metric. */
-export const MEASURES_DATASET = "powerbi.governed_metrics";
-/** Dataset of the report nodes. */
-export const REPORTS_DATASET = "reporting.reports";
 
 /** Columns a metric expression reads. */
 function expressionColumns(expression: MetricExpression | null): string[] {

@@ -159,6 +159,32 @@ module.exports = {
       },
     },
     {
+      name: "no-heavy-pipeline-in-clinical-platform-depth2",
+      comment:
+        "Focused depth-2 lib/clinical-platform/* client entry points must never transitively reach lib/study-data/index.ts, lib/randomization/index.ts, or lib/clinical-platform/internal/portfolio/pipeline.ts (type-only imports are stripped prior to cruising).",
+      severity: "error",
+      from: {
+        path: "^lib/clinical-platform/(governance|lineage|explore|reporting|strategy|workbench|presets)\\.ts$",
+      },
+      to: {
+        path: "^(lib/study-data/index\\.ts|lib/randomization/index\\.ts|lib/clinical-platform/internal/portfolio/pipeline\\.ts)$",
+        reachable: true,
+      },
+    },
+    {
+      name: "no-warehouse-schema-in-governance-lineage-depth2",
+      comment:
+        "Focused depth-2 governance and lineage entry points must never transitively reach lib/clinical-platform/internal/warehouse/schema.ts.",
+      severity: "error",
+      from: {
+        path: "^lib/clinical-platform/(governance|lineage)\\.ts$",
+      },
+      to: {
+        path: "^lib/clinical-platform/internal/warehouse/schema\\.ts$",
+        reachable: true,
+      },
+    },
+    {
       name: "no-study-workspace-barrel-in-shared-bar",
       comment:
         "Shared clinical repository bar modules under components/clinical/ and their draft storage helper must import focused depth-2 lib/study-workspace/* entry points instead of the monolithic lib/study-workspace/index.ts barrel (workers, worker sessions, dynamic imports, and type-only imports are permitted).",

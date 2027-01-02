@@ -5,7 +5,7 @@
  * Re-exports lineage stage metadata, impact traversal, and OpenLineage
  * serialization without importing warehouse or portfolio generators.
  */
-export { LINEAGE_STAGES } from "./internal/lineage/graph";
+export { LINEAGE_STAGES } from "./internal/lineage/constants";
 export { lineageImpact, lineageUpstream } from "./internal/lineage/impact";
 export {
   OPENLINEAGE_PRODUCER,

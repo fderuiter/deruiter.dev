@@ -12,7 +12,7 @@ import type {
   DataContractFinding,
 } from "../../../types";
 import { compareVersions, semver } from "../../semantic/check";
-import { CLASSIFICATION_ORDER } from "./derive";
+import { CLASSIFICATION_ORDER } from "./constants";
 
 const RANK: Readonly<Record<ContractChangeLevel, number>> = {
   none: 0,

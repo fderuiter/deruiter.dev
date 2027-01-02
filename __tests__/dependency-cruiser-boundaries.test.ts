@@ -79,7 +79,36 @@ const FIXTURE: Record<string, string> = {
   // Clinical platform focused depth-2 entrypoints vs monolithic barrel.
   "lib/clinical-platform/index.ts":
     "export const cpBarrel = 1;\nexport type CpType = number;\n",
-  "lib/clinical-platform/governance.ts": "export const cpGov = 1;\n",
+  "lib/clinical-platform/internal/governance/contracts/constants.ts":
+    'export const CLASSIFICATION_ORDER = Object.freeze(["public", "internal"] as const);\n',
+  "lib/clinical-platform/internal/lineage/constants.ts":
+    'export const LINEAGE_STAGES = Object.freeze(["collected", "report"] as const);\n',
+  "lib/clinical-platform/internal/quality/assess.ts":
+    'import type { SdType } from "../../../study-data/index";\nexport const assess = (x: SdType): SdType => x;\n',
+  "lib/clinical-platform/internal/portfolio/pipeline.ts":
+    "export const pipeline = 1;\n",
+  "lib/clinical-platform/internal/warehouse/schema.ts":
+    "export const warehouseSchema = 1;\n",
+  "lib/clinical-platform/internal/bad-study-data-leak.ts":
+    'import { sd } from "../../study-data/index";\nexport const leakedSd = sd;\n',
+  "lib/clinical-platform/internal/bad-randomization-leak.ts":
+    'import { pure } from "../../randomization/index";\nexport const leakedRand = pure;\n',
+  "lib/clinical-platform/internal/bad-pipeline-leak.ts":
+    'import { pipeline } from "./portfolio/pipeline";\nexport const leakedPipe = pipeline;\n',
+  "lib/clinical-platform/internal/bad-warehouse-leak.ts":
+    'import { warehouseSchema } from "./warehouse/schema";\nexport const leakedWarehouse = warehouseSchema;\n',
+  "lib/clinical-platform/governance.ts":
+    'import { CLASSIFICATION_ORDER } from "./internal/governance/contracts/constants";\nimport { assess } from "./internal/quality/assess";\nexport const cpGov = assess(CLASSIFICATION_ORDER.length);\n',
+  "lib/clinical-platform/presets.ts":
+    'export { LINEAGE_STAGES } from "./internal/lineage/constants";\n',
+  "lib/clinical-platform/explore.ts":
+    'export { leakedSd } from "./internal/bad-study-data-leak";\n',
+  "lib/clinical-platform/reporting.ts":
+    'export { leakedRand } from "./internal/bad-randomization-leak";\n',
+  "lib/clinical-platform/strategy.ts":
+    'export { leakedPipe } from "./internal/bad-pipeline-leak";\n',
+  "lib/clinical-platform/lineage.ts":
+    'export { leakedWarehouse } from "./internal/bad-warehouse-leak";\n',
   "components/platform/BadPlatformBarrel.tsx":
     'import { cpBarrel } from "../../lib/clinical-platform/index";\nexport const bad = cpBarrel;\n',
   "app/platform/strategy/BadStrategyBarrel.tsx":
@@ -386,6 +415,29 @@ describe("deep-module boundary rules", () => {
       "components/platform/operations-session.ts",
       "components/platform/study-warehouse.ts",
       "app/platform/sql/page.tsx",
+    ]) {
+      expect(violationsFrom(file)).toEqual([]);
+    }
+  });
+
+  it("blocks depth-2 lib/clinical-platform entry points from transitively reaching study-data, randomization, portfolio pipeline, or warehouse schema while allowing leaf constants and type-only imports", () => {
+    for (const file of [
+      "lib/clinical-platform/explore.ts",
+      "lib/clinical-platform/reporting.ts",
+      "lib/clinical-platform/strategy.ts",
+    ]) {
+      expect(violationsFrom(file).map((v) => v.rule)).toContain(
+        "no-heavy-pipeline-in-clinical-platform-depth2"
+      );
+    }
+
+    expect(
+      violationsFrom("lib/clinical-platform/lineage.ts").map((v) => v.rule)
+    ).toContain("no-warehouse-schema-in-governance-lineage-depth2");
+
+    for (const file of [
+      "lib/clinical-platform/governance.ts",
+      "lib/clinical-platform/presets.ts",
     ]) {
       expect(violationsFrom(file)).toEqual([]);
     }

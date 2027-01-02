@@ -12,7 +12,7 @@ import type {
   OpenLineageRunEvent,
   PlatformLineage,
 } from "../../types";
-import { LINEAGE_STAGES } from "./graph";
+import { LINEAGE_STAGES } from "./constants";
 
 /** Where the events come from: this code, as OpenLineage asks. */
 export const OPENLINEAGE_PRODUCER =

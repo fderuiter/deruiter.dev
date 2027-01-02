@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import * as barrel from "@/lib/clinical-platform";
 import * as explore from "@/lib/clinical-platform/explore";
@@ -136,5 +138,122 @@ describe("lib/clinical-platform depth-2 entry points", () => {
     expect(strategy.tornado).toBe(barrel.tornado);
     expect(strategy.planRoadmap).toBe(barrel.planRoadmap);
     expect(strategy.decisionMemo).toBe(barrel.decisionMemo);
+  });
+});
+
+const root = process.cwd();
+
+const GOVERNANCE_ISOLATED_ENTRYPOINTS = [
+  "lib/clinical-platform/governance.ts",
+  "lib/clinical-platform/lineage.ts",
+  "components/platform/governance/GovernanceWorkspace.tsx",
+];
+
+const FORBIDDEN_STATIC_REACH_TARGETS = new Set([
+  "lib/study-data/index.ts",
+  "lib/randomization/index.ts",
+  "lib/clinical-platform/internal/portfolio/pipeline.ts",
+  "lib/clinical-platform/internal/warehouse/schema.ts",
+]);
+
+function stripComments(source: string): string {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:])\/\/.*$/gm, "$1");
+}
+
+function extractStaticSpecifiers(source: string): string[] {
+  const cleaned = stripComments(source);
+  const specifiers: string[] = [];
+
+  const importPattern =
+    /^\s*import\s+(?!type\b)(?:[\s\S]*?\s+from\s+)?["']([^"']+)["']/gm;
+  for (const match of cleaned.matchAll(importPattern)) {
+    specifiers.push(match[1]);
+  }
+
+  const exportPattern =
+    /^\s*export\s+(?!type\b)[\s\S]*?\s+from\s+["']([^"']+)["']/gm;
+  for (const match of cleaned.matchAll(exportPattern)) {
+    specifiers.push(match[1]);
+  }
+
+  return specifiers;
+}
+
+function resolveLocalModule(
+  fromRelPath: string,
+  specifier: string
+): string | null {
+  let basePath: string;
+  if (specifier.startsWith("@/")) {
+    basePath = path.join(root, specifier.slice(2));
+  } else if (specifier.startsWith("./") || specifier.startsWith("../")) {
+    basePath = path.resolve(
+      path.dirname(path.join(root, fromRelPath)),
+      specifier
+    );
+  } else {
+    return null;
+  }
+
+  const candidates = [
+    basePath,
+    `${basePath}.ts`,
+    `${basePath}.tsx`,
+    `${basePath}.js`,
+    `${basePath}.jsx`,
+    `${basePath}.mjs`,
+    path.join(basePath, "index.ts"),
+    path.join(basePath, "index.tsx"),
+    path.join(basePath, "index.js"),
+  ];
+
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+      return path.relative(root, candidate).replace(/\\/g, "/");
+    }
+  }
+  return null;
+}
+
+function findForbiddenStaticReachPaths(entrypoints: string[]): string[] {
+  const violations: string[] = [];
+  const visited = new Set<string>();
+
+  function walk(relPath: string, trail: string[]) {
+    if (visited.has(relPath)) return;
+    visited.add(relPath);
+
+    const fullPath = path.join(root, relPath);
+    if (!fs.existsSync(fullPath)) return;
+
+    const source = fs.readFileSync(fullPath, "utf8");
+    for (const specifier of extractStaticSpecifiers(source)) {
+      const resolved = resolveLocalModule(relPath, specifier);
+      if (!resolved) continue;
+
+      if (FORBIDDEN_STATIC_REACH_TARGETS.has(resolved)) {
+        violations.push([...trail, resolved].join(" -> "));
+        continue;
+      }
+
+      walk(resolved, [...trail, resolved]);
+    }
+  }
+
+  for (const entry of entrypoints) {
+    walk(entry, [entry]);
+  }
+
+  return violations;
+}
+
+describe("lib/clinical-platform governance and lineage static reachability", () => {
+  it("does not statically reach study-data, randomization, portfolio pipeline, or warehouse schema from governance, lineage, or GovernanceWorkspace", () => {
+    const violations = findForbiddenStaticReachPaths(
+      GOVERNANCE_ISOLATED_ENTRYPOINTS
+    );
+    expect(violations).toEqual([]);
   });
 });

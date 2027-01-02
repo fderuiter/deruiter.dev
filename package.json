@@ -172,6 +172,7 @@
     "@next/env": "16.5.3",
     "@playwright/test": "^1.66.1",
     "@react-three/test-renderer": "^9.1.1",
+    "@serwist/build": "^9.6.0",
     "@stryker-mutator/api": "^10.2.0",
     "@stryker-mutator/core": "^10.2.0",
     "@stryker-mutator/vitest-runner": "^10.2.0",

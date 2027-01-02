@@ -405,6 +405,7 @@
   "build": {
     "entrypoints": [
       "scripts/build-standalone-engine.ts",
+      "scripts/build-sw.ts",
       "scripts/build.js",
       "scripts/check-migrations.js",
       "scripts/compile-docs.ts",
@@ -418,6 +419,7 @@
     "buildScripts": [
       "scripts/build-provenance.js",
       "scripts/build-standalone-engine.ts",
+      "scripts/build-sw.ts",
       "scripts/build.js",
       "scripts/check-migration-integrity.js",
       "scripts/check-migrations.js",
@@ -895,6 +897,7 @@
       "lib/zod-to-openapi.ts",
       "scripts/build-provenance.js",
       "scripts/build-standalone-engine.ts",
+      "scripts/build-sw.ts",
       "scripts/build.js",
       "scripts/check-migration-integrity.js",
       "scripts/check-migrations.js",
@@ -927,6 +930,7 @@
       "typedoc.json",
       "scripts/build-provenance.js",
       "scripts/build-standalone-engine.ts",
+      "scripts/build-sw.ts",
       "scripts/build.js",
       "scripts/check-migration-integrity.js",
       "scripts/check-migrations.js",
@@ -940,7 +944,7 @@
       "scripts/vercel-shaped-build.sh",
       "scripts/verify-terms.ts"
     ],
-    "nextjsCacheKey": "nextjs-${{ hashFiles('package-lock.json') }}-${{ hashFiles('app/**', 'assets/**', 'components/**', 'hooks/**', 'lib/**', 'prisma/**', 'public/**', 'types/**', '*.config.*', 'instrumentation*.ts', 'openapi.json', 'package.json', 'proxy.ts', 'tsconfig.json', 'typedoc.json', 'scripts/build-provenance.js', 'scripts/build-standalone-engine.ts', 'scripts/build.js', 'scripts/check-migration-integrity.js', 'scripts/check-migrations.js', 'scripts/compile-docs.ts', 'scripts/generate-llms-txt.ts', 'scripts/generate-openapi.ts', 'scripts/generate-theme.ts', 'scripts/sync-blog-posts.ts', 'scripts/vercel-preview-preflight.js', 'scripts/vercel-production-preflight.js', 'scripts/vercel-shaped-build.sh', 'scripts/verify-terms.ts') }}"
+    "nextjsCacheKey": "nextjs-${{ hashFiles('package-lock.json') }}-${{ hashFiles('app/**', 'assets/**', 'components/**', 'hooks/**', 'lib/**', 'prisma/**', 'public/**', 'types/**', '*.config.*', 'instrumentation*.ts', 'openapi.json', 'package.json', 'proxy.ts', 'tsconfig.json', 'typedoc.json', 'scripts/build-provenance.js', 'scripts/build-standalone-engine.ts', 'scripts/build-sw.ts', 'scripts/build.js', 'scripts/check-migration-integrity.js', 'scripts/check-migrations.js', 'scripts/compile-docs.ts', 'scripts/generate-llms-txt.ts', 'scripts/generate-openapi.ts', 'scripts/generate-theme.ts', 'scripts/sync-blog-posts.ts', 'scripts/vercel-preview-preflight.js', 'scripts/vercel-production-preflight.js', 'scripts/vercel-shaped-build.sh', 'scripts/verify-terms.ts') }}"
   },
   "arcadeDevice": {
     "tabletTestMatch": [

@@ -291,21 +291,22 @@ describe("production deploy configuration", () => {
     );
   });
 
-  // The webpack compile ran Vercel's 8 GB build machine out of memory on
-  // 2026-10-28; Next's webpack memory optimizations and disabling the
-  // production filesystem pack cache keep it well under the 85% (6.80 GiB) limit.
-  it("keeps Next's webpack memory optimizations on and production pack cache off for the 8 GB build machine", () => {
+  // Production builds use Turbopack with filesystem build caching and a
+  // browser-conditional resolveAlias for @duckdb/duckdb-wasm so server bundles
+  // and serverless traces exclude the 34 MB engine package.
+  it("configures Turbopack build caching and server-side DuckDB exclusion for the 8 GB build machine", () => {
     const config = read("next.config.ts");
-    expect(config).toMatch(/webpackMemoryOptimizations:\s*true/);
-    expect(config).toMatch(/if\s*\(!dev\)\s*\{\s*config\.cache\s*=\s*false;/);
+    expect(config).toMatch(/turbopackFileSystemCacheForBuild:\s*true/);
+    expect(config).toMatch(/resolveAlias:\s*\{[\s\S]*"@duckdb\/duckdb-wasm":/);
+    expect(config).toMatch(/default:\s*false/);
+    expect(config).not.toContain("@serwist/next");
   });
 
-  // Sentry source maps took the single-process compile past its heap cap on
-  // 2026-10-28. Build workers give each compile the cap to itself, and the
-  // browser maps must never be left in /_next/static for anyone to fetch.
-  it("keeps webpack build workers on and browser source maps out of the deploy", () => {
+  // @sentry/nextjs handles Turbopack source map upload, deletion, and
+  // sourceMappingURL stripping natively; browser maps must never be left in
+  // /_next/static for anyone to fetch.
+  it("keeps Sentry Turbopack source map deletion on and browser source maps out of the deploy", () => {
     const config = read("next.config.ts");
-    expect(config).toMatch(/webpackBuildWorker:\s*true/);
     expect(config).toMatch(/deleteSourcemapsAfterUpload:\s*true/);
     expect(config).not.toMatch(/sourcemaps:\s*\{[^}]*disable:\s*true/);
     // Narrow client source map uploads by default; opt in explicitly via env.

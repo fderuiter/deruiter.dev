@@ -67,7 +67,7 @@ const OFFLINE_SHELL_ROUTES = ["/offline", "/", "/stack", "/arcade"];
  * so a JS-only change still refreshes the precached shells.
  */
 const OFFLINE_SHELL_ASSET =
-  /^\/_next\/static\/(?:css\/[^/]+\.css|media\/[^/]+\.woff2)$/;
+  /^\/_next\/static\/(?:(?:css|chunks)\/[^/]+\.css|media\/[^/]+\.woff2)$/;
 
 /** Build scripts, which the precached shells need to hydrate offline. */
 const OFFLINE_SHELL_SCRIPT = /^\/_next\/static\/.+\.js$/;

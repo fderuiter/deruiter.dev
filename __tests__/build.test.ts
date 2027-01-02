@@ -94,7 +94,12 @@ describe("build.js script execution", () => {
     );
     expect(spawnSpy).toHaveBeenCalledWith(
       "npx",
-      ["--no-install", "next", "build", "--webpack"],
+      ["--no-install", "next", "build", "--turbopack"],
+      expect.any(Object)
+    );
+    expect(spawnSpy).toHaveBeenCalledWith(
+      "npx",
+      ["--no-install", "tsx", "scripts/build-sw.ts"],
       expect.any(Object)
     );
 
@@ -266,7 +271,7 @@ describe("build.js script execution", () => {
     );
     expect(spawnSpy).toHaveBeenCalledWith(
       "npx",
-      ["--no-install", "next", "build", "--webpack"],
+      ["--no-install", "next", "build", "--turbopack"],
       expect.any(Object)
     );
 
@@ -312,7 +317,7 @@ describe("build.js script execution", () => {
       calls.indexOf("npm run check:migrations")
     );
     expect(
-      calls.indexOf("npx --no-install next build --webpack")
+      calls.indexOf("npx --no-install next build --turbopack")
     ).toBeGreaterThan(migrateIndex);
     expect(spawnSpy.mock.calls[migrateIndex][2].env.DIRECT_URL).toBe(
       "postgresql://unpooled.neon.test/db"
@@ -370,7 +375,7 @@ describe("build.js script execution", () => {
     expect(exitMock).toHaveBeenCalledWith(1);
     expect(spawnSpy).not.toHaveBeenCalledWith(
       "npx",
-      ["--no-install", "next", "build", "--webpack"],
+      ["--no-install", "next", "build", "--turbopack"],
       expect.any(Object)
     );
     errorSpy.mockRestore();
@@ -658,7 +663,7 @@ describe("build.js script execution", () => {
       "npx --no-install tsx scripts/sync-blog-posts.ts --commit"
     );
     const nextBuildIndex = calls.indexOf(
-      "npx --no-install next build --webpack"
+      "npx --no-install next build --turbopack"
     );
 
     expect(syncIndex).toBeGreaterThan(migrateIndex);
@@ -716,7 +721,7 @@ describe("build.js script execution", () => {
 
       expect(spawnSpy).toHaveBeenCalledWith(
         "npx",
-        ["--no-install", "next", "build", "--webpack"],
+        ["--no-install", "next", "build", "--turbopack"],
         expect.any(Object)
       );
       expect(warnSpy.mock.calls.flat().join("\n")).toContain(
@@ -748,7 +753,7 @@ describe("build.js script execution", () => {
 
       expect(spawnSpy).toHaveBeenCalledWith(
         "npx",
-        ["--no-install", "next", "build", "--webpack"],
+        ["--no-install", "next", "build", "--turbopack"],
         expect.any(Object)
       );
       expect(warnSpy.mock.calls.flat().join("\n")).toContain(
@@ -758,5 +763,31 @@ describe("build.js script execution", () => {
     } finally {
       warnSpy.mockRestore();
     }
+  });
+
+  it("invokes next build --turbopack followed immediately by the post-build Serwist compilation step", async () => {
+    process.env.VERCEL_ENV = "preview";
+
+    await expect(require("../scripts/build.js")).rejects.toThrow(
+      "Process exited with code 0"
+    );
+
+    const calls = spawnSpy.mock.calls.map(
+      (c: any[]) => `${c[0]} ${c[1].join(" ")}`
+    );
+    const turbopackIndex = calls.indexOf(
+      "npx --no-install next build --turbopack"
+    );
+    const serwistIndex = calls.indexOf(
+      "npx --no-install tsx scripts/build-sw.ts"
+    );
+    const standaloneIndex = calls.indexOf(
+      "npx --no-install tsx scripts/build-standalone-engine.ts"
+    );
+
+    expect(turbopackIndex).toBeGreaterThan(-1);
+    expect(serwistIndex).toBe(turbopackIndex + 1);
+    expect(standaloneIndex).toBeGreaterThan(serwistIndex);
+    expect(calls).not.toContain("npx --no-install next build --webpack");
   });
 });

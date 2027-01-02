@@ -184,7 +184,6 @@ async function runBuildPipeline() {
     process.env.NODE_OPTIONS =
       `${process.env.NODE_OPTIONS} --no-warnings`.trim();
   }
-  process.env.SERWIST_SUPPRESS_TURBOPACK_WARNING = "1";
   process.env.WS_NO_BUFFER_UTIL = "1";
   process.env.WS_NO_UTF_8_VALIDATE = "1";
   process.env.SKIP_DB_HEALTH_CHECK = "true";
@@ -371,11 +370,22 @@ async function runBuildPipeline() {
       cleanEphemeralSentryTunnel(hadSentryTunnelBeforeBuild, buildCwd);
     process.once("exit", cleanupSentryTunnel);
     try {
-      runStep("npx", ["next", "build", "--webpack"]);
+      runStep("npx", ["next", "build", "--turbopack"]);
     } finally {
       process.removeListener("exit", cleanupSentryTunnel);
       cleanupSentryTunnel();
     }
+  });
+
+  // 4.2. Post-Build Service Worker Compilation Phase (Phase 2.2)
+  // Compiles app/sw.ts into public/sw.js with the precache manifest from
+  // .next/static and public/ after Turbopack finishes, without emitting
+  // public/sw.js.map.
+  await runPhase("Phase 2.2: Service Worker Compilation (Serwist)", () => {
+    console.log(
+      "\n--- Phase 2.2: Compiling Service Worker (Post-Build Serwist) ---"
+    );
+    runStep("npx", ["tsx", "scripts/build-sw.ts"]);
   });
 
   // 4.5. Standalone Engine Asset Target Compilation & Budget Validation Phase (Phase 2.5)

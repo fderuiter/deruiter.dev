@@ -227,14 +227,16 @@ describe("chunk-level circular dependency gate (#853)", () => {
       expect(compilation.warnings).toEqual([warning]);
     });
 
-    it("is registered for every compilation in next.config.ts", () => {
-      const config = fs.readFileSync(path.join(root, "next.config.ts"), "utf8");
-      expect(config).toMatch(
-        /import \{ ChunkCycleGuardPlugin \} from "\.\/lib\/dx\/chunk-cycle-guard"/
+    it("keeps npm run lint:boundaries configured as the module-graph cycle gate under Turbopack", () => {
+      const pkg = JSON.parse(
+        fs.readFileSync(path.join(root, "package.json"), "utf8")
+      ) as { scripts?: Record<string, string> };
+      expect(pkg.scripts?.["lint:boundaries"]).toContain("depcruise");
+      const releaseDoc = fs.readFileSync(
+        path.join(root, "docs", "how-to", "release-and-deploy.md"),
+        "utf8"
       );
-      expect(config).toContain(
-        "config.plugins.push(new ChunkCycleGuardPlugin())"
-      );
+      expect(releaseDoc).toContain("lint:boundaries");
     });
   });
 

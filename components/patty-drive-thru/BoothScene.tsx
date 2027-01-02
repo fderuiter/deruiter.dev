@@ -29,6 +29,21 @@ const DESKTOP_DPR: [number, number] = [1, 1.75];
  */
 const TOUCH_DPR: [number, number] = [1, 1.5];
 
+function attachWebglContextLostListener(
+  domElement: HTMLCanvasElement,
+  mounted: React.RefObject<boolean>,
+  contextLost: React.RefObject<() => void>
+): () => void {
+  const handleContextLost = (event: Event) => {
+    event.preventDefault();
+    if (mounted.current) contextLost.current();
+  };
+  domElement.addEventListener("webglcontextlost", handleContextLost);
+  return () => {
+    domElement.removeEventListener("webglcontextlost", handleContextLost);
+  };
+}
+
 /** The WebGL canvas for the booth, mounted only when WebGL is available. */
 export default function BoothScene({
   store,
@@ -40,13 +55,24 @@ export default function BoothScene({
   // which fires the same event; only a loss while mounted is a real one.
   const mounted = useRef(false);
   const contextLost = useRef(onContextLost);
+  const canvasElement = useRef<HTMLCanvasElement | null>(null);
+  const cleanupContextListener = useRef<(() => void) | null>(null);
   useEffect(() => {
     contextLost.current = onContextLost;
   }, [onContextLost]);
   useEffect(() => {
     mounted.current = true;
+    if (canvasElement.current && !cleanupContextListener.current) {
+      cleanupContextListener.current = attachWebglContextLostListener(
+        canvasElement.current,
+        mounted,
+        contextLost
+      );
+    }
     return () => {
       mounted.current = false;
+      cleanupContextListener.current?.();
+      cleanupContextListener.current = null;
     };
   }, []);
 
@@ -57,10 +83,13 @@ export default function BoothScene({
       camera={BOOTH_CAMERA}
       gl={{ antialias: true, powerPreference: "default" }}
       onCreated={({ gl }) => {
-        gl.domElement.addEventListener("webglcontextlost", (event) => {
-          event.preventDefault();
-          if (mounted.current) contextLost.current();
-        });
+        cleanupContextListener.current?.();
+        canvasElement.current = gl.domElement;
+        cleanupContextListener.current = attachWebglContextLostListener(
+          gl.domElement,
+          mounted,
+          contextLost
+        );
       }}
       aria-hidden="true"
       data-testid="pdt-booth-canvas"

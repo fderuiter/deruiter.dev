@@ -34,7 +34,9 @@ import { OffscreenSurfaceCache } from "@/lib/arcade/polish";
 import { clamp } from "@/lib/game-utils";
 import {
   formatClock,
+  getKdsBand,
   getKdsTickets,
+  getOrderAge,
   type KdsTicket,
 } from "@/lib/patty-drive-thru";
 import { useBooth } from "./hooks";
@@ -206,6 +208,8 @@ interface LiveScreenProps<T> {
   size: [number, number];
   /** Reads what the screen shows. Must be stable; equal results skip a redraw. */
   read: (state: BoothState) => T;
+  /** Lightweight gate checked before `read` runs on a shift change. Must be stable. */
+  shouldRedraw: (next: BoothState, previous: BoothState) => boolean;
   /** Draws it. Must be stable. */
   draw: (ctx: CanvasRenderingContext2D, picture: T) => void;
   onClick?: () => void;
@@ -223,6 +227,7 @@ function LiveScreen<T>({
   height,
   size,
   read,
+  shouldRedraw,
   draw,
   onClick,
 }: LiveScreenProps<T>) {
@@ -270,6 +275,7 @@ function LiveScreen<T>({
     redraw(store.getState());
     const unsubscribe = store.subscribe((state, previous) => {
       if (state.shift === previous.shift) return;
+      if (!shouldRedraw(state, previous)) return;
       redraw(state);
     });
     return () => {
@@ -278,7 +284,7 @@ function LiveScreen<T>({
       if (target) target.map = null;
       texture.dispose();
     };
-  }, [store, invalidate, width, height, read, draw]);
+  }, [store, invalidate, width, height, read, shouldRedraw, draw]);
 
   return (
     <mesh
@@ -296,6 +302,19 @@ function LiveScreen<T>({
   );
 }
 
+function hasCoworkerReadinessChanged(
+  next: BoothState["shift"],
+  previous: BoothState["shift"]
+): boolean {
+  for (const order of next.orders) {
+    const readyAt = order.coworkerReadyAt;
+    if (readyAt !== null && previous.time < readyAt !== next.time < readyAt) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Kitchen display tickets with their clocks rounded to whole seconds. */
 function readKds(state: BoothState): KdsTicket[] {
   return getKdsTickets(state.shift).map((ticket) => ({
@@ -305,14 +324,57 @@ function readKds(state: BoothState): KdsTicket[] {
   }));
 }
 
+function shouldRedrawKds(next: BoothState, previous: BoothState): boolean {
+  if (
+    next.shift.orders !== previous.shift.orders ||
+    next.shift.pos.activeOrderId !== previous.shift.pos.activeOrderId ||
+    next.shift.config.ageUnlocked !== previous.shift.config.ageUnlocked
+  ) {
+    return true;
+  }
+  for (const order of next.shift.orders) {
+    const readyAt = order.coworkerReadyAt;
+    if (
+      readyAt !== null &&
+      previous.shift.time < readyAt !== next.shift.time < readyAt
+    ) {
+      return true;
+    }
+    const nextAge = getOrderAge(next.shift, order);
+    const prevAge = getOrderAge(previous.shift, order);
+    if (
+      Math.ceil(nextAge) !== Math.ceil(prevAge) ||
+      getKdsBand(nextAge) !== getKdsBand(prevAge)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function readPos(state: BoothState) {
   return readPosPicture(state.shift);
 }
 
+function shouldRedrawPos(next: BoothState, previous: BoothState): boolean {
+  if (
+    next.shift.orders !== previous.shift.orders ||
+    next.shift.pos !== previous.shift.pos ||
+    next.shift.config.ageUnlocked !== previous.shift.config.ageUnlocked
+  ) {
+    return true;
+  }
+  return hasCoworkerReadinessChanged(next.shift, previous.shift);
+}
+
 /** The oldest open order's age, in whole seconds, or null with no cars. */
 function readOldestAge(state: BoothState): number | null {
-  const oldest = getKdsTickets(state.shift)[0];
-  return oldest ? Math.ceil(oldest.ageSec) : null;
+  const oldest = state.shift.orders[0];
+  return oldest ? Math.ceil(getOrderAge(state.shift, oldest)) : null;
+}
+
+function shouldRedrawTimer(next: BoothState, previous: BoothState): boolean {
+  return readOldestAge(next) !== readOldestAge(previous);
 }
 
 const TIMER_WIDTH = 256;
@@ -348,7 +410,13 @@ function drawPosScreen(
 }
 
 /** Points the camera where the head is, and narrows it for the register. */
-function CameraRig({ store }: { store: BoothStore }) {
+function CameraRig({
+  store,
+  reducedMotion,
+}: {
+  store: BoothStore;
+  reducedMotion: boolean;
+}) {
   const invalidate = useThree((state) => state.invalidate);
 
   useFrame((state, delta) => {
@@ -357,9 +425,14 @@ function CameraRig({ store }: { store: BoothStore }) {
     camera.rotation.set(look.pitch, look.yaw, 0, "YXZ");
     const targetFov = registerOpen ? REGISTER_FOV : BASE_FOV;
     if (Math.abs(camera.fov - targetFov) > 0.05) {
-      camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-10 * delta));
-      camera.updateProjectionMatrix();
-      invalidate();
+      if (reducedMotion) {
+        camera.fov = targetFov;
+        camera.updateProjectionMatrix();
+      } else {
+        camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-10 * delta));
+        camera.updateProjectionMatrix();
+        invalidate();
+      }
     }
   });
 
@@ -804,6 +877,7 @@ function RegisterTerminal({
             height={POS_TEXTURE_HEIGHT}
             size={[0.42, 0.315]}
             read={readPos}
+            shouldRedraw={shouldRedrawPos}
             draw={drawPosScreen}
             onClick={onOpen}
           />
@@ -829,6 +903,7 @@ function KitchenDisplay({ store }: { store: BoothStore }) {
             height={KDS_TEXTURE_HEIGHT}
             size={[1.1, 1.1 * (KDS_TEXTURE_HEIGHT / KDS_TEXTURE_WIDTH)]}
             read={readKds}
+            shouldRedraw={shouldRedrawKds}
             draw={drawKdsScreen}
           />
         </group>
@@ -904,6 +979,7 @@ function DriveThruWindow({ store }: { store: BoothStore }) {
             height={TIMER_HEIGHT}
             size={[0.34, 0.1275]}
             read={readOldestAge}
+            shouldRedraw={shouldRedrawTimer}
             draw={drawTimer}
           />
         </group>
@@ -1510,7 +1586,7 @@ export function BoothWorld({ store, onOpenRegister }: BoothWorldProps) {
     <>
       <color attach="background" args={[COLORS.background]} />
       <fog attach="fog" args={[COLORS.background, 4, 11]} />
-      <CameraRig store={store} />
+      <CameraRig store={store} reducedMotion={reducedMotion} />
       <FluorescentLights store={store} reducedMotion={reducedMotion} />
       <BoothShell />
       <Counters store={store} reducedMotion={reducedMotion} />
